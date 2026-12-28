@@ -53,7 +53,9 @@ export default {
     if (!response.ok || !said?.answers) throw new Error(String(said?.error?.message ?? said?.error ?? `the provider answered ${response.status}`).slice(0, 300));
     return {
       answers: Object.fromEntries(Object.entries(questions).map(([name, q]) => [name, fromWire(q, said.answers[name])])),
+      // The provider names the dated model that answered. `asked` is the name to ask it by again.
       model: said.model ?? model,
+      asked: model,
       usage: { inputTokens: said.usage?.input_tokens, outputTokens: said.usage?.output_tokens },
     };
   },

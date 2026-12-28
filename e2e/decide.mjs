@@ -15,7 +15,7 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { standIn } from "./decide-standin.mjs";
-import { open, root, start } from "./lib.mjs";
+import { invite, open, root, start } from "./lib.mjs";
 
 const port = Number(process.env.MOLTEN_E2E_PORT ?? 18070);
 const live = process.env.MOLTEN_DECIDE_LIVE === "1";
@@ -46,7 +46,7 @@ async function connect(page, { title, model, decide }) {
   await add.getByLabel("Key", { exact: true }).fill(key);
   if (decide) {
     await add.locator("details.more summary").click();
-    await add.getByLabel("Who answers decide calls").selectOption(decide);
+    await add.getByLabel("Questions from apps are answered by").selectOption(decide);
   }
   await add.getByRole("button", { name: "Connect" }).click();
   await page.locator("[data-connection]", { hasText: title }).and(page.locator('[data-checked="ok"]')).waitFor();
@@ -141,6 +141,57 @@ try {
     await note("library book").getByRole("button", { name: "Ask again" }).click();
     await placed("library book", "yes");
     step("a call that fails as a whole is said on the message, and asking again with a model that is there answers it");
+    assert.equal(await note("library book").locator("[data-model]").getAttribute("data-model"), "liquid/d1.3", "the model is named as it is asked for, not by the dated name the provider gives");
+
+    // ---- A second person, who has no model of their own
+    const link = await invite(ada, "participant");
+    const bob = await person();
+    await bob.goto(link);
+    await bob.getByLabel("Your name").fill("Bob");
+    await bob.getByRole("button", { name: "Join" }).click();
+    await bob.locator(".person", { hasText: "Bob (you)" }).waitFor();
+    await bob.goto(`${home}/${app}`);
+    const theirs = bob.frameLocator("main.stage iframe");
+    const bobNote = (text) => theirs.locator("li[data-note]", { hasText: text });
+    await bobNote("pick up Sam").and(theirs.locator('[data-place="no"]')).waitFor();
+    const said = await bobNote("pick up Sam").locator("[data-called-by]").textContent();
+    assert.ok(said.includes("Ada") && !said.includes("You"), "what Ada said is shown to Bob as Ada's word, not his");
+    step("what one person said themselves is shown to the others as that person's");
+
+    await openTriage();
+    await theirs.getByRole("status").waitFor();
+    await theirs.getByLabel("A new message").fill("FINAL NOTICE: the parking permit runs out tomorrow.");
+    await theirs.getByRole("button", { name: "Add", exact: true }).click();
+    await bobNote("parking permit").and(theirs.locator('[data-place="yes"]')).waitFor({ timeout: 45_000 });
+    await placed("parking permit", "yes");
+    assert.ok((await note("parking permit").locator("[data-from]").textContent()).includes("Bob"), "and whose message it is is said");
+    step("a message from somebody with no model is asked about by the page of somebody who has one");
+
+    await note("parking permit").getByRole("button", { name: /^Remove/ }).click();
+    await note("parking permit").waitFor({ state: "detached" });
+    await bobNote("parking permit").waitFor({ state: "detached" });
+    assert.ok(await triage.getByRole("button", { name: "Try some examples" }).isVisible(), "the examples are on offer while they are not on the list");
+    step("a message can be removed, for everyone");
+    await bob.close();
+
+    // ---- A chat model answers without a probability, and the cut-off says that it has nothing to sort those by
+    const answeredBy = async (who) => {
+      await open(ada, "settings");
+      const row = ada.locator("[data-connection]", { hasText: "Decisions" });
+      await row.locator("details[data-decide] summary").click();
+      await row.getByLabel(/^Questions from apps are answered by/).selectOption(who);
+      await ada.locator(`[data-connection][data-checked="ok"]`, { hasText: "Decisions" }).waitFor();
+      await openTriage();
+    };
+    await answeredBy("chat");
+    assert.ok(await triage.locator("#cut-none").isHidden(), "nothing is said about probabilities while every answer has one");
+    await addNote("A note that a chat model reads.");
+    assert.equal(await note("chat model reads").locator(".meter").count(), 0, "an answer without a probability has no meter");
+    await triage.locator("#cut-none").waitFor();
+    await note("chat model reads").getByRole("button", { name: /^Remove/ }).click();
+    await triage.locator("#cut-none").waitFor({ state: "hidden" });
+    await answeredBy("openrouter");
+    step("who answers can be changed on a connection that is there, and answers without a probability are said to be so");
   }
 
   // ---- The call itself, from the page, with each kind of provider
@@ -162,10 +213,13 @@ try {
   step("a page's decide call is answered by a decision provider with probabilities, and by a chat model without");
 
   if (live) {
+    await triage.getByRole("button", { name: "Try some examples" }).click();
     await triage.getByRole("button", { name: "Try some examples" }).waitFor({ state: "hidden" });
-    for (const text of ["Hey! We're thinking of doing a barbecue sometime next month, no date yet. Would you be up for it?", "Newsletter: 10 ways to organise your spice rack this spring.", "Can you pick up Sam from practice? Not sure yet if it's today or Thursday, coach will say."]) await addNote(text);
+    await triage.locator('li[data-note][data-judged="false"]').first().waitFor({ state: "detached", timeout: 60_000 });
     const answers = await triage.locator("li[data-note] [data-answer]").count();
     assert.ok(answers >= 4, "real messages got real answers");
+    const named = await note("FINAL NOTICE: your electricity").locator("[data-model]").getAttribute("data-model");
+    assert.ok(!/-\d{8}$/.test(named), "the model is named as it is asked for, not by a dated name");
     step("OpenRouter's decision models answered each message");
   }
 

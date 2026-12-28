@@ -4,7 +4,7 @@ Decide is one small call beside [model runs](model-runs.md): some state and a fe
 answer to each comes back, with how likely the provider holds it to be if it says.
 
 ```js
-const { answers, provider, model } = await molten.decide({
+const { answers, provider, model, asked } = await molten.decide({
   state: "From the landlord: the water is off tomorrow 9 to 11. Rent is due on the 1st as usual.",
   questions: {
     urgent: { type: "yes_no", ask: "Does the reader have to do something about this today or tomorrow?" },
@@ -47,6 +47,10 @@ Each question gets one of two things back:
 - `{ not_answered: "<why>" }`: the provider refused, said nothing, or said something that was not one of the
   answers asked for.
 
+Beside `answers` come `provider`, `model` and `asked`. `model` is what the provider says answered, which is often
+a dated name (`liquid/d1.3-20261210`). `asked` is the name it was asked by (`liquid/d1.3`): show that one, and
+pass it as `model` to ask the same one again.
+
 **Not answered is never a no.** Neither is a call that fails. If the answer gates something, treat both as "ask a
 person".
 
@@ -70,10 +74,11 @@ with Molten:
 - **`chat`**: any chat model, asked once for one of the allowed answers. No probability. It answers for every
   other connection, so decide works with whatever is connected.
 
-A connection may say otherwise under "More settings" when it is made:
+A connection may say otherwise, under "More settings" when it is made or under "Questions from apps" on the
+connection afterwards:
 
-- **Who answers decide calls** (`decide`): a provider by name.
-- **Model for decide calls** (`decideModel`): the model that provider asks.
+- **Questions from apps are answered by** (`decide`): a provider by name.
+- **Model for questions from apps** (`decideModel`): the model that provider asks.
 
 So a person who wants Jev, or Luna, or a chat model with no probabilities, says so once on their connection. A
 call may still name a `provider` or a `model` of its own, as Triage does for whoever types one in.
@@ -101,6 +106,7 @@ export default {
     return {
       answers: { urgent: { answer: "yes", probability: 0.9 }, kind: { not_answered: "refused" } },
       model: "what answered",
+      asked: "the name to ask it by again, if that is another",
       usage: { inputTokens: 120, outputTokens: 0 },
     };
   },

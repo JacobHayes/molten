@@ -212,7 +212,7 @@
        * the provider holds it to be if it says. A question is `{ type: "yes_no", ask }`,
        * `{ type: "choice", ask, options: { <name>: "<what it means>" } }` or `{ type: "score", ask, levels: [...] }`.
        * Resolves with `{ answers: { <question>: { answer, probability?, probabilities? } | { not_answered } },
-       * provider, model }`, and rejects with `{ code, why }` when the call as a whole fails. What to do with an
+       * provider, model, asked }` (`model` is what the provider says answered, `asked` the name to ask it by), and rejects with `{ code, why }` when the call as a whole fails. What to do with an
        * answer, and with one that was not given, is the page's own: not answered is never a no. `provider` and
        * `model` ask for another than the connection's own. It is asked and paid for as a model run is.
        */
@@ -231,7 +231,7 @@
             try {
               const said = JSON.parse(run.reply);
               if (!said || typeof said.answers !== "object") throw new Error("no answers");
-              end(resolve, { answers: said.answers, provider: said.provider, model: said.model });
+              end(resolve, { answers: said.answers, provider: said.provider, model: said.model, asked: said.asked ?? said.model });
             } catch {
               // Whatever takes up runs here does not answer decide calls.
               end(reject, { status: 502, code: "not_decided", why: "This Molten does not answer decide calls yet." });

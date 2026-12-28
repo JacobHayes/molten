@@ -46,6 +46,8 @@ pub struct Note {
     pub why_not: String,
     // What a person said themselves, which counts before anything a model said: "yes", "no" or nothing.
     pub called: String,
+    // And who said it, so that everybody else is shown whose word it is.
+    pub called_by: Option<User>,
 }
 
 @derive(temper.Transitions)
@@ -55,7 +57,7 @@ impl Note {
         if text == "" || len(text) > 2000 {
             fail "A message has 1 to 2000 characters."
         }
-        Note { status: NoteStatus.Open, text: text, by: ctx.user(), judged: false, urgent: "", sure: -1, kind: "", kind_sure: -1, effort: -1, model: "", why_not: "", called: "" }
+        Note { status: NoteStatus.Open, text: text, by: ctx.user(), judged: false, urgent: "", sure: -1, kind: "", kind_sure: -1, effort: -1, model: "", why_not: "", called: "", called_by: None }
     }
 
     // What decide said, as it said it. Asking again writes over what was there.
@@ -88,7 +90,7 @@ impl Note {
 
     // A person says it themselves.
     @temper.action
-    pub fn call(mut self, urgent: String) {
+    pub fn call(mut self, urgent: String, ctx: temper.Context) {
         if self.status != NoteStatus.Open {
             fail "This message is not open."
         }
@@ -96,6 +98,11 @@ impl Note {
             fail "Say yes, no or nothing."
         }
         self.called = urgent
+        if urgent == "" {
+            self.called_by = None
+        } else {
+            self.called_by = Some(ctx.user())
+        }
     }
 
     @temper.action
@@ -125,6 +132,11 @@ impl Note {
     @temper.invariant("An answer that was not given has no probability.")
     pub fn unanswered_is_unsure(self) -> bool {
         implies(self.urgent == "", self.sure == -1)
+    }
+
+    @temper.invariant("What a person said has somebody who said it.")
+    pub fn called_has_caller(self) -> bool {
+        (self.called == "") == (self.called_by == None)
     }
 }
 

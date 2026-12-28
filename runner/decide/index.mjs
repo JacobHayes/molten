@@ -128,7 +128,9 @@ export async function decide(connection, { state, questions, provider: named, mo
   };
   const said = await provider.decide({ connection, state, questions: checked, model, signal, chat: chatWith });
   const answers = Object.fromEntries(Object.entries(checked).map(([name, q]) => [name, held(q, said?.answers?.[name])]));
-  return { answers, provider: provider.name, model: String(said?.model ?? model ?? connection.model ?? ""), usage: { inputTokens: Number(said?.usage?.inputTokens) || 0, outputTokens: Number(said?.usage?.outputTokens) || 0 } };
+  // `model` is what the provider says answered, which may be a dated name. `asked` is the name it was asked by.
+  const answered = String(said?.model ?? model ?? connection.model ?? "");
+  return { answers, provider: provider.name, model: answered, asked: String(said?.asked ?? model ?? answered), usage: { inputTokens: Number(said?.usage?.inputTokens) || 0, outputTokens: Number(said?.usage?.outputTokens) || 0 } };
 }
 
 /** The decide call in a run's text, or null if the text is something a person asked. */
@@ -155,8 +157,8 @@ export function withDecide(harness) {
       ...kind,
       fields: [
         ...kind.fields.filter((f) => f.name !== "decide" && f.name !== "decideModel"),
-        { name: "decide", required: false, values: providerNames(), description: "Who answers decide calls with this connection. Without it: OpenRouter's decision models on an OpenRouter connection, else the chat model, which gives no probability." },
-        { name: "decideModel", required: false, description: "The model that answers decide calls, as in liquid/d1.3. Without it the provider's own." },
+        { name: "decide", required: false, values: providerNames(), description: "Apps ask short typed questions (decide). Automatic is a decision model on an OpenRouter connection, which says how sure it is, and otherwise this chat model, which does not." },
+        { name: "decideModel", required: false, description: "As in liquid/d1.3 or typesafe/jev-1.16. Empty asks the default." },
       ],
     })),
     createBackend(connection, options) {
@@ -168,10 +170,10 @@ export function withDecide(harness) {
           if (!call) return backend.run(turn);
           const emit = (event) => { try { turn.onEvent?.(event); } catch { /* a listener's fault is not the call's */ } };
           try {
-            const { answers, provider, model, usage } = await decide(connection, call, { harness, signal: turn.signal });
+            const { answers, provider, model, asked, usage } = await decide(connection, call, { harness, signal: turn.signal });
             emit({ type: "usage", ...usage });
             emit({ type: "stop", stopReason: "end_turn" });
-            return { stopReason: "end_turn", text: JSON.stringify({ [MARK]: 1, answers, provider, model }), usage };
+            return { stopReason: "end_turn", text: JSON.stringify({ [MARK]: 1, answers, provider, model, asked }), usage };
           } catch (error) {
             const why = turn.signal?.aborted ? "the call was stopped" : String(error.message ?? error);
             emit({ type: "stop", stopReason: "error", error: why });

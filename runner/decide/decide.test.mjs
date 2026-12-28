@@ -23,6 +23,7 @@ test("a decision provider's answers come back typed, each with how likely it is"
   const said = await decide(connection, { state: "FINAL NOTICE: pay the bill", questions, model: "stand-in-decider" });
   assert.equal(said.provider, "openrouter");
   assert.equal(said.model, "stand-in-decider-dated", "the model is the one the provider says answered");
+  assert.equal(said.asked, "stand-in-decider", "and the name it was asked by is kept beside it");
   assert.equal(said.answers.urgent.answer, "yes");
   assert.equal(said.answers.urgent.probability, 0.97);
   assert.equal(said.answers.kind.answer, "money");

@@ -13,6 +13,9 @@ Another app asks by sending it a move, and hears the outcome as a move of its ow
   said beside the field it is about before anything is sent.
 - An ask of nobody by name does not wait for its own asker: it is under "Still open" for her, where she may
   still answer it.
+- **The inbox.** Installing Requests fills the forge's inbox slot ([shell.md](shell.md)) if nothing else has it:
+  an Inbox button on the bar of every screen, with the count of what waits for you, that opens the same widget
+  over the page.
 - **The widget** `waiting` is on the home screen: how many asks wait for you, and the first three, each with how
   it is decided and how long it waits. One of two choices is answered there: the tap is held for four seconds,
   in which "Undo" takes it back, and then sent. An approval, or anything longer, opens the page.
@@ -87,8 +90,6 @@ from.
 
 ## Not there yet
 
-- The shell has no inbox slot and no count on the bar. The widget and the page call `molten.badge(count)` if the
-  bridge has it, and do without otherwise.
 - Somebody who leaves the forge stays among those an open ask was asked of. `majority` and `everyone` then wait
   for the deadline, or for the ask to be taken back.
 - Any app on the install may send `raise` to a forge's Requests. Only the forge's people read or answer it, and

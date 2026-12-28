@@ -13,6 +13,7 @@
   form { display: grid; gap: var(--space-3); }
   form textarea { min-height: 5.5em; resize: vertical; }
   .rows > li { align-items: baseline; flex-wrap: wrap; }
+  .rows > li > .grow { flex: 1 1 220px; }
   .rows > li[data-pending] { opacity: 0.5; }
   .place { font: 600 1.15rem / 1.3 var(--font-body); }
   .rows:empty { display: none; }
@@ -21,11 +22,10 @@
 <body>
 <main>
   <header><h1>Lunch</h1><p class="quiet">Ask everyone where to go. They answer in Requests, and what most of them say comes back here.</p></header>
-  <p class="error" id="error" role="alert" hidden></p>
-  <form class="panel" id="start" hidden>
+  <form class="panel" id="start" novalidate hidden>
     <h3 class="label">A new poll</h3>
-    <label>The question <input name="question" maxlength="120" required value="Where shall we have lunch?"></label>
-    <label>The places, one on each line <textarea name="places" required>Tacos
+    <label>The question <input name="question" maxlength="120" value="Where shall we have lunch?"></label>
+    <label>The places, one on each line <textarea name="places">Tacos
 Ramen
 Pizza</textarea></label>
     <div class="row">
@@ -38,6 +38,7 @@ Pizza</textarea></label>
       </label>
       <button class="primary">Ask everyone</button>
     </div>
+    <p class="error" id="error" role="alert" hidden></p>
   </form>
   <section class="panel" id="polls-section" hidden><h3 class="label">Polls</h3><ul class="rows" id="polls"></ul></section>
 </main>
@@ -53,22 +54,29 @@ Pizza</textarea></label>
   const [start] = await molten.can([{ record: "Poll", id: molten.newId(), move: "start", input: { question: "x", places: ["a", "b"], voters: [me.viewer.id], within: 0 } }]);
   form.hidden = !(start.allowed || start.code !== "not_allowed");
 
-  const fail = (error) => { $("error").textContent = error?.why ?? "That did not work."; $("error").hidden = false; };
+  // What went wrong is said beside the button that was pressed, and goes with the next thing the person changes.
+  const wrong = (why) => { $("error").textContent = why; $("error").hidden = false; $("error").scrollIntoView({ block: "nearest" }); };
+  const fail = (error) => wrong(error?.why ?? "That did not work.");
+  form.addEventListener("input", () => { $("error").hidden = true; });
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     $("error").hidden = true;
     const question = form.question.value.trim();
     const places = [...new Set(form.places.value.split("\n").map((line) => line.trim()).filter(Boolean))];
+    if (!question) return wrong("Say what the question is.");
+    if (places.length < 2) return wrong("Give at least two places, one on each line.");
+    if (places.length > 8) return wrong(`That is ${places.length} places. Eight is the most.`);
     // Everyone who is here now and may answer.
     const voters = Object.entries((await molten.who()).people).filter(([, p]) => p.role !== "viewer").map(([id]) => id);
     molten.move("Poll", molten.newId(), "start", { question, places, voters, within: Number(form.within.value) },
       { optimistic: { status: "Asking", question, places, by: me.viewer.id, voters, place: "", created: Date.now() } }).catch(fail);
   });
 
+  const toRequests = () => molten.navigate({ app: requests }).catch(fail);
   const STATES = {
     Asking: () => h("span", { className: "badge ring", textContent: "Asking" }),
-    Open: () => h("button", { type: "button", textContent: "Answer in Requests", onclick: () => molten.navigate({ app: requests }).catch(fail) }),
-    Decided: (f) => h("span", { className: "place", textContent: f.place }),
+    Open: () => h("button", { type: "button", textContent: "Open in Requests", onclick: toRequests }),
+    Decided: (f) => [h("span", { className: "place", textContent: f.place }), h("button", { type: "button", className: "plain", textContent: "Who said what", onclick: toRequests })],
     Undecided: () => h("span", { className: "badge warn", textContent: "No place had more than half" }),
     Unasked: () => h("span", { className: "badge bad", textContent: "Not asked: this forge needs the Requests app" }),
   };

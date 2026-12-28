@@ -7,11 +7,15 @@ Another app asks by sending it a move, and hears the outcome as a move of its ow
 
 ## For people
 
-- **The page** has what waits for you at the top, each ask with its answers as buttons: one tap answers. Below
-  are the form that asks, what is still open (yours, and what was asked of others), and what was decided, each
-  with who said what.
-- **The widget** `waiting` is on the home screen: how many asks wait for you, and the first three. One of two
-  choices is answered there. An approval, or anything longer, opens the page.
+- **The page** has a button that opens the form that asks, then what waits for you, each ask with its answers as
+  buttons: one tap answers. Below are what is still open (yours, and what was asked of others) and what was
+  decided, each with who said what; an open ask also says who it still waits on. What is wrong with an ask is
+  said beside the field it is about before anything is sent.
+- An ask of nobody by name does not wait for its own asker: it is under "Still open" for her, where she may
+  still answer it.
+- **The widget** `waiting` is on the home screen: how many asks wait for you, and the first three, each with how
+  it is decided and how long it waits. One of two choices is answered there: the tap is held for four seconds,
+  in which "Undo" takes it back, and then sent. An approval, or anything longer, opens the page.
 - Everyone in the forge reads every ask of the forge. Participants, editors and admins ask and answer; a viewer
   reads. An ask is taken back by whoever asked it, or by an admin.
 
@@ -25,10 +29,12 @@ Another app asks by sending it a move, and hears the outcome as a move of its ow
 | `rule`, `need` | `first`: the first answer. `count`: `need` answers that agree. `majority`: more than half of those asked agree. `everyone`: all of them agree |
 | `voters` | Who is asked, as ids of people. Empty is anyone in the forge who may answer; `majority` and `everyone` need names |
 | `within` | Seconds until it lapses by itself, up to 30 days. 0 is no deadline |
-| `fallback` | The outcome if it lapses |
+| `fallback` | The outcome if it lapses: one of its choices or nothing, and for `text` any words |
 
 It ends as `Settled`, with the answer that met the rule as its `outcome`; as `Lapsed`, with `fallback`, when its
-time ran out or everyone asked has answered without the rule being met; or as `Withdrawn`. While it is open,
+time ran out or, among people asked by name, those still to answer could no longer make any choice meet the rule
+(two of three already disagree under `everyone`); or as `Withdrawn`. A refusal of `ask` or `raise` says the one
+thing that is wrong. While it is open,
 somebody who answered may answer again. An ask in words counts answers and compares none: under `first` the
 outcome is the words, and under the other rules it is empty and the answers are on the record.
 

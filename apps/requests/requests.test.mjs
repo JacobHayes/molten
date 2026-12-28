@@ -39,6 +39,11 @@ test("an ask says what kind it is, and each kind has its choices", async () => {
   await refused(move(ada, "bad3", "ask", asks({ kind: "wish" })), "a kind that is none");
   await refused(move(ada, "bad4", "ask", asks({ rule: "majority" })), "more than half of nobody");
   await refused(move(vi, "bad5", "ask", asks()), "a viewer asking");
+  await refused(move(ada, "bad6", "ask", asks({ fallback: "banana" })), "falling back to what is no choice");
+  await refused(move(ada, "bad7", "ask", asks({ rule: "count", need: 3, voters: ["p-bo", "p-cy"] })), "more agreeing than are asked");
+  const one = await move(ada, "bad8", "ask", asks({ kind: "pick", choices: ["Only one"] }));
+  const none = await move(ada, "bad9", "ask", asks({ kind: "approve" }));
+  assert.notEqual(JSON.stringify(one), JSON.stringify(none), "each mistake is refused in its own words");
 });
 
 test("the first answer settles an ask that wants one, and it stays as it ended", async () => {
@@ -79,11 +84,11 @@ test("more than half settles it as soon as they are in, and without them it laps
   await said(cy, most, "Ramen");
   assert.deepEqual([(await read(ada, most)).status, (await read(ada, most)).outcome], ["Settled", "Ramen"]);
 
-  const split = await asked({ kind: "pick", choices: ["Tacos", "Ramen", "Pizza"], rule: "majority", voters: everyone, fallback: "Sandwiches" });
+  const split = await asked({ kind: "pick", choices: ["Tacos", "Ramen", "Pizza"], rule: "majority", voters: everyone, fallback: "Pizza" });
   await said(ada, split, "Tacos");
   await said(bo, split, "Ramen");
   await said(cy, split, "Pizza");
-  assert.deepEqual([(await read(ada, split)).status, (await read(ada, split)).outcome], ["Lapsed", "Sandwiches"]);
+  assert.deepEqual([(await read(ada, split)).status, (await read(ada, split)).outcome], ["Lapsed", "Pizza"]);
 });
 
 test("everyone has to agree where everyone is asked", async () => {
@@ -96,6 +101,18 @@ test("everyone has to agree where everyone is asked", async () => {
   await said(ada, not, "Yes");
   await said(bo, not, "No");
   assert.deepEqual([(await read(ada, not)).status, (await read(ada, not)).outcome], ["Lapsed", "No"]);
+});
+
+test("an ask ends as soon as those still to answer could not make its rule be met", async () => {
+  const all = await asked({ kind: "approve", about: "Buy the big tent", rule: "everyone", voters: everyone, fallback: "Decline" });
+  await said(bo, all, "Decline");
+  assert.equal((await read(ada, all)).status, "Open", "all of them could still decline");
+  await said(ada, all, "Approve");
+  assert.deepEqual([(await read(ada, all)).status, (await read(ada, all)).outcome], ["Lapsed", "Decline"], "the third is not waited for");
+  const most = await asked({ kind: "pick", choices: ["Tacos", "Ramen", "Pizza"], rule: "majority", voters: everyone });
+  await said(ada, most, "Tacos");
+  await said(bo, most, "Ramen");
+  assert.equal((await read(ada, most)).status, "Open", "the third could still make two");
 });
 
 test("words are an answer too, and the first ones are the outcome", async () => {

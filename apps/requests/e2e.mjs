@@ -44,10 +44,19 @@ const waiting = (page, title) => stage(page).locator(`#waiting [data-title="${ti
 const open = (page, title) => stage(page).locator(`#open [data-title="${title}"]`);
 const ended = (page, title) => stage(page).locator(`#past [data-title="${title}"]`);
 
+/** Whether something in the app's frame is on the screen that the person sees, not above or below it. */
+async function expectInView(page, locator) {
+  await assert.doesNotReject(locator.waitFor());
+  await page.waitForTimeout(500); // a smooth scroll
+  const box = await locator.boundingBox();
+  const { height } = page.viewportSize();
+  assert.ok(box && box.y >= 0 && box.y + box.height <= height, `it is on the screen (at ${box?.y} of ${height})`);
+}
+
 /** Fill in the form that asks, as a person does, and send it. */
 async function ask(page, { title, kind, choices, about, who = [], rule, need, within, fallback }) {
   const app = await inbox(page);
-  await app.locator("#new summary").click();
+  await app.getByRole("button", { name: "Ask people something" }).click();
   await app.getByLabel("What do you ask?").fill(title);
   if (kind) await app.locator("#kind").getByRole("button", { name: kind }).click();
   if (choices) await app.getByLabel("The choices, one on each line").fill(choices.join("\n"));
@@ -56,7 +65,7 @@ async function ask(page, { title, kind, choices, about, who = [], rule, need, wi
   if (rule) await app.getByLabel("It is decided by").selectOption({ label: rule });
   if (need) await app.getByLabel("How many").fill(String(need));
   if (within) await app.getByLabel("It waits").selectOption({ label: within });
-  if (fallback) await app.getByLabel("If they do not decide, it is").fill(fallback);
+  if (fallback) await app.getByLabel("If they do not decide, it is").selectOption({ label: fallback });
   await app.getByRole("button", { name: "Ask", exact: true }).click();
   await app.locator(`[data-title="${title}"]`).first().waitFor();
 }
@@ -74,16 +83,24 @@ try {
   // ---- A yes or no, answered in one tap from the home screen
   assert.equal(await (await home(bo)).locator("#count").textContent(), "0", "nothing waits for somebody who was asked nothing");
   await ask(ada, { title: "Shall we get the big tent?" });
-  await waiting(ada, "Shall we get the big tent?").waitFor();
+  await open(ada, "Shall we get the big tent?").waitFor();
+  assert.equal(await stage(ada).locator("#waiting [data-request]").count(), 0, "what she asked of anyone does not wait for herself");
   await shot(ada, "01-asked");
   await glance(bo).locator('[data-title="Shall we get the big tent?"]').waitFor();
   assert.equal(await glance(bo).locator("#count").textContent(), "1", "the home screen counts what waits for him");
   await shot(bo, "02-home-waiting");
   await glance(bo).getByRole("button", { name: "Yes: Shall we get the big tent?" }).click();
+  // A tap is held for a moment, in which it can be taken back.
+  await glance(bo).getByRole("button", { name: "Undo Yes: Shall we get the big tent?" }).waitFor();
+  if (shots) await bo.screenshot({ path: join(shots, "02b-home-held.png") });
+  await glance(bo).getByRole("button", { name: "Undo Yes: Shall we get the big tent?" }).click();
+  assert.equal(await glance(bo).locator("#count").textContent(), "1", "what was taken back waits again");
+  assert.equal((await up.read(up.person("p-bo"), "Request", await glance(bo).locator('[data-title="Shall we get the big tent?"]').getAttribute("data-request"), up.requests)).fields.status, "Open", "and nothing was sent");
+  await glance(bo).getByRole("button", { name: "Yes: Shall we get the big tent?" }).click();
   await glance(bo).locator('[data-title="Shall we get the big tent?"]').waitFor({ state: "detached" });
   assert.equal(await glance(bo).locator("#count").textContent(), "0");
   await ended(ada, "Shall we get the big tent?").and(stage(ada).locator('[data-status="Settled"][data-outcome="Yes"]')).waitFor();
-  await waiting(ada, "Shall we get the big tent?").waitFor({ state: "detached" });
+  await open(ada, "Shall we get the big tent?").waitFor({ state: "detached" });
   await ended(ada, "Shall we get the big tent?").locator("summary").click();
   await ended(ada, "Shall we get the big tent?").locator(".said li", { hasText: "Bo" }).waitFor();
   await shot(ada, "03-decided");
@@ -99,6 +116,10 @@ try {
   await shot(bo, "04-approval");
   await waiting(bo, "Pay the roofer?").getByRole("button", { name: "Approve" }).click();
   await open(bo, "Pay the roofer?").getByRole("button", { name: "Approve", pressed: true }).waitFor();
+  // While it is open its asker sees who said what, and who is still to answer.
+  await open(ada, "Pay the roofer?").locator(".said li", { hasText: "Bo" }).waitFor();
+  assert.match(await open(ada, "Pay the roofer?").locator(".foot").textContent(), /Cy/, "and who it still waits on");
+  await shot(ada, "04b-open-answers");
   await inbox(cy);
   assert.equal(await waiting(cy, "Pay the roofer?").locator(".about pre").textContent(), thing);
   await shot(cy, "05-phone-dark-approval");
@@ -109,14 +130,34 @@ try {
   await shot(cy, "06-phone-dark-decided");
   step("an approval shows the exact thing to each of the two it was asked of, settles when both approved, and keeps the thing");
 
+  // ---- What is wrong with an ask is said where the person is, on a phone too
+  const form = await inbox(cy);
+  await form.getByRole("button", { name: "Ask people something" }).tap();
+  await form.getByLabel("What do you ask?").fill("Which tent?");
+  await form.locator("#kind").getByRole("button", { name: "One of several" }).tap();
+  await form.getByLabel("The choices, one on each line").fill("The big one");
+  await form.getByRole("button", { name: "Ask", exact: true }).tap();
+  await form.locator("#choices-field + .error").waitFor();
+  await expectInView(cy, form.locator("#error"));
+  await shot(cy, "06b-phone-dark-refused");
+  await form.getByLabel("The choices, one on each line").fill("The big one\nThe small one");
+  assert.ok(await form.locator("#error").isHidden(), "it goes when the person puts it right");
+  await form.getByLabel("It is decided by").selectOption("count");
+  await form.getByLabel("How many").fill("9");
+  await form.getByRole("button", { name: "Ask", exact: true }).tap();
+  await form.locator("#need-field + .error").waitFor();
+  assert.equal(await stage(cy).locator('[data-title="Which tent?"]').count(), 0, "an ask that could never be decided is not made");
+  await form.getByRole("button", { name: "Not now" }).tap();
+  step("an ask with one choice, or wanting more to agree than there are, is refused beside the field, in view on a phone");
+
   // ---- A viewer reads, and neither asks nor answers
   await ask(ada, { title: "Pizza on Friday?" });
   await inbox(vi);
   await open(vi, "Pizza on Friday?").waitFor();
   assert.equal(await stage(vi).locator("#waiting [data-request]").count(), 0, "nothing waits for a viewer");
   assert.equal(await open(vi, "Pizza on Friday?").getByRole("button").count(), 0, "a viewer has no button to answer with");
-  assert.ok(await stage(vi).locator("#new").isHidden(), "and no form to ask with");
-  await waiting(ada, "Pizza on Friday?").getByRole("button", { name: "Take back" }).click();
+  assert.ok(await stage(vi).locator("#new-open").isHidden(), "and no way to ask");
+  await open(ada, "Pizza on Friday?").getByRole("button", { name: "Take back" }).click();
   await ended(ada, "Pizza on Friday?").and(stage(ada).locator('[data-status="Withdrawn"]')).waitFor();
   step("a viewer reads what is asked and can neither ask nor answer, and an asker takes an ask back");
 
@@ -140,7 +181,7 @@ try {
   assert.match(await glance(bo).locator('[data-title="Where to today?"] .from').textContent(), /Lunch/);
   await glance(bo).getByRole("button", { name: "Answer Where to today?" }).click();
   await waiting(bo, "Where to today?").getByRole("button", { name: "Ramen" }).click();
-  await poll.getByRole("button", { name: "Answer in Requests" }).click();
+  await poll.getByRole("button", { name: "Open in Requests" }).click();
   await waiting(ada, "Where to today?").getByRole("button", { name: "Ramen" }).click();
   await ended(ada, "Where to today?").and(stage(ada).locator('[data-outcome="Ramen"]')).waitFor();
   // Nobody is in the Lunch app while the outcome comes back to it.
@@ -155,7 +196,7 @@ try {
 
   // ---- How it looks, where pictures are wanted
   if (shots) {
-    await ask(ada, { title: "What should the cat be called?", kind: "Words", who: ["Bo", "Cy"], rule: "Everyone agreeing", within: "A day" });
+    await ask(ada, { title: "What should the cat be called?", kind: "Words", who: ["Bo", "Cy"], rule: "Everyone answering", within: "A day" });
     await ask(ada, { title: "Where next summer?", kind: "One of several", choices: ["The coast", "The mountains", "Stay home"], rule: "More than half agreeing", within: "A week", fallback: "Stay home" });
     await inbox(cy);
     await waiting(cy, "Where next summer?").waitFor();
@@ -173,9 +214,19 @@ try {
     await bo.emulateMedia({ colorScheme: "dark" });
     await shot(bo, "14-desk-dark-inbox");
     await inbox(ada);
-    await stage(ada).locator("#new summary").click();
+    await stage(ada).getByRole("button", { name: "Ask people something" }).click();
     await stage(ada).locator("#kind").getByRole("button", { name: "One of several" }).click();
     await shot(ada, "15-desk-light-form");
+    await ada.emulateMedia({ colorScheme: "dark" });
+    await shot(ada, "15b-desk-dark-form");
+    const phone = await inbox(cy);
+    await phone.getByRole("button", { name: "Ask people something" }).tap();
+    await phone.locator("#kind").getByRole("button", { name: "Words" }).tap();
+    await phone.getByLabel("It is decided by").selectOption("count");
+    await shot(cy, "15c-phone-dark-form");
+    await cy.emulateMedia({ colorScheme: "light" });
+    await shot(cy, "15d-phone-light-form");
+    await cy.emulateMedia({ colorScheme: "dark" });
     await cy.goto(`${HOME}/${up.lunch}`);
     await stage(cy).locator('[data-poll="Where to today?"]').waitFor();
     await shot(cy, "16-phone-dark-lunch");

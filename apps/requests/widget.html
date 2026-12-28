@@ -15,6 +15,9 @@
   .from { color: var(--color-muted); font-size: 0.9em; }
   .choices { display: flex; gap: var(--space-2); }
   .choices > button { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .choices.held { align-items: center; justify-content: space-between; min-height: var(--control-h); }
+  .choices.held > button { flex: none; }
+  @media (pointer: coarse) { .choices.held { min-height: var(--touch-target); } }
 </style>
 </head>
 <body>
@@ -36,32 +39,65 @@
   const open = () => molten.navigate({ app: me.app });
   $("all").onclick = open;
 
-  molten.watch("Request", (rows) => {
-    const waiting = rows.filter((r) => mayAnswer && r.fields.status === "Open" && (r.fields.voters.length === 0 || r.fields.voters.includes(mine)) && r.fields.answers[mine] === undefined)
+  // How it is decided and how long it waits, short: a tap here may be the one that decides it.
+  function terms(f) {
+    const rule = f.rule === "First" ? "the first answer decides" : f.rule === "Count" ? `${f.need} decide` : f.rule === "Majority" ? "more than half decide" : f.kind === "Text" ? "everyone has to answer" : "everyone has to agree";
+    const m = f.due ? Math.ceil((new Date(f.due).getTime() - Date.now()) / 60000) : null;
+    const left = m === null ? "" : m <= 0 ? " · time is up" : m < 60 ? ` · ${m} min left` : m < 2880 ? ` · ${Math.round(m / 60)} h left` : ` · ${Math.round(m / 1440)} days left`;
+    return rule + left;
+  }
+
+  // A tap is held for a moment before it is sent, so that a slip can be taken back: once sent it may be final.
+  const HOLD = 4000;
+  const held = new Map(); // request id -> { choice, timer }
+  const send = (id) => {
+    const choice = held.get(id)?.choice;
+    if (choice === undefined) return;
+    clearTimeout(held.get(id).timer);
+    held.delete(id);
+    molten.move("Request", id, "answer", { choice }, { optimistic: (g) => ({ ...g, answers: { ...g.answers, [mine]: choice } }) }).catch(() => draw());
+  };
+  const hold = (id, choice) => { held.set(id, { choice, timer: setTimeout(() => send(id), HOLD) }); draw(); };
+  const undo = (id) => { clearTimeout(held.get(id)?.timer); held.delete(id); draw(); };
+  // Leaving the home screen sends what is held.
+  window.addEventListener("pagehide", () => { for (const id of [...held.keys()]) send(id); });
+
+  let rows = [];
+  function draw() {
+    // An ask of nobody by name does not wait for its own asker.
+    const mineToAnswer = rows.filter((r) => mayAnswer && r.fields.status === "Open" && r.fields.answers[mine] === undefined
+      && (r.fields.voters.includes(mine) || (r.fields.voters.length === 0 && r.fields.asker !== mine)))
       .sort((a, b) => b.fields.created - a.fields.created);
+    for (const id of [...held.keys()]) if (!mineToAnswer.some((r) => r.id === id)) undo(id);
+    const waiting = mineToAnswer.filter((r) => !held.has(r.id));
     $("count").textContent = waiting.length;
     $("unit").textContent = waiting.length === 1 ? "ask waits for you" : "asks wait for you";
-    $("waiting").replaceChildren(...waiting.slice(0, 3).map((row) => {
+    $("waiting").replaceChildren(...mineToAnswer.slice(0, 3).map((row) => {
       const f = row.fields;
-      const say = (choice) => molten.move("Request", row.id, "answer", { choice }, { optimistic: (g) => ({ ...g, answers: { ...g.answers, [mine]: choice } }) }).catch(() => {});
       const quick = f.kind !== "Text" && f.choices.length === 2 && !f.about;
+      const said = held.get(row.id)?.choice;
       const li = h("li", {},
         h("span", { className: "title", textContent: f.title }),
-        h("span", { className: "from", textContent: `from ${f.asker ? (f.asker === mine ? "you" : me.people[f.asker]?.name ?? "somebody") : appOf(f.from_app)}` }),
-        h("div", { className: "choices" }, quick
-          ? f.choices.map((choice) => h("button", { type: "button", textContent: choice, ariaLabel: `${choice}: ${f.title}`, onclick: () => say(choice) }))
-          : h("button", { type: "button", textContent: f.about ? "Read and answer" : "Answer", ariaLabel: `Answer ${f.title}`, onclick: open })));
+        h("span", { className: "from", textContent: `from ${f.asker ? (f.asker === mine ? "you" : me.people[f.asker]?.name ?? "somebody") : appOf(f.from_app)} · ${terms(f)}` }),
+        said !== undefined
+          ? h("div", { className: "choices held" }, h("span", { textContent: `You said ${said}` }), h("button", { type: "button", className: "plain", textContent: "Undo", ariaLabel: `Undo ${said}: ${f.title}`, onclick: () => undo(row.id) }))
+          : h("div", { className: "choices" }, quick
+            ? f.choices.map((choice) => h("button", { type: "button", textContent: choice, ariaLabel: `${choice}: ${f.title}`, onclick: () => hold(row.id, choice) }))
+            : h("button", { type: "button", textContent: f.about ? "Read and answer" : "Answer", ariaLabel: `Answer ${f.title}`, onclick: open })));
       li.dataset.request = row.id;
       li.dataset.title = f.title;
+      if (said !== undefined) li.dataset.held = said;
       if (row.pending) li.dataset.pending = "";
       return li;
     }));
-    $("more").hidden = waiting.length <= 3;
-    $("all").textContent = `and ${waiting.length - 3} more`;
+    $("more").hidden = mineToAnswer.length <= 3;
+    $("all").textContent = `and ${mineToAnswer.length - 3} more`;
     // A shell that shows a count beside whatever fills its inbox takes it here.
     if (typeof molten.badge === "function") molten.badge(waiting.length);
     molten.resize(document.body.offsetHeight);
-  });
+  }
+  molten.watch("Request", (now) => { rows = now; draw(); });
+  setInterval(draw, 30_000);
 })();
 </script>
 </body>

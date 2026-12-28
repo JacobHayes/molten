@@ -12,8 +12,8 @@
 // An ask is typed: an approval of one exact thing (`about`, kept as it was asked and shown beside the buttons),
 // yes or no, one of several choices, or words. It settles when its rule is met: the first answer, a number of
 // answers that agree, more than half of those asked, or all of them. Asked of nobody by name it is for anyone in
-// the forge who may answer. One that ends otherwise (everyone answered and the rule was not met, or its time ran
-// out) has lapsed, with the outcome its asker said it should then have.
+// the forge who may answer. One that ends otherwise (those asked by name can no longer meet the rule, or its time
+// ran out) has lapsed, with the outcome its asker said it should then have.
 //
 // Voters are people. A model that votes would be one more move beside `answer`, made by whoever runs models, that
 // goes through the same `closes` and `winner`: nothing else here knows who an answer is from.
@@ -94,18 +94,21 @@ impl Request {
         if rule == "count" { Rule.Count } else if rule == "majority" { Rule.Majority } else if rule == "everyone" { Rule.Everyone } else { Rule.First }
     }
 
-    pub fn well_asked(said_kind: String, title: String, body: String, about: String, choices: Vec<String>, said_rule: String, need: i64, voters: Set<User>, fallback: String, within: i64) -> bool {
+    // What is wrong with an ask, as the number of the one thing to put right, or 0 when it is well asked. A refusal
+    // says its words as they are written, so `ask` and `raise` each turn the number into its sentence.
+    pub fn trouble(said_kind: String, title: String, body: String, about: String, choices: Vec<String>, said_rule: String, need: i64, voters: Set<User>, fallback: String, within: i64) -> i64 {
         let kind = self.kind_of(said_kind)
         let rule = self.rule_of(said_rule)
-        (said_kind == "approve" || said_kind == "yes_no" || said_kind == "pick" || said_kind == "text")
-            && (said_rule == "first" || said_rule == "count" || said_rule == "majority" || said_rule == "everyone")
-            && title != "" && len(title) <= 120 && len(body) <= 2000 && len(about) <= 4000 && len(fallback) <= 200
-            && (kind != Kind.Approve || about != "")
-            && (kind != Kind.Pick || (choices.size() >= 2 && choices.size() <= 8 && choices.all({ c => c != "" && len(c) <= 60 })))
-            && voters.size() <= 64
-            && ((rule != Rule.Majority && rule != Rule.Everyone) || voters.size() >= 1)
-            && (rule != Rule.Count || (need >= 1 && need <= 64 && (voters.size() == 0 || need <= voters.size())))
-            && within >= 0 && within <= 2592000
+        if !(said_kind == "approve" || said_kind == "yes_no" || said_kind == "pick" || said_kind == "text") { 1 }
+        else if !(said_rule == "first" || said_rule == "count" || said_rule == "majority" || said_rule == "everyone") { 1 }
+        else if title == "" || len(title) > 120 { 2 }
+        else if len(body) > 2000 || len(about) > 4000 || len(fallback) > 200 || voters.size() > 64 || within < 0 || within > 2592000 { 3 }
+        else if kind == Kind.Approve && about == "" { 4 }
+        else if kind == Kind.Pick && (choices.size() < 2 || choices.size() > 8 || !choices.all({ c => c != "" && len(c) <= 60 })) { 5 }
+        else if (rule == Rule.Majority || rule == Rule.Everyone) && voters.size() < 1 { 6 }
+        else if rule == Rule.Count && (need < 1 || need > 64 || (voters.size() > 0 && need > voters.size())) { 7 }
+        else if kind != Kind.Text && fallback != "" && !self.choices_of(kind, choices).any({ c => c == fallback }) { 8 }
+        else { 0 }
     }
 
     // How many answers the rule waits for.
@@ -120,6 +123,14 @@ impl Request {
         answers.keys().filter({ u => answers.get(u) == Some(choice) }).size()
     }
 
+    // Whether the rule can still be met, among people asked by name: by the choice that leads, if all the rest
+    // said the same. Words are met by enough answers, which the rest can always still give.
+    pub fn reachable(self, answers: Map<User, String>) -> bool {
+        let rest = self.voters.size() - answers.keys().size()
+        if self.kind == Kind.Text { rest > 0 }
+        else { self.choices.any({ c => self.votes_for(answers, c) + rest >= self.needed() }) }
+    }
+
     // The choice that enough agree on, or "" while there is none. Words are not compared: enough of them is enough.
     pub fn winner(self, answers: Map<User, String>, last: String) -> String {
         if self.kind == Kind.Text {
@@ -131,9 +142,15 @@ impl Request {
 
     @temper.action
     pub fn ask(kind: String, title: String, body: String, about: String, choices: Vec<String>, rule: String, need: i64, voters: Set<User>, fallback: String, within: i64, ctx: temper.Context) -> Request {
-        if !self.well_asked(kind, title, body, about, choices, rule, need, voters, fallback, within) {
-            fail "An ask has a kind, a rule and a title. An approval says what it is of, a pick has 2 to 8 choices, and a rule that counts people names them."
-        }
+        let wrong = self.trouble(kind, title, body, about, choices, rule, need, voters, fallback, within)
+        if wrong == 1 { fail "The kind of an ask is approve, yes_no, pick or text, and its rule first, count, majority or everyone." }
+        if wrong == 2 { fail "Say what you ask in 1 to 120 characters." }
+        if wrong == 3 { fail "That is too much: more to say takes 2000 characters, what is approved 4000, at most 64 people are asked by name, and an ask waits 30 days at most." }
+        if wrong == 4 { fail "An approval says exactly what is approved." }
+        if wrong == 5 { fail "A pick has 2 to 8 choices, of 1 to 60 characters each." }
+        if wrong == 6 { fail "More than half, or everyone, is counted among people who are asked by name." }
+        if wrong == 7 { fail "The number that have to agree is at least 1, and no more than are asked." }
+        if wrong == 8 { fail "What it falls back to is one of its choices, or nothing." }
         if within > 0 {
             temper.arm_timer("deadline")
         }
@@ -151,9 +168,15 @@ impl Request {
         if !ctx.by_message() {
             fail "An app asks with this. A person asks with `ask`."
         }
-        if !self.well_asked(kind, title, body, about, choices, rule, need, voters, fallback, within) {
-            fail "An ask has a kind, a rule and a title. An approval says what it is of, a pick has 2 to 8 choices, and a rule that counts people names them."
-        }
+        let wrong = self.trouble(kind, title, body, about, choices, rule, need, voters, fallback, within)
+        if wrong == 1 { fail "The kind of an ask is approve, yes_no, pick or text, and its rule first, count, majority or everyone." }
+        if wrong == 2 { fail "Say what you ask in 1 to 120 characters." }
+        if wrong == 3 { fail "That is too much: more to say takes 2000 characters, what is approved 4000, at most 64 people are asked by name, and an ask waits 30 days at most." }
+        if wrong == 4 { fail "An approval says exactly what is approved." }
+        if wrong == 5 { fail "A pick has 2 to 8 choices, of 1 to 60 characters each." }
+        if wrong == 6 { fail "More than half, or everyone, is counted among people who are asked by name." }
+        if wrong == 7 { fail "The number that have to agree is at least 1, and no more than are asked." }
+        if wrong == 8 { fail "What it falls back to is one of its choices, or nothing." }
         if len(on_record) > 64 || len(on_id) > 96 || len(on_move) > 64 || ((on_record == "" || on_id == "") != (on_move == "")) {
             fail "The move that hears the outcome is named whole, or not at all."
         }
@@ -190,8 +213,8 @@ impl Request {
             self.status = RequestStatus.Settled
             self.told = if self.on_move != "" { Told.Waiting } else { Told.Nobody }
             temper.cancel_timer("deadline")
-        } else if self.voters.size() > 0 && answers.keys().size() >= self.voters.size() {
-            // Everyone who was asked has answered, and they do not agree as the rule wants.
+        } else if self.voters.size() > 0 && !self.reachable(answers) {
+            // Those who have not answered yet could no longer make the rule be met, whatever they said.
             self.outcome = self.fallback
             self.status = RequestStatus.Lapsed
             self.told = if self.on_move != "" { Told.Waiting } else { Told.Nobody }

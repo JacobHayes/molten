@@ -1,0 +1,64 @@
+// A demo app: the chores of a place. Everyone in the place sees them, participants tick them off, and editors
+// decide what is on the list. The roles are the four a Molten place gives.
+@temper.automaton(name: "chores", visibility: "private", summary: "The chores of a place, and who did them.", roles: ["viewer", "participant", "editor", "admin"])
+@temper.statement("permit role(admin) on automaton propose")
+@temper.statement("permit role(admin) on automaton deploy")
+@temper.statement("permit role(viewer) on Chore read *")
+@temper.statement("permit role(participant) on Chore read *")
+@temper.statement("permit role(editor) on Chore read *")
+@temper.statement("permit role(admin) on Chore read *")
+@temper.statement("permit role(participant) on Chore moves [finish, reopen]")
+@temper.statement("permit role(editor) on Chore moves [add, finish, reopen, drop]")
+@temper.statement("permit role(admin) on Chore moves [add, finish, reopen, drop]")
+
+pub enum ChoreStatus { Open, Done, Dropped }
+
+@derive(temper.Entity)
+pub struct Chore {
+    pub status: ChoreStatus,
+    pub title: String,
+    pub done_by: Option<User>,
+}
+
+@derive(temper.Transitions)
+impl Chore {
+    @temper.action
+    pub fn add(title: String) -> Chore {
+        if title == "" || len(title) > 80 {
+            fail "A chore has a title of up to 80 characters."
+        }
+        Chore { status: ChoreStatus.Open, title: title, done_by: None }
+    }
+
+    @temper.action
+    pub fn finish(mut self, ctx: temper.Context) {
+        if self.status != ChoreStatus.Open {
+            fail "This chore is not open."
+        }
+        self.done_by = Some(ctx.user())
+        self.status = ChoreStatus.Done
+    }
+
+    @temper.action
+    pub fn reopen(mut self) {
+        if self.status != ChoreStatus.Done {
+            fail "This chore is not done."
+        }
+        self.done_by = None
+        self.status = ChoreStatus.Open
+    }
+
+    @temper.action
+    pub fn drop(mut self) {
+        if self.status == ChoreStatus.Dropped {
+            fail "This chore is off the list."
+        }
+        self.done_by = None
+        self.status = ChoreStatus.Dropped
+    }
+
+    @temper.invariant("A chore is done exactly when somebody did it.")
+    pub fn done_has_doer(self) -> bool {
+        (self.status == ChoreStatus.Done) == (self.done_by != None)
+    }
+}

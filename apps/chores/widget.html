@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Chores to do</title>
+<link rel="stylesheet" href="/apps/molten/ui/page.css">
+<style>
+  body { background: transparent; padding: 8px 14px 14px; }
+  .count { font: 600 30px/1.1 ui-serif, "Iowan Old Style", Georgia, serif; }
+  ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 4px; }
+  li { display: flex; align-items: center; gap: 8px; }
+  li[data-pending] { opacity: 0.55; }
+  li span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tick { width: 22px; height: 22px; min-height: 0; padding: 0; border-radius: 50%; flex: none; }
+</style>
+</head>
+<body>
+<p><span class="count" id="count">–</span> <span class="quiet" id="unit"></span></p>
+<ul id="open"></ul>
+<p class="quiet" id="more" hidden></p>
+<script src="/apps/molten/ui/bridge.js"></script>
+<script>
+(async () => {
+  const $ = (id) => document.getElementById(id);
+  const me = await molten.ready;
+  const [tick] = await molten.can([{ record: "Chore", move: "finish" }]);
+  const mayTick = tick.allowed || tick.code !== "not_allowed";
+  molten.watch("Chore", (rows) => {
+    const open = rows.filter((r) => r.fields.status === "Open").sort((a, b) => a.fields.created - b.fields.created);
+    $("count").textContent = open.length;
+    $("unit").textContent = open.length === 1 ? "chore to do" : "chores to do";
+    $("open").replaceChildren(...open.slice(0, 4).map((row) => {
+      const li = document.createElement("li");
+      li.dataset.chore = row.fields.title;
+      if (row.pending) li.dataset.pending = "";
+      const button = Object.assign(document.createElement("button"), { className: "tick", disabled: !mayTick });
+      button.setAttribute("aria-label", `Finish ${row.fields.title}`);
+      button.onclick = () => molten.move("Chore", row.id, "finish", {}, { optimistic: (f) => ({ ...f, status: "Done", done_by: me.viewer.id }) }).catch(() => {});
+      li.append(button, Object.assign(document.createElement("span"), { textContent: row.fields.title }));
+      return li;
+    }));
+    $("more").hidden = open.length <= 4;
+    $("more").textContent = `and ${open.length - 4} more`;
+    molten.resize(document.body.offsetHeight);
+  });
+})();
+</script>
+</body>
+</html>

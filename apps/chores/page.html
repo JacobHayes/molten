@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Chores</title>
+<link rel="stylesheet" href="/apps/molten/ui/page.css">
+<style>
+  body { background: var(--bg); }
+  main { width: min(620px, 100%); margin: 0 auto; padding: var(--gap); display: grid; gap: 18px; }
+  h1 { font: 600 26px/1.15 ui-serif, "Iowan Old Style", Georgia, serif; }
+  h2 { font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin-bottom: 8px; }
+  ul { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+  ul:empty { display: none; }
+  li { display: flex; align-items: center; gap: 10px; padding: 8px 12px; }
+  li + li { border-top: 1px solid var(--line); }
+  li[data-pending] { opacity: 0.55; }
+  li .title { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  li[data-status="Done"] .title { text-decoration: line-through; color: var(--muted); }
+  .tick { width: 26px; height: 26px; min-height: 0; padding: 0; border-radius: 50%; justify-content: center; flex: none; }
+  li[data-status="Done"] .tick { background: var(--here); border-color: var(--here); color: var(--surface); }
+  small { color: var(--muted); white-space: nowrap; }
+  form { display: flex; gap: 8px; }
+  form input { flex: 1; }
+</style>
+</head>
+<body>
+<main>
+  <header><h1>Chores</h1><p class="quiet" id="who"></p></header>
+  <form id="add" hidden><input name="title" maxlength="80" required placeholder="Something that needs doing" aria-label="A new chore"><button class="primary">Add</button></form>
+  <p class="error" id="error" role="alert" hidden></p>
+  <section><h2>To do</h2><ul id="open"></ul><p class="quiet" id="none" hidden>Nothing to do.</p></section>
+  <section id="done-section" hidden><h2>Done</h2><ul id="done"></ul></section>
+</main>
+<script src="/apps/molten/ui/bridge.js"></script>
+<script>
+(async () => {
+  const $ = (id) => document.getElementById(id);
+  const me = await molten.ready;
+  $("who").textContent = `${me.place.title} · you are ${me.viewer.role === "viewer" ? "watching" : `a${/^[ae]/.test(me.viewer.role) ? "n" : ""} ${me.viewer.role}`}`;
+
+  // What this viewer's role lets them do at all. A refusal for any other reason is about one chore's state.
+  const asked = await molten.can(["add", "finish", "drop"].map((move) => ({ record: "Chore", move, input: move === "add" ? { title: "x" } : {} })));
+  const [mayAdd, mayTick, mayDrop] = asked.map((a) => a.allowed || a.code !== "not_allowed");
+  $("add").hidden = !mayAdd;
+
+  const fail = (error) => { $("error").textContent = error.why ?? "That did not work."; $("error").hidden = false; };
+  const act = (work) => { $("error").hidden = true; work().catch(fail); };
+
+  $("add").addEventListener("submit", (event) => {
+    event.preventDefault();
+    const title = event.target.title.value.trim();
+    if (!title) return;
+    event.target.reset();
+    act(() => molten.move("Chore", molten.newId(), "add", { title }, { optimistic: { status: "Open", title, done_by: null, created: Date.now() } }));
+  });
+
+  function item(row) {
+    const { status, title, done_by } = row.fields;
+    const li = document.createElement("li");
+    li.dataset.status = status;
+    li.dataset.chore = title;
+    if (row.pending) li.dataset.pending = "";
+    const tick = document.createElement("button");
+    tick.className = "tick";
+    tick.textContent = status === "Done" ? "✓" : "";
+    tick.setAttribute("aria-label", status === "Done" ? `Reopen ${title}` : `Finish ${title}`);
+    tick.disabled = !mayTick;
+    tick.onclick = () => act(() => status === "Done"
+      ? molten.move("Chore", row.id, "reopen", {}, { optimistic: (f) => ({ ...f, status: "Open", done_by: null }) })
+      : molten.move("Chore", row.id, "finish", {}, { optimistic: (f) => ({ ...f, status: "Done", done_by: me.viewer.id }) }));
+    const text = document.createElement("span");
+    text.className = "title";
+    text.textContent = title;
+    li.append(tick, text);
+    if (done_by) li.append(Object.assign(document.createElement("small"), { textContent: me.people[done_by]?.name ?? "Somebody" }));
+    if (mayDrop) {
+      const drop = Object.assign(document.createElement("button"), { className: "plain", textContent: "✕" });
+      drop.setAttribute("aria-label", `Take ${title} off the list`);
+      drop.onclick = () => act(() => molten.move("Chore", row.id, "drop", {}, { optimistic: (f) => ({ ...f, status: "Dropped" }) }));
+      li.append(drop);
+    }
+    return li;
+  }
+
+  molten.watch("Chore", (rows) => {
+    const by = (status) => rows.filter((r) => r.fields.status === status).sort((a, b) => a.fields.created - b.fields.created);
+    $("open").replaceChildren(...by("Open").map(item));
+    $("done").replaceChildren(...by("Done").map(item));
+    $("none").hidden = by("Open").length > 0;
+    $("done-section").hidden = by("Done").length === 0;
+  });
+})();
+</script>
+</body>
+</html>

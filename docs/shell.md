@@ -27,7 +27,7 @@ A slot is a part of the screen that a forge hands to a page of one of its apps. 
 
 | Slot | Where it is | If it is empty |
 | --- | --- | --- |
-| `ask` | At the foot of every screen of the forge. Whatever fills it is "the agent" | Nothing is there. An admin sees a line that points to Manage |
+| `ask` | At the foot of every screen of the forge. Whatever fills it is "the agent". A new forge has the Agent app there | Nothing is there. An admin sees a line that points to Manage |
 | `home` | In place of the people, widgets and apps of the home screen. The bar, what waits for a yes and the ask slot stay | The shell's own home screen |
 
 The look is the third thing a forge hands over, by the theme contract and not by a page: see
@@ -43,8 +43,17 @@ The look is the third thing a forge hands over, by the theme contract and not by
 3. The page is shown in the slot, in the same sandboxed frame as anywhere else, and `molten.ready` tells it its
    `kind` (`ask` or `home`). It is no longer a tile or a tab as well.
 
+A new forge asks for a copy of the Agent app ([`apps/agent`](../apps/agent)), which the steward installs as
+`agent_<forge id>` with its page `ask` in the ask slot. An admin may put another page there, or none.
+
+A widget, and the page in the ask slot, say how tall they want to be with `molten.resize(height)`: between 60 and
+640 CSS pixels, and in the ask slot never most of the screen. There, `molten.resize(0)` takes the page off the screen altogether: the strip
+has no height, no edge, and nothing to tab into, while the page goes on running and is back as soon as it asks
+for a height again. The Agent app does that while its own screen is open.
+
 A page in the ask slot usually asks for model runs ([model-runs.md](model-runs.md)): `molten.agent.run` and
-`watch` for the conversation, `molten.agent.status()` for whether anything would pay for a run,
+`watch` for the conversation, `molten.agent.thread` for a conversation that its owner shares and pays for,
+`molten.agent.status()` for whether anything would pay for a run,
 `molten.navigate({ settings: true })` to send somebody to connect a model, and `molten.looking()` for the app and
 page that are open above it. It gets no more rights than any page: its runs reach beyond its own app only if an
 admin let that app's agent act forge-wide.

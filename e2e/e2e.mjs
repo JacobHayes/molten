@@ -1,28 +1,31 @@
 // The whole of Molten, from a fresh install, in real browsers without a head. The model is stood in for by
-// `stub-harness.mjs`, which uses the agent's real tools, so each run does the same. The agent app and the installer
-// of templates are stood in for too: `fixtures/helper` is the least an app needs to fill the ask slot, put on the
-// node from outside as the owner's own agent would, and the check says what the installer would say.
+// `stub-harness.mjs`, which uses the agent's real tools, so each run does the same. Everything else is what runs
+// for real: the steward installs the Agent app into each new forge, and that app's page is what is asked through.
 //
-//   An owner claims the install and makes a forge. Nothing answers questions there until an app fills the ask slot
-//   and somebody has connected a model: the key is sealed in the browser, and the runner alone opens it. A second
-//   person joins by invite with only a name, has no provider until the owner lends hers and an admin picks it, and
-//   then asks too. The agent builds an app, which appears as it is built. Each sees the other's moves and that they
-//   are here. What a role does not allow is refused, for a person and for the agent acting for them, and the
-//   agent's refused move waits for somebody who may make it. A role that changes counts at the next request, with
-//   the same token. People leave and are removed, forges are made, an app is taken out and put back, a page fills
-//   the home slot, a template is asked for with its agent's reach agreed to, and a phone signs in by a device
-//   link. Agents from outside come with a key that their person gave them.
+//   An owner claims the install and makes a forge, which has the Agent app at the foot of its screens a moment
+//   later. It says that no provider is connected until somebody connects one: the key is sealed in the browser,
+//   and the runner alone opens it. A second person joins by invite with only a name, has no provider until the
+//   owner lends hers and an admin picks it, and then asks too. The agent builds an app, which appears as it is
+//   built. Each sees the other's moves and that they are here. What a role does not allow is refused, for a person
+//   and for the agent acting for them, and the agent's refused move waits for somebody who may make it. A role
+//   that changes counts at the next request, with the same token. People leave and are removed, forges are made,
+//   an app is taken out and put back, an admin installs another app from the catalog with its agent's reach agreed
+//   to and has its pages fill the ask slot and the home slot instead, and a phone signs in by a device link. Agents
+//   from outside come with a key that their person gave them.
 //
-// Screenshots go to MOLTEN_SHOTS, or `.molten/e2e/`.
+// What the Agent app does inside its own page (conversations, sharing, rich replies) is `apps/agent/e2e.mjs`'s.
+// `fixtures/helper` is a second, small app that can fill the slots, offered by the catalog of this stack alone.
+//
+// Pictures of a failure go to MOLTEN_SHOTS, or `.molten/e2e/`. Nothing is written elsewhere.
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { BUILT_IN, compile } from "../shell/js/theme.js";
-import { ask, asked, asking, connectModel, file, invite, menu, open, root, start } from "./lib.mjs";
+import { ask, askBox, asked, asking, connectModel, file, invite, menu, noProvider, open, outsideAgent, root, start, steps } from "./lib.mjs";
 
 const shots = process.env.MOLTEN_SHOTS ?? join(root, ".molten/e2e");
 mkdirSync(shots, { recursive: true });
-const { stack, stop, node, deploy, asSteward, person, record } = await start(Number(process.env.MOLTEN_E2E_PORT ?? 18044));
+const { stack, stop, node, deploy, person, record } = await start(Number(process.env.MOLTEN_E2E_PORT ?? 18044), { templates: [join(root, "e2e/fixtures/helper")] });
 const step = (text) => console.log(`ok  ${text}`);
 
 const pageOf = (page) => page.frameLocator("main.stage iframe");
@@ -32,8 +35,9 @@ const openApp = async (page, app = "chores") => {
   await open(page);
   await page.locator(`[data-app="${app}"]`).getByRole("link", { name: "Open" }).click();
 };
-/** The frame of the app's own page that a person has open, to run something in as that page. */
-const stage = async (page) => (await page.locator("main.stage iframe").elementHandle()).contentFrame();
+/** The frame of a page that a person has on screen, to run something in as that page. */
+const frameOf = async (page, selector) => (await page.locator(selector).elementHandle()).contentFrame();
+const stage = (page) => frameOf(page, "main.stage iframe");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function until(what, look, ms = 15_000) {
   for (const end = Date.now() + ms; ;) {
@@ -56,20 +60,6 @@ const tokenOf = async (page, app) => {
   const answer = await page.context().request.post(`${stack.url.gateway}/auth/token`, { data: { app } });
   return { status: answer.status(), ...(await answer.json().catch(() => ({}))) };
 };
-/** Have a person give an agent of their own a key, and read from the settings they are shown how it is used. */
-async function agentOf(page, name) {
-  await open(page, "settings");
-  await page.getByLabel("What the agent is called").fill(name);
-  await page.getByRole("button", { name: "Make a key" }).click();
-  const { url, headers } = JSON.parse(await page.getByLabel("MCP settings").inputValue()).mcpServers.molten;
-  let calls = 0;
-  /** One tool call of that agent, from outside. Answers the HTTP status, and whether the tool did what was asked. */
-  return async (tool, args) => {
-    const answer = await fetch(url, { method: "POST", headers: { ...headers, "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: ++calls, method: "tools/call", params: { name: tool, arguments: args } }) });
-    const said = await answer.json().catch(() => null);
-    return { status: answer.status, ok: answer.ok && said?.result?.isError !== true, text: said?.result?.content?.map((c) => c.text).join("\n") ?? JSON.stringify(said) };
-  };
-}
 /** The colour a theme has for something, as a browser says a colour. */
 const shade = (theme, scheme, name) => {
   const hex = compile(theme)[scheme][name];
@@ -107,46 +97,25 @@ try {
   await late.context().close();
   step("the owner link works once");
 
-  // ---- Nothing fills the ask slot yet
-  await ada.locator("[data-ask-hint]").waitFor();
-  assert.equal(await ada.locator("[data-slot-ask]").count(), 0, "the shell has no agent of its own");
-  await ada.locator("[data-ask-hint]").getByRole("link").click();
-  await ada.locator('main[data-screen="manage"]').waitFor();
-  // A new forge wants the agent app. With no installer here it stays wanted, and that is shown.
-  await ada.locator('[data-template="agent"][data-state="wanted"]').waitFor();
-  await asSteward("Template", "agent", "list", { title: "Agent", summary: "Ask for things, and have apps built.", wide: true, fills: "ask=ask" });
-  await asSteward("Template", "notes", "list", { title: "Field notes", summary: "Notes that an agent files for you.", wide: true, fills: "" });
-  await ada.locator('[data-template="agent"][data-state="wanted"]', { hasText: "Agent" }).waitFor();
-  step("an admin with nothing in the ask slot is pointed to Manage, where the forge's wanted app shows as on its way");
-
-  // The app that fills the slot comes in from outside, as the install's owner may have it, under the name that a
-  // forge's copy of a template has.
-  const agentApp = await deploy({
-    source: file("e2e/fixtures/helper/helper.blood"), name: `agent_${forge}`,
-    pages: [{ name: "ask", title: "Ask", kind: "widget", html: file("e2e/fixtures/helper/ask.html") }, { name: "front", title: "Front", kind: "page", html: file("e2e/fixtures/helper/front.html") }],
-  });
-  await ada.getByLabel("An app deployed from outside, by name").fill(agentApp);
-  await ada.getByRole("button", { name: "Offer" }).click();
-  await ada.getByRole("button", { name: "Add Agent" }).click();
-  const agentRow = ada.locator(`[data-app-row="${agentApp}"]`);
-  await agentRow.waitFor();
-  assert.match(await agentRow.innerText(), /^Agent\b/, "a forge's copy of a template is called as the template is");
-  await ada.locator(`[data-slot-pick="ask"] option[value="${agentApp}/ask"]`).waitFor({ state: "attached" });
-  await ada.locator('[data-slot-pick="ask"]').selectOption(`${agentApp}/ask`);
-  await asking(ada).getByLabel("Ask the agent").waitFor();
-  await asSteward("Forge", forge, "installed", { template: "agent", app: "", fills: "", with: "" });
+  // ---- The Agent app, which a new forge has without anybody asking
+  const agentApp = `agent_${forge}`;
+  await ada.locator(`[data-slot-ask="${agentApp}"]`).waitFor();
+  assert.equal(await ada.locator("[data-ask-hint]").count(), 0, "nobody is pointed to Manage for an agent that is there");
+  assert.equal(await ada.locator(`[data-widget^="${agentApp}/"]`).count(), 0, "the page in the ask slot is not a tile on the home screen as well");
+  await ada.locator(`[data-app="${agentApp}"]`, { hasText: "Agent" }).getByRole("link", { name: "Open" }).waitFor();
+  await open(ada, "manage");
   await ada.locator('[data-template="agent"][data-state="installed"]').waitFor();
-  await open(ada);
-  assert.equal(await ada.locator("[data-ask-hint]").count(), 0);
-  await ada.locator(`[data-app="${agentApp}"]`, { hasText: "Agent" }).getByRole("link", { name: "Front" }).waitFor();
-  assert.equal(await ada.locator(`[data-widget="${agentApp}/ask"]`).count(), 0, "the page in the ask slot is not a tile on the home screen as well");
-  step("an admin puts a page of one of the forge's apps in the ask slot, and it is at the foot of the screen");
+  const agentRow = ada.locator(`[data-app-row="${agentApp}"]`);
+  assert.match(await agentRow.innerText(), /^Agent\b/, "a forge's copy of a template is called as the template is");
+  await ada.locator(`[data-app-row="${agentApp}"][data-wide]`).waitFor();
+  assert.equal(await ada.locator('[data-slot-pick="ask"]').inputValue(), `${agentApp}/ask`);
+  step("a new forge has the Agent app at the foot of its screens, installed by the steward and trusted to act forge-wide");
 
   // ---- A provider connection
-  const unpaid = await ask(ada, "Who pays?");
-  assert.equal(await unpaid.getAttribute("data-status"), "Failed", "a run without a provider fails");
-  await asking(ada).locator("body[data-connected=false]").waitFor();
-  await asking(ada).getByRole("button", { name: "Connect one" }).click();
+  await open(ada);
+  await noProvider(ada).waitFor();
+  assert.equal(await askBox(ada).count(), 0, "nothing is asked where nothing would pay for it");
+  await noProvider(ada).getByRole("button").click();
   await ada.locator('main[data-screen="settings"]').waitFor();
   assert.equal(await ada.locator("[data-pays]").getAttribute("data-pays"), "");
   const add = ada.locator('[data-models="add"]');
@@ -154,6 +123,10 @@ try {
   assert.equal(await add.getByLabel("Base address").inputValue(), "https://openrouter.ai/api/v1", "a provider that is picked says where it is");
   // The stand-in calls no provider, so it is given no address to look up.
   await add.getByLabel("Base address").fill("");
+  // What the browser sends while the key is typed and kept: the key itself is in none of it.
+  const sent = [];
+  ada.on("request", (request) => sent.push(`${request.url()} ${request.postData() ?? ""}`));
+  ada.on("websocket", (socket) => socket.on("framesent", (frame) => sent.push(String(frame.payload))));
   const adasKey = await connectModel(ada, { title: "Ada's key", model: "stub-1", key: "adas-secret" });
   assert.equal(await adasKey.getAttribute("data-checked"), "ok", "the runner tried the connection, and says that it works");
   const connection = await adasKey.getAttribute("data-connection");
@@ -161,20 +134,22 @@ try {
   assert.equal(await add.getByLabel("Key").inputValue(), "", "the key is gone from the field");
   const kept = await ada.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }, document.documentElement.outerHTML]));
   assert.ok(!kept.includes("adas-secret"), "and from everything the page keeps");
-  const record = await ada.evaluate(async (id) => {
+  assert.ok(sent.some((said) => said.includes(connection)) && !sent.some((said) => said.includes("adas-secret")), "what left the browser was sealed");
+  const stored = await ada.evaluate(async (id) => {
     const { token } = await (await fetch("/auth/session", { method: "POST" })).json();
     return (await fetch(`/api/automatons/molten_system/tdata/Connection('${id}')`, { headers: { Authorization: `Bearer ${token}` } })).text();
   }, connection);
-  assert.ok(record.includes("Ada's key") && !record.includes("adas-secret") && !JSON.parse(record).fields.sealed, "its owner reads the connection back, without the key and without the sealed text");
+  assert.ok(stored.includes("Ada's key") && !stored.includes("adas-secret") && !JSON.parse(stored).fields.sealed, "its owner reads the connection back, without the key and without the sealed text");
+  // The page in the slot finds out by itself that there is a provider now.
+  await askBox(ada).waitFor();
   await ask(ada, "Remember for later that the heron stands in the reeds by the old mill pond until the evening comes, and that the boat is moored on the far side");
   const paid = await ask(ada, "Who pays?");
-  assert.match(await paid.locator(".reply").innerText(), /stub-1.*adas-secret/, "the runner opened what the browser sealed");
-  await ada.screenshot({ path: join(shots, "settings.png"), fullPage: true });
+  assert.match(await paid.innerText(), /stub-1[\s\S]*adas-secret/, "the runner opened what the browser sealed");
 
   await ada.getByLabel("Model of Ada's key").selectOption("stub-2");
   await adasKey.locator('option[value="stub-2"][selected]').waitFor({ state: "attached" });
   await adasKey.and(ada.locator('[data-checked="ok"]')).waitFor();
-  assert.match(await (await ask(ada, "Who pays?")).locator(".reply").innerText(), /stub-2/, "the model that is picked from those the provider lists is the one that answers");
+  assert.match(await (await ask(ada, "Who pays?")).innerText(), /stub-2/, "the model that is picked from those the provider lists is the one that answers");
   const wrong = await connectModel(ada, { title: "Mistyped", model: "stub-1", key: "a key that is wrong" });
   assert.equal(await wrong.getAttribute("data-checked"), "no", "a connection that does not work says so");
   await ada.getByRole("button", { name: "Remove Mistyped" }).click();
@@ -186,30 +161,39 @@ try {
   step("a model is connected in the shell's settings: the key is sealed in the browser, the runner opens it, and its models are picked from");
 
   const told = await asked(ada, "Slowly now: what did I ask before?");
-  await told.and(asking(ada).locator('[data-status="Running"]')).locator(".reply:not(:empty)").waitFor();
-  const partial = await told.locator(".reply").innerText();
-  await told.and(asking(ada).locator('[data-status="Done"]')).waitFor();
-  const whole = await told.locator(".reply").innerText();
-  assert.ok(whole.length > partial.length && whole.startsWith(partial.slice(0, 20)), "an answer is shown while it is written");
-  assert.deepEqual(JSON.parse(await asking(ada).locator("body").getAttribute("data-looking")), { app: null, page: null });
+  const lengths = [];
+  while (lengths.length < 600 && (await told.getAttribute("data-status")) !== "Done") {
+    lengths.push((await told.innerText()).length);
+    await sleep(100);
+  }
+  assert.ok(new Set(lengths).size >= 3, `an answer is shown while it is written: ${lengths}`);
+  assert.match(await told.innerText(), /heron stands in the reeds/, "and the agent was told what was asked before in the conversation");
   step("what is asked through the slot is answered in it, as the model writes");
 
   // ---- The agent builds an app
+  await open(ada, "manage");
+  await ada.getByLabel("Let the agent of Agent act in every app of this forge").uncheck();
+  await ada.locator(`[data-app-row="${agentApp}"]:not([data-wide])`).waitFor();
+  assert.ok(Number(await agentRow.locator("[data-used]").getAttribute("data-used")) > 0, "what an app's runs used is counted for it");
+  // A page reads whether its agent may act forge-wide when it loads.
+  await ada.reload();
   await open(ada);
-  const narrow = await ask(ada, "Build us a chores app");
-  assert.equal(await narrow.getAttribute("data-status"), "Done");
-  assert.equal(await ada.locator('[data-app="chores"]').count(), 0, "an app's agent builds nothing until an admin lets it act in the forge");
+  await askBox(ada).waitFor();
+  await ask(ada, "Build us a chores app");
+  await sleep(500);
+  assert.equal(await ada.locator('[data-app="chores"]').count(), 0, "an app's agent builds nothing unless an admin lets it act in the forge");
   await open(ada, "manage");
   await ada.getByLabel("Let the agent of Agent act in every app of this forge").check();
   await ada.locator(`[data-app-row="${agentApp}"][data-wide]`).waitFor();
-  assert.ok(Number(await agentRow.locator("[data-used]").getAttribute("data-used")) > 0, "what an app's runs used is counted for it");
+  await ada.reload();
   await open(ada);
+  await askBox(ada).waitFor();
   const built = await ask(ada, "Build us a chores app");
-  assert.equal(await built.locator('.steps li[data-outcome="ok"]').count(), 3, `the run says what the agent did: ${await built.innerText()}`);
+  assert.equal(await steps(built, "ok").count(), 3, `the run says what the agent did: ${await built.innerText()}`);
   await ada.locator('[data-app="chores"]').waitFor();
   await widget(ada).getByText("chores to do").waitFor();
   assert.equal((await fetch(`${stack.url.gateway}/apps/chores/ui/`)).status, 404, "a private app has no page for a stranger");
-  step("once an admin lets its agent act forge-wide, the owner asks for an app, and it is on the home screen with its widget, for the forge alone");
+  step("the owner asks for an app, and it is on the home screen with its widget, for the forge alone; not while the agent is held to its own app");
 
   // ---- A second person
   const bo = await joins(await invite(ada, "viewer"), "Bo");
@@ -226,8 +210,10 @@ try {
   step("each sees that both are here");
 
   // ---- Whose connection pays
-  assert.equal(await (await ask(bo, "Who pays?")).getAttribute("data-status"), "Failed", "nobody's connection pays for somebody else");
-  await open(bo, "settings");
+  await noProvider(bo).waitFor();
+  assert.equal(await askBox(bo).count(), 0, "nobody's connection pays for somebody else");
+  await noProvider(bo).getByRole("button").click();
+  await bo.locator('main[data-screen="settings"]').waitFor();
   assert.equal(await bo.locator("[data-pays]").getAttribute("data-pays"), "");
   assert.equal(await bo.locator("[data-share-pick]").count(), 0, "only an admin picks what the forge shares");
   assert.equal(await bo.locator('[data-models="add"]').getByRole("button", { name: "Claude Code" }).count(), 0, "and only the install's owner is offered a kind that runs on the host");
@@ -237,9 +223,10 @@ try {
   assert.equal(await bo.locator("[data-pays]").getAttribute("data-pays"), "", "lending alone shares nothing");
   await ada.locator("[data-share-pick]").selectOption(connection);
   await bo.locator(`[data-pays="${connection}"]:not([data-pays-own])`).waitFor();
-  assert.match(await (await ask(bo, "Who pays?")).locator(".reply").innerText(), /adas-secret/, "once an admin picks a lent connection, it pays for whoever has none");
+  await askBox(bo).waitFor();
+  assert.match(await (await ask(bo, "Who pays?")).innerText(), /adas-secret/, "once an admin picks a lent connection, it pays for whoever has none");
   assert.equal(await bo.locator("[data-connection]").count(), 0, "which does not make it theirs to change");
-  step("somebody without a provider is refused, until the owner of a connection lends it and an admin picks it for the forge");
+  step("somebody without a provider is told so and asks nothing, until the owner of a connection lends it and an admin picks it for the forge");
 
   // ---- What the forge looks like
   const { graticule, ember } = BUILT_IN;
@@ -290,6 +277,24 @@ try {
   await bo.getByLabel("Theme for you").selectOption({ index: 0 });
   await bo.getByRole("button", { name: "As my device" }).click();
   await wears("and everyone's in it", widget(bo), dusk, "light");
+  assert.equal(await ada.locator("[data-theme-hard]").count(), 0, "a theme that reads well has no warning");
+
+  // A theme whose quiet text is nearly the colour of its paper is the forge's all the same, and the picker says
+  // which pairs are hard to read.
+  const faint = { tokens: { "color-muted": "#e9eef3" } };
+  const look = ada.locator('[data-manage="look"]');
+  await look.getByLabel("What it is called").fill("Faint");
+  await look.getByLabel("Its values, as JSON").fill(JSON.stringify(faint));
+  await look.getByRole("button", { name: "Keep it" }).click();
+  await look.locator("li[data-theme]", { hasText: "Faint" }).waitFor();
+  await ada.getByLabel("Theme of this forge").selectOption({ label: "Faint" });
+  await look.locator("[data-theme-hard]").waitFor();
+  assert.equal(Number(await look.locator("[data-theme-hard]").getAttribute("data-theme-hard")), compile(faint).hard.length, "each pair that is hard to read is counted");
+  await until("the theme being on the screen", async () => (await look.locator(".quiet").first().evaluate((el) => getComputedStyle(el).color)) === shade(faint, "light", "color-muted"));
+  await menu(bo);
+  await bo.locator('[data-look="mine"] [data-theme-hard]').waitFor();
+  await ada.getByRole("button", { name: "Let go of Faint" }).click();
+  await look.locator("[data-theme-hard]").waitFor({ state: "detached" });
   const stranger = await person();
   await stranger.goto(`${stack.url.gateway}/apps/molten/ui/`);
   await stranger.getByText("Nothing here yet").waitFor();
@@ -305,12 +310,11 @@ try {
   await menu(bo);
   await bo.getByLabel("You", { exact: true }).click();
   assert.deepEqual(strays, [], "no app was asked for themes that it does not keep");
-  step("an app offers themes as records and a forge keeps its own, an admin picks one, and only its plain values are used");
+  step("an app offers themes as records and a forge keeps its own, an admin picks one, only its plain values are used, and one that is hard to read is shown with a warning");
 
   // ---- Moves, by hand and through the agent
   await openApp(ada);
-  await (await ask(ada, 'Add "Take out the bins"')).locator('.steps li[data-outcome="ok"]').waitFor();
-  assert.deepEqual(JSON.parse(await asking(ada).locator("body").getAttribute("data-looking")), { app: "chores", page: null }, "the page in the slot is told what the person has open");
+  await steps(await ask(ada, 'Add "Take out the bins"'), "ok").waitFor();
   await pageOf(ada).locator('li[data-chore="Take out the bins"]').waitFor();
   await widget(bo).locator('li[data-chore="Take out the bins"]').waitFor();
   step("a chore that the owner has the agent add shows in her page and in the viewer's widget, without a reload");
@@ -321,9 +325,9 @@ try {
   const tried = await (await stage(bo)).evaluate(() => molten.move("Chore", molten.newId(), "add", { title: "Sneaked in" }).then(() => "made", (error) => error.status));
   assert.equal(tried, 403, "the node refuses a viewer the move that an admin just made");
   const denied = await ask(bo, 'Add "Feed the cat"');
-  await denied.locator('.steps li[data-outcome="refused"][data-ask]').waitFor();
+  await steps(denied, "refused").waitFor();
   const strayed = await ask(bo, "Look into molten_system");
-  await strayed.locator('.steps li[data-outcome="refused"]').waitFor();
+  await steps(strayed, "refused").waitFor();
   const reached = await (await stage(bo)).evaluate(async () => {
     const outcome = async (work) => { try { return await work(); } catch { return "blocked"; } };
     return {
@@ -346,7 +350,6 @@ try {
   await open(ada);
   const waits = ada.locator("[data-asks] li", { hasText: "Bo" });
   await waits.waitFor();
-  await ada.screenshot({ path: join(shots, "approval.png") });
   await waits.getByRole("button", { name: "Do it" }).click();
   await ada.locator("[data-asks]").waitFor({ state: "detached" });
   await widget(bo).locator('li[data-chore="Feed the cat"]').waitFor();
@@ -389,7 +392,7 @@ try {
   await widget(cy).locator("body").waitFor();
 
   // ---- Agents from outside, each with a key that its person gave it
-  const cys = await agentOf(cy, "Cy's laptop");
+  const cys = await outsideAgent(cy, "Cy's laptop");
   const stamped = await cys("use_app", { app: "chores", thing: "Chore", move: "add", input: { title: "Buy stamps" }, why: "Cy asked for it." });
   assert.ok(stamped.ok, `an editor's agent adds a chore: ${stamped.text}`);
   await open(ada);
@@ -398,13 +401,13 @@ try {
   assert.equal(repaged.ok, false, "an editor's agent changes no more of the app than an editor may");
   assert.equal((await cys("inspect_app", { app: "molten_system" })).ok, false, "and reaches nothing but the apps its key is for");
 
-  const adas = await agentOf(ada, "Ada's desktop");
+  const adas = await outsideAgent(ada, "Ada's desktop");
   const surface = async () => (await node(checkAdmin(), "GET", "/automatons/chores/surfaces")).body.surface_version;
   const before = await surface();
   const paged = await adas("set_app_interface", { app: "chores", files: { "index.html": file("apps/chores/page.html") }, why: "The same page, put there from outside." });
   assert.ok(paged.ok, `an admin's agent changes the app: ${paged.text}`);
   assert.ok(await surface() > before, "and the app has a new version of its page");
-  step("agents from outside use and change an app over the gateway's /mcp, each with its person's role and for that forge's apps alone");
+  step("agents from outside use and change an app with the key and address that Settings gave their person, each with that person's role and for that forge's apps alone");
 
   await ada.locator("[data-connect] li", { hasText: "Ada's desktop" }).getByRole("button", { name: "Take back" }).click();
   await ada.locator("[data-connect] li", { hasText: "Ada's desktop" }).waitFor({ state: "detached" });
@@ -425,11 +428,11 @@ try {
   await deploy({ source: file("apps/palette/palette.blood"), name: "ledger" });
   await open(ada);
   const squat = await ask(ada, "Build an app called ledger");
-  assert.equal(await squat.locator('.steps li[data-outcome="ok"]').count(), 0, `the agent built nothing: ${await squat.innerText()}`);
+  assert.equal(await steps(squat, "ok").count(), 0, `the agent built nothing: ${await squat.innerText()}`);
   assert.equal(await ada.locator('[data-app="ledger"]').count(), 0, "the forge does not get an app that was somebody's already");
   assert.equal((await tokenOf(ada, "ledger")).status, 403, "and nobody in it gets a token for it");
   const fresh = await ask(ada, "Build an app called errands");
-  await fresh.locator('.steps li[data-outcome="ok"]').waitFor();
+  await steps(fresh, "ok").waitFor();
   assert.equal((await tokenOf(ada, "errands")).status, 200, "an app that the agent built is the forge's once it is built");
   await ada.locator('[data-app="errands"]').waitFor();
   await open(ada, "manage");
@@ -446,15 +449,61 @@ try {
   await widget(ada).locator('li[data-chore="Buy stamps"]').waitFor();
   step("an app that is taken out of a forge is offered back to it, and added again");
 
+  // An app that was deployed from outside is offered by name, by the install's owner, and added.
   await open(ada, "manage");
-  await ada.locator('[data-slot-pick="home"]').selectOption(`${agentApp}/front`);
+  await ada.getByLabel("An app deployed from outside, by name").fill("ledger");
+  await ada.getByRole("button", { name: "Offer" }).click();
+  await ada.getByRole("button", { name: "Add Ledger" }).click();
+  await ada.locator('[data-app-row="ledger"]').waitFor();
+  assert.equal((await tokenOf(ada, "ledger")).status, 200);
+  await ada.getByRole("button", { name: "Remove Ledger" }).click();
+  await ada.locator('[data-app-row="ledger"]').waitFor({ state: "detached" });
+  step("an app that the install's owner deployed from outside comes into a forge when she names it");
+
+  // Another app from the catalog, whose agent would act forge-wide: that takes a yes of its own.
+  const helper = ada.locator('[data-template="helper"]');
+  const helperApp = `helper_${forge}`;
+  await helper.getByRole("button", { name: "Install Helper" }).click();
+  await sleep(300);
+  assert.equal(await helper.getAttribute("data-state"), "offered", "a template whose agent would act forge-wide is not asked for without the admin's yes to that");
+  await helper.getByRole("checkbox").check();
+  await helper.getByRole("button", { name: "Install Helper" }).click();
+  await ada.locator('[data-template="helper"][data-state="installed"]').waitFor();
+  await ada.locator(`[data-app-row="${helperApp}"][data-wide]`).waitFor();
+  assert.equal(await ada.locator('[data-slot-pick="ask"]').inputValue(), `${agentApp}/ask`, "what is installed takes no slot that something fills");
+  const chores = ada.locator('[data-template="chores"]');
+  assert.equal(await chores.getByRole("checkbox").count(), 0, "a template that asks for no such reach has nothing to agree to");
+  assert.equal(await chores.getAttribute("data-state"), "offered", "the app the agent built here is the forge's own, and no copy of the catalog's");
+  step("an admin installs an app from the catalog, saying yes to its agent's reach in so many words, and the forge has a copy of its own");
+
+  // What fills a slot is the admins' to say: another app's page, or nothing.
+  await ada.locator(`[data-slot-pick="ask"] option[value="${helperApp}/ask"]`).waitFor({ state: "attached" });
+  await ada.locator('[data-slot-pick="ask"]').selectOption(`${helperApp}/ask`);
+  await ada.locator(`[data-slot-ask="${helperApp}"]`).waitFor();
+  assert.match(await (await ask(ada, "Who pays?")).innerText(), /stub-2/, "whatever fills the slot asks for runs the same way");
+  assert.deepEqual(JSON.parse(await asking(ada).locator("body").getAttribute("data-looking")), { app: null, page: null });
+  await openApp(ada);
+  await ask(ada, "Who pays?");
+  assert.deepEqual(JSON.parse(await asking(ada).locator("body").getAttribute("data-looking")), { app: "chores", page: null }, "the page in the slot is told what the person has open");
+  // A page in the ask slot that asks for no height takes no room at all, and is back when it asks for some.
+  const strip = ada.locator("[data-slot-ask]");
+  const inStrip = await frameOf(ada, "[data-slot-ask] iframe");
+  const tall = (await strip.boundingBox()).height;
+  assert.ok(tall >= 60);
+  await inStrip.evaluate(() => molten.resize(0));
+  await until("the strip taking no room", async () => (await strip.boundingBox()).height === 0);
+  await inStrip.evaluate(() => molten.resize(5000));
+  await until("the strip being back, and no taller than it may be", async () => (await strip.locator("iframe").evaluate((frame) => frame.style.height)) === "640px" && (await strip.boundingBox()).height > tall);
+  await inStrip.evaluate((height) => molten.resize(height), tall);
+
+  await open(ada, "manage");
+  await ada.locator('[data-slot-pick="home"]').selectOption(`${helperApp}/front`);
   await open(ada);
   const front = ada.frameLocator("[data-slot-home] iframe");
   await front.locator('body[data-kind="home"]').getByRole("heading", { name: "Hayes house" }).waitFor();
   assert.equal(await ada.locator("[data-people], [data-widgets], [data-app]").count(), 0, "a page in the home slot is there in place of the shell's people, widgets and apps");
   await ada.getByLabel("You", { exact: true }).waitFor();
-  await asking(ada).getByLabel("Ask the agent").waitFor();
-  await ada.screenshot({ path: join(shots, "home-slot.png") });
+  await askBox(ada).waitFor();
   await open(ada, "manage");
   await ada.locator('[data-slot-pick="home"]').selectOption("");
   await ada.locator('[data-slot-pick="ask"]').selectOption("");
@@ -462,27 +511,16 @@ try {
   await ada.locator("[data-people]").waitFor();
   await ada.locator("[data-ask-hint]").waitFor();
   assert.equal(await ada.locator("[data-slot-ask]").count(), 0, "and a slot that is emptied is empty");
-  await ada.locator(`[data-widget="${agentApp}/ask"]`).waitFor();
+  await ada.locator(`[data-widget="${helperApp}/ask"]`).waitFor();
   const dee = await joins(await invite(ada, "viewer"), "Dee");
   await dee.locator('[data-app="chores"]').waitFor();
   assert.equal(await dee.locator("[data-ask-hint], [data-slot-ask]").count(), 0, "somebody who could put nothing in the ask slot is told nothing about it");
   await dee.context().close();
   await open(ada, "manage");
   await ada.locator('[data-slot-pick="ask"]').selectOption(`${agentApp}/ask`);
-  await asking(ada).getByLabel("Ask the agent").waitFor();
-  step("a page of one of the forge's apps fills the home slot while the bar and the ask slot stay, and a slot is emptied again");
-
-  const notes = ada.locator('[data-template="notes"]');
-  await notes.getByRole("button", { name: "Install Field notes" }).click();
-  await sleep(300);
-  assert.equal(await notes.getAttribute("data-state"), "offered", "a template whose agent would act forge-wide is not asked for without the admin's yes to that");
-  await notes.getByRole("checkbox").check();
-  await notes.getByRole("button", { name: "Install Field notes" }).click();
-  await ada.locator('[data-template="notes"][data-state="wanted"]').waitFor();
-  const wanted = (await node(stack.token({ subject: "molten-steward", roles: ["steward"] }), "GET", `/automatons/molten_system/Forge('${forge}')`)).body.fields.wanted;
-  assert.deepEqual(wanted, { notes: true }, "the forge wants the template, with its agent's reach agreed to");
-  await ada.screenshot({ path: join(shots, "manage.png"), fullPage: true });
-  step("an admin asks for a copy of a template from the catalog, and says yes to its agent's reach in so many words");
+  await ada.locator(`[data-slot-ask="${agentApp}"]`).waitFor();
+  await askBox(ada).waitFor();
+  step("an admin has another app's pages fill the ask slot and the home slot, empties them, and puts the Agent app back");
 
   // ---- Pictures, and the owner's phone
   await openApp(ada);
@@ -491,10 +529,8 @@ try {
     await pageOf(ada).getByRole("button", { name: "Add" }).click();
     await pageOf(ada).locator(`li[data-chore="${title}"]:not([data-pending])`).waitFor();
   }
-  await ada.screenshot({ path: join(shots, "app-page.png") });
   await open(ada);
   await widget(ada).locator('li[data-chore="Fold the laundry"]').waitFor();
-  await ada.screenshot({ path: join(shots, "home.png") });
 
   await menu(ada);
   await ada.getByRole("button", { name: "Sign in another device" }).click();
@@ -503,32 +539,32 @@ try {
   await phone.goto(link);
   await phone.locator(".person", { hasText: "Ada (you)" }).waitFor();
   await widget(phone).locator('li[data-chore="Fold the laundry"]').waitFor();
-  await asking(phone).locator("li[data-run]").first().waitFor();
-  await phone.screenshot({ path: join(shots, "phone-home.png") });
+  assert.match(await (await ask(phone, "Slowly now: what did I ask before?")).innerText(), /heron stands in the reeds/, "the conversation is the person's, on whichever device");
   await openApp(phone);
   await pageOf(phone).locator('li[data-chore="Fold the laundry"]').waitFor();
-  await phone.screenshot({ path: join(shots, "phone-app-page.png") });
   await open(phone, "settings");
   await phone.locator(`[data-pays="${connection}"]`).waitFor();
-  await phone.screenshot({ path: join(shots, "phone-settings.png"), fullPage: true });
   const other = await person();
   await other.goto(link);
   await other.getByText("Nothing here yet").waitFor();
   await other.context().close();
-  step("a device link signs a phone in as the same person, once, with her connection and what she asked the agent");
+  step("a device link signs a phone in as the same person, once, with her connection and her conversation with the agent");
 
   await menu(ada);
   await ada.getByLabel("A new forge").fill("Trip to Lisbon");
   await ada.getByRole("button", { name: "Make it" }).click();
   await ada.getByRole("combobox", { name: "Forge" }).waitFor();
   assert.equal(await ada.getByRole("combobox", { name: "Forge" }).locator("option:checked").textContent(), "Trip to Lisbon");
-  assert.equal(await ada.locator('[data-app="chores"]').count(), 0, "a new forge starts with no apps");
+  const second = new URL(ada.url()).hash.split("/")[2];
+  await ada.locator(`[data-slot-ask="agent_${second}"]`).waitFor();
+  assert.equal(await ada.locator('[data-app="chores"]').count(), 0, "a new forge has none of another's apps, and an Agent app of its own");
+  await noProvider(ada).waitFor();
   await open(ada, "settings");
-  assert.equal(await ada.locator("[data-pays]").getAttribute("data-pays"), "", "and with no connection: one is set up for one forge");
-  step("the owner makes a second forge and is in it");
+  assert.equal(await ada.locator("[data-pays]").getAttribute("data-pays"), "", "and no connection: one is set up for one forge");
+  step("the owner makes a second forge and is in it, with an agent of its own and nothing to pay for it yet");
 
   for (const page of [ada, phone]) assert.deepEqual(page.failures.map(String), [], "no page threw anything");
-  console.log(`\nAll of it works. Screenshots are in ${shots}`);
+  console.log("\nAll of it works.");
 } catch (error) {
   console.error(`\nIt failed. What each page showed is in ${await record(shots, error).catch(() => "nothing: it could not be written")}`);
   throw error;

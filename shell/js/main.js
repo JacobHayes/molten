@@ -372,9 +372,9 @@ function dropFrames(keep) {
 //
 // A forge has a theme and each person may have their own, by name: one that comes with Molten, "molten_system/<id>"
 // for one that the forge keeps in its own record, or "<app>/<id>" for a Theme record of an app of the forge.
-// Whatever the name leads to is read by `compile`,
-// value by value, before any of it is shown. The screens that are not of a forge (setting up, an invite, a device
-// link) are always in the default theme.
+// Whatever the name leads to is read by `compile`, value by value, so that a theme is plain values and nothing
+// else. One whose colours are hard to tell apart is shown all the same, and whoever picks it is told which. The
+// screens that are not of a forge (setting up, an invite, a device link) are always in the default theme.
 
 const look = { said: "", on: null };
 
@@ -468,6 +468,18 @@ const swatches = (compiled) => h("span", { class: "swatches", "aria-hidden": "tr
   ["color-ground", "color-surface", "color-band", "color-text", "color-muted", "color-primary", "color-accent"]
     .map((name) => h("i", { style: `background: light-dark(${compiled.light[name]}, ${compiled.dark[name]})` })));
 
+/** What a theme calls something, as a person would: "color-muted" is "muted". */
+const named = (token) => token.replace(/^color-/, "").replace(/-/g, " ");
+
+/** Under a picker: which pairs of the picked theme's colours are hard to tell apart, if any are. */
+function hardToRead(compiled) {
+  const hard = compiled.hard ?? [];
+  if (hard.length === 0) return null;
+  const said = hard.slice(0, 3).map((p) => `${named(p.ink)} on ${named(p.on)} in the ${p.scheme} (${p.contrast} to 1)`);
+  return h("p", { class: "note", role: "status", "data-theme-hard": hard.length },
+    `${compiled.title || "This theme"} is used, and is hard to read in places: ${said.join(", ")}${hard.length > said.length ? `, and ${hard.length - said.length} more` : ""}.`);
+}
+
 function themeSelect(forge, label, current, first, pick) {
   const choices = themeChoices(forge);
   return h("label", { class: "grow" }, label,
@@ -485,7 +497,8 @@ function myLook(forge) {
     h("div", { class: "field" }, h("span", { class: "label", id: "mode-label" }, "Light or dark"),
       h("div", { class: "segments", role: "group", "aria-labelledby": "mode-label" },
         MODES.map((mode) => h("button", { type: "button", "aria-pressed": String(mine.mode === mode), onclick: () => attempt(() => set({ mode })) }, mode === "system" ? "As my device" : worded(mode))))),
-    themeSelect(forge, "Theme for you", themeNamed(mine.theme, forge)?.ref ?? "", `This forge's (${theirs})`, (theme) => set({ theme })));
+    themeSelect(forge, "Theme for you", themeNamed(mine.theme, forge)?.ref ?? "", `This forge's (${theirs})`, (theme) => set({ theme })),
+    hardToRead(lookOf(forge).compiled));
 }
 
 /** For an admin: the theme of the forge, and the themes that were written for it. */
@@ -497,6 +510,7 @@ function forgeLook(forge) {
     h("div", { class: "row" }, themeSelect(forge, "Theme of this forge", on?.ref ?? DEFAULT, null, (theme) => sys.move("Forge", forge.id, "set_theme", { theme })), swatches(shown)),
     forge.fields.theme && !on && h("p", { class: "quiet" }, "The theme that was picked is no longer there, so this is the default."),
     !shown.ok && h("p", { class: "error", "data-theme-refused": true }, `${shown.title || "This theme"} is not shown. ${shown.problems[0]}`),
+    hardToRead(shown),
     shown.ok && shown.problems.length > 0 && h("p", { class: "quiet", "data-theme-left-out": true }, `Left out of ${shown.title}: ${shown.problems[0]}`),
     h("p", { class: "quiet" }, "Everyone here sees it, unless they picked one for themselves. An app that keeps records called Theme offers them here too, and the forge keeps up to eight of its own."),
     kept.length > 0 && h("ul", null, kept.map((c) => h("li", { "data-theme": c.kept.id }, h("span", null, c.title, forge.fields.names[c.kept.by] && [" ", h("span", { class: "quiet" }, `by ${forge.fields.names[c.kept.by]}`)]),
@@ -504,6 +518,8 @@ function forgeLook(forge) {
     h("details", { class: "more", open: state.shown.theme, ontoggle: (e) => { state.shown.theme = e.target.open; } }, h("summary", null, "Write a theme"),
       form(async ({ title, tokens }) => {
         const read = compile(tokens, title);
+        // A value that is not of its kind is said here, before it is kept. Colours that are hard to tell apart are
+        // not a reason to refuse it: the picker says so once it is picked.
         if (!read.ok || read.problems.length > 0) throw { why: read.problems[0] };
         await sys.move("Forge", forge.id, "keep_theme", { id: sys.newId().slice(0, 12), title: title.trim(), tokens });
       },
@@ -647,13 +663,22 @@ function homeScreen(forge) {
 /** What `models.js` draws with. */
 const ui = { h, form, attempt, state, me, isAdmin, render: () => render(), get sys() { return sys; } };
 
+/**
+ * Where an agent that runs somewhere else reaches Molten, and what it is told to send. This is the one place that
+ * says so: the address field, the settings to paste and the sentence above them are all made from it.
+ */
+const outside = {
+  address: () => `${location.origin}/mcp`,
+  settings: (key) => ({ mcpServers: { molten: { type: "http", url: outside.address(), headers: { Authorization: `Bearer ${key}` } } } }),
+};
+
 /** Give an agent that runs somewhere else a key to this forge's apps, with the role its person has. */
 function connect(forge) {
   const given = state.shown.key?.forge === forge.id && state.shown.key;
   const apps = forge.fields.apps.filter((app) => !state.catalog.get(app)?.building).slice(0, 16);
   const keys = state.keys.filter((k) => k.fields.forge === forge.id && k.fields.status === "Live");
-  const address = `${location.origin}/mcp`;
-  const config = given && JSON.stringify({ mcpServers: { molten: { type: "http", url: address, headers: { Authorization: `Bearer ${given.key}` } } } }, null, 2);
+  const address = outside.address();
+  const config = given && JSON.stringify(outside.settings(given.key), null, 2);
   return h("section", { class: "wide", "data-connect": true, "data-keep": "connect" }, h("h3", null, "An agent of your own"),
     h("p", { class: "quiet" }, `An agent that runs somewhere else, with a key, uses and changes the apps of ${forge.fields.title} over MCP, as you, with the role you have at that moment. A key is for the apps that are here now, and lasts 30 days unless you take it back.`),
     apps.length === 0 ? h("p", { class: "quiet" }, "There is no app here yet for a key to be for.") : form(async ({ agent }) => {
@@ -888,8 +913,14 @@ function askSlot(forge) {
     key: `${filled.app}|${filled.page ?? ""}|${filled.version}|${forge.fields.members[me()]}`,
     make: () => h("footer", { class: "agent", "data-slot-ask": filled.app }),
     mount: (el) => mountFrame(el, host, frameContext(forge, filled.app, "ask"), {
-      page: filled.page, title: "Ask",
-      onResize: (height) => { el.querySelector("iframe").style.height = `${height}px`; },
+      page: filled.page, title: "Ask", mayVanish: true,
+      // A page that asks for no height takes no room at all: no edge, no padding, and nothing to tab into. It
+      // goes on running, and is back as soon as it asks for some.
+      onResize: (height) => {
+        el.querySelector("iframe").style.height = `${height}px`;
+        el.toggleAttribute("data-empty", height === 0);
+        el.inert = height === 0;
+      },
     }),
   }]);
   return [frame];

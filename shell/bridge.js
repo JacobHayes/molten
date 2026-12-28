@@ -213,7 +213,10 @@
       /** Which app and page of the forge the person has open, as `{ app, page }`: for what fills the ask slot. */
       looking: () => transport.call("looking", {}),
 
-      /** A widget says how tall it wants to be, in CSS pixels. */
+      /**
+       * A widget, or the page in the ask slot, says how tall it wants to be, in CSS pixels. In the ask slot, 0
+       * takes the page off the screen until it asks for a height again.
+       */
       resize: (height) => transport.call("resize", { height }).catch(() => {}),
 
       /** A new id for a record or an invite: 128 random bits in hex. */

@@ -4,10 +4,11 @@ Liquid software on [Temper](https://github.com/nerdsane/temper): small apps that
 people and agents build, change and use together, while they run.
 
 **Status: early, and it runs.** Sign-in, forges, roles, invites, the home
-screen, an app's page and widgets, who is here, model runs that any app's page
-can ask for and that each person's own provider connection pays for, and an
-agent app at the foot of every screen that builds and changes apps. What an
-agent is not allowed waits for somebody who is.
+screen, an app's page and widgets, who is here, a catalog of apps that a forge
+installs a copy of, model runs that any app's page can ask for and that a
+person's own provider connection pays for, and the Agent app, which every new
+forge has at the foot of its screens and which builds and changes apps. What
+an agent is not allowed waits for somebody who is.
 
 ## Run it
 
@@ -17,16 +18,17 @@ branch; `.molten/kernel/current` says which commit is running.
 ```sh
 mise run dev     # gateway, node, MCP connector and runner on 127.0.0.1:18030-18033, data in .molten/data
 mise run test    # what the system automaton allows and refuses, against a real node
-mise run e2e     # everything in headless browsers, with a stand-in for the model; screenshots land in .molten/e2e
-mise run shots   # pictures of every screen of the shell in both schemes, desktop and phone, into docs/screenshots/theme
+mise run e2e     # everything in headless browsers, with a stand-in for the model; pictures of a failure land in .molten/e2e
+mise run page    # a page on what is new and how to try it, with pictures and recordings of the real screens, into $MOLTEN_PAGE_DIR
 mise run token   # a token for the install's owner's own agent, to deploy apps from outside any forge
 ```
 
 `mise run dev` prints a link that makes whoever opens it first the owner. Make
 a forge, connect a model under Settings in the menu behind your name, and ask
-the agent at the foot of the screen for an app. The agent is whichever app's
-page fills the forge's ask slot; with none there, an admin is pointed to
-Manage, where one is installed.
+the agent at the foot of the screen for an app. The agent is the Agent app
+([`apps/agent`](apps/agent)), which the steward installs into every new forge
+and which fills the forge's ask slot. An admin may put another app's page
+there under Manage, or none.
 
 To keep an instance running, it is the same command with its own data and
 address: `MOLTEN_DATA=/var/lib/molten MOLTEN_PORT=18030 MOLTEN_URL=https://molten.example mise run dev`.
@@ -70,7 +72,8 @@ permission system.
 | System automaton | `system/molten.blood`. The install's owner, forges, who is in each with which role, invites, which forge each app is in and what fills the shell's slots there, device links, provider connections, model runs and the apps that can be installed. Its rules are checked by the node like any app's |
 | Shell | `shell/`. Static files: sign-in, the bar, settings, what waits for a yes, and the frames that pages are shown in. The rest of a screen is a page of an app. It reads and changes the system automaton through the same bridge that app pages use. [docs/shell.md](docs/shell.md) |
 | Runner | `runner/`. Takes up model runs, has a model work on each with the node's own tools as the person who asked, and writes each step and the answer back as moves. It alone opens the provider keys that browsers seal to it. [docs/model-runs.md](docs/model-runs.md) |
-| Steward | `steward/`. Makes a forge's people the people of each of its apps, and makes a forge's copy of an app that an admin asked to have installed |
+| Steward | `steward/`. Makes a forge's people the people of each of its apps. Keeps the catalog: each folder of `apps/` with an `app.json` is a template, and a forge that wants one gets a copy of its own, named `<template>_<forge id>`. A new forge wants the Agent app, so it has one moments after it is made |
+| Apps | `apps/`. The templates that come with Molten: `agent` (the default agent, in the ask slot), `chores` and `palette` |
 
 ### An app
 
@@ -131,8 +134,8 @@ What Molten looks like is data: a named set of values for colour, type, spacing,
 shell and every page are drawn from. The default is Graticule, from [Cairn](https://github.com/JacobHayes/cairn).
 An admin picks the forge's theme and may write up to eight that the forge keeps, each person may pick their own and
 light or dark, and an app offers themes by keeping records called `Theme`. A theme holds plain values only, and the shell reads each one before it shows
-any. [docs/themes.md](docs/themes.md) has the names and the rules, and
-[docs/screenshots/theme](docs/screenshots/theme) pictures, which were taken before the agent became an app.
+any; one whose colours are hard to tell apart is used, with a note where it is picked that says which.
+[docs/themes.md](docs/themes.md) has the names and the rules.
 
 The shell reads a page with the viewer's token and shows it in a sandboxed frame
 with an origin of its own. The page holds no token: every call is a message to
@@ -149,12 +152,16 @@ outside the forge.
 The shell has no agent of its own. A forge has slots that a page of one of its
 apps fills ([docs/shell.md](docs/shell.md)), and "the agent" is whatever fills
 the `ask` slot at the foot of every screen. A new forge asks for a copy of
-the agent app from the catalog under Manage, and an admin may put another page
-there or none.
+the Agent app from the catalog, which the steward installs within moments,
+trusted to act forge-wide. It keeps conversations, draws answers as they are
+written (Markdown, diagrams, drawings, live HTML in a sealed frame), and is an
+app like any other: an admin may put another page in the slot, or none.
 
 Such a page asks for model runs like any other
 ([docs/model-runs.md](docs/model-runs.md)). A run is a `Run` record of the
-system automaton, its asker's to read and whoever they share it with. The
+system automaton, read by its asker and by the people its thread is shared
+with. A thread that is kept has one owner, who says who else reads it and who
+of them may ask in it. The
 runner is a process beside the node, because a model call is long work from
 outside that an automaton cannot do itself. It gives the model the node's MCP
 tools as the person who asked, with the role they have at that moment, so the
@@ -166,7 +173,9 @@ makes, and each one that is refused, is noted on the run as it happens.
 **Who pays.** Each person connects a model under Settings: a provider and a
 key, which the browser seals to the runner's public key before it is sent, so
 that neither the page afterwards nor the node ever holds it in the clear. A
-run is paid for by its asker's own connection. Somebody may lend a connection
+run is paid for by its asker's own connection, or in a thread that somebody
+keeps by that owner's, whoever asks: one connection, one model, one cache.
+What the agent may do is still what the asker may. Somebody may lend a connection
 to a forge, and once an admin picks it, it pays for the runs of people there
 who have none of their own. With nothing connected a run fails and says so.
 Kinds of connection that use a sign-in of the machine Molten runs on are for

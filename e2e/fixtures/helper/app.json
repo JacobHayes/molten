@@ -1,0 +1,12 @@
+{
+  "template": true,
+  "title": "Helper",
+  "summary": "A stand-in for an agent app, for the checks.",
+  "wide": true,
+  "fills": null,
+  "source": "helper.blood",
+  "pages": [
+    { "name": "ask", "title": "Ask", "kind": "widget", "file": "ask.html" },
+    { "name": "front", "title": "Front", "kind": "page", "file": "front.html" }
+  ]
+}

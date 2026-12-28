@@ -99,7 +99,6 @@ export const TOKENS = {
   "radius-md": length("px", 0, 16), // buttons, fields
   "radius-lg": length("px", 0, 24), // sheets, dialogs
   "border-width": length("px", 1, 2),
-  "tick-size": length("px", 0, 12), // the corner marks of a panel; 0 for none
   "shadow-strength": number(0, 3),
   // Motion and focus
   "motion-duration": length("ms", 0, 400),
@@ -109,7 +108,7 @@ export const TOKENS = {
 };
 const COLORS = Object.keys(TOKENS).filter((name) => TOKENS[name] === color);
 
-/** What has to be told apart for the screen to be read: [one, another, least contrast]. */
+/** What should be told apart for the screen to be read easily: [one, another, least contrast]. */
 const text = (ink) => ["color-ground", "color-surface", "color-sunken", "color-band", "color-chrome"].map((under) => [ink, under, 4.5]);
 export const PAIRS = [
   ...text("color-text"), ...text("color-muted"),
@@ -132,7 +131,7 @@ export function contrast(a, b) {
 
 // ---- The themes that come with Molten
 
-/** Graticule, from Cairn: a measurement workspace. Cool paper, square panels with corner ticks, mono labels. */
+/** Graticule, from Cairn: a measurement workspace. Cool paper, square panels, mono labels. */
 export const GRATICULE = {
   title: "Graticule",
   contract: CONTRACT,
@@ -149,7 +148,7 @@ export const GRATICULE = {
     "type-heading-weight": "700", "type-heading-case": "uppercase", "type-heading-spacing": "0.02em",
     "type-label-case": "uppercase", "type-label-spacing": "0.08em",
     "space-unit": "4px", "control-h": "32px",
-    "radius-sm": "0", "radius-md": "2px", "radius-lg": "4px", "border-width": "1px", "tick-size": "8px", "shadow-strength": "1",
+    "radius-sm": "0", "radius-md": "2px", "radius-lg": "4px", "border-width": "1px", "shadow-strength": "1",
     "motion-duration": "180ms", "motion-easing": "snap", "focus-width": "2px", "focus-offset": "1px",
   },
   dark: {
@@ -177,7 +176,7 @@ export const EMBER = {
     "type-heading-weight": "600", "type-heading-case": "none", "type-heading-spacing": "-0.01em",
     "type-label-case": "none", "type-label-spacing": "0",
     "space-unit": "5px", "control-h": "38px",
-    "radius-sm": "12px", "radius-md": "10px", "radius-lg": "16px", "border-width": "1px", "tick-size": "0", "shadow-strength": "0",
+    "radius-sm": "12px", "radius-md": "10px", "radius-lg": "16px", "border-width": "1px", "shadow-strength": "0",
     "motion-duration": "220ms", "motion-easing": "ease", "focus-width": "3px", "focus-offset": "2px",
   },
   dark: {
@@ -195,10 +194,12 @@ export const DEFAULT = "graticule";
 // ---- Reading a theme
 
 /**
- * Read what may be a theme (an object, or its JSON) into `{ title, light, dark, problems }`: every name of the
- * contract with a value that its kind allows, in both schemes. What the theme leaves out, or says wrongly, is the
- * default theme's, and each wrong thing is said in `problems`. A theme whose colours cannot be told apart is
- * refused whole: `ok` is false and the values are the default's.
+ * Read what may be a theme (an object, or its JSON) into `{ title, ok, light, dark, problems, hard }`: every name of
+ * the contract with a value that its kind allows, in both schemes. What the theme leaves out, or says wrongly, is
+ * the default theme's, and each wrong thing is said in `problems`. `ok` is false only for what is no theme at all.
+ *
+ * `hard` lists the pairs of `PAIRS` that the theme leaves hard to tell apart, as
+ * `{ scheme, ink, on, contrast, least }`. The theme is used all the same: whoever picks it is told.
  */
 export function compile(source, title = "") {
   const problems = [];
@@ -227,12 +228,12 @@ export function compile(source, title = "") {
   }
   const hard = [];
   for (const [scheme, values] of [["light", light], ["dark", dark]]) {
-    for (const [a, b, least] of PAIRS) {
-      if (contrast(values[a], values[b]) < least) hard.push(`In the ${scheme}, ${a} on ${b} has a contrast of ${contrast(values[a], values[b]).toFixed(1)}, and it takes ${least}.`);
+    for (const [ink, on, least] of PAIRS) {
+      const has = contrast(values[ink], values[on]);
+      if (has < least) hard.push({ scheme, ink, on, contrast: Math.round(has * 10) / 10, least });
     }
   }
-  if (hard.length > 0) return { ...compile(GRATICULE), title: String(theme.title ?? title).slice(0, 60), ok: false, problems: [...hard, ...problems] };
-  return { title: String(theme.title ?? title).slice(0, 60), ok: true, light, dark, problems };
+  return { title: String(theme.title ?? title).slice(0, 60), ok: true, light, dark, problems, hard };
 }
 
 /** A compiled theme as CSS custom properties, each holding both schemes: `{ "--color-ground": "light-dark(…, …)" }`. */

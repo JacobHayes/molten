@@ -68,17 +68,26 @@ addEventListener("message", async (event) => {
 });
 
 /**
+ * How tall a page that asked for `height` is made: at least a line of controls and at most 640. Where `mayVanish`,
+ * a page that asks for 0 gets none, so that what fills a slot can take itself off the screen.
+ */
+export function heightOf(height, mayVanish = false) {
+  const asked = Number(height) || 0;
+  return mayVanish && asked <= 0 ? 0 : Math.max(60, Math.min(asked, 640));
+}
+
+/**
  * Show a page of `ctx.app` in a sandboxed frame inside `container`: its main page, or the named page `page`.
  * Answers with a way to take it away again.
  */
-export function mountFrame(container, host, ctx, { page, title, onResize }) {
+export function mountFrame(container, host, ctx, { page, title, onResize, mayVanish = false }) {
   const iframe = document.createElement("iframe");
   // A link in a page opens in a tab of its own, which is an ordinary one: the page has no hold on it.
   iframe.setAttribute("sandbox", "allow-scripts allow-forms allow-modals allow-popups allow-popups-to-escape-sandbox");
   iframe.setAttribute("referrerpolicy", "no-referrer");
   iframe.title = title;
 
-  const transport = host.serve({ ...ctx, extra: { ...ctx.extra, resize: ({ height }) => onResize?.(Math.max(60, Math.min(Number(height) || 0, 640))) } });
+  const transport = host.serve({ ...ctx, extra: { ...ctx.extra, resize: ({ height }) => onResize?.(heightOf(height, mayVanish)) } });
   transport.onEvent((event) => iframe.contentWindow?.postMessage({ molten: 1, event }, "*"));
 
   const frame = { iframe, transport, pass: MoltenBridge.randomId(), entered: false };

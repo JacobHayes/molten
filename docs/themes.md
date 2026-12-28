@@ -4,10 +4,10 @@ What Molten looks like is data. A theme is a title and a set of named values; a 
 may pick their own and whether it is light or dark. The shell and every app's page and widget are drawn from the
 same names, so a theme changes all of them at once, while they are open.
 
-The default is Graticule, the design language of [Cairn](https://github.com/JacobHayes/cairn): cool paper, square
-panels pinned by four corner ticks, a grotesk for titles, mono labels, ink for the main button and the accent only
-for what is selected or focused. Ember, the second that comes with Molten, is warm and round with a serif, to show
-that the names carry more than colour. Pictures of both are in [screenshots/theme](screenshots/theme).
+The default is Graticule, after the design language of [Cairn](https://github.com/JacobHayes/cairn): cool paper,
+square panels with a plain border, a grotesk for titles, mono labels, ink for the main button and the accent only
+for what is selected or focused. It leaves out Cairn's corner marks around panels. Ember, the second that comes with
+Molten, is warm and round with a serif, to show that the names carry more than colour.
 
 ## The contract, version 1
 
@@ -64,7 +64,6 @@ property with `--` before it.
 | `radius-md` | 0px to 16px | 2px |
 | `radius-lg` | 0px to 24px | 4px |
 | `border-width` | 1px to 2px | 1px |
-| `tick-size` | 0px to 12px | 8px |
 | `shadow-strength` | 0 to 3 | 1 |
 | `motion-duration` | 0ms to 400ms | 180ms |
 | `motion-easing` | snap \| ease \| linear | snap |
@@ -76,8 +75,10 @@ and 12 units), `--gap`, `--radius-full`, `--touch-target`, `--color-hover`, `--c
 `--shadow-md`, `--shadow-lg`. `shell/js/theme.js` is the list itself; `shell/page.css` has the default values and
 the classes built on them (`.panel`, `.label`, `.rows`, `.badge`, `.stat`, the controls).
 
-A change that adds a name keeps the version. One that takes a name away or changes what it means makes a new one,
-and a theme written for another version is shown with a note.
+A change that adds a name keeps the version. One that changes what a name means makes a new one, and a theme
+written for another version is shown with a note. A name that is taken away because nothing is drawn from it any
+more keeps the version too: `tick-size`, the size of the corner marks that panels no longer have, was one. A theme
+that still says it is used, with a note that it names something this version does not have.
 
 ## Where a theme comes from
 
@@ -97,17 +98,21 @@ An admin picks the forge's with the move `Forge.set_theme`, and anyone in the fo
 light, dark or as their device has it with `Forge.look`. The forge's is under Manage, and a person's own in the
 menu behind their name.
 
-## A theme is not trusted
+## A theme is typed
 
-Whoever writes a theme, the shell reads it before any of it is shown (`compile` in `shell/js/theme.js`):
+A theme is data that anybody in a forge may have written, so it can say only what the names allow. The shell reads
+it before any of it is shown (`compile` in `shell/js/theme.js`):
 
 - Each value has to be of its name's kind: a colour is `#rrggbb`, a length a number in its range, a family one of
   a list (`FONTS`: the three that come with Molten, and common ones a device has). There is no CSS, no `url()`, no
-  `var()`, no picture. A value that is not of its kind is left out and the default's is used.
-- The colours have to be told apart: text and quiet text on every ground at 4.5 to 1, the main button's words on
-  it, borders of controls, the focus ring and the mark at 3 to 1 (`PAIRS`), in the light and in the dark. A theme
-  that fails this is refused whole, so no theme hides a word or a button.
+  `var()`, no picture, so a theme loads nothing from anywhere and reaches nothing but the look. A value that is
+  not of its kind is left out, the default's is used, and the picker says what was left out.
 - The floor holds: type is never under 12px, focus is never under 2px wide.
+- Colours that are hard to tell apart are a warning, and no reason to refuse a theme. `PAIRS` lists what should be
+  told apart: text and quiet text on every ground at 4.5 to 1, the main button's words on it, borders of controls,
+  the focus ring and the mark at 3 to 1, in the light and in the dark. A theme that falls short is used as it is
+  written, and wherever it is picked (Manage, Look; the menu behind your name) a note says which pairs are hard to
+  read. `compile` answers with them in `hard`.
 
 Whatever the theme, the shell keeps to itself where things are and in which order, every word it says, the shape
 of the mark, and what a button does. The screens before a forge is known (setting up, an invite, a device link)
@@ -122,5 +127,4 @@ shell, so the shell hands it the bytes of the families that come with Molten. Th
 Sans and IBM Plex Mono, each under the SIL Open Font License 1.1 (`shell/fonts/LICENSE-*.txt`).
 
 After changing the default theme or the names, run `node scripts/theme-css.mjs`, which writes the defaults into
-`shell/page.css`. `mise run shots` takes pictures of every screen of the shell, in both schemes, on a desktop and
-on a phone.
+`shell/page.css`.

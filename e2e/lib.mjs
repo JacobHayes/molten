@@ -1,10 +1,15 @@
-// What the end-to-end check and the pictures share: a stack of their own, apps put on it from outside, and the
-// few things a person does on every screen.
+// What the end-to-end check, the pictures and the page for the owner share: a stack of their own with the stand-in
+// for the model, apps put on it from outside, and the few things a person does on every screen.
+//
+// A new forge gets the Agent app (`apps/agent`) in its ask slot from the steward, so that is what is asked through
+// here. It is driven only by what its page promises anyone: the label of its box, its Ask button, `data-run` and
+// `data-status` on a run, `data-outcome` on a step, and `role="status"` on what it says when no provider is
+// connected. What else that app does is checked by its own `apps/agent/e2e.mjs`.
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { SYSTEM, startStack } from "../scripts/dev.mjs";
@@ -22,9 +27,11 @@ const listening = (port) => new Promise((done) => {
 
 /**
  * A stack on `port` and the three after it, with the stand-in for the model, and a browser. Says so if something
- * listens there already, since the stack would otherwise start half and fail somewhere less clear.
+ * listens there already, since the stack would otherwise start half and fail somewhere less clear. `templates`
+ * are folders that the catalog offers besides the apps that come with Molten, each as `apps/<name>` is, and
+ * `harness` is another stand-in for the model than `stub-harness.mjs`.
  */
-export async function start(port) {
+export async function start(port, { templates = [], harness = join(here, "stub-harness.mjs") } = {}) {
   for (let p = port; p < port + 4; p++) if (await listening(p)) throw new Error(`something listens on 127.0.0.1:${p} already, and this needs ${port} to ${port + 3}`);
   const dir = mkdtempSync(join(tmpdir(), "molten-e2e-"));
   let stack, browser;
@@ -35,7 +42,12 @@ export async function start(port) {
     rmSync(dir, { recursive: true, force: true });
   };
   try {
-    stack = await startStack({ dataDir: dir, port, harness: join(here, "stub-harness.mjs") });
+    // The steward offers every folder of one folder, so the apps that come with Molten and the extra ones are
+    // put side by side in one of this stack's own.
+    const offered = join(dir, "templates");
+    cpSync(join(root, "apps"), offered, { recursive: true });
+    for (const folder of templates) cpSync(folder, join(offered, basename(folder)), { recursive: true });
+    stack = await startStack({ dataDir: join(dir, "data"), port, harness, templates: offered });
     browser = await chromium.launch();
   } catch (error) {
     await stop();
@@ -130,6 +142,12 @@ export async function menu(page) {
 /** The page in the ask slot. */
 export const asking = (page) => page.frameLocator("[data-slot-ask] iframe");
 
+/** The box that is asked in, once whatever fills the ask slot offers one: it does not without a provider. */
+export const askBox = (page) => asking(page).getByLabel("Ask the agent").filter({ visible: true });
+
+/** What the page in the ask slot says when nothing would pay for a run. It has a button that leads to Settings. */
+export const noProvider = (page) => asking(page).getByRole("status").filter({ visible: true });
+
 /** Ask the agent through whatever fills the ask slot, and wait for the run to end. Answers with the run. */
 export async function ask(page, text) {
   const run = await asked(page, text);
@@ -140,14 +158,37 @@ export async function ask(page, text) {
 /** Ask, and answer with the run as soon as it is there, while it may still be running. */
 export async function asked(page, text) {
   const box = asking(page);
-  const runs = box.locator("li[data-run]");
+  const runs = box.locator("[data-run]");
   // The same thing may have been asked before, so the run is the one that was not there.
-  const were = await runs.evaluateAll((all) => all.map((li) => li.dataset.run));
-  await box.getByLabel("Ask the agent").fill(text);
+  const were = await runs.evaluateAll((all) => all.map((node) => node.dataset.run));
+  await askBox(page).fill(text);
   await box.getByRole("button", { name: "Ask", exact: true }).click();
-  const run = box.locator(`li[data-run]${were.map((id) => `:not([data-run="${id}"])`).join("")}`).last();
+  const run = box.locator(`[data-run]${were.map((id) => `:not([data-run="${id}"])`).join("")}`).last();
   await run.waitFor();
-  return box.locator(`li[data-run="${await run.getAttribute("data-run")}"]`);
+  return box.locator(`[data-run="${await run.getAttribute("data-run")}"]`);
+}
+
+/** The steps of a run that came out one way: `ok`, `refused` or `failed`. */
+export const steps = (run, outcome) => run.locator(`[data-outcome="${outcome}"]`);
+
+/**
+ * Have a person give an agent of their own a key, under Settings. Answers with a way to make one tool call as that
+ * agent, from outside: `(tool, args) => { status, ok, text }`.
+ *
+ * This is the one place that knows how an agent from outside reaches Molten. It reads the address and the
+ * credential from what the screen hands the person to paste into an MCP client, and posts to it.
+ */
+export async function outsideAgent(page, name) {
+  await open(page, "settings");
+  await page.getByLabel("What the agent is called").fill(name);
+  await page.getByRole("button", { name: "Make a key" }).click();
+  const { url, headers } = JSON.parse(await page.getByLabel("MCP settings").inputValue()).mcpServers.molten;
+  let calls = 0;
+  return async (tool, args) => {
+    const answer = await fetch(url, { method: "POST", headers: { ...headers, "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: ++calls, method: "tools/call", params: { name: tool, arguments: args } }) });
+    const said = await answer.json().catch(() => null);
+    return { status: answer.status, ok: answer.ok && said?.result?.isError !== true, text: said?.result?.content?.map((c) => c.text).join("\n") ?? JSON.stringify(said) };
+  };
 }
 
 /** Have an admin make an invite link for a role. */

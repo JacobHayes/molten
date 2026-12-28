@@ -12,6 +12,7 @@ test("every theme that comes with Molten is taken whole, and can be read in the 
     const made = compile(theme);
     assert.ok(made.ok, `${name}: ${made.problems.join(" ")}`);
     assert.deepEqual(made.problems, [], name);
+    assert.deepEqual(made.hard, [], name);
     for (const scheme of [made.light, made.dark]) {
       for (const [a, b, least] of PAIRS) assert.ok(contrast(scheme[a], scheme[b]) >= least, `${name}: ${a} on ${b}`);
     }
@@ -51,12 +52,27 @@ test("a value that is not of its kind never reaches a screen", () => {
   assert.equal(message(made, "sideways").mode, "system");
 });
 
-test("a theme whose words cannot be read is refused whole", () => {
-  const hidden = compile({ title: "Sly", tokens: { "color-muted": "#f8fafd", "radius-md": "8px" } });
-  assert.equal(hidden.ok, false);
-  assert.equal(hidden.title, "Sly");
-  assert.deepEqual(hidden.light, base.light, "nothing of it is used, not even what was fine");
-  for (const junk of ["", "not json", "[]", "null", "x".repeat(9000)]) assert.equal(compile(junk).ok, false);
+test("a theme whose words are hard to read is used all the same, and says which pairs are", () => {
+  const faint = compile({ title: "Faint", tokens: { "color-muted": "#f8fafd", "radius-md": "8px" } });
+  assert.ok(faint.ok);
+  assert.equal(faint.title, "Faint");
+  assert.equal(faint.light["color-muted"], "#f8fafd", "what it says is what is shown");
+  assert.equal(faint.light["radius-md"], "8px");
+  assert.deepEqual(faint.problems, [], "a colour that is hard to read is still a colour");
+  // Quiet text is the same colour as the paper in the light, and was left alone in the dark.
+  assert.ok(faint.hard.length > 0 && faint.hard.every((p) => p.scheme === "light" && p.ink === "color-muted"));
+  const onPaper = faint.hard.find((p) => p.on === "color-surface");
+  assert.equal(onPaper.contrast, 1);
+  assert.ok(onPaper.contrast < onPaper.least);
+  for (const p of faint.hard) assert.ok(PAIRS.some(([ink, on, least]) => ink === p.ink && on === p.on && least === p.least));
+});
+
+test("what is no theme at all is not one", () => {
+  for (const junk of ["", "not json", "[]", "null", "x".repeat(9000)]) {
+    const made = compile(junk);
+    assert.equal(made.ok, false);
+    assert.deepEqual(made.light, base.light);
+  }
 });
 
 test("a family that comes with Molten is named for the frames to be given, and others are the device's", () => {

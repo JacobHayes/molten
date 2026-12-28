@@ -33,7 +33,7 @@ description = "End to end, headless: fresh install, two people, one app"
 depends = ["kernel"]
 run = ["npm ci --silent", "node e2e/e2e.mjs"]
 
-[tasks.shots]
-description = "Pictures of every screen in both themes' schemes, on a desktop and a phone, into docs/screenshots/theme/"
+[tasks.page]
+description = "A page for the owner on what is new and how to try it, with pictures and recordings of the real screens, into MOLTEN_PAGE_DIR"
 depends = ["kernel"]
-run = ["npm ci --silent", "node e2e/shots.mjs"]
+run = ["npm ci --silent", "node e2e/page.mjs"]

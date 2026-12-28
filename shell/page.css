@@ -44,7 +44,6 @@
   --radius-md: 2px;
   --radius-lg: 4px;
   --border-width: 1px;
-  --tick-size: 8px;
   --shadow-strength: 1;
   --motion-duration: 180ms;
   --motion-easing: cubic-bezier(0.2, 0.7, 0, 1);
@@ -67,7 +66,6 @@
   --touch-target: 44px;
   --color-hover: color-mix(in srgb, var(--color-text) 7%, transparent);
   --color-tint: color-mix(in srgb, var(--color-accent) 14%, transparent);
-  --color-tick: var(--color-muted);
   --shadow-sm: 0 1px 0 rgb(20 24 30 / calc(0.06 * var(--shadow-strength)));
   --shadow-md: 0 12px 30px rgb(20 24 30 / calc(0.1 * var(--shadow-strength)));
   --shadow-lg: 0 24px 60px rgb(20 24 30 / calc(0.14 * var(--shadow-strength)));
@@ -171,17 +169,10 @@ label > input[readonly], label > textarea[readonly] { font-family: var(--font-mo
 .segments > button[aria-pressed="true"] { background: var(--color-band); box-shadow: inset 0 -2px 0 var(--color-text); }
 .segments > button:focus-visible { outline-offset: -3px; }
 
-/* ---- Paper: a panel is an opaque surface with a border and, where the theme has them, four corner marks */
+/* ---- Paper: a panel is an opaque surface with a border */
 .panel, .card {
-  --tick: linear-gradient(var(--color-tick), var(--color-tick));
-  position: relative; color: var(--color-text);
+  position: relative; color: var(--color-text); background: var(--color-surface);
   border: var(--border-width) solid var(--color-edge); border-radius: var(--radius-sm); box-shadow: var(--shadow-sm);
-  background:
-    var(--tick) left 3px top 3px / var(--tick-size) 1px no-repeat, var(--tick) left 3px top 3px / 1px var(--tick-size) no-repeat,
-    var(--tick) right 3px top 3px / var(--tick-size) 1px no-repeat, var(--tick) right 3px top 3px / 1px var(--tick-size) no-repeat,
-    var(--tick) left 3px bottom 3px / var(--tick-size) 1px no-repeat, var(--tick) left 3px bottom 3px / 1px var(--tick-size) no-repeat,
-    var(--tick) right 3px bottom 3px / var(--tick-size) 1px no-repeat, var(--tick) right 3px bottom 3px / 1px var(--tick-size) no-repeat,
-    var(--color-surface);
 }
 .panel { padding: var(--space-3) var(--space-4); }
 /* A panel's first label is its header band. */

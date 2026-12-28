@@ -65,6 +65,52 @@ test("the clock on the wall is kept when the zone's clocks change", async () => 
   assert.equal(f.next, first + day - 60 * MINUTE);
 });
 
+test("a time that the clock change skips over is moved once, not again the day after", async () => {
+  // Every day, two days behind, so that the clock counts twice at once. The first count lands the next run before
+  // the change, as 2:30 does on the night the clocks go forward. The count after it is one whole day on.
+  const day = 24 * 60 * MINUTE;
+  const first = Date.now() - 2 * day + 800;
+  const turn = first + 2 * day - 30 * MINUTE;
+  assert.equal((await move(bob, "gap", "create", plan(first, { cycle: [day], wall: true, s1_at: turn, s1_by: 60 * MINUTE, input: JSON.stringify({ title: "Nightly" }) }))).http, 200);
+  const f = await until("its clock counting past the change", async () => { const now = await read(ada, "gap"); return now.next > Date.now() && now; });
+  assert.equal(f.next, first + 3 * day - 60 * MINUTE);
+});
+
+test("the tender keeps the clock changes of an automation's zone current for an owner who does not look", async () => {
+  const first = Date.now() + 60 * MINUTE;
+  const stale = Date.now() - 60 * MINUTE;
+  assert.equal((await move(bob, "zoned", "create", plan(first, { cycle: [24 * 60 * MINUTE], wall: true, zone: "America/New_York", s1_at: stale, s1_by: 60 * MINUTE, s2_at: stale, s2_by: 0 }))).http, 200);
+  const f = await until("the next clock changes being written", async () => { const now = await read(ada, "zoned"); return now.s1_at > Date.now() && now; });
+  assert.ok(f.s2_at > f.s1_at, "the one after it too");
+  assert.equal(Math.abs(f.s1_by), 60 * MINUTE, "New York's clocks move by an hour");
+  assert.equal(f.s1_by, -f.s2_by, "forward once and back once");
+  assert.equal(f.next, first, "and when it is next due is as it was");
+  assert.equal((await move(bob, "zoned", "remove")).http, 200);
+});
+
+test("changing one that is paused or over does not start it", async () => {
+  assert.equal((await move(bob, "held", "create", plan(Date.now() + 60 * MINUTE, { cycle: [MINUTE] }))).http, 200);
+  assert.equal((await move(bob, "held", "pause")).http, 200);
+  assert.equal((await read(bob, "held")).why, "", "its owner needs no word on why");
+  assert.equal((await move(bob, "held", "edit", plan(Date.now() + 500, { title: "Bins, renamed", cycle: [MINUTE], input: JSON.stringify({ title: "Held back" }) }))).http, 200);
+  await new Promise((r) => setTimeout(r, 2500));
+  const held = await read(bob, "held");
+  assert.deepEqual([held.status, held.title, held.history.length], ["Paused", "Bins, renamed", 0]);
+  assert.ok(!(await chores()).includes("Held back"));
+  assert.equal((await move(bob, "held", "remove")).http, 200);
+
+  // Something that happened once: renamed, it stays over. Given a time to come, it runs again.
+  assert.equal((await move(bob, "once", "create", plan(Date.now() + 300, { input: JSON.stringify({ title: "Once only" }) }))).http, 200);
+  const done = await ended("once");
+  assert.equal((await move(bob, "once", "edit", plan(done.next, { title: "Once, renamed", input: JSON.stringify({ title: "Once only" }) }))).http, 200);
+  await new Promise((r) => setTimeout(r, 1500));
+  const still = await read(bob, "once");
+  assert.deepEqual([still.status, still.title, still.history.length], ["Ended", "Once, renamed", 1]);
+  assert.equal((await move(bob, "once", "edit", plan(Date.now() + 300, { input: JSON.stringify({ title: "Once only" }) }))).http, 200);
+  assert.equal((await ended("once", 2)).history.length, 2);
+  assert.equal((await chores()).filter((title) => title === "Once only").length, 2);
+});
+
 test("one that reaches the whole forge waits for an admin's yes", async () => {
   const wide = plan(Date.now() + 60 * MINUTE, { does: "prompt", text: "Tidy up", app: "", record: "", move_name: "", input: "", apps: [] });
   assert.equal((await move(bob, "wide", "create", wide)).http, 200);
@@ -107,12 +153,13 @@ test("its owner and an admin stop it, and only its owner starts it again", async
   assert.equal((await move(bob, "stop", "create", plan(Date.now() + 1500, { cycle: [MINUTE], input: JSON.stringify({ title: "Never" }) }))).http, 200);
   assert.notEqual((await move(cy, "stop", "pause")).http, 200);
   assert.equal((await move(ada, "stop", "pause")).http, 200);
+  assert.ok((await read(bob, "stop")).why.length > 0, "its owner is told that somebody else paused it");
   await new Promise((r) => setTimeout(r, 3000));
   assert.equal((await read(bob, "stop")).history.length, 0, "paused, it does nothing when its time comes");
   assert.notEqual((await move(ada, "stop", "resume")).http, 200, "it would then run as the admin");
   assert.equal((await move(bob, "stop", "resume")).http, 200);
   const f = await until("its clock going past what it missed", async () => { const now = await read(bob, "stop"); return now.next > Date.now() && now; });
-  assert.deepEqual([f.status, f.history.length], ["Active", 0], "what came due while it was paused is passed over");
+  assert.deepEqual([f.status, f.history.length, f.why], ["Active", 0, ""], "what came due while it was paused is passed over");
   assert.equal((await move(ada, "stop", "remove")).http, 200);
   assert.notEqual((await move(bob, "stop", "resume")).http, 200);
 });

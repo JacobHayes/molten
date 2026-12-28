@@ -32,7 +32,8 @@
 @temper.statement("permit role(admin) on Automation moves [pause, remove, approve, decline]")
 // What the automaton itself makes when the node refused a firing, so that an owner who lost the right is told of.
 @temper.statement("permit automaton on Automation moves [blocked]")
-@temper.statement("permit role(runner) on Automation moves [began, settled]")
+// The tender takes up what is due, and keeps the clock changes of each one's zone current while its owner is away.
+@temper.statement("permit role(runner) on Automation moves [began, settled, retune]")
 @temper.statement("permit role(runner) on Tender moves [report]")
 @temper.statement("permit role(runner) on Tender read *")
 @temper.statement("permit role(viewer) on Tender read *")
@@ -141,6 +142,8 @@ impl Automation {
     }
 
     // The owner says anew what it does and when. One that reaches the whole forge waits for an admin again.
+    // Changing one that its owner paused leaves it paused, and one that happened once and is over stays over
+    // unless it is given a time that is still to come: neither starts running because it was renamed.
     @temper.action
     pub fn edit(mut self, title: String, does: Does, text: String, app: String, record: String, thing: String, move_name: String, input: String, apps: Set<String>, plan: String, zone: String, first: Time, cycle: Vec<i64>, wall: bool, s1_at: Time, s1_by: i64, s2_at: Time, s2_by: i64, ctx: temper.Context) {
         if self.status == AutomationStatus.Removed {
@@ -150,6 +153,8 @@ impl Automation {
             fail "An automation has a title, something to do and a time, each said in short. It runs at most once a minute."
         }
         let wait = if first > ctx.now() { first - ctx.now() } else { 0 }
+        let paused = self.status == AutomationStatus.Paused && (self.apps.size() > 0 || self.approved_by != None)
+        let over = self.status == AutomationStatus.Ended && cycle.length() == 0 && first <= ctx.now()
         self.title = title
         self.does = does
         self.text = text
@@ -172,9 +177,11 @@ impl Automation {
         self.s2_by = s2_by
         self.skip_until = first - seconds(1)
         self.wait = wait
-        self.why = ""
-        self.status = if apps.size() == 0 { AutomationStatus.Waiting } else { AutomationStatus.Active }
-        temper.arm_timer("due")
+        self.why = if paused { self.why } else { "" }
+        self.status = if paused { AutomationStatus.Paused } else if over { AutomationStatus.Ended } else if apps.size() == 0 { AutomationStatus.Waiting } else { AutomationStatus.Active }
+        if !paused && !over {
+            temper.arm_timer("due")
+        }
     }
 
     // The page keeps the clock changes of the zone current, whenever the owner looks.
@@ -227,8 +234,12 @@ impl Automation {
         let total = self.cycle.fold(0, { sum, gap => sum + gap })
         let behind = if once || now <= due { 0 } else { (now - due) / total }
         let raw = if once { due } else { due + behind * total + self.cycle.nth(self.step % self.cycle.length()) }
-        let first = if !once && self.wall && self.s1_at > due && self.s1_at <= raw { raw - self.s1_by } else { raw }
-        let after = if !once && self.wall && self.s2_at > due && self.s2_at <= raw { first - self.s2_by } else { first }
+        // A clock change counts once. Without that, a time the change skips over (2:30 on the night the clocks go
+        // forward) would land before the change and be moved again the day after, an hour early from then on.
+        let over1 = !once && self.wall && self.s1_at > due && self.s1_at <= raw
+        let over2 = !once && self.wall && self.s2_at > due && self.s2_at <= raw
+        let first = if over1 { raw - self.s1_by } else { raw }
+        let after = if over2 { first - self.s2_by } else { first }
         let wait = if after > now { after - now } else { 0 }
         self.history = noted
         self.n = if starts { self.n + 1 } else { self.n }
@@ -238,6 +249,8 @@ impl Automation {
         self.state = if starts { FiringState.Due } else if stale { FiringState.Idle } else { self.state }
         self.skip_until = if starts { now } else { self.skip_until }
         self.next = after
+        self.s1_by = if over1 { 0 } else { self.s1_by }
+        self.s2_by = if over2 { 0 } else { self.s2_by }
         self.step = self.step + 1
         self.wait = wait
         self.status = if once { AutomationStatus.Ended } else { self.status }
@@ -302,13 +315,14 @@ impl Automation {
         self.why = if lost { said } else { self.why }
     }
 
+    // An admin who pauses somebody else's leaves word, so that its owner is not left guessing.
     @temper.action
-    pub fn pause(mut self) {
+    pub fn pause(mut self, ctx: temper.Context) {
         if self.status != AutomationStatus.Active && self.status != AutomationStatus.Waiting {
             fail "This automation is not running."
         }
         self.status = AutomationStatus.Paused
-        self.why = ""
+        self.why = if Some(self.owner) == ctx.acting_for() { "" } else { "An admin paused this." }
         temper.cancel_timer("due")
     }
 

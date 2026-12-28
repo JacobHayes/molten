@@ -32,7 +32,7 @@
 <script>
 (async () => {
   const $ = (id) => document.getElementById(id);
-  const me = await molten.ready;
+  let me = await molten.ready;
   const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
   const clock = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
   const dayClock = new Intl.DateTimeFormat(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" });
@@ -79,13 +79,17 @@
     const live = rows.filter((r) => r.fields.status !== "Removed");
     // What somebody should look at: one that stopped or whose last run failed, if it is theirs, and for an admin
     // one that waits for a yes.
-    const look = live.filter((r) => { const f = r.fields; return (mine(f) && (f.status === "Blocked" || (f.status === "Active" && f.history.at(-1)?.outcome === "failed"))) || (f.status === "Waiting" && me.viewer.role === "admin"); });
+    // And one of theirs that is on while they only look on here: it stops when it is next due.
+    const takesPart = (id) => ["participant", "editor", "admin"].includes(me.people[id]?.role);
+    const stops = (f) => mine(f) && ["Active", "Waiting"].includes(f.status) && !takesPart(f.owner);
+    const look = live.filter((r) => { const f = r.fields; return stops(f) || (mine(f) && (f.status === "Blocked" || (f.status === "Active" && f.history.at(-1)?.outcome === "failed"))) || (f.status === "Waiting" && me.viewer.role === "admin"); });
     $("look").hidden = look.length === 0;
-    $("look").textContent = look.length === 1 ? `"${look[0].fields.title}" ${look[0].fields.status === "Waiting" ? "waits for your yes" : look[0].fields.status === "Blocked" ? "has stopped" : "failed last time"}` : `${look.length} automations need a look`;
+    $("look").textContent = look.length === 1 ? `"${look[0].fields.title}" ${stops(look[0].fields) ? "stops when it is next due" : look[0].fields.status === "Waiting" ? "waits for your yes" : look[0].fields.status === "Blocked" ? "has stopped" : "failed last time"}` : `${look.length} automations need a look`;
     $("look").dataset.look = look.length;
-    $("look").dataset.tone = look.some((r) => r.fields.status === "Active") ? "bad" : "warn";
+    $("look").dataset.tone = look.some((r) => r.fields.status === "Active" && !stops(r.fields)) ? "bad" : "warn";
     $("look").onclick = () => go(look.length === 1 ? look[0].id : null);
-    const coming = live.filter((r) => r.fields.status === "Active").sort((a, b) => a.fields.next - b.fields.next);
+    // One whose owner only looks on now, or left, is refused when it comes due: it is not coming up.
+    const coming = live.filter((r) => r.fields.status === "Active" && takesPart(r.fields.owner)).sort((a, b) => a.fields.next - b.fields.next);
     $("next").replaceChildren(...coming.slice(0, 4).map((row) => {
       const f = row.fields, li = document.createElement("li");
       li.dataset.automation = f.title;
@@ -107,6 +111,7 @@
   molten.watch("Automation", (now) => { rows = now; draw(); tend(); });
   molten.watch("Tender", (now) => { unattended = now.find((r) => r.id === "main")?.fields.unattended === true; tend(); });
   molten.agent.watch(null, (now) => { runs = new Map(now.map((r) => [r.id, r])); tend(); });
+  molten.onPeople?.((now) => { me = now; draw(); });
   setInterval(draw, 30_000);
 })();
 </script>

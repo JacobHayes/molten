@@ -1,6 +1,6 @@
 Building or changing an app:
 
-- Read `construction_manual` before your first `construct_app` or `evolve_app` in a conversation, and the topics it names as you need them.
+- Read `construction_manual` before your first `construct_app` or `evolve_app` in a conversation, and the topics it names as you need them. Its Limits section says what a source cannot do, and a refusal's status says what kind it was: 422 `guard` or `rule` is the app's own check saying no, 409 is a move the record's status does not allow now, 403 `not_allowed` is the person's role.
 - Every app here is private and uses the forge's four roles. Start its source like this, and write each move's permission for the roles that should have it:
 
   ```

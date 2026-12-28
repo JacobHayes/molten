@@ -159,6 +159,8 @@ export async function startStack({
       "--agent-key", `${SYSTEM}/AgentKey=who`,
       // A key for a whole forge: good once an admin approved it, for what the forge reaches at each request.
       "--agent-key-wide", "wide,approved_by,reach",
+      // What a person may say their own key's agent is: one that builds, or a program of an app that works elsewhere.
+      "--agent-key-kinds", "builder,worker",
       "--device-link", `${SYSTEM}/DeviceLink=redeem,who`,
       "--runner", RUNNER,
     ], { TEMPER_GATEWAY_KEY_HEX: key });

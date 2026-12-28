@@ -34,7 +34,7 @@ Copy that folder while Molten is stopped and you have a backup.
 | --- | --- |
 | `mermaid is not installed: run npm ci` | `npm ci` was skipped. Run it, then `mise run dev` again |
 | `no kernel is built: run mise run kernel` | `node scripts/dev.mjs` was run by hand before the kernel was built. Use `mise run dev` |
-| `the gateway did not come up` or `… stopped (1)` | Something else has the port, often another Molten. Give this one its own with `MOLTEN_PORT=18130 mise run dev` (it takes four ports in a row), and read the file under `.molten/data/logs/` that the message names |
+| `gateway stopped (2). See …/logs/gateway.log`, or `the gateway did not come up` | Something else has the port, most often a Molten that is already running in another terminal (the log then ends with `cannot listen on the address`). The one that was running is unharmed. Use it, or give this one ports of its own with `MOLTEN_PORT=18130 mise run dev` (it takes four in a row) |
 | nothing about an owner link | Somebody has used it already. It is printed at each start until then |
 
 ## 2. Become the owner
@@ -42,14 +42,19 @@ Copy that folder while Molten is stopped and you have a backup.
 Open the owner link. It asks for your name and the name of your first forge ("Home" unless you say otherwise). A
 forge is a group of people with the apps they share: a household, a team, a trip. You are its admin.
 
+The menu this guide keeps sending you to is the button with your name, at the top right of the home screen. An
+app's page has no such button: its arrow at the top left goes back to the home screen.
+
 There are no accounts and no passwords. Whoever opens a link is signed in on that browser, and stays so. That has
-two consequences worth knowing on the first day:
+three consequences worth knowing on the first day:
 
 - **Add a second device before you need one.** The menu behind your name has "Sign in another device": a link that
   works once, within ten minutes. Open it on your phone and it is you there too.
 - **A browser that forgets you cannot get back in by itself.** It shows "You are not in any forge". Use a device
   link from a browser where you are still signed in. If none is left, somebody has to invite you again, and you
   come back as a new person.
+- **"Sign out" is that, at once.** It asks nothing and forgets you on that browser. Other devices stay signed in.
+  Do not press it on your only one, least of all as the owner: nothing gives the owner link a second time.
 
 ## 3. Put some apps in
 
@@ -69,9 +74,14 @@ later, with its widget on the home screen.
 | Lunch | A demo of one app asking through another: where to eat, asked through Requests | start a poll | |
 | Machines | Attach a computer and run commands on it ([machines.md](machines.md)) | | editors and admins only |
 
-A viewer reads everything and changes nothing. Installing Requests puts its inbox on the bar of every screen, with
-a count of what waits for you. Automations asks for a tick as you install it, because its agent has to reach the
-forge's other apps to be of use.
+The catalog has three more, which are demos to read or build on more than things a household needs: **Notify**
+sends a note to phones through ntfy.sh, and does nothing until an admin sets its key under Manage, Secrets;
+**Palette** keeps themes the forge wrote; **Triage** has a model sort messages by whether they need you today.
+
+A viewer reads everything and changes nothing, and is not among the people Requests offers to ask. Installing
+Requests puts an Inbox button on the bar of every screen, with a count of what waits for you; that is where its
+asks are, and it has no tile under "At a glance". Automations will not install until you tick the box under it,
+because its agent has to reach the forge's other apps to be of use.
 
 Two things that catch people out:
 
@@ -83,8 +93,8 @@ Two things that catch people out:
 ## 4. Let the others in
 
 **Manage this forge → Invite somebody.** Pick what they come in as, press "Make a link", and send it. A link lets
-one person in, within a week; make one for each person. They open it, say what the others should call them, and
-are in. Their role can be changed under People on the same page at any time, and counts from their next tap.
+one person in, within a week; make one for each person (a second person who tries it is told "This invite is not
+open"). They open it, say what the others should call them, and are in. Their role can be changed under People on the same page at any time, and counts from their next tap.
 
 - **participant** is right for most people: they use every app.
 - **editor** if they should also have the agent build and change apps.
@@ -107,7 +117,9 @@ page that did not come over `https`, though, and Molten needs them here:
 
 - **connecting a model with a key** fails with an error about `importKey`, because the browser will not seal the
   key;
-- putting Molten on a phone's home screen as an app, and the Copy buttons, may not work.
+- putting Molten on a phone's home screen as an app may not work.
+
+Everything else was tried over plain `http` on a network address and works, the Copy buttons included.
 
 So for anything that lasts, put it behind something that ends TLS (a reverse proxy, or a tunnel such as Tailscale
 Serve) and give `MOLTEN_URL` the `https://` address. [`deploy/molten.service`](../deploy/molten.service) keeps it
@@ -140,31 +152,39 @@ you are on, and "Open" takes you to the whole conversation. It works in the forg
 Things to try, in the order a first evening goes:
 
 - *"Add chores for this week: hoover the living room, change the sheets, clean the fridge."* It uses the apps
-  that are there. This takes seconds.
+  that are there. This takes ten seconds or so. (From an editor or an admin: a participant may not add chores, so
+  neither may the agent for them. *"Add a task: book the dentist"* is one anybody may ask.)
 - *"Build us a meal planner: a week, the dinner for each day and who cooks. Add a home screen widget for
-  tonight's dinner."* It writes an app, which is in the forge for everybody well within a minute, widget and all.
+  tonight's dinner."* It writes an app, which is in the forge for everybody a minute or two later, widget and
+  all. The answer says "Working" until then; leave it be.
 - Open that app and ask from there: *"Add a lunch field to each day, and keep what is there."* The page changes in
   front of everybody who has it open, and nothing they entered is lost.
 
 Who may what: anybody may ask, and the agent does for them what they could do themselves. **Building and changing
 apps takes an editor or an admin.** A participant who asks for a change is told that it could not be made, with
-the words to pass to somebody who can. When the agent wants to make a single move that the asker may not, it is
-put to the people who may, on the home screen, for a yes or a no.
+the words to pass to somebody who can. When the agent wants to make a single move that the asker may not (one
+chore added, say), it is put to the people who may, at the top of their home screen under "Waiting for a yes",
+and "Do it" makes it as them. Several at once are only refused: ask for them one at a time, or ask somebody who
+may.
 
-A conversation is yours alone until you share it ("Share", in the Agent app).
+Each ask at the foot of the screen goes on with the conversation you had last, so the agent remembers what came
+before. For a fresh one, open the Agent app, press the list button at its top left, then "New". A conversation
+is yours alone until you share it ("Share", in the Agent app).
 
 ## 8. Ask each other
 
-Open Requests (or the Inbox on the bar) and press "Ask people something": yes or no, one of several, an approval
-or words; asked of everybody or of the people you tick; decided by the first answer, a number, more than half or
-everyone; waiting an hour, a day, a week or until it is decided. What waits for you is on the home screen and
-behind Inbox, answered in one tap, with a few seconds to undo. What was decided stays on the Requests page with
-who said what.
+Open Requests and press "Ask people something": yes or no, one of several, an approval or words; asked of
+everybody or of the people you tick; decided by the first answer, a number, more than half or everyone; waiting an
+hour, a day, a week or until it is decided. What waits for you is behind Inbox on the bar of every screen, which
+carries the count. A yes or no is answered there in one tap, with a few seconds to undo; anything longer opens the
+page. Something you asked of everybody does not wait for you: it is under "Still open" on the page. What was
+decided stays on the Requests page with who said what.
 
 ## 9. Have it happen by itself
 
 Open Automations and press "New automation". Say when (every day, some days of the week, every few minutes or
-hours, or once) and what:
+hours, or once) and what. Times are in the time zone of the browser you set it up in, which the top of the page
+names, and the form says in words when the first run will be before you save.
 
 - **Ask the agent** is the one to reach for: write what you would have typed at the foot of the screen, tick the
   apps it may touch, and it is done on the beat whether anybody has Molten open or not. *"Every Sunday at 6: read

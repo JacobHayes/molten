@@ -248,7 +248,7 @@ back, and pinned to that address, so a later version of the app cannot send it a
 
 **Asking people.** The Requests app is how a person or an app asks the forge's people something: an approval of
 one exact thing, yes or no, one of several, or words, settled by the first answer, a number, more than half or
-all of them, with a deadline if it has one. What waits for you is on the home screen, answered in one tap. An app
+all of them, with a deadline if it has one. What waits for you is behind Inbox on the bar of every screen, answered in one tap. An app
 asks by sending Requests a move and hears the outcome as a move of its own ([docs/requests.md](docs/requests.md)).
 
 **Machines.** An admin installs the Machines app and attaches a computer: the page hands over one command, which

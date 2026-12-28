@@ -1,0 +1,172 @@
+// Runs Molten on this machine: a Temper node, the gateway in front of it and the MCP connector, all on 127.0.0.1.
+//
+//   node scripts/dev.mjs          run until stopped, with data under .molten/data
+//   node scripts/dev.mjs token    print a token for an agent that builds apps
+//
+// The tests and the end-to-end check start the same stack through `startStack`, on a directory of their own.
+import { execFileSync, spawn } from "node:child_process";
+import { generateKeyPairSync, randomBytes } from "node:crypto";
+import { chmodSync, existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const ISSUER = "molten";
+const AUDIENCE = "records";
+
+function kernelBin() {
+  const commit = process.env.MOLTEN_KERNEL_COMMIT;
+  if (!commit) throw new Error("MOLTEN_KERNEL_COMMIT is not set: run this through mise");
+  const bin = join(root, ".molten/kernel", commit, "bin");
+  if (!existsSync(join(bin, "temper-blood-gateway"))) throw new Error(`no kernel at ${bin}: run \`mise run kernel\``);
+  return bin;
+}
+
+/** A secret kept in a file that only its owner reads, made the first time it is asked for. */
+function kept(path, make) {
+  if (!existsSync(path)) writeFileSync(path, make(), { mode: 0o600 });
+  chmodSync(path, 0o600);
+  return readFileSync(path, "utf8").trim();
+}
+
+function newSigningKey() {
+  const { privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
+  return Buffer.from(privateKey.export({ format: "jwk" }).d, "base64url").toString("hex").padStart(64, "0");
+}
+
+async function until(what, ready, ms = 15_000) {
+  const end = Date.now() + ms;
+  for (;;) {
+    if (await ready().catch(() => false)) return;
+    if (Date.now() > end) throw new Error(`${what} did not come up in ${ms} ms`);
+    await new Promise((r) => setTimeout(r, 50));
+  }
+}
+
+/**
+ * Start node, gateway and connector, deploy the system automaton, and make sure an install that nobody owns has a
+ * setup code. Answers with where each of them is, the one-time owner link if the install is unclaimed, a way to
+ * mint tokens with the gateway's key, and `stop`.
+ */
+export async function startStack({ dataDir = join(root, ".molten/data"), port = Number(process.env.MOLTEN_PORT ?? 18030) } = {}) {
+  const bin = kernelBin();
+  mkdirSync(join(dataDir, "logs"), { recursive: true });
+  const key = kept(join(dataDir, "gateway.key"), newSigningKey);
+  const vaultKey = kept(join(dataDir, "vault.key"), () => randomBytes(32).toString("hex"));
+  const url = { gateway: `http://127.0.0.1:${port}`, node: `http://127.0.0.1:${port + 1}`, mcp: `http://127.0.0.1:${port + 2}/mcp` };
+
+  const children = [];
+  let stopping = false;
+  const stop = async () => {
+    stopping = true;
+    await Promise.all(children.map((c) => new Promise((done) => {
+      if (c.exitCode !== null || c.signalCode !== null) return done();
+      c.once("exit", done);
+      c.kill("SIGTERM");
+    })));
+  };
+  const run = (name, args, env = {}) => {
+    const log = openSync(join(dataDir, "logs", `${name}.log`), "a");
+    const child = spawn(join(bin, args[0]), args.slice(1), { env: { ...process.env, ...env }, stdio: ["ignore", log, log] });
+    child.on("exit", (code) => {
+      if (stopping) return;
+      console.error(`molten: ${name} stopped (${code}). See ${join(dataDir, "logs", `${name}.log`)}`);
+      stop().then(() => process.exit(1));
+    });
+    children.push(child);
+  };
+
+  /** A token signed with the gateway's key. Whoever holds the key may say anything, so this stays on this machine. */
+  const token = ({ subject, roles = [], agent, agentKind, ttl = 300 }) => {
+    const args = ["token", "--issuer", ISSUER, "--audience", AUDIENCE, "--subject", subject, "--ttl-secs", String(ttl)];
+    for (const role of roles) args.push("--role", role);
+    if (agent) args.push("--agent", agent);
+    if (agentKind) args.push("--agent-kind", agentKind);
+    return execFileSync(join(bin, "temper-blood-gateway"), args, { env: { ...process.env, TEMPER_GATEWAY_KEY_HEX: key }, encoding: "utf8" }).trim();
+  };
+
+  try {
+    const pubkeyFile = join(dataDir, "gateway.pub");
+    writeFileSync(pubkeyFile, "");
+    run("gateway", [
+      "temper-blood-gateway", "serve",
+      "--temper", url.node, "--issuer", ISSUER, "--audience", AUDIENCE, "--listen", `127.0.0.1:${port}`,
+      "--pubkey-out", pubkeyFile,
+      "--dynamic", "--sandbox-pages", "--ui", `molten=${join(root, "shell")}`,
+      "--sessions", "--own-role", "system",
+      "--roles-from", "molten/App=place,Place,members",
+      "--device-link", "molten/DeviceLink=redeem,who",
+    ], { TEMPER_GATEWAY_KEY_HEX: key });
+    await until("the gateway", async () => readFileSync(pubkeyFile, "utf8").trim().length === 130);
+
+    run("node", [
+      "temper-blood", "serve", "--node", "molten", "--port", String(port + 1), "--data", dataDir,
+      "--creators", "role(system),agent_kind(builder)",
+    ], {
+      TEMPER_JWT_ES256_PUBLIC_KEY: readFileSync(pubkeyFile, "utf8").trim(),
+      TEMPER_JWT_AUDIENCE: AUDIENCE,
+      TEMPER_JWT_ISSUER: ISSUER,
+      TEMPER_VAULT_MASTER_KEY: vaultKey,
+    });
+    run("mcp", ["unikon-mcp-blood", "serve", "--temper", url.node, "--listen", `127.0.0.1:${port + 2}`]);
+    await until("the node", async () => (await fetch(`${url.node}/healthz`)).ok);
+    await until("the gateway", async () => (await fetch(`${url.gateway}/healthz`)).ok);
+
+    const system = token({ subject: "molten-setup", roles: ["system"], ttl: 120 });
+    await deploySystem(url.node, system);
+    const code = await setupCode(url.node, system);
+    const ownerLink = code ? `${url.gateway}/apps/molten/ui/#claim=${code}` : null;
+    return { url, ownerLink, token, stop, builderToken: () => token({ subject: "builder", agent: "builder", agentKind: "builder", roles: ["admin"], ttl: 3600 }) };
+  } catch (error) {
+    await stop();
+    throw error;
+  }
+}
+
+async function call(base, token, method, path, body) {
+  const headers = { Authorization: `Bearer ${token}` };
+  if (method === "POST") headers["Idempotency-Key"] = randomBytes(12).toString("hex");
+  const answer = await fetch(`${base}${path}`, { method, headers, body: typeof body === "string" ? body : body && JSON.stringify(body) });
+  return { status: answer.status, body: await answer.json().catch(() => null) };
+}
+
+/** Deploy `system/molten.blood`, or its next version if the node runs another source. A refusal stops the start. */
+async function deploySystem(node, system) {
+  const source = readFileSync(join(root, "system/molten.blood"), "utf8");
+  const status = await call(node, system, "GET", "/status");
+  const running = status.body.automatons.find((a) => a.name === "molten");
+  let answer;
+  if (!running) {
+    answer = await call(node, system, "POST", "/automatons", source);
+  } else {
+    const versions = await call(node, system, "GET", "/automatons/molten/versions");
+    if (versions.body.versions.at(-1).source === source) return;
+    answer = await call(node, system, "POST", "/automatons/molten/evolve", { base_version: running.version, source });
+  }
+  if (answer.status !== 200) throw new Error(`the node refused system/molten.blood: ${JSON.stringify(answer.body)}`);
+}
+
+/** The setup code of an install that nobody owns yet, made now if there is none. Null once it has an owner. */
+async function setupCode(node, system) {
+  const install = await call(node, system, "GET", "/automatons/molten/Install('main')");
+  if (install.status === 200) return install.body.fields.status === "Unclaimed" ? install.body.fields.setup_code : null;
+  const code = randomBytes(16).toString("hex");
+  const made = await call(node, system, "POST", "/automatons/molten/Install('main')/App.prepare", { setup_code: code });
+  if (made.status !== 200) throw new Error(`the node did not prepare the install: ${JSON.stringify(made.body)}`);
+  return code;
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  if (process.argv[2] === "token") {
+    // Only the key is needed, so the stack may be running or not.
+    const key = readFileSync(join(root, ".molten/data/gateway.key"), "utf8").trim();
+    const args = ["token", "--issuer", ISSUER, "--audience", AUDIENCE, "--subject", "builder", "--agent", "builder", "--agent-kind", "builder", "--role", "admin", "--ttl-secs", "3600"];
+    process.stdout.write(execFileSync(join(kernelBin(), "temper-blood-gateway"), args, { env: { ...process.env, TEMPER_GATEWAY_KEY_HEX: key }, encoding: "utf8" }));
+  } else {
+    const stack = await startStack();
+    console.log(`Molten is at ${stack.url.gateway}/`);
+    console.log(`  node ${stack.url.node}   MCP ${stack.url.mcp}   data .molten/data`);
+    if (stack.ownerLink) console.log(`\nNobody owns this install yet. Open this once to become its owner:\n  ${stack.ownerLink}\n`);
+    for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => stack.stop().then(() => process.exit(0)));
+  }
+}

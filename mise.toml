@@ -1,0 +1,33 @@
+# The kernel (node, gateway and MCP connector) is temper-blood, built from a fork at one commit.
+# It is written for Blood 0.0.23, so that is the toolchain this repo pins.
+[tools]
+blood = "0.0.23"
+node = "26"
+
+[env]
+MOLTEN_KERNEL_REPO = "https://github.com/JacobHayes/temper-blood.git"
+# Branch `molten-gateway`: `molten` plus sessions, role tokens and sandboxed pages in the gateway.
+MOLTEN_KERNEL_COMMIT = "db3392bcbf85a7391504613aece15d83e4c51400"
+
+[tasks.kernel]
+description = "Build the kernel binaries at the pinned commit into .molten/kernel/"
+run = "scripts/kernel.sh"
+
+[tasks.dev]
+description = "Run node, gateway and MCP connector on 127.0.0.1, with data under .molten/data"
+depends = ["kernel"]
+run = "node scripts/dev.mjs"
+
+[tasks.token]
+description = "Print a token for an agent that builds apps (stands in for the runner)"
+run = "node scripts/dev.mjs token"
+
+[tasks.test]
+description = "Behavioural tests of the system automaton, against a real node"
+depends = ["kernel"]
+run = "node --test system/"
+
+[tasks.e2e]
+description = "End to end, headless: fresh install, two people, one app"
+depends = ["kernel"]
+run = ["npm ci --silent", "node e2e/e2e.mjs"]

@@ -73,7 +73,8 @@ permission system.
 | Shell | `shell/`. Static files: sign-in, the bar, settings, what waits for a yes, and the frames that pages are shown in. The rest of a screen is a page of an app. It reads and changes the system automaton through the same bridge that app pages use. [docs/shell.md](docs/shell.md) |
 | Runner | `runner/`. Takes up model runs, has a model work on each with the node's own tools as the person who asked, and writes each step and the answer back as moves. It alone opens the provider keys that browsers seal to it. [docs/model-runs.md](docs/model-runs.md) |
 | Steward | `steward/`. Makes a forge's people the people of each of its apps. Keeps the catalog: each folder of `apps/` with an `app.json` is a template, and a forge that wants one gets a copy of its own, named `<template>_<forge id>`. A new forge wants the Agent app, so it has one moments after it is made |
-| Apps | `apps/`. The templates that come with Molten: `agent` (the default agent, in the ask slot), `chores` and `palette` |
+| Apps | `apps/`. The templates that come with Molten: `agent` (the default agent, in the ask slot), `chores`, `palette` and `machines` |
+| Machine program | `machine/`. One file that somebody starts on a computer to attach it to a forge through the Machines app. It dials out, offers folders as workspaces and takes up jobs. [docs/machines.md](docs/machines.md) |
 
 ### An app
 
@@ -125,7 +126,8 @@ and their role (`ready`), records now and as they change (`watch`, `list`;
 changes come over the gateway's socket, as the viewer may read them),
 moves made once with an optimistic display (`move`), which moves the viewer may
 make (`can`), and signals that are not kept (`signal`, `onSignal`).
-A page asks for model runs with `molten.agent` ([docs/model-runs.md](docs/model-runs.md)).
+A page asks for model runs with `molten.agent` ([docs/model-runs.md](docs/model-runs.md)), and for a key for a
+program of its app's own that works from somewhere else with `molten.key` ([docs/machines.md](docs/machines.md)).
 `/apps/molten/ui/page.css` has the names and classes that the shell itself is drawn with.
 
 ### Themes
@@ -198,6 +200,12 @@ their own token, and then marks the ask as answered by them, so the node's log
 has them as the one who did it. The agent's token is never widened. Saying no
 marks it too. The run shows which of these happened. This covers single moves
 of an app's records; a refused change to the app itself is only shown.
+
+**Machines.** An admin installs the Machines app and attaches a computer: the page hands over one command, which
+fetches a small program from Molten and starts it there. Once an admin has admitted it, editors and admins run
+commands and read and write files in the folders it offers, and see what came back. What the agent asks waits on
+the page, and on the home screen, for a person's yes to exactly that command. A command runs as the user who
+started the program and reaches everything that user can. [docs/machines.md](docs/machines.md)
 
 What is not there yet: standing prompts.
 

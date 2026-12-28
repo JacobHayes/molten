@@ -151,6 +151,40 @@ export class Host {
           const pays = connectionFor(connections, forge, me);
           return { ...base, connected: !!pays, payer: me, title: pays?.fields.title ?? null, mine: pays?.fields.owner === me, running: !!service?.fields?.sealing_key };
         },
+        // A key for a program of this app's own that works from somewhere else, as the viewer: a machine's
+        // program, a worker. The person is asked here, by the shell, and the key is held to this app and to the
+        // moves that were named, so it never gives more than the page could do itself while it is open. What it
+        // adds is that it lasts: until it is taken back, here or under Settings, or 30 days.
+        "key.make": async ({ name, moves }) => {
+          const label = String(name ?? "").trim().slice(0, 60);
+          const held = (Array.isArray(moves) ? moves : []).map((one) => {
+            const [record, move, ...more] = String(one).split(".");
+            if (more.length > 0) throw { status: 400, code: "bad_name", why: "a move is named as Record.move" };
+            return `${app}/${check("the record", RECORD, record)}.${check("the move", MOVE, move)}`;
+          });
+          if (!label || held.length === 0 || held.length > 32) throw { status: 400, code: "bad_input", why: "a key has a name and 1 to 32 moves it is for" };
+          const forge = ctx.forge();
+          const asked = `Give "${label}" a key?\n\nA program that holds it acts as you in this app of ${forge.fields.title}, from anywhere, until you take the key back or for 30 days. It makes these moves and no others:\n${held.map((m) => m.slice(app.length + 1)).join(", ")}`;
+          if (!confirm(asked)) throw { status: 403, code: "not_given", why: "You did not give the key." };
+          const id = MoltenBridge.randomId();
+          await this.#move(SYSTEM, { record: "AgentKey", id, name: "make", key: id, input: { name: label, forge: forge.id } });
+          try {
+            const slug = label.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "worker";
+            const given = await this.#session.workerKey(id, forge.id, app, slug, held);
+            // Where Molten is, for the program to come to. A page in a frame cannot see that by itself.
+            return { id, key: given.key, expiresAt: given.expiresAt, origin: location.origin };
+          } catch (error) {
+            await this.#move(SYSTEM, { record: "AgentKey", id, name: "revoke", key: MoltenBridge.randomId(), input: {} }).catch(() => {});
+            throw { status: error.status ?? 502, code: "no_key", why: error.message ?? "the key was not given" };
+          }
+        },
+        "key.revoke": async ({ id }) => {
+          const found = row(await this.request(SYSTEM, "GET", at("AgentKey", check("the id", ID, id))));
+          if (found.fields?.forge !== ctx.forge().id) throw { status: 404, code: "no_such_key", why: "there is no such key here" };
+          if (found.fields.status !== "Live") return { id };
+          await this.#move(SYSTEM, { record: "AgentKey", id, name: "revoke", key: MoltenBridge.randomId(), input: {} });
+          return { id };
+        },
         navigate: (to) => ctx.navigate?.({ app: to?.app === undefined ? undefined : check("the app", APP, to.app), page: to?.page === undefined || to.page === null ? undefined : check("the page", ID, to.page), settings: to?.settings === true }),
       });
     }

@@ -142,15 +142,73 @@ label > .link { text-transform: none; }
 .manage-cols { display: grid; gap: var(--space-4); grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); align-items: start; }
 [data-screen="manage"] .manage-body { padding-top: 0; grid-template-columns: minmax(0, 1fr); }
 [data-screen="manage"] .manage-body > section { scroll-margin-top: 72px; }
-.jump { display: flex; flex-wrap: wrap; gap: var(--space-1); margin: calc(-1 * var(--space-2)) 0 calc(-1 * var(--space-3)) calc(-1 * var(--space-2)); }
-.jump button { color: var(--color-muted); font-size: var(--type-label-size); }
-.jump button:hover { color: var(--color-text); }
+/* Its parts, each at an address of its own: a line of tabs that scrolls sideways on a narrow screen. */
+.parts { display: flex; gap: var(--space-1); overflow-x: auto; border-bottom: var(--border-width) solid var(--color-edge); margin-bottom: calc(-1 * var(--space-2)); }
+.parts a {
+  padding: var(--space-2) var(--space-3); white-space: nowrap; text-decoration: none; color: var(--color-muted);
+  font: 500 var(--type-label-size) / 1.4 var(--font-label); text-transform: var(--type-label-case); letter-spacing: var(--type-label-spacing);
+  border-bottom: 2px solid transparent; margin-bottom: calc(-1 * var(--border-width));
+}
+.parts a:hover { color: var(--color-text); }
+.parts a[aria-current] { color: var(--color-text); border-bottom-color: var(--color-brand); background: var(--color-hover); }
+.parts a:focus-visible { outline-offset: -3px; }
+section.part { display: grid; gap: var(--space-4); min-width: 0; }
+main.home > section.part > h2 { margin-bottom: calc(-1 * var(--space-2)); }
 /* What can be installed: a card each, side by side. */
 [data-manage="catalog"] > ul { grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); gap: var(--space-3); }
 [data-manage="catalog"] > ul > li.stack { align-content: start; padding: var(--space-3); border: var(--border-width) solid var(--color-border); border-radius: var(--radius-sm); }
 [data-manage="catalog"] > ul > li.stack:first-child { padding-top: var(--space-3); }
 [data-manage="catalog"] > ul > li.stack:last-child { padding-bottom: var(--space-3); }
 [data-manage="catalog"] > ul > li[data-state="installed"] { background: var(--color-sunken); }
+
+/* The first things to do in a forge, for whoever runs it. What is done is ticked and quiet. */
+.first { border: var(--border-width) solid var(--color-edge); border-radius: var(--radius-sm); background: var(--color-surface); min-width: 0; }
+.first > header { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-1) var(--space-2) var(--space-1) var(--space-4); background: var(--color-band); border-bottom: var(--border-width) solid var(--color-border); border-radius: calc(var(--radius-sm) - var(--border-width)) calc(var(--radius-sm) - var(--border-width)) 0 0; }
+main.home > section.first > header > h2 { margin: 0; flex: 1; color: var(--color-text); font: 500 var(--type-label-size) / 1.4 var(--font-label); text-transform: var(--type-label-case); letter-spacing: var(--type-label-spacing); }
+.first > header .quiet { font-size: var(--type-label-size); white-space: nowrap; }
+.first > header button { min-height: 0; height: 28px; width: 28px; padding: 0; text-decoration: none; font-size: 1.2em; line-height: 1; flex: none; }
+.first ol { list-style: none; margin: 0; padding: 0 var(--space-4); display: grid; }
+.first li { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) 0; min-width: 0; }
+.first li + li { border-top: var(--border-width) solid var(--color-border); }
+.first li .grow { flex: 1; min-width: 0; }
+.first li > .button, .first li > button { flex: none; }
+.first .tick { flex: none; width: 22px; height: 22px; display: grid; place-items: center; border: 2px solid var(--color-edge); border-radius: var(--radius-full); font: 700 13px / 1 var(--font-body); }
+.first li[data-done] .tick { background: var(--color-success); border-color: var(--color-success); color: var(--color-surface); }
+.first li[data-done] strong { font-weight: 400; color: var(--color-muted); }
+.first li[data-done] p { display: none; }
+
+/* A part of the home screen with something to do beside what it is called. */
+.section-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); margin-bottom: var(--space-2); }
+.section-head h2 { font: 500 var(--type-label-size) / 1.4 var(--font-label); text-transform: var(--type-label-case); letter-spacing: var(--type-label-spacing); color: var(--color-muted); }
+.section-head a { font-size: var(--type-label-size); color: var(--color-muted); white-space: nowrap; }
+.section-head a:hover { color: var(--color-text); }
+.grid.one { grid-template-columns: minmax(0, 640px); }
+
+/* The list of where to go, over any screen. */
+.launcher-button { gap: var(--space-2); text-decoration: none; flex: none; color: var(--color-muted); }
+.launcher-button:hover { color: var(--color-text); }
+.launcher-button svg { flex: none; }
+.launcher-button kbd, .launcher .keys { font: 400 var(--type-label-size) / 1 var(--font-mono); letter-spacing: 0; }
+.launcher-button kbd { padding: 2px 4px; border: var(--border-width) solid var(--color-edge); border-radius: var(--radius-md); }
+@media (max-width: 900px), (pointer: coarse) { .launcher-button kbd, .launcher-button .launcher-word { display: none; } }
+.launcher-away { position: fixed; inset: 0; z-index: 8; display: flex; justify-content: center; align-items: flex-start; padding: min(14vh, 120px) var(--gap) var(--gap); background: color-mix(in srgb, var(--color-ground) 70%, transparent); }
+.launcher {
+  width: min(520px, 100%); max-height: min(70dvh, 560px); display: flex; flex-direction: column; overflow: hidden;
+  background: var(--color-surface); border: var(--border-width) solid var(--color-frame); border-radius: var(--radius-lg); box-shadow: var(--shadow-md);
+}
+.launcher > input { border: 0; border-bottom: var(--border-width) solid var(--color-border); border-radius: 0; padding: var(--space-3) var(--space-4); height: auto; min-height: 48px; font-size: var(--type-base-size); background: transparent; }
+.launcher > input:focus-visible { outline: 0; border-bottom-color: var(--color-text); }
+.launcher > ul { list-style: none; margin: 0; padding: var(--space-1) 0; overflow-y: auto; flex: 1; min-height: 0; }
+.launcher li { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-4); cursor: pointer; min-width: 0; }
+.launcher li .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.launcher li .quiet { font-size: var(--type-label-size); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 45%; }
+.launcher li[aria-selected="true"] { background: var(--color-band); box-shadow: inset 2px 0 0 var(--color-brand); }
+.launcher li.none { cursor: default; }
+.launcher .keys { margin: 0; padding: var(--space-2) var(--space-4); border-top: var(--border-width) solid var(--color-border); color: var(--color-muted); }
+@media (pointer: coarse) { .launcher .keys { display: none; } .launcher li { min-height: var(--touch-target); } }
+
+/* What a provider said itself, for whoever unfolds it. */
+.said { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 12em; overflow-y: auto; padding: var(--space-2); background: var(--color-sunken); color: var(--color-muted); }
 
 /* What went wrong: over the screen, wherever on it the person is. */
 .toast {
@@ -188,6 +246,13 @@ label > .link { text-transform: none; }
   padding: var(--space-4); display: grid; gap: var(--space-3); z-index: 3;
 }
 .menu .sheet > button { justify-self: start; }
+/* What went wrong is said over the screen. On a narrow one the open menu is as wide as the screen, so it is said
+   in the menu, and not over the top of it. */
+.menu .sheet > .in-sheet { display: none; }
+@media (max-width: 720px) {
+  .menu .sheet > .in-sheet { display: block; padding: var(--space-2) var(--space-3); border: var(--border-width) solid var(--color-error); border-radius: var(--radius-md); }
+  #app:has(.menu[open]) > .toast { display: none; }
+}
 .ways { display: flex; flex-wrap: wrap; gap: var(--space-2); padding-bottom: var(--space-3); border-bottom: var(--border-width) solid var(--color-border); }
 .ways .button { flex: 1; }
 .bar .ways .button { background-color: var(--color-surface); }
@@ -246,6 +311,19 @@ main.home.filled > [data-ask-hint] { margin-bottom: var(--space-4); }
 @media (max-width: 560px) {
   .bar { gap: var(--space-2); }
   .mark span { display: none; }
+  /* The initials stand for the name, which is in the menu they open. */
+  .menu > summary { padding-right: 3px; }
+  .menu .me-name { display: none; }
   .person small { display: none; }
   main.home { padding-top: var(--space-4); gap: var(--space-5); }
+  /* The apps are a list here: what each is called and its way in, on one line. */
+  .grid.apps { gap: 0; border: var(--border-width) solid var(--color-edge); border-radius: var(--radius-sm); background: var(--color-surface); }
+  .grid.apps > .app { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2) var(--space-3); padding: var(--space-2) var(--space-3); border: 0; border-radius: 0; box-shadow: none; background: transparent; }
+  .grid.apps > .app + .app { border-top: var(--border-width) solid var(--color-border); }
+  .grid.apps > .app > h3 { flex: 1 1 8em; font-size: var(--type-text-size); }
+  .grid.apps > .app > .pages { flex: 0 1 auto; justify-content: flex-end; }
+  .grid.apps > .app > p { flex: 1 1 100%; order: 3; }
+  .first ol { padding: 0 var(--space-3); }
+  .first li { flex-wrap: wrap; }
+  .first li .grow { flex: 1 1 60%; }
 }

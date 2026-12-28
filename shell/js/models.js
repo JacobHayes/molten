@@ -8,21 +8,43 @@
 // to and the kinds of connection it knows, each with its fields. Everything read from a record is text and is
 // shown as text.
 import { connectionFor } from "./host.js";
-import { seal } from "./sealing.js";
+import { CANNOT_SEAL, canSeal, seal } from "./sealing.js";
 
 /** Where the well-known providers are, for the wire APIs that the runner says it speaks. */
+// `own` is a provider that its wire API is named after: the runner knows where it is, so no address is sent or shown.
 const PRESETS = [
-  { id: "openai", title: "OpenAI", api: "openai-responses", baseUrl: "https://api.openai.com/v1" },
-  { id: "anthropic", title: "Anthropic", api: "anthropic-messages", baseUrl: "https://api.anthropic.com/v1" },
-  { id: "openrouter", title: "OpenRouter", api: "openai-completions", baseUrl: "https://openrouter.ai/api/v1" },
+  { id: "anthropic", title: "Anthropic", api: "anthropic-messages", own: true, model: "claude-sonnet-4-5" },
+  { id: "openai", title: "OpenAI", api: "openai-responses", own: true, model: "gpt-5" },
+  { id: "openrouter", title: "OpenRouter", api: "openai-completions", baseUrl: "https://openrouter.ai/api/v1", model: "anthropic/claude-sonnet-4.5" },
 ];
 const LABELS = { api: "Wire API", baseUrl: "Base address", model: "Model", auth: "What the key is", maxTokens: "Most tokens of an answer", maxTurns: "Most requests in a run", decide: "Questions from apps are answered by", decideModel: "Model for questions from apps" };
 /** What a field's values are called, where the value itself says little. A value that is not here is shown as it is. */
 const VALUES = { decide: { "": "Automatic", openrouter: "A decision model, which says how sure it is", chat: "This chat model, which does not" } };
+/** Who answers questions from apps, by name. One that did not come with Molten was added by whoever runs this install. */
+const decider = (v) => VALUES.decide[v] ?? `${v} (added on this install)`;
+
+/**
+ * What a provider said when a connection was tried, in one sentence for a person. What it said itself is for
+ * whoever wants to read it, behind a fold: it is the provider's own text, with its codes and ids.
+ */
+export function plainly(reason) {
+  const said = String(reason ?? "");
+  if (said === "") return "The provider did not answer.";
+  if (/\b(401|403)\b|unauthori[sz]ed|forbidden|authenticat|invalid[ _-]?(x-)?api[ _-]?key|incorrect api key|permission/i.test(said)) return "The provider did not accept the key.";
+  if (/not signed in|sign[- ]?in|log ?in|credentials/i.test(said)) return "It is not signed in, so it cannot be used.";
+  if (/\b(402|429)\b|quota|credit|billing|rate.?limit|too many requests|insufficient/i.test(said)) return "The provider says this account is over its limit or out of credit.";
+  if (/^there is no |not an address|ENOTFOUND|EAI_AGAIN|getaddrinfo|on this machine or its network|not allowed/i.test(said)) return "The provider's address could not be reached.";
+  if (/\b404\b|model.{0,40}(not found|does not exist|unknown)|no such model|not found/i.test(said)) return "The provider does not know this model, or is not at this address.";
+  if (/timed? ?out|ECONN|ETIMEDOUT|fetch failed|socket|network|abort/i.test(said)) return "The provider did not answer in time.";
+  if (/\b5\d\d\b|overloaded|unavailable/i.test(said)) return "The provider is having trouble right now. Try again in a while.";
+  return "It did not work when it was tried.";
+}
 
 const read = (text, otherwise) => {
   try { return JSON.parse(text) ?? otherwise; } catch { return otherwise; }
 };
+/** Some things by name, as a sentence lists them: "a, b and c". */
+const listed = (names) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
 const label = (name) => LABELS[name] ?? name.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/^./, (c) => c.toUpperCase());
 
 /** What a person typed for a field, as the kind takes it: a list or an object as JSON, a count as a number. */
@@ -56,33 +78,39 @@ function field(ui, f, { required = f.required === true } = {}) {
 
 /** The form for a model reached over the network with a key of the person's own. */
 function byApi(ui, forge, kind, service) {
-  const { h, form } = ui;
+  const { h, form, state } = ui;
   const named = Object.fromEntries(kind.fields.map((f) => [f.name, f]));
   const wires = Array.isArray(named.api?.values) ? named.api.values.map(String) : [];
   const presets = PRESETS.filter((p) => wires.includes(p.api));
-  const main = ["api", "baseUrl", "model"];
-  const more = kind.fields.filter((f) => !main.includes(f.name));
-  const preset = (e) => {
-    const picked = presets.find((p) => p.id === e.target.value);
-    const el = e.target.form.elements;
-    if (!picked) return;
-    if (el.api) el.api.value = picked.api;
-    if (el.baseUrl) el.baseUrl.value = picked.baseUrl;
-    if (el.title.value === "" || presets.some((p) => p.title === el.title.value)) el.title.value = picked.title;
-  };
+  const more = kind.fields.filter((f) => !["api", "baseUrl", "model"].includes(f.name));
+  // A provider with a name is what most people have, so one is picked to begin with. How it is spoken to and
+  // where it is are only asked of whoever picks "Another".
+  // The one to begin with is a provider the runner knows the address of, so that nothing but a key is asked.
+  const picked = state.shown.preset === "" ? null : presets.find((p) => p.id === state.shown.preset) ?? presets.find((p) => p.own) ?? null;
+  const address = (value) => named.baseUrl && h("div", { class: "field" }, h("label", null, label("baseUrl"),
+    h("input", { name: "baseUrl", value, maxlength: 600, autocapitalize: "none", autocomplete: "off", spellcheck: "false", placeholder: "https://…/v1" })));
   return form(async (said, el) => {
     // The key is read from the field and nowhere else, and the field is empty from then on, whatever comes next.
     const key = el.elements.secret?.value ?? "";
     if (el.elements.secret) el.elements.secret.value = "";
+    if (key !== "" && !canSeal()) throw { why: CANNOT_SEAL };
     const settings = {};
     for (const f of kind.fields) if ((said[f.name] ?? "").trim() !== "") settings[f.name] = valueOf(f.name, said[f.name]);
     const id = ui.sys.newId();
     const sealed = key === "" ? "" : await seal(JSON.parse(service.fields.sealing_key), key, id);
     await ui.sys.move("Connection", id, "add", { forge: forge.id, title: said.title.trim(), settings: JSON.stringify(settings), sealed });
+    // The next one starts as this form does for anybody.
+    delete state.shown.preset;
   },
-  presets.length > 0 && h("label", null, "Provider", h("select", { name: "preset", onchange: preset }, h("option", { value: "" }, "Another"), presets.map((p) => h("option", { value: p.id }, p.title)))),
-  h("label", null, "What to call it", h("input", { name: "title", required: true, maxlength: 60 })),
-  main.filter((name) => named[name]).map((name) => field(ui, { ...named[name], description: null }, { required: name !== "baseUrl" })),
+  !canSeal() && kind.secret !== "none" && h("p", { class: "note", "data-cannot-seal": true }, CANNOT_SEAL),
+  presets.length > 0 && h("label", null, "Provider", h("select", { name: "preset", onchange: (e) => { state.shown.preset = e.target.value; ui.render(); } },
+    presets.map((p) => h("option", { value: p.id, selected: p === picked }, p.title)), h("option", { value: "", selected: !picked }, "Another"))),
+  h("label", null, "What to call it", h("input", { name: "title", required: true, maxlength: 60, value: picked?.title ?? "" })),
+  picked ? h("input", { type: "hidden", name: "api", value: picked.api }) : named.api && field(ui, { ...named.api, description: null }, { required: true }),
+  picked ? !picked.own && address(picked.baseUrl) : address(""),
+  named.model && h("div", { class: "field" }, h("label", null, label("model"),
+    h("input", { name: "model", required: true, maxlength: 600, autocapitalize: "none", autocomplete: "off", spellcheck: "false", placeholder: picked?.model ?? null })),
+    h("p", { class: "hint" }, picked ? `The model's id at ${picked.title}. Once it is connected, the ones your key may use are listed to pick from.` : "The model's id at the provider.")),
   kind.secret !== "none" && h("div", { class: "field" },
     h("label", null, "Key", h("input", { name: "secret", type: "password", required: kind.secret === "required", maxlength: 4000, autocomplete: "off", "data-1p-ignore": true, "data-lpignore": "true" })),
     h("p", { class: "hint" }, "Sealed in this browser for the runner alone. Molten keeps no copy that it could read back to you.")),
@@ -120,7 +148,10 @@ function connectionRow(ui, c, kinds, running) {
       h("strong", { class: "grow" }, title),
       h("span", { class: "badge" }, kinds.find((k) => k.kind === c.fields.kind)?.title ?? c.fields.kind),
       found === "ok" ? h("span", { class: "badge good" }, "Works") : found === "no" ? h("span", { class: "badge bad" }, "Does not work") : h("span", { class: "badge ring" }, running ? "Being tried" : "Not tried")),
-    found === "no" && h("p", { class: "error" }, String(checked.reason || "The provider did not answer.")),
+    // One sentence a person can act on. What the provider itself said is its own text, and is behind a fold.
+    found === "no" && h("div", { class: "field", "data-check-failed": true },
+      h("p", { class: "error" }, plainly(checked.reason)),
+      checked.reason && h("details", { class: "more", "data-fold": `said-${c.id}` }, h("summary", null, "What it said"), h("p", { class: "snippet said" }, String(checked.reason).slice(0, 2000)))),
     h("div", { class: "row" },
       offered.length > 0
         ? h("label", { class: "grow" }, "Model", h("select", { "aria-label": `Model of ${title}`, onchange: (e) => attempt(() => sys.move("Connection", c.id, "set", { title, settings: JSON.stringify({ ...settings, model: e.target.value }) })) },
@@ -136,7 +167,7 @@ function connectionRow(ui, c, kinds, running) {
         h("div", { class: "field" }, h("label", null, label("decide"),
           h("select", { "aria-label": `${label("decide")} with ${title}`, onchange: (e) => change({ decide: e.target.value }) },
             h("option", { value: "", selected: !settings.decide }, VALUES.decide[""]),
-            decides.values.map(String).map((v) => h("option", { value: v, selected: v === settings.decide }, VALUES.decide[v] ?? v)))),
+            decides.values.map(String).map((v) => h("option", { value: v, selected: v === settings.decide }, decider(v))))),
           decides.description && h("p", { class: "hint" }, String(decides.description))),
         h("div", { class: "field" }, h("label", null, label("decideModel"),
           h("input", { "aria-label": `${label("decideModel")} with ${title}`, value: String(settings.decideModel ?? ""), maxlength: 120, autocapitalize: "none", autocomplete: "off", spellcheck: "false", placeholder: "liquid/d1.3", onchange: (e) => change({ decideModel: e.target.value.trim() }) }))))),
@@ -182,6 +213,7 @@ export function models(ui, forge) {
 
   // The kinds that run on the host are the install's owner's to add, and only those that the runner has on.
   const offered = running ? kinds.filter((k) => !k.onHost || state.mayFound) : [];
+  const hosted = kinds.filter((k) => k.onHost);
   const kind = offered.find((k) => k.kind === state.shown.kind) ?? offered.find((k) => k.kind === "native") ?? offered[0];
   const preferred = forge.fields.prefers?.[me()] ?? "";
   const choices = [...mine, ...(shared && shared.fields.owner !== me() ? [shared] : [])];
@@ -202,7 +234,10 @@ export function models(ui, forge) {
         offered.length > 1 && h("div", { class: "field" }, h("span", { class: "label", id: "kind-label" }, "Kind"),
           h("div", { class: "segments wrap", role: "group", "aria-labelledby": "kind-label" },
             offered.map((k) => h("button", { type: "button", "aria-pressed": String(k === kind), onclick: () => { state.shown.kind = k.kind; ui.render(); } }, k.title)))),
-        kind && (kind.onHost ? onHost(ui, forge, kind) : byApi(ui, forge, kind, service))),
+        kind && (kind.onHost ? onHost(ui, forge, kind) : byApi(ui, forge, kind, service)),
+        // The kinds that run a program on the machine itself are not in the list above for anybody but the owner.
+        running && !state.mayFound && hosted.length > 0 && h("p", { class: "hint", "data-host-why": true },
+          `${listed(hosted.map((k) => k.title))} ${hosted.length > 1 ? "are" : "is"} not offered to you: ${hosted.length > 1 ? "they run" : "it runs"} on the machine Molten runs on, signed in as whoever owns this install, so only the owner connects ${hosted.length > 1 ? "them" : "it"}. The owner can connect one and share it with this forge.`)),
 
       h("section", { "data-models": "shared", "data-keep": "models-shared" }, h("h3", null, "Shared with this forge"),
         h("p", { "data-shared": shared?.id ?? "" }, shared ? [h("strong", null, shared.fields.title), `, ${from(shared)}.`] : "Nothing is shared here."),

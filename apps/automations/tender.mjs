@@ -160,10 +160,11 @@ export function startTender({ gateway, system = "molten_system", tokens, every =
     const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json", "Idempotency-Key": runId(row.id, f.n) };
     const answer = await fetch(`${gateway}/api/automatons/${f.app}/tdata/${at(f.record, id)}/App.${f.move_name}`, { method: "POST", headers, body: JSON.stringify(input), signal: stopping.signal });
     const said = await answer.json().catch(() => null);
-    if (answer.ok) return settle(copy.app, row, true, `${f.record}.${f.move_name} was made in ${f.app}.`);
+    // The page says which app next to it, by the name people know it by: here only its id is known.
+    if (answer.ok) return settle(copy.app, row, true, `${f.record}.${f.move_name} was made.`);
     const why = said?.why ?? said?.error ?? `the node answered ${answer.status}`;
     // The node's own words for "nothing lets you" say little to a person. Any other refusal is about the record, and says more.
-    return settle(copy.app, row, false, answer.status === 403 ? `Its owner may not make ${f.record}.${f.move_name} in ${f.app}.` : `${f.record}.${f.move_name} was refused: ${why}`);
+    return settle(copy.app, row, false, answer.status === 403 ? `Its owner may not make ${f.record}.${f.move_name} there. The app's own rules say who may.` : `${f.record}.${f.move_name} was refused: ${why}`);
   }
 
   /** Ask for a prompt's model run as its owner. */

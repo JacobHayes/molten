@@ -41,7 +41,8 @@
 @temper.statement("permit role(editor) on Tender read *")
 @temper.statement("permit role(admin) on Tender read *")
 
-// Waiting: for an admin's yes, which one that reaches the whole forge needs. Blocked: its owner may no longer.
+// Waiting: for an admin's yes, which one that reaches the whole forge needs. Blocked: its owner may no longer, or
+// it failed again and again. Either way its owner starts it again.
 pub enum AutomationStatus { Waiting, Active, Paused, Blocked, Ended, Removed }
 
 pub enum Does { prompt, make_move }
@@ -118,6 +119,11 @@ impl Automation {
 
     pub fn kept(history: Vec<Past>, past: Past) -> Vec<Past> {
         if history.length() >= 20 { history.tail().append(past) } else { history.append(past) }
+    }
+
+    // How many of the last firings failed one after another. One that was passed over is neither.
+    pub fn failed_running(history: Vec<Past>) -> i64 {
+        history.fold(0, { run, past => if past.outcome == Outcome.failed { run + 1 } else if past.outcome == Outcome.ok { 0 } else { run } })
     }
 
     pub fn well_said(title: String, does: Does, text: String, app: String, record: String, thing: String, move_name: String, input: String, apps: Set<String>, plan: String, zone: String, cycle: Vec<i64>) -> bool {
@@ -309,10 +315,17 @@ impl Automation {
         if said == "" || len(said) > 600 {
             fail "Say how it went in 1 to 600 characters."
         }
-        self.history = kept(self.history, Past { n: self.n, due: self.firing_due, at: ctx.now(), outcome: if ok { Outcome.ok } else { Outcome.failed }, said: said, run: self.run, by_hand: self.by_hand })
+        let history = kept(self.history, Past { n: self.n, due: self.firing_due, at: ctx.now(), outcome: if ok { Outcome.ok } else { Outcome.failed }, said: said, run: self.run, by_hand: self.by_hand })
+        // Something that repeats and failed five times running is not going to mend itself: it stops, and says so,
+        // so that it does not fail at every firing for good. Its owner changes it or resumes it.
+        let stuck = !ok && !lost && self.status == AutomationStatus.Active && self.cycle.length() > 0 && failed_running(history) >= 5
+        self.history = history
         self.state = FiringState.Idle
-        self.status = if lost && (self.status == AutomationStatus.Active || self.status == AutomationStatus.Waiting) { AutomationStatus.Blocked } else { self.status }
-        self.why = if lost { said } else { self.why }
+        self.status = if stuck || lost && (self.status == AutomationStatus.Active || self.status == AutomationStatus.Waiting) { AutomationStatus.Blocked } else { self.status }
+        self.why = if lost { said } else if stuck { "It failed 5 times in a row, so it stopped." } else { self.why }
+        if stuck {
+            temper.cancel_timer("due")
+        }
     }
 
     // An admin who pauses somebody else's leaves word, so that its owner is not left guessing.

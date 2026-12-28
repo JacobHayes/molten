@@ -20,6 +20,7 @@
   .line { color: var(--color-muted); overflow-wrap: anywhere; }
   .line.said { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .line b { color: var(--color-text); font-weight: 500; }
+  .line b.failed { color: var(--color-error); }
   .note { border-left: 3px solid var(--color-warning); background: var(--color-sunken); padding: var(--space-2) var(--space-3); overflow-wrap: anywhere; }
   .note.bad { border-color: var(--color-error); }
   .note.plain { border-color: var(--color-edge); }
@@ -226,6 +227,7 @@
   // ---- What is known
 
   let rows = [];
+  let known = false; // whether the automations have been read: until then nothing is drawn, so that no empty list flashes
   let runs = new Map();
   let tender = null; // what the tender said of this forge: { apps, unattended }, or null where none runs
   let open = null;   // the automation that is looked at
@@ -243,6 +245,17 @@
   /** One that reaches the whole forge and has no admin's yes: it does not run, by the clock or by hand. */
   const unapproved = (f) => f.apps.length === 0 && !f.approved_by;
   const repeats = (f) => planOf(f).kind !== "once";
+  /** How many of the last runs failed one after another, as the record counts them: at five it stops. */
+  const failedRunning = (f) => f.history.reduce((run, p) => (p.outcome === "failed" ? run + 1 : p.outcome === "ok" ? 0 : run), 0);
+  const stuck = (f) => f.status === "Blocked" && failedRunning(f) >= 5;
+  /** When one that repeats would next run if it were started now: on its own beat, past what it missed. */
+  function nextIfResumed(f) {
+    if (!f.cycle.length) return f.next > Date.now() ? f.next : null;
+    const total = f.cycle.reduce((sum, gap) => sum + gap, 0);
+    let t = f.next + Math.max(0, Math.floor((Date.now() - f.next) / total)) * total;
+    for (let i = f.step; t <= Date.now(); i++) t += f.cycle[i % f.cycle.length];
+    return t;
+  }
   const move = (id, name, input = {}) => molten.move("Automation", id, name, input);
 
   // ---- Doing what is due, where it is this person's and nothing else does it
@@ -308,7 +321,7 @@
   }
   function outcomeLine(p) {
     const word = p.outcome === "ok" ? "Done" : p.outcome === "failed" ? "Failed" : "Passed over";
-    return el("p", { className: "line said" }, el("b", { textContent: `${word} ${since(p.at)}` }), `: ${p.said}`);
+    return el("p", { className: "line said" }, el("b", { className: p.outcome === "failed" ? "failed" : "", textContent: `${word} ${since(p.at)}` }), `: ${p.said}`);
   }
 
   /**
@@ -349,10 +362,12 @@
     const button = (label, work, kind = "") => { const b = el("button", { type: "button", className: kind, textContent: label }); b.onclick = async () => { b.disabled = true; await act(work); b.disabled = false; }; return b; };
     const notes = [];
     const can = takesPart(f.owner), left = !me.people[f.owner];
-    if (f.status === "Blocked") notes.push(el("p", { className: "note bad", textContent: `${f.why}${!mine(f) ? "" : can ? " You may again now: resume it to start it." : " Once an admin of this forge lets you take part again, resume it here."}` }));
+    // One that stopped is its owner's to start again: because they may again, or once what kept failing is put right.
+    const onlyOwner = left ? " Its owner is no longer in this forge, so nobody can start it again: it can only be removed." : ` Only ${nameOf(f.owner)} can start it again.`;
+    if (f.status === "Blocked") notes.push(el("p", { className: "note bad", textContent: `${f.why}${!mine(f) ? onlyOwner : !can ? " Once an admin of this forge lets you take part again, resume it here." : stuck(f) ? " Change what is wrong and it starts again, or resume it to try once more." : " You may again now: resume it to start it."}` }));
     if (doomed(f)) notes.push(el("p", { className: "note bad", textContent: mine(f) ? "You only look on in this forge now, so this stops when it is next due. An admin can let you take part again." : `${nameOf(f.owner)} ${left ? "is no longer in this forge" : "only looks on in this forge now"}, so this stops when it is next due.` }));
     if (f.status === "Waiting") notes.push(el("p", { className: "note", textContent: admin() ? `${mine(f) ? "This" : `${nameOf(f.owner)}'s automation`} would reach the whole forge, as ${mine(f) ? "you" : nameOf(f.owner)}. It runs once an admin says yes.` : `This reaches the whole forge, so it runs once an admin says yes${admins().length ? `: ${admins().join(" or ")}` : ""}.` }));
-    if (f.status === "Paused" && f.why) notes.push(el("p", { className: "note", textContent: f.why }));
+    if (f.status === "Paused" && (f.why || !mine(f))) notes.push(el("p", { className: "note", textContent: `${f.why}${mine(f) ? "" : onlyOwner}`.trim() }));
     if (f.state === "Due") {
       const waits = fromBrowser(f) ? (mine(f) ? "It starts in a moment, from this browser." : `It starts when ${nameOf(f.owner)} next opens Molten: a prompt is run from its owner's browser.`) : tender ? "It is about to be taken up." : "Nothing takes it up here: the tender, which makes moves for automations, is not running on this install.";
       notes.push(el("p", { className: "note plain", textContent: `Due since ${when(f.firing_due)}. ${waits}` }));
@@ -366,14 +381,14 @@
       if (["Paused", "Blocked"].includes(f.status)) actions.append(button("Resume", async () => { if ((await move(row.id, "resume")).fields?.status === "Waiting") await seekYes(row.id, f.title, f.text); }));
     }
     if (f.status === "Waiting" && admin()) actions.append(button("Say yes", () => move(row.id, "approve"), "primary"), button("Say no", () => move(row.id, "decline")));
-    if ((mine(f) || admin()) && ["Active", "Waiting"].includes(f.status)) actions.append(button("Pause", () => move(row.id, "pause")));
+    if ((mine(f) || admin()) && ["Active", "Waiting"].includes(f.status)) actions.append(button("Pause", async () => { if (mine(f) || confirm(`Pause ${nameOf(f.owner)}'s "${f.title}"? Only ${nameOf(f.owner)} can start it again.`)) await move(row.id, "pause"); }));
     if (mine(f) && can) actions.append(button("Change", async () => edit(row)));
     if (mine(f) || admin()) actions.append(button("Remove", async () => { if (confirm(`Remove "${f.title}"?`)) { await move(row.id, "remove"); look(null); } }));
 
     const reach = f.apps.length ? f.apps.map(appName).join(", ") : `The whole forge${f.approved_by ? `, with ${nameOf(f.approved_by)}'s yes` : ""}`;
     const facts = el("dl", {},
       el("dt", { textContent: "When" }), el("dd", { textContent: saysFor(f) }),
-      el("dt", { textContent: "Next" }), el("dd", { textContent: f.status === "Active" && f.state === "Idle" ? `${when(f.next)}, ${until(f.next)}` : nextSays(f) }),
+      el("dt", { textContent: "Next" }), el("dd", { textContent: f.status === "Active" && f.state === "Idle" && !doomed(f) ? `${when(f.next)}, ${until(f.next)}` : `${nextSays(f)}${["Paused", "Blocked"].includes(f.status) && f.state === "Idle" && mine(f) && can && nextIfResumed(f) ? ` · if resumed now, next ${when(nextIfResumed(f))}` : ""}` }),
       el("dt", { textContent: "As" }), el("dd", { textContent: `${nameOf(f.owner)}${mine(f) ? " (you)" : ""}, with what ${mine(f) ? "you" : "they"} may do at that moment` }),
       el("dt", { textContent: "May touch" }), el("dd", { textContent: reach }));
 
@@ -422,7 +437,7 @@
   molten.onAt((at) => look(at || null, true));
 
   function draw() {
-    if (!$("form-view").hidden) return;
+    if (!known || !$("form-view").hidden) return;
     const row = open && rows.find((r) => r.id === open && r.fields.status !== "Removed");
     $("list-view").hidden = !!row;
     $("detail-view").hidden = !row;
@@ -436,6 +451,7 @@
   let editing = null;
   let lapsed = "";          // what is being changed happened once and its time is behind it: "Ended" or "Paused"
   let startTouched = false; // whether the person said a start themselves: until then the form proposes one
+  let held = false;         // what is being changed is paused, and stays so when it is saved
   let setIn = "";           // the zone the times of what is being changed were meant in, where it is not this one
   let chosenDays = [1, 2, 3, 4, 5];
   const local = (t) => { const d = new Date(t - new Date(t).getTimezoneOffset() * MIN); return d.toISOString().slice(0, 16); };
@@ -477,7 +493,7 @@
     const past = kind === "once" && first && s.first < Date.now() - (lapsed && !startTouched ? 0 : MIN);
     $("when-says").textContent = !first ? "" : past ? (!lapsed || startTouched ? "That time has passed." : lapsed === "Ended" ? "It has happened. Give it a time that is still to come to have it run again." : "Its time passed while it was paused. Give it a time that is still to come.")
       : kind === "once" ? (s.first <= Date.now() ? "Once, right away." : `Once, at ${first}.`)
-      : `${says(plan)}. ${editing ? "Next" : "First"} ${first}.${s.wall ? " It keeps to that time when the clocks change." : ""}`;
+      : `${says(plan)}. ${editing ? "Next" : "First"} ${first}.${s.wall ? " It keeps to that time when the clocks change." : ""}${held ? " It stays paused until you resume it." : ""}`;
     $("zone-says").hidden = !setIn || (kind !== "daily" && kind !== "weekly");
     $("zone-says").textContent = `This was set in ${setIn.replace(/_/g, " ")} time. Saved from here, it is meant in ${ZONE.replace(/_/g, " ")} time.`;
     $("open-says").hidden = move || !!tender?.unattended;
@@ -514,6 +530,7 @@
     startTouched = false;
     lapsed = f && plan.kind === "once" && plan.start <= Date.now() && ["Ended", "Paused"].includes(f.status) ? f.status : "";
     setIn = f?.zone && f.zone !== ZONE ? f.zone : "";
+    held = f?.status === "Paused" && !unapproved(f);
     form.reset();
     $("form-title").textContent = f ? `Change "${f.title}"` : "New automation";
     fld.title.value = f?.title ?? "";
@@ -594,7 +611,7 @@
   // ---- What changes
 
   // What a move was refused for is said until the record moves on, not after.
-  molten.watch("Automation", (now) => { rows = now; $("error").hidden = true; draw(); tend(); retune(); });
+  molten.watch("Automation", (now) => { rows = now; known = true; $("error").hidden = true; draw(); tend(); retune(); });
   molten.watch("Tender", (now) => {
     const said = now.find((r) => r.id === "main")?.fields;
     try { tender = said ? { apps: JSON.parse(said.apps), unattended: said.unattended } : null; } catch { tender = null; }

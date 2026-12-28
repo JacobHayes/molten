@@ -97,7 +97,9 @@
       b.onclick = () => go(row.id);
       li.append(b);
       b.append(Object.assign(document.createElement("time"), { textContent: f.state !== "Idle" ? "now" : when(f.next) }),
+        // Everybody's are here: one that is somebody else's says whose.
         Object.assign(document.createElement("span"), { className: "grow", textContent: f.title }),
+        mine(f) ? "" : Object.assign(document.createElement("small"), { textContent: me.people[f.owner]?.name ?? "" }),
         Object.assign(document.createElement("small"), { textContent: f.state !== "Idle" ? "working" : until(f.next) }));
       return li;
     }));

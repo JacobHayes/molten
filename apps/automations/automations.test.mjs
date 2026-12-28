@@ -175,3 +175,32 @@ test("an owner who may no longer make automations has theirs stop, and the recor
   assert.equal((await move(cy, "lapse", "resume")).http, 200);
   assert.equal((await read(ada, "lapse")).status, "Active");
 });
+
+test("one that repeats and keeps failing stops, and starts again when its owner changes it", async () => {
+  // Cy may not add a chore, so each firing fails. Run by hand here: the clock's own firings are a minute apart.
+  const far = Date.now() + 60 * MINUTE;
+  assert.equal((await move(cy, "stuck", "create", plan(far, { cycle: [60 * MINUTE] }))).http, 200);
+  let f;
+  for (let n = 1; (f = await read(cy, "stuck")).status === "Active"; n++) {
+    assert.ok(n <= 20, "it went on failing without stopping");
+    assert.equal((await move(cy, "stuck", "run_now")).http, 200);
+    f = await ended("stuck", n);
+    assert.equal(f.history.at(-1).outcome, "failed");
+  }
+  assert.equal(f.status, "Blocked");
+  assert.ok(f.history.length > 1, "one failure does not stop it");
+  assert.ok(f.why.length > 0, "and it says why");
+  assert.notEqual((await move(cy, "stuck", "run_now")).http, 200);
+  // Changed, it is on again.
+  assert.equal((await move(cy, "stuck", "edit", plan(far, { cycle: [60 * MINUTE] }))).http, 200);
+  assert.deepEqual([(f = await read(cy, "stuck")).status, f.why], ["Active", ""]);
+  // A run that goes well in between starts the count again: Bob may add a chore.
+  assert.equal((await move(bob, "mends", "create", plan(far, { cycle: [60 * MINUTE], record: "Nothing" }))).http, 200);
+  assert.equal((await move(bob, "mends", "run_now")).http, 200);
+  assert.equal((await ended("mends", 1)).history[0].outcome, "failed");
+  assert.equal((await move(bob, "mends", "edit", plan(far, { cycle: [60 * MINUTE] }))).http, 200);
+  assert.equal((await move(bob, "mends", "run_now")).http, 200);
+  assert.equal((await ended("mends", 2)).history[1].outcome, "ok");
+  assert.equal((await read(bob, "mends")).status, "Active");
+  for (const id of ["stuck", "mends"]) assert.equal((await move(ada, id, "remove")).http, 200);
+});

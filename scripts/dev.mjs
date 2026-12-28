@@ -18,7 +18,7 @@
 // The tests and the end-to-end check start the same stack through `startStack`, on a directory of their own.
 import { execFileSync, spawn } from "node:child_process";
 import { generateKeyPairSync, randomBytes } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -61,6 +61,20 @@ async function until(what, ready, ms = 15_000) {
 }
 
 /**
+ * What pages load that Molten does not write itself, copied from node_modules to where the shell's files are
+ * served (`/apps/molten/ui/vendor/`), so the repository does not carry them. Mermaid draws the diagrams of the
+ * Agent app, in a frame of their own.
+ */
+function vendor() {
+  const from = join(root, "node_modules/mermaid/dist/mermaid.min.js");
+  const to = join(root, "shell/vendor/mermaid.min.js");
+  if (!existsSync(from)) throw new Error("mermaid is not installed: run `npm ci`");
+  if (existsSync(to) && statSync(to).size === statSync(from).size && readFileSync(to).equals(readFileSync(from))) return;
+  mkdirSync(dirname(to), { recursive: true });
+  copyFileSync(from, to);
+}
+
+/**
  * Start node, gateway and connector, deploy the system automaton, and make sure an install that nobody owns has a
  * setup code. Answers with where each of them is, the one-time owner link if the install is unclaimed, a way to
  * mint tokens with the gateway's key, and `stop`.
@@ -73,6 +87,7 @@ export async function startStack({
   templates = join(root, "apps"),
 } = {}) {
   const bin = kernelBin();
+  vendor();
   mkdirSync(join(dataDir, "logs"), { recursive: true });
   const key = kept(join(dataDir, "gateway.key"), newSigningKey);
   const vaultKey = kept(join(dataDir, "vault.key"), () => randomBytes(32).toString("hex"));

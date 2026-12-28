@@ -71,6 +71,9 @@
       /** Who is looking, in which app and forge, and who else is in the forge. */
       ready: transport.call("hello", {}),
 
+      /** The same as `ready`, asked anew: the forge's people and the viewer's role as they are now. */
+      who: () => transport.call("hello", {}),
+
       /** One page of a type's records: `{ filter, orderby, top }` as the node's lists take them. */
       list: (record, query = {}) => transport.call("list", { record, query }),
 

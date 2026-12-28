@@ -1,0 +1,882 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Agent</title>
+<link rel="stylesheet" href="/apps/molten/ui/page.css">
+<!--
+  The Agent app's one page. The shell shows it twice: as the app's own page, with every conversation, and in the
+  ask slot at the foot of each screen of the forge (`kind` is "ask" there), as one box and the answer above it.
+
+  Everything a model writes is untrusted. A reply is drawn by building nodes from its text, never by parsing it as
+  HTML. What has to run or be laid out by a browser (a diagram, a drawing, HTML the agent wrote) goes into a
+  frame of its own with `sandbox="allow-scripts"`, which has no bridge, no token and no network, or into an
+  image. The only word such a frame has here is how tall it is.
+-->
+<style>
+  html, body { height: 100%; }
+  body { background: var(--color-ground); overflow: hidden; }
+  body[data-kind="ask"] { background: transparent; height: auto; overflow: visible; }
+  html:has(body[data-kind="ask"]) { height: auto; }
+
+  /* ---- The app's own page: conversations beside the one that is open */
+  .app { display: grid; grid-template-columns: minmax(220px, 280px) minmax(0, 1fr); height: 100%; }
+  .side { display: flex; flex-direction: column; min-height: 0; border-right: var(--border-width) solid var(--color-edge); background: var(--color-sunken); }
+  .side-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); padding: var(--space-3); }
+  .sessions { list-style: none; margin: 0; padding: 0 var(--space-2) var(--space-3); overflow-y: auto; flex: 1; display: grid; gap: 2px; align-content: start; }
+  .sessions button {
+    display: grid; gap: 2px; width: 100%; height: auto; min-height: 0; padding: var(--space-2); text-align: left; justify-content: stretch; justify-items: start;
+    border-color: transparent; background: none; white-space: normal; font-weight: 400;
+  }
+  .sessions button:hover { background: var(--color-hover); border-color: transparent; }
+  .sessions button[aria-current="true"] { background: var(--color-tint); box-shadow: inset 2px 0 0 var(--color-accent); }
+  .sessions .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; font-weight: 500; }
+  .sessions .sub { color: var(--color-muted); font: 400 var(--type-label-size) / 1.4 var(--font-label); letter-spacing: 0; }
+
+  .talk { display: flex; flex-direction: column; min-width: 0; min-height: 0; height: 100%; }
+  .talk-head { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--gap); border-bottom: var(--border-width) solid var(--color-edge); background: var(--color-surface); min-height: calc(var(--control-h) + 2 * var(--space-2)); }
+  .talk-head h2 { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--type-base-size); }
+  .talk-head form { flex: 1; display: flex; gap: var(--space-2); min-width: 0; }
+  .talk-head form input { flex: 1; }
+  #show-side { display: none; }
+  .tray { position: relative; }
+  .sheet {
+    position: absolute; right: 0; top: calc(100% + var(--space-1)); z-index: 5; width: min(300px, 80vw); display: grid; gap: var(--space-2);
+    padding: var(--space-3); background: var(--color-surface); border: var(--border-width) solid var(--color-edge); border-radius: var(--radius-sm); box-shadow: var(--shadow-md);
+  }
+  .sheet ul { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-1); max-height: 40vh; overflow-y: auto; }
+  .sheet label { display: flex; align-items: center; gap: var(--space-2); font: inherit; text-transform: none; letter-spacing: inherit; color: var(--color-text); }
+  .sheet .stack { display: grid; gap: var(--space-1); justify-items: start; }
+
+  .scroll { flex: 1; overflow-y: auto; min-height: 0; }
+  .turns { width: min(860px, 100%); margin: 0 auto; padding: var(--space-5) var(--gap); display: grid; gap: var(--space-5); }
+  .hello { color: var(--color-muted); padding: var(--space-6) 0; display: grid; gap: var(--space-2); justify-items: start; }
+  .hello h2 { color: var(--color-text); }
+
+  .foot { border-top: var(--border-width) solid var(--color-edge); background: var(--color-surface); padding: var(--space-3) var(--gap); }
+  .foot > * { width: min(860px, 100%); margin: 0 auto; }
+  .compose { display: flex; gap: var(--space-2); align-items: end; }
+  .compose textarea { flex: 1; resize: none; max-height: 30vh; min-height: var(--control-h); }
+  .under { display: flex; gap: var(--space-3); align-items: center; flex-wrap: wrap; margin-top: var(--space-2); color: var(--color-muted); font-size: var(--type-label-size); }
+  .under label { display: flex; align-items: center; gap: var(--space-2); font: inherit; text-transform: none; letter-spacing: inherit; color: inherit; }
+  .notice { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; padding: var(--space-2) var(--space-3); margin-bottom: var(--space-2); border: var(--border-width) solid var(--color-warning); border-radius: var(--radius-sm); background: var(--color-sunken); }
+  .notice > span { flex: 1 1 200px; }
+
+  @media (max-width: 720px) {
+    .app { grid-template-columns: minmax(0, 1fr); }
+    .side { position: absolute; inset: 0; z-index: 6; border-right: 0; }
+    .app:not([data-side]) .side { display: none; }
+    #show-side { display: inline-flex; }
+  }
+
+  /* ---- One exchange: who asked what, and what came of it */
+  .turn { display: grid; gap: var(--space-2); min-width: 0; }
+  .asked { justify-self: end; max-width: min(85%, 640px); display: grid; gap: 2px; justify-items: end; }
+  .asked .who, .answer .meta { color: var(--color-muted); font: 400 var(--type-label-size) / 1.4 var(--font-label); letter-spacing: 0; }
+  .asked .text { background: var(--color-band); border-radius: var(--radius-md); padding: var(--space-2) var(--space-3); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .answer { display: grid; gap: var(--space-2); min-width: 0; }
+  .answer .meta { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; }
+  .answer .waiting { color: var(--color-muted); }
+  .answer[data-status="Running"] .md > :last-child::after, .answer .waiting::after { content: "▍"; color: var(--color-accent); animation: blink 1s steps(2) infinite; margin-left: 2px; }
+  @keyframes blink { 50% { opacity: 0; } }
+  .steps { list-style: none; margin: 0; padding: 0 0 0 var(--space-3); display: grid; gap: 2px; border-left: var(--border-width) solid var(--color-edge); font: 400 var(--type-label-size) / 1.5 var(--font-mono); letter-spacing: 0; color: var(--color-muted); overflow-wrap: anywhere; }
+  .steps li[data-outcome="refused"], .steps li[data-outcome="failed"] { color: var(--color-error); }
+
+  /* ---- A reply, drawn from Markdown */
+  .md { display: grid; gap: var(--space-3); min-width: 0; font-size: var(--type-text-size); overflow-wrap: anywhere; }
+  .md > * { min-width: 0; margin: 0; }
+  .md :is(h1, h2, h3, h4, h5, h6) { font: var(--type-heading-weight) 1.05em / 1.3 var(--font-heading); text-transform: none; letter-spacing: 0; color: var(--color-text); margin: var(--space-2) 0 0; }
+  .md h1 { font-size: 1.35em; }
+  .md h2 { font-size: 1.2em; }
+  .md :is(ul, ol) { margin: 0; padding-left: 1.4em; display: grid; gap: var(--space-1); }
+  .md li > :is(ul, ol) { margin-top: var(--space-1); }
+  .md li > p { margin: 0; }
+  .md li > p + p { margin-top: var(--space-2); }
+  .md blockquote { margin: 0; padding-left: var(--space-3); border-left: 2px solid var(--color-edge); color: var(--color-muted); display: grid; gap: var(--space-2); }
+  .md hr { border: 0; border-top: var(--border-width) solid var(--color-border); width: 100%; }
+  .md :not(pre) > code { background: var(--color-sunken); border: var(--border-width) solid var(--color-border); border-radius: var(--radius-sm); padding: 0 3px; }
+  .md pre { margin: 0; padding: var(--space-2) var(--space-3); background: var(--color-sunken); border: var(--border-width) solid var(--color-border); border-radius: var(--radius-sm); overflow-x: auto; white-space: pre; overflow-wrap: normal; }
+  .md .wide { overflow-x: auto; }
+  .md table.data { width: auto; min-width: 50%; border: var(--border-width) solid var(--color-border); border-bottom: 0; }
+  .md a { color: var(--color-brand); }
+  .block { display: grid; gap: var(--space-1); min-width: 0; }
+  .block > .label { display: flex; justify-content: space-between; gap: var(--space-2); }
+  .block iframe { display: block; width: 100%; height: 120px; border: var(--border-width) solid var(--color-border); border-radius: var(--radius-sm); background: var(--color-surface); }
+  .block img { display: block; max-width: 100%; max-height: 70vh; border: var(--border-width) solid var(--color-border); border-radius: var(--radius-sm); background: var(--color-surface); }
+  .ref { display: flex; align-items: center; gap: var(--space-3); max-width: 420px; }
+  .ref .grow { flex: 1; min-width: 0; display: grid; }
+  .ref .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  /* ---- In the ask slot: one row, and the exchange above it when there is one */
+  .strip { display: grid; gap: var(--space-2); width: min(1120px, 100%); margin: 0 auto; }
+  .strip-row { display: flex; gap: var(--space-2); align-items: center; min-height: 60px; }
+  .strip-row input { flex: 1; min-width: 0; }
+  .strip-row .notice { flex: 1; margin: 0; }
+  .shown { background: var(--color-surface); border: var(--border-width) solid var(--color-edge); border-radius: var(--radius-sm); margin-top: var(--space-2); }
+  .shown-head { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3); min-width: 0; }
+  .shown-head .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .shown-head button { min-height: 28px; }
+  .shown-body { padding: var(--space-3); border-top: var(--border-width) solid var(--color-border); overflow-y: auto; }
+  body[data-kind="ask"] .strip-row { margin-top: calc(-1 * var(--space-2)); }
+  @media (pointer: coarse) { .shown-head button { min-height: var(--touch-target); } }
+</style>
+</head>
+<body hidden>
+
+<div class="app" id="app" hidden>
+  <aside class="side" aria-label="Conversations">
+    <div class="side-head">
+      <h3 class="label">Conversations</h3>
+      <button class="primary" id="new">New</button>
+    </div>
+    <ul class="sessions" id="sessions"></ul>
+  </aside>
+  <section class="talk">
+    <header class="talk-head">
+      <button class="plain" id="show-side" aria-label="Conversations">☰</button>
+      <h2 id="title"></h2>
+      <form id="rename" hidden><input name="title" maxlength="80" required aria-label="The conversation's title"><button class="primary">Save</button><button type="button" class="plain" id="rename-no">Cancel</button></form>
+      <div class="tray" id="tray">
+        <button id="people" aria-expanded="false" aria-controls="sheet"></button>
+        <div class="sheet" id="sheet" hidden>
+          <h3 class="label" id="sheet-label"></h3>
+          <ul id="sharing"></ul>
+          <p class="quiet" id="sheet-note"></p>
+          <p class="error" id="sheet-error" role="alert" hidden></p>
+          <div class="stack" id="owner-acts">
+            <button class="plain" id="rename-go">Rename</button>
+            <button class="plain" id="close">Close this conversation</button>
+          </div>
+        </div>
+      </div>
+    </header>
+    <div class="scroll" id="scroll"><div class="turns" id="turns"></div></div>
+    <footer class="foot">
+      <div class="notice" id="no-provider" role="status" hidden><span><strong>No provider connected.</strong> The agent needs a model provider of yours, or one lent to this forge.</span><button id="connect">Connect a provider</button></div>
+      <p class="error" id="error" role="alert" hidden></p>
+      <form class="compose" id="compose">
+        <textarea name="text" rows="1" maxlength="8000" required placeholder="Ask the agent" aria-label="Ask the agent"></textarea>
+        <button class="primary">Ask</button>
+      </form>
+      <div class="under">
+        <label id="wide-label"><input type="checkbox" id="wide"> Act across this forge's apps</label>
+        <span id="via"></span>
+      </div>
+    </footer>
+  </section>
+</div>
+
+<div class="strip" id="strip" hidden>
+  <section class="shown" id="shown" hidden>
+    <div class="shown-head">
+      <span class="label grow" id="shown-title"></span>
+      <button class="plain" id="shown-toggle" aria-expanded="true" aria-controls="shown-body">Hide</button>
+      <button class="plain" id="shown-open">Open</button>
+    </div>
+    <div class="shown-body" id="shown-body"></div>
+  </section>
+  <div class="strip-row">
+    <div class="notice" id="strip-no-provider" role="status" hidden><span><strong>No provider connected.</strong></span><button id="strip-connect">Connect a provider</button></div>
+    <form id="strip-form" style="display:contents">
+      <input name="text" maxlength="8000" required placeholder="Ask the agent" aria-label="Ask the agent" autocomplete="off">
+      <button class="primary">Ask</button>
+      <button type="button" class="plain" id="strip-open">Open</button>
+    </form>
+  </div>
+  <p class="error" id="strip-error" role="alert" hidden></p>
+</div>
+
+<script src="/apps/molten/ui/bridge.js"></script>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+function el(tag, props, ...kids) {
+  const node = document.createElement(tag);
+  for (const [name, value] of Object.entries(props ?? {})) {
+    if (value === null || value === undefined || value === false) continue;
+    if (name === "class") node.className = value;
+    else if (name.startsWith("on")) node.addEventListener(name.slice(2), value);
+    else node.setAttribute(name, value === true ? "" : value);
+  }
+  node.append(...kids.flat(Infinity).filter((kid) => kid !== null && kid !== undefined && kid !== false));
+  return node;
+}
+
+// ---- Frames of their own, for what a model wrote that a browser has to run or lay out
+//
+// A frame made here is sandboxed with scripts and nothing else: an origin of its own, so it cannot reach this
+// page's objects or the bridge, and a policy that lets it load nothing but this install's stylesheet (and, for a
+// diagram, the diagram library). It gets the theme from here, and says back how tall its content is. That number
+// is all that is read of what it says.
+const Sealed = (() => {
+  const base = new URL("/apps/molten/ui/", document.baseURI).href;
+  const frames = new Set();
+  const themeNow = () => ({ vars: molten.theme?.vars ?? {}, mode: molten.theme?.mode ?? "system" });
+  const cssOf = ({ vars, mode }) => `:root:root{${Object.entries(vars).filter(([name, value]) => /^--[a-z0-9-]+$/.test(name) && !/[;{}<>]/.test(String(value))).map(([name, value]) => `${name}:${value}`).join(";")};color-scheme:${mode === "system" ? "light dark" : mode === "dark" ? "dark" : "light"}}`;
+
+  addEventListener("message", (event) => {
+    const m = event.data;
+    if (!m || m.sealed !== 1 || typeof m.height !== "number" || !Number.isFinite(m.height)) return;
+    for (const frame of frames) {
+      if (!frame.isConnected) { frames.delete(frame); continue; }
+      if (frame.contentWindow === event.source) frame.style.height = `${Math.max(24, Math.min(Math.ceil(m.height), 1600))}px`;
+    }
+  });
+  molten.onTheme?.(() => {
+    for (const frame of frames) frame.contentWindow?.postMessage({ sealed: 1, css: cssOf(themeNow()) }, "*");
+  });
+
+  // What every such frame starts with. It is ahead of anything a model wrote, so that cannot swallow it.
+  const head = (scripts) => `<!doctype html><html><head><meta charset="utf-8">`
+    + `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline' ${base}page.css; script-src 'unsafe-inline' ${scripts}; img-src data:; font-src data:">`
+    + `<link rel="stylesheet" href="${base}page.css"><style id="sealed-theme">${cssOf(themeNow())}</style>`
+    + `<style>html,body{background:transparent}body{padding:var(--space-3);overflow:hidden}</style>`
+    + `<script>(()=>{const say=()=>parent.postMessage({sealed:1,height:document.documentElement.getBoundingClientRect().height},"*");`
+    + `addEventListener("DOMContentLoaded",()=>{new ResizeObserver(say).observe(document.documentElement);say()});addEventListener("load",say);`
+    + `addEventListener("message",(e)=>{if(e.source!==parent||!e.data||e.data.sealed!==1||typeof e.data.css!=="string")return;document.getElementById("sealed-theme").textContent=e.data.css;dispatchEvent(new Event("sealed-theme"))})})()</` + `script></head><body>`;
+
+  function frame(title, html) {
+    const iframe = el("iframe", { sandbox: "allow-scripts", referrerpolicy: "no-referrer", title });
+    let loads = 0;
+    // A frame that goes on to another address is no longer what was drawn here, so it is taken away.
+    iframe.addEventListener("load", () => { if (++loads > 1) iframe.replaceWith(el("p", { class: "quiet" }, "This frame left its page and was closed.")); });
+    iframe.srcdoc = html;
+    frames.add(iframe);
+    return iframe;
+  }
+
+  const inScript = (value) => JSON.stringify(value).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
+
+  return {
+    /** HTML an agent wrote, live. */
+    html: (source) => frame("What the agent made", `${head("")}${source}</body></html>`),
+    /** A Mermaid diagram, drawn by the library in the frame, at its strict level. */
+    mermaid: (source) => frame("Diagram", `${head(`${base}vendor/mermaid.min.js`)}<div id="out"></div><script src="${base}vendor/mermaid.min.js"></` + `script><script>(()=>{
+      const source=${inScript(source)};const out=document.getElementById("out");let n=0;
+      const fail=(why)=>{const pre=document.createElement("pre");pre.textContent=source;const p=document.createElement("p");p.className="error";p.textContent=String(why&&why.message||why).split("\\n")[0];out.replaceChildren(p,pre)};
+      const colour=(name)=>{const probe=document.createElement("i");probe.style.color="var("+name+")";document.body.append(probe);const c=getComputedStyle(probe).color;probe.remove();const m=c.match(/[\\d.]+/g);return m?"#"+m.slice(0,3).map((v)=>Math.round(Number(v)).toString(16).padStart(2,"0")).join(""):"#888888"};
+      async function draw(){
+        if(!window.mermaid)return fail("The diagram library did not load.");
+        const v=(k)=>colour("--color-"+k);
+        try{
+          mermaid.initialize({startOnLoad:false,securityLevel:"strict",theme:"base",fontFamily:getComputedStyle(document.body).fontFamily,
+            themeVariables:{background:v("surface"),primaryColor:v("band"),primaryTextColor:v("text"),primaryBorderColor:v("frame"),secondaryColor:v("sunken"),secondaryTextColor:v("text"),secondaryBorderColor:v("edge"),tertiaryColor:v("surface"),tertiaryTextColor:v("text"),tertiaryBorderColor:v("edge"),lineColor:v("muted"),textColor:v("text"),mainBkg:v("band"),nodeBorder:v("frame"),clusterBkg:v("sunken"),clusterBorder:v("edge"),edgeLabelBackground:v("surface"),noteBkgColor:v("sunken"),noteTextColor:v("text"),noteBorderColor:v("edge"),actorBkg:v("band"),actorBorder:v("frame"),actorTextColor:v("text"),signalColor:v("text"),signalTextColor:v("text"),labelBoxBkgColor:v("band"),labelBoxBorderColor:v("frame"),labelTextColor:v("text"),loopTextColor:v("text"),titleColor:v("text")}});
+          const {svg}=await mermaid.render("d"+(++n),source);
+          out.innerHTML=svg;const drawn=out.querySelector("svg");if(drawn){drawn.style.height="auto";drawn.style.display="block";drawn.style.margin="0 auto"}
+        }catch(e){fail(e)}
+      }
+      draw();addEventListener("sealed-theme",draw);matchMedia("(prefers-color-scheme: dark)").addEventListener("change",draw);
+    })()</` + `script></body></html>`),
+  };
+})();
+
+// ---- A reply as Markdown, built node by node
+const Rich = (() => {
+  const APP = /^[a-z][a-z0-9_-]{0,63}$/;
+  const PAGE = /^[A-Za-z0-9_.~-]{1,96}$/;
+
+  /** An address that is safe to link to, or null. */
+  function safe(address) {
+    try {
+      const url = new URL(address);
+      return ["http:", "https:", "mailto:"].includes(url.protocol) ? url.href : null;
+    } catch { return null; }
+  }
+  const link = (href, ...kids) => el("a", { href, target: "_blank", rel: "noopener noreferrer" }, kids);
+
+  const INLINE = [
+    [/^\\([!-\/:-@\[-`{-~])/, (m) => m[1]],
+    [/^(`+)(?!`)([\s\S]*?[^`])\1(?!`)/, (m) => el("code", null, m[2].replace(/^ (.+) $/, "$1"))],
+    // A picture is not fetched: an address that a model wrote may say to its server whatever the model read.
+    [/^!?\[((?:[^\[\]\\]|\\.|\[[^\[\]]*\])*)\]\(\s*<?([^\s<>()]*(?:\([^\s<>()]*\)[^\s<>()]*)*)>?(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)/, (m) => {
+      const href = safe(m[2]);
+      return href ? link(href, inline(m[1] || m[2])) : m[0];
+    }],
+    [/^<((?:https?:\/\/|mailto:)[^\s<>]+)>/, (m) => (safe(m[1]) ? link(safe(m[1]), m[1]) : m[0])],
+    [/^https?:\/\/[^\s<>]*[^\s<>.,;:!?'")\]}*_~]/, (m) => (safe(m[0]) ? link(safe(m[0]), m[0]) : m[0])],
+    [/^\*\*(?=\S)([\s\S]*?\S)\*\*/, (m) => el("strong", null, inline(m[1]))],
+    [/^__(?=\S)([\s\S]*?\S)__(?![A-Za-z0-9])/, (m) => el("strong", null, inline(m[1])), true],
+    [/^\*(?=[^\s*])([\s\S]*?[^\s*])\*(?!\*)/, (m) => el("em", null, inline(m[1]))],
+    [/^_(?=[^\s_])([\s\S]*?[^\s_])_(?![A-Za-z0-9_])/, (m) => el("em", null, inline(m[1])), true],
+    [/^~~(?=\S)([\s\S]*?\S)~~/, (m) => el("del", null, inline(m[1]))],
+    [/^(?: {2,}|\\)?\n/, () => el("br")],
+  ];
+  const SPECIAL = /[\\`!\[<h*_~\n ]/;
+
+  /** The nodes of a run of text. Whatever is not one of the marks above is text, HTML included. */
+  function inline(text) {
+    const out = [];
+    let plain = "";
+    let at = 0;
+    while (at < text.length) {
+      const rest = text.slice(at);
+      let made = null;
+      if (SPECIAL.test(rest[0])) {
+        for (const [pattern, make, atWordStart] of INLINE) {
+          if (atWordStart && /[A-Za-z0-9]/.test(text[at - 1] ?? "")) continue;
+          const m = pattern.exec(rest);
+          if (!m) continue;
+          made = make(m);
+          at += m[0].length;
+          break;
+        }
+      }
+      if (made === null) { plain += text[at++]; continue; }
+      if (typeof made === "string") { plain += made; continue; }
+      if (plain) out.push(plain);
+      plain = "";
+      out.push(made);
+    }
+    if (plain) out.push(plain);
+    return out;
+  }
+
+  const FENCE = /^ {0,3}(`{3,}|~{3,})\s*([^\s`]*)[^`]*$/;
+  const HEADING = /^ {0,3}(#{1,6})\s+(.*?)(?:\s+#+)?\s*$/;
+  const RULE = /^ {0,3}([-*_])(?:\s*\1){2,}\s*$/;
+  const QUOTE = /^ {0,3}>\s?/;
+  const ITEM = /^(\s*)([-*+]|\d{1,9}[.)])(\s+)(.*)$/;
+  const DIVIDER = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
+  const SVG = /^\s*<svg[\s>]/i;
+  const cells = (line) => line.trim().replace(/^\|/, "").replace(/\|$/, "").split(/(?<!\\)\|/).map((cell) => cell.trim().replace(/\\\|/g, "|"));
+  const tableAt = (lines, i) => lines[i].includes("|") && i + 1 < lines.length && lines[i + 1].includes("-") && DIVIDER.test(lines[i + 1]) && cells(lines[i]).length === cells(lines[i + 1]).length;
+  const startsBlock = (lines, i) => FENCE.test(lines[i]) || HEADING.test(lines[i]) || RULE.test(lines[i]) || QUOTE.test(lines[i]) || ITEM.test(lines[i]) || SVG.test(lines[i]) || tableAt(lines, i);
+
+  /** The blocks of some lines, each with the lines it was read from. */
+  function blocks(lines) {
+    const out = [];
+    let i = 0;
+    const push = (from, block) => out.push({ ...block, source: lines.slice(from, i).join("\n") });
+    while (i < lines.length) {
+      const line = lines[i];
+      const from = i;
+      let m;
+      if (!line.trim()) { i++; continue; }
+      if ((m = FENCE.exec(line))) {
+        const body = [];
+        let closed = false;
+        for (i++; i < lines.length; i++) {
+          const end = /^ {0,3}(`{3,}|~{3,})\s*$/.exec(lines[i]);
+          if (end && end[1][0] === m[1][0] && end[1].length >= m[1].length) { closed = true; i++; break; }
+          body.push(lines[i]);
+        }
+        push(from, { type: "code", lang: m[2].toLowerCase(), text: body.join("\n"), closed });
+      } else if (SVG.test(line)) {
+        let closed = false;
+        for (; i < lines.length && !closed; i++) closed = /<\/svg>/i.test(lines[i]);
+        push(from, { type: "code", lang: "svg", text: lines.slice(from, i).join("\n"), closed, bare: true });
+      } else if ((m = HEADING.exec(line))) {
+        i++;
+        push(from, { type: "heading", level: m[1].length, text: m[2] });
+      } else if (RULE.test(line)) {
+        i++;
+        push(from, { type: "rule" });
+      } else if (QUOTE.test(line)) {
+        const inner = [];
+        for (; i < lines.length && lines[i].trim() && (QUOTE.test(lines[i]) || !startsBlock(lines, i)); i++) inner.push(lines[i].replace(QUOTE, ""));
+        push(from, { type: "quote", blocks: blocks(inner) });
+      } else if (tableAt(lines, i)) {
+        const head = cells(line);
+        const align = cells(lines[i + 1]).map((c) => (/^:-+:$/.test(c) ? "center" : /-:$/.test(c) ? "right" : null));
+        const rows = [];
+        for (i += 2; i < lines.length && lines[i].trim() && lines[i].includes("|"); i++) rows.push(cells(lines[i]));
+        push(from, { type: "table", head, align, rows });
+      } else if ((m = ITEM.exec(line))) {
+        const ordered = /\d/.test(m[2]);
+        const indent = m[1].length;
+        const items = [];
+        while (i < lines.length) {
+          const first = ITEM.exec(lines[i]);
+          if (!first || first[1].length > indent + 1 || first[1].length < indent || /\d/.test(first[2]) !== ordered) break;
+          const width = first[1].length + first[2].length + first[3].length;
+          const inner = [first[4]];
+          for (i++; i < lines.length; i++) {
+            const blank = !lines[i].trim();
+            const deep = /^\s*/.exec(lines[i])[0].length;
+            if (blank) {
+              // A blank line stays in the item only if what follows is still inside it.
+              const next = lines.slice(i + 1).find((l) => l.trim());
+              if (next === undefined || /^\s*/.exec(next)[0].length < Math.min(width, indent + 2)) break;
+              inner.push("");
+            } else if (deep >= Math.min(width, indent + 2)) inner.push(lines[i].slice(Math.min(width, deep)));
+            else if (ITEM.test(lines[i]) || startsBlock(lines, i)) break;
+            else inner.push(lines[i].trim());
+          }
+          items.push(blocks(inner));
+          while (i < lines.length && !lines[i].trim() && ITEM.test(lines.slice(i + 1).find((l) => l.trim()) ?? "")) i++;
+        }
+        push(from, { type: "list", ordered, start: ordered ? Number(/\d+/.exec(m[2])[0]) : null, items });
+      } else {
+        const text = [];
+        for (; i < lines.length && lines[i].trim() && (i === from || !startsBlock(lines, i)); i++) text.push(lines[i].trim());
+        push(from, { type: "text", text: text.join("\n") });
+      }
+    }
+    return out;
+  }
+
+  const code = (block, note) => el("div", { class: "block" },
+    (block.lang || note) && el("span", { class: "label" }, block.lang || "", note && el("span", null, note)),
+    el("pre", null, el("code", null, block.text)));
+
+  /** A drawing as a picture: a browser runs no script of an image and lets it fetch nothing. */
+  function drawing(block) {
+    const start = block.text.indexOf("<svg");
+    let source = start < 0 ? block.text : block.text.slice(start);
+    if (!/^<svg[^>]*\sxmlns\s*=/.test(source)) source = source.replace(/^<svg/, '<svg xmlns="http://www.w3.org/2000/svg"');
+    const img = el("img", { alt: "A drawing by the agent", src: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(source)}` });
+    const holder = el("div", { class: "block", "data-rich": "svg" }, img);
+    if (!/^<svg[^>]*\s(width|height)\s*=/.test(source)) img.style.width = "min(100%, 560px)";
+    img.addEventListener("error", () => holder.replaceWith(code(block, "could not be drawn")));
+    return holder;
+  }
+
+  /** Another app of the forge, by name: a card that goes there. Its own page is the shell's to show, not this page's. */
+  function reference(block) {
+    const [app, page] = block.text.trim().split("\n")[0].trim().split("/");
+    if (!APP.test(app ?? "") || (page !== undefined && !PAGE.test(page))) return code(block, "names no app");
+    const title = app.replace(/_[0-9a-f]{6}$/, "").replace(/[_-]+/g, " ").replace(/^./, (c) => c.toUpperCase());
+    const said = el("span", { class: "quiet" }, page ? `${app}/${page}` : app);
+    const open = el("button", { onclick: () => molten.navigate({ app, page }).catch((error) => { said.textContent = error?.why ?? "It could not be opened."; said.className = "error"; }) }, "Open");
+    return el("div", { class: "panel ref", "data-rich": "widget", "data-app": app }, el("span", { class: "grow" }, el("span", { class: "name" }, title), said), open);
+  }
+
+  function node(block, final) {
+    switch (block.type) {
+      case "heading": return el(`h${block.level}`, null, inline(block.text));
+      case "rule": return el("hr");
+      case "quote": return el("blockquote", null, block.blocks.map((b) => node(b, final)));
+      case "list": return el(block.ordered ? "ol" : "ul", { start: block.ordered && block.start !== 1 ? String(block.start) : null },
+        block.items.map((item) => el("li", null, item[0]?.type === "text" ? [inline(item[0].text), item.slice(1).map((b) => node(b, final))] : item.map((b) => node(b, final)))));
+      case "table": return el("div", { class: "wide" }, el("table", { class: "data" },
+        el("thead", null, el("tr", null, block.head.map((cell, c) => el("th", { style: block.align[c] && `text-align:${block.align[c]}` }, inline(cell))))),
+        el("tbody", null, block.rows.map((row) => el("tr", null, block.head.map((_, c) => el("td", { style: block.align[c] && `text-align:${block.align[c]}` }, inline(row[c] ?? ""))))))));
+      case "code": {
+        const rich = ["mermaid", "svg", "html", "molten-widget"].includes(block.lang);
+        if (!rich) return code(block);
+        // While it is still being written there is nothing whole to draw.
+        if (!block.closed && !final) return code(block, "being written…");
+        if (block.bare && !block.closed) return el("p", null, block.text);
+        if (block.lang === "svg") return drawing(block);
+        if (block.lang === "molten-widget") return reference(block);
+        return el("div", { class: "block", "data-rich": block.lang }, block.lang === "mermaid" ? Sealed.mermaid(block.text) : Sealed.html(block.text));
+      }
+      default: return el("p", null, inline(block.text));
+    }
+  }
+
+  /**
+   * Draw `text` into `into`. A block that reads the same as when it was last drawn stays as it is, so a reply
+   * that grows redraws its last block alone and a frame in it is not made again.
+   */
+  function draw(into, text, final) {
+    const wanted = blocks(String(text).replace(/\r\n?/g, "\n").split("\n"));
+    wanted.forEach((block, i) => {
+      const key = `${final || block.type !== "code" || block.closed ? 1 : 0}|${block.source}`;
+      const had = into.children[i];
+      if (had?.dataset.key === key) return;
+      const made = node(block, final);
+      made.dataset.key = key;
+      if (had) had.replaceWith(made);
+      else into.append(made);
+    });
+    while (into.children.length > wanted.length) into.lastElementChild.remove();
+  }
+
+  return { draw };
+})();
+
+// ---- What both the page and the strip know: the conversations, their runs, and how to ask
+(async () => {
+  let me = await molten.ready;
+  const asking = me.kind === "ask";
+  document.body.dataset.kind = asking ? "ask" : "page";
+  const nameOf = (id) => (id === me.viewer.id ? "You" : me.people[id]?.name ?? "Somebody");
+
+  /** What the model is told about where its answer is shown, after what Molten tells every agent. */
+  const BRIEF = [
+    "Your answer is shown in the Agent app, which draws Markdown: headings, lists, tables, links, code. Plain sentences are still best when they are enough.",
+    "Besides Markdown, a fenced block of one of these kinds is drawn in place:",
+    "- ```mermaid: a Mermaid diagram.",
+    "- ```svg: one <svg> element, shown as a picture. Scripts and outside files in it do nothing.",
+    "- ```html: a small piece of live HTML with its own styles and scripts, in a sealed frame. It reaches no network and no app's records, so put what it shows into it. It has the forge's theme: the classes of /apps/molten/ui/page.css and names such as var(--color-text), var(--color-surface), var(--space-3). Write no colour of your own.",
+    "- ```molten-widget: one line naming an app of this forge, as `app` or `app/page` for one of its pages that opens by itself. It is shown as a card that opens it. Use it to point at an app you built or changed.",
+    "Pictures by address are not fetched; use svg.",
+  ].join("\n");
+
+  // Who is in the forge changes while a page is open. It is asked again when somebody shows up that the page
+  // has not heard of, and when the list of people is put up to pick from.
+  let asked = 0;
+  async function lookAtPeople() {
+    if (!molten.who || Date.now() - asked < 2000) return;
+    asked = Date.now();
+    const now = await molten.who().catch(() => null);
+    if (!now || JSON.stringify(now.people) === JSON.stringify(me.people)) return;
+    me = now;
+    redraw();
+  }
+  const strangers = () => { if (sessions.some((s) => peopleOf(s).some((id) => !me.people[id]))) lookAtPeople(); };
+
+  let sessions = []; // open conversations the viewer may read: [{ id, fields }]
+  let runs = []; // this app's runs the viewer may read, oldest first
+  let status = { connected: true, wide: false, title: null };
+  const drawers = [];
+  const redraw = () => drawers.forEach((draw) => draw());
+
+  const peopleOf = (session) => [session.fields.owner, ...(session.fields.shared_with ?? [])];
+  const runsOf = (session) => {
+    const people = new Set(peopleOf(session));
+    // A run in this thread by somebody who is not in the conversation is not part of it.
+    return runs.filter((run) => run.fields.thread === session.id && people.has(run.fields.asker));
+  };
+  const lastOf = (session) => Math.max(session.fields.created ?? 0, ...runsOf(session).map((run) => run.fields.created ?? 0));
+  const recent = () => [...sessions].sort((a, b) => lastOf(b) - lastOf(a));
+
+  // Each run is read by its asker and the readers the asker names. So everybody's page keeps the runs they asked
+  // themselves in step with who is in the conversation now.
+  const shared = new Map(); // run id -> the readers last said
+  function keepReaders() {
+    for (const session of sessions) {
+      const readers = peopleOf(session).filter((id) => id !== me.viewer.id).sort();
+      for (const run of runsOf(session)) {
+        if (run.fields.asker !== me.viewer.id || run.pending) continue;
+        const said = readers.join(",");
+        if ([...(run.fields.readers ?? [])].sort().join(",") === said || shared.get(run.id) === said) continue;
+        shared.set(run.id, said);
+        molten.agent.share(run.id, readers).catch(() => {});
+      }
+    }
+  }
+
+  // The watch says when a conversation changes, but not when the viewer is taken off its list: a record that
+  // somebody may read no more says nothing to them. So while there are conversations of other people's here,
+  // a list is read now and then, and what is not in it is gone until it changes again.
+  let watched = [];
+  const lost = new Map(); // id -> the position at which a list no longer had it
+  function taken() {
+    sessions = watched.filter((row) => row.fields.status === "Open" && lost.get(row.id) !== row.position);
+    strangers();
+    keepReaders();
+    redraw();
+  }
+  async function stillThere() {
+    const theirs = watched.filter((row) => !row.pending && row.fields.owner !== me.viewer.id && lost.get(row.id) !== row.position);
+    if (theirs.length === 0 || document.hidden) return;
+    const listed = await molten.list("Session", { top: 1000 }).catch(() => null);
+    if (!listed || listed.length >= 1000) return;
+    const there = new Set(listed.filter((row) => row.fields).map((row) => row.id));
+    const gone = theirs.filter((row) => !there.has(row.id));
+    if (gone.length === 0) return;
+    for (const row of gone) lost.set(row.id, row.position);
+    taken();
+  }
+  setInterval(stillThere, 5000);
+  molten.watch("Session", (rows) => {
+    watched = rows;
+    taken();
+  });
+  molten.agent.watch(null, (rows) => {
+    runs = rows;
+    keepReaders();
+    redraw();
+  });
+
+  async function readStatus() {
+    status = await molten.agent.status().catch(() => status);
+    redraw();
+  }
+  await readStatus();
+  // Somebody who went to connect a provider comes back to a page that knows.
+  addEventListener("focus", () => { readStatus(); stillThere(); });
+  document.addEventListener("pointerdown", () => { if (!status.connected) readStatus(); });
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) readStatus(); });
+  setInterval(() => { if (!status.connected && !document.hidden) readStatus(); }, 4000);
+
+  /** Ask in a conversation, or in a new one. Answers with the conversation's id once the run is asked. */
+  async function ask(text, session, { wide, brief = "" }) {
+    let id = session?.id;
+    let readers = session ? peopleOf(session).filter((who) => who !== me.viewer.id) : [];
+    const title = text.replace(/\s+/g, " ").trim().slice(0, 60);
+    if (!session) {
+      id = molten.newId();
+      await molten.move("Session", id, "open", { title }, { optimistic: { status: "Open", owner: me.viewer.id, title, shared_with: [], created: Date.now() } });
+    } else if (!session.fields.title && session.fields.owner === me.viewer.id) {
+      molten.move("Session", id, "rename", { title }).catch(() => {});
+    }
+    const run = await molten.agent.run({ text, thread: id, wide, readers, brief: [BRIEF, brief].filter(Boolean).join("\n\n") });
+    // The watch says it too, a moment later. Until then the page shows what was asked.
+    if (run?.fields && !runs.some((r) => r.id === run.id)) runs = [...runs, run];
+    readStatus();
+    return { id, run: run?.id };
+  }
+
+  // ---- One exchange, kept in step with its run
+  const tokens = (n) => (n >= 10_000 ? `${Math.round(n / 1000)}k` : n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n));
+  function turn(run) {
+    const md = el("div", { class: "md" });
+    const waiting = el("p", { class: "waiting" });
+    const failed = el("p", { class: "error", role: "alert" });
+    const steps = el("ul", { class: "steps" });
+    const meta = el("div", { class: "meta" });
+    const answer = el("div", { class: "answer" }, steps, waiting, md, failed, meta);
+    const who = el("span", { class: "who" });
+    const node = el("article", { class: "turn", "data-run": run.id }, el("div", { class: "asked" }, who, el("div", { class: "text" }, run.fields.text)), answer);
+    let drawn = null;
+    node.update = (now) => {
+      const f = now.fields;
+      const key = JSON.stringify([f.status, f.reply, f.steps?.length, f.model, f.tokens_in, f.tokens_out, nameOf(f.asker)]);
+      if (key === drawn) return;
+      drawn = key;
+      node.dataset.status = f.status;
+      answer.dataset.status = f.status;
+      who.textContent = nameOf(f.asker);
+      steps.replaceChildren(...(f.steps ?? []).map((step) => el("li", { "data-outcome": step.outcome }, `${step.tool}${step.app ? ` · ${step.app}` : ""}${step.outcome === "ok" ? "" : ` · ${step.outcome}`}${step.said && step.outcome !== "ok" ? `: ${step.said}` : ""}`)));
+      steps.hidden = steps.children.length === 0;
+      const failedNow = f.status === "Failed";
+      const reply = failedNow ? "" : f.reply ?? "";
+      waiting.hidden = failedNow || f.status === "Done" || reply !== "";
+      waiting.textContent = f.status === "Asked" ? "Waiting for the agent" : "Working";
+      md.hidden = reply === "";
+      Rich.draw(md, reply, f.status === "Done");
+      failed.hidden = !failedNow;
+      failed.textContent = f.reply || "The run failed.";
+      const used = f.tokens_in || f.tokens_out ? `${tokens(f.tokens_in ?? 0)} in · ${tokens(f.tokens_out ?? 0)} out` : "";
+      meta.replaceChildren(...[f.model && el("span", { "data-model": f.model }, f.model), used && el("span", { "data-tokens": true }, used)].filter(Boolean));
+      meta.hidden = meta.children.length === 0;
+    };
+    node.update(run);
+    return node;
+  }
+  /** Have `into` hold exactly these runs' exchanges, in order, keeping the ones that are there. */
+  function turnsInto(into, wanted) {
+    const had = new Map([...into.querySelectorAll(":scope > .turn")].map((node) => [node.dataset.run, node]));
+    let at = into.querySelector(":scope > .turn");
+    for (const run of wanted) {
+      let node = had.get(run.id);
+      if (node) node.update(run);
+      else node = turn(run);
+      had.delete(run.id);
+      if (node !== at) into.insertBefore(node, at);
+      else at = at.nextElementSibling;
+      while (at && !at.classList.contains("turn")) at = at.nextElementSibling;
+    }
+    for (const node of had.values()) node.remove();
+  }
+  const say = (where, error) => { where.textContent = error?.why ?? error?.message ?? "That did not work."; where.hidden = false; };
+  const goToSettings = () => molten.navigate({ settings: true }).catch(() => {});
+
+  // ---- The strip in the ask slot
+  if (asking) {
+    $("strip").hidden = false;
+    document.body.hidden = false;
+    let shownRun = null; // the id of the run that was asked from here
+    let open = true;
+    const form = $("strip-form");
+    const body = $("shown-body");
+    const openFull = () => molten.navigate({ app: me.app, page: undefined }).catch(() => {});
+    $("strip-open").onclick = openFull;
+    $("shown-open").onclick = openFull;
+    $("strip-connect").onclick = goToSettings;
+    $("shown-toggle").onclick = () => { open = !open; draw(); };
+    // The shell caps this frame. On a small screen the answer keeps to less than half of it.
+    body.style.maxHeight = `${Math.max(120, Math.min(480, Math.round(screen.height * 0.42)))}px`;
+
+    function draw() {
+      $("strip-no-provider").hidden = status.connected;
+      form.hidden = !status.connected;
+      const run = runs.find((r) => r.id === shownRun);
+      $("shown").hidden = !run;
+      $("strip-open").hidden = !!run;
+      if (!run) return;
+      const session = sessions.find((s) => s.id === run.fields.thread);
+      $("shown-title").textContent = session?.fields.title || "Agent";
+      body.hidden = !open;
+      $("shown-toggle").textContent = open ? "Hide" : "Show";
+      $("shown-toggle").setAttribute("aria-expanded", String(open));
+      const pinned = body.scrollHeight - body.scrollTop - body.clientHeight < 40;
+      turnsInto(body, [run]);
+      if (pinned) body.scrollTop = body.scrollHeight;
+    }
+    drawers.push(draw);
+    draw();
+    new ResizeObserver(() => molten.resize(Math.ceil(document.documentElement.getBoundingClientRect().height))).observe(document.documentElement);
+
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const text = form.text.value.trim();
+      if (!text) return;
+      $("strip-error").hidden = true;
+      form.text.value = "";
+      try {
+        // Where the person is when they ask is what "this" and "here" mean to them.
+        const at = await molten.looking().catch(() => null);
+        const where = at?.app ? `The person is looking at the app \`${at.app}\`${at.page ? `, its page \`${at.page}\`` : ""}. "This" and "here" mean that app unless they say otherwise.` : "The person is on the forge's home screen, which lists its apps and their widgets.";
+        const asked = await ask(text, recent()[0] ?? null, { wide: status.wide, brief: where });
+        shownRun = asked.run;
+        open = true;
+        draw();
+      } catch (error) {
+        form.text.value = text;
+        say($("strip-error"), error);
+      }
+    });
+    return;
+  }
+
+  // ---- The app's own page
+  $("app").hidden = false;
+  document.body.hidden = false;
+  let current = null; // the id of the open conversation, or null for one that is not made yet
+  let picked = false; // whether the person chose, or it is just the latest
+  let sheetOpen = false;
+  let renaming = false;
+  let wideSet = false;
+  const session = () => sessions.find((s) => s.id === current) ?? null;
+  const mine = (s) => s?.fields.owner === me.viewer.id;
+  const when = (ms) => {
+    const d = new Date(ms);
+    return Date.now() - ms < 86_400_000 && d.getDate() === new Date().getDate() ? d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : d.toLocaleDateString([], { month: "short", day: "numeric" });
+  };
+
+  function pick(id) {
+    current = id;
+    picked = true;
+    sheetOpen = false;
+    renaming = false;
+    $("app").removeAttribute("data-side");
+    $("turns").replaceChildren();
+    draw();
+    $("scroll").scrollTop = $("scroll").scrollHeight;
+    if (matchMedia("(pointer: fine)").matches) $("compose").text.focus();
+  }
+
+  function draw() {
+    // Until the person picks, the latest conversation is the open one. One that went away closes.
+    if (!picked && current === null && sessions.length > 0) current = recent()[0].id;
+    if (current !== null && !session()) { current = null; picked = false; sheetOpen = false; renaming = false; if (sessions.length > 0) current = recent()[0].id; }
+    const now = session();
+
+    $("sessions").replaceChildren(...recent().map((s) => el("li", null, el("button", { "aria-current": s.id === current ? "true" : null, "data-session": s.id, onclick: () => pick(s.id) },
+      el("span", { class: "name" }, s.fields.title || "New conversation"),
+      el("span", { class: "sub" }, [mine(s) ? (s.fields.shared_with?.length ? `Shared with ${s.fields.shared_with.length}` : "Private") : `From ${nameOf(s.fields.owner)}`, when(lastOf(s))].join(" · "))))));
+    if (sessions.length === 0) $("sessions").append(el("li", { class: "quiet", style: "padding: var(--space-2)" }, "None yet."));
+
+    $("title").textContent = now ? now.fields.title || "New conversation" : "New conversation";
+    $("title").hidden = renaming;
+    $("rename").hidden = !renaming;
+    $("tray").hidden = !now || renaming;
+    if (now) {
+      const others = now.fields.shared_with ?? [];
+      $("people").textContent = mine(now) ? (others.length ? `Shared with ${others.length}` : "Share") : `From ${nameOf(now.fields.owner)}`;
+      $("people").setAttribute("aria-expanded", String(sheetOpen));
+      $("sheet").hidden = !sheetOpen;
+      $("sheet-label").textContent = mine(now) ? "Who else is in this conversation" : "In this conversation";
+      $("owner-acts").hidden = !mine(now);
+      const candidates = mine(now) ? Object.keys(me.people).filter((id) => id !== me.viewer.id) : peopleOf(now);
+      $("sharing").replaceChildren(...candidates.map((id) => el("li", null, mine(now)
+        ? el("label", null, el("input", { type: "checkbox", value: id, checked: others.includes(id), onchange: share }), me.people[id]?.name ?? "Somebody")
+        : el("span", null, nameOf(id), id === now.fields.owner ? " (started it)" : ""))));
+      $("sheet-note").textContent = mine(now)
+        ? (candidates.length === 0 ? "Nobody else is in this forge yet." : "They read it and ask in it as themselves, each with their own provider.")
+        : "Each person asks as themselves, with their own provider.";
+    }
+
+    const shown = now ? runsOf(now) : [];
+    const scroll = $("scroll");
+    const pinned = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 80;
+    $("turns").querySelector(".hello")?.remove();
+    turnsInto($("turns"), shown);
+    if (shown.length === 0) $("turns").append(el("div", { class: "hello" }, el("h2", null, `Hello, ${me.viewer.name ?? "you"}.`),
+      el("p", null, "Ask the agent to build an app for this forge, change one, or do something in one for you."),
+      el("p", null, now && !mine(now) ? `${nameOf(now.fields.owner)} shared this conversation with you.` : "A conversation is yours alone until you share it.")));
+    if (pinned) scroll.scrollTop = scroll.scrollHeight;
+
+    $("no-provider").hidden = status.connected;
+    if (!wideSet) $("wide").checked = !!status.wide;
+    $("wide").disabled = !status.wide;
+    $("wide-label").title = status.wide ? "" : "An admin of this forge has not let this app act in its other apps.";
+    $("via").textContent = status.connected && status.title ? `Paid with ${status.title}${status.mine ? "" : ", lent to this forge"}` : "";
+  }
+  drawers.push(draw);
+  draw();
+  // A frame in a reply that grows as it loads keeps the end in view, if that is where the person is.
+  new ResizeObserver(() => { const s = $("scroll"); if (s.scrollHeight - s.scrollTop - s.clientHeight < 200) s.scrollTop = s.scrollHeight; }).observe($("turns"));
+
+  async function share(event) {
+    const now = session();
+    if (!now) return;
+    $("sheet-error").hidden = true;
+    const people = [...$("sharing").querySelectorAll("input:checked")].map((box) => box.value);
+    try {
+      // The runs follow: `keepReaders` says each of the viewer's own anew once the list has changed.
+      await molten.move("Session", now.id, "share", { people }, { optimistic: (f) => ({ ...f, shared_with: people }) });
+    } catch (error) {
+      event.target.checked = !event.target.checked;
+      say($("sheet-error"), error);
+    }
+  }
+
+  $("new").onclick = () => { pick(null); };
+  $("show-side").onclick = () => $("app").toggleAttribute("data-side");
+  $("people").onclick = () => { sheetOpen = !sheetOpen; draw(); if (sheetOpen) lookAtPeople(); };
+  document.addEventListener("click", (event) => { if (sheetOpen && !$("tray").contains(event.target)) { sheetOpen = false; draw(); } });
+  document.addEventListener("keydown", (event) => { if (event.key === "Escape" && (sheetOpen || renaming)) { sheetOpen = false; renaming = false; draw(); } });
+  $("connect").onclick = goToSettings;
+  $("wide").onchange = () => { wideSet = true; };
+  $("rename-go").onclick = () => {
+    renaming = true;
+    sheetOpen = false;
+    draw();
+    $("rename").title.value = session()?.fields.title ?? "";
+    $("rename").title.focus();
+  };
+  $("rename-no").onclick = () => { renaming = false; draw(); };
+  $("rename").addEventListener("submit", (event) => {
+    event.preventDefault();
+    const title = $("rename").title.value.trim();
+    const now = session();
+    renaming = false;
+    draw();
+    if (now && title) molten.move("Session", now.id, "rename", { title }, { optimistic: (f) => ({ ...f, title }) }).catch((error) => say($("error"), error));
+  });
+  $("close").onclick = () => {
+    const now = session();
+    if (!now) return;
+    sheetOpen = false;
+    molten.move("Session", now.id, "close", {}, { optimistic: (f) => ({ ...f, status: "Closed" }) }).catch((error) => say($("error"), error));
+  };
+
+  const box = $("compose").text;
+  const fit = () => { box.style.height = "auto"; box.style.height = `${box.scrollHeight + 2}px`; };
+  box.addEventListener("input", fit);
+  box.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && !event.shiftKey && !event.isComposing && matchMedia("(pointer: fine)").matches) {
+      event.preventDefault();
+      $("compose").requestSubmit();
+    }
+  });
+  $("compose").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const text = box.value.trim();
+    if (!text) return;
+    $("error").hidden = true;
+    box.value = "";
+    fit();
+    try {
+      const asked = await ask(text, session(), { wide: $("wide").checked && !!status.wide });
+      current = asked.id;
+      picked = true;
+      draw();
+      $("scroll").scrollTop = $("scroll").scrollHeight;
+    } catch (error) {
+      box.value = text;
+      fit();
+      say($("error"), error);
+    }
+  });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,95 @@
+// The Agent app: the conversations people of a forge have with an agent. A session is one conversation. It is
+// private to whoever made it until they share it with people of the forge by name, and then those people read
+// it and ask in it as themselves. What is asked and answered is not kept here: each exchange is a model run
+// (docs/model-runs.md) whose thread is the session's id, read by its asker and the readers the page names.
+@temper.automaton(name: "agent", visibility: "private", summary: "Conversations with the forge's agent, private or shared by name.", roles: ["viewer", "participant", "editor", "admin"])
+@temper.statement("permit role(admin) on automaton propose")
+@temper.statement("permit role(admin) on automaton deploy")
+@temper.statement("permit role(viewer) on Session moves [open]")
+@temper.statement("permit role(participant) on Session moves [open]")
+@temper.statement("permit role(editor) on Session moves [open]")
+@temper.statement("permit role(admin) on Session moves [open]")
+// A row is its owner's, and theirs alone to share, rename and close. A role says nothing more: an admin of the
+// forge reads no session that is not theirs or shared with them.
+@temper.statement("permit role(viewer) on Session read * when is_owner")
+@temper.statement("permit role(participant) on Session read * when is_owner")
+@temper.statement("permit role(editor) on Session read * when is_owner")
+@temper.statement("permit role(admin) on Session read * when is_owner")
+@temper.statement("permit role(viewer) on Session moves [share, rename, close] when is_owner")
+@temper.statement("permit role(participant) on Session moves [share, rename, close] when is_owner")
+@temper.statement("permit role(editor) on Session moves [share, rename, close] when is_owner")
+@temper.statement("permit role(admin) on Session moves [share, rename, close] when is_owner")
+// Whoever is on the list reads it, for as long as they are on it.
+@temper.statement("permit role(viewer) on Session read * when is_shared_with")
+@temper.statement("permit role(participant) on Session read * when is_shared_with")
+@temper.statement("permit role(editor) on Session read * when is_shared_with")
+@temper.statement("permit role(admin) on Session read * when is_shared_with")
+
+pub enum SessionStatus { Open, Closed }
+
+@derive(temper.Entity)
+pub struct Session {
+    pub status: SessionStatus,
+    pub owner: User,
+    pub title: String,
+    // Who else reads this conversation and asks in it.
+    pub shared_with: Set<User>,
+}
+
+@derive(temper.Transitions)
+impl Session {
+    @temper.predicate
+    pub fn is_owner(self, ctx: temper.Context) -> bool {
+        Some(self.owner) == ctx.acting_for()
+    }
+
+    @temper.predicate
+    pub fn is_shared_with(self, ctx: temper.Context) -> bool {
+        match ctx.acting_for() {
+            Some(u) => self.shared_with.contains(u),
+            None => false,
+        }
+    }
+
+    // A conversation may start without a title: the page names it after what is asked first.
+    @temper.action
+    pub fn open(title: String, ctx: temper.Context) -> Session {
+        if len(title) > 80 {
+            fail "A conversation's title has up to 80 characters."
+        }
+        Session { status: SessionStatus.Open, owner: ctx.user(), title: title, shared_with: Set() }
+    }
+
+    @temper.action
+    pub fn rename(mut self, title: String) {
+        if title == "" || len(title) > 80 {
+            fail "A conversation's title has 1 to 80 characters."
+        }
+        self.title = title
+    }
+
+    // Say anew who else is in the conversation. The owner is in it anyway.
+    @temper.action
+    pub fn share(mut self, people: Set<User>) {
+        if self.status != SessionStatus.Open {
+            fail "This conversation is closed."
+        }
+        if people.size() > 64 {
+            fail "A conversation is shared with 64 people at most."
+        }
+        self.shared_with = people.exclude(Set(self.owner))
+    }
+
+    @temper.action
+    pub fn close(mut self) {
+        if self.status != SessionStatus.Open {
+            fail "This conversation is closed already."
+        }
+        self.status = SessionStatus.Closed
+    }
+
+    @temper.invariant("The owner is not on their own list.")
+    pub fn owner_not_listed(self) -> bool {
+        !self.shared_with.contains(self.owner)
+    }
+}

@@ -1,2 +1,3 @@
 /.molten/
-/node_modules/
+/node_modules
+/shell/vendor/

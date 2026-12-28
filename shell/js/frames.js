@@ -73,7 +73,8 @@ addEventListener("message", async (event) => {
  */
 export function mountFrame(container, host, ctx, { page, title, onResize }) {
   const iframe = document.createElement("iframe");
-  iframe.setAttribute("sandbox", "allow-scripts allow-forms allow-modals");
+  // A link in a page opens in a tab of its own, which is an ordinary one: the page has no hold on it.
+  iframe.setAttribute("sandbox", "allow-scripts allow-forms allow-modals allow-popups allow-popups-to-escape-sandbox");
   iframe.setAttribute("referrerpolicy", "no-referrer");
   iframe.title = title;
 

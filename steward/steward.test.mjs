@@ -247,3 +247,22 @@ test("when a template changes, a copy that is still the template's is brought al
   // What a forge gets from now on is the template as it is now.
   assert.equal(before.chores_a1.version, 1, "a template that did not change moves no copy");
 });
+
+test("a template that works with another one works, in a forge's copy, with that forge's copy of it, and is still brought along", async () => {
+  await stack.stop();
+  for (const name of ["requests", "lunch"]) cpSync(join(apps, name), join(templates, name), { recursive: true });
+  await start();
+  await install("a1", "requests");
+  await install("a1", "lunch");
+  const sourceOf = async (app) => (await ask(deployer(), "GET", "versions", undefined, app)).versions.at(-1).source;
+  assert.match(await sourceOf("lunch_a1"), /automaton: "requests_a1"/, "the copy sends to the forge's own Requests");
+  assert.match(await sourceOf("lunch"), /automaton: "requests"/, "and the template to the template");
+
+  await stack.stop();
+  writeFileSync(join(templates, "lunch/lunch.blood"), file("lunch/lunch.blood").replace("2 to 8 places", "two to eight places"));
+  await start();
+  await install("a1", "nope");
+  const now = await sourceOf("lunch_a1");
+  assert.match(now, /two to eight places/, "the copy has the template's new source");
+  assert.match(now, /automaton: "requests_a1"/, "and still sends to its forge's Requests");
+});

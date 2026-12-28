@@ -73,7 +73,7 @@ permission system.
 | Shell | `shell/`. Static files: sign-in, the bar, settings, what waits for a yes, and the frames that pages are shown in. The rest of a screen is a page of an app. It reads and changes the system automaton through the same bridge that app pages use. [docs/shell.md](docs/shell.md) |
 | Runner | `runner/`. Takes up model runs, has a model work on each with the node's own tools as the person who asked, and writes each step and the answer back as moves. It alone opens the provider keys that browsers seal to it. [docs/model-runs.md](docs/model-runs.md) |
 | Steward | `steward/`. Makes a forge's people the people of each of its apps. Keeps the catalog: each folder of `apps/` with an `app.json` is a template, and a forge that wants one gets a copy of its own, named `<template>_<forge id>`. A new forge wants the Agent app, so it has one moments after it is made. Says that an app is built when an agent from outside built it, and keeps what such agents are told (`Guide`) |
-| Apps | `apps/`. The templates that come with Molten: `agent` (the default agent, in the ask slot), `files` ([docs/files.md](docs/files.md)), `chores`, `palette` and `notify` (which calls an outside service with a key) |
+| Apps | `apps/`. The templates that come with Molten: `agent` (the default agent, in the ask slot), `files` ([docs/files.md](docs/files.md)), `chores`, `palette`, `notify` (which calls an outside service with a key), `requests` (asks that wait for people and settle by a rule, [docs/requests.md](docs/requests.md)) and `lunch` (a poll that asks through Requests) |
 
 ### An app
 
@@ -218,6 +218,11 @@ of an app's records; a refused change to the app itself is only shown.
 sets the key under Manage, Secrets: it is sealed in the browser, kept in the node's vault where nothing reads it
 back, and pinned to that address, so a later version of the app cannot send it anywhere else
 ([docs/shell.md](docs/shell.md#secrets)).
+
+**Asking people.** The Requests app is how a person or an app asks the forge's people something: an approval of
+one exact thing, yes or no, one of several, or words, settled by the first answer, a number, more than half or
+all of them, with a deadline if it has one. What waits for you is on the home screen, answered in one tap. An app
+asks by sending Requests a move and hears the outcome as a move of its own ([docs/requests.md](docs/requests.md)).
 
 What is not there yet: standing prompts.
 

@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Lunch</title>
+<link rel="stylesheet" href="/apps/molten/ui/page.css">
+<style>
+  body { background: var(--color-ground); }
+  main { width: min(620px, 100%); margin: 0 auto; padding: var(--space-5) var(--gap) var(--space-7); display: grid; gap: var(--space-5); }
+  header { display: grid; gap: var(--space-1); }
+  form { display: grid; gap: var(--space-3); }
+  form textarea { min-height: 5.5em; resize: vertical; }
+  .rows > li { align-items: baseline; flex-wrap: wrap; }
+  .rows > li > .grow { flex: 1 1 220px; }
+  .rows > li[data-pending] { opacity: 0.5; }
+  .place { font: 600 1.15rem / 1.3 var(--font-body); }
+  .rows:empty { display: none; }
+</style>
+</head>
+<body>
+<main>
+  <header><h1>Lunch</h1><p class="quiet">Ask everyone where to go. They answer in Requests, and what most of them say comes back here.</p></header>
+  <form class="panel" id="start" novalidate hidden>
+    <h3 class="label">A new poll</h3>
+    <label>The question <input name="question" maxlength="120" value="Where shall we have lunch?"></label>
+    <label>The places, one on each line <textarea name="places">Tacos
+Ramen
+Pizza</textarea></label>
+    <div class="row">
+      <label class="grow">It waits
+        <select name="within">
+          <option value="3600">An hour</option>
+          <option value="14400">Until this afternoon (4 hours)</option>
+          <option value="0">Until they have answered</option>
+        </select>
+      </label>
+      <button class="primary">Ask everyone</button>
+    </div>
+    <p class="error" id="error" role="alert" hidden></p>
+  </form>
+  <section class="panel" id="polls-section" hidden><h3 class="label">Polls</h3><ul class="rows" id="polls"></ul></section>
+</main>
+<script src="/apps/molten/ui/bridge.js"></script>
+<script>
+(async () => {
+  const $ = (id) => document.getElementById(id);
+  const h = (tag, props = {}, ...children) => { const node = Object.assign(document.createElement(tag), props); node.append(...children.flat().filter(Boolean)); return node; };
+  const me = await molten.ready;
+  // The Requests app of this forge: a copy is named `<template>_<forge id>`, as this one is.
+  const requests = me.app.replace(/^lunch/, "requests");
+  const form = $("start");
+  const [start] = await molten.can([{ record: "Poll", id: molten.newId(), move: "start", input: { question: "x", places: ["a", "b"], voters: [me.viewer.id], within: 0 } }]);
+  form.hidden = !(start.allowed || start.code !== "not_allowed");
+
+  // What went wrong is said beside the button that was pressed, and goes with the next thing the person changes.
+  const wrong = (why) => { $("error").textContent = why; $("error").hidden = false; $("error").scrollIntoView({ block: "nearest" }); };
+  const fail = (error) => wrong(error?.why ?? "That did not work.");
+  form.addEventListener("input", () => { $("error").hidden = true; });
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    $("error").hidden = true;
+    const question = form.question.value.trim();
+    const places = [...new Set(form.places.value.split("\n").map((line) => line.trim()).filter(Boolean))];
+    if (!question) return wrong("Say what the question is.");
+    if (places.length < 2) return wrong("Give at least two places, one on each line.");
+    if (places.length > 8) return wrong(`That is ${places.length} places. Eight is the most.`);
+    // Everyone who is here now and may answer.
+    const voters = Object.entries((await molten.who()).people).filter(([, p]) => p.role !== "viewer").map(([id]) => id);
+    molten.move("Poll", molten.newId(), "start", { question, places, voters, within: Number(form.within.value) },
+      { optimistic: { status: "Asking", question, places, by: me.viewer.id, voters, place: "", created: Date.now() } }).catch(fail);
+  });
+
+  const toRequests = () => molten.navigate({ app: requests }).catch(fail);
+  const STATES = {
+    Asking: () => h("span", { className: "badge ring", textContent: "Asking" }),
+    Open: () => h("button", { type: "button", textContent: "Open in Requests", onclick: toRequests }),
+    Decided: (f) => [h("span", { className: "place", textContent: f.place }), h("button", { type: "button", className: "plain", textContent: "Who said what", onclick: toRequests })],
+    Undecided: () => h("span", { className: "badge warn", textContent: "No place had more than half" }),
+    Unasked: () => h("span", { className: "badge bad", textContent: "Not asked: this forge needs the Requests app" }),
+  };
+  molten.watch("Poll", (rows) => {
+    rows.sort((a, b) => b.fields.created - a.fields.created);
+    $("polls-section").hidden = rows.length === 0;
+    $("polls").replaceChildren(...rows.map((row) => {
+      const f = row.fields;
+      const li = h("li", {}, h("span", { className: "grow" }, f.question, " ", h("span", { className: "quiet", textContent: f.places.join(" · ") })), STATES[f.status](f));
+      li.dataset.poll = f.question;
+      li.dataset.status = f.status;
+      if (row.pending) li.dataset.pending = "";
+      return li;
+    }));
+  });
+})();
+</script>
+</body>
+</html>

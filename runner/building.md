@@ -60,6 +60,21 @@ One app building on another:
 - Both policies have to say yes. The app that is listened to needs `permit automaton on Chore read [status, title]` for the fields that are heard, so evolve it first if it lacks that. The listening app needs `permit automaton on Board moves [count]`.
 - This works among the apps of this forge alone. An app that names one outside it is refused.
 
+Asking people something from an app:
+
+- If the forge has the Requests app (an app whose name is `requests_` and the forge's id), an app asks people through it and does not build an inbox of its own. Import it under that exact name, send `Request.raise`, and name a move of your own that hears the outcome:
+
+  ```blood
+  @temper.import(alias: "requests", automaton: "requests_<forge id>", moves: ["Request.raise"])
+  temper.send_app(requests, Request, temper.id(Request, as_text(ctx.own_id())), "raise", {
+      kind: "approve", title: "Pay the roofer?", body: "", about: "Pay 240 to Green Roofing", choices: [], rule: "first", need: 0, voters: voters,
+      fallback: "", within: 86400, on_record: "Bill", on_id: as_text(ctx.own_id()), on_move: "decided",
+  }, applied: "asked", failed: "not_asked")
+  ```
+
+  `kind` is `approve`, `yes_no`, `pick` (with 2 to 8 `choices`) or `text`. `rule` is `first`, `count` (with `need`), `majority` or `everyone`. `voters` is a `Set<User>` of the people asked, or empty for anyone; `within` is seconds until it lapses to `fallback`, or 0.
+- The hearing move is `pub fn decided(mut self, request: String, status: String, outcome: String, about: String, ctx: temper.Context)`: `status` is `Settled`, `Lapsed` or `Withdrawn`. Add `"steward"` to the app's roles and `permit role(steward) on Bill moves [decided]`, and `permit automaton on Bill moves [asked, not_asked]`.
+
 An app that calls an outside service:
 
 - A page cannot call the network, and no key is ever written in a source, a page, a record or this conversation. If somebody gives you a key here, do not use it: tell them to set it under Manage, Secrets. The app names its key and where it goes, and an admin sets it there, where it is sealed and nothing reads it back.

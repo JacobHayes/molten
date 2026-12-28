@@ -1,0 +1,401 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Requests</title>
+<link rel="stylesheet" href="/apps/molten/ui/page.css">
+<style>
+  body { background: var(--color-ground); }
+  main { width: min(680px, 100%); margin: 0 auto; padding: var(--space-5) var(--gap) var(--space-7); display: grid; gap: var(--space-5); }
+  header { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: var(--space-3); }
+  header > div { display: grid; gap: var(--space-1); }
+  section { display: grid; gap: var(--space-3); }
+  section > h2 { font-size: 1rem; display: flex; align-items: baseline; gap: var(--space-2); }
+  section > h2 .stat { font-size: 1rem; color: var(--color-muted); }
+
+  /* One ask: who and what kind in the band, the question, the exact thing if it is an approval, and the answers. */
+  .ask { display: grid; gap: var(--space-3); }
+  .ask[data-pending] { opacity: 0.6; }
+  .ask .label .due { text-transform: none; letter-spacing: 0; }
+  .question { font: 600 1.15rem / 1.3 var(--font-body); overflow-wrap: anywhere; }
+  .body { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .about { display: grid; gap: var(--space-1); }
+  .about pre { margin: 0; padding: var(--space-2) var(--space-3); white-space: pre-wrap; overflow-wrap: anywhere; background: var(--color-sunken); border: var(--border-width) solid var(--color-border); border-left: 3px solid var(--color-text); }
+  .choices { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+  .choices > button { flex: 1 1 120px; white-space: normal; padding-block: var(--space-1); min-height: calc(var(--control-h) + var(--space-2)); }
+  .choices > button[aria-pressed="true"] { background: var(--color-band); box-shadow: inset 0 -3px 0 var(--color-text); font-weight: 600; }
+  .choices > button[aria-pressed="true"]::before { content: "✓"; }
+  .words { display: flex; gap: var(--space-2); }
+  .words input { flex: 1; }
+  .foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); color: var(--color-muted); font-size: 0.9em; }
+  .foot .grow { flex: 1 1 200px; }
+  .ask .error { margin: 0; }
+
+  /* What has ended: a line each, that opens. */
+  .past > li { display: block; padding: 0; }
+  .past summary::after { content: "+"; flex: none; width: 1ch; text-align: center; color: var(--color-muted); font: 600 1.2rem / 1 var(--font-mono); }
+  .past details[open] > summary::after { content: "–"; }
+  .past summary { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) 0; cursor: pointer; list-style: none; min-height: var(--control-h); }
+  .past summary::-webkit-details-marker { display: none; }
+  .past summary .grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .past details > div { display: grid; gap: var(--space-2); padding: 0 0 var(--space-3); }
+  .said { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+  .said li { display: flex; gap: var(--space-2); }
+  .said li span:first-child { color: var(--color-muted); flex: 0 0 auto; }
+  .said li span:last-child { overflow-wrap: anywhere; white-space: pre-wrap; }
+
+  /* The form that asks. */
+  summary { -webkit-tap-highlight-color: transparent; }
+  form { display: grid; gap: var(--space-3); }
+  form textarea { min-height: 4.5em; resize: vertical; }
+  fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: var(--space-1); min-width: 0; }
+  legend { padding: 0; font: 500 var(--type-label-size) / 1.4 var(--font-label); text-transform: var(--type-label-case); letter-spacing: var(--type-label-spacing); color: var(--color-muted); margin-bottom: var(--space-1); }
+  .people { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+  .people label { display: inline-flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-3); min-height: var(--control-h); border: var(--border-width) solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface); font: 400 var(--type-text-size) / 1.4 var(--font-body); text-transform: none; letter-spacing: var(--type-letter-spacing); color: var(--color-text); cursor: pointer; }
+  .people label:has(:checked) { border-color: var(--color-text); background: var(--color-band); }
+  .segments { display: grid; grid-template-columns: repeat(4, 1fr); }
+  .segments > button { min-width: 0; padding-inline: var(--space-2); }
+  .decide { display: grid; grid-template-columns: 1fr auto 1fr; gap: var(--space-2); align-items: end; }
+  .decide > [hidden] + label { grid-column: 2 / -1; }
+  @media (max-width: 520px) {
+    header > button { width: 100%; }
+    .segments { grid-template-columns: repeat(2, 1fr); }
+    .segments > button:nth-child(3) { border-left: 0; }
+    .segments > button:nth-child(n + 3) { border-top: var(--border-width) solid var(--color-border); }
+    .decide { grid-template-columns: 1fr; }
+    .decide > [hidden] + label { grid-column: auto; }
+    .decide input { width: 100% !important; }
+  }
+  @media (pointer: coarse) { .people label { min-height: var(--touch-target); } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div><h1>Requests</h1><p class="quiet" id="who"></p></div>
+    <button class="primary" type="button" id="new-open" aria-expanded="false" aria-controls="new" hidden>Ask people something</button>
+  </header>
+
+  <section class="panel" id="new" hidden>
+    <h3 class="label">Ask people something</h3>
+    <form id="ask" novalidate>
+      <label>What do you ask? <input name="title" maxlength="120" placeholder="Shall we get the big tent?"></label>
+      <fieldset>
+        <legend>They answer with</legend>
+        <div class="segments" id="kind" role="group" aria-label="They answer with">
+          <button type="button" data-kind="yes_no" aria-pressed="true">Yes or no</button>
+          <button type="button" data-kind="pick" aria-pressed="false">One of several</button>
+          <button type="button" data-kind="approve" aria-pressed="false">An approval</button>
+          <button type="button" data-kind="text" aria-pressed="false">Words</button>
+        </div>
+      </fieldset>
+      <label id="choices-field" hidden>The choices, one on each line <textarea name="choices" placeholder="Tacos&#10;Ramen&#10;Pizza"></textarea></label>
+      <label id="about-field" hidden>Exactly what they approve <textarea name="about" maxlength="4000" placeholder="Pay 240 to Green Roofing for the gutter"></textarea></label>
+      <label>More to say, if anything <textarea name="body" maxlength="2000"></textarea></label>
+      <fieldset>
+        <legend>Who is asked</legend>
+        <div class="people" id="people"></div>
+        <p class="quiet" id="anyone">Nobody ticked: anyone here may answer.</p>
+      </fieldset>
+      <div class="decide">
+        <label>It is decided by
+          <select name="rule">
+            <option value="first">The first answer</option>
+            <option value="count" data-agree="A number of them agreeing" data-answer="A number of them answering"></option>
+            <option value="majority" data-agree="More than half agreeing" data-answer="More than half answering"></option>
+            <option value="everyone" data-agree="Everyone agreeing" data-answer="Everyone answering"></option>
+          </select>
+        </label>
+        <label id="need-field" hidden>How many <input name="need" type="number" inputmode="numeric" min="1" value="2" style="width: 6em;"></label>
+        <label>It waits
+          <select name="within">
+            <option value="0">Until it is decided</option>
+            <option value="3600">An hour</option>
+            <option value="86400">A day</option>
+            <option value="604800">A week</option>
+          </select>
+        </label>
+      </div>
+      <label id="fallback-field" hidden>If they do not decide, it is
+        <select name="fallback_choice"></select>
+        <input name="fallback" maxlength="200" placeholder="Nothing, unless you say" hidden>
+      </label>
+      <p class="error" id="error" role="alert" hidden></p>
+      <div class="row"><button class="primary">Ask</button><button class="plain" type="button" id="new-close">Not now</button></div>
+    </form>
+  </section>
+
+  <section id="waiting-section" aria-labelledby="waiting-title">
+    <h2 id="waiting-title">Waiting for you <span class="stat" id="count"></span></h2>
+    <div id="waiting" style="display: grid; gap: var(--space-3);"></div>
+    <p class="empty" id="none" hidden>Nothing waits for you.</p>
+  </section>
+
+  <section id="open-section" hidden aria-labelledby="open-title">
+    <h2 id="open-title">Still open</h2>
+    <div id="open" style="display: grid; gap: var(--space-3);"></div>
+  </section>
+
+  <section class="panel" id="past-section" hidden>
+    <h3 class="label">What was decided</h3>
+    <ul class="rows past" id="past"></ul>
+    <p class="quiet" id="more" hidden></p>
+  </section>
+</main>
+<script src="/apps/molten/ui/bridge.js"></script>
+<script>
+(async () => {
+  const $ = (id) => document.getElementById(id);
+  const h = (tag, props = {}, ...children) => {
+    const node = Object.assign(document.createElement(tag), props);
+    for (const [name, value] of Object.entries(props.data ?? {})) node.dataset[name] = value;
+    node.append(...children.flat().filter((c) => c !== null && c !== undefined && c !== false));
+    return node;
+  };
+  let me = await molten.ready;
+  const mine = me.viewer.id;
+  $("who").textContent = me.forge.title;
+
+  const nameOf = (id) => (id === mine ? "You" : me.people[id]?.name ?? "Somebody who left");
+  /** What an app is called: a forge's copy of a template is named `<template>_<forge id>`. */
+  const appOf = (name) => name.replace(/_[A-Za-z0-9]+$/, "").replace(/[-_]+/g, " ").replace(/^./, (c) => c.toUpperCase());
+  const KINDS = { Approve: "Approval", YesNo: "Yes or no", Pick: "Pick one", Text: "In words" };
+  const words = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+  function ruleOf(f) {
+    const agree = f.kind === "Text" ? "answer" : "agree";
+    if (f.rule === "First") return "The first answer decides";
+    if (f.rule === "Count") return f.kind === "Text" ? `Waits for ${words(f.need, "answer", "answers")}` : `${f.need} have to agree`;
+    if (f.rule === "Majority") return `More than half have to ${agree}`;
+    return `Everyone has to ${agree}`;
+  }
+  function left(due) {
+    if (!due) return null;
+    const ms = new Date(due).getTime() - Date.now();
+    if (!(ms > 0)) return "time is up";
+    const m = Math.ceil(ms / 60000);
+    return m < 60 ? `${words(m, "minute", "minutes")} left` : m < 2880 ? `${words(Math.round(m / 60), "hour", "hours")} left` : `${Math.round(m / 1440)} days left`;
+  }
+  const when = (ms) => new Date(ms).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+
+  // What this viewer's role lets them do at all.
+  const [mayAsk, mayAnswer] = (await molten.can([
+    { record: "Request", id: molten.newId(), move: "ask", input: { kind: "yes_no", title: "x", body: "", about: "", choices: [], rule: "first", need: 0, voters: [], fallback: "", within: 0 } },
+    { record: "Request", move: "answer", input: { choice: "Yes" } },
+  ])).map((a) => a.allowed || a.code !== "not_allowed");
+  $("new-open").hidden = !mayAsk;
+
+  // What went wrong with a move on an ask is said on that ask's own card, until the next move on it.
+  const troubles = new Map(); // request id -> why
+  const act = (row, work) => {
+    troubles.delete(row.id);
+    return work().catch((error) => { troubles.set(row.id, error?.why ?? "That did not work."); draw(); });
+  };
+
+  const asked = (f) => f.voters.length === 0 || f.voters.includes(mine);
+  // What waits for the viewer: asked of them and not answered. An ask of nobody by name does not wait for its own asker.
+  const waits = (f) => mayAnswer && f.answers[mine] === undefined && (f.voters.includes(mine) || (f.voters.length === 0 && f.asker !== mine));
+  const say = (row, choice) => act(row, () => molten.move("Request", row.id, "answer", { choice }, { optimistic: (f) => ({ ...f, answers: { ...f.answers, [mine]: choice } }) }));
+  const list = (names) => names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+  /** Who said what, in the order they are asked or answered. */
+  const saidList = (f) => h("ul", { className: "said" }, Object.entries(f.answers).map(([who, what]) => h("li", {}, h("span", { textContent: nameOf(who) }), h("span", { textContent: what }))));
+
+  /** One ask that is open, with what the viewer may do about it. */
+  function card(row) {
+    const f = row.fields;
+    const said = f.answers[mine];
+    const from = f.asker ? nameOf(f.asker) : appOf(f.from_app);
+    const due = left(f.due);
+    const answered = Object.keys(f.answers).length;
+    const of = f.voters.length > 0 ? ` of ${f.voters.length}` : "";
+    const still = f.voters.filter((id) => f.answers[id] === undefined).map((id) => (id === mine ? "you" : nameOf(id)));
+    const may = mayAnswer && asked(f);
+    let answer = null;
+    if (may && f.kind === "Text") {
+      const input = h("input", { maxLength: 2000, required: true, value: said ?? "", ariaLabel: `Your answer to ${f.title}` });
+      answer = h("form", { className: "words", onsubmit: (event) => { event.preventDefault(); if (input.value.trim()) say(row, input.value.trim()); } }, input, h("button", { className: "primary", textContent: said ? "Change" : "Send" }));
+    } else if (may) {
+      answer = h("div", { className: "choices", role: "group", ariaLabel: `Your answer to ${f.title}` }, f.choices.map((choice, i) =>
+        h("button", { type: "button", className: waits(f) && i === 0 && f.kind !== "Pick" ? "primary" : "", ariaPressed: String(said === choice), textContent: choice, onclick: () => said !== choice && say(row, choice) })));
+    }
+    return h("article", { className: "panel ask", data: { request: row.id, title: f.title, kind: f.kind, ...(row.pending ? { pending: "" } : {}) } },
+      h("div", { className: "label" }, h("span", {}, `${KINDS[f.kind]} · from ${from === "You" ? "you" : from}`), due && h("span", { className: "due" }, due)),
+      h("p", { className: "question", textContent: f.title }),
+      f.body && h("p", { className: "body", textContent: f.body }),
+      f.about && h("div", { className: "about" }, h("span", { className: "label", textContent: f.kind === "Approve" ? "Exactly this" : "About" }), h("pre", { textContent: f.about })),
+      answer,
+      troubles.has(row.id) && h("p", { className: "error", role: "alert", textContent: troubles.get(row.id) }),
+      answered > 0 && saidList(f),
+      h("p", { className: "foot" },
+        h("span", { className: "grow" }, `${ruleOf(f)} · ${answered}${of} answered`, still.length > 0 && answered > 0 ? ` · waiting on ${list(still)}` : still.length > 0 ? ` · asked of ${list(still)}` : ""),
+        (f.asker === mine || me.viewer.role === "admin") && h("button", { className: "plain", type: "button", textContent: "Take back", ariaLabel: `Take back ${f.title}`, onclick: () => act(row, () => molten.move("Request", row.id, "withdraw", {}, { optimistic: (g) => ({ ...g, status: "Withdrawn" }) })) })));
+  }
+
+  /** One that has ended: what came of it, and behind it who said what. */
+  function past(row) {
+    const f = row.fields;
+    const badge = f.status === "Settled"
+      ? h("span", { className: "badge good", textContent: f.kind === "Text" ? (f.rule === "First" ? "Answered" : "All in") : f.outcome })
+      : f.status === "Lapsed" ? h("span", { className: "badge warn", textContent: f.outcome ? `Not decided: ${f.outcome}` : "Not decided" })
+      : h("span", { className: "badge ring", textContent: "Taken back" });
+    const answers = Object.keys(f.answers).length;
+    return h("li", { data: { request: row.id, title: f.title, status: f.status, outcome: f.outcome } }, h("details", {},
+      h("summary", {}, h("span", { className: "grow", textContent: f.title }), badge),
+      h("div", {},
+        f.body && h("p", { className: "body", textContent: f.body }),
+        f.about && h("div", { className: "about" }, h("span", { className: "label", textContent: f.kind === "Approve" ? "Exactly this" : "About" }), h("pre", { textContent: f.about })),
+        answers > 0 ? saidList(f) : h("p", { className: "quiet", textContent: "Nobody answered." }),
+        h("p", { className: "quiet", textContent: `${KINDS[f.kind]} from ${f.asker ? nameOf(f.asker).replace(/^You$/, "you") : appOf(f.from_app)} · ${ruleOf(f).toLowerCase()} · ${when(f.updated ?? f.created)}${f.told === "Failed" ? ` · ${appOf(f.from_app)} did not hear of it: ${f.trouble}` : ""}` }))));
+  }
+
+  // A card that somebody is writing in stays as it is while others answer.
+  const drawn = new WeakMap(); // a card -> what it was drawn from
+  function sync(parent, rows, make) {
+    const keep = new Map();
+    for (const row of rows) {
+      const key = JSON.stringify([row.fields, row.pending ?? false, left(row.fields.due), troubles.get(row.id), me.people]);
+      const had = [...parent.children].find((node) => node.dataset.request === row.id);
+      keep.set(row.id, had && drawn.get(had) === key ? had : make(row));
+      drawn.set(keep.get(row.id), key);
+    }
+    const wanted = rows.map((row) => keep.get(row.id));
+    wanted.forEach((node, i) => { if (parent.children[i] !== node) parent.insertBefore(node, parent.children[i] ?? null); });
+    while (parent.children.length > wanted.length) parent.lastChild.remove();
+  }
+
+  let rows = [];
+  function draw() {
+    const newest = (a, b) => b.fields.created - a.fields.created;
+    const open = rows.filter((r) => r.fields.status === "Open").sort(newest);
+    const waiting = open.filter((r) => waits(r.fields));
+    const others = open.filter((r) => !waiting.includes(r));
+    const ended = rows.filter((r) => r.fields.status !== "Open").sort((a, b) => (b.fields.updated ?? b.fields.created) - (a.fields.updated ?? a.fields.created));
+    sync($("waiting"), waiting, card);
+    sync($("open"), others, card);
+    sync($("past"), ended.slice(0, 50), past);
+    $("count").textContent = waiting.length || "";
+    $("none").hidden = waiting.length > 0;
+    $("open-section").hidden = others.length === 0;
+    $("past-section").hidden = ended.length === 0;
+    $("more").hidden = ended.length <= 50;
+    $("more").textContent = `and ${ended.length - 50} before these`;
+    if (typeof molten.badge === "function") molten.badge(waiting.length);
+  }
+  molten.watch("Request", (now) => { rows = now; draw(); });
+  // Time passes without any record changing.
+  setInterval(draw, 30_000);
+
+  // ---- Asking
+
+  const form = $("ask");
+  const KIND_CHOICES = { yes_no: ["Yes", "No"], approve: ["Approve", "Decline"] };
+  let kind = "yes_no";
+  const voters = () => Object.entries(me.people).filter(([, p]) => p.role !== "viewer");
+  const ticked = () => [...form.querySelectorAll("#people :checked")].map((box) => box.value);
+  const lines = () => [...new Set(form.choices.value.split("\n").map((line) => line.trim()).filter(Boolean))];
+  const choicesNow = () => (kind === "pick" ? lines() : KIND_CHOICES[kind] ?? []);
+
+  function shape() {
+    for (const button of $("kind").children) button.ariaPressed = String(button.dataset.kind === kind);
+    $("choices-field").hidden = kind !== "pick";
+    $("about-field").hidden = kind !== "approve";
+    // Words are not compared, so a rule that counts them waits for answers and not for agreement.
+    for (const option of form.rule.options) if (option.dataset.agree) option.textContent = kind === "text" ? option.dataset.answer : option.dataset.agree;
+    const rule = form.rule.value;
+    $("need-field").hidden = rule !== "count";
+    // No more can agree than are asked: those ticked, or everyone here who may answer.
+    form.need.max = ticked().length || voters().length;
+    $("fallback-field").hidden = rule === "first" && form.within.value === "0";
+    // What it falls back to is one of its own choices. Only words fall back to words.
+    const had = form.fallback_choice.value;
+    form.fallback_choice.replaceChildren(h("option", { value: "", textContent: "Nothing" }), ...choicesNow().map((choice) => h("option", { value: choice, textContent: choice })));
+    form.fallback_choice.value = choicesNow().includes(had) ? had : "";
+    form.fallback_choice.hidden = kind === "text";
+    form.fallback.hidden = kind !== "text";
+    $("anyone").textContent = ticked().length > 0 ? "" : rule === "majority" || rule === "everyone" ? "Nobody ticked: everyone here who may answer is asked." : "Nobody ticked: anyone here may answer.";
+  }
+  function people() {
+    const had = new Set(ticked());
+    $("people").replaceChildren(...voters().map(([id, p]) => h("label", {}, h("input", { type: "checkbox", value: id, checked: had.has(id) }), id === mine ? `${p.name} (you)` : p.name)));
+  }
+  /** Whoever joined or left since the page was opened is there to be asked, or is not. */
+  async function refresh() {
+    const now = await molten.who().catch(() => null);
+    if (!now || JSON.stringify(now.people) === JSON.stringify(me.people)) return;
+    me = now;
+    people();
+    shape();
+    draw();
+  }
+
+  // What is wrong is said beside the field it is about, and goes with the next thing the person changes.
+  const error = $("error");
+  const home = error.previousSibling;
+  function wrong(why, field) {
+    error.textContent = why;
+    error.hidden = false;
+    if (field) field.after(error); else home.after(error);
+    (field?.matches("input, textarea, select") ? field : field?.querySelector("input, textarea, select"))?.focus({ preventScroll: true });
+    error.scrollIntoView({ block: "center", behavior: "smooth" });
+  }
+  const right = () => { error.hidden = true; };
+
+  function show(open) {
+    $("new").hidden = !open;
+    $("new-open").hidden = open || !mayAsk;
+    $("new-open").ariaExpanded = String(open);
+    if (open) { refresh(); form.title.focus(); }
+  }
+  $("new-open").onclick = () => show(true);
+  $("new-close").onclick = () => { right(); show(false); };
+
+  $("kind").addEventListener("click", (event) => { if (event.target.dataset.kind) { kind = event.target.dataset.kind; right(); shape(); } });
+  form.addEventListener("input", () => { right(); shape(); });
+  form.addEventListener("focusin", refresh);
+  window.addEventListener("focus", refresh);
+  setInterval(() => { if (!$("new").hidden) refresh(); }, 10_000);
+  people();
+  shape();
+
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    await refresh();
+    const rule = form.rule.value;
+    const named = ticked();
+    const electorate = named.length || voters().length;
+    const choices = kind === "pick" ? lines() : [];
+    const need = rule === "count" ? Number(form.need.value) : 0;
+    const title = form.title.value.trim();
+    if (!title) return wrong("Say what you ask.", form.title.parentElement);
+    if (kind === "pick" && choices.length < 2) return wrong(choices.length === 1 ? "One choice is no choice: give at least two, one on each line." : "Give at least two choices, one on each line.", $("choices-field"));
+    if (kind === "pick" && choices.length > 8) return wrong(`That is ${choices.length} choices. Eight is the most.`, $("choices-field"));
+    if (kind === "pick" && choices.some((choice) => choice.length > 60)) return wrong("Keep each choice to 60 characters.", $("choices-field"));
+    if (kind === "approve" && !form.about.value.trim()) return wrong("Say exactly what they approve.", $("about-field"));
+    if (rule === "count" && !(Number.isInteger(need) && need >= 1)) return wrong("Say how many, at least 1.", $("need-field"));
+    if (rule === "count" && need > electorate) return wrong(named.length ? `Only ${words(named.length, "person is", "people are")} ticked, so ${need} cannot agree.` : `Only ${words(electorate, "person", "people")} here may answer, so ${need} cannot agree.`, $("need-field"));
+
+    const asked = named.length === 0 && (rule === "majority" || rule === "everyone") ? voters().map(([id]) => id) : named;
+    const input = {
+      kind, title, body: form.body.value.trim(), about: kind === "approve" ? form.about.value.trim() : "", choices,
+      rule, need, voters: asked,
+      fallback: $("fallback-field").hidden ? "" : kind === "text" ? form.fallback.value.trim() : form.fallback_choice.value, within: Number(form.within.value),
+    };
+    const shown = { status: "Open", kind: { yes_no: "YesNo", pick: "Pick", approve: "Approve", text: "Text" }[kind], title: input.title, body: input.body, about: input.about,
+      choices: choicesNow(),
+      rule: rule[0].toUpperCase() + rule.slice(1), need: input.need, voters: asked, answers: {}, fallback: input.fallback, due: input.within ? Date.now() + input.within * 1000 : null,
+      asker: mine, from_app: "", told: "Nobody", trouble: "", outcome: "", created: Date.now() };
+    right();
+    molten.move("Request", molten.newId(), "ask", input, { optimistic: shown }).then(() => {
+      form.reset();
+      kind = "yes_no";
+      people();
+      shape();
+      show(false);
+    }, (refusal) => wrong(refusal?.why ?? "That did not work."));
+  });
+})();
+</script>
+</body>
+</html>

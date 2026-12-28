@@ -1,0 +1,13 @@
+{
+  "template": true,
+  "title": "Requests",
+  "summary": "Ask people something, and see what waits for you.",
+  "wide": false,
+  "fills": null,
+  "tells": "Request",
+  "source": "requests.blood",
+  "pages": [
+    { "name": null, "file": "page.html" },
+    { "name": "waiting", "title": "Waiting for you", "kind": "widget", "file": "widget.html" }
+  ]
+}

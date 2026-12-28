@@ -24,6 +24,8 @@
   .picks input[type="color"] { width: 100%; height: var(--touch-target); padding: 2px; cursor: pointer; }
   .picks input[type="range"] { width: 100%; height: var(--touch-target); padding: 0; border: 0; background: none; }
   .ends { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+  .check { display: flex; align-items: center; gap: var(--space-2); text-transform: none; letter-spacing: inherit; font: inherit; color: var(--color-text); }
+  #wear { margin-top: var(--space-3); }
 
   /* What the theme being written looks like: a piece of a screen drawn from its values, whatever this page wears. */
   .preview { display: grid; gap: var(--space-3); padding: var(--space-4); background: var(--color-ground); color: var(--color-text);
@@ -35,9 +37,11 @@
 </head>
 <body>
 <main>
-  <header><h1>Palette</h1><p class="quiet">Themes this forge wrote for itself. An admin picks one for the forge under Manage this forge, Look, and anyone picks one for themselves in the menu behind their name.</p></header>
+  <header><h1>Palette</h1><p class="quiet" id="where">Themes this forge wrote for itself. An admin picks one for the forge under Manage this forge, Look, and anyone picks one for themselves in the menu behind their name.</p></header>
   <p class="error" id="error" role="alert" hidden></p>
-  <section class="panel"><h3 class="label">Themes</h3><ul class="rows" id="themes"></ul><p class="quiet" id="none" hidden></p></section>
+  <section class="panel"><h3 class="label">Themes</h3><ul class="rows" id="themes"></ul><p class="quiet" id="none" hidden></p>
+    <div class="ends" id="wear" hidden><button type="button" id="wear-mine">Pick one for yourself</button><button type="button" id="wear-forge" hidden>Pick the forge's</button></div>
+  </section>
   <section class="panel" id="write" hidden><h3 class="label" id="write-label">Write one</h3>
     <form id="add">
       <label>What it is called<input name="title" maxlength="60" required></label>
@@ -57,7 +61,8 @@
           <div class="ends"><button type="button" class="primary" tabindex="-1">Main button</button><button type="button" tabindex="-1">Another</button><span class="badge good">Fine</span></div>
         </div>
       </div>
-      <p class="quiet" id="dark-note">The colours are for the light. In the dark a theme keeps Molten's own, with this accent, unless its values say otherwise.</p>
+      <label class="check"><input type="checkbox" id="night"> Show it in the dark</label>
+      <p class="quiet" id="dark-note">The colours you pick are for the light. The ones for the dark are worked out from them, and are yours to change in the values below, under <span class="mono">dark</span>.</p>
       <label>Its values, as JSON<textarea name="tokens" rows="6" maxlength="8000" required spellcheck="false" placeholder='{ "tokens": { "color-accent": "#0a7a5a", "radius-md": "8px" }, "dark": { "color-accent": "#5fd0a8" } }'></textarea></label>
       <p class="quiet">The colours above write these for you. Every name a theme can set, fonts and sizes too, is in Molten's docs/themes.md.</p>
       <div class="ends"><button class="primary" id="keep">Keep it</button><button type="button" id="cancel" hidden>Cancel</button></div>
@@ -69,7 +74,7 @@
 <script>
 (async () => {
   const $ = (id) => document.getElementById(id);
-  await molten.ready;
+  const me = await molten.ready;
   const asked = await molten.can([{ record: "Theme", move: "add", input: { title: "x", tokens: "{}" } }, { record: "Theme", move: "drop" }]);
   const [mayAdd, mayDrop] = asked.map((a) => a.allowed || a.code !== "not_allowed");
   $("write").hidden = !mayAdd;
@@ -99,16 +104,39 @@
     return said;
   }
 
+  /** The colours for the dark that follow from a theme's colours for the light. */
+  function night(tokens) {
+    const of = (name) => (HEX.test(tokens[name] ?? "") ? tokens[name] : DEFAULTS[name]);
+    // A theme that is dark already is the same in the dark.
+    const already = light(of("color-ground")) < 0.18;
+    const ground = already ? of("color-ground") : mix("#0e1013", of("color-ground"), 0.06);
+    const surface = already ? of("color-surface") : mix(ground, "#ffffff", 0.05);
+    const text = already ? of("color-text") : mix("#ffffff", of("color-ground"), 0.12);
+    const primary = light(of("color-primary")) > 0.25 ? of("color-primary") : mix(of("color-primary"), "#ffffff", 0.82);
+    const accent = light(of("color-accent")) > 0.25 ? of("color-accent") : mix(of("color-accent"), "#ffffff", 0.35);
+    return {
+      "color-ground": ground, "color-surface": surface, "color-text": text, "color-primary": primary,
+      "color-on-primary": light(primary) > 0.4 ? "#101214" : "#ffffff", "color-accent": accent,
+      "color-sunken": mix(surface, ground, 0.5), "color-band": mix(ground, text, 0.06), "color-chrome": mix(ground, text, 0.1),
+      "color-border": mix(ground, text, 0.14), "color-edge": mix(ground, text, 0.38), "color-frame": mix(ground, text, 0.52),
+      "color-muted": mix(text, ground, 0.32),
+    };
+  }
+
   /** The box of values is drawn in the sample, and the colours to pick show what it says. */
   function shown() {
-    const tokens = written()?.tokens ?? {};
+    const theme = written();
+    const tokens = theme?.tokens ?? {};
     for (const pick of picks) {
       const said = String(tokens[pick.dataset.pick] ?? "");
       pick.value = pick.type === "range" ? (/^\d+(px)?$/.test(said) ? parseInt(said, 10) : parseInt(DEFAULTS[pick.dataset.pick], 10)) : HEX.test(said) ? said : DEFAULTS[pick.dataset.pick];
     }
     const sample = $("preview");
     sample.removeAttribute("style");
-    for (const [name, said] of Object.entries(tokens)) {
+    // In the dark the sample has the theme's colours for the dark over the ones for the light.
+    const dark = $("night").checked;
+    sample.style.colorScheme = dark ? "dark" : "light";
+    for (const [name, said] of Object.entries(dark ? { ...tokens, ...(theme?.dark ?? {}) } : tokens)) {
       // Only plain colours and corners reach the sample. The shell reads a theme far more closely.
       if (typeof said !== "string") continue;
       if ((name.startsWith("color-") && HEX.test(said)) || (name.startsWith("radius-") && /^\d{1,2}(px)?$/.test(said))) sample.style.setProperty(`--${name}`, /^\d+$/.test(said) ? `${said}px` : said);
@@ -127,7 +155,6 @@
     } else {
       tokens[name] = pick.value;
       if (name === "color-primary") tokens["color-on-primary"] = light(pick.value) > 0.4 ? "#101214" : "#ffffff";
-      if (name === "color-accent") theme.dark = { ...(theme.dark ?? {}), "color-accent": mix(pick.value, "#ffffff", 0.35) };
       if (["color-ground", "color-surface", "color-text"].includes(name)) {
         // The greys between the ground and the text follow from the two, so that borders and quiet words fit them.
         const [ground, surface, text] = [of("color-ground"), of("color-surface"), of("color-text")];
@@ -137,12 +164,25 @@
           "color-muted": mix(text, ground, 0.32),
         });
       }
+      theme.dark = { ...(theme.dark ?? {}), ...night(tokens) };
     }
     form.tokens.value = JSON.stringify({ contract: 1, ...theme, tokens }, null, 1);
     shown();
   }
   for (const pick of picks) pick.addEventListener("input", () => picked(pick));
   form.tokens.addEventListener("input", shown);
+  $("night").addEventListener("change", shown);
+
+  // ---- Wearing one. A theme is put on in the shell: for oneself in the menu behind one's name, and for the forge
+  // under Manage, Look, which is an admin's. The buttons lead there, on a shell that can be asked to.
+  const admin = me.viewer.role === "admin";
+  const leads = typeof molten.describe === "function"; // the shell that goes to a part of Manage when asked
+  $("wear-mine").onclick = () => molten.navigate({ settings: true }).catch(fail);
+  $("wear-forge").hidden = !(admin && leads);
+  $("wear-forge").onclick = () => molten.navigate({ manage: true, section: "look" }).catch(fail);
+  $("where").textContent = admin
+    ? "Themes this forge wrote for itself. Pick one for yourself in the menu behind your name, and the forge's under Manage this forge, Look."
+    : "Themes this forge wrote for itself. Pick one for yourself in the menu behind your name. An admin picks the forge's.";
 
   // ---- Writing a new one, or one that is kept again
   let rows = [];
@@ -191,6 +231,7 @@
   function draw() {
     const kept = rows.filter((r) => r.fields.status === "Kept").sort((a, b) => a.fields.created - b.fields.created);
     $("none").hidden = kept.length > 0;
+    $("wear").hidden = kept.length === 0;
     $("none").textContent = mayAdd ? "None yet. Pick a few colours below and keep them." : "None yet.";
     $("themes").replaceChildren(...kept.map((row) => {
       const li = document.createElement("li");

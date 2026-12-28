@@ -12,6 +12,8 @@
   .rows > li { padding: var(--space-1) 0; }
   .rows > li[data-pending] { opacity: 0.5; }
   li .title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  li small { flex: none; color: var(--color-muted); font-size: var(--type-label-size); }
+  li small[data-late] { color: var(--color-error); }
   .tick { width: 22px; height: 22px; min-height: 0; padding: 0; flex: none; }
   @media (pointer: coarse) { .tick { position: relative; } .tick::after { content: ""; position: absolute; inset: -8px -11px; } }
 </style>
@@ -28,11 +30,21 @@
   const [finish] = await molten.can([{ record: "Task", move: "finish" }]);
   const mayFinish = finish.allowed || finish.code !== "not_allowed";
 
-  molten.watch("Task", (rows) => {
+  const DAY = 86_400_000;
+  const daysTo = (ms) => Math.round((new Date(ms).setHours(12, 0, 0, 0) - new Date().setHours(12, 0, 0, 0)) / DAY);
+  /** A day in a word or two: there is little room here. */
+  function day(ms) {
+    const n = daysTo(ms);
+    if (n < -1) return `${-n} days late`;
+    if (n <= 1) return ["Yesterday", "Today", "Tomorrow"][n + 1];
+    return new Date(ms).toLocaleDateString(undefined, n < 7 ? { weekday: "short" } : { day: "numeric", month: "short" });
+  }
+  let rows = [];
+  const draw = () => {
     const open = rows.filter((r) => !r.fields.off && r.fields.status !== "Done");
-    // What is being done comes first, then what waits, each in the order it was added.
+    // What is due next comes first. Of what has no day, what is being done, then what waits, as it was added.
     const mine = open.filter((r) => r.fields.assignee === me.viewer.id)
-      .sort((a, b) => (a.fields.status === "Doing" ? 0 : 1) - (b.fields.status === "Doing" ? 0 : 1) || a.fields.created - b.fields.created);
+      .sort((a, b) => (a.fields.due ?? Infinity) - (b.fields.due ?? Infinity) || (a.fields.status === "Doing" ? 0 : 1) - (b.fields.status === "Doing" ? 0 : 1) || a.fields.created - b.fields.created);
     $("count").textContent = mine.length;
     $("unit").textContent = `${mine.length === 1 ? "task is" : "tasks are"} yours`;
     $("mine").replaceChildren(...mine.slice(0, 4).map((row) => {
@@ -43,6 +55,12 @@
       tick.setAttribute("aria-label", `Finish ${row.fields.title}`);
       tick.onclick = () => molten.move("Task", row.id, "finish", {}, { optimistic: (f) => ({ ...f, status: "Done" }) }).catch(() => {});
       li.append(tick, Object.assign(document.createElement("span"), { className: "title", textContent: row.fields.title }));
+      if (row.fields.due) {
+        li.dataset.due = "";
+        const small = Object.assign(document.createElement("small"), { textContent: day(row.fields.due) });
+        if (daysTo(row.fields.due) < 0) small.dataset.late = "";
+        li.append(small);
+      }
       if (row.fields.status === "Doing") li.append(Object.assign(document.createElement("span"), { className: "badge good", textContent: "Doing" }));
       return li;
     }));
@@ -51,7 +69,10 @@
     $("more").hidden = rest.length === 0;
     $("more").textContent = rest.join(" · ");
     molten.resize(document.body.offsetHeight);
-  });
+  };
+  molten.watch("Task", (now) => { rows = now; draw(); });
+  // "Tomorrow" becomes "Today" without anything being changed.
+  setInterval(draw, 3_600_000);
 })();
 </script>
 </body>

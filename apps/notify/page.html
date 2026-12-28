@@ -19,11 +19,14 @@
   .rows > li > .grow { flex: 1 1 100%; white-space: pre-wrap; }
   .rows small { color: var(--color-muted); flex: 1 1 140px; min-width: 0; overflow-wrap: anywhere; }
   .rows > li[data-pending] { opacity: 0.55; }
+  #key { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); }
+  #key > span { flex: 1 1 240px; min-width: 0; }
 </style>
 </head>
 <body>
 <main>
   <header><h1>Notify</h1><p class="quiet">A note to every phone that follows a topic on <span class="mono">ntfy.sh</span>. The key that sends them is set by an admin, under Manage, Secrets.</p></header>
+  <p class="panel" id="key" role="status" hidden><span></span><button type="button" hidden>Go to Secrets</button></p>
   <form id="send" hidden>
     <label>Topic<input name="topic" maxlength="64" required pattern="[A-Za-z0-9_\-]+" title="Letters, digits, - and _ only, with no spaces" placeholder="hayes-house" autocapitalize="none" autocomplete="off" aria-describedby="topic-hint"></label>
     <p class="quiet" id="topic-hint">A topic is one word of letters, digits, <span class="mono">-</span> and <span class="mono">_</span>. Phones follow it by that name in the ntfy app.</p>
@@ -40,6 +43,20 @@
   const me = await molten.ready;
   const [maySend] = await molten.can([{ record: "Note", move: "send", input: { topic: "x", text: "x" } }]);
   $("send").hidden = !(maySend.allowed || maySend.code !== "not_allowed");
+
+  // The key is the forge's, kept where no page reads it: this page finds out that it is missing only when a note
+  // does not get through. An admin is then led to where it is set, on a shell that can be asked to, and everybody
+  // else is told who to ask.
+  const admin = me.viewer.role === "admin";
+  const leads = admin && typeof molten.describe === "function"; // the shell that goes to a part of Manage when asked
+  $("key").lastChild.hidden = !leads;
+  $("key").lastChild.onclick = () => molten.navigate({ manage: true, section: "secrets" }).catch(fail);
+  function keyless(is) {
+    $("key").hidden = !is;
+    $("key").firstChild.textContent = admin
+      ? `The last note did not reach ntfy.sh, most likely because no key went with it. Set ntfy_token for https://ntfy.sh under Manage this forge, Secrets${leads ? "." : ", from the forge's home screen."}`
+      : "The last note did not reach ntfy.sh, most likely because no key went with it. An admin of the forge sets it, under Manage, Secrets.";
+  }
 
   const fail = (error) => { $("error").textContent = error.why ?? "That did not work."; $("error").hidden = false; };
   // A space or a mark typed by habit is no reason to be stopped: the topic is made one word as it is typed.
@@ -63,6 +80,7 @@
   molten.watch("Note", (rows) => {
     const notes = [...rows].sort((a, b) => (b.fields.created ?? 0) - (a.fields.created ?? 0)).slice(0, 50);
     $("none").hidden = notes.length > 0;
+    keyless(notes[0]?.fields.status === "Lost" && !notes[0].fields.answered);
     $("notes").replaceChildren(...notes.map((row) => {
       const { status, topic, text, by, answered } = row.fields;
       const li = document.createElement("li");

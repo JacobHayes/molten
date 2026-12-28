@@ -1,6 +1,7 @@
 // A demo app: the chores of a forge. Everyone in the forge sees them, participants tick them off, and editors
-// decide what is on the list: they add chores, reword them, take them off and put them back. The roles are the four a Molten forge gives.
-@temper.automaton(name: "chores", visibility: "private", summary: "The chores of a forge, and who did them.", roles: ["viewer", "participant", "editor", "admin"])
+// decide what is on the list: they add chores, reword them, say when they are due (`plan`), how often they come
+// back (`repeat`) and who takes turns at them (`share`), take them off and put them back. The roles are the four a Molten forge gives.
+@temper.automaton(name: "chores", visibility: "private", summary: "The chores of a forge: what is to do, when, whose turn it is, and who did it.", roles: ["viewer", "participant", "editor", "admin"])
 @temper.statement("permit role(admin) on automaton propose")
 @temper.statement("permit role(admin) on automaton deploy")
 @temper.statement("permit role(viewer) on Chore read *")
@@ -8,8 +9,8 @@
 @temper.statement("permit role(editor) on Chore read *")
 @temper.statement("permit role(admin) on Chore read *")
 @temper.statement("permit role(participant) on Chore moves [finish, reopen]")
-@temper.statement("permit role(editor) on Chore moves [add, finish, reopen, reword, drop, restore]")
-@temper.statement("permit role(admin) on Chore moves [add, finish, reopen, reword, drop, restore]")
+@temper.statement("permit role(editor) on Chore moves [add, finish, reopen, reword, plan, repeat, share, drop, restore]")
+@temper.statement("permit role(admin) on Chore moves [add, finish, reopen, reword, plan, repeat, share, drop, restore]")
 
 pub enum ChoreStatus { Open, Done, Dropped }
 
@@ -18,38 +19,78 @@ pub struct Chore {
     pub status: ChoreStatus,
     pub title: String,
     pub done_by: Option<User>,
+    // When it is due, if a day was said: a time like `created` (the page says noon of the day that was picked).
+    @temper.initial(None)
+    pub due: Option<Time>,
+    // How many days after it is done it is due again, and 0 for a chore that is done once. A chore that comes back
+    // is never Done: ticking it off moves the day it is due and the turn.
+    @temper.initial(0)
+    pub every: i64,
+    // Who takes turns at it, in order, and whose turn it is: `rota[turn]`. With one person in it the chore is
+    // simply theirs.
+    @temper.initial([])
+    pub rota: Vec<User>,
+    @temper.initial(0)
+    pub turn: i64,
+    // Who ticked a chore that comes back the last time, and when it was due then, so that a tick by mistake is
+    // undone with `reopen`.
+    @temper.initial(None)
+    pub last_by: Option<User>,
+    @temper.initial(None)
+    pub was_due: Option<Time>,
 }
 
 @derive(temper.Transitions)
 impl Chore {
     pub fn fits(title: String) -> bool {
-        title != "" && len(title) <= 80
+        title != "" && len(title) <= 120
     }
 
     @temper.action
-    pub fn add(title: String) -> Chore {
+    pub fn add(title: String, due: Option<Time>) -> Chore {
         if !self.fits(title) {
-            fail "A chore has a title of up to 80 characters."
+            fail "A chore has a title of up to 120 characters."
         }
-        Chore { status: ChoreStatus.Open, title: title, done_by: None }
+        Chore { status: ChoreStatus.Open, title: title, done_by: None, due: due, every: 0, rota: [], turn: 0, last_by: None, was_due: None }
     }
 
+    // A chore that is done once is Done. One that comes back stays to do: it is due again `every` days after the
+    // day it was due (or after today, with no day said), on the first such day that is still ahead, and it is the
+    // next one's turn.
     @temper.action
     pub fn finish(mut self, ctx: temper.Context) {
         if self.status != ChoreStatus.Open {
             fail "This chore is not open."
         }
-        self.done_by = Some(ctx.user())
-        self.status = ChoreStatus.Done
+        if self.every == 0 {
+            self.done_by = Some(ctx.user())
+            self.status = ChoreStatus.Done
+        } else {
+            let now = ctx.now()
+            let gap = self.every * 86400000
+            let was = self.due ?? now
+            let behind = if now <= was { 0 } else { (now - was) / gap }
+            self.was_due = self.due
+            self.due = Some(was + (behind + 1) * gap)
+            self.turn = if self.rota.length() == 0 { 0 } else { (self.turn + 1) % self.rota.length() }
+            self.last_by = Some(ctx.user())
+        }
     }
 
+    // A chore that is done is to do again. One that comes back and was ticked goes back to the day and the turn
+    // it had before the tick.
     @temper.action
     pub fn reopen(mut self) {
-        if self.status != ChoreStatus.Done {
+        if self.status == ChoreStatus.Done {
+            self.done_by = None
+            self.status = ChoreStatus.Open
+        } else if self.status == ChoreStatus.Open && self.every > 0 && self.last_by != None {
+            self.due = self.was_due
+            self.turn = if self.rota.length() == 0 { 0 } else { (self.turn + self.rota.length() - 1) % self.rota.length() }
+            self.last_by = None
+        } else {
             fail "This chore is not done."
         }
-        self.done_by = None
-        self.status = ChoreStatus.Open
     }
 
     // What a chore says, changed. It stays to do or done as it was.
@@ -59,9 +100,45 @@ impl Chore {
             fail "This chore is off the list."
         }
         if !self.fits(title) {
-            fail "A chore has a title of up to 80 characters."
+            fail "A chore has a title of up to 120 characters."
         }
         self.title = title
+    }
+
+    // The day it is due, or none: `due` left out takes the day away.
+    @temper.action
+    pub fn plan(mut self, due: Option<Time>) {
+        if self.status != ChoreStatus.Open {
+            fail "Only a chore that is to do is planned."
+        }
+        self.due = due
+        self.last_by = None
+    }
+
+    // How often it comes back, in days: 7 is every week, and 0 is a chore that is done once.
+    @temper.action
+    pub fn repeat(mut self, every: i64) {
+        if self.status != ChoreStatus.Open {
+            fail "Only a chore that is to do comes back."
+        }
+        if every < 0 || every > 366 {
+            fail "A chore comes back every 1 to 366 days, or not at all."
+        }
+        self.every = every
+        self.last_by = None
+    }
+
+    // Who takes turns at it, in order, starting with the first. Nobody is anybody's.
+    @temper.action
+    pub fn share(mut self, rota: Vec<User>) {
+        if self.status != ChoreStatus.Open {
+            fail "Only a chore that is to do is shared out."
+        }
+        if rota.length() > 12 {
+            fail "Up to 12 people take turns at a chore."
+        }
+        self.rota = rota
+        self.turn = 0
     }
 
     @temper.action

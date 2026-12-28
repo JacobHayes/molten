@@ -47,6 +47,7 @@
     <h3 class="label">A new poll</h3>
     <label>The question<input name="question" maxlength="140" required placeholder="Where do we eat on Friday?"></label>
     <div id="answers"></div>
+    <p class="quiet" id="limit" role="status" hidden></p>
     <div class="row"><button type="button" class="plain" id="another">Add an answer</button><span class="grow"></span><button type="button" id="cancel">Cancel</button><button class="primary">Ask</button></div>
   </form>
   <p class="error" id="error" role="alert" hidden></p>
@@ -83,12 +84,20 @@
     const n = answers().length + 1;
     const input = el("input", { maxLength: 60, placeholder: n <= 2 ? "An answer" : "Another answer" });
     input.setAttribute("aria-label", `Answer ${n}`);
+    input.addEventListener("input", () => full(input, "an answer"));
     $("answers").append(input);
     $("another").hidden = n >= 6;
     return input;
   }
+  // A box that stops taking letters says so, instead of dropping them without a word.
+  function full(box, what) {
+    $("limit").hidden = box.value.length < box.maxLength;
+    $("limit").textContent = `That is as long as ${what} gets: ${box.maxLength} characters.`;
+  }
+  form.question.addEventListener("input", () => full(form.question, "a question"));
   function asking(open) {
     form.hidden = !open;
+    $("limit").hidden = true;
     $("new").hidden = open || !mayAsk;
     if (!open) return;
     form.reset();
@@ -187,7 +196,10 @@
     $("closed-section").hidden = closed.length === 0;
     $("none").hidden = open.length > 0;
     $("none").textContent = mayAsk ? "No poll is open. Ask something." : "No poll is open.";
-    $("summary").textContent = `${me.forge.title} · ${open.length} open`;
+    // What waits for whoever is looking: the open polls they may pick in and have not. The app's tile says how many.
+    const waiting = mayVote ? shown.filter((r) => r.fields.status === "Open" && !r.pending && r.fields.votes[me.viewer.id] === undefined).length : 0;
+    molten.badge(waiting);
+    $("summary").textContent = `${me.forge.title} · ${open.length} open${waiting > 0 ? `, ${waiting} ${waiting === 1 ? "waits" : "wait"} for your pick` : ""}`;
   });
 })();
 </script>

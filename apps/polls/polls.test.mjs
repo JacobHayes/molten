@@ -80,3 +80,10 @@ test("an admin opens anybody's closed poll again", async () => {
   assert.equal((await move(ada, id, "reopen")).http, 200);
   assert.equal((await read(bob, id)).status, "Open");
 });
+
+test("a poll takes no blank answer and no answer twice", async () => {
+  assert.notEqual((await move(bob, code(), "ask", { question: "Which?", options: ["Sea", ""] })).http, 200);
+  assert.notEqual((await move(bob, code(), "ask", { question: "Which?", options: ["Sea", "Hills", "Sea"] })).http, 200);
+  const asked = await move(bob, code(), "ask", { question: "Which?", options: ["Sea", "Hills", "Town"] });
+  assert.equal(asked.http, 200, JSON.stringify(asked));
+});

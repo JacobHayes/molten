@@ -1,6 +1,7 @@
 // A starter app: a forge's task board. A task sits in one of three columns, to do, doing and done, and may be
-// somebody's. Everyone in the forge sees the board. Participants add tasks, move them between the columns and
-// take them for themselves. Editors also hand a task to anybody, reword it, take it off the board and put it back.
+// somebody's, and may have a day it is due. Everyone in the forge sees the board. Participants add tasks, say
+// when they are due, move them between the columns, take them for themselves and reword the ones they added.
+// Editors also hand a task to anybody, reword any of them, take them off the board and put them back.
 //
 // docs/building-apps.md walks through this app as its example.
 @temper.automaton(name: "tasks", visibility: "private", summary: "A task board for a forge: to do, doing, done, and whose each task is.", roles: ["viewer", "participant", "editor", "admin"])
@@ -10,9 +11,11 @@
 @temper.statement("permit role(participant) on Task read *")
 @temper.statement("permit role(editor) on Task read *")
 @temper.statement("permit role(admin) on Task read *")
-@temper.statement("permit role(participant) on Task moves [add, start, finish, reopen, take, release]")
-@temper.statement("permit role(editor) on Task moves [add, start, finish, reopen, take, release, assign, reword, drop, restore]")
-@temper.statement("permit role(admin) on Task moves [add, start, finish, reopen, take, release, assign, reword, drop, restore]")
+@temper.statement("permit role(participant) on Task moves [add, start, finish, reopen, take, release, plan]")
+// A task is also its adder's to reword, so that a typo in one's own task is one's own to fix.
+@temper.statement("permit role(participant) on Task moves [reword] when is_adder")
+@temper.statement("permit role(editor) on Task moves [add, start, finish, reopen, take, release, assign, reword, plan, drop, restore]")
+@temper.statement("permit role(admin) on Task moves [add, start, finish, reopen, take, release, assign, reword, plan, drop, restore]")
 
 // The status is the column.
 pub enum TaskStatus { Todo, Doing, Done }
@@ -24,6 +27,12 @@ pub struct Task {
     pub assignee: Option<User>,
     // Taken off the board. The task keeps its column and whose it is, so that putting it back undoes exactly that.
     pub off: bool,
+    // When it is due, if a day was said: a time like `created` (the page says noon of the day that was picked).
+    @temper.initial(None)
+    pub due: Option<Time>,
+    // Who added it. Tasks from before this was kept have nobody.
+    @temper.initial(None)
+    pub added_by: Option<User>,
 }
 
 @derive(temper.Transitions)
@@ -32,12 +41,26 @@ impl Task {
         title != "" && len(title) <= 120
     }
 
+    @temper.predicate
+    pub fn is_adder(self, ctx: temper.Context) -> bool {
+        self.added_by != None && self.added_by == ctx.acting_for()
+    }
+
     @temper.action
-    pub fn add(title: String) -> Task {
+    pub fn add(title: String, due: Option<Time>, ctx: temper.Context) -> Task {
         if !self.fits(title) {
             fail "A task has a title of up to 120 characters."
         }
-        Task { status: TaskStatus.Todo, title: title, assignee: None, off: false }
+        Task { status: TaskStatus.Todo, title: title, assignee: None, off: false, due: due, added_by: Some(ctx.user()) }
+    }
+
+    // The day it is due, or none: `due` left out takes the day away.
+    @temper.action
+    pub fn plan(mut self, due: Option<Time>) {
+        if self.off {
+            fail "This task is off the board."
+        }
+        self.due = due
     }
 
     // One move for each column a task can go to, from either of the other two.

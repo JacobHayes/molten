@@ -11,7 +11,10 @@
   .rows { margin-top: var(--space-1); }
   .rows > li { padding: var(--space-1) 0; }
   .rows > li[data-pending] { opacity: 0.5; }
-  li span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  li .title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  li small { flex: none; color: var(--color-muted); font-size: var(--type-label-size); }
+  li small[data-late] { color: var(--color-error); }
+  li[data-mine] .title { font-weight: 600; }
   .tick { width: 22px; height: 22px; min-height: 0; padding: 0; flex: none; }
   @media (pointer: coarse) { .tick { position: relative; } .tick::after { content: ""; position: absolute; inset: -8px -11px; } }
 </style>
@@ -27,8 +30,20 @@
   const me = await molten.ready;
   const [tick] = await molten.can([{ record: "Chore", move: "finish" }]);
   const mayTick = tick.allowed || tick.code !== "not_allowed";
-  molten.watch("Chore", (rows) => {
-    const open = rows.filter((r) => r.fields.status === "Open").sort((a, b) => a.fields.created - b.fields.created);
+  const DAY = 86_400_000;
+  const daysTo = (ms) => Math.round((new Date(ms).setHours(12, 0, 0, 0) - new Date().setHours(12, 0, 0, 0)) / DAY);
+  /** A day in a word or two: there is little room here. */
+  function day(ms) {
+    const n = daysTo(ms);
+    if (n < -1) return `${-n} days late`;
+    if (n <= 1) return ["Yesterday", "Today", "Tomorrow"][n + 1];
+    return new Date(ms).toLocaleDateString(undefined, n < 7 ? { weekday: "short" } : { day: "numeric", month: "short" });
+  }
+  const turnOf = (f) => (f.rota?.length ? f.rota[((f.turn % f.rota.length) + f.rota.length) % f.rota.length] : null);
+  let rows = [];
+  const draw = () => {
+    // What has a day comes first, the soonest on top, and then what has none, as it was added.
+    const open = rows.filter((r) => r.fields.status === "Open").sort((a, b) => (a.fields.due ?? Infinity) - (b.fields.due ?? Infinity) || a.fields.created - b.fields.created);
     $("count").textContent = open.length;
     $("unit").textContent = open.length === 1 ? "chore to do" : "chores to do";
     $("open").replaceChildren(...open.slice(0, 4).map((row) => {
@@ -37,14 +52,27 @@
       if (row.pending) li.dataset.pending = "";
       const button = Object.assign(document.createElement("button"), { className: "tick", disabled: !mayTick });
       button.setAttribute("aria-label", `Finish ${row.fields.title}`);
-      button.onclick = () => molten.move("Chore", row.id, "finish", {}, { optimistic: (f) => ({ ...f, status: "Done", done_by: me.viewer.id }) }).catch(() => {});
-      li.append(button, Object.assign(document.createElement("span"), { textContent: row.fields.title }));
+      // A chore that comes back is not done for good: it moves on to its next day, which the node works out.
+      const comes = (row.fields.every ?? 0) > 0;
+      button.onclick = () => molten.move("Chore", row.id, "finish", {}, { optimistic: (f) => (comes ? { ...f, due: (f.due ?? Date.now()) + f.every * DAY, turn: f.turn + 1 } : { ...f, status: "Done", done_by: me.viewer.id }) }).catch(() => {});
+      li.append(button, Object.assign(document.createElement("span"), { className: "title", textContent: row.fields.title }));
+      const whose = turnOf(row.fields);
+      if (whose === me.viewer.id) li.dataset.mine = "";
+      const said = [row.fields.due && day(row.fields.due), whose && (whose === me.viewer.id ? "you" : me.people[whose]?.name)].filter(Boolean).join(" · ");
+      if (said) {
+        const small = Object.assign(document.createElement("small"), { textContent: said });
+        if (row.fields.due && daysTo(row.fields.due) < 0) small.dataset.late = "";
+        li.append(small);
+      }
       return li;
     }));
     $("more").hidden = open.length <= 4;
     $("more").textContent = `and ${open.length - 4} more`;
     molten.resize(document.body.offsetHeight);
-  });
+  };
+  molten.watch("Chore", (now) => { rows = now; draw(); });
+  // "Tomorrow" becomes "Today" without anything being changed.
+  setInterval(draw, 3_600_000);
 })();
 </script>
 </body>

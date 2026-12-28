@@ -74,6 +74,7 @@
   <section class="index">
     <header><h1>Notes</h1><button class="primary" id="new" hidden>New note</button></header>
     <p class="error" id="error" role="alert" hidden></p>
+    <p class="quiet" id="gone" role="status" hidden></p>
     <input type="search" id="find" placeholder="Find a note" aria-label="Find a note" hidden>
     <ul class="rows" id="list"></ul>
     <p class="empty" id="none" hidden></p>
@@ -242,14 +243,16 @@
     return pairs;
   }
   /**
-   * `mine` and `theirs`, both written from `base`, as one text: `{ text, at }`, where `at(offset)` says where a
-   * place in `mine` is in the text that came out.
+   * `mine` and `theirs`, both written from `base`, as one text: `{ text, at, both }`, where `at(offset)` says
+   * where a place in `mine` is in the text that came out, and `both` is the lines of it (counted from 1) at which
+   * the two changed the same lines, so that both versions are there.
    */
   function merge(base, mine, theirs) {
     const [o, a, b] = [base, mine, theirs].map((text) => text.split("\n"));
     const inA = new Map(common(o, a)), inB = new Map(common(o, b));
     const out = [];
     const where = new Array(a.length + 1).fill(0);   // for each line of mine, its line in what comes out
+    const both = [];
     let i = 0, ia = 0, ib = 0;
     const emit = (lines, fromMine) => { for (const [k, line] of lines.entries()) { if (fromMine !== null) where[fromMine + k] = out.length; out.push(line); } };
     while (i <= o.length) {
@@ -261,7 +264,7 @@
       const same = (x, y) => x.length === y.length && x.every((line, k) => line === y[k]);
       if (same(ours, was)) { for (let k = ia; k < ja; k++) where[k] = out.length; emit(other, null); }
       else if (same(other, was) || same(ours, other)) emit(ours, ia);
-      else { emit(ours, ia); emit(other, null); }
+      else { both.push(out.length + 1); emit(ours, ia); emit(other, null); }
       if (next < o.length) { where[ja] = out.length; out.push(o[next]); }
       i = next + 1; ia = ja + 1; ib = jb + 1;
     }
@@ -269,7 +272,7 @@
     const starts = (lines) => { const at = [0]; for (const line of lines) at.push(at.at(-1) + line.length + 1); return at; };
     const from = starts(a), to = starts(out);
     const text = out.join("\n");
-    return { text, at: (offset) => {
+    return { text, both, at: (offset) => {
       let line = 0;
       while (line + 1 < a.length && from[line + 1] <= offset) line++;
       const column = offset - from[line];
@@ -319,6 +322,7 @@
   // ---- Somebody else writing in the note that is being written here. The later save replaces the earlier one,
   // so both are told for as long as the other goes on saving, whatever else the status line says.
   let also = null;      // { note, who, timer }
+  let clash = null;     // { note, who, line, timer }: both changed the same line, and both versions were kept
   function meet(note) {
     clearTimeout(also?.timer);
     also = { note: note.id, who: note.fields.edited_by, timer: setTimeout(() => { also = null; draw(); }, 30_000) };
@@ -374,12 +378,18 @@
     return line.length > 80 ? `${line.slice(0, 79).trimEnd()}…` : line;
   }
   // What is typed and not saved yet is also kept in this browser tab, so that a reload in the middle of a word
-  // loses nothing: the page that opens next finds it and saves it. Only a short text fits there. Of a longer
-  // one, what is kept is what was typed since it was last saved: where that starts, where it ends, and the words.
-  const fits = (what) => JSON.stringify(what).length < 1900;
+  // loses nothing: the page that opens next finds it and saves it. The shell keeps up to 64 KB, which is any note
+  // with the text it was written from, unless both are long. Of such a one, and on a shell that keeps 2 KB only,
+  // what is kept is what was typed since it was last saved: where that starts, where it ends, and the words.
+  let room = 60_000;
+  const fits = (what) => JSON.stringify(what).length < room;
   function unsaved(note) {
     const fresh = !!note && draft?.id === note.id && !draft.written;
     let what = note && { draft: { id: note.id, fresh, title: form.title.value, body: form.body.value, base } };
+    if (what && fits(what) && room > 1900) {
+      // A shell that takes less says so: from then on the note is kept the short way.
+      return void molten.keep(what).catch(() => { room = 1900; if (dirty && row()?.id === note.id) unsaved(row()); });
+    }
     if (what && !fits(what)) {
       const body = form.body.value;
       let from = 0;
@@ -420,6 +430,12 @@
     const merged = merge(base, form.body.value, note.fields.body);
     form.body.value = merged.text;
     if (document.activeElement === form.body) form.body.setSelectionRange(merged.at(selectionStart), merged.at(selectionEnd));
+    // Where both changed the same line, both versions are in the text now. That is said, with the line, for long
+    // enough to tidy it.
+    if (merged.both.length > 0) {
+      clearTimeout(clash?.timer);
+      clash = { note: note.id, who: note.fields.edited_by, line: merged.both[0], timer: setTimeout(() => { clash = null; draw(); }, 60_000) };
+    }
     // A title that was not touched here follows theirs. One that was stays as it is typed.
     if (form.title.value.trim() === baseTitle || form.title.value.trim() === "") form.title.value = note.fields.title;
     base = note.fields.body;
@@ -438,6 +454,7 @@
       molten.setAt(place).catch(() => {});
     }
     wanted = "";
+    $("gone").hidden = true;
     save();
     if (draft && draft.id !== id) draft = null;
     current = id;
@@ -495,6 +512,12 @@
       if (kept.some((r) => r.id === wanted)) current = wanted;
       wanted = "";
     }
+    // The note that is open was deleted by somebody else: it closes, and a line says why.
+    const lost = current && rows.find((r) => r.id === current && r.fields.status === "Dropped");
+    if (lost) {
+      $("gone").textContent = `"${lost.fields.title}" was deleted by somebody just now.${mayRestore ? " It can be put back from Deleted notes." : ""}`;
+      $("gone").hidden = false;
+    }
     // Beside the list there is always a note, if there is one. On a narrow screen the list comes first.
     if (draft?.id !== current && !kept.some((r) => r.id === current)) { current = wide.matches && kept.length > 0 ? kept[0].id : null; editing = false; dirty = false; seen = null; met = 0; }
     document.querySelector("main").dataset.view = current ? "note" : "list";
@@ -551,8 +574,11 @@
       else if (saving === 0 && !note.pending && note.position !== seen) join(note);
     }
     const other = editing && also?.note === note.id ? me.people[also.who]?.name ?? "Somebody" : null;
-    $("also").hidden = !other;
-    $("also").textContent = other ? `${other} is writing in this note too. What you both write is put together.` : "";
+    const twice = editing && clash?.note === note.id ? clash : null;
+    $("also").hidden = !other && !twice;
+    $("also").textContent = twice
+      ? `You and ${me.people[twice.who]?.name ?? "somebody else"} both changed line ${twice.line}. Both versions are kept, yours first: tidy them when you can.`
+      : other ? `${other} is writing in this note too. What you both write is put together.` : "";
     if (!editing) {
       $("title").textContent = note.fields.title;
       $("by").textContent = `Last edited by ${nameOf(note.fields.edited_by)}, ${ago(note.fields.updated)}`;

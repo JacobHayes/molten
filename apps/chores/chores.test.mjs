@@ -1,5 +1,5 @@
-// The chores of a forge on a real node: who may put a chore on the list, change what it says, take it off and
-// put it back.
+// The chores of a forge on a real node: who may put a chore on the list, change what it says, plan it, take it
+// off and put it back, and a chore that comes back.
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -79,4 +79,42 @@ test("a chore that was taken off comes back to do", async () => {
   assert.equal(back.status, "Open");
   assert.equal(back.done_by, null);
   assert.notEqual((await move(ada, id, "restore")).http, 200, "and only what is off comes back");
+});
+
+const DAY = 86_400_000;
+
+test("a chore that comes back is due again a week on, and it is the next one's turn", async () => {
+  const id = code();
+  const people = Object.keys((await ask(ada, "GET", `/automatons/${SYSTEM}/Forge('home')`)).fields.members);
+  const [first, second] = people;
+  const due = Date.now() - 2 * DAY; // two days late
+  assert.equal((await move(ada, id, "add", { title: "Bins", due })).http, 200);
+  assert.notEqual((await move(bob, id, "repeat", { every: 7 })).http, 200, "how often it comes back is an editor's to say");
+  assert.notEqual((await move(bob, id, "share", { rota: people })).http, 200, "and so is who takes turns");
+  assert.equal((await move(ada, id, "repeat", { every: 7 })).http, 200);
+  assert.equal((await move(ada, id, "share", { rota: people })).http, 200);
+  assert.equal((await move(bob, id, "finish")).http, 200);
+  let now = await read(ada, id);
+  assert.equal(now.status, "Open", "it is not done for good");
+  assert.equal(now.due, due + 7 * DAY, "the day of the week stays, however late it was done");
+  assert.equal(now.rota[now.turn % now.rota.length], second);
+  assert.ok(now.last_by);
+  // Ticked by mistake: back to the day and the turn it had.
+  assert.equal((await move(bob, id, "reopen")).http, 200);
+  now = await read(ada, id);
+  assert.equal(now.due, due);
+  assert.equal(now.rota[now.turn % now.rota.length], first);
+  assert.notEqual((await move(bob, id, "reopen")).http, 200, "and only once");
+});
+
+test("an editor says when a chore is due, and a chore with no plan is done once", async () => {
+  const id = code();
+  await move(ada, id, "add", { title: "Windows" });
+  assert.notEqual((await move(bob, id, "plan", { due: Date.now() })).http, 200, "the plan is an editor's");
+  const due = Date.now() + 3 * DAY;
+  assert.equal((await move(ada, id, "plan", { due })).http, 200);
+  assert.equal((await read(bob, id)).due, due);
+  assert.notEqual((await move(ada, id, "repeat", { every: 1000 })).http, 200);
+  await move(bob, id, "finish");
+  assert.equal((await read(bob, id)).status, "Done");
 });

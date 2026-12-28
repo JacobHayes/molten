@@ -2,8 +2,8 @@
 
 An app is a folder: one automaton that keeps its records and says who may change them, and a few web pages that
 show them. This is how the ones that come with Molten are put together, for people and for agents that build
-more. The task board, [`apps/tasks`](../apps/tasks), is the example all the way through; `apps/notes` and
-`apps/polls` are two more of the same shape.
+more. The task board, [`apps/tasks`](../apps/tasks), is the example all the way through; `apps/notes`,
+`apps/polls` and `apps/chores` are three more of the same shape.
 
 ```
 apps/tasks/
@@ -54,12 +54,16 @@ pub struct Task {
     pub title: String,
     pub assignee: Option<User>,
     pub off: bool,                                     // taken off the board
+    @temper.initial(None)
+    pub due: Option<Time>,                             // the day it is due, if one was said
+    @temper.initial(None)
+    pub added_by: Option<User>,
 }
 
 @derive(temper.Transitions)
 impl Task {
     @temper.action
-    pub fn add(title: String) -> Task { ... }          // a move that answers with a Task makes one
+    pub fn add(title: String, due: Option<Time>, ctx: temper.Context) -> Task { ... }   // a move that answers with a Task makes one
 
     @temper.action
     pub fn finish(mut self) {                          // a move on `mut self` changes one
@@ -76,7 +80,7 @@ impl Task {
 }
 ```
 
-Things that worked well in the three apps:
+Things that worked well in these apps:
 
 - **The status is what the screen is sorted by.** The board's columns are the statuses, and there is one move
   into each column (`reopen`, `start`, `finish`), so that dragging a card is one move, and so is an agent's
@@ -89,6 +93,15 @@ Things that worked well in the three apps:
   poll's `votes: Map<User, i64>` are filled from it, which is also what makes a pick one for each person.
 - **When it happened comes for free.** Every record has `created` and `updated`, in milliseconds. Do not keep
   your own.
+- **A day that is planned is a `Time`.** A task's and a chore's `due` is an `Option<Time>`: the same milliseconds
+  on the wire, `None` for no day, and something a move can reckon with against `ctx.now()`. The pages send noon
+  of the day that was picked, and say it as "Today", "Thursday" or "3 days late". An input that may be left out
+  is an `Option` too, so `add { title }` goes on working for every agent and automation that knew it.
+- **A move may leave the status alone.** A chore that comes back (`repeat { every: 7 }`) is never Done: `finish`
+  moves its `due` to the next such day that is still ahead and its `turn` to the next of its `rota`, and
+  `reopen` takes exactly that back, for a tick by mistake.
+- **A field that is added later says what old records have.** `@temper.initial(...)` on the new field is what
+  every record from before reads as, and what lets a forge's copy with records in it take the new source.
 
 Roles are the four a forge gives, and the policy at the top of the source says what each may do:
 
@@ -98,9 +111,10 @@ Roles are the four a forge gives, and the policy at the top of the source says w
 @temper.statement("permit role(admin) on automaton deploy")
 @temper.statement("permit role(viewer) on Task read *")
 ...
-@temper.statement("permit role(participant) on Task moves [add, start, finish, reopen, take, release]")
-@temper.statement("permit role(editor) on Task moves [add, start, finish, reopen, take, release, assign, reword, drop, restore]")
-@temper.statement("permit role(admin) on Task moves [add, start, finish, reopen, take, release, assign, reword, drop, restore]")
+@temper.statement("permit role(participant) on Task moves [add, start, finish, reopen, take, release, plan]")
+@temper.statement("permit role(participant) on Task moves [reword] when is_adder")
+@temper.statement("permit role(editor) on Task moves [add, start, finish, reopen, take, release, assign, reword, plan, drop, restore]")
+@temper.statement("permit role(admin) on Task moves [add, start, finish, reopen, take, release, assign, reword, plan, drop, restore]")
 ```
 
 A role holds only what is written for it, so each line is spelled out: an editor does not get what a participant
@@ -109,24 +123,32 @@ has unless it says so. What the starters settled on, and what fits most apps of 
 | Role | What it is for | In Tasks |
 | --- | --- | --- |
 | viewer | watches | reads the board |
-| participant | does the everyday things, as themselves | adds, moves, takes a task and lets go of it |
-| editor | also arranges things for others, and removes | hands tasks to anybody, rewords, takes them off |
+| participant | does the everyday things, as themselves | adds, moves, takes a task and lets go of it, says when it is due, rewords the ones they added |
+| editor | also arranges things for others, and removes | hands tasks to anybody, rewords any, takes them off |
 | admin | the same, and may change the app itself | the same, and `propose` and `deploy` |
 
 `take` has no input, so a participant can name nobody but themselves; `assign(to: Option<User>)` names anybody,
 and is the editors'. Where a move is for whoever a record belongs to, write a predicate and say `when`, as Polls
-does for closing:
+does for closing and Tasks for rewording a task of one's own:
 
 ```blood
-@temper.statement("permit role(participant) on Poll moves [close] when is_asker")
+@temper.statement("permit role(participant) on Poll moves [close, reopen] when is_asker")
 
 @temper.predicate
 pub fn is_asker(self, ctx: temper.Context) -> bool { Some(self.asked_by) == ctx.acting_for() }
 ```
 
+The page cannot ask about such a move with `molten.can` before there is a record, so it reads the record: Tasks
+offers the box to reword where the role may anyway, or `added_by` is the viewer.
+
 Check the source before it goes anywhere: `.molten/kernel/<commit>/bin/temper-blood admit apps/tasks/tasks.blood`
 prints the policy, the walk from status to status, and what was not reached. "Advisories: None" is what to aim
-for. The kernel's README and its construction manual have the rest of the language: timers, messages between
+for. A move whose conditions weigh several inputs has more mixes of values than are tried, which is one reason
+a chore's plan is three small moves (`plan`, `repeat`, `share`) and not one with everything in it; a record that
+can count on without end, as a chore that comes back does, says that the walk stopped early, and that is all it
+says. A guard on a list is reached when two distinct texts get past it (Polls refuses a blank answer and the same
+answer twice), and not when it takes three or more. The kernel's README and its construction manual have the
+rest of the language: timers, messages between
 apps, files, calls out.
 
 ## A page
@@ -161,7 +183,7 @@ it sees it at once and everyone else a moment later:
 molten.move("Task", row.id, column.move, {}, { optimistic: (f) => ({ ...f, status: column.status }) });
 
 // A move that makes a record takes the id it is to have, and the fields it will have.
-molten.move("Task", molten.newId(), "add", { title }, { optimistic: { status: "Todo", title, assignee: null, created: Date.now() } });
+molten.move("Task", molten.newId(), "add", { title, due }, { optimistic: { status: "Todo", title, assignee: null, off: false, due, added_by: me.viewer.id, created: Date.now() } });
 ```
 
 If the node refuses, the display goes back and the promise rejects with `{ status, code, why }`. Show `why`.
@@ -189,6 +211,24 @@ tries the moves past the buttons to see that it does.
 
 `me.people` has everyone in the forge by id, which is where an assignee's name and the list to pick one from
 come from. Somebody may join later: when a record names an id that is not in it, ask again with `molten.who()`.
+
+### What else a page asks of the shell
+
+A page in a frame cannot reach past it, so the shell does a few things for it. The ones the starters use:
+
+- `molten.badge(n)`: how many things of this app wait for whoever is looking, drawn on the app's tile. Polls
+  counts the open polls the viewer may pick in and has not, from its page and from its widget.
+- `molten.setAt(id)`, `molten.onAt(fn)` and `me.at`: where somebody is in the app, in the address. Notes keeps
+  the open note there, so Back, a reload, a link and a row of its widget all find it.
+- `molten.keep(what)` and `await molten.kept()`: how the page was left, for this browser tab alone, up to 64 KB.
+  Notes keeps what is typed and not yet saved, so a reload in the middle of a word loses nothing. A shell that
+  takes less refuses, and Notes then keeps only what was typed since the last save.
+- `molten.navigate({ settings: true })` goes to the person's own settings, and
+  `molten.navigate({ manage: true, section: "secrets" })` to a part of Manage (`"people"`, `"apps"`, `"look"`,
+  `"secrets"`). Notify leads an admin to Secrets when a note went out with no key, and Palette to Look. A page
+  only leads there: setting a key and putting a theme on are the shell's.
+- A limit is said, not met in silence: where a box stops taking letters (`maxlength`), the starters show a
+  line that says so.
 
 ### The look
 
@@ -223,7 +263,9 @@ kind of file with a few differences, all in `apps/tasks/widget.html`:
 
 ## Checking it
 
-`node e2e/starters.mjs` runs the three starters from a fresh install in headless browsers: an admin, a
+`node --test apps/tasks` runs what the node has to hold whatever a page does: who may make which move, and what
+a move leaves behind (`apps/tasks/tasks.test.mjs`, and the same beside Chores, Notes and Polls).
+`node e2e/starters.mjs` runs three of the starters from a fresh install in headless browsers: an admin, a
 participant on a phone and a viewer, each doing what their role allows while the others watch it arrive, and
 trying what it does not. With `MOLTEN_STARTERS_SHOTS=<folder>` it leaves pictures of every screen in the light
 and in the dark, on a desktop and on a phone. Write the same for a new app: what a person does, what a second

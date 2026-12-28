@@ -40,10 +40,11 @@ impl Poll {
         if options.length() < 2 || options.length() > 6 {
             fail "A poll has two to six answers to pick from."
         }
-        // An answer may be blank as far as this goes: the page leaves blank ones out. The node's check of this
-        // automaton tries lists of blank texts only, and a guard that refused those would leave it unchecked.
-        if options.exists(|o| len(o) > 60) {
-            fail "An answer has up to 60 characters."
+        if options.exists(|o| o == "" || len(o) > 60) {
+            fail "An answer has up to 60 characters, and is not blank."
+        }
+        if options.fold(Set(), { seen, o => seen.add(o) }).size() < options.length() {
+            fail "Two of the answers are the same."
         }
         Poll { status: PollStatus.Open, question: question, options: options, votes: Map(), asked_by: ctx.user() }
     }

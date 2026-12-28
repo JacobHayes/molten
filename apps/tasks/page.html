@@ -11,8 +11,9 @@
   main { width: min(1080px, 100%); margin: 0 auto; padding: var(--space-5) var(--gap); display: grid; gap: var(--space-4); }
   header { display: grid; gap: var(--space-1); }
   .tools { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; justify-content: space-between; }
-  #add { display: flex; gap: var(--space-2); flex: 1 1 320px; max-width: 560px; }
-  #add input { flex: 1; }
+  #add { display: flex; flex-wrap: wrap; gap: var(--space-2); flex: 1 1 320px; max-width: 640px; }
+  #add input[name="title"] { flex: 1 1 200px; }
+  #add input[name="due"] { flex: 0 1 auto; }
 
   /* Three columns side by side. Where there is no room for that, one at a time, picked by the tabs. */
   .board { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-3); align-items: start; }
@@ -43,6 +44,10 @@
     justify-content: space-between; text-align: left; white-space: normal; font-weight: 400; cursor: inherit; }
   .face:hover { background: var(--color-hover); }
   .face .title { overflow-wrap: anywhere; }
+  .face .said { display: grid; gap: 2px; min-width: 0; }
+  .face .due { color: var(--color-muted); font-size: var(--type-label-size); }
+  .face .due[data-late] { color: var(--color-error); }
+  [data-status="Done"] .face .due { display: none; }
   [data-status="Done"] .face .title { color: var(--color-muted); text-decoration: line-through; }
   .whose { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; }
   .whose[data-mine] { color: var(--color-text); border-color: var(--color-text); }
@@ -65,11 +70,12 @@
 <main>
   <header><h1>Tasks</h1><p class="quiet" id="summary"></p></header>
   <div class="tools">
-    <form id="add" hidden><input name="title" maxlength="120" required placeholder="Something to get done" aria-label="A new task"><button class="primary">Add</button></form>
+    <form id="add" hidden><input name="title" maxlength="120" required placeholder="Something to get done" aria-label="A new task"><input name="due" type="date" aria-label="The day it is due, if it has one" title="The day it is due, if it has one"><button class="primary">Add</button></form>
     <div class="segments" id="whose" role="group" aria-label="Whose tasks to show">
       <button type="button" data-whose="all" aria-pressed="true">Everyone's</button><button type="button" data-whose="mine" aria-pressed="false">Mine</button>
     </div>
   </div>
+  <p class="quiet" id="limit" role="status" hidden>That is as long as a task gets: 120 characters.</p>
   <p class="quiet" id="watching" hidden>You are watching: changing tasks is for participants.</p>
   <p class="error" id="error" role="alert" hidden></p>
   <p class="panel" id="undo" role="status" hidden><span></span><button type="button">Undo</button></p>
@@ -98,10 +104,28 @@
   let me = await molten.ready;
 
   // What this viewer's role lets them do at all. A refusal for any other reason is about one task's state.
-  const asked = await molten.can(["add", "start", "take", "assign", "drop"].map((move) => ({ record: "Task", move, input: move === "add" ? { title: "x" } : {} })));
-  const [mayAdd, mayMove, mayTake, mayAssign, mayDrop] = asked.map((a) => a.allowed || a.code !== "not_allowed");
+  const asked = await molten.can(["add", "start", "take", "assign", "drop", "plan"].map((move) => ({ record: "Task", move, input: move === "add" ? { title: "x" } : {} })));
+  const [mayAdd, mayMove, mayTake, mayAssign, mayDrop, mayPlan] = asked.map((a) => a.allowed || a.code !== "not_allowed");
   $("add").hidden = !mayAdd;
-  const mayChange = mayMove || mayTake || mayAssign || mayDrop;
+  const mayChange = mayMove || mayTake || mayAssign || mayDrop || mayPlan;
+  // Rewording is an editor's, and for a task of one's own also its adder's, which the record says.
+  const mayReword = (row) => mayAssign || (mayAdd && row.fields.added_by === me.viewer.id);
+
+  // ---- Days. A task's day is kept as noon of that day here, and said as people say days.
+  const DAY = 86_400_000;
+  const two = (n) => String(n).padStart(2, "0");
+  const noon = (ymd) => { const [y, m, d] = ymd.split("-").map(Number); return new Date(y, m - 1, d, 12).getTime(); };
+  const ymd = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`; };
+  const daysTo = (ms) => Math.round((new Date(ms).setHours(12, 0, 0, 0) - new Date().setHours(12, 0, 0, 0)) / DAY);
+  function day(ms) {
+    const n = daysTo(ms);
+    if (n < -1) return `${-n} days late`;
+    if (n <= 1) return ["Yesterday", "Today", "Tomorrow"][n + 1];
+    return new Date(ms).toLocaleDateString(undefined, n < 7 ? { weekday: "long" } : { weekday: "short", day: "numeric", month: "short" });
+  }
+  // A box that stops taking letters says so, instead of dropping them without a word.
+  const full = (box) => { $("limit").hidden = box.value.length < box.maxLength; };
+  $("add").title.addEventListener("input", (event) => full(event.target));
   $("watching").hidden = mayAdd || mayChange;
 
   const fail = (error) => { $("error").textContent = error.why ?? "That did not work."; $("error").hidden = false; };
@@ -113,6 +137,8 @@
   const give = (row, move, to) => act(() => molten.move("Task", row.id, move, move === "assign" ? { to } : {}, { optimistic: (f) => ({ ...f, assignee: to }) }));
   const reword = (row, title) => title && title !== row.fields.title
     && act(() => molten.move("Task", row.id, "reword", { title }, { optimistic: (f) => ({ ...f, title }) }));
+  const plan = (row, due) => (due ?? null) !== (row.fields.due ?? null)
+    && act(() => molten.move("Task", row.id, "plan", due ? { due } : {}, { optimistic: (f) => ({ ...f, due }) }));
   // A task that is taken off is gone for everyone at once, so the way back is offered for a while.
   let undoing = null;
   const drop = (row) => {
@@ -131,10 +157,12 @@
   $("add").addEventListener("submit", (event) => {
     event.preventDefault();
     const title = event.target.title.value.trim();
+    const due = event.target.due.value ? noon(event.target.due.value) : null;
     event.target.reset();
+    $("limit").hidden = true;
     if (!title) return;
     show("Todo");
-    act(() => molten.move("Task", molten.newId(), "add", { title }, { optimistic: { status: "Todo", title, assignee: null, off: false, created: Date.now() } }));
+    act(() => molten.move("Task", molten.newId(), "add", due ? { title, due } : { title }, { optimistic: { status: "Todo", title, assignee: null, off: false, due, added_by: me.viewer.id, created: Date.now() } }));
   });
 
   // ---- The board
@@ -202,7 +230,13 @@
       const pick = el("select", { onchange: () => give(row, "assign", pick.value || null) }, el("option", { value: "" }, "Nobody"),
         ...Object.keys(me.people).map((id) => el("option", { value: id, selected: id === assignee }, id === me.viewer.id ? `${nameOf(id)} (you)` : nameOf(id))));
       more.append(el("label", {}, "Whose it is", pick));
-      const name = el("input", { value: title, maxLength: 120, onchange: () => reword(row, name.value.trim()) });
+    }
+    if (mayPlan) {
+      const due = el("input", { type: "date", value: row.fields.due ? ymd(row.fields.due) : "", onchange: () => plan(row, due.value ? noon(due.value) : null) });
+      more.append(el("label", {}, "Due", due));
+    }
+    if (mayReword(row)) {
+      const name = el("input", { value: title, maxLength: 120, oninput: () => full(name), onchange: () => { $("limit").hidden = true; reword(row, name.value.trim()); } });
       more.append(el("label", {}, "What it says", name));
     }
     const buttons = el("div", { className: "row" });
@@ -217,18 +251,24 @@
   }
 
   function card(row) {
-    const { status, title, assignee } = row.fields;
+    const { status, title, assignee, due } = row.fields;
     const li = el("li", { className: "task card" });
     li.dataset.task = title;
     li.dataset.status = status;
+    if (due) li.dataset.due = ymd(due);
+    const said = () => {
+      const when = due && el("span", { className: "due" }, day(due));
+      if (when && daysTo(due) < 0) when.dataset.late = "";
+      return el("span", { className: "said" }, el("span", { className: "title" }, title), when);
+    };
     if (row.pending) li.dataset.pending = "";
 
     const chip = assignee && el("span", { className: "badge whose" }, assignee === me.viewer.id ? "You" : nameOf(assignee));
     if (chip && assignee === me.viewer.id) chip.dataset.mine = "";
     // The face opens the task for whoever can do something with it. For a viewer it is only what the task says.
     const face = mayChange
-      ? el("button", { type: "button", className: "face", onclick: () => { open = open === row.id ? null : row.id; draw(); } }, el("span", { className: "title" }, title), chip)
-      : el("div", { className: "face" }, el("span", { className: "title" }, title), chip);
+      ? el("button", { type: "button", className: "face", onclick: () => { open = open === row.id ? null : row.id; draw(); } }, said(), chip)
+      : el("div", { className: "face" }, said(), chip);
     li.append(face);
 
     const more = mayChange && open === row.id ? controls(row) : null;
@@ -247,7 +287,7 @@
   // nothing out from under a finger or a cursor.
   const built = new Map(); // id -> { shows, node }
   function cardOf(row) {
-    const shows = JSON.stringify([row.fields.status, row.fields.title, row.fields.assignee, !!row.pending, open === row.id, me.people]);
+    const shows = JSON.stringify([row.fields.status, row.fields.title, row.fields.assignee, row.fields.due, row.fields.added_by, row.fields.due && daysTo(row.fields.due), !!row.pending, open === row.id, me.people]);
     const had = built.get(row.id);
     if (had?.shows === shows) return had.node;
     const node = card(row);
@@ -260,8 +300,9 @@
     const shown = whose === "mine" ? on.filter((r) => r.fields.assignee === me.viewer.id) : on;
     for (const column of COLUMNS) {
       const here = shown.filter((r) => r.fields.status === column.status);
-      // What is to do and being done stays in the order it was added. What is done has the latest on top.
-      here.sort(column.status === "Done" ? (a, b) => b.fields.updated - a.fields.updated : (a, b) => a.fields.created - b.fields.created);
+      // What is to do and being done: what has a day first, the soonest on top, then the rest in the order it was
+      // added. What is done has the latest on top.
+      here.sort(column.status === "Done" ? (a, b) => b.fields.updated - a.fields.updated : (a, b) => (a.fields.due ?? Infinity) - (b.fields.due ?? Infinity) || a.fields.created - b.fields.created);
       const nodes = here.map(cardOf);
       const list = lists.get(column.status);
       if (nodes.length !== list.children.length || nodes.some((node, i) => list.children[i] !== node)) list.replaceChildren(...nodes);

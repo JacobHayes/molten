@@ -14,16 +14,31 @@
   .rows > li[data-pending] { opacity: 0.5; }
   li[data-status="Done"] .title { text-decoration: line-through; color: var(--color-muted); }
   /* For whoever may reword a chore, what it says is a button that turns into a box to type in. */
+  .said { display: grid; gap: 2px; justify-items: start; }
+  .title { overflow-wrap: anywhere; }
   button.title { min-height: 0; padding: 0; border: 0; background: none; justify-content: flex-start; text-align: left; white-space: normal; font-weight: 400; cursor: text; }
   button.title:hover { background: var(--color-hover); }
-  input.title { flex: 1; }
+  input.title { width: 100%; }
+  /* When a chore is due, whose turn it is and how often it comes back, under what it says. */
+  .meta { color: var(--color-muted); font-size: var(--type-label-size); white-space: normal; overflow-wrap: anywhere; }
+  .meta:empty { display: none; }
+  .meta [data-late] { color: var(--color-error); }
+  .meta [data-mine] { color: var(--color-text); font-weight: 600; }
+  /* The plan of one chore, for whoever may change it: it opens under the chore. */
+  .rows > li { flex-wrap: wrap; }
+  .plan { flex: 1 1 100%; display: grid; gap: var(--space-3); padding: var(--space-2) 0 var(--space-1); }
+  .plan .row > label { flex: 1 1 140px; }
+  .plan fieldset { border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); }
+  .plan legend { padding: 0; margin-bottom: var(--space-1); font: 500 var(--type-label-size) / 1.4 var(--font-label); text-transform: var(--type-label-case); letter-spacing: var(--type-label-spacing); color: var(--color-muted); }
+  .plan fieldset label { display: flex; align-items: center; gap: var(--space-2); font: inherit; text-transform: none; letter-spacing: inherit; color: var(--color-text); min-height: var(--control-h); }
   .tick { width: 24px; height: 24px; min-height: 0; padding: 0; flex: none; }
   small { color: var(--color-muted); white-space: nowrap; }
-  form { display: flex; gap: var(--space-2); }
+  #add { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+  #add input[name="title"] { flex: 1 1 220px; }
+  #add input[name="due"] { flex: 0 1 auto; }
   #undo { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-3); }
   #undo[hidden] { display: none; }
   #undo > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-  form input { flex: 1; }
   /* What was taken off the list, for whoever may put it back. */
   #off > summary { cursor: pointer; color: var(--color-muted); font-size: var(--type-label-size); padding: var(--space-1) 0; }
   #off .rows { margin-top: var(--space-2); padding: 0 var(--space-3); }
@@ -34,7 +49,8 @@
 <body>
 <main>
   <header><h1>Chores</h1><p class="quiet" id="who"></p></header>
-  <form id="add" hidden><input name="title" maxlength="80" required placeholder="Something that needs doing" aria-label="A new chore"><button class="primary">Add</button></form>
+  <form id="add" hidden><input name="title" maxlength="120" required placeholder="Something that needs doing" aria-label="A new chore"><input name="due" type="date" aria-label="The day it is due, if it has one" title="The day it is due, if it has one"><button class="primary">Add</button></form>
+  <p class="quiet" id="limit" role="status" hidden>That is as long as a chore gets: 120 characters.</p>
   <p class="quiet" id="watching" hidden></p>
   <p class="error" id="error" role="alert" hidden></p>
   <p class="panel" id="undo" role="status" hidden><span></span><button type="button">Undo</button></p>
@@ -50,12 +66,35 @@
   $("who").textContent = `${me.forge.title} · you are ${me.viewer.role === "viewer" ? "watching" : `a${/^[ae]/.test(me.viewer.role) ? "n" : ""} ${me.viewer.role}`}`;
 
   // What this viewer's role lets them do at all. A refusal for any other reason is about one chore's state.
-  const asked = await molten.can(["add", "finish", "drop", "restore", "reword"].map((move) => ({ record: "Chore", move, input: move === "add" || move === "reword" ? { title: "x" } : {} })));
-  const [mayAdd, mayTick, mayDrop, mayRestore, mayReword] = asked.map((a) => a.allowed || a.code !== "not_allowed");
+  const asked = await molten.can(["add", "finish", "drop", "restore", "reword", "plan"].map((move) => ({ record: "Chore", move, input: move === "add" || move === "reword" ? { title: "x" } : {} })));
+  // `mayPlan` stands for the three moves of a chore's plan, which the same roles have: plan, repeat and share.
+  const [mayAdd, mayTick, mayDrop, mayRestore, mayReword, mayPlan] = asked.map((a) => a.allowed || a.code !== "not_allowed");
   $("add").hidden = !mayAdd;
   // Whoever is offered no box to add a chore in is told whose that is, so that it is not looked for.
   $("watching").hidden = mayAdd;
-  $("watching").textContent = mayTick ? "Tick a chore off when you have done it. Editors and admins of the forge say what is on the list." : "You are watching: ticking chores off is for participants.";
+  $("watching").textContent = mayTick ? "Tick a chore off when you have done it. Editors and admins add chores here." : "You are watching: editors and admins add chores here, and participants tick them off.";
+
+  // ---- Days. A chore's day is kept as noon of that day here, and said as people say days.
+  const DAY = 86_400_000;
+  const two = (n) => String(n).padStart(2, "0");
+  const noon = (ymd) => { const [y, m, d] = ymd.split("-").map(Number); return new Date(y, m - 1, d, 12).getTime(); };
+  const ymd = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`; };
+  const daysTo = (ms) => Math.round((new Date(ms).setHours(12, 0, 0, 0) - new Date().setHours(12, 0, 0, 0)) / DAY);
+  function day(ms) {
+    const n = daysTo(ms);
+    if (n < -1) return `${-n} days late`;
+    if (n <= 1) return ["Yesterday", "Today", "Tomorrow"][n + 1];
+    return new Date(ms).toLocaleDateString(undefined, n < 7 ? { weekday: "long" } : { weekday: "short", day: "numeric", month: "short" });
+  }
+  const EVERY = [[0, "Does not come back"], [1, "Every day"], [7, "Every week"], [14, "Every 2 weeks"], [28, "Every 4 weeks"]];
+  const every = (days) => (EVERY.find(([n]) => n === days)?.[1] ?? `Every ${days} days`).toLowerCase();
+  const nameOf = (id) => me.people[id]?.name ?? "Somebody";
+  /** Whose turn a chore is, if people take turns at it. */
+  const turnOf = (f) => (f.rota?.length ? f.rota[((f.turn % f.rota.length) + f.rota.length) % f.rota.length] : null);
+
+  // A box that stops taking letters says so, instead of dropping them without a word.
+  const full = (box) => { $("limit").hidden = box.value.length < box.maxLength; };
+  $("add").title.addEventListener("input", (event) => full(event.target));
 
   const fail = (error) => { $("error").textContent = error.why ?? "That did not work."; $("error").hidden = false; };
   const act = (work) => { $("error").hidden = true; work().catch(fail); };
@@ -64,8 +103,10 @@
     event.preventDefault();
     const title = event.target.title.value.trim();
     if (!title) return;
+    const due = event.target.due.value ? noon(event.target.due.value) : null;
     event.target.reset();
-    act(() => molten.move("Chore", molten.newId(), "add", { title }, { optimistic: { status: "Open", title, done_by: null, created: Date.now() } }));
+    $("limit").hidden = true;
+    act(() => molten.move("Chore", molten.newId(), "add", due ? { title, due } : { title }, { optimistic: { status: "Open", title, done_by: null, due, every: 0, rota: [], turn: 0, last_by: null, was_due: null, created: Date.now() } }));
   });
 
   // A chore that is taken off is gone for everyone at once, so the way back is offered for a while.
@@ -83,32 +124,102 @@
     undoing = setTimeout(() => { $("undo").hidden = true; }, 20_000);
   }
 
+  // A chore that comes back is not done for good: ticking it moves it on, and a tick by mistake is taken back.
+  function again(row) {
+    const f = row.fields;
+    const gap = (f.every ?? 0) * DAY;
+    const was = f.due ?? Date.now();
+    const next = was + (Math.max(0, Math.floor((Date.now() - was) / gap)) + 1) * gap;
+    act(() => molten.move("Chore", row.id, "finish", {}, { optimistic: (g) => ({ ...g, was_due: g.due, due: next, turn: g.turn + 1, last_by: me.viewer.id }) }));
+    clearTimeout(undoing);
+    const whose = turnOf({ ...f, turn: f.turn + 1 });
+    $("undo").firstChild.textContent = `"${f.title}" is done for now. It is due again ${/^(Today|Tomorrow)$/.test(day(next)) ? day(next).toLowerCase() : `on ${day(next)}`}${whose ? `, and it is ${whose === me.viewer.id ? "your" : `${nameOf(whose)}'s`} turn` : ""}.`;
+    $("undo").lastChild.onclick = () => {
+      $("undo").hidden = true;
+      act(() => molten.move("Chore", row.id, "reopen", {}, { optimistic: (g) => ({ ...g, due: g.was_due, turn: g.turn - 1, last_by: null }) }));
+    };
+    $("undo").hidden = false;
+    undoing = setTimeout(() => { $("undo").hidden = true; }, 20_000);
+  }
+
   let rows = [];
   let rewording = null; // the chore whose words are being changed
+  let planning = null;  // the chore whose plan is open: { id, node }
+
+  /** When, how often and whose turn: the plan of one chore, to change. */
+  function plan(row) {
+    const f = row.fields;
+    const node = Object.assign(document.createElement("form"), { className: "plan" });
+    const due = Object.assign(document.createElement("input"), { type: "date", value: f.due ? ymd(f.due) : "" });
+    const back = document.createElement("select");
+    const options = EVERY.some(([n]) => n === (f.every ?? 0)) ? EVERY : [...EVERY, [f.every, `Every ${f.every} days`]];
+    for (const [n, words] of options) back.append(Object.assign(document.createElement("option"), { value: n, textContent: words, selected: n === (f.every ?? 0) }));
+    const label = (words, box) => { const l = document.createElement("label"); l.append(words, box); return l; };
+    const top = Object.assign(document.createElement("div"), { className: "row" });
+    top.append(label("Due", due), label("Comes back", back));
+    // Who takes turns, in the order they were ticked, starting with whose turn it is now.
+    const at = f.rota?.length ? ((f.turn % f.rota.length) + f.rota.length) % f.rota.length : 0;
+    const had = f.rota?.length ? [...f.rota.slice(at), ...f.rota.slice(0, at)] : [];
+    let rota = had;
+    const who = document.createElement("fieldset");
+    const legend = document.createElement("legend");
+    const said = () => { legend.textContent = rota.length === 0 ? "Whose it is: anybody's" : rota.length === 1 ? `Whose it is: ${nameOf(rota[0])}'s` : `Taking turns: ${rota.map(nameOf).join(", then ")}`; };
+    who.append(legend);
+    for (const id of Object.keys(me.people)) {
+      const box = Object.assign(document.createElement("input"), { type: "checkbox", checked: rota.includes(id) });
+      box.onchange = () => { rota = box.checked ? [...rota, id] : rota.filter((other) => other !== id); said(); };
+      const l = document.createElement("label");
+      l.append(box, id === me.viewer.id ? `${nameOf(id)} (you)` : nameOf(id));
+      who.append(l);
+    }
+    said();
+    const ends = Object.assign(document.createElement("div"), { className: "row" });
+    const cancel = Object.assign(document.createElement("button"), { type: "button", textContent: "Cancel", onclick: () => { planning = null; draw(); } });
+    ends.append(Object.assign(document.createElement("button"), { className: "primary", textContent: "Save" }), cancel);
+    node.append(top, who, ends);
+    node.setAttribute("aria-label", `When ${f.title} is due`);
+    node.onsubmit = (event) => {
+      event.preventDefault();
+      const [day, every] = [due.value ? noon(due.value) : null, Number(back.value)];
+      planning = null;
+      // Each part of the plan is a move of its own, and only what was changed is made, one after the other.
+      act(async () => {
+        if (day !== (f.due ?? null)) await molten.move("Chore", row.id, "plan", day ? { due: day } : {}, { optimistic: (g) => ({ ...g, due: day, last_by: null }) });
+        if (every !== (f.every ?? 0)) await molten.move("Chore", row.id, "repeat", { every }, { optimistic: (g) => ({ ...g, every, last_by: null }) });
+        if (rota.join() !== had.join()) await molten.move("Chore", row.id, "share", { rota }, { optimistic: (g) => ({ ...g, rota, turn: 0 }) });
+      });
+      draw();
+    };
+    return node;
+  }
   let drawing = false;
 
   function item(row) {
-    const { status, title, done_by } = row.fields;
+    const { status, title, done_by, due } = row.fields;
+    const comes = row.fields.every ?? 0;
     const li = document.createElement("li");
     li.dataset.status = status;
     li.dataset.chore = title;
+    if (due) li.dataset.due = ymd(due);
     if (row.pending) li.dataset.pending = "";
     const tick = document.createElement("button");
     tick.className = "tick";
     tick.textContent = status === "Done" ? "✓" : "";
     tick.setAttribute("aria-label", status === "Done" ? `Reopen ${title}` : `Finish ${title}`);
     tick.disabled = !mayTick;
-    tick.onclick = () => act(() => status === "Done"
+    tick.onclick = () => (status !== "Done" && comes > 0 ? again(row) : act(() => status === "Done"
       ? molten.move("Chore", row.id, "reopen", {}, { optimistic: (f) => ({ ...f, status: "Open", done_by: null }) })
-      : molten.move("Chore", row.id, "finish", {}, { optimistic: (f) => ({ ...f, status: "Done", done_by: me.viewer.id }) }));
+      : molten.move("Chore", row.id, "finish", {}, { optimistic: (f) => ({ ...f, status: "Done", done_by: me.viewer.id }) })));
     let text;
     if (rewording === row.id) {
       // Enter or leaving the box keeps what was typed, and Escape leaves the chore as it was.
-      text = Object.assign(document.createElement("input"), { className: "title grow", value: title, maxLength: 80 });
+      text = Object.assign(document.createElement("input"), { className: "title", value: title, maxLength: 120 });
+      text.oninput = () => full(text);
       text.setAttribute("aria-label", `What ${title} says`);
       const done = (keep) => {
         if (rewording !== row.id) return;
         rewording = null;
+        $("limit").hidden = true;
         const now = text.value.trim();
         if (keep && now && now !== title) act(() => molten.move("Chore", row.id, "reword", { title: now }, { optimistic: (f) => ({ ...f, title: now }) }));
         if (!drawing) draw();
@@ -116,19 +227,40 @@
       text.onkeydown = (event) => { if (event.key === "Enter") done(true); else if (event.key === "Escape") done(false); };
       text.onblur = () => done(true);
     } else if (mayReword && !row.pending) {
-      text = Object.assign(document.createElement("button"), { type: "button", className: "title grow", textContent: title, title: "Reword" });
+      text = Object.assign(document.createElement("button"), { type: "button", className: "title", textContent: title, title: "Reword" });
       text.onclick = () => { rewording = row.id; draw(); document.querySelector("input.title")?.focus(); };
     } else {
-      text = Object.assign(document.createElement("span"), { className: "title grow", textContent: title });
+      text = Object.assign(document.createElement("span"), { className: "title", textContent: title });
     }
-    li.append(tick, text);
+    // Under what it says: when it is due, whose turn it is, and how often it comes back.
+    const meta = Object.assign(document.createElement("span"), { className: "meta" });
+    const bit = (words, mark) => { const span = Object.assign(document.createElement("span"), { textContent: words }); if (mark) span.dataset[mark] = ""; if (meta.childNodes.length) meta.append(" · "); meta.append(span); };
+    if (status === "Open") {
+      const whose = turnOf(row.fields);
+      if (due) bit(day(due), daysTo(due) < 0 ? "late" : null);
+      if (whose) bit(row.fields.rota.length > 1 ? (whose === me.viewer.id ? "your turn" : `${nameOf(whose)}'s turn`) : whose === me.viewer.id ? "yours" : `${nameOf(whose)}'s`, whose === me.viewer.id ? "mine" : null);
+      if (comes > 0) bit(every(comes));
+      if (comes > 0 && row.fields.last_by) bit(`${row.fields.last_by === me.viewer.id ? "you" : nameOf(row.fields.last_by)} did it last`);
+    }
+    const said = Object.assign(document.createElement("span"), { className: "said grow" });
+    said.append(text, meta);
+    li.append(tick, said);
     if (done_by) li.append(Object.assign(document.createElement("small"), { textContent: me.people[done_by]?.name ?? "Somebody" }));
+    if (mayPlan && status === "Open" && !row.pending) {
+      const when = Object.assign(document.createElement("button"), { type: "button", className: "plain", textContent: "When" });
+      when.setAttribute("aria-label", `When ${title} is due`);
+      when.setAttribute("aria-expanded", String(planning?.id === row.id));
+      when.onclick = () => { planning = planning?.id === row.id ? null : { id: row.id, node: plan(row) }; draw(); };
+      li.append(when);
+    }
     if (mayDrop) {
       const drop = Object.assign(document.createElement("button"), { className: "plain", textContent: "✕" });
       drop.setAttribute("aria-label", `Take ${title} off the list`);
       drop.onclick = () => gone(row);
       li.append(drop);
     }
+    // The plan that is open stays the one that was opened, with what was picked in it, while chores change around it.
+    if (planning?.id === row.id && status === "Open") li.append(planning.node);
     return li;
   }
 
@@ -146,11 +278,13 @@
       items.forEach((row, i) => { if (i < at) had.before(item(row)); else if (i > at) list.append(item(row)); });
     };
     if (rewording && !rows.some((r) => r.id === rewording && r.fields.status !== "Dropped")) rewording = null;
-    keep($("open"), by("Open"));
+    if (planning && !rows.some((r) => r.id === planning.id && r.fields.status === "Open")) planning = null;
+    // What has a day comes first, the soonest on top, and then what has none, as it was added.
+    keep($("open"), by("Open").sort((a, b) => (a.fields.due ?? Infinity) - (b.fields.due ?? Infinity)));
     // What was done last is on top.
     keep($("done"), by("Done").sort((a, b) => b.fields.updated - a.fields.updated));
     $("none").hidden = by("Open").length > 0;
-    $("none").textContent = by("Done").length > 0 ? "Everything is done." : mayAdd ? "Nothing to do. Add the first chore above." : "Nothing to do.";
+    $("none").textContent = by("Done").length > 0 ? "Everything is done." : mayAdd ? "Nothing to do. Add the first chore above." : "Nothing to do. Editors and admins add chores here.";
     $("done-section").hidden = by("Done").length === 0;
     // What is off the list stays findable for whoever may put it back, the latest on top.
     const off = mayRestore ? by("Dropped").sort((a, b) => b.fields.updated - a.fields.updated) : [];

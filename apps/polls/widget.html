@@ -25,6 +25,7 @@
 </style>
 </head>
 <body>
+<p id="nudge" hidden><span class="badge warn">Your pick is wanted</span></p>
 <p id="question" hidden></p>
 <ul class="options" id="options"></ul>
 <p class="quiet" id="foot"></p>
@@ -45,8 +46,13 @@
   molten.watch("Poll", (rows) => {
     const newest = (status) => rows.filter((r) => r.fields.status === status).sort((a, b) => b.fields.created - a.fields.created);
     const open = newest("Open");
-    // The newest poll that is open. With none open, how the last one came out.
-    row = open[0] ?? newest("Closed")[0] ?? null;
+    // What waits for whoever is looking: the open polls they may pick in and have not. The app's tile says how many.
+    const waiting = mayVote ? open.filter((r) => !r.pending && r.fields.votes[me.viewer.id] === undefined) : [];
+    molten.badge(waiting.length);
+    // The newest poll that waits for a pick comes first. With none, the open poll that is on the screen stays,
+    // or the newest that is open. With none open, how the last one came out.
+    row = waiting[0] ?? open.find((r) => r.id === shown) ?? open[0] ?? newest("Closed")[0] ?? null;
+    $("nudge").hidden = !row || !waiting.includes(row);
     $("question").hidden = !row;
     if (row?.id !== shown) {
       // Another poll than before: its answers are made anew. For the same one only the bars move.
@@ -73,7 +79,7 @@
         button.disabled = status !== "Open" || !mayVote || !!row.pending;
       });
     }
-    $("foot").textContent = !row ? "No poll yet." : open.length === 0 ? "Closed. No poll is open." : open.length > 1 ? `and ${open.length - 1} more open` : "";
+    $("foot").textContent = !row ? "No poll yet." : open.length === 0 ? "Closed. No poll is open." : waiting.length > (waiting.includes(row) ? 1 : 0) ? `and ${waiting.length - (waiting.includes(row) ? 1 : 0)} more ${waiting.length - (waiting.includes(row) ? 1 : 0) === 1 ? "waits" : "wait"} for your pick` : open.length > 1 ? `and ${open.length - 1} more open` : "";
     $("foot").hidden = $("foot").textContent === "";
     molten.resize(document.body.offsetHeight);
   });

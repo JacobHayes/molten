@@ -1,26 +1,36 @@
-// Runs Molten on this machine: a Temper node, the gateway in front of it and the MCP connector, all on 127.0.0.1.
+// Runs Molten on this machine: a Temper node, the gateway in front of it, the MCP connector and the agent runner.
 //
-//   node scripts/dev.mjs          run until stopped, with data under .molten/data
-//   node scripts/dev.mjs token    print a token for an agent that builds apps
+//   node scripts/dev.mjs          run until stopped
+//   node scripts/dev.mjs token    print a token for an agent of your own that builds apps
+//
+// What the environment says:
+//   MOLTEN_DATA     where the records, keys and logs are kept. `.molten/data` if not given
+//   MOLTEN_PORT     the gateway's port, 18030 if not given. The node, the connector and the runner take the next three
+//   MOLTEN_LISTEN   the address the gateway listens on, 127.0.0.1 if not given. The other three are always local
+//   MOLTEN_URL      the address people open, if it is not http://127.0.0.1:<port>. It is what the owner link has
+//   MOLTEN_BACKEND  the module that answers for the agent, `runner/claude.mjs` if not given. `none` runs no agent
+//   MOLTEN_MODEL    the model that `runner/claude.mjs` asks for
 //
 // The tests and the end-to-end check start the same stack through `startStack`, on a directory of their own.
 import { execFileSync, spawn } from "node:child_process";
 import { generateKeyPairSync, randomBytes } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { startRunner } from "../runner/runner.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const ISSUER = "molten";
 const AUDIENCE = "records";
 
-function kernelBin() {
-  const commit = process.env.MOLTEN_KERNEL_COMMIT;
-  if (!commit) throw new Error("MOLTEN_KERNEL_COMMIT is not set: run this through mise");
-  const bin = join(root, ".molten/kernel", commit, "bin");
-  if (!existsSync(join(bin, "temper-blood-gateway"))) throw new Error(`no kernel at ${bin}: run \`mise run kernel\``);
-  return bin;
+/** The kernel that `scripts/kernel.sh` built last: its commit and where its binaries are. */
+function kernel() {
+  const noted = join(root, ".molten/kernel/current");
+  if (!existsSync(noted)) throw new Error("no kernel is built: run `mise run kernel`");
+  const commit = readFileSync(noted, "utf8").trim();
+  return { commit, bin: join(root, ".molten/kernel", commit, "bin") };
 }
+const kernelBin = () => kernel().bin;
 
 /** A secret kept in a file that only its owner reads, made the first time it is asked for. */
 function kept(path, make) {
@@ -48,16 +58,21 @@ async function until(what, ready, ms = 15_000) {
  * setup code. Answers with where each of them is, the one-time owner link if the install is unclaimed, a way to
  * mint tokens with the gateway's key, and `stop`.
  */
-export async function startStack({ dataDir = join(root, ".molten/data"), port = Number(process.env.MOLTEN_PORT ?? 18030) } = {}) {
+export async function startStack({
+  dataDir = resolve(process.env.MOLTEN_DATA ?? join(root, ".molten/data")),
+  port = Number(process.env.MOLTEN_PORT ?? 18030),
+  listen = process.env.MOLTEN_LISTEN ?? "127.0.0.1",
+  backend = process.env.MOLTEN_BACKEND ?? join(root, "runner/claude.mjs"),
+} = {}) {
   const bin = kernelBin();
   mkdirSync(join(dataDir, "logs"), { recursive: true });
   const key = kept(join(dataDir, "gateway.key"), newSigningKey);
   const vaultKey = kept(join(dataDir, "vault.key"), () => randomBytes(32).toString("hex"));
-  const url = { gateway: `http://127.0.0.1:${port}`, node: `http://127.0.0.1:${port + 1}`, mcp: `http://127.0.0.1:${port + 2}/mcp` };
+  const url = { gateway: `http://${listen === "0.0.0.0" ? "127.0.0.1" : listen}:${port}`, node: `http://127.0.0.1:${port + 1}`, mcp: `http://127.0.0.1:${port + 2}/mcp` };
 
   const children = [];
   let stopping = false;
-  const stop = async () => {
+  let stop = async () => {
     stopping = true;
     await Promise.all(children.map((c) => new Promise((done) => {
       if (c.exitCode !== null || c.signalCode !== null) return done();
@@ -90,7 +105,7 @@ export async function startStack({ dataDir = join(root, ".molten/data"), port = 
     writeFileSync(pubkeyFile, "");
     run("gateway", [
       "temper-blood-gateway", "serve",
-      "--temper", url.node, "--issuer", ISSUER, "--audience", AUDIENCE, "--listen", `127.0.0.1:${port}`,
+      "--temper", url.node, "--issuer", ISSUER, "--audience", AUDIENCE, "--listen", `${listen}:${port}`,
       "--pubkey-out", pubkeyFile,
       "--dynamic", "--sandbox-pages", "--ui", `molten=${join(root, "shell")}`,
       "--sessions", "--own-role", "system",
@@ -101,7 +116,9 @@ export async function startStack({ dataDir = join(root, ".molten/data"), port = 
 
     run("node", [
       "temper-blood", "serve", "--node", "molten", "--port", String(port + 1), "--data", dataDir,
-      "--creators", "role(system),agent_kind(builder)",
+      // Who deploys a new app: an agent of your own with `mise run token`, and the runner's agent for an editor or
+      // an admin of a place. A person's own token for an app has such a role too, and the gateway deploys nothing for it.
+      "--creators", "role(system),agent_kind(builder),role(admin),role(editor)",
     ], {
       TEMPER_JWT_ES256_PUBLIC_KEY: readFileSync(pubkeyFile, "utf8").trim(),
       TEMPER_JWT_AUDIENCE: AUDIENCE,
@@ -115,8 +132,17 @@ export async function startStack({ dataDir = join(root, ".molten/data"), port = 
     const system = token({ subject: "molten-setup", roles: ["system"], ttl: 120 });
     await deploySystem(url.node, system);
     const code = await setupCode(url.node, system);
-    const ownerLink = code ? `${url.gateway}/apps/molten/ui/#claim=${code}` : null;
-    return { url, ownerLink, token, stop, builderToken: () => token({ subject: "builder", agent: "builder", agentKind: "builder", roles: ["admin"], ttl: 3600 }) };
+    const ownerLink = code ? `${process.env.MOLTEN_URL ?? url.gateway}/apps/molten/ui/#claim=${code}` : null;
+    if (backend !== "none") {
+      const runner = await startRunner({
+        gateway: url.gateway, mcp: url.mcp, port: port + 3, mint: token,
+        backend: await import(pathToFileURL(resolve(backend)).href),
+        log: (line) => console.error(`molten: ${line}`),
+      });
+      const stopStack = stop;
+      stop = async () => { await runner.stop(); await stopStack(); };
+    }
+    return { url, ownerLink, token, stop: () => stop(), builderToken: () => token({ subject: "builder", agent: "builder", agentKind: "builder", roles: ["admin"], ttl: 3600 }) };
   } catch (error) {
     await stop();
     throw error;
@@ -159,13 +185,13 @@ async function setupCode(node, system) {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   if (process.argv[2] === "token") {
     // Only the key is needed, so the stack may be running or not.
-    const key = readFileSync(join(root, ".molten/data/gateway.key"), "utf8").trim();
+    const key = readFileSync(join(resolve(process.env.MOLTEN_DATA ?? join(root, ".molten/data")), "gateway.key"), "utf8").trim();
     const args = ["token", "--issuer", ISSUER, "--audience", AUDIENCE, "--subject", "builder", "--agent", "builder", "--agent-kind", "builder", "--role", "admin", "--ttl-secs", "3600"];
     process.stdout.write(execFileSync(join(kernelBin(), "temper-blood-gateway"), args, { env: { ...process.env, TEMPER_GATEWAY_KEY_HEX: key }, encoding: "utf8" }));
   } else {
     const stack = await startStack();
-    console.log(`Molten is at ${stack.url.gateway}/`);
-    console.log(`  node ${stack.url.node}   MCP ${stack.url.mcp}   data .molten/data`);
+    console.log(`Molten is at ${process.env.MOLTEN_URL ?? stack.url.gateway}/   kernel ${kernel().commit.slice(0, 12)}`);
+    console.log(`  node ${stack.url.node}   MCP ${stack.url.mcp}`);
     if (stack.ownerLink) console.log(`\nNobody owns this install yet. Open this once to become its owner:\n  ${stack.ownerLink}\n`);
     for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => stack.stop().then(() => process.exit(0)));
   }

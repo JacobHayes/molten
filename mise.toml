@@ -1,4 +1,4 @@
-# The kernel (node, gateway and MCP connector) is temper-blood, built from a fork at one commit.
+# The kernel (node, gateway and MCP connector) is temper-blood, built from a branch of a fork.
 # It is written for Blood 0.0.23, so that is the toolchain this repo pins.
 [tools]
 blood = "0.0.23"
@@ -6,11 +6,12 @@ node = "26"
 
 [env]
 MOLTEN_KERNEL_REPO = "https://github.com/JacobHayes/temper-blood.git"
-# Branch `molten-gateway`: `molten` plus sessions, role tokens and sandboxed pages in the gateway.
-MOLTEN_KERNEL_COMMIT = "db3392bcbf85a7391504613aece15d83e4c51400"
+# `molten` plus sessions, role tokens and sandboxed pages in the gateway. Each build follows the branch, and
+# .molten/kernel/current says which commit is running. MOLTEN_KERNEL_COMMIT holds it to one.
+MOLTEN_KERNEL_REF = "molten-gateway"
 
 [tasks.kernel]
-description = "Build the kernel binaries at the pinned commit into .molten/kernel/"
+description = "Build the kernel binaries at the head of its branch into .molten/kernel/"
 run = "scripts/kernel.sh"
 
 [tasks.dev]

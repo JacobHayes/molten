@@ -50,8 +50,13 @@
   .badge.asking::before { animation: asking 0.7s ease-in-out infinite alternate; }
   @keyframes asking { to { background: var(--color-muted); } }
   @media (prefers-reduced-motion: reduce) { .badge.asking::before { animation: none; } }
-  #undo { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; }
+  /* What was just removed, or what did not work, stays at the foot of the screen wherever the page is scrolled to:
+     a message is removed where it is, which is seldom near the top. */
+  #tray { position: sticky; bottom: var(--space-3); z-index: 1; display: grid; gap: var(--space-2); box-shadow: var(--shadow-md); }
+  #undo { display: flex; gap: var(--space-2) var(--space-3); align-items: center; justify-content: space-between; flex-wrap: wrap; }
   #undo > span { overflow-wrap: anywhere; min-width: 0; }
+  #latest { display: flex; gap: var(--space-1) var(--space-3); align-items: center; flex-wrap: wrap; }
+  .rows > li[data-flash] { background: var(--color-tint); outline: var(--space-2) solid var(--color-tint); }
 
   /* Where the answer sits between "can wait" on the left and "needs you" on the right. The band in the middle is
      this person's cut-off: an answer that lands in it is their call. */
@@ -81,8 +86,7 @@
     <p class="quiet" id="full" hidden>That is as long as a message can be here, so anything past it was left off.</p>
     <div class="row"><button type="button" class="plain" id="examples">Try some examples</button><button class="primary">Add</button></div>
   </form>
-  <p class="error" id="error" role="alert" hidden></p>
-  <p class="quiet" id="undo" aria-live="polite" hidden><span id="undo-what"></span><button type="button" class="plain" id="undo-it">Put it back</button></p>
+  <p class="quiet" id="latest" aria-live="polite" hidden><span id="latest-what"></span><button type="button" class="plain" id="latest-show">Show it</button></p>
 
   <section class="panel" id="cut">
     <h3 class="label">Your cut-off</h3>
@@ -92,7 +96,7 @@
     </div>
     <p class="quiet" id="cut-words"></p>
     <p class="quiet" id="cut-none" hidden>Answers marked “no probability” came from a chat model, which does not say how sure it is. They are sorted at its word, whatever the cut-off. A decision model on an OpenRouter connection gives one.</p>
-    <details>
+    <details id="which">
       <summary>Which model answers</summary>
       <label>Model for these questions<input id="cut-model" maxlength="120" autocapitalize="none" autocomplete="off" spellcheck="false" placeholder="As your connection has it"></label>
       <p class="quiet hint">Empty asks whatever your connection asks by itself. With OpenRouter that is a decision model, and others are named like <span class="mono">typesafe/jev-1.16</span>. A chat model answers too, without a probability.</p>
@@ -103,6 +107,11 @@
   <section class="panel" id="sec-unsure" hidden><h3 class="label"><span>Your call</span><span id="n-unsure"></span></h3><ul class="rows" id="unsure"></ul></section>
   <section class="panel" id="sec-no" hidden><h3 class="label"><span>Can wait</span><span id="n-no"></span></h3><ul class="rows" id="no"></ul></section>
   <section class="panel" id="sec-done" hidden><h3 class="label">Done</h3><ul class="rows" id="done"></ul></section>
+
+  <div class="panel" id="tray" hidden>
+    <p class="error" id="error" role="alert" hidden></p>
+    <p id="undo" aria-live="polite" hidden><span id="undo-what"></span><button type="button" class="plain" id="undo-it">Put it back</button></p>
+  </div>
 </main>
 <script src="/apps/molten/ui/bridge.js"></script>
 <script>
@@ -141,11 +150,11 @@
   const parts = (p) => (typeof p === "number" ? Math.round(p * 10000) : -1);
 
   /** Why a call failed, in words for whoever reads the message. A model that the person named themselves is said, since a slip in its name is the likeliest reason. */
-  const whyNot = (error) => {
+  const whyNot = (error, model) => {
     let why = String(error?.why ?? "The question could not be asked.").replace(/^Nothing was decided: /, "");
     why = why.charAt(0).toUpperCase() + why.slice(1);
     if (!/[.!?]$/.test(why)) why += ".";
-    if (mine.model) why += why.includes(mine.model) ? " That is the model you named under “Which model answers”." : ` The model asked for was “${mine.model}”, which you named under “Which model answers”.`;
+    if (model) why += why.includes(model) ? " That is the model you named under “Which model answers”." : ` The model asked for was “${model}”, which you named under “Which model answers”.`;
     return why.slice(0, 400);
   };
 
@@ -162,9 +171,11 @@
     notAgain.delete(row.id);
     draw();
     let said;
+    // The model is read off the box as it stands: somebody who types a name and presses Ask again at once means that name.
+    const named = $("cut-model").value.trim();
     try {
       const today = new Date().toLocaleDateString("en", { weekday: "long", year: "numeric", month: "long", day: "numeric" });
-      const { answers, model, asked } = await molten.decide({ state: `Today is ${today}.\n\nThe message:\n${row.fields.text}`, questions: QUESTIONS, model: mine.model || undefined });
+      const { answers, model, asked } = await molten.decide({ state: `Today is ${today}.\n\nThe message:\n${row.fields.text}`, questions: QUESTIONS, model: named || undefined });
       const { urgent, kind, effort } = answers;
       said = {
         urgent: urgent.answer ?? "", sure: urgent.answer ? parts(urgent.probability) : -1,
@@ -174,8 +185,8 @@
       };
     } catch (error) {
       const now = notes.find((r) => r.id === row.id)?.fields ?? row.fields;
-      if (now.judged && now.urgent) notAgain.set(row.id, whyNot(error));
-      else said = { urgent: "", sure: -1, kind: "", kind_sure: -1, effort: -1, model: "", why_not: whyNot(error) };
+      if (now.judged && now.urgent) notAgain.set(row.id, whyNot(error, named));
+      else said = { urgent: "", sure: -1, kind: "", kind_sure: -1, effort: -1, model: "", why_not: whyNot(error, named) };
     }
     try {
       if (said) await molten.move("Note", row.id, "judge", said);
@@ -213,11 +224,24 @@
   $("whose").textContent = `This is one list for everyone in ${me.forge.title}.`;
   const nameOf = (id) => (id === me.viewer.id ? "You" : me.people?.[id]?.name ?? "Somebody");
 
-  const fail = (error) => { $("error").textContent = error?.why ?? "That did not work."; $("error").hidden = false; };
-  const act = (work) => { $("error").hidden = true; return work().catch(fail); };
-  const add = (text) => act(() => {
+  const tray = () => { $("tray").hidden = $("error").hidden && $("undo").hidden; };
+  let failed = null;
+  const fail = (error) => {
+    $("error").textContent = error?.why ?? "That did not work.";
+    $("error").hidden = false;
+    tray();
+    clearTimeout(failed);
+    failed = setTimeout(() => { $("error").hidden = true; tray(); }, 12000);
+  };
+  const act = (work) => { $("error").hidden = true; tray(); return work().catch(fail); };
+  // The message that was last typed in here, so that the page can say under the box what became of it: the lists
+  // are further down, and on a phone below what is on the screen.
+  let latest = null;
+  let flash = null;
+  const add = (text, typed = false) => act(() => {
     const id = molten.newId();
     addedHere.add(id);
+    if (typed) { clearTimeout(latest?.timer); latest = { id, timer: null }; }
     return molten.move("Note", id, "add", { text }, { optimistic: { status: "Open", text, by: me.viewer.id, judged: false, urgent: "", sure: -1, kind: "", kind_sure: -1, effort: -1, model: "", why_not: "", called: "", called_by: null, created: Date.now() } });
   });
 
@@ -226,28 +250,61 @@
     const text = event.target.text.value.trim();
     if (!text) return;
     event.target.reset();
-    add(text);
+    add(text, true);
   });
   const box = $("add").elements.text;
+  box.addEventListener("keydown", (event) => { if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) { event.preventDefault(); $("add").requestSubmit(); } });
+  $("latest-show").onclick = () => {
+    if (!latest) return;
+    const id = latest.id;
+    flash = id;
+    draw();
+    document.querySelector(`li[data-note="${id}"]`)?.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    setTimeout(() => { if (flash === id) { flash = null; draw(); } }, 2500);
+  };
+  const WHERE = { yes: "Needs you", unsure: "Your call", no: "Can wait" };
+  function drawLatest() {
+    const row = latest && notes.find((r) => r.id === latest.id);
+    if (!row || row.fields.status !== "Open") { $("latest").hidden = true; return; }
+    const f = row.fields;
+    const waiting = asking.has(row.id) || (!f.judged && connected);
+    $("latest-what").textContent = waiting ? "Added. Asking the model…"
+      : !f.judged ? "Added. It waits under Your call until somebody with a model opens Triage."
+      : !f.urgent ? `Added, but ${f.model ? "the model gave no answer" : "the model could not be asked"}, so it is under Your call.`
+      : place(f) === "unsure" ? "Added. The model was not sure enough, so it is under Your call."
+      : `Added, and sorted under ${WHERE[place(f)]}.`;
+    $("latest").hidden = false;
+    // Once it is settled the line has said its piece, and goes after a while.
+    if (!waiting && !latest.timer) latest.timer = setTimeout(() => { latest = null; draw(); }, 20000);
+  }
   box.addEventListener("input", () => { $("full").hidden = box.value.length < box.maxLength; });
   $("add").addEventListener("reset", () => { $("full").hidden = true; });
 
   // Removing is one press and for everyone, so the last one can be taken back for a while.
+  // Somebody who clears several in a row gets all of them back, each as it was: one that was done comes back done.
   let undo = null;
   const removed = (row) => {
     clearTimeout(undo?.timer);
-    undo = { id: row.id, timer: setTimeout(() => { undo = null; $("undo").hidden = true; }, 12000) };
+    const rows = [...(undo?.rows ?? []), { id: row.id, status: row.fields.status }];
+    undo = { rows, timer: setTimeout(() => { undo = null; $("undo").hidden = true; tray(); }, 12000) };
     const text = row.fields.text.replace(/\s+/g, " ");
-    $("undo-what").textContent = `Removed “${text.length > 60 ? `${text.slice(0, 60)}…` : text}” for everyone.`;
+    $("undo-what").textContent = rows.length > 1 ? `Removed ${rows.length} messages for everyone.` : `Removed “${text.length > 60 ? `${text.slice(0, 60)}…` : text}” for everyone.`;
+    $("undo-it").textContent = rows.length > 1 ? "Put them back" : "Put it back";
     $("undo").hidden = false;
+    tray();
   };
   $("undo-it").onclick = () => {
     if (!undo) return;
-    const { id, timer } = undo;
+    const { rows, timer } = undo;
     clearTimeout(timer);
     undo = null;
     $("undo").hidden = true;
-    act(() => molten.move("Note", id, "restore", {}, { optimistic: (was) => ({ ...was, status: "Open" }) }));
+    for (const { id, status } of rows) act(async () => {
+      // The page already asked about it, or will when it is told to: coming back is not a reason to ask again.
+      tried.add(id);
+      await molten.move("Note", id, "restore", {}, { optimistic: (was) => ({ ...was, status }) });
+      if (status === "Done") await molten.move("Note", id, "finish", {}, { optimistic: (was) => ({ ...was, status: "Done" }) });
+    });
   };
 
   // The examples that are not on the list already.
@@ -260,6 +317,8 @@
     const status = await molten.agent.status().catch(() => null);
     connected = !status || (status.connected !== false && status.running !== false);
     $("no-provider").hidden = connected || !mayAct;
+    // Naming a model is for whoever has one to ask.
+    $("which").hidden = !connected || !mayAct;
     draw();
     askNew();
   };
@@ -362,7 +421,7 @@
     tick.onclick = () => act(() => (open
       ? molten.move("Note", row.id, "finish", {}, { optimistic: (was) => ({ ...was, status: "Done" }) })
       : molten.move("Note", row.id, "reopen", {}, { optimistic: (was) => ({ ...was, status: "Open" }) })));
-    return h("li", { data: { status: f.status, place: open ? where : "done", note: row.id, judged: String(f.judged), ...(full ? { full: "" } : {}), ...(row.pending ? { pending: "" } : {}) } }, tick, body);
+    return h("li", { data: { status: f.status, place: open ? where : "done", note: row.id, judged: String(f.judged), ...(full ? { full: "" } : {}), ...(row.pending ? { pending: "" } : {}), ...(flash === row.id ? { flash: "" } : {}) } }, tick, body);
   }
 
   function draw() {
@@ -373,6 +432,8 @@
     for (const where of ["yes", "unsure", "no"]) {
       const rows = of(where);
       $(where).replaceChildren(...rows.map(item));
+      // The words under the meter are the same for every message, so the first of a list says them for the rest.
+      for (const scale of [...$(where).querySelectorAll(".scale")].slice(1)) scale.remove();
       $(`n-${where}`).textContent = rows.length ? String(rows.length) : "";
       if (where !== "yes") $(`sec-${where}`).hidden = rows.length === 0;
     }
@@ -389,6 +450,7 @@
     }
     // The cut-off sorts nothing that came without a probability, and the panel says so while there is any.
     $("cut-none").hidden = !open.some((r) => r.fields.judged && r.fields.urgent && r.fields.sure < 0 && !r.fields.called);
+    drawLatest();
   }
 
   molten.watch("Note", (rows) => {

@@ -2,9 +2,10 @@
 //
 // It reads and changes Molten's own records the way any app's page does: through the bridge (`bridge.js`) and the
 // host behind it, with moves on the `molten` automaton. Nothing here is asked of a server of Molten's own.
-import { mountFrame } from "./frames.js";
+import { mountFrame, setLook } from "./frames.js";
 import { Host } from "./host.js";
 import { Session } from "./session.js";
+import { apply, BUILT_IN, compile, DEFAULT, message, MODES } from "./theme.js";
 
 const ROLES = ["viewer", "participant", "editor", "admin"];
 const $app = document.getElementById("app");
@@ -23,6 +24,10 @@ const state = {
   turns: [],
   /** The keys this person gave agents of their own. */
   keys: [],
+  /** The themes that people wrote, as records of Molten's own. */
+  themes: [],
+  /** The themes that each app of the place on screen keeps: app -> its Theme records. */
+  appThemes: new Map(),
   /** The pages of each app in the place on screen. */
   catalog: new Map(),
   /** Who was heard in the place on screen, and when. */
@@ -49,12 +54,11 @@ function h(tag, props, ...kids) {
 }
 
 const titled = (name) => name.replace(/[-_]+/g, " ").replace(/^./, (c) => c.toUpperCase());
-const hue = (id) => [...id].reduce((sum, c) => (sum * 31 + c.charCodeAt(0)) % 360, 7);
 const initials = (name) => name.trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() ?? "").join("") || "?";
 const words = (error) => error?.why ?? error?.message ?? "That did not work.";
 
 function mark() {
-  const svg = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2c4.6 5.9 8 9.700 8 14a8 8 0 0 1-16 0c0-4.300 3.400-8.100 8-14z" fill="var(--accent)"/></svg>';
+  const svg = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2c4.6 5.9 8 9.700 8 14a8 8 0 0 1-16 0c0-4.300 3.400-8.100 8-14z" fill="currentColor"/></svg>';
   const a = h("a", { class: "mark", href: "#/", "aria-label": "Molten, home" });
   a.innerHTML = svg;
   a.append(h("span", null, "Molten"));
@@ -122,7 +126,7 @@ function currentPlace(r) {
 function single(title, lead, ...kids) {
   return [
     h("header", { class: "bar" }, mark()),
-    h("main", { class: "card-screen" }, h("h2", null, title), lead && h("p", { class: "quiet" }, lead), state.notice && h("p", { class: "error", role: "alert" }, state.notice), kids),
+    h("main", { class: "card-screen panel" }, h("h2", null, title), lead && h("p", { class: "quiet" }, lead), state.notice && h("p", { class: "error", role: "alert" }, state.notice), kids),
   ];
 }
 
@@ -179,6 +183,7 @@ async function lookAtApps() {
     changed = true;
   }));
   if (changed) render();
+  lookAtThemes(changed);
 }
 
 // ---- Who is here
@@ -219,8 +224,8 @@ function people(place) {
   const { members, names } = place.fields;
   return Object.keys(members).sort((a, b) => names[a].localeCompare(names[b])).map((id) =>
     h("div", { class: "person", "data-here": state.here.has(id), "data-person": id, title: state.here.has(id) ? "Here now" : "Not here" },
-      h("span", { class: "face", style: `--hue:${hue(id)}` }, initials(names[id])),
-      h("span", null, names[id], id === me() && " (you)"), h("small", null, members[id])));
+      h("span", { class: "face" }, initials(names[id])),
+      h("span", null, names[id], id === me() && " (you)"), h("small", { class: "label" }, members[id])));
 }
 
 function renderPeople() {
@@ -321,17 +326,157 @@ function dropFrames(keep) {
   }
 }
 
+// ---- What it looks like
+//
+// A place has a theme and each person may have their own, by name: one that comes with Molten, or "<app>/<id>"
+// for a Theme record of Molten's own or of an app of the place. Whatever the name leads to is read by `compile`,
+// value by value, before any of it is shown. The screens that are not of a place (setting up, an invite, a device
+// link) are always in the default theme.
+
+const look = { said: "", on: null };
+
+/** The themes there are to pick from in a place: `[{ ref, title }]`. */
+function themeChoices(place) {
+  const { members, apps } = place.fields;
+  return [
+    ...Object.entries(BUILT_IN).map(([ref, theme]) => ({ ref, title: theme.title })),
+    ...state.themes.filter((t) => t.fields.status === "Kept" && t.fields.place === place.id && members[t.fields.by])
+      .map((t) => ({ ref: `molten/${t.id}`, title: t.fields.title, row: t })),
+    ...apps.flatMap((app) => (state.appThemes.get(app) ?? []).map((t) => ({ ref: `${app}/${t.id}`, title: `${t.fields.title} (${titled(app)})` }))),
+  ];
+}
+
+/** The theme that a name leads to in a place, or null if it leads nowhere there. */
+function themeNamed(ref, place) {
+  if (typeof ref !== "string" || ref === "") return null;
+  if (Object.hasOwn(BUILT_IN, ref)) return { ref, title: BUILT_IN[ref].title, source: BUILT_IN[ref] };
+  const cut = ref.indexOf("/");
+  const [app, id] = [ref.slice(0, cut), ref.slice(cut + 1)];
+  const row = app === "molten"
+    ? state.themes.find((t) => t.id === id && t.fields.status === "Kept" && t.fields.place === place.id)
+    : place.fields.apps.includes(app) && state.appThemes.get(app)?.find((t) => t.id === id);
+  return row ? { ref, title: row.fields.title, source: row.fields.tokens } : null;
+}
+
+/** What `place` looks like for this person: their own theme if they picked one, or else the place's. */
+function lookOf(place) {
+  const mine = place?.fields.looks?.[me()];
+  const chosen = (place && (themeNamed(mine?.theme, place) ?? themeNamed(place.fields.theme, place))) || { ref: DEFAULT, title: BUILT_IN[DEFAULT].title, source: BUILT_IN[DEFAULT] };
+  return { ref: chosen.ref, mode: mine?.mode ?? "system", compiled: compile(chosen.source, chosen.title) };
+}
+
+/** Put a look on the shell and on every frame, if it is not the one that is on already. */
+function wear({ mode, compiled }) {
+  const said = message(compiled, mode);
+  const key = JSON.stringify(said);
+  if (key === look.said) return;
+  look.said = key;
+  look.on = { mode, compiled };
+  apply(document, said);
+  setLook(said);
+  for (const meta of document.querySelectorAll('meta[name="theme-color"]')) {
+    const dark = mode === "system" ? meta.media.includes("dark") : mode === "dark";
+    meta.content = (dark ? compiled.dark : compiled.light)["color-chrome"];
+  }
+}
+
+function showLook(place) {
+  const now = lookOf(place);
+  wear(now);
+  // What this browser wore last is what it starts in next time, before it has read anything.
+  if (place) localStorage.setItem("molten.look", JSON.stringify({ mode: now.mode, light: now.compiled.light, dark: now.compiled.dark }));
+}
+
+/** Start as this browser last looked. What was kept is read like any theme. */
+function wearKept() {
+  try {
+    const kept = JSON.parse(localStorage.getItem("molten.look"));
+    wear({ mode: MODES.includes(kept.mode) ? kept.mode : "system", compiled: compile({ tokens: kept.light, dark: kept.dark }) });
+  } catch {
+    wear(lookOf(null));
+  }
+}
+
+/** Read the themes that the apps of the place on screen keep: their records called Theme whose status is Kept. */
+async function lookAtThemes(again = false) {
+  const place = currentPlace(route());
+  if (!place || !state.loaded) return;
+  let changed = false;
+  for (const app of state.appThemes.keys()) if (!place.fields.apps.includes(app)) changed = state.appThemes.delete(app) || changed;
+  await Promise.all(place.fields.apps.map(async (app) => {
+    if (state.appThemes.has(app) && !again) return;
+    const known = state.catalog.get(app);
+    if (!known || known.missing || known.building) return;
+    const rows = await door(app).call("list", { record: "Theme", query: { top: 50 } }).catch(() => []);
+    const themes = rows.filter((t) => t.fields?.status === "Kept" && typeof t.fields.title === "string" && typeof t.fields.tokens === "string")
+      .map((t) => ({ id: t.id, fields: { title: t.fields.title.slice(0, 60), tokens: t.fields.tokens } }));
+    if (JSON.stringify(state.appThemes.get(app)) === JSON.stringify(themes)) return;
+    state.appThemes.set(app, themes);
+    changed = true;
+  }));
+  if (changed) render();
+}
+
+const swatches = (compiled) => h("span", { class: "swatches", "aria-hidden": "true" },
+  ["color-ground", "color-surface", "color-band", "color-text", "color-muted", "color-primary", "color-accent"]
+    .map((name) => h("i", { style: `background: light-dark(${compiled.light[name]}, ${compiled.dark[name]})` })));
+
+function themeSelect(place, label, current, first, pick) {
+  const choices = themeChoices(place);
+  return h("label", { class: "grow" }, label,
+    h("select", { "data-theme-pick": true, onchange: (e) => attempt(() => pick(e.target.value)) },
+      first && h("option", { value: "", selected: !choices.some((c) => c.ref === current) }, first),
+      choices.map((c) => h("option", { value: c.ref, selected: c.ref === current }, c.title))));
+}
+
+/** In the menu behind your own name: light or dark, and a theme of your own. */
+function myLook(place) {
+  const mine = place.fields.looks?.[me()] ?? { theme: "", mode: "system" };
+  const theirs = themeNamed(place.fields.theme, place)?.title ?? BUILT_IN[DEFAULT].title;
+  const set = (next) => sys.move("Place", place.id, "look", { theme: mine.theme, mode: mine.mode, ...next });
+  return h("div", { class: "look", "data-look": "mine" },
+    h("div", { class: "field" }, h("span", { class: "label", id: "mode-label" }, "Light or dark"),
+      h("div", { class: "segments", role: "group", "aria-labelledby": "mode-label" },
+        MODES.map((mode) => h("button", { type: "button", "aria-pressed": String(mine.mode === mode), onclick: () => attempt(() => set({ mode })) }, mode === "system" ? "As my device" : titled(mode))))),
+    themeSelect(place, "Theme for you", themeNamed(mine.theme, place)?.ref ?? "", `This place's (${theirs})`, (theme) => set({ theme })));
+}
+
+/** For an admin: the theme of the place, and the themes that were written for it. */
+function placeLook(place) {
+  const on = themeNamed(place.fields.theme, place);
+  const shown = compile(on?.source ?? BUILT_IN[DEFAULT], on?.title);
+  const kept = themeChoices(place).filter((c) => c.row);
+  return h("section", { "data-manage": "look", "data-keep": "look" }, h("h3", null, "Look"),
+    h("div", { class: "row" }, themeSelect(place, "Theme of this place", on?.ref ?? DEFAULT, null, (theme) => sys.move("Place", place.id, "set_theme", { theme })), swatches(shown)),
+    place.fields.theme && !on && h("p", { class: "quiet" }, "The theme that was picked is no longer there, so this is the default."),
+    !shown.ok && h("p", { class: "error", "data-theme-refused": true }, `${shown.title || "This theme"} is not shown. ${shown.problems[0]}`),
+    shown.ok && shown.problems.length > 0 && h("p", { class: "quiet" }, `Left out of ${shown.title}: ${shown.problems[0]}`),
+    h("p", { class: "quiet" }, "Everyone here sees it, unless they picked one for themselves. An app that keeps records called Theme offers them here too."),
+    kept.length > 0 && h("ul", null, kept.map((c) => h("li", { "data-theme": c.row.id }, h("span", null, c.title, " ", h("span", { class: "quiet" }, `by ${place.fields.names[c.row.fields.by]}`)),
+      c.row.fields.by === me() && h("button", { class: "plain", onclick: (e) => attempt(() => sys.move("Theme", c.row.id, "retire"), e.target) }, "Let go")))),
+    h("details", { class: "more", open: state.shown.theme, ontoggle: (e) => { state.shown.theme = e.target.open; } }, h("summary", null, "Write a theme"),
+      form(async ({ title, tokens }) => {
+        const read = compile(tokens, title);
+        if (!read.ok || read.problems.length > 0) throw { why: read.problems[0] };
+        await sys.move("Theme", sys.newId(), "keep", { place: place.id, title: title.trim(), tokens });
+      },
+      h("label", null, "What it is called", h("input", { name: "title", required: true, maxlength: 60 })),
+      h("label", null, "Its values, as JSON", h("textarea", { name: "tokens", class: "snippet", required: true, rows: 6, maxlength: 8000, spellcheck: "false", placeholder: '{ "tokens": { "color-accent": "#0a7a5a", "radius-md": "8px" }, "dark": { "color-accent": "#5fd0a8" } }' })),
+      h("button", null, "Keep it"))));
+}
+
 // ---- Home
 
 function meMenu(place) {
   const name = place.fields.names[me()];
   const link = state.shown.device;
   return h("details", { class: "menu" },
-    h("summary", { class: "button", "aria-label": "You" }, h("span", { class: "face", style: `--hue:${hue(me())}` }, initials(name)), name),
+    h("summary", { class: "button", "aria-label": "You" }, h("span", { class: "face" }, initials(name)), name),
     h("div", { class: "sheet", "data-keep": "menu" },
       state.notice && h("p", { class: "error", role: "alert" }, state.notice),
       form(({ name: next }) => sys.move("Place", place.id, "rename", { name: next }),
         h("div", { class: "row" }, h("label", { class: "grow" }, "Your name here", h("input", { name: "name", required: true, maxlength: 40, value: name })), h("button", null, "Save"))),
+      myLook(place),
       h("button", { type: "button", onclick: (e) => attempt(async () => {
         const id = sys.newId();
         const code = sys.newId();
@@ -357,7 +502,7 @@ function widgetTiles(place) {
     for (const page of state.catalog.get(app)?.pages.filter((p) => p.kind === "widget") ?? []) {
       wanted.push({
         key: `${app}|${page.name}|${page.version}|${place.fields.members[me()]}`,
-        make: () => h("article", { class: "tile", "data-widget": `${app}/${page.name}` },
+        make: () => h("article", { class: "tile card", "data-widget": `${app}/${page.name}` },
           h("header", null, h("h3", null, page.title || titled(page.name)), h("a", { href: `#/p/${place.id}/${app}` }, titled(app), " →"))),
         mount: (el) => mountFrame(el, host, frameContext(place, app, "widget"), {
           page: page.name, title: page.title || page.name,
@@ -373,7 +518,7 @@ function appTiles(place) {
   return place.fields.apps.map((app) => {
     const known = state.catalog.get(app);
     const pages = (known?.pages ?? []).filter((p) => p.kind === "page");
-    return h("article", { class: "tile app", "data-app": app },
+    return h("article", { class: "tile app card", "data-app": app },
       h("h3", null, titled(app)),
       known?.missing && h("p", { class: "quiet" }, "This app is not running on the node."),
       known?.building && h("p", { class: "quiet" }, "Being built…"),
@@ -387,7 +532,7 @@ function appTiles(place) {
 function manage(place) {
   const { members, names, invites = {}, apps, offered, adding, refused } = place.fields;
   const inviteLink = (code) => `${location.origin}${location.pathname}#join=${place.id}.${code}`;
-  return h("details", { class: "manage", open: state.shown.manage, ontoggle: (e) => { state.shown.manage = e.target.open; } },
+  return h("details", { class: "manage", open: state.shown.manage, ontoggle: (e) => { state.shown.manage = e.target.open; if (e.target.open) lookAtThemes(true); } },
     h("summary", null, "Manage this place"),
     h("div", { class: "manage-body" },
       h("section", { "data-manage": "invites", "data-keep": "invites" }, h("h3", null, "Invite somebody"),
@@ -411,6 +556,7 @@ function manage(place) {
         // Whoever owns the install may name an app that an agent of their own deployed. Nobody else names one.
         state.mayFound && form(({ app }) => sys.move("Place", place.id, "offer", { app: app.trim() }),
           h("div", { class: "row" }, h("label", { class: "grow" }, "An app deployed from outside, by name", h("input", { name: "app", required: true, maxlength: 64, pattern: "[a-z][a-z0-9_-]*", autocapitalize: "none" })), h("button", null, "Offer")))),
+      placeLook(place),
       h("section", { "data-manage": "people", "data-keep": "people" }, h("h3", null, "People"),
         h("ul", null, Object.keys(members).map((id) => h("li", null, h("span", null, names[id]),
           h("span", { class: "row" },
@@ -597,13 +743,14 @@ function agentBar(place, app) {
 
 function render() {
   const r = route();
-  if (r.screen === "claim") return show(null, claimScreen(r));
-  if (r.screen === "join" && state.loaded && !placeOf(r.place)) return show(null, joinScreen(r));
+  if (r.screen === "claim") return wear(lookOf(null)), show(null, claimScreen(r));
+  if (r.screen === "join" && state.loaded && !placeOf(r.place)) return wear(lookOf(null)), show(null, joinScreen(r));
   if (!state.loaded) return;
   if (r.screen === "join") return go(`#/p/${r.place}`);
   const place = currentPlace(r);
-  if (!place) return show(null, nowhereScreen());
+  if (!place) return wear(lookOf(null)), show(null, nowhereScreen());
   localStorage.setItem("molten.place", place.id);
+  showLook(place);
   attend(place.id);
   if (r.screen === "app") return show(`app:${place.id}`, appScreen(place, r));
   show(`home:${place.id}`, homeScreen(place));
@@ -633,6 +780,7 @@ function show(scope, nodes) {
 }
 
 async function boot() {
+  wearKept();
   await session.start();
   const first = route();
   if (first.screen === "device") {
@@ -665,6 +813,10 @@ async function boot() {
     lookAtApps();
     lookAtAsks();
   });
+  sys.watch("Theme", (rows) => {
+    state.themes = rows.filter((t) => !t.pending);
+    render();
+  });
   sys.watch("AgentKey", (rows) => {
     state.keys = rows.filter((k) => !k.pending).sort((a, b) => a.fields.created - b.fields.created);
     render();
@@ -675,7 +827,7 @@ async function boot() {
     // An app that the agent built or changed is in the place before its turn says so.
     lookAtApps();
   });
-  addEventListener("hashchange", () => { state.notice = null; render(); lookAtApps(); lookAtAsks(); });
+  addEventListener("hashchange", () => { state.notice = null; render(); lookAtApps(); lookAtAsks(); lookAtThemes(); });
   document.addEventListener("visibilitychange", lookAtApps);
   setInterval(lookAtApps, 5_000);
   render();

@@ -27,14 +27,21 @@ Building or changing an app:
 Writing a page:
 
 - A page is one HTML file with its styles and scripts in it. It is shown in a sandboxed frame. It cannot call the network or keep anything in the browser: it reads and changes records only through the bridge.
-- Start it with these two lines in the head and body, and use the classes and variables of the stylesheet so it sits well in light and dark:
+- Start it with these two lines in the head and body:
 
   ```html
   <link rel="stylesheet" href="/apps/molten/ui/page.css">
   <script src="/apps/molten/ui/bridge.js"></script>
   ```
 
-  `page.css` styles `button` (`.primary`, `.plain`), `input`, `select`, `label`, `.row`, `.quiet`, `.error`, and gives `--bg`, `--surface`, `--sunk`, `--ink`, `--muted`, `--line`, `--accent`, `--accent-ink`, `--here`, `--bad`, `--radius`, `--gap`. Give a page `body { background: var(--bg) }` and a widget `body { background: transparent }`.
+  The place has a theme, which its people can change at any time, and each person may have their own, light or dark. The stylesheet and the bridge put it on your page. So never write a colour, a font family, a font size, a radius or a shadow of your own: no hex, no `rgb()`, no `px` for type. Use the stylesheet's classes first, and its names where you need a style of your own:
+
+  - Classes: `button` (`.primary` for the one main action, `.plain` for a quiet one), `input`, `select`, `textarea`, `label` (put the field inside it, its words above), `.row`, `.segments`, `.panel` (a card; a first child `.label` is its header band), `.label`, `.rows` (a `ul` of rows, `.grow` on the part that stretches), `table.data`, `.stat` (a big number), `.badge` (`.good`, `.bad`, `.warn`, `.ring`; always with its word), `.quiet`, `.error`, `.empty`, `.mono`, `.num`, `.prose`. `h1` and `h2` are titles and `h3` is a label.
+  - Colours: `--color-ground` (behind everything), `--color-surface` (paper), `--color-sunken`, `--color-band`, `--color-text`, `--color-muted`, `--color-border` (hairlines), `--color-edge` (a card's border), `--color-frame` (a control's border), `--color-primary` with `--color-on-primary`, `--color-success`, `--color-warning`, `--color-error`, and `--color-accent` only for what is selected or focused. `--color-hover` and `--color-tint` lie over a surface.
+  - Type: `--font-heading`, `--font-body`, `--font-label`, `--font-mono`, `--type-base-size` (prose), `--type-text-size` (everything else), `--type-label-size` (the smallest there is).
+  - Space and shape: `--space-1` to `--space-7`, `--gap`, `--control-h`, `--radius-sm` (cards), `--radius-md` (controls), `--radius-lg`, `--border-width`, `--shadow-sm`, `--shadow-md`, `--motion-duration`, `--motion-easing`.
+
+  Give a page `body { background: var(--color-ground) }` and a widget `body { background: transparent }`. Say a state with its word and not with a colour alone. If you draw on a canvas, read the values with `getComputedStyle` and draw again in `molten.onTheme(fn)`.
 - The bridge is `molten`:
 
   ```js

@@ -22,6 +22,12 @@ export async function run({ prompt, mcpUrl }) {
     await tool("set_app_interface", { app: "chores", page: "glance", title: "Chores to do", kind: "widget", files: { "index.html": file("apps/chores/widget.html") }, why: "What is open, at a glance." });
     return "I built Chores. It is on your home screen.";
   }
+  if (/build .*palette/i.test(prompt)) {
+    const made = await tool("construct_app", { temper: file("apps/palette/palette.blood"), why: "Themes of the place's own." });
+    if (!made.ok) return `I could not build it: ${made.text}`;
+    await tool("set_app_interface", { app: "palette", files: { "index.html": file("apps/palette/page.html") }, why: "The themes, and a way to write one." });
+    return "I built Palette. Write a theme there, and pick it under Manage this place.";
+  }
   const called = prompt.match(/build an app called (\w+)/i);
   if (called) {
     const made = await tool("construct_app", { temper: file("apps/chores/chores.blood").replace('name: "chores"', `name: "${called[1]}"`), why: "They asked for it." });

@@ -5,6 +5,10 @@
 //   const stop = molten.watch("Chore", (rows) => draw(rows)); // every record of a type, and again on each change
 //   await molten.move("Chore", id, "finish", {}, { optimistic: (f) => ({ ...f, status: "Done" }) });
 //   const [add] = await molten.can([{ record: "Chore", move: "add", input: { title: "x" } }]);
+//   molten.onTheme((theme) => redraw(theme.mode));         // only for what CSS cannot follow, like a canvas
+//
+// The bridge also puts the place's theme on the page: the custom properties of /apps/molten/ui/page.css, now and
+// whenever somebody picks another. A page that is written with those names needs to do nothing.
 //
 // A page holds no token and reaches no server: it works only in a frame of the Molten shell. Each call is a message
 // to the shell, which makes it for this page's own app, as whoever is looking at it. The shell uses this same
@@ -175,6 +179,47 @@
     };
   }
 
+  /**
+   * What the place looks like, as the shell says it: `{ contract, title, mode, vars }`. The values go onto this
+   * page as custom properties, and the fonts that come with Molten are added to it.
+   */
+  function followTheme() {
+    const listeners = [];
+    let current = null;
+    addEventListener("message", (event) => {
+      const m = event.data;
+      if (event.source !== parent || !m || m.molten !== 1) return;
+      if (Array.isArray(m.fonts)) {
+        for (const font of m.fonts) {
+          try { document.fonts.add(new FontFace(font.family, font.data, { weight: String(font.weight), display: "swap" })); } catch { /* a page without it reads in the next family */ }
+        }
+      }
+      if (!m.theme || typeof m.theme.vars !== "object") return;
+      const root = document.documentElement;
+      for (const [name, value] of Object.entries(m.theme.vars)) if (name.startsWith("--")) root.style.setProperty(name, String(value));
+      root.dataset.mode = m.theme.mode;
+      root.style.colorScheme = m.theme.mode === "system" ? "light dark" : m.theme.mode;
+      current = { contract: m.theme.contract, title: m.theme.title, mode: m.theme.mode, vars: m.theme.vars };
+      listeners.forEach((fn) => fn(current));
+    });
+    return {
+      /** The theme that is on the page, or null before the shell has said. */
+      get theme() { return current; },
+      /** Hear the theme now, if it is known, and whenever it changes. Answers with a way to stop. */
+      onTheme(fn) {
+        listeners.push(fn);
+        if (current) fn(current);
+        return () => listeners.splice(listeners.indexOf(fn), 1);
+      },
+    };
+  }
+
   window.MoltenBridge = { create, randomId };
-  if (window.parent !== window) window.molten = create(frameTransport());
+  if (window.parent !== window) {
+    const looks = followTheme();
+    window.molten = Object.defineProperties(create(frameTransport()), {
+      theme: { get: () => looks.theme, enumerable: true },
+      onTheme: { value: looks.onTheme, enumerable: true },
+    });
+  }
 })();

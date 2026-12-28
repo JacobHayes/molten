@@ -16,6 +16,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { startStack } from "../scripts/dev.mjs";
+import { BUILT_IN, compile } from "../shell/js/theme.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "..");
@@ -69,6 +70,18 @@ async function connect(page, name) {
     return { status: answer.status, ok: answer.ok && said?.result?.isError !== true, text: said?.result?.content?.map((c) => c.text).join("\n") ?? JSON.stringify(said) };
   };
 }
+/** The colour a theme has for something, as a browser says a colour. */
+const shade = (theme, scheme, name) => {
+  const hex = compile(theme)[scheme][name];
+  return `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(", ")})`;
+};
+/** Wait until a page's frame, or the shell around it, is drawn with what a theme says. */
+async function wears(what, where, theme, scheme) {
+  const read = () => where.locator("body").evaluate((body) => `${getComputedStyle(body).color} ${getComputedStyle(body).fontFamily.split(",")[0].replaceAll('"', "")}`);
+  const want = `${shade(theme, scheme, "color-text")} ${compile(theme)[scheme]["font-body"].split(",")[0].replaceAll('"', "")}`;
+  for (let i = 0; i < 100 && (await read()) !== want; i++) await new Promise((r) => setTimeout(r, 50));
+  assert.equal(await read(), want, what);
+}
 async function invite(admin, role) {
   if (!(await admin.getByLabel("They come in as").isVisible())) await admin.getByText("Manage this place").click();
   await admin.getByLabel("They come in as").selectOption(role);
@@ -117,6 +130,41 @@ try {
     await hereNow(page).filter({ hasText: "Bo" }).waitFor();
   }
   step("each sees that both are here");
+
+  // What the place looks like
+  const { graticule, ember } = BUILT_IN;
+  await wears("a place starts in the default theme", widget(bo), graticule, "light");
+  await ada.getByLabel("Theme of this place").selectOption({ label: ember.title });
+  await wears("the admin's own widget changes as she picks", widget(ada), ember, "light");
+  await wears("and so does the widget of somebody else who is there, without a reload", widget(bo), ember, "light");
+  await wears("and the shell around it", bo, ember, "light");
+  await bo.getByLabel("You", { exact: true }).click();
+  assert.equal(await bo.getByLabel("Theme of this place").count(), 0, "a viewer is not offered the place's theme");
+  await bo.getByRole("button", { name: "Dark" }).click();
+  await wears("somebody who wants it dark has it dark", widget(bo), ember, "dark");
+  await bo.getByLabel("Theme for you").selectOption({ label: graticule.title });
+  await wears("and in a theme of their own", widget(bo), graticule, "dark");
+  await wears("which is theirs alone", widget(ada), ember, "light");
+  step("an admin picks a theme for the place and every open frame changes with the shell; one person picks their own");
+
+  await (await ask(ada, "Build us a palette app")).getByText("I built Palette").waitFor();
+  await ada.locator('[data-app="palette"]').getByRole("link", { name: "Open" }).click();
+  // One value is fine and one is an address, which no theme may hold.
+  const moss = { tokens: { "color-text": "#12301f", "font-body": "Georgia, serif", "color-ground": "url(https://example.invalid/x)" } };
+  await pageOf(ada).getByLabel("What it is called").fill("Moss");
+  await pageOf(ada).getByLabel("Its values, as JSON").fill(JSON.stringify(moss));
+  await pageOf(ada).getByRole("button", { name: "Keep it" }).click();
+  await pageOf(ada).locator('li[data-theme="Moss"]:not([data-pending])').waitFor();
+  await ada.goBack();
+  await ada.getByLabel("Theme of this place").selectOption({ label: "Moss (Palette)" });
+  await wears("a theme that an app keeps is the place's once an admin picks it", widget(ada), moss, "light");
+  assert.equal(await ada.evaluate(() => getComputedStyle(document.body).backgroundColor), shade(graticule, "light", "color-ground"), "what is not a plain value never reaches the screen");
+  await ada.locator('[data-manage="look"]').getByText("Left out of Moss").waitFor();
+  await ada.locator('[data-manage="apps"] li', { hasText: "Palette" }).getByRole("button", { name: "Remove" }).click();
+  await wears("and when the app leaves the place, so does its theme", widget(ada), graticule, "light");
+  await bo.getByRole("button", { name: "As my device" }).click();
+  await bo.getByLabel("You", { exact: true }).click();
+  step("an app offers themes as records, an admin picks one, and only its plain values are used");
 
   // Moves, by hand and through the agent
   await openApp(ada);

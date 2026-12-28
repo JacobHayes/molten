@@ -7,8 +7,42 @@
 // answers a message only from a window it made itself, for the app it made that window for, and only with the
 // pass it gave that window's first page when it came in. A page that the frame went on to afterwards has the
 // window but not the pass.
+//
+// What the place looks like goes down to every frame the same way: the names and values of the theme, which the
+// bridge puts on the page, and the bytes of Molten's own fonts, which a frame may not fetch from here itself.
+import { bundledFont } from "./theme.js";
 
 const frames = new Set(); // { iframe, transport, pass, entered }
+let look = null; // what `theme.js` calls a message: { contract, title, mode, vars, fonts }
+
+function dress(frame) {
+  const to = frame.iframe.contentWindow;
+  if (!look || !to) return;
+  to.postMessage({ molten: 1, theme: look }, "*");
+  const sent = (frame.fonts ??= new Set());
+  for (const family of look.fonts.filter((f) => !sent.has(f))) {
+    sent.add(family);
+    bundledFont(family).then((fonts) => { if (fonts.length > 0) frame.iframe.contentWindow?.postMessage({ molten: 1, fonts }, "*"); });
+  }
+}
+
+/** Say what every frame looks like from now on, those that are open included. */
+export function setLook(said) {
+  look = said;
+  for (const frame of frames) if (frame.entered) dress(frame);
+}
+
+/**
+ * A page with the theme in it from its first paint, so that it does not start in the default and change. The
+ * values were read by `theme.js`, so nothing but names and plain values is written here.
+ */
+function dressed(html) {
+  if (!look) return html;
+  const scheme = look.mode === "system" ? "light dark" : look.mode;
+  const css = `:root:root{${Object.entries(look.vars).map(([name, value]) => `${name}:${value}`).join(";")};color-scheme:${scheme}}`;
+  const at = /<head[^>]*>/i.exec(html);
+  return at ? `${html.slice(0, at.index + at[0].length)}<style data-molten-theme>${css}</style>${html.slice(at.index + at[0].length)}` : html;
+}
 
 addEventListener("message", async (event) => {
   // A frame has its window only while it is in the page, so the window is looked up when a message comes.
@@ -20,6 +54,7 @@ addEventListener("message", async (event) => {
     // A sandboxed frame's origin is opaque, so `*` is the only target there is. The window is the one made here.
     if (!frame.entered) event.source.postMessage({ molten: 1, pass: frame.pass }, "*");
     frame.entered = true;
+    dress(frame);
     return;
   }
   if (m.pass !== frame.pass || typeof m.op !== "string") return;
@@ -67,7 +102,7 @@ export function mountFrame(container, host, ctx, { page, title, onResize }) {
 
   host.page(ctx.app, page).then((html) => {
     if (gone) return;
-    iframe.srcdoc = html;
+    iframe.srcdoc = dressed(html);
     frames.add(frame);
     container.append(iframe);
   }, () => { if (!gone) say("This page could not be opened."); });

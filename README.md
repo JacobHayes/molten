@@ -18,6 +18,7 @@ branch; `.molten/kernel/current` says which commit is running.
 mise run dev     # gateway, node, MCP connector and agent runner on 127.0.0.1:18030-18033, data in .molten/data
 mise run test    # what the system automaton allows and refuses, against a real node
 mise run e2e     # everything in headless browsers, with a stand-in for the model; screenshots land in .molten/e2e
+mise run shots   # pictures of every screen in both schemes, desktop and phone, into docs/screenshots/theme
 mise run token   # a token for the install's owner's own agent, to deploy apps from outside any place
 ```
 
@@ -116,7 +117,16 @@ and their role (`ready`), records now and as they change (`watch`, `list`;
 changes come over the gateway's socket, as the viewer may read them),
 moves made once with an optimistic display (`move`), which moves the viewer may
 make (`can`), and signals that are not kept (`signal`, `onSignal`).
-`/apps/molten/ui/page.css` has the shell's colours and controls.
+`/apps/molten/ui/page.css` has the names and classes that the shell itself is drawn with.
+
+### Themes
+
+What Molten looks like is data: a named set of values for colour, type, spacing, shape, motion and focus that the
+shell and every page are drawn from. The default is Graticule, from [Cairn](https://github.com/JacobHayes/cairn).
+An admin picks the place's theme, each person may pick their own and light or dark, and an app offers themes by
+keeping records called `Theme`. A theme holds plain values only, and the shell reads each one before it shows
+any. [docs/themes.md](docs/themes.md) has the names and the rules, and
+[docs/screenshots/theme](docs/screenshots/theme) the pictures.
 
 The shell reads a page with the viewer's token and shows it in a sandboxed frame
 with an origin of its own. The page holds no token: every call is a message to

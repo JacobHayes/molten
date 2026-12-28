@@ -1,5 +1,5 @@
 // Molten's own automaton: who owns the install, the places, who is in each with which role, the invites into
-// them, which place each app belongs to, and what people ask the agent.
+// them, which place each app belongs to, what people ask the agent, and what a place looks like.
 @temper.automaton(name: "molten", visibility: "private", summary: "Places, the people in them and the apps they hold.", roles: ["system", "owner", "runner"])
 @temper.statement("permit role(system) on automaton propose")
 @temper.statement("permit role(system) on automaton deploy")
@@ -9,14 +9,14 @@
 @temper.statement("permit person on Install read [status]")
 @temper.statement("permit role(owner) on Place moves [found]")
 @temper.statement("permit person on Place moves [join]")
-@temper.statement("permit person on Place moves [rename, leave] when is_member")
-@temper.statement("permit person on Place moves [invite, revoke, set_role, remove, add_app, remove_app] when is_admin")
+@temper.statement("permit person on Place moves [rename, leave, look] when is_member")
+@temper.statement("permit person on Place moves [invite, revoke, set_role, remove, add_app, remove_app, set_theme] when is_admin")
 @temper.statement("permit role(owner) on Place moves [offer] when is_admin")
 @temper.statement("permit automaton on Place moves [app_bound, app_refused, app_gone, app_stays]")
 @temper.statement("permit role(runner) on Place moves [built, unbuilt, settled, refer]")
 @temper.statement("permit person on Place moves [answer] when is_member")
 @temper.statement("permit role(runner) on Place read [title, members, names, apps, adding, dropping]")
-@temper.statement("permit person on Place read [status, title, members, names, apps, offered, adding, refused, asks] when is_member")
+@temper.statement("permit person on Place read [status, title, members, names, apps, offered, adding, refused, asks, theme, looks] when is_member")
 @temper.statement("permit person on Place read [invites] when is_admin")
 @temper.statement("permit person on Place read [status] when was_member")
 @temper.statement("permit role(system) on Place read [members]")
@@ -27,6 +27,9 @@
 @temper.statement("permit person on AgentKey moves [revoke] when is_owner")
 @temper.statement("permit person on AgentKey read * when is_owner")
 @temper.statement("permit role(system) on AgentKey read [who]")
+@temper.statement("permit person on Theme moves [keep]")
+@temper.statement("permit person on Theme moves [revise, retire] when is_author")
+@temper.statement("permit person on Theme read *")
 @temper.statement("permit person on DeviceLink moves [offer]")
 @temper.statement("permit role(system) on DeviceLink moves [redeem]")
 @temper.statement("permit role(system) on DeviceLink read *")
@@ -89,6 +92,15 @@ pub struct Invite {
 
 pub enum PlaceStatus { Open }
 
+pub enum Mode { system, light, dark }
+
+// What one person has a place look like for themselves: a theme of their own choosing, or "" for the place's,
+// and whether it is light, dark or as their device says.
+pub struct Look {
+    pub theme: String,
+    pub mode: Mode,
+}
+
 pub enum AskState { Waiting, Approved, Declined }
 
 // A move that the node refused the agent because the person it worked for may not make it. Somebody in the place
@@ -128,6 +140,13 @@ pub struct Place {
     // The name that the place is letting go of, until its App record has answered.
     @temper.initial(None)
     pub dropping: Option<temper.Id<App>>,
+    // The theme of the place: "" for Molten's default, the name of one that comes with Molten, or "<app>/<id>"
+    // for a Theme record of `molten` or of an app of this place. It is only a name. The shell reads the theme and
+    // every value in it, and shows the default when the name leads nowhere or its app has left the place.
+    @temper.initial("")
+    pub theme: String,
+    @temper.initial(Map())
+    pub looks: Map<User, Look>,
 }
 
 @derive(temper.Transitions)
@@ -190,6 +209,8 @@ impl Place {
             refused: None,
             left: Set(),
             asks: Map(),
+            theme: "",
+            looks: Map(),
         }
     }
 
@@ -247,6 +268,31 @@ impl Place {
         self.names = self.names.put(ctx.user(), name)
     }
 
+    pub fn good_theme(theme: String) -> bool {
+        len(theme) <= 162
+    }
+
+    // An admin says what the place looks like, for everyone who has not said otherwise for themselves.
+    @temper.action
+    pub fn set_theme(mut self, theme: String) {
+        if !self.good_theme(theme) {
+            fail "A theme is named in 162 characters or fewer."
+        }
+        self.theme = theme
+    }
+
+    // Anyone in the place says what it looks like for them alone.
+    @temper.action
+    pub fn look(mut self, theme: String, mode: Mode, ctx: temper.Context) {
+        if !self.members.has(ctx.user()) {
+            fail "You are not in this place."
+        }
+        if !self.good_theme(theme) {
+            fail "A theme is named in 162 characters or fewer."
+        }
+        self.looks = self.looks.put(ctx.user(), Look { theme: theme, mode: mode })
+    }
+
     @temper.action
     pub fn set_role(mut self, who: User, role: Role) {
         if !self.members.has(who) {
@@ -270,6 +316,7 @@ impl Place {
         }
         self.members = next
         self.names = self.names.remove(who)
+        self.looks = self.looks.remove(who)
         self.left = self.with_one_more(self.left, who)
     }
 
@@ -284,6 +331,7 @@ impl Place {
         }
         self.members = next
         self.names = self.names.remove(ctx.user())
+        self.looks = self.looks.remove(ctx.user())
         self.left = self.with_one_more(self.left, ctx.user())
     }
 
@@ -439,6 +487,11 @@ impl Place {
         self.members.keys().all({ u => self.names.has(u) }) && self.names.keys().all({ u => self.members.has(u) })
     }
 
+    @temper.invariant("Only people in a place have a look of their own there.")
+    pub fn looks_are_members(self) -> bool {
+        self.looks.keys().all({ u => self.members.has(u) })
+    }
+
     @temper.step_rule("Nobody comes into a place without using up an invite.")
     pub fn joining_uses_an_invite(before: Place, after: Place) -> bool {
         after.members.keys().all({ u => before.members.has(u) }) || after.invites.size() < before.invites.size()
@@ -564,6 +617,65 @@ impl AgentKey {
         }
         self.who = None
         self.status = AgentKeyStatus.Revoked
+    }
+}
+
+pub enum ThemeStatus { Kept, Retired }
+
+// A theme that somebody wrote: a title, and in `tokens` the JSON of its values (docs/themes.md). Nothing here
+// reads the values: the shell does, each by its kind, before any of them is put on a screen. A theme is anyone's
+// to read, and a place has it only if an admin of that place picks it.
+@derive(temper.Entity)
+pub struct Theme {
+    pub status: ThemeStatus,
+    pub by: User,
+    pub place: String,
+    pub title: String,
+    pub tokens: String,
+}
+
+@derive(temper.Transitions)
+impl Theme {
+    @temper.predicate
+    pub fn is_author(self, ctx: temper.Context) -> bool {
+        Some(self.by) == ctx.acting_for()
+    }
+
+    pub fn fits(title: String, tokens: String) -> bool {
+        title != "" && len(title) <= 60 && tokens != "" && len(tokens) <= 8000
+    }
+
+    @temper.action
+    pub fn keep(place: String, title: String, tokens: String, ctx: temper.Context) -> Theme {
+        if len(place) > 96 || !self.fits(title, tokens) {
+            fail "A theme has a title of up to 60 characters and values of up to 8000."
+        }
+        Theme { status: ThemeStatus.Kept, by: ctx.user(), place: place, title: title, tokens: tokens }
+    }
+
+    @temper.action
+    pub fn revise(mut self, title: String, tokens: String) {
+        if self.status != ThemeStatus.Kept {
+            fail "This theme was let go."
+        }
+        if !self.fits(title, tokens) {
+            fail "A theme has a title of up to 60 characters and values of up to 8000."
+        }
+        self.title = title
+        self.tokens = tokens
+    }
+
+    @temper.action
+    pub fn retire(mut self) {
+        if self.status != ThemeStatus.Kept {
+            fail "This theme was let go already."
+        }
+        self.status = ThemeStatus.Retired
+    }
+
+    @temper.step_rule("A theme stays its author's, in its place.")
+    pub fn author_stays(before: Theme, after: Theme) -> bool {
+        after.by == before.by && after.place == before.place
     }
 }
 

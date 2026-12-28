@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Palette</title>
+<link rel="stylesheet" href="/apps/molten/ui/page.css">
+<style>
+  body { background: var(--color-ground); }
+  main { width: min(720px, 100%); margin: 0 auto; padding: var(--space-5) var(--gap); display: grid; gap: var(--space-5); }
+  header { display: grid; gap: var(--space-1); }
+  form { display: grid; gap: var(--space-3); }
+  form button { justify-self: start; }
+  textarea { width: 100%; resize: vertical; font-family: var(--font-mono); font-size: var(--type-label-size); }
+  .chips { display: inline-flex; border: var(--border-width) solid var(--color-frame); border-radius: var(--radius-md); overflow: hidden; flex: none; }
+  .chips i { width: 16px; height: 24px; }
+</style>
+</head>
+<body>
+<main>
+  <header><h1>Palette</h1><p class="quiet">Themes this place wrote for itself. An admin picks one for the place under Manage this place, and anyone picks one for themselves behind their name.</p></header>
+  <p class="error" id="error" role="alert" hidden></p>
+  <section class="panel"><h3 class="label">Themes</h3><ul class="rows" id="themes"></ul><p class="quiet" id="none" hidden>None yet.</p></section>
+  <section class="panel" id="write" hidden><h3 class="label">Write one</h3>
+    <form id="add">
+      <label>What it is called<input name="title" maxlength="60" required></label>
+      <label>Its values, as JSON<textarea name="tokens" rows="8" maxlength="8000" required spellcheck="false" placeholder='{ "tokens": { "color-accent": "#0a7a5a", "radius-md": "8px" }, "dark": { "color-accent": "#5fd0a8" } }'></textarea></label>
+      <button class="primary">Keep it</button>
+    </form>
+  </section>
+</main>
+<script src="/apps/molten/ui/bridge.js"></script>
+<script>
+(async () => {
+  const $ = (id) => document.getElementById(id);
+  await molten.ready;
+  const asked = await molten.can([{ record: "Theme", move: "add", input: { title: "x", tokens: "{}" } }, { record: "Theme", move: "drop" }]);
+  const [mayAdd, mayDrop] = asked.map((a) => a.allowed || a.code !== "not_allowed");
+  $("write").hidden = !mayAdd;
+
+  const fail = (error) => { $("error").textContent = error.why ?? "That did not work."; $("error").hidden = false; };
+  const act = (work) => { $("error").hidden = true; work().catch(fail); };
+
+  $("add").addEventListener("submit", (event) => {
+    event.preventDefault();
+    const title = event.target.title.value.trim();
+    const tokens = event.target.tokens.value.trim();
+    try { JSON.parse(tokens); } catch { return fail({ why: "The values are not JSON." }); }
+    event.target.reset();
+    act(() => molten.move("Theme", molten.newId(), "add", { title, tokens }, { optimistic: { status: "Kept", title, tokens } }));
+  });
+
+  // A few of a theme's colours, shown only if each is a plain colour. The shell reads a theme far more closely.
+  function chips(tokens) {
+    const span = Object.assign(document.createElement("span"), { className: "chips" });
+    let said = {};
+    try { said = JSON.parse(tokens).tokens ?? {}; } catch { /* shown without colours */ }
+    for (const name of ["color-ground", "color-surface", "color-text", "color-primary", "color-accent"]) {
+      if (!/^#[0-9a-f]{6}$/i.test(said[name] ?? "")) continue;
+      span.append(Object.assign(document.createElement("i"), { style: `background:${said[name]}` }));
+    }
+    return span;
+  }
+
+  molten.watch("Theme", (rows) => {
+    const kept = rows.filter((r) => r.fields.status === "Kept").sort((a, b) => a.fields.created - b.fields.created);
+    $("none").hidden = kept.length > 0;
+    $("themes").replaceChildren(...kept.map((row) => {
+      const li = document.createElement("li");
+      li.dataset.theme = row.fields.title;
+      li.append(chips(row.fields.tokens), Object.assign(document.createElement("span"), { className: "grow", textContent: row.fields.title }));
+      if (mayDrop) {
+        const drop = Object.assign(document.createElement("button"), { className: "plain", textContent: "Drop" });
+        drop.setAttribute("aria-label", `Drop ${row.fields.title}`);
+        drop.onclick = () => act(() => molten.move("Theme", row.id, "drop", {}, { optimistic: (f) => ({ ...f, status: "Dropped" }) }));
+        li.append(drop);
+      }
+      return li;
+    }));
+  });
+})();
+</script>
+</body>
+</html>

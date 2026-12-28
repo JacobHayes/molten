@@ -1,0 +1,56 @@
+// A demo app that offers themes: looks that a place wrote for itself. Molten's shell offers an admin of the place
+// every record called Theme that an app of the place keeps, with a `title` and the theme's values as JSON in
+// `tokens` (docs/themes.md), while its status is Kept. The shell reads every value before it shows any.
+@temper.automaton(name: "palette", visibility: "private", summary: "The themes a place wrote for itself.", roles: ["viewer", "participant", "editor", "admin"])
+@temper.statement("permit role(admin) on automaton propose")
+@temper.statement("permit role(admin) on automaton deploy")
+@temper.statement("permit role(viewer) on Theme read *")
+@temper.statement("permit role(participant) on Theme read *")
+@temper.statement("permit role(editor) on Theme read *")
+@temper.statement("permit role(admin) on Theme read *")
+@temper.statement("permit role(editor) on Theme moves [add, revise, drop]")
+@temper.statement("permit role(admin) on Theme moves [add, revise, drop]")
+
+pub enum ThemeStatus { Kept, Dropped }
+
+@derive(temper.Entity)
+pub struct Theme {
+    pub status: ThemeStatus,
+    pub title: String,
+    pub tokens: String,
+}
+
+@derive(temper.Transitions)
+impl Theme {
+    pub fn fits(title: String, tokens: String) -> bool {
+        title != "" && len(title) <= 60 && tokens != "" && len(tokens) <= 8000
+    }
+
+    @temper.action
+    pub fn add(title: String, tokens: String) -> Theme {
+        if !self.fits(title, tokens) {
+            fail "A theme has a title of up to 60 characters and values of up to 8000."
+        }
+        Theme { status: ThemeStatus.Kept, title: title, tokens: tokens }
+    }
+
+    @temper.action
+    pub fn revise(mut self, title: String, tokens: String) {
+        if self.status != ThemeStatus.Kept {
+            fail "This theme was dropped."
+        }
+        if !self.fits(title, tokens) {
+            fail "A theme has a title of up to 60 characters and values of up to 8000."
+        }
+        self.title = title
+        self.tokens = tokens
+    }
+
+    @temper.action
+    pub fn drop(mut self) {
+        if self.status != ThemeStatus.Kept {
+            fail "This theme was dropped already."
+        }
+        self.status = ThemeStatus.Dropped
+    }
+}

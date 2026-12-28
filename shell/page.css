@@ -1,60 +1,228 @@
-/* What Molten looks like, for the shell and for any app page that wants to sit well in it:
-   <link rel="stylesheet" href="/apps/molten/ui/page.css">
-   One warm neutral scale and one ember accent, in light and in dark. No shadows: surfaces are told apart by a
-   hairline and a step of the scale. */
+/* What Molten looks like, for the shell and for every app's page and widget:
+     <link rel="stylesheet" href="/apps/molten/ui/page.css">
+   The names under "theme" are the theme contract (docs/themes.md). A place picks a theme and a person may pick
+   their own; the shell puts its values over these, here and in each frame through bridge.js. So write with the
+   names and never with a colour, a size or a family of your own, and a page looks right under any theme. */
+
+/* theme:begin (the default theme, Graticule. Written by `node scripts/theme-css.mjs` from shell/js/theme.js) */
+:root {
+  --theme-contract: 1;
+  --color-ground: light-dark(#e6ecf2, #181c21);
+  --color-surface: light-dark(#f8fafd, #22272d);
+  --color-sunken: light-dark(#f0f4f8, #1b2025);
+  --color-band: light-dark(#dbe2e9, #2d3238);
+  --color-chrome: light-dark(#ced5dd, #12171b);
+  --color-text: light-dark(#060a0e, #f0f4f8);
+  --color-muted: light-dark(#4b5a6a, #b5bfc9);
+  --color-border: light-dark(#ced5dd, #3a4047);
+  --color-edge: light-dark(#94a0ad, #4b5a6a);
+  --color-frame: #6d7c8c;
+  --color-accent: #2f6fff;
+  --color-primary: light-dark(#1b2025, #f0f4f8);
+  --color-on-primary: light-dark(#f8fafd, #22272d);
+  --color-brand: light-dark(#214f7c, #90bce9);
+  --color-success: light-dark(#1b7050, #45c08c);
+  --color-warning: light-dark(#8a5608, #e0a23c);
+  --color-error: light-dark(#a82d26, #f07a70);
+  --font-heading: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
+  --font-body: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-label: "IBM Plex Mono", ui-monospace, monospace;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+  --type-base-size: 17px;
+  --type-text-size: 15px;
+  --type-label-size: 12px;
+  --type-line-height: 1.5;
+  --type-letter-spacing: 0.01em;
+  --type-heading-weight: 700;
+  --type-heading-case: uppercase;
+  --type-heading-spacing: 0.02em;
+  --type-label-case: uppercase;
+  --type-label-spacing: 0.08em;
+  --space-unit: 4px;
+  --control-h: 32px;
+  --radius-sm: 0;
+  --radius-md: 2px;
+  --radius-lg: 4px;
+  --border-width: 1px;
+  --tick-size: 8px;
+  --shadow-strength: 1;
+  --motion-duration: 180ms;
+  --motion-easing: cubic-bezier(0.2, 0.7, 0, 1);
+  --focus-width: 2px;
+  --focus-offset: 1px;
+}
+/* theme:end */
+
+/* What follows from a theme, and is not a theme's to say. */
 :root {
   color-scheme: light dark;
-  --bg: #f5f0e8;
-  --surface: #fffdf9;
-  --sunk: #ece5d9;
-  --ink: #1f1a14;
-  --muted: #6f6557;
-  --line: #ddd3c3;
-  --accent: #c2410c;
-  --accent-ink: #fffaf5;
-  --here: #2f7d4f;
-  --bad: #a4262c;
-  --radius: 12px;
-  --gap: clamp(12px, 2.4vw, 20px);
-  font: 15px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --space-1: var(--space-unit);
+  --space-2: calc(var(--space-unit) * 2);
+  --space-3: calc(var(--space-unit) * 3);
+  --space-4: calc(var(--space-unit) * 4);
+  --space-5: calc(var(--space-unit) * 6);
+  --space-6: calc(var(--space-unit) * 8);
+  --space-7: calc(var(--space-unit) * 12);
+  --radius-full: 9999px;
+  --touch-target: 44px;
+  --color-hover: color-mix(in srgb, var(--color-text) 7%, transparent);
+  --color-tint: color-mix(in srgb, var(--color-accent) 14%, transparent);
+  --color-tick: var(--color-muted);
+  --shadow-sm: 0 1px 0 rgb(20 24 30 / calc(0.06 * var(--shadow-strength)));
+  --shadow-md: 0 12px 30px rgb(20 24 30 / calc(0.1 * var(--shadow-strength)));
+  --shadow-lg: 0 24px 60px rgb(20 24 30 / calc(0.14 * var(--shadow-strength)));
+  --gap: clamp(var(--space-3), 2.4vw, var(--space-5));
+
+  /* The names that pages written before the contract use. New pages use the ones above. */
+  --bg: var(--color-ground);
+  --surface: var(--color-surface);
+  --sunk: var(--color-sunken);
+  --ink: var(--color-text);
+  --muted: var(--color-muted);
+  --line: var(--color-edge);
+  --accent: var(--color-primary);
+  --accent-ink: var(--color-on-primary);
+  --here: var(--color-success);
+  --bad: var(--color-error);
+  --radius: var(--radius-sm);
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #14110e;
-    --surface: #1d1915;
-    --sunk: #100d0b;
-    --ink: #f1e9dd;
-    --muted: #a39684;
-    --line: #332b23;
-    --accent: #ff7a45;
-    --accent-ink: #1d0f07;
-    --here: #6bcb8f;
-    --bad: #ff8f8f;
-  }
-}
+:root[data-mode="light"] { color-scheme: light; }
+:root[data-mode="dark"] { color-scheme: dark; }
+
+/* ---- Base */
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-body { margin: 0; color: var(--ink); -webkit-text-size-adjust: 100%; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0; color: var(--color-text);
+  font: 400 var(--type-text-size) / var(--type-line-height) var(--font-body);
+  letter-spacing: var(--type-letter-spacing);
+  -webkit-font-smoothing: antialiased;
+}
 h1, h2, h3, p { margin: 0; }
-a { color: inherit; }
-.quiet { color: var(--muted); }
-.error { color: var(--bad); font-size: 14px; }
+h1, h2 {
+  font-family: var(--font-heading); font-weight: var(--type-heading-weight); line-height: 1.2;
+  text-transform: var(--type-heading-case); letter-spacing: var(--type-heading-spacing);
+}
+h1 { font-size: 1.6rem; }
+h2 { font-size: 1.25rem; }
+/* A label: the small quiet line over a module, a field or a column. */
+h3, .label {
+  font: 500 var(--type-label-size) / 1.4 var(--font-label);
+  text-transform: var(--type-label-case); letter-spacing: var(--type-label-spacing); color: var(--color-muted);
+}
+.prose { font-size: var(--type-base-size); max-width: 70ch; }
+a { color: inherit; text-decoration: underline; text-decoration-color: var(--color-muted); text-decoration-thickness: 1px; text-underline-offset: 3px; }
+a:hover { text-decoration-color: currentColor; }
+code, pre, kbd, .mono, .num { font-family: var(--font-mono); font-size: 0.87em; letter-spacing: 0; font-variant-numeric: tabular-nums; }
+.num { text-align: right; }
+.quiet, .muted { color: var(--color-muted); }
+.error { color: var(--color-error); overflow-wrap: anywhere; }
+.error::before { content: "■ "; font-size: 0.7em; vertical-align: 0.15em; }
+:focus-visible { outline: var(--focus-width) solid var(--color-accent); outline-offset: var(--focus-offset); }
+::selection { background: var(--color-tint); }
+::placeholder { color: var(--color-muted); opacity: 1; }
 
-/* Controls */
-button, select, input { font: inherit; color: inherit; }
+/* ---- Controls */
+button, select, input, textarea { font: inherit; letter-spacing: inherit; color: inherit; }
 button, .button {
-  appearance: none; border: 1px solid var(--line); background: var(--surface); border-radius: 9px;
-  padding: 7px 12px; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: 6px; min-height: 36px;
+  appearance: none; display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2);
+  min-height: var(--control-h); padding: 0 var(--space-3); font-weight: 500; white-space: nowrap;
+  border: var(--border-width) solid var(--color-frame); border-radius: var(--radius-md);
+  background: var(--color-surface); color: var(--color-text); cursor: pointer; text-decoration: none;
+  transition: border-color var(--motion-duration) var(--motion-easing), background var(--motion-duration) var(--motion-easing);
 }
-button:hover, .button:hover { border-color: var(--muted); }
-button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
-button.plain { border-color: transparent; background: none; padding: 7px 8px; }
-button:disabled { opacity: 0.5; cursor: default; }
-input, select {
-  border: 1px solid var(--line); background: var(--surface); border-radius: 9px; padding: 7px 10px; min-height: 36px; min-width: 0;
+button:hover, .button:hover { border-color: var(--color-text); background: color-mix(in srgb, var(--color-text) 5%, var(--color-surface)); }
+/* The one main thing to do. Filled with ink, never with the accent. */
+button.primary, .button.primary { background: var(--color-primary); border-color: var(--color-primary); color: var(--color-on-primary); font-weight: 600; }
+button.primary:hover, .button.primary:hover { background: color-mix(in srgb, var(--color-primary) 86%, var(--color-surface)); }
+button.plain, .button.plain { border-color: transparent; background: none; padding: 0 var(--space-2); text-decoration: underline; text-decoration-color: var(--color-muted); text-decoration-thickness: 1px; text-underline-offset: 3px; }
+button.plain:hover, .button.plain:hover { background: var(--color-hover); text-decoration-color: currentColor; }
+button:disabled { opacity: 0.45; cursor: default; }
+input, select, textarea {
+  min-height: var(--control-h); min-width: 0; max-width: 100%; padding: 0 var(--space-2);
+  border: var(--border-width) solid var(--color-frame); border-radius: var(--radius-md);
+  background: var(--color-surface); color: var(--color-text);
+  transition: border-color var(--motion-duration) var(--motion-easing);
 }
-:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
-label > input, label > select { font-size: 15px; color: var(--ink); }
-.row { display: flex; gap: 8px; align-items: end; flex-wrap: wrap; }
+textarea { padding: var(--space-2); line-height: 1.4; }
+input:hover, select:hover, textarea:hover { border-color: var(--color-text); }
+input:focus-visible, select:focus-visible, textarea:focus-visible { outline-offset: 0; border-color: var(--color-accent); }
+input[readonly], textarea[readonly] { background: var(--color-sunken); font-family: var(--font-mono); font-size: 0.87em; letter-spacing: 0; }
+select {
+  appearance: none; -webkit-appearance: none; padding-right: calc(var(--space-2) + 20px); cursor: pointer; text-overflow: ellipsis;
+  background:
+    linear-gradient(45deg, transparent 50%, var(--color-muted) 50%) calc(100% - 14px) 55% / 5px 5px no-repeat,
+    linear-gradient(135deg, var(--color-muted) 50%, transparent 50%) calc(100% - 9px) 55% / 5px 5px no-repeat,
+    var(--color-surface);
+}
+select option { color: var(--color-text); background: var(--color-surface); }
+input[type="checkbox"], input[type="radio"], input[type="range"] { accent-color: var(--color-text); min-height: 0; }
+/* A field: its label above it, never a placeholder alone. */
+label { display: grid; gap: var(--space-1); font: 500 var(--type-label-size) / 1.4 var(--font-label); text-transform: var(--type-label-case); letter-spacing: var(--type-label-spacing); color: var(--color-muted); }
+label > input, label > select, label > textarea { font: 400 var(--type-text-size) / 1.4 var(--font-body); letter-spacing: var(--type-letter-spacing); text-transform: none; color: var(--color-text); }
+label > input[readonly], label > textarea[readonly] { font-family: var(--font-mono); font-size: 0.87em; }
+.row { display: flex; gap: var(--space-2); align-items: end; flex-wrap: wrap; }
 .row > .grow { flex: 1 1 160px; }
+/* Several choices of which one holds: the one that holds has the band and an underline of ink. */
+.segments { display: inline-flex; border: var(--border-width) solid var(--color-frame); border-radius: var(--radius-md); overflow: hidden; }
+.segments > button { border: 0; border-radius: 0; background: var(--color-surface); min-height: calc(var(--control-h) - 2 * var(--border-width)); }
+.segments > button + button { border-left: var(--border-width) solid var(--color-border); }
+.segments > button[aria-pressed="true"] { background: var(--color-band); box-shadow: inset 0 -2px 0 var(--color-text); }
+.segments > button:focus-visible { outline-offset: -3px; }
+
+/* ---- Paper: a panel is an opaque surface with a border and, where the theme has them, four corner marks */
+.panel, .card {
+  --tick: linear-gradient(var(--color-tick), var(--color-tick));
+  position: relative; color: var(--color-text);
+  border: var(--border-width) solid var(--color-edge); border-radius: var(--radius-sm); box-shadow: var(--shadow-sm);
+  background:
+    var(--tick) left 3px top 3px / var(--tick-size) 1px no-repeat, var(--tick) left 3px top 3px / 1px var(--tick-size) no-repeat,
+    var(--tick) right 3px top 3px / var(--tick-size) 1px no-repeat, var(--tick) right 3px top 3px / 1px var(--tick-size) no-repeat,
+    var(--tick) left 3px bottom 3px / var(--tick-size) 1px no-repeat, var(--tick) left 3px bottom 3px / 1px var(--tick-size) no-repeat,
+    var(--tick) right 3px bottom 3px / var(--tick-size) 1px no-repeat, var(--tick) right 3px bottom 3px / 1px var(--tick-size) no-repeat,
+    var(--color-surface);
+}
+.panel { padding: var(--space-3) var(--space-4); }
+/* A panel's first label is its header band. */
+.panel > .label:first-child, .panel-head {
+  display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2);
+  margin: calc(-1 * var(--space-3)) calc(-1 * var(--space-4)) var(--space-3); padding: var(--space-1) var(--space-4);
+  background: var(--color-band); border-bottom: var(--border-width) solid var(--color-border);
+  border-radius: calc(var(--radius-sm) - var(--border-width)) calc(var(--radius-sm) - var(--border-width)) 0 0;
+}
+/* A number worth a glance. */
+.stat { font: 600 1.6rem / 1.2 var(--font-mono); font-variant-numeric: tabular-nums; letter-spacing: 0; }
+/* Rows: one list of things, a hairline under each. */
+.rows { list-style: none; margin: 0; padding: 0; }
+.rows > li { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) 0; min-width: 0; }
+.rows > li + li { border-top: var(--border-width) solid var(--color-border); }
+.rows > li > .grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.rows > li[aria-selected="true"] { background: var(--color-tint); box-shadow: inset 2px 0 0 var(--color-accent); }
+table.data { border-collapse: separate; border-spacing: 0; width: 100%; background: var(--color-surface); }
+table.data th, table.data td { padding: var(--space-1) var(--space-2); border-bottom: var(--border-width) solid var(--color-border); text-align: left; vertical-align: top; }
+table.data th { font: 500 var(--type-label-size) / 1.4 var(--font-label); text-transform: var(--type-label-case); letter-spacing: var(--type-label-spacing); color: var(--color-muted); background: var(--color-band); }
+/* A state: always its word, with a mark whose shape differs too. */
+.badge {
+  display: inline-flex; align-items: center; gap: 5px; padding: 0 6px; white-space: nowrap;
+  border: var(--border-width) solid var(--color-border); border-radius: var(--radius-sm); background: var(--color-surface);
+  font: 500 var(--type-label-size) / 1.6 var(--font-label); text-transform: var(--type-label-case); letter-spacing: var(--type-label-spacing); color: var(--color-muted);
+}
+.badge:is(.good, .bad, .warn, .ring)::before { content: ""; width: 6px; height: 6px; flex: none; border-radius: var(--radius-full); background: var(--dot, var(--color-muted)); }
+.badge.good { --dot: var(--color-success); }
+.badge.bad { --dot: var(--color-error); }
+.badge.bad::before { border-radius: 0; }
+.badge.warn { --dot: var(--color-warning); }
+.badge.warn::before { border-radius: 0; transform: rotate(45deg); }
+.badge.ring::before { background: transparent; border: 1.5px solid var(--color-muted); }
+.empty { border: var(--border-width) dashed var(--color-edge); border-radius: var(--radius-sm); padding: var(--space-5); color: var(--color-muted); }
+
+/* A finger gets a target of 44px, and a field 16px of text so the browser does not zoom into it. */
+@media (pointer: coarse) {
+  button, .button, input:not([type="checkbox"], [type="radio"], [type="range"]), select { min-height: var(--touch-target); }
+  .segments > button { min-height: calc(var(--touch-target) - 2 * var(--border-width)); }
+  input, select, textarea, label > input, label > select, label > textarea { font-size: max(16px, var(--type-text-size)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 0s !important; animation-duration: 0s !important; }
+}

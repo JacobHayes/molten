@@ -246,3 +246,30 @@ test("a device link is used once, by the gateway alone, with its code", async ()
   assert.equal(used.fields.who, "p-ada");
   assert.notEqual((await move(system(), "DeviceLink", "d1", "redeem", { code: secret })).http, 200);
 });
+
+test("an admin says what a place looks like, anyone in it says so for themselves, and a theme is its author's to change", async () => {
+  const invite = code();
+  const dan = person("p-dan");
+  await move(ada, "Place", "home", "invite", { code: invite, role: "viewer" });
+  assert.equal((await move(cat, "Place", "home", "join", { code: invite, name: "Cat" })).http, 200);
+
+  const kept = await move(cat, "Theme", "t1", "keep", { place: "home", title: "Dusk", tokens: JSON.stringify({ tokens: { "color-accent": "#aa3300" } }) });
+  assert.equal(kept.http, 200);
+  assert.equal(kept.fields.by, "p-cat");
+  assert.equal((await read(dan, "Theme", "t1")).fields.title, "Dusk", "a theme is anyone's to read");
+  await refused(move(ada, "Theme", "t1", "revise", { title: "Mine", tokens: "{}" }), ada, "Theme", "t1");
+  await refused(move(cat, "Theme", "t1", "revise", { title: "Dusk", tokens: "x".repeat(8001) }), ada, "Theme", "t1");
+  assert.equal((await move(cat, "Theme", "t1", "revise", { title: "Dusk", tokens: "{}" })).fields.tokens, "{}");
+
+  await refused(move(cat, "Place", "home", "set_theme", { theme: "molten/t1" }), ada, "Place", "home");
+  assert.equal((await move(ada, "Place", "home", "set_theme", { theme: "molten/t1" })).fields.theme, "molten/t1");
+  await refused(move(dan, "Place", "home", "look", { theme: "ember", mode: "dark" }), ada, "Place", "home");
+  await refused(move(cat, "Place", "home", "look", { theme: "ember", mode: "sideways" }), ada, "Place", "home");
+  const looked = await move(cat, "Place", "home", "look", { theme: "ember", mode: "dark" });
+  assert.deepEqual(looked.fields.looks, { "p-cat": { theme: "ember", mode: "dark" } });
+  assert.equal(looked.fields.theme, "molten/t1", "their own look leaves the place's as it was");
+
+  assert.equal((await move(cat, "Theme", "t1", "retire")).fields.status, "Retired");
+  await refused(move(cat, "Theme", "t1", "revise", { title: "Back", tokens: "{}" }), ada, "Theme", "t1");
+  assert.deepEqual((await move(ada, "Place", "home", "remove", { who: "p-cat" })).fields.looks, {}, "whoever is out leaves no look behind");
+});

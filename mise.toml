@@ -32,3 +32,8 @@ run = "node --test system/"
 description = "End to end, headless: fresh install, two people, one app"
 depends = ["kernel"]
 run = ["npm ci --silent", "node e2e/e2e.mjs"]
+
+[tasks.shots]
+description = "Pictures of every screen in both themes' schemes, on a desktop and a phone, into docs/screenshots/theme/"
+depends = ["kernel"]
+run = ["npm ci --silent", "node e2e/shots.mjs"]

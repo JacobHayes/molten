@@ -138,6 +138,20 @@ test("an agent acts in the forge's other apps only for an app that an admin trus
   assert.match(inOne.reply, /cannot reach ledger/, "a run that is not wide touches the app that asked and no other");
 });
 
+test("what a model says before its tools is kept as steps in order, and what it says after the last one is the answer", async () => {
+  const told = await run(ada, { text: 'Think aloud and add "Plants"' });
+  assert.equal(told.status, "Done");
+  assert.deepEqual(told.steps.map((s) => s.tool), ["", "", "use_app"], "each thing it said is a step with no tool, before the tool it led to");
+  const said = told.steps.filter((s) => s.tool === "").map((s) => s.said);
+  assert.ok(said.every((words) => words.length > 0 && !told.reply.includes(words)), "and none of it is in the answer");
+  assert.ok(told.reply.includes("Plants"), "the answer is what came after the last tool");
+
+  const quiet = await run(ada, { text: 'Think aloud and add "Ferns" and say no more' });
+  assert.equal(quiet.status, "Done");
+  assert.equal(quiet.reply, quiet.steps.filter((s) => s.tool === "").at(-1).said, "a model that says nothing after its last tool answered before it");
+  assert.equal((await run(ada, { text: 'Add "Moss"' })).steps.length, 1, "a model that only answers has no such steps");
+});
+
 test("a thread that somebody keeps is paid for by its owner, whoever asks, and each asker's agent does what that asker may", async () => {
   await move(ada, "Thread", "t9", "open", { forge: "home", app: "chores" });
   await run(ada, { text: "Remember the heron", thread: "t9" });

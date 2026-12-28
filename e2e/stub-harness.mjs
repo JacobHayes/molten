@@ -19,12 +19,15 @@ export const checkConnection = async (connection) => (connection.secret === "a k
 export function createBackend(connection) {
   return {
     async run({ prompt, history = [], mcpUrl, onEvent = () => {} }) {
-      const text = await answer({ prompt, history, mcpUrl, connection });
       // In pieces, with a pause, so that whoever watches sees it grow.
-      for (const piece of text.match(/[\s\S]{1,40}/g) ?? []) {
-        onEvent({ type: "text", text: piece });
-        if (/slowly/i.test(prompt)) await new Promise((r) => setTimeout(r, 400));
-      }
+      const say = async (words) => {
+        for (const piece of words.match(/[\s\S]{1,40}/g) ?? []) {
+          onEvent({ type: "text", text: piece });
+          if (/slowly/i.test(prompt)) await new Promise((r) => setTimeout(r, 400));
+        }
+      };
+      const text = await answer({ prompt, history, mcpUrl, connection, say, onEvent });
+      await say(text);
       const usage = { inputTokens: prompt.length, outputTokens: text.length };
       onEvent({ type: "usage", ...usage });
       onEvent({ type: "stop", stopReason: "end_turn" });
@@ -33,9 +36,11 @@ export function createBackend(connection) {
   };
 }
 
-async function answer({ prompt, history, mcpUrl, connection }) {
+async function answer({ prompt, history, mcpUrl, connection, say, onEvent }) {
   let calls = 0;
   const tool = async (name, args) => {
+    // As a harness says it: the text that came before this was said on the way, and is not the answer.
+    onEvent({ type: "tool_call", id: `call-${calls + 1}`, title: name, status: "in_progress", input: args });
     const answer = await fetch(mcpUrl, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: ++calls, method: "tools/call", params: { name, arguments: args } }) });
     const { result } = await answer.json();
     return { ok: !result.isError, text: result.content.map((c) => c.text).join("\n") };
@@ -58,6 +63,15 @@ async function answer({ prompt, history, mcpUrl, connection }) {
   if (called) {
     const made = await tool("construct_app", { temper: file("apps/chores/chores.blood").replace('name: "chores"', `name: "${called[1]}"`), why: "They asked for it." });
     return made.ok ? `I built ${called[1]}.` : `I could not build it: ${made.text}`;
+  }
+  // A model that says what it is about to do before each tool, and then answers, or says nothing more.
+  const aloud = prompt.match(/think aloud and add "(.+?)"( and say no more)?/i);
+  if (aloud) {
+    await say("I will look at what the app holds first.");
+    await tool("inspect_app", { app: "chores" });
+    await say(aloud[2] ? `Here is "${aloud[1]}", added as you asked.` : "Now I will add it.");
+    const made = await tool("use_app", { app: "chores", thing: "Chore", move: "add", input: { title: aloud[1] }, why: "They asked for it." });
+    return aloud[2] ? "" : made.ok ? `Added "${aloud[1]}".` : "You may not add chores here.";
   }
   const add = prompt.match(/add "(.+)"/i);
   if (add) {

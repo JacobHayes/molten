@@ -81,7 +81,8 @@ export async function runNative(provider, { system = "", prompt, history = [], m
       emit({ type: "usage", ...usage });
       if (said.toolCalls.length === 0 || said.stopReason !== "end_turn") return end(said.stopReason);
       messages.push({ role: "assistant", text: said.text, raw: said.raw });
-      // What the model says between tools is part of its answer, on lines of its own.
+      // What the model says before a tool is on lines of its own in `text`. Whoever follows the events can tell
+      // it from the answer: it is the text that comes before a `tool_call`.
       if (said.text && !text.endsWith("\n")) { text += "\n\n"; emit({ type: "text", text: "\n\n" }); }
       for (const call of said.toolCalls) {
         emit({ type: "tool_call", id: call.id, title: call.name, status: "in_progress", input: call.input });

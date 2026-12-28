@@ -21,6 +21,8 @@ So the shell keeps only what a page could not be trusted with, and what has to b
   with the address it may be sent to (below).
 - **The frames and the bridge** (`bridge.js`): the shell makes each call a page asks for, for that frame's app and
   as whoever is looking.
+- **A page of one app inside a page of another** (below): a page that passed another app's calls on could act in
+  that app, so the shell shows the other page itself.
 
 ## Secrets
 
@@ -79,3 +81,34 @@ A page in the ask slot usually asks for model runs ([model-runs.md](model-runs.m
 `molten.navigate({ settings: true })` to send somebody to connect a model, and `molten.looking()` for the app and
 page that are open above it. It gets no more rights than any page: its runs reach beyond its own app only if an
 admin let that app's agent act forge-wide.
+
+## A page inside a page
+
+A page can have a page of another app of its forge shown inside it, live: a chores widget in an agent's answer, a
+calendar beside a plan.
+
+```js
+const stop = molten.embed({ app: "chores", page: "glance" }, element, { onOpen, onHeight, onGone });
+```
+
+- The page gives only the room: `element`, an empty box of its own, as wide and tall as it likes.
+- The shell shows the other app's page over that room, in a sandboxed frame of its own, with that app's own
+  context and pass, fetched with the viewer's own token for it: exactly as it shows a widget on the home screen.
+  The embedding page passes on none of its calls and learns nothing of its records. All it hears is what was found
+  (`onOpen({ page, kind })`), how tall the page wants to be (`onHeight`, as a widget says it with `molten.resize`;
+  without `onHeight` the bridge makes `element` that tall), and that it is gone (`onGone({ code, why })`).
+- `{ app }` with no page is the app's widget, or its main page if it has none. The page shown is told its `kind` is
+  `embed`, and can have nothing shown inside itself.
+- The bridge says where the room is in the page's viewport whenever that changes, and what it is scrolled under.
+  The shell keeps the frame there, cut to the embedding page's own frame and to that, so it is never drawn outside
+  the page that asked or over the shell. While something of the embedding page lies over the room (a menu, a
+  sheet), the frame is out of sight.
+- Only apps of the same forge, only for somebody who may open the page themselves, and 8 at a time in one frame
+  (`too_many_embeds`). It ends when `element` leaves the document, when `stop()` is called, or when the embedding
+  frame goes or leaves its page.
+
+The embedding page decides where the room is and how much of it shows, so it could show a part of another app's
+page under words of its own. The apps of a forge are the forge's own, and an agent's answer names only which app
+and page is shown.
+
+The Agent app does this for a fenced `molten-widget` block in an answer, and keeps only those near the screen live.

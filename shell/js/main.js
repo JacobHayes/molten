@@ -282,6 +282,14 @@ function frameContext(forge, app, kind) {
       go(`#/f/${now.id}${to ? `/${to}${page ? `/${page}` : ""}` : ""}`);
     },
     extra: { looking: () => lookingAt },
+    // What a page may have shown inside it (frames.js): a page of an app of this same forge, which the viewer is
+    // then given as themselves. With no page named it is the app's widget, or else its main page.
+    embed: ({ app: to, page }) => {
+      const known = (forgeOf(forge.id) ?? forge).fields.apps.includes(to) ? state.catalog.get(to) : null;
+      const found = !known || known.building || known.missing ? null : page ? known.pages.find((p) => p.name === page) : known.pages.find((p) => p.kind === "widget") ?? (known.main ? { kind: "page" } : null);
+      if (!found) throw { status: 404, code: "no_such_page", why: "this forge has no such page" };
+      return { ctx: frameContext(forge, to, "embed"), page: found.name, kind: found.kind, title: found.title || titled(to) };
+    },
     hello: async () => {
       const now = forgeOf(forge.id) ?? forge;
       const { members, names } = now.fields;

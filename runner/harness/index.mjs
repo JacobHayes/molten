@@ -3,7 +3,7 @@
 // A connection is plain data, `{ kind, ...settings, secret }`. `createBackend(connection).run(...)` runs one
 // prompt and reports what happens as events in the words of ACP's `session/update`:
 //
-//   { type: "text", text }   { type: "thought", text }
+//   { type: "text", text, message? }   { type: "thought", text }      (`message`: which message of the agent's, where it says)
 //   { type: "tool_call", id, title, status, input }   { type: "tool_call_update", id, status, output }
 //   { type: "usage", ... }   { type: "stop", stopReason, error }
 //

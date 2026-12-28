@@ -96,7 +96,7 @@ const wordsOf = (content) => (content?.type === "text" ? content.text : "");
 /** One `session/update` as the events of this harness. */
 function eventsOf(update) {
   switch (update.sessionUpdate) {
-    case "agent_message_chunk": return [{ type: "text", text: wordsOf(update.content) }];
+    case "agent_message_chunk": return [{ type: "text", text: wordsOf(update.content), ...(update.messageId ? { message: update.messageId } : {}) }];
     case "agent_thought_chunk": return [{ type: "thought", text: wordsOf(update.content) }];
     case "tool_call": return [{ type: "tool_call", id: update.toolCallId, title: update.title ?? "", status: update.status ?? "pending", kind: update.kind, input: update.rawInput }];
     case "tool_call_update": {

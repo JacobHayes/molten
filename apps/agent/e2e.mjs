@@ -36,8 +36,11 @@ async function browserOf(link, options = {}) {
   return page;
 }
 const shot = async (page, name) => { if (shots) await page.screenshot({ path: join(shots, `${name}.png`) }); };
-const stage = (page) => page.frameLocator("main.stage iframe");
-const strip = (page) => page.frameLocator("[data-slot-ask] iframe");
+// The frames of the pages themselves. What a page has the shell show inside it is in frames beside them.
+const stage = (page) => page.frameLocator("main.stage > div > iframe");
+const strip = (page) => page.frameLocator("[data-slot-ask] > iframe");
+/** The frame in which the shell shows another app's page inside the page on the stage, or in the strip. */
+const embedded = (page, where = "main.stage") => page.locator(`${where} .embed[data-shown] iframe`);
 /** The app's page as a frame, to run something in. */
 const frameOf = async (page, selector) => (await page.locator(selector).elementHandle()).contentFrame();
 const openAgent = async (page) => { await page.goto(`${HOME}/${APP}`); await stage(page).locator("#compose").waitFor(); };
@@ -69,7 +72,7 @@ try {
   await up.connect(up.ada, { secret: "adas-key" });
   await ada.goto(HOME);
   await strip(ada).locator("#strip-form input").waitFor();
-  const slot = ada.locator("[data-slot-ask] iframe");
+  const slot = ada.locator("[data-slot-ask] > iframe");
   const atHome = (await slot.boundingBox()).height;
   await openAgent(ada);
   await stage(ada).locator("#no-provider").waitFor({ state: "hidden" });
@@ -79,7 +82,7 @@ try {
   await until("the strip having no height of its own", () => strip(ada).locator("html").evaluate((root) => root.getBoundingClientRect().height === 0));
   assert.ok(((await slot.boundingBox())?.height ?? 0) <= atHome, "and its frame is no taller than the shell's least");
   step("on the Agent app's own screen the strip is empty, and only the page's box asks");
-  const inPage = await frameOf(ada, "main.stage iframe");
+  const inPage = await frameOf(ada, "main.stage > div > iframe");
   await inPage.evaluate(() => { window.heard = []; addEventListener("message", (event) => { try { window.heard.push(JSON.stringify(event.data)); } catch { window.heard.push("?"); } }); });
   assert.ok(await stage(ada).locator("#wide").isChecked(), "an app that the forge trusts acts across it unless the person says no");
 
@@ -175,7 +178,7 @@ try {
   await pointer.locator('[data-rich="widget"]').getByRole("button").click();
   await ada.waitForURL((url) => url.hash === "#/f/home/chores");
   await stage(ada).locator('[data-chore="Dishes"]').waitFor();
-  step("a reference to another app is a card that goes there, and the agent's moves are listed");
+  step("a reference to another app has a button that goes there, and the agent's moves are listed");
 
   // ---- Nothing hostile happened
   const said = [...await ada.evaluate(() => window.heard), ...await inPage.evaluate(() => window.heard).catch(() => [])];
@@ -184,6 +187,52 @@ try {
   const chores = await up.ask(up.person(up.ada), "GET", "tdata/Chore?$top=500", undefined, "chores");
   assert.deepEqual(chores.rows.map((row) => row.fields.title), ["Dishes"], "and nothing reached another app through the page");
   step("the hostile content in each did nothing");
+
+  // ---- Another app's page, live in an answer
+  await openAgent(ada);
+  const widget = stage(ada).locator(".turn").filter({ has: stage(ada).locator(".asked .text", { hasText: "Show me widget" }) });
+  await widget.locator(".room").evaluate((room) => room.scrollIntoView({ block: "center" }));
+  await embedded(ada).contentFrame().locator('[data-chore="Dishes"]').waitFor();
+  assert.equal(await widget.locator("iframe").count(), 0, "the other app's page is not in the Agent page: the shell shows it");
+  const near = (a, b) => ["x", "y", "width", "height"].every((side) => Math.abs(a[side] - b[side]) <= 2);
+  await until("the other page lying over the room left for it", async () => near(await embedded(ada).boundingBox(), await widget.locator(".room").boundingBox()));
+  await shot(ada, "07b-embedded");
+  await embedded(ada).contentFrame().locator('[data-chore="Dishes"] button').click();
+  await until("the chore being done in its own app", async () => (await up.ask(up.person(up.ada), "GET", "tdata/Chore?$top=500", undefined, "chores")).rows.some((row) => row.fields.title === "Dishes" && row.fields.status === "Done"));
+  step("a reference to another app shows its page live in the answer, and what is done there is done in that app");
+
+  // Scrolled half under the foot of the conversation, it is cut where the answer is cut, and out of sight it is gone.
+  const scroller = stage(ada).locator("#scroll");
+  const foot = await scroller.boundingBox();
+  const edge = foot.y + foot.height;
+  await scroller.evaluate((box, by) => { box.scrollTop -= by; }, edge - (await widget.locator(".room").boundingBox()).y - 25);
+  await until("the other page being cut at the edge of what it scrolls in", async () => {
+    const cut = await ada.locator("main.stage .embed[data-shown]").boundingBox();
+    return cut && Math.abs(cut.y + cut.height - edge) <= 2 && cut.height < 40;
+  });
+  await scroller.evaluate((box) => { box.scrollTop = 0; });
+  await ada.locator("main.stage .embed[data-shown]").waitFor({ state: "detached" });
+  const ghost = await ask(ada, "Show me ghost");
+  await ghost.locator('.ref[data-rich="widget"]').getByRole("button", { name: "Open" }).waitFor();
+  step("it stays inside what the answer scrolls in, and an app that is not in the forge is a card");
+
+  // ---- What a model says on its way is not the answer
+  const told = await ask(ada, 'Think aloud and add "Plants", slowly', { wait: false });
+  const aside = told.locator(".steps li[data-said]");
+  await aside.first().waitFor();
+  assert.equal(await told.getAttribute("data-status"), "Running", "what it says before a tool is shown while it works");
+  await told.and(stage(ada).locator('[data-status="Done"]')).waitFor();
+  const asides = await aside.allTextContents();
+  const answered = await told.locator(".md").textContent();
+  assert.ok(asides.length >= 2 && asides.every((words) => !answered.includes(words)), "and is no part of the answer");
+  assert.ok(await aside.first().isHidden(), "afterwards it is put away");
+  await shot(ada, "07c-narrated");
+  await told.locator(".how").click();
+  assert.ok(await aside.first().isVisible(), "and is there for whoever asks how it got there");
+  await shot(ada, "07d-how-it-got-there");
+  assert.equal(await told.locator(".steps li[data-outcome]").count(), 1, "in order with what the agent did");
+  await ada.goto(`${HOME}/chores`);
+  step("what a model says between its tools is shown while it works and kept behind the answer, which is what it said last");
 
   // ---- The strip, on another app's screen and on the home screen
   await strip(ada).locator("#strip-form input").waitFor();
@@ -268,7 +317,7 @@ try {
   const tried = await ask(bo, 'Add "Windows"');
   assert.equal(await tried.locator('.steps li[data-outcome="refused"]').count(), 1, "the asker's agent is refused what the asker is refused");
   const chores2 = await up.ask(up.person(up.ada), "GET", "tdata/Chore?$top=500", undefined, "chores");
-  assert.deepEqual(chores2.rows.map((row) => row.fields.title), ["Dishes"]);
+  assert.deepEqual(chores2.rows.map((row) => row.fields.title), ["Dishes", "Plants"]);
   await tried.scrollIntoViewIfNeeded();
   await shot(bo, "11-shared-dark");
   assert.ok(await stage(bo).locator("#owner-acts").isHidden());

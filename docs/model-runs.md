@@ -55,10 +55,16 @@ them may ask in it (`askers`).
 | `asker`, `forge`, `app`, `thread`, `wide`, `text`, `brief` | as asked; they never change |
 | `readers` | who else may read it: the people its thread is shared with, kept by the runner |
 | `payer` | whose provider connection paid: the thread's owner, or else the asker |
-| `reply` | what the model has written so far while `Running`; the answer when `Done`; why when `Failed` |
-| `steps` | each tool the agent used that changed or was refused something: `{ tool, app, outcome, said, ask }`, with `outcome` one of `ok`, `refused`, `failed` |
+| `reply` | while `Running`, what the model is writing now: the text since its last tool, which starts anew at each tool. The answer when `Done`: what it wrote after its last tool. Why when `Failed` |
+| `steps` | what the agent did, in order: `{ tool, app, outcome, said, ask }`. A step with a `tool` is a tool it used that changed or was refused something, with `outcome` one of `ok`, `refused`, `failed`. A step whose `tool` is `""` is something the model said on its way, before a tool: `said` holds it, up to 400 characters |
 | `connection`, `model` | which provider connection paid and which model answered |
 | `tokens_in`, `tokens_out` | what it used, where the provider says |
+
+Models often say what they are about to do before each tool ("I will read the manual first"). That is progress
+and not the answer, so it is not in `reply` at the end: it is a step, in order with the tools. A page shows the
+steps and the `reply` so far while a run goes on, and afterwards the `reply` with the steps beside it. A model that
+writes nothing after its last tool gave its answer before it, and that is the `reply`. A run keeps 100 steps at
+most, of which 40 may be things the model said.
 
 A run that nobody takes up within a minute, or whose runner goes quiet for two, fails by itself.
 

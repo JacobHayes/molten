@@ -1,11 +1,13 @@
 // The stand-in model of the checks (e2e/stub-harness.mjs), with a few more answers that show what the Agent app
-// draws: a pointer to another app, and one long reply with every kind of Markdown in it.
+// draws: another app's page shown in an answer, one that is not there, and one long reply with every kind of
+// Markdown in it.
 import * as stub from "../../e2e/stub-harness.mjs";
 
 export const { describeKinds, checkConnection } = stub;
 
 const MORE = {
   widget: "Chores is where that lives:\n\n```molten-widget\nchores\n```\n\nAnd this names nothing:\n\n```molten-widget\n../Not An App\n```",
+  ghost: "It would be here:\n\n```molten-widget\nno_such_app\n```",
   everything: [
     "## The week at a glance",
     "Three chores are **open** and one is *done*. The bins went out ~~Tuesday~~ Wednesday, see <https://example.com/bins>.",

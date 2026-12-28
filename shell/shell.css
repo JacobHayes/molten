@@ -142,6 +142,12 @@ label > .link { text-transform: none; }
 /* An app's own page */
 main.stage { flex: 1; display: flex; min-height: 0; }
 main.stage iframe { flex: 1; width: 100%; border: 0; background: transparent; }
+/* Pages of other apps that a page has the shell show inside it (frames.js): over the page's frame, and cut to it. */
+.embeds { position: absolute; overflow: hidden; pointer-events: none; z-index: 1; }
+.embed { position: absolute; overflow: hidden; visibility: hidden; pointer-events: none; }
+.embed[data-shown] { visibility: visible; pointer-events: auto; }
+.embed-page { position: absolute; left: 0; top: 0; width: 320px; height: 180px; }
+.embeds .embed-page iframe { display: block; flex: none; width: 100%; height: 100%; max-height: none; border: 0; border-radius: 0; background: transparent; }
 .frame-gone { padding: var(--space-5); color: var(--color-muted); }
 
 /* The ask slot: a page of one of the forge's apps, at the foot of every screen of the forge. The page says how

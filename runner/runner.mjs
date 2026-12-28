@@ -28,6 +28,8 @@ const here = dirname(fileURLToPath(import.meta.url));
 const RUN_MS = 10 * 60_000;
 /** How often what the model has written so far is written to the run. */
 const STREAM_MS = 800;
+/** How many of the things a model said between its tools are kept as steps of a run. */
+const SAID_MOST = 40;
 /** How many runs go on at once, how many of them for one forge, and how many more one person may have waiting. */
 const AT_ONCE = 4;
 const AT_ONCE_IN_FORGE = 2;
@@ -343,14 +345,21 @@ export async function startRunner({ gateway, node = "", mcp, port, tokens, harne
         brief,
       ].filter(Boolean).join("\n\n");
 
-      // What the model writes goes to the run as it comes, a few times a second at most.
+      // What the model writes goes to the run as it comes, a few times a second at most. Only what it writes
+      // after its last tool is the answer. What it said before each tool ("Now I will add it") is kept as a step
+      // with no tool, in order with the tools, and the reply starts anew.
       let written = "";
+      let before = ""; // the last thing it said before a tool
+      let heard = false;
+      let kept = 0;
+      let message;
       let sent = "";
       let streaming = Promise.resolve();
       let due = null;
       const flush = () => {
+        clearTimeout(due);
         due = null;
-        const now = short(written, 32000);
+        const now = written.trim() ? short(written, 32000) : "";
         if (now === sent) return;
         sent = now;
         streaming = streaming.then(() => move(id, "stream", { reply: now })).catch(() => {});
@@ -358,8 +367,19 @@ export async function startRunner({ gateway, node = "", mcp, port, tokens, harne
       const usage = { in: 0, out: 0 };
       const onEvent = (event) => {
         if (event.type === "text") {
+          heard = true;
+          // Two messages of an agent that follow each other are two paragraphs.
+          if (event.message !== message && written.trim() && !written.endsWith("\n")) written += "\n\n";
+          message = event.message;
           written += event.text;
           due ??= setTimeout(flush, STREAM_MS);
+        } else if (event.type === "tool_call") {
+          const words = written.trim();
+          written = "";
+          if (!words) return;
+          before = words;
+          if (kept++ < SAID_MOST) ctx.note({ tool: "", app: "", outcome: "ok", said: short(words, 400), ask: "" });
+          flush();
         } else if (event.type === "usage") {
           usage.in = Number(event.inputTokens ?? usage.in) || 0;
           usage.out = Number(event.outputTokens ?? usage.out) || 0;
@@ -376,7 +396,9 @@ export async function startRunner({ gateway, node = "", mcp, port, tokens, harne
       if (result.stopReason === "error" || result.stopReason === "cancelled") {
         throw new Error(result.errorCode === "not_signed_in" ? "The provider connection is not signed in on this machine." : result.error || "The model stopped without an answer.");
       }
-      const said = String(result.text ?? "").trim() || written.trim();
+      // A model that wrote nothing after its last tool said its answer before it. A harness that says nothing as
+      // it goes gives the answer whole.
+      const said = written.trim() || before || (heard ? "" : String(result.text ?? "").trim());
       const cut = result.stopReason === "max_tokens" ? "\n\n(The answer was cut short: the model reached its limit.)" : result.stopReason === "refusal" ? "\n\n(The model declined.)" : "";
       await move(id, "finish", { reply: short((said || "Done.") + cut, 32000), tokens_in: usage.in, tokens_out: usage.out });
       if (usage.in + usage.out > 0) await molten("POST", `${at}/App.tally`, { app, tokens: usage.in + usage.out }).catch((error) => log(`run ${id}: its tokens were not counted: ${error.message}`));

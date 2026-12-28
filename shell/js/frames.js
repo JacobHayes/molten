@@ -76,30 +76,138 @@ export function heightOf(height, mayVanish = false) {
   return mayVanish && asked <= 0 ? 0 : Math.max(60, Math.min(asked, 640));
 }
 
+// ---- A page of one app shown inside a page of another
+//
+// A page must not pass another app's calls on, or it could act in that app. So the page leaves room and asks the
+// shell (`molten.embed`), and the shell shows the other app's page itself: in a frame of its own, with that app's
+// own context and pass, exactly as it shows a widget. The frame lies over the room the page left, in a layer that
+// is cut to the box of the page's own frame, so it is never drawn outside that frame or over the shell. The page
+// says where the room is, in its own viewport, whenever that changes, and hears how tall the other page wants to
+// be. It hears nothing else of it.
+
+/** How many pages one frame may have shown inside it at a time. */
+const EMBEDS = 8;
+const EMBED_ID = /^[A-Za-z0-9_-]{1,64}$/;
+
+/** A rectangle that a page said, as `{ x, y, width, height }` in CSS pixels, or null if it is none. */
+function boxOf(said) {
+  const n = [said?.x, said?.y, said?.width, said?.height].map(Number);
+  if (!n.every(Number.isFinite) || n[2] < 0 || n[3] < 0) return null;
+  const within = (v) => Math.max(-100_000, Math.min(v, 100_000));
+  return { x: within(n[0]), y: within(n[1]), width: Math.min(n[2], 8000), height: Math.min(n[3], 8000) };
+}
+
+/**
+ * What the page in `iframe` may have shown inside it. `find({ app, page })` is the shell's word on what that
+ * names: `{ ctx, page, kind, title }`, or it throws. Answers with the calls of the bridge and a way to end it all.
+ */
+function embedsOf(iframe, container, host, find) {
+  const open = new Map(); // id -> { box, inner, unmount }
+  let layer = null;
+  let sized = null;
+  const tell = (id, more) => iframe.contentWindow?.postMessage({ molten: 1, event: { sub: id, ...more } }, "*");
+  const px = (n) => `${n}px`;
+  /** The layer lies exactly over what the page's frame shows. */
+  const fit = () => {
+    if (layer) Object.assign(layer.style, { left: px(iframe.offsetLeft + iframe.clientLeft), top: px(iframe.offsetTop + iframe.clientTop), width: px(iframe.clientWidth), height: px(iframe.clientHeight) });
+  };
+  const drop = (id) => {
+    const one = open.get(id);
+    if (!one) return;
+    open.delete(id);
+    one.unmount();
+    one.box.remove();
+    if (open.size > 0) return;
+    sized?.disconnect();
+    layer?.remove();
+    layer = sized = null;
+  };
+  const calls = {
+    "embed.open": ({ id, app, page }) => {
+      if (typeof id !== "string" || !EMBED_ID.test(id) || open.has(id)) throw { status: 400, code: "bad_name", why: "an embed needs an id of its own" };
+      if (open.size >= EMBEDS) throw { status: 429, code: "too_many_embeds", why: `a page shows ${EMBEDS} pages of other apps at most` };
+      const found = find({ app, page: page ?? undefined });
+      if (!layer) {
+        layer = Object.assign(document.createElement("div"), { className: "embeds" });
+        // The layer is placed against the box that holds the frame.
+        if (getComputedStyle(container).position === "static") container.style.position = "relative";
+        container.append(layer);
+        sized = new ResizeObserver(fit);
+        sized.observe(iframe);
+        sized.observe(container);
+        fit();
+      }
+      const inner = Object.assign(document.createElement("div"), { className: "embed-page" });
+      const box = Object.assign(document.createElement("div"), { className: "embed" });
+      box.dataset.embed = `${found.ctx.app}/${found.page ?? ""}`;
+      box.append(inner);
+      layer.append(box);
+      // A wheel or a finger over the page shown here would move nothing: this frame takes it, and what it lies
+      // over is another frame. So its bridge says how far, and the page that left the room scrolls by that.
+      const scrolled = ({ dy }) => { if (Number.isFinite(Number(dy))) tell(id, { scroll: Math.max(-4000, Math.min(Number(dy), 4000)) }); };
+      const unmount = mountFrame(inner, host, { ...found.ctx, embed: null, extra: { ...found.ctx.extra, scrolled } }, {
+        page: found.page, title: found.title,
+        onResize: (height) => tell(id, { height }),
+        onGone: (why) => { drop(id); tell(id, { gone: why }); },
+      });
+      open.set(id, { box, inner, unmount });
+      return { page: found.page ?? null, kind: found.kind };
+    },
+    // Where the room is: `rect` is the room, `clip` the part of the page's viewport it may be seen in (what the
+    // page scrolls it under is outside that), and `shown` is false while the room is not on the page's screen.
+    "embed.place": ({ id, rect, clip, shown }) => {
+      const one = open.get(id);
+      if (!one) return;
+      fit();
+      const room = boxOf(rect);
+      const frame = { x: 0, y: 0, width: iframe.clientWidth, height: iframe.clientHeight };
+      const cut = boxOf(clip) ?? frame;
+      const x = Math.max(room?.x ?? 0, cut.x, 0);
+      const y = Math.max(room?.y ?? 0, cut.y, 0);
+      const right = Math.min((room?.x ?? 0) + (room?.width ?? 0), cut.x + cut.width, frame.width);
+      const bottom = Math.min((room?.y ?? 0) + (room?.height ?? 0), cut.y + cut.height, frame.height);
+      const seen = shown !== false && room !== null && right - x >= 1 && bottom - y >= 1;
+      one.box.toggleAttribute("data-shown", seen);
+      // A page that is out of sight stays as wide and tall as it was, so that it does not lay itself out anew.
+      if (room && room.width >= 1 && room.height >= 1) Object.assign(one.inner.style, { width: px(room.width), height: px(room.height) });
+      if (!seen) return;
+      Object.assign(one.box.style, { left: px(x), top: px(y), width: px(right - x), height: px(bottom - y) });
+      Object.assign(one.inner.style, { left: px(room.x - x), top: px(room.y - y) });
+    },
+    "embed.close": ({ id }) => drop(id),
+  };
+  return { calls, close: () => { for (const id of [...open.keys()]) drop(id); } };
+}
+
 /**
  * Show a page of `ctx.app` in a sandboxed frame inside `container`: its main page, or the named page `page`.
  * Answers with a way to take it away again.
  */
-export function mountFrame(container, host, ctx, { page, title, onResize, mayVanish = false }) {
+export function mountFrame(container, host, ctx, { page, title, onResize, onGone, mayVanish = false }) {
   const iframe = document.createElement("iframe");
   // A link in a page opens in a tab of its own, which is an ordinary one: the page has no hold on it.
   iframe.setAttribute("sandbox", "allow-scripts allow-forms allow-modals allow-popups allow-popups-to-escape-sandbox");
   iframe.setAttribute("referrerpolicy", "no-referrer");
   iframe.title = title;
 
-  const transport = host.serve({ ...ctx, extra: { ...ctx.extra, resize: ({ height }) => onResize?.(heightOf(height, mayVanish)) } });
+  // A page may have the shell show pages of other apps of its forge inside its own box. One that is shown that way
+  // has none of its own.
+  const embeds = ctx.embed ? embedsOf(iframe, container, host, ctx.embed) : null;
+  const transport = host.serve({ ...ctx, extra: { ...ctx.extra, ...embeds?.calls, resize: ({ height }) => onResize?.(heightOf(height, mayVanish)) } });
   transport.onEvent((event) => iframe.contentWindow?.postMessage({ molten: 1, event }, "*"));
 
   const frame = { iframe, transport, pass: MoltenBridge.randomId(), entered: false };
   let gone = false;
   const unmount = () => {
     gone = true;
+    embeds?.close();
     transport.close();
     frames.delete(frame);
     iframe.remove();
   };
   const say = (text) => {
     unmount();
+    if (onGone) return onGone(text);
     const p = document.createElement("p");
     p.className = "frame-gone";
     p.textContent = text;

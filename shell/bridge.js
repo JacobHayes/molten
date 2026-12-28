@@ -2,12 +2,14 @@
 //
 //   <script src="/apps/molten/ui/bridge.js"></script>
 //   const me = await molten.ready;                         // { viewer: { id, name, role }, app, forge, people, kind }
+//                                                          // kind: "page", "widget", "ask", "home", or "embed" inside another page
 //   const stop = molten.watch("Chore", (rows) => draw(rows)); // every record of a type, and again on each change
 //   await molten.move("Chore", id, "finish", {}, { optimistic: (f) => ({ ...f, status: "Done" }) });
 //   const [add] = await molten.can([{ record: "Chore", move: "add", input: { title: "x" } }]);
 //   await molten.agent.run({ text: "Sort these by who is free", thread: "main" });   // a model run: docs/model-runs.md
 //   molten.agent.watch("main", (runs) => draw(runs));
 //   molten.onTheme((theme) => redraw(theme.mode));         // only for what CSS cannot follow, like a canvas
+//   const stop = molten.embed({ app: "chores", page: "glance" }, element);   // another app's page, live, where `element` is
 //
 // The bridge also puts the forge's theme on the page: the custom properties of /apps/molten/ui/page.css, now and
 // whenever somebody picks another. A page that is written with those names needs to do nothing.
@@ -65,6 +67,61 @@
           if (!had || row.position >= had.position) w.rows.set(row.id, row);
         }
       }
+    }
+
+    // ---- Pages of other apps that the shell shows inside this one: where each one's room is, said as it changes
+    const embeds = new Map(); // id -> { element, open, sent, seen, born, under, looked, stop }
+    let placing = 0;
+    const cut = (a, b) => ({ left: Math.max(a.left, b.left), top: Math.max(a.top, b.top), right: Math.min(a.right, b.right), bottom: Math.min(a.bottom, b.bottom) });
+    const round = (n) => Math.round(n * 4) / 4;
+    /** Where a room is in this page's viewport, the part of the viewport it shows through, and whether it shows. */
+    function roomOf(one) {
+      const el = one.element;
+      const r = el.getBoundingClientRect();
+      // What the room is scrolled under is found now and then: the boxes above it that cut what is in them.
+      if (!one.under || Date.now() - one.looked > 500) {
+        one.looked = Date.now();
+        one.under = [];
+        for (let up = el.parentElement; up && up !== document.documentElement; up = up.parentElement) {
+          const style = getComputedStyle(up);
+          if (style.overflowX !== "visible" || style.overflowY !== "visible") one.under.push(up);
+        }
+      }
+      let clip = { left: 0, top: 0, right: document.documentElement.clientWidth, bottom: document.documentElement.clientHeight };
+      for (const up of one.under) {
+        const b = up.getBoundingClientRect();
+        clip = cut(clip, { left: b.left + up.clientLeft, top: b.top + up.clientTop, right: b.left + up.clientLeft + up.clientWidth, bottom: b.top + up.clientTop + up.clientHeight });
+      }
+      const seen = cut(clip, r);
+      let shown = r.width >= 1 && r.height >= 1 && seen.right - seen.left >= 1 && seen.bottom - seen.top >= 1 && getComputedStyle(el).visibility !== "hidden";
+      // Whatever of this page lies over the room would be under the other page, so the other page gives way.
+      for (let i = 0; shown && i < 9; i++) {
+        const hit = document.elementFromPoint(seen.left + (seen.right - seen.left) * (0.1 + 0.4 * (i % 3)), seen.top + (seen.bottom - seen.top) * (0.1 + 0.4 * Math.floor(i / 3)));
+        if (hit && hit !== el && !el.contains(hit) && !hit.contains(el)) shown = false;
+      }
+      return {
+        rect: { x: round(r.left), y: round(r.top), width: round(r.width), height: round(r.height) },
+        clip: { x: round(clip.left), y: round(clip.top), width: round(Math.max(0, clip.right - clip.left)), height: round(Math.max(0, clip.bottom - clip.top)) },
+        shown,
+      };
+    }
+    function place() {
+      placing = 0;
+      for (const [id, one] of embeds) {
+        if (!one.element.isConnected) {
+          // A room that was in the document and has left it is over, and so is one that never came.
+          if (one.seen || Date.now() - one.born > 10_000) one.stop();
+          continue;
+        }
+        one.seen = true;
+        if (!one.open) continue;
+        const room = roomOf(one);
+        const said = JSON.stringify(room);
+        if (said === one.sent) continue;
+        one.sent = said;
+        transport.call("embed.place", { id, ...room }).catch(() => {});
+      }
+      if (embeds.size > 0) placing = requestAnimationFrame(place);
     }
 
     const api = {
@@ -207,6 +264,52 @@
         status: (thread) => transport.call("agent.status", { thread }),
       },
 
+      /**
+       * Show a page of another app of this forge inside this page, live: `{ app, page }`, or `{ app }` for that
+       * app's widget (its main page if it has none). The page gives the room: `element`, an empty box of its own.
+       * The shell shows the other page over that room, in a frame of its own in which it is the viewer's as in any
+       * other, and keeps it there as this page scrolls and changes; this page passes on none of its calls and
+       * learns nothing of its records. It is cut to this page's frame and to whatever `element` is scrolled under,
+       * and it is out of sight while something of this page lies over the room. It ends when `element` leaves the
+       * document, or with the function this answers with.
+       *
+       * `onOpen({ page, kind })` says what was found (`kind` is "widget" or "page"). `onHeight(px)` says how tall
+       * the other page wants to be, as a widget says it; without it `element` is made that tall. `onGone({ code,
+       * why })` says that it is not shown, or no longer: the app or page is not in this forge or not the viewer's
+       * to open, or this page shows too many (8 at most, `too_many_embeds`).
+       */
+      embed({ app, page }, element, { onOpen, onHeight, onGone } = {}) {
+        const id = `e${++count}`;
+        const one = { element, sent: "", seen: false, born: Date.now(), under: null, looked: 0 };
+        const stop = () => {
+          if (!embeds.delete(id)) return;
+          handlers.delete(id);
+          transport.call("embed.close", { id }).catch(() => {});
+        };
+        const gone = (error) => {
+          if (!embeds.delete(id)) return;
+          handlers.delete(id);
+          onGone?.({ code: error?.code ?? "gone", why: error?.why ?? (typeof error === "string" ? error : "it could not be shown") });
+        };
+        one.stop = stop;
+        embeds.set(id, one);
+        handlers.set(id, (event) => {
+          if (event.gone !== undefined) return gone(String(event.gone));
+          // A wheel or a finger over the other page: what the room scrolls in moves by as much.
+          if (typeof event.scroll === "number") return one.under?.find((up) => up.scrollHeight > up.clientHeight)?.scrollBy(0, event.scroll);
+          if (typeof event.height !== "number") return;
+          if (onHeight) onHeight(event.height);
+          else element.style.height = `${event.height}px`;
+        });
+        transport.call("embed.open", { id, app, page: page ?? null }).then((found) => {
+          if (!embeds.has(id)) return transport.call("embed.close", { id }).catch(() => {});
+          one.open = true;
+          onOpen?.(found);
+        }, gone);
+        if (!placing) placing = requestAnimationFrame(place);
+        return stop;
+      },
+
       /** Go to a page of this forge: `{ app, page }`, `{ settings: true }` or `{}` for its home. */
       navigate: (to = {}) => transport.call("navigate", to),
 
@@ -292,12 +395,50 @@
     };
   }
 
+  /**
+   * In a page that is shown inside another (`embed`): a wheel or a finger that this page has nothing to scroll
+   * with is said to the shell, so that the page around it scrolls as if this one were part of it.
+   */
+  function passScroll(transport) {
+    const takes = (target, dy) => {
+      for (let n = target; n && n.nodeType === 1; n = n.parentElement) {
+        if (n.scrollHeight <= n.clientHeight + 1 || (dy < 0 ? n.scrollTop <= 0 : n.scrollTop + n.clientHeight >= n.scrollHeight - 1)) continue;
+        if (n === document.scrollingElement || /auto|scroll/.test(getComputedStyle(n).overflowY)) return true;
+      }
+      return false;
+    };
+    let owed = 0;
+    let due = 0;
+    const pass = (target, dy) => {
+      if (!dy || takes(target, dy)) return;
+      owed += dy;
+      due ||= requestAnimationFrame(() => {
+        transport.call("scrolled", { dy: owed }).catch(() => {});
+        owed = due = 0;
+      });
+    };
+    addEventListener("wheel", (event) => {
+      if (!event.defaultPrevented && !event.ctrlKey) pass(event.target, event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? innerHeight : 1));
+    }, { passive: true });
+    // Where the finger is on the screen, since this page moves under it as the other one scrolls.
+    let at = null;
+    addEventListener("touchstart", (event) => { at = event.touches.length === 1 ? event.touches[0].screenY : null; }, { passive: true });
+    addEventListener("touchmove", (event) => {
+      if (at === null || event.touches.length !== 1) return;
+      const y = event.touches[0].screenY;
+      pass(event.target, at - y);
+      at = y;
+    }, { passive: true });
+  }
+
   window.MoltenBridge = { create, randomId };
   if (window.parent !== window) {
     const looks = followTheme();
-    window.molten = Object.defineProperties(create(frameTransport()), {
+    const transport = frameTransport();
+    window.molten = Object.defineProperties(create(transport), {
       theme: { get: () => looks.theme, enumerable: true },
       onTheme: { value: looks.onTheme, enumerable: true },
     });
+    window.molten.ready.then((me) => { if (me.kind === "embed") passScroll(transport); }, () => {});
   }
 })();

@@ -8,6 +8,7 @@
 import { mountFrame, setLook } from "./frames.js";
 import { Host } from "./host.js";
 import { models } from "./models.js";
+import { picture } from "./qr.js";
 import { secrets } from "./secrets.js";
 import { Session } from "./session.js";
 import { apply, BUILT_IN, compile, DEFAULT, message, MODES } from "./theme.js";
@@ -130,14 +131,26 @@ async function attempt(work, button) {
 // A form that was drawn again while what it sent was on its way: the form that stands where it stood.
 const heirs = new WeakMap();
 
+/** What tells one form of a screen from another: the part it is in, and the fields it has. */
+const formed = (f) => `${f.closest("[data-keep]")?.dataset.keep ?? ""}|${[...f.elements].map((el) => el.name).filter(Boolean).join(",")}`;
+// The forms whose sending is on its way. A second press does nothing until the first is answered, also when the
+// screen was drawn again in between and the button is a new one.
+const sending = new Set();
+
 const form = (onsubmit, ...kids) => h("form", { onsubmit: (e) => {
   e.preventDefault();
+  const which = formed(e.target);
+  if (sending.has(which)) return;
+  sending.add(which);
   // Once it is sent, what was typed is no longer waiting: not in this form, and not in the one that took its
   // place if the screen was drawn again meanwhile.
   attempt(async () => {
     await onsubmit(Object.fromEntries(new FormData(e.target)), e.target);
     for (let sent = e.target; sent; sent = heirs.get(sent)) sent.reset();
-  }, e.submitter);
+  }, e.submitter).finally(() => {
+    sending.delete(which);
+    for (const f of $app.querySelectorAll("form")) if (formed(f) === which) for (const b of f.querySelectorAll("button:not([type=button])")) b.disabled = false;
+  });
 } }, kids);
 
 // ---- Where we are
@@ -176,8 +189,7 @@ const SETTINGS = "/-/settings";
 const MANAGE = "/-/manage";
 
 function currentForge(r) {
-  const wanted = r.forge ?? localStorage.getItem("molten.forge");
-  return forgeOf(wanted) ?? state.forges[0] ?? null;
+  return forgeOf(r.forge) ?? forgeOf(localStorage.getItem("molten.forge")) ?? state.forges[0] ?? null;
 }
 
 // ---- Screens for one thing
@@ -663,10 +675,11 @@ function forgeLook(forge) {
 
 // ---- The bar, and the menu behind your own name
 
-function meMenu(forge) {
+function meMenu(forge, inApp = false) {
   const name = forge.fields.names[me()];
   const link = state.shown.device;
-  return h("details", { class: "menu" },
+  // Beside an app's own name and tabs there is less room, so on a narrow screen the initials stand for the name.
+  return h("details", { class: inApp ? "menu in-app" : "menu" },
     h("summary", { class: "button", "aria-label": "You" }, h("span", { class: "face" }, initials(name)), h("span", { class: "me-name" }, name)),
     h("div", { class: "sheet", "data-keep": "menu" },
       h("nav", { class: "ways" },
@@ -681,7 +694,7 @@ function meMenu(forge) {
         await sys.move("DeviceLink", id, "offer", { code });
         state.shown.device = `${location.origin}${location.pathname}#device=${id}.${code}`;
       }, e.target) }, "Sign in another device"),
-      link && [h("p", { class: "quiet" }, "Open this on the other device within ten minutes. It works once."), linkField(link)],
+      link && [h("p", { class: "quiet" }, "Open this on the other device within ten minutes: point its camera here, or send it the link. It works once."), picture(link, "The link to sign in with, as a QR code"), linkField(link)],
       state.mayFound && form(({ title }) => found(title, name),
         h("div", { class: "row" }, h("label", { class: "grow" }, "A new forge", h("input", { name: "title", required: true, maxlength: 60, placeholder: "Its name" })), h("button", null, "Make it"))),
       h("button", { type: "button", class: "plain", onclick: (e) => attempt(() => {
@@ -785,7 +798,7 @@ function homeScreen(forge) {
     ];
   }
   return [
-    h("header", { class: "bar" }, mark(), h("div", { class: "grow" }, forgeSwitch(forge)), inboxButton(forge), meMenu(forge)),
+    h("header", { class: "bar" }, mark(), h("div", { class: "grow where" }, forgeSwitch(forge), filled && appsWay(forge)), inboxButton(forge), meMenu(forge, !!filled)),
     inboxSlot(forge),
     h("main", { class: filled ? "home filled" : "home" },
       asksSection(forge),
@@ -908,7 +921,7 @@ function appsOf(forge) {
         h("button", { disabled: adding !== null, "aria-label": `Add ${titled(app)}`, onclick: (e) => attempt(() => sys.move("Forge", forge.id, "add_app", { app }), e.target) }, "Add")))),
     // Whoever owns the install may name an app that an agent of their own deployed. Nobody else names one.
     state.mayFound && form(({ app }) => sys.move("Forge", forge.id, "offer", { app: app.trim() }),
-      h("div", { class: "row" }, h("label", { class: "grow" }, "An app deployed from outside, by name", h("input", { name: "app", required: true, maxlength: 64, pattern: "[a-z][a-z0-9_\\-]*", autocapitalize: "none" })), h("button", null, "Offer"))));
+      h("div", { class: "row" }, h("label", { class: "grow" }, "An app deployed from outside, by name", h("input", { name: "app", required: true, maxlength: 64, pattern: "[a-z][a-z0-9_\\-]*", title: "The app's name as it was deployed: small letters, digits, _ and -, with a letter first", autocapitalize: "none", spellcheck: "false" })), h("button", null, "Offer"))));
 }
 
 /** The apps that a forge can have a copy of, and the copies that are on their way. */
@@ -1004,7 +1017,8 @@ function manageScreen(forge) {
             await sys.move("Forge", forge.id, "invite", { code, role });
             state.shown.invite = code;
           }, h("div", { class: "row" }, h("label", { class: "grow" }, "They come in as", h("select", { name: "role" }, ROLES.map((r) => h("option", { selected: r === "participant" }, r)))), h("button", null, "Make a link"))),
-          invites[state.shown.invite] && [h("p", { class: "quiet" }, "Send them this. It lets one person in, within a week."), linkField(inviteLink(state.shown.invite))],
+          invites[state.shown.invite] && [h("p", { class: "quiet" }, `Send them this. It lets one person in as ${invites[state.shown.invite].role}, within a week.`), linkField(inviteLink(state.shown.invite)),
+            h("details", { class: "more" }, h("summary", null, "Show it as a QR code"), picture(inviteLink(state.shown.invite), "The invite link, as a QR code"))],
           open.length > 0 && h("ul", null, open.map(([code, invite]) => h("li", { class: "stack", "data-invite": invite.role },
             h("span", null, `Open invite, ${invite.role}`, dayOf(invite.expires) && h("span", { class: "quiet" }, `, until ${dayOf(invite.expires)}`)),
             h("div", { class: "row wraps" },
@@ -1028,13 +1042,23 @@ function manageScreen(forge) {
 // ---- An app's own page
 
 /** The name of the app that is open. With more apps to open it is also the way to each of them, without going home. */
+const waysTo = (forge, app) => forge.fields.apps.flatMap((name) => {
+  const { known, main, pages } = pagesOf(forge, name);
+  if (name === app) return [{ name, to: at(forge, `/${name}`) }];
+  if (!known || known.missing || known.building || (!main && pages.length === 0)) return [];
+  return [{ name, to: at(forge, `/${name}${main ? "" : `/${pages[0].name}`}`) }];
+}).sort((a, b) => titled(a.name).localeCompare(titled(b.name)));
+
+/** On a home screen that a page fills, which shows no tiles: the way to each app that has something to open. */
+function appsWay(forge) {
+  const ways = waysTo(forge, null);
+  if (ways.length === 0) return null;
+  return h("select", { class: "app-switch", "aria-label": "Open an app", "data-apps-way": true, onchange: (e) => { if (e.target.value) go(e.target.value); } },
+    h("option", { value: "", selected: true }, "Apps"), ways.map((o) => h("option", { value: o.to }, titled(o.name))));
+}
+
 function appSwitch(forge, app) {
-  const others = forge.fields.apps.flatMap((name) => {
-    const { known, main, pages } = pagesOf(forge, name);
-    if (name === app) return [{ name, to: at(forge, `/${name}`) }];
-    if (!known || known.missing || known.building || (!main && pages.length === 0)) return [];
-    return [{ name, to: at(forge, `/${name}${main ? "" : `/${pages[0].name}`}`) }];
-  }).sort((a, b) => titled(a.name).localeCompare(titled(b.name)));
+  const others = waysTo(forge, app);
   if (others.length < 2 || !others.some((o) => o.name === app)) return h("h1", null, titled(app));
   return h("select", { class: "app-switch", "aria-label": "App", "data-app-switch": app, onchange: (e) => go(e.target.value) },
     others.map((o) => h("option", { value: o.to, selected: o.name === app }, titled(o.name))));
@@ -1056,7 +1080,7 @@ function appScreen(forge, r) {
   return [
     h("header", { class: "bar" }, h("a", { class: "button plain", href: at(forge), "aria-label": "Home" }, "←"), appSwitch(forge, r.app),
       h("nav", { class: "tabs grow" }, tabs.length > 1 && tabs.map((t) => h("a", { href: at(forge, `/${r.app}${t.name ? `/${t.name}` : ""}`), "aria-current": (t.name ?? undefined) === r.page ? "page" : null }, t.title))),
-      inboxButton(forge)),
+      inboxButton(forge), meMenu(forge, true)),
     inboxSlot(forge),
     stage,
     askSlot(forge),
@@ -1242,23 +1266,30 @@ function show(scope, nodes) {
   // another person's move set off.
   const part = (el) => el.closest("[data-keep]")?.dataset.keep ?? "";
   const untouched = (el) => (el.tagName === "SELECT" ? [...el.options].every((o) => o.selected === o.defaultSelected) : el.type === "checkbox" ? el.checked === el.defaultChecked : el.value === el.defaultValue);
-  const typed = [...$app.querySelectorAll("form [name]")].filter((el) => !untouched(el)).map((el) => ({ part: part(el), name: el.name, value: el.value, checked: el.checked }));
+  // A field that is sent as it is changed has no form and no name, and is told by what it is labelled.
+  const FIELDS = "form [name], input[aria-label]:not([type=checkbox]):not([readonly])";
+  const called = (el) => el.name || el.getAttribute("aria-label");
+  const typed = [...$app.querySelectorAll(FIELDS)].filter((el) => !untouched(el)).map((el) => ({ part: part(el), name: called(el), value: el.value, checked: el.checked }));
+  // What was folded open stays open.
+  const fold = (d) => `${part(d)}|${d.dataset.decide ?? ""}|${d.querySelector("summary")?.textContent}`;
+  const unfolded = new Set([...$app.querySelectorAll("details.more[open]")].map(fold));
   const selected = (el) => { try { return [el.selectionStart, el.selectionEnd]; } catch { return null; } };
-  const focused = document.activeElement?.matches?.("form [name]") && { part: part(document.activeElement), name: document.activeElement.name, selected: selected(document.activeElement) };
+  const focused = document.activeElement?.matches?.(FIELDS) && { part: part(document.activeElement), name: called(document.activeElement), selected: selected(document.activeElement) };
   const menuOpen = document.querySelector(".menu")?.open;
-  const formed = (f) => `${part(f)}|${[...f.elements].map((el) => el.name).filter(Boolean).join(",")}`;
   const before = [...$app.querySelectorAll("form")].map((f) => [f, formed(f)]);
   patch($app, nodes.flat(Infinity).filter(Boolean));
   const after = new Map([...$app.querySelectorAll("form")].map((f) => [formed(f), f]));
   for (const [f, was] of before) if (!f.isConnected && after.has(was)) heirs.set(f, after.get(was));
   if (menuOpen && document.querySelector(".menu")) document.querySelector(".menu").open = true;
-  const again = (was) => [...$app.querySelectorAll("form [name]")].find((el) => el.name === was.name && part(el) === was.part);
+  for (const d of $app.querySelectorAll("details.more")) if (unfolded.has(fold(d))) d.open = true;
+  for (const f of $app.querySelectorAll("form")) if (sending.has(formed(f))) for (const b of f.querySelectorAll("button:not([type=button])")) b.disabled = true;
+  const again = (was) => [...$app.querySelectorAll(FIELDS)].find((el) => called(el) === was.name && part(el) === was.part);
   for (const was of typed) {
     const el = again(was);
     if (el?.type === "checkbox") el.checked = was.checked;
     else if (el) el.value = was.value;
   }
-  if (focused && document.activeElement?.name !== focused.name) {
+  if (focused && (!document.activeElement || called(document.activeElement) !== focused.name)) {
     const el = again(focused);
     el?.focus();
     // What was selected stays selected, so that what is typed next lands where it would have.
@@ -1329,6 +1360,8 @@ async function boot() {
   // before it (`molten.setAt`) is taken back there and makes no step.
   history.replaceState({ molten: true, from: history.state?.from ?? null }, "");
   addEventListener("hashchange", (event) => {
+    // A link that signs this browser in, opened in a tab that is already here, is used as it is on arriving.
+    if (route().screen === "device") return location.reload();
     if (!history.state?.molten) history.replaceState({ molten: true, from: new URL(event.oldURL).hash }, "");
     state.notice = null;
     // Going somewhere closes the menu that led there, and the inbox.

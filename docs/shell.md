@@ -9,7 +9,10 @@ So the shell keeps only what a page could not be trusted with, and what has to b
 - **Sign-in, invites, device links and the tokens.** A page that held these could act as the person anywhere.
 - **The bar and the menu behind your name**: which forge you are in, the way home, your look, leaving. They have to
   work when every app is broken.
-  With an app open the bar names it, and that name is also the way to the forge's other apps. The browser's tab
+  With an app open the bar names it, and that name is also the way to the forge's other apps. The menu is on
+  every screen of a forge, an app's included. On a home screen that a page fills, the bar has the way to the apps
+  that the page left no tiles for. A device link and an invite link are also shown as a QR code, drawn in the
+  browser (`js/qr.js`). A form sends once: a second press waits for the first to be answered. The browser's tab
   is called after the screen, with how many things the forge's apps say wait for the person. What goes wrong is
   said over the screen, wherever on it the person is, until they put it away.
 - **What waits for a yes.** Saying yes makes a move as you, so no page may draw the question or press the button.

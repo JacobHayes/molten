@@ -686,13 +686,18 @@ const Rich = (() => {
     taken();
   }
   setInterval(stillThere, 5000);
+  // Until both have been read once, the page knows of no conversation, which is not the same as there being none.
+  const heard = { sessions: null, runs: null };
+  const loaded = Promise.all([new Promise((done) => { heard.sessions = done; }), new Promise((done) => { heard.runs = done; })]);
   molten.watch("Session", (rows) => {
     watched = rows;
     taken();
+    heard.sessions();
   });
   molten.agent.watch(null, (rows) => {
     runs = rows;
     redraw();
+    heard.runs();
   });
 
   async function readStatus() {
@@ -881,6 +886,8 @@ const Rich = (() => {
         const at = await molten.looking().catch(() => null);
         const where = at?.app ? `The person is looking at the app \`${at.app}\`${at.page ? `, its page \`${at.page}\`` : ""}. "This" and "here" mean that app unless they say otherwise.` : "The person is on the forge's home screen, which lists its apps and their widgets.";
         // From here a person asks in the latest conversation of their own, never in one that somebody else pays for.
+        // Which one that is, is known once the conversations were read: before that, asking would start another.
+        await loaded;
         const asked = await ask(text, recent().find(mine) ?? null, { wide: status.wide, brief: where });
         shownRun = asked.run;
         open = true;

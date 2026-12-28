@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Waiting for you</title>
+<link rel="stylesheet" href="/apps/molten/ui/page.css">
+<style>
+  body { background: transparent; padding: var(--space-2) var(--space-3) var(--space-3); }
+  .rows { margin-top: var(--space-1); }
+  .rows > li { display: grid; gap: var(--space-1); padding: var(--space-2) 0; }
+  .rows > li[data-pending] { opacity: 0.5; }
+  .title { overflow-wrap: anywhere; font-weight: 500; }
+  .from { color: var(--color-muted); font-size: 0.9em; }
+  .choices { display: flex; gap: var(--space-2); }
+  .choices > button { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+</style>
+</head>
+<body>
+<p><span class="stat" id="count">–</span> <span class="quiet" id="unit"></span></p>
+<ul class="rows" id="waiting"></ul>
+<p id="more" hidden><button class="plain" type="button" id="all"></button></p>
+<script src="/apps/molten/ui/bridge.js"></script>
+<script>
+// What waits for whoever is looking, small: on the home screen, and wherever a shell has a place for an inbox.
+// Each ask of two choices is answered here in one tap. Anything longer opens the app.
+(async () => {
+  const $ = (id) => document.getElementById(id);
+  const h = (tag, props = {}, ...children) => { const node = Object.assign(document.createElement(tag), props); node.append(...children.flat().filter(Boolean)); return node; };
+  const me = await molten.ready;
+  const mine = me.viewer.id;
+  const [answer] = await molten.can([{ record: "Request", move: "answer", input: { choice: "Yes" } }]);
+  const mayAnswer = answer.allowed || answer.code !== "not_allowed";
+  const appOf = (name) => name.replace(/_[A-Za-z0-9]+$/, "").replace(/[-_]+/g, " ").replace(/^./, (c) => c.toUpperCase());
+  const open = () => molten.navigate({ app: me.app });
+  $("all").onclick = open;
+
+  molten.watch("Request", (rows) => {
+    const waiting = rows.filter((r) => mayAnswer && r.fields.status === "Open" && (r.fields.voters.length === 0 || r.fields.voters.includes(mine)) && r.fields.answers[mine] === undefined)
+      .sort((a, b) => b.fields.created - a.fields.created);
+    $("count").textContent = waiting.length;
+    $("unit").textContent = waiting.length === 1 ? "ask waits for you" : "asks wait for you";
+    $("waiting").replaceChildren(...waiting.slice(0, 3).map((row) => {
+      const f = row.fields;
+      const say = (choice) => molten.move("Request", row.id, "answer", { choice }, { optimistic: (g) => ({ ...g, answers: { ...g.answers, [mine]: choice } }) }).catch(() => {});
+      const quick = f.kind !== "Text" && f.choices.length === 2 && !f.about;
+      const li = h("li", {},
+        h("span", { className: "title", textContent: f.title }),
+        h("span", { className: "from", textContent: `from ${f.asker ? (f.asker === mine ? "you" : me.people[f.asker]?.name ?? "somebody") : appOf(f.from_app)}` }),
+        h("div", { className: "choices" }, quick
+          ? f.choices.map((choice) => h("button", { type: "button", textContent: choice, ariaLabel: `${choice}: ${f.title}`, onclick: () => say(choice) }))
+          : h("button", { type: "button", textContent: f.about ? "Read and answer" : "Answer", ariaLabel: `Answer ${f.title}`, onclick: open })));
+      li.dataset.request = row.id;
+      li.dataset.title = f.title;
+      if (row.pending) li.dataset.pending = "";
+      return li;
+    }));
+    $("more").hidden = waiting.length <= 3;
+    $("all").textContent = `and ${waiting.length - 3} more`;
+    // A shell that shows a count beside whatever fills its inbox takes it here.
+    if (typeof molten.badge === "function") molten.badge(waiting.length);
+    molten.resize(document.body.offsetHeight);
+  });
+})();
+</script>
+</body>
+</html>

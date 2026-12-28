@@ -1,0 +1,11 @@
+{
+  "template": true,
+  "title": "Lunch",
+  "summary": "Where to have lunch, asked of everyone through Requests.",
+  "wide": false,
+  "fills": null,
+  "source": "lunch.blood",
+  "pages": [
+    { "name": null, "file": "page.html" }
+  ]
+}

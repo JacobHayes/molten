@@ -27,6 +27,11 @@
 // and none of its records), and says that it is installed. No two forges share a copy, and nobody has a role in
 // the template itself.
 //
+// A template may work with another one: what its source imports from or listens to under a template's name is,
+// in a forge's copy, that forge's copy of the other (`requests` becomes `requests_<forge id>`). And a template
+// whose records name a move of another app that is to hear how they ended says so with `"tells": "<Record>"`;
+// `courier.mjs` makes those moves.
+//
 // When a template changes, a copy that is still what the template was is brought along. One that its forge's
 // agent has changed, in source or in pages, is left as it is.
 //
@@ -41,6 +46,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const NAMED = /(@temper\.automaton\(\s*name:\s*")([A-Za-z0-9_]+)(")/;
 /** A source without its automaton's name, so that a copy and what it was copied from read the same. */
 const unnamed = (source) => source.replace(NAMED, "$1$3");
+/** Where a source names another automaton that it sends to or hears. */
+const OTHERS = /(@temper\.(?:import|subscribe)\([^)]*?automaton:\s*")([A-Za-z0-9_]+)(")/g;
 /** A forge's id as part of an automaton's name, which has letters, digits and `_` only. */
 const clean = (id) => id.replace(/[^A-Za-z0-9_]/g, "_");
 const HTML = "text/html; charset=utf-8";
@@ -61,7 +68,7 @@ export function readTemplates(dir, log = () => {}) {
       const name = NAMED.exec(source)?.[2];
       if (!name) throw new Error("its source names no automaton");
       const pages = (said.pages ?? []).map((p) => ({ name: p.name ?? "", title: p.name ? p.title ?? "" : "", kind: p.name ? p.kind ?? "page" : "page", body: readFileSync(join(at, p.file), "utf8") }));
-      found.set(name, { name, title: said.title ?? name, summary: said.summary ?? "", wide: said.wide === true, slot: said.fills?.slot ?? "", page: said.fills?.page ?? "", source, pages });
+      found.set(name, { name, title: said.title ?? name, summary: said.summary ?? "", wide: said.wide === true, slot: said.fills?.slot ?? "", page: said.fills?.page ?? "", tells: typeof said.tells === "string" ? said.tells : "", source, pages });
     } catch (error) {
       log(`the template in ${entry.name} is left out: ${error.message}`);
     }
@@ -72,9 +79,9 @@ export function readTemplates(dir, log = () => {}) {
 export async function startSteward({ node, system, token, templates: folder, log = () => {} }) {
   const stopping = new AbortController();
 
-  async function call(method, path, body, type = "application/json") {
+  async function call(method, path, body, type = "application/json", key = randomBytes(12).toString("hex")) {
     const headers = { Authorization: `Bearer ${token()}` };
-    if (method !== "GET") Object.assign(headers, { "Content-Type": type, "Idempotency-Key": randomBytes(12).toString("hex") });
+    if (method !== "GET") Object.assign(headers, { "Content-Type": type, "Idempotency-Key": key });
     const answer = await fetch(`${node}${path}`, { method, headers, body: body === undefined ? undefined : typeof body === "string" ? body : JSON.stringify(body), signal: method === "GET" ? stopping.signal : undefined });
     const text = await answer.text();
     let said = null;
@@ -220,8 +227,11 @@ export async function startSteward({ node, system, token, templates: folder, log
     }
   }
 
-  /** Whether a source is this template's, now or in a version before, under whatever name. */
-  const isOf = (t, source) => unnamed(source) === unnamed(t.source) || t.past.includes(unnamed(source));
+  /** A template's source as a forge's copy has it: the other templates it names are that forge's copies of them. */
+  const inForge = (source, forge) => source.replace(OTHERS, (all, before, name, after) => (templates.has(name) ? `${before}${name}_${clean(forge)}${after}` : all));
+
+  /** Whether a source is this template's as that forge has it, now or in a version before, under whatever name. */
+  const isOf = (t, source, forge) => [t.source, ...t.past].some((was) => unnamed(inForge(was, forge)) === unnamed(source));
 
   /**
    * Bring the copies of a template to what the template is now: those whose source is one the template had, and
@@ -233,12 +243,12 @@ export async function startSteward({ node, system, token, templates: folder, log
       if (building || app !== `${t.name}_${clean(forge)}` || !running.has(app)) continue;
       try {
         const versions = await call("GET", `/automatons/${app}/versions`);
-        if (!versions.ok || !isOf(t, versions.body.versions.at(-1).source)) continue;
+        if (!versions.ok || !isOf(t, versions.body.versions.at(-1).source, forge)) continue;
         const pages = await pagesOf(app);
         const names = new Set([...pages.keys(), ...old.keys(), ...next.keys()]);
         if ([...names].some((name) => !same(name, pages.get(name), old.get(name)) && !same(name, pages.get(name), next.get(name)))) continue;
-        const behind = unnamed(versions.body.versions.at(-1).source) !== unnamed(t.source);
-        if (behind) await must("the node refused the template's source for it", "POST", `/automatons/${app}/evolve`, { base_version: versions.body.current_version, source: t.source.replace(NAMED, `$1${app}$3`) });
+        const behind = unnamed(versions.body.versions.at(-1).source) !== unnamed(inForge(t.source, forge));
+        if (behind) await must("the node refused the template's source for it", "POST", `/automatons/${app}/evolve`, { base_version: versions.body.current_version, source: inForge(t.source, forge).replace(NAMED, `$1${app}$3`) });
         const stale = [...names].some((name) => !same(name, pages.get(name), next.get(name)));
         await setPages(app, t.pages, pages);
         if (behind || stale) log(`${app} was brought along with ${t.name}`);
@@ -295,10 +305,13 @@ export async function startSteward({ node, system, token, templates: folder, log
       const there = await call("GET", `/automatons/${app}/versions`);
       if (there.ok || there.status !== 404) {
         // Only what was made from this template is the copy. An app of the same name that somebody built is theirs.
-        if (!there.ok || !isOf(t, there.body.versions.at(-1).source)) throw new Error(`${app} is there, and is not a copy of ${name}`);
+        if (!there.ok || !isOf(t, there.body.versions.at(-1).source, forge)) throw new Error(`${app} is there, and is not a copy of ${name}`);
       } else {
         if (!building) throw new Error(`the forge has the name ${app}, and no such app is there`);
-        await must("the node did not copy it", "POST", `/automatons/${name}/replicate`, { new_name: app });
+        // The node copies a source as it is. One that names other templates is written for this forge first.
+        const source = inForge(t.source, forge);
+        if (source === t.source) await must("the node did not copy it", "POST", `/automatons/${name}/replicate`, { new_name: app });
+        else await must("the node refused its source for this forge", "POST", "/automatons", source.replace(NAMED, `$1${app}$3`));
       }
       // One that the forge has in use already is the forge's to change, and is left as it is.
       if (building) {
@@ -365,5 +378,5 @@ export async function startSteward({ node, system, token, templates: folder, log
   follow("App", tend);
   catalog();
 
-  return { stop: async () => stopping.abort(), call, own, every, follow, templates, log };
+  return { stop: async () => stopping.abort(), stopping: stopping.signal, call, own, every, follow, templates, log };
 }

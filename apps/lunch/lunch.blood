@@ -1,0 +1,87 @@
+// A demo app that asks people something and does something with what they say: where to have lunch.
+//
+// Whoever starts a poll names the places and who is asked. The poll asks them through the forge's Requests app,
+// where it waits in each one's inbox, and names its own move `decided` to hear the outcome. Nobody answers here.
+// The Requests app is the one of the same forge: the steward writes its name into a copy when it installs one.
+@temper.automaton(name: "lunch", visibility: "private", summary: "Where to have lunch, asked of everyone.", roles: ["viewer", "participant", "editor", "admin", "steward"])
+@temper.import(alias: "requests", automaton: "requests", moves: ["Request.raise"])
+@temper.statement("permit role(admin) on automaton propose")
+@temper.statement("permit role(admin) on automaton deploy")
+@temper.statement("permit role(viewer) on Poll read *")
+@temper.statement("permit role(participant) on Poll read *")
+@temper.statement("permit role(editor) on Poll read *")
+@temper.statement("permit role(admin) on Poll read *")
+@temper.statement("permit role(participant) on Poll moves [start]")
+@temper.statement("permit role(editor) on Poll moves [start]")
+@temper.statement("permit role(admin) on Poll moves [start]")
+@temper.statement("permit automaton on Poll moves [asked, not_asked]")
+// The outcome of a request comes by the steward, which makes the move that the request names.
+@temper.statement("permit role(steward) on Poll moves [decided]")
+
+pub enum PollStatus { Asking, Open, Decided, Undecided, Unasked }
+
+@derive(temper.Entity)
+pub struct Poll {
+    pub status: PollStatus,
+    pub question: String,
+    pub places: Vec<String>,
+    pub by: User,
+    pub voters: Set<User>,
+    // Where lunch is, once enough of them agreed.
+    pub place: String,
+}
+
+@derive(temper.Transitions)
+impl Poll {
+    @temper.action
+    pub fn start(question: String, places: Vec<String>, voters: Set<User>, within: i64, ctx: temper.Context) -> Poll {
+        if question == "" || len(question) > 120 || places.size() < 2 || places.size() > 8 || voters.size() < 1 || voters.size() > 64 {
+            fail "A poll has a question, 2 to 8 places and somebody to ask."
+        }
+        // The request has the poll's own id, and more than half of those asked have to agree.
+        temper.send_app(requests, Request, temper.id(Request, as_text(ctx.own_id())), "raise", {
+            kind: "pick", title: question, body: "", about: "", choices: places, rule: "majority", need: 0, voters: voters,
+            fallback: "", within: within, on_record: "Poll", on_id: as_text(ctx.own_id()), on_move: "decided",
+        }, applied: "asked", failed: "not_asked")
+        Poll { status: PollStatus.Asking, question: question, places: places, by: ctx.user(), voters: voters, place: "" }
+    }
+
+    @temper.action
+    pub fn asked(mut self, ctx: temper.Context) {
+        if self.status != PollStatus.Asking || !ctx.by_effect_answer() {
+            fail "Only the answer to its own asking opens a poll."
+        }
+        self.status = PollStatus.Open
+    }
+
+    // The forge has no Requests app, or it would not take the question.
+    @temper.action
+    pub fn not_asked(mut self, ctx: temper.Context) {
+        if self.status != PollStatus.Asking || !ctx.by_effect_answer() {
+            fail "Only the answer to its own asking ends a poll this way."
+        }
+        self.status = PollStatus.Unasked
+    }
+
+    // What the request came to: `status` is Settled, Lapsed or Withdrawn, and `outcome` the place they agreed on.
+    @temper.action
+    pub fn decided(mut self, request: String, status: String, outcome: String, about: String, ctx: temper.Context) {
+        if self.status != PollStatus.Open && self.status != PollStatus.Asking {
+            fail "This poll is over."
+        }
+        if request != as_text(ctx.own_id()) {
+            fail "That is another poll's request."
+        }
+        if status == "Settled" && self.places.any({ p => p == outcome }) {
+            self.place = outcome
+            self.status = PollStatus.Decided
+        } else {
+            self.status = PollStatus.Undecided
+        }
+    }
+
+    @temper.invariant("A poll that is decided says where.")
+    pub fn decided_says_where(self) -> bool {
+        (self.status == PollStatus.Decided) == (self.place != "")
+    }
+}

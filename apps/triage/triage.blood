@@ -1,0 +1,158 @@
+// A demo of decide (docs/decide.md): messages that people drop in, and for each what a model said about it. The
+// page asks, and writes down what came back as it came: the answer, and how likely the provider held it to be if
+// it said. What to make of that is not kept here. Each person has a cut-off of their own, and the page sorts by
+// it: sure enough and it is sorted, less and it is that person's call.
+@temper.automaton(name: "triage", visibility: "private", summary: "Messages, and whether a model thinks each needs you today.", roles: ["viewer", "participant", "editor", "admin"])
+@temper.statement("permit role(admin) on automaton propose")
+@temper.statement("permit role(admin) on automaton deploy")
+@temper.statement("permit role(editor) on automaton propose")
+@temper.statement("permit role(editor) on automaton deploy")
+@temper.statement("permit role(viewer) on Note read *")
+@temper.statement("permit role(participant) on Note read *")
+@temper.statement("permit role(editor) on Note read *")
+@temper.statement("permit role(admin) on Note read *")
+@temper.statement("permit role(participant) on Note moves [add, judge, call, finish, reopen, drop]")
+@temper.statement("permit role(editor) on Note moves [add, judge, call, finish, reopen, drop]")
+@temper.statement("permit role(admin) on Note moves [add, judge, call, finish, reopen, drop]")
+@temper.statement("permit role(viewer) on Cut read *")
+@temper.statement("permit role(participant) on Cut read *")
+@temper.statement("permit role(editor) on Cut read *")
+@temper.statement("permit role(admin) on Cut read *")
+@temper.statement("permit role(viewer) on Cut moves [set]")
+@temper.statement("permit role(participant) on Cut moves [set]")
+@temper.statement("permit role(editor) on Cut moves [set]")
+@temper.statement("permit role(admin) on Cut moves [set]")
+
+pub enum NoteStatus { Open, Done, Dropped }
+
+@derive(temper.Entity)
+pub struct Note {
+    pub status: NoteStatus,
+    pub text: String,
+    pub by: User,
+    // Whether decide has been asked about it and what it said is written below.
+    pub judged: bool,
+    // "yes" or "no": does it need somebody today. Empty when that was not answered.
+    pub urgent: String,
+    // How likely the provider held that answer to be, in parts of 10000, or -1 when it gave no probability.
+    pub sure: i64,
+    // What it is about, and how likely that, in the same way.
+    pub kind: String,
+    pub kind_sure: i64,
+    // How much work it asks for: 0, 1 or 2, or -1 when that was not answered.
+    pub effort: i64,
+    // Who answered, and why not if it did not.
+    pub model: String,
+    pub why_not: String,
+    // What a person said themselves, which counts before anything a model said: "yes", "no" or nothing.
+    pub called: String,
+}
+
+@derive(temper.Transitions)
+impl Note {
+    @temper.action
+    pub fn add(text: String, ctx: temper.Context) -> Note {
+        if text == "" || len(text) > 2000 {
+            fail "A message has 1 to 2000 characters."
+        }
+        Note { status: NoteStatus.Open, text: text, by: ctx.user(), judged: false, urgent: "", sure: -1, kind: "", kind_sure: -1, effort: -1, model: "", why_not: "", called: "" }
+    }
+
+    // What decide said, as it said it. Asking again writes over what was there.
+    @temper.action
+    pub fn judge(mut self, urgent: String, sure: i64, kind: String, kind_sure: i64, effort: i64, model: String, why_not: String) {
+        if self.status != NoteStatus.Open {
+            fail "This message is not open."
+        }
+        if urgent != "" && urgent != "yes" && urgent != "no" {
+            fail "Whether it needs somebody is yes, no or not answered."
+        }
+        if sure < -1 || sure > 10000 || kind_sure < -1 || kind_sure > 10000 || effort < -1 || effort > 2 {
+            fail "A probability is in parts of 10000, and the work is 0 to 2."
+        }
+        if urgent == "" && sure != -1 {
+            fail "An answer that was not given has no probability."
+        }
+        if len(kind) > 40 || len(model) > 120 || len(why_not) > 400 {
+            fail "That is too long."
+        }
+        self.judged = true
+        self.urgent = urgent
+        self.sure = sure
+        self.kind = kind
+        self.kind_sure = kind_sure
+        self.effort = effort
+        self.model = model
+        self.why_not = why_not
+    }
+
+    // A person says it themselves.
+    @temper.action
+    pub fn call(mut self, urgent: String) {
+        if self.status != NoteStatus.Open {
+            fail "This message is not open."
+        }
+        if urgent != "" && urgent != "yes" && urgent != "no" {
+            fail "Say yes, no or nothing."
+        }
+        self.called = urgent
+    }
+
+    @temper.action
+    pub fn finish(mut self) {
+        if self.status != NoteStatus.Open {
+            fail "This message is not open."
+        }
+        self.status = NoteStatus.Done
+    }
+
+    @temper.action
+    pub fn reopen(mut self) {
+        if self.status != NoteStatus.Done {
+            fail "This message is not done."
+        }
+        self.status = NoteStatus.Open
+    }
+
+    @temper.action
+    pub fn drop(mut self) {
+        if self.status == NoteStatus.Dropped {
+            fail "This message is gone already."
+        }
+        self.status = NoteStatus.Dropped
+    }
+
+    @temper.invariant("An answer that was not given has no probability.")
+    pub fn unanswered_is_unsure(self) -> bool {
+        implies(self.urgent == "", self.sure == -1)
+    }
+}
+
+// One person's cut-off, under their own id: how sure a model has to be before a message is sorted without them.
+// And which model they would have asked, if not the one their connection asks by itself.
+pub enum CutStatus { Free }
+
+@derive(temper.Entity)
+@temper.initial_status(Free)
+pub struct Cut {
+    pub status: CutStatus,
+    @temper.initial(8000)
+    pub at: i64,
+    @temper.initial("")
+    pub model: String,
+}
+
+@derive(temper.Transitions)
+impl Cut {
+    @temper.action(opening: ["Free"])
+    pub fn set(mut self, at: i64, model: String) {
+        if at < 5000 || at > 10000 {
+            fail "A cut-off is between 50 and 100 in a hundred."
+        }
+        if len(model) > 120 {
+            fail "A model's name has up to 120 characters."
+        }
+        self.at = at
+        self.model = model
+    }
+}

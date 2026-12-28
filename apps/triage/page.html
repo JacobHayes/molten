@@ -1,0 +1,298 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Triage</title>
+<link rel="stylesheet" href="/apps/molten/ui/page.css">
+<style>
+  body { background: var(--color-ground); }
+  main { width: min(680px, 100%); margin: 0 auto; padding: var(--space-5) var(--gap) var(--space-7); display: grid; gap: var(--space-5); }
+  header { display: grid; gap: var(--space-1); }
+  #add { display: grid; gap: var(--space-2); }
+  #add textarea { width: 100%; min-height: 5.5em; resize: vertical; }
+  #add .row { align-items: center; }
+  #add .primary { margin-left: auto; }
+  .notice { display: flex; gap: var(--space-3); align-items: center; justify-content: space-between; flex-wrap: wrap; }
+
+  /* The cut-off: one slider, and what it means in words. */
+  #cut { display: grid; gap: var(--space-2); }
+  #cut .row { align-items: center; flex-wrap: nowrap; gap: var(--space-3); }
+  #cut input[type="range"] { flex: 1; min-width: 0; padding: 0; border: 0; background: none; height: var(--control-h); }
+  #cut .stat { min-width: 3.4ch; text-align: right; }
+  details > summary { cursor: pointer; color: var(--color-muted); width: fit-content; }
+  details[open] > summary { margin-bottom: var(--space-2); }
+  details .hint { margin-top: var(--space-1); }
+
+  .rows:empty { display: none; }
+  .rows > li { display: grid; grid-template-columns: auto 1fr; gap: var(--space-1) var(--space-3); align-items: start; padding: var(--space-3) 0; }
+  .rows > li[data-pending] { opacity: 0.5; }
+  .tick { width: 24px; height: 24px; min-height: 0; padding: 0; flex: none; margin-top: 2px; }
+  .body { display: grid; gap: var(--space-2); min-width: 0; }
+  .text { overflow-wrap: anywhere; white-space: pre-wrap; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+  li[data-status="Done"] .text { text-decoration: line-through; color: var(--color-muted); }
+  .said { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); align-items: center; }
+  .said .quiet { font-size: var(--type-label-size); overflow-wrap: anywhere; }
+  .acts { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+  .acts .plain { margin-left: auto; }
+
+  /* How likely "needs you" is, from none on the left to certain on the right, with the two cut-offs marked. */
+  .meter { position: relative; height: 6px; background: var(--color-sunken); border: var(--border-width) solid var(--color-border); border-radius: var(--radius-sm); }
+  .meter > .fill { position: absolute; inset: 0 auto 0 0; background: var(--color-primary); }
+  .meter > .mark { position: absolute; top: -3px; bottom: -3px; width: 0; border-left: 2px solid var(--color-text); }
+  .scale { display: flex; justify-content: space-between; font-size: var(--type-label-size); color: var(--color-muted); }
+
+  @media (pointer: coarse) { .tick { position: relative; } .tick::after { content: ""; position: absolute; inset: -10px; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Triage</h1>
+    <p class="quiet">Drop in a message. A model says whether it needs you today and how sure it is. You say how sure is sure enough.</p>
+  </header>
+
+  <section class="panel notice" id="no-provider" role="status" hidden>
+    <p>Nothing can be asked yet: no model is connected.</p>
+    <button id="to-settings">Connect a model</button>
+  </section>
+
+  <form id="add" hidden>
+    <textarea name="text" maxlength="2000" required placeholder="Paste an email, a text, a note from the fridge…" aria-label="A new message"></textarea>
+    <div class="row"><button type="button" class="plain" id="examples">Try some examples</button><button class="primary">Add</button></div>
+  </form>
+  <p class="error" id="error" role="alert" hidden></p>
+
+  <section class="panel" id="cut">
+    <h3 class="label">Your cut-off</h3>
+    <div class="row">
+      <input type="range" id="cut-at" min="50" max="99" step="1" value="80" aria-label="How sure the model has to be">
+      <span class="stat" id="cut-shown">80%</span>
+    </div>
+    <p class="quiet" id="cut-words"></p>
+    <details>
+      <summary>Which model answers</summary>
+      <label>Model for these questions<input id="cut-model" maxlength="120" autocapitalize="none" autocomplete="off" spellcheck="false" placeholder="As your connection has it"></label>
+      <p class="quiet hint">Empty asks whatever your connection asks by itself. With OpenRouter that is a decision model, and others are named like <span class="mono">typesafe/jev-1.16</span>. A chat model answers too, without a probability.</p>
+    </details>
+  </section>
+
+  <section class="panel" id="sec-yes"><h3 class="label"><span>Needs you</span><span id="n-yes"></span></h3><ul class="rows" id="yes"></ul><p class="quiet" id="none-yes">Nothing needs you.</p></section>
+  <section class="panel" id="sec-unsure" hidden><h3 class="label"><span>Your call</span><span id="n-unsure"></span></h3><ul class="rows" id="unsure"></ul></section>
+  <section class="panel" id="sec-no" hidden><h3 class="label"><span>Can wait</span><span id="n-no"></span></h3><ul class="rows" id="no"></ul></section>
+  <section class="panel" id="sec-done" hidden><h3 class="label">Done</h3><ul class="rows" id="done"></ul></section>
+</main>
+<script src="/apps/molten/ui/bridge.js"></script>
+<script>
+(async () => {
+  const $ = (id) => document.getElementById(id);
+  const h = (tag, props = {}, ...kids) => {
+    const node = Object.assign(document.createElement(tag), props);
+    for (const [name, value] of Object.entries(props.data ?? {})) node.dataset[name] = value;
+    if (props.label) node.setAttribute("aria-label", props.label);
+    node.append(...kids.filter((k) => k !== null && k !== false && k !== undefined));
+    return node;
+  };
+  const me = await molten.ready;
+  let notes = [];
+
+  // ---- What is asked about every message. The whole of the app's use of decide is these and `ask` below.
+  const QUESTIONS = {
+    urgent: { type: "yes_no", ask: "Does the reader have to do something about this message today or tomorrow?" },
+    kind: { type: "choice", ask: "What is this message about?", options: {
+      money: "A bill, a payment, or money that is owed",
+      home: "The house: repairs, utilities, deliveries, chores",
+      people: "Plans, invitations, family and friends",
+      work: "A job, school, or an appointment",
+      other: "Anything else",
+    } },
+    effort: { type: "score", ask: "How much work does this message ask of the reader?", levels: ["None: it is only good to know", "A few minutes", "An hour or more"] },
+  };
+  const EFFORT = ["good to know", "a few minutes", "an hour or more"];
+  const EXAMPLES = [
+    "From the landlord: the water will be shut off tomorrow 9-11am for repairs. Fill a few pots tonight if you need water in the morning.",
+    "Hey! We're thinking of doing a barbecue sometime next month, no date yet. Would you be up for it?",
+    "FINAL NOTICE: your electricity bill of $84.20 was due last Friday. Pay by tomorrow to avoid a late fee.",
+    "Newsletter: 10 ways to organise your spice rack this spring.",
+    "Can you pick up Sam from practice? Not sure yet if it's today or Thursday, coach will say.",
+  ];
+  const parts = (p) => (typeof p === "number" ? Math.round(p * 10000) : -1);
+
+  /** Ask about one message and write down what came back, as it came. A call that failed is written as not answered. */
+  const asking = new Set();
+  async function ask(row) {
+    if (asking.has(row.id)) return;
+    asking.add(row.id);
+    draw();
+    let said;
+    try {
+      const today = new Date().toLocaleDateString("en", { weekday: "long", year: "numeric", month: "long", day: "numeric" });
+      const { answers, model } = await molten.decide({ state: `Today is ${today}.\n\nThe message:\n${row.fields.text}`, questions: QUESTIONS, model: mine.model || undefined });
+      const { urgent, kind, effort } = answers;
+      said = {
+        urgent: urgent.answer ?? "", sure: urgent.answer ? parts(urgent.probability) : -1,
+        kind: kind.answer ?? "", kind_sure: kind.answer ? parts(kind.probability) : -1,
+        effort: effort.answer ?? -1, model: String(model ?? "").slice(0, 120),
+        why_not: urgent.answer ? "" : `The model gave no answer: ${urgent.not_answered}.`.slice(0, 400),
+      };
+    } catch (error) {
+      said = { urgent: "", sure: -1, kind: "", kind_sure: -1, effort: -1, model: "", why_not: String(error?.why ?? "The question could not be asked.").slice(0, 400) };
+    }
+    try {
+      await molten.move("Note", row.id, "judge", said);
+    } catch (error) {
+      fail(error);
+    } finally {
+      asking.delete(row.id);
+      draw();
+    }
+  }
+
+  // A message of one's own that nothing was asked about yet is asked about, once: one just added, or one from
+  // before this page was closed or a model was connected.
+  const tried = new Set();
+  function askNew() {
+    if (!connected || !mayAct) return;
+    for (const row of notes) {
+      if (row.fields.status !== "Open" || row.fields.judged || row.pending || row.fields.by !== me.viewer.id || tried.has(row.id)) continue;
+      tried.add(row.id);
+      ask(row);
+    }
+  }
+
+  // ---- What this viewer may do
+  const asked = await molten.can([{ record: "Note", move: "add", input: { text: "x" } }]);
+  const mayAct = asked[0].allowed || asked[0].code !== "not_allowed";
+  $("add").hidden = !mayAct;
+
+  const fail = (error) => { $("error").textContent = error?.why ?? "That did not work."; $("error").hidden = false; };
+  const act = (work) => { $("error").hidden = true; return work().catch(fail); };
+  const add = (text) => act(() => molten.move("Note", molten.newId(), "add", { text }, { optimistic: { status: "Open", text, by: me.viewer.id, judged: false, urgent: "", sure: -1, kind: "", kind_sure: -1, effort: -1, model: "", why_not: "", called: "", created: Date.now() } }));
+
+  $("add").addEventListener("submit", (event) => {
+    event.preventDefault();
+    const text = event.target.text.value.trim();
+    if (!text) return;
+    event.target.reset();
+    add(text);
+  });
+  $("examples").onclick = () => EXAMPLES.forEach((text) => add(text));
+  $("to-settings").onclick = () => molten.navigate({ settings: true });
+  // Whether a question would find a provider. It is asked again when the person comes back to the page.
+  let connected = true;
+  const look = async () => {
+    const status = await molten.agent.status().catch(() => null);
+    connected = !status || (status.connected !== false && status.running !== false);
+    $("no-provider").hidden = connected;
+    draw();
+    askNew();
+  };
+  addEventListener("focus", look);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) look(); });
+
+  // ---- The cut-off, which is this person's own
+  let mine = { at: 8000, model: "" };
+  let sliding = false;
+  const shown = () => Number($("cut-at").value) * 100;
+  const words = () => {
+    const at = Number($("cut-at").value);
+    $("cut-shown").textContent = `${at}%`;
+    $("cut-words").textContent = `A message is sorted by itself when the model is at least ${at}% sure, either way. Under that it is your call.`;
+  };
+  const keep = () => act(() => molten.move("Cut", me.viewer.id, "set", { at: shown(), model: $("cut-model").value.trim() }));
+  $("cut-at").addEventListener("input", () => { sliding = true; words(); draw(); });
+  $("cut-at").addEventListener("change", () => keep().finally(() => { sliding = false; }));
+  $("cut-model").addEventListener("change", keep);
+  molten.watch("Cut", (rows) => {
+    const row = rows.find((r) => r.id === me.viewer.id);
+    if (!row) return;
+    mine = { at: row.fields.at, model: row.fields.model };
+    if (!sliding) $("cut-at").value = String(Math.round(mine.at / 100));
+    if (document.activeElement !== $("cut-model")) $("cut-model").value = mine.model;
+    words();
+    draw();
+  });
+  words();
+
+  // ---- Where a message goes: what a person said, else what the model said if it is sure enough, else the person's call
+  function place(f) {
+    if (f.called) return f.called;
+    if (!f.judged || !f.urgent) return "unsure";
+    // A provider that gives no probability is taken at its word, and the message says so.
+    if (f.sure < 0 || f.sure >= shown()) return f.urgent;
+    return "unsure";
+  }
+  const pct = (partsOf) => `${Math.round(partsOf / 100)}%`;
+
+  function item(row) {
+    const f = row.fields;
+    const open = f.status === "Open";
+    const where = place(f);
+    const busy = asking.has(row.id) || (!f.judged && f.by === me.viewer.id && connected && !row.pending);
+    const said = h("div", { className: "said" });
+    if (open) {
+      if (asking.has(row.id) || (!f.judged && busy)) said.append(h("span", { className: "badge ring" }, "Asking…"));
+      else if (!f.judged) said.append(h("span", { className: "badge ring" }, "Not asked yet"));
+      else if (!f.urgent) said.append(h("span", { className: "badge warn" }, "Not answered"));
+      else said.append(h("span", { className: `badge ${f.urgent === "yes" ? "bad" : "good"}`, data: { answer: f.urgent } }, f.urgent === "yes" ? "Needs you" : "Can wait", f.sure >= 0 ? ` · ${pct(f.sure)} sure` : " · no probability"));
+      if (f.kind) said.append(h("span", { className: "badge" }, f.kind, f.kind_sure >= 0 ? ` · ${pct(f.kind_sure)}` : ""));
+      if (f.effort >= 0) said.append(h("span", { className: "badge" }, EFFORT[f.effort] ?? ""));
+      if (f.called) said.append(h("span", { className: "badge ring" }, `You said: ${f.called === "yes" ? "needs you" : "can wait"}`));
+    }
+    const body = h("div", { className: "body" }, h("div", { className: "text" }, f.text), said);
+    if (open && f.judged && f.urgent && f.sure >= 0) {
+      const yes = f.urgent === "yes" ? f.sure : 10000 - f.sure;
+      const cut = shown() / 100;
+      body.append(
+        h("div", { className: "meter", role: "img", label: `${pct(yes)} likely to need you` },
+          h("div", { className: "fill", style: `width:${yes / 100}%` }),
+          h("div", { className: "mark", style: `left:${100 - cut}%` }), h("div", { className: "mark", style: `left:${cut}%` })),
+        h("div", { className: "scale" }, h("span", {}, "can wait"), h("span", {}, "needs you")));
+    }
+    if (open && f.why_not) body.append(h("p", { className: "quiet" }, f.why_not));
+    if (open && mayAct) {
+      const acts = h("div", { className: "acts" });
+      const call = (urgent) => () => act(() => molten.move("Note", row.id, "call", { urgent }, { optimistic: (was) => ({ ...was, called: urgent }) }));
+      if (where === "unsure" && !asking.has(row.id)) acts.append(h("button", { onclick: call("yes") }, "Needs me"), h("button", { onclick: call("no") }, "Can wait"));
+      if (f.called) acts.append(h("button", { className: "plain", onclick: call("") }, "Let the model say"));
+      if (!asking.has(row.id)) acts.append(h("button", { className: "plain", disabled: !connected, onclick: () => ask(row) }, f.judged ? "Ask again" : "Ask"));
+      if (f.model) acts.append(h("span", { className: "quiet mono", data: { model: f.model } }, f.model));
+      body.append(acts);
+    }
+    const tick = h("button", { className: "tick", label: open ? `Done with: ${f.text.slice(0, 40)}` : `Reopen: ${f.text.slice(0, 40)}`, disabled: !mayAct }, open ? "" : "✓");
+    tick.onclick = () => act(() => (open
+      ? molten.move("Note", row.id, "finish", {}, { optimistic: (was) => ({ ...was, status: "Done" }) })
+      : molten.move("Note", row.id, "reopen", {}, { optimistic: (was) => ({ ...was, status: "Open" }) })));
+    return h("li", { data: { status: f.status, place: open ? where : "done", note: row.id, judged: String(f.judged), ...(row.pending ? { pending: "" } : {}) } }, tick, body);
+  }
+
+  function draw() {
+    const open = notes.filter((r) => r.fields.status === "Open");
+    // The surest first: what most needs you at the top of its list, and what can most wait at the top of its own.
+    const sure = (r) => (r.fields.sure < 0 ? 10001 : r.fields.sure);
+    const of = (where) => open.filter((r) => place(r.fields) === where).sort((a, b) => sure(b) - sure(a) || b.fields.created - a.fields.created);
+    for (const where of ["yes", "unsure", "no"]) {
+      const rows = of(where);
+      $(where).replaceChildren(...rows.map(item));
+      $(`n-${where}`).textContent = rows.length ? String(rows.length) : "";
+      if (where !== "yes") $(`sec-${where}`).hidden = rows.length === 0;
+    }
+    $("none-yes").hidden = of("yes").length > 0;
+    $("none-yes").textContent = open.length === 0 ? "Nothing here yet. Add a message above." : "Nothing needs you.";
+    const done = notes.filter((r) => r.fields.status === "Done").sort((a, b) => b.fields.updated - a.fields.updated).slice(0, 20);
+    $("done").replaceChildren(...done.map(item));
+    $("sec-done").hidden = done.length === 0;
+    $("examples").hidden = notes.some((r) => r.fields.status !== "Dropped");
+  }
+
+  molten.watch("Note", (rows) => {
+    notes = rows;
+    draw();
+    askNew();
+  });
+  await look();
+})();
+</script>
+</body>
+</html>

@@ -73,7 +73,7 @@ permission system.
 | Shell | `shell/`. Static files: sign-in, the bar, settings, what waits for a yes, and the frames that pages are shown in. The rest of a screen is a page of an app. It reads and changes the system automaton through the same bridge that app pages use. [docs/shell.md](docs/shell.md) |
 | Runner | `runner/`. Takes up model runs, has a model work on each with the node's own tools as the person who asked, and writes each step and the answer back as moves. It alone opens the provider keys that browsers seal to it. [docs/model-runs.md](docs/model-runs.md) |
 | Steward | `steward/`. Makes a forge's people the people of each of its apps. Keeps the catalog: each folder of `apps/` with an `app.json` is a template, and a forge that wants one gets a copy of its own, named `<template>_<forge id>`. A new forge wants the Agent app, so it has one moments after it is made |
-| Apps | `apps/`. The templates that come with Molten: `agent` (the default agent, in the ask slot), `chores` and `palette` |
+| Apps | `apps/`. The templates that come with Molten: `agent` (the default agent, in the ask slot), `chores`, `palette` and `triage` (a demo of decide) |
 
 ### An app
 
@@ -125,7 +125,8 @@ and their role (`ready`), records now and as they change (`watch`, `list`;
 changes come over the gateway's socket, as the viewer may read them),
 moves made once with an optimistic display (`move`), which moves the viewer may
 make (`can`), and signals that are not kept (`signal`, `onSignal`).
-A page asks for model runs with `molten.agent` ([docs/model-runs.md](docs/model-runs.md)).
+A page asks for model runs with `molten.agent` ([docs/model-runs.md](docs/model-runs.md)), and for typed answers
+to questions about some state with `molten.decide` ([docs/decide.md](docs/decide.md)).
 `/apps/molten/ui/page.css` has the names and classes that the shell itself is drawn with.
 
 ### Themes

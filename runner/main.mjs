@@ -9,16 +9,20 @@
 //   MOLTEN_RUNNER_TOKENS  a folder with `own.token` and `agents.token`
 //   MOLTEN_RUNNER_KEY     the file of the key that connections' secrets are sealed to, made if it is not there
 //   MOLTEN_HARNESS        the module that runs models, `harness/index.mjs` here if not given
+//   MOLTEN_DECIDE_PROVIDERS  modules that each add a provider of decide calls, with commas between: docs/decide.md
 //   MOLTEN_ALLOW_KINDS    kinds of connection to switch on besides the harness's defaults, as in `codex,acp`
 //   MOLTEN_ALLOW_LOCAL_PROVIDERS  `1` lets a person's connection name a provider on this machine or its network
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { loadProviders, withDecide } from "./decide/index.mjs";
 import { startRunner } from "./runner.mjs";
 import { sealingKey } from "./sealing.mjs";
 
 const need = (name) => process.env[name] ?? (() => { throw new Error(`${name} is not set`); })();
 const held = (name) => () => readFileSync(join(need("MOLTEN_RUNNER_TOKENS"), name), "utf8").trim();
+
+await loadProviders((process.env.MOLTEN_DECIDE_PROVIDERS ?? "").split(",").map((p) => p.trim()).filter(Boolean));
 
 const runner = await startRunner({
   gateway: need("MOLTEN_GATEWAY"),
@@ -27,7 +31,8 @@ const runner = await startRunner({
   tools: process.env.MOLTEN_MCP_URL || need("MOLTEN_MCP"),
   port: Number(need("MOLTEN_RUNNER_PORT")),
   tokens: { own: held("own.token"), agents: held("agents.token") },
-  harness: await import(pathToFileURL(resolve(process.env.MOLTEN_HARNESS ?? join(dirname(fileURLToPath(import.meta.url)), "harness/index.mjs"))).href),
+  // A decide call travels as a run today, and is answered in front of the harness.
+  harness: withDecide(await import(pathToFileURL(resolve(process.env.MOLTEN_HARNESS ?? join(dirname(fileURLToPath(import.meta.url)), "harness/index.mjs"))).href)),
   sealing: sealingKey(need("MOLTEN_RUNNER_KEY")),
   allow: (process.env.MOLTEN_ALLOW_KINDS ?? "").split(",").map((k) => k.trim()).filter(Boolean),
   localProviders: process.env.MOLTEN_ALLOW_LOCAL_PROVIDERS === "1",

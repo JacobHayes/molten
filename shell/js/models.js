@@ -16,7 +16,7 @@ const PRESETS = [
   { id: "anthropic", title: "Anthropic", api: "anthropic-messages", baseUrl: "https://api.anthropic.com/v1" },
   { id: "openrouter", title: "OpenRouter", api: "openai-completions", baseUrl: "https://openrouter.ai/api/v1" },
 ];
-const LABELS = { api: "Wire API", baseUrl: "Base address", model: "Model", auth: "What the key is", maxTokens: "Most tokens of an answer", maxTurns: "Most requests in a run" };
+const LABELS = { api: "Wire API", baseUrl: "Base address", model: "Model", auth: "What the key is", maxTokens: "Most tokens of an answer", maxTurns: "Most requests in a run", decide: "Who answers decide calls", decideModel: "Model for decide calls" };
 
 const read = (text, otherwise) => {
   try { return JSON.parse(text) ?? otherwise; } catch { return otherwise; }

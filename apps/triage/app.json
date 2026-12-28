@@ -1,0 +1,11 @@
+{
+  "template": true,
+  "title": "Triage",
+  "summary": "Drop in a message, and a model says whether it needs you today, how sure it is, and you set where to cut off.",
+  "wide": false,
+  "fills": null,
+  "source": "triage.blood",
+  "pages": [
+    { "name": null, "file": "page.html" }
+  ]
+}

@@ -153,6 +153,42 @@ test("an admin who does not own the install offers nothing, and the runner puts 
   assert.notEqual((await move(runner(), "Place", "home", "invite", { code: code(), role: "admin" })).http, 200);
 });
 
+test("the runner takes for an agent only a name that no place has had, and lets go of one that was not built", async () => {
+  // `lists` was an app of a place before, and `molten` is the system's own.
+  await move(runner(), "Place", "home", "built", { app: "lists" });
+  const turned_away = await settled(ada, "home");
+  assert.equal(turned_away.refused, "lists");
+  assert.ok(!turned_away.apps.includes("lists"));
+  await refused(move(runner(), "Place", "home", "built", { app: "molten" }), ada, "Place", "home");
+
+  await move(runner(), "Place", "home", "built", { app: "notes" });
+  assert.ok((await settled(ada, "home")).apps.includes("notes"));
+  await refused(move(bob, "Place", "home", "unbuilt", { app: "notes" }), ada, "Place", "home");
+  assert.equal((await move(runner(), "Place", "home", "unbuilt", { app: "notes" })).http, 200);
+  assert.ok(!(await settled(ada, "home")).apps.includes("notes"));
+  // The name is as free as it was, for this place or another.
+  await move(runner(), "Place", "second", "built", { app: "notes" });
+  assert.ok((await settled(ada, "second")).apps.includes("notes"));
+});
+
+test("a move that an agent was refused waits for one answer, from somebody in the place", async () => {
+  const id = code();
+  const about = { id, turn: "t0", by: "p-bob", app: "ledger", thing: "Entry", move_name: "add", record: "", input: "{\"sum\":3}" };
+  await refused(move(bob, "Place", "home", "refer", about), ada, "Place", "home");
+  await refused(move(runner(), "Place", "home", "refer", { ...about, by: "p-cat" }), ada, "Place", "home");
+  await refused(move(runner(), "Place", "home", "refer", { ...about, app: "elsewhere" }), ada, "Place", "home");
+  assert.equal((await move(runner(), "Place", "home", "refer", about)).http, 200);
+  assert.equal((await read(bob, "Place", "home")).fields.asks[id].state, "Waiting", "everyone in the place sees what waits");
+
+  await refused(move(cat, "Place", "home", "answer", { id, approve: true }), ada, "Place", "home");
+  await refused(move(runner(), "Place", "home", "answer", { id, approve: true }), ada, "Place", "home");
+  assert.equal((await move(ada, "Place", "home", "answer", { id, approve: true })).http, 200);
+  const answered = (await read(bob, "Place", "home")).fields.asks[id];
+  assert.equal(answered.state, "Approved");
+  assert.equal(answered.answered_by, "p-ada");
+  await refused(move(bob, "Place", "home", "answer", { id, approve: false }), ada, "Place", "home");
+});
+
 test("a turn is its asker's to read and the runner's to answer, and ends once", async () => {
   const asked = await move(bob, "Turn", "t1", "ask", { place: "home", chat: "c1", app: "", text: "What needs doing?" });
   assert.equal(asked.http, 200);
@@ -164,17 +200,17 @@ test("a turn is its asker's to read and the runner's to answer, and ends once", 
   await refused(move(runner(), "Turn", "t1", "finish", { reply: "Too soon." }), bob, "Turn", "t1");
   assert.equal((await move(runner(), "Turn", "t1", "start")).http, 200);
   await refused(move(runner(), "Turn", "t1", "start"), bob, "Turn", "t1");
-  assert.equal((await move(runner(), "Turn", "t1", "note", { tool: "use_app", app: "chores", outcome: "refused", said: "Not for a viewer." })).http, 200);
+  assert.equal((await move(runner(), "Turn", "t1", "note", { tool: "use_app", app: "chores", outcome: "refused", said: "Not for a viewer.", ask: "" })).http, 200);
   await refused(move(bob, "Turn", "t1", "finish", { reply: "I answer myself." }), bob, "Turn", "t1");
   await refused(move(bob, "Turn", "t1", "stall"), bob, "Turn", "t1");
 
   const done = await move(runner(), "Turn", "t1", "finish", { reply: "The bins." });
   assert.equal(done.fields.status, "Done");
   const mine = (await read(bob, "Turn", "t1")).fields;
-  assert.deepEqual(mine.steps, [{ tool: "use_app", app: "chores", outcome: "refused", said: "Not for a viewer." }]);
+  assert.deepEqual(mine.steps, [{ tool: "use_app", app: "chores", outcome: "refused", said: "Not for a viewer.", ask: "" }]);
   assert.equal(mine.reply, "The bins.");
   await refused(move(runner(), "Turn", "t1", "abandon", { why: "Changed my mind." }), bob, "Turn", "t1");
-  await refused(move(runner(), "Turn", "t1", "note", { tool: "x", app: "", outcome: "ok", said: "" }), bob, "Turn", "t1");
+  await refused(move(runner(), "Turn", "t1", "note", { tool: "x", app: "", outcome: "ok", said: "", ask: "" }), bob, "Turn", "t1");
 });
 
 test("a device link is used once, by the gateway alone, with its code", async () => {

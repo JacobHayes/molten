@@ -13,13 +13,14 @@
 @temper.statement("permit person on Place moves [invite, revoke, set_role, remove, add_app, remove_app] when is_admin")
 @temper.statement("permit role(owner) on Place moves [offer] when is_admin")
 @temper.statement("permit automaton on Place moves [app_bound, app_refused]")
-@temper.statement("permit role(runner) on Place moves [built]")
-@temper.statement("permit role(runner) on Place read [title, members, names, apps]")
-@temper.statement("permit person on Place read [status, title, members, names, apps, offered, adding, refused] when is_member")
+@temper.statement("permit role(runner) on Place moves [built, unbuilt, refer]")
+@temper.statement("permit person on Place moves [answer] when is_member")
+@temper.statement("permit role(runner) on Place read [title, members, names, apps, adding]")
+@temper.statement("permit person on Place read [status, title, members, names, apps, offered, adding, refused, asks] when is_member")
 @temper.statement("permit person on Place read [invites] when is_admin")
 @temper.statement("permit person on Place read [status] when was_member")
 @temper.statement("permit role(system) on Place read [members]")
-@temper.statement("permit automaton on App moves [adopt, release]")
+@temper.statement("permit automaton on App moves [adopt, begin, release, vacate]")
 @temper.statement("permit role(system) on App read *")
 @temper.statement("permit person on DeviceLink moves [offer]")
 @temper.statement("permit role(system) on DeviceLink moves [redeem]")
@@ -83,6 +84,22 @@ pub struct Invite {
 
 pub enum PlaceStatus { Open }
 
+pub enum AskState { Waiting, Approved, Declined }
+
+// A move that the node refused the agent because the person it worked for may not make it. Somebody in the place
+// who may make it can approve it, and their own browser then makes it as them.
+pub struct Ask {
+    pub turn: String,
+    pub by: User,
+    pub app: String,
+    pub thing: String,
+    pub move_name: String,
+    pub record: String,
+    pub input: String,
+    pub state: AskState,
+    pub answered_by: Option<User>,
+}
+
 @derive(temper.Entity)
 pub struct Place {
     pub status: PlaceStatus,
@@ -101,6 +118,8 @@ pub struct Place {
     // screen learns that they are out.
     @temper.initial(Set())
     pub left: Set<User>,
+    @temper.initial(Map())
+    pub asks: Map<String, Ask>,
 }
 
 @derive(temper.Transitions)
@@ -161,6 +180,7 @@ impl Place {
             adding: None,
             refused: None,
             left: Set(),
+            asks: Map(),
         }
     }
 
@@ -282,9 +302,13 @@ impl Place {
         temper.send(App, app, "adopt", {}, applied: ["app_bound"], failed: ["app_refused"])
     }
 
-    // An agent built this app for somebody in this place just now.
+    // An agent is about to build this app for somebody in this place. The name is taken for the place first, so
+    // that the agent's token can name it, and only a name that no place had before is taken this way.
     @temper.action
     pub fn built(mut self, app: temper.Id<App>) {
+        if as_text(app) == "molten" {
+            fail "This name is Molten's own."
+        }
         if self.apps.contains(app) {
             fail "This app is in the place already."
         }
@@ -293,7 +317,51 @@ impl Place {
         }
         self.adding = Some(app)
         self.refused = None
-        temper.send(App, app, "adopt", {}, applied: ["app_bound"], failed: ["app_refused"])
+        temper.send(App, app, "begin", {}, applied: ["app_bound"], failed: ["app_refused"])
+    }
+
+    // The agent did not build it after all, and the name is free again.
+    @temper.action
+    pub fn unbuilt(mut self, app: temper.Id<App>) {
+        if !self.apps.contains(app) {
+            fail "This app is not in the place."
+        }
+        self.apps = self.apps.exclude(Set(app))
+        temper.send(App, app, "vacate", {})
+    }
+
+    @temper.action
+    pub fn refer(mut self, id: String, turn: String, by: User, app: temper.Id<App>, thing: String, move_name: String, record: String, input: String) {
+        if !self.members.has(by) || !self.apps.contains(app) {
+            fail "An ask is about an app of this place, for somebody in it."
+        }
+        if len(id) < 16 || len(id) > 96 || len(turn) > 96 || len(thing) > 64 || len(move_name) > 64 || len(record) > 96 || len(input) > 2000 {
+            fail "This is too long to ask about."
+        }
+        if self.asks.has(id) {
+            fail "This was asked already."
+        }
+        let ask = Ask { turn: turn, by: by, app: as_text(app), thing: thing, move_name: move_name, record: record, input: input, state: AskState.Waiting, answered_by: None }
+        // The asks are there to be answered soon. When there are too many, the old ones go.
+        if self.asks.size() >= 32 {
+            self.asks = Map(id -> ask)
+        } else {
+            self.asks = self.asks.put(id, ask)
+        }
+    }
+
+    // Whoever approves makes the move themselves, with their own role, before they say so here.
+    @temper.action
+    pub fn answer(mut self, id: String, approve: bool, ctx: temper.Context) {
+        if !self.asks.has(id) {
+            fail "There is no such ask."
+        }
+        let ask = self.asks.get(id).unwrap()
+        if ask.state != AskState.Waiting {
+            fail "This was answered already."
+        }
+        let state = if approve { AskState.Approved } else { AskState.Declined }
+        self.asks = self.asks.put(id, Ask { turn: ask.turn, by: ask.by, app: ask.app, thing: ask.thing, move_name: ask.move_name, record: ask.record, input: ask.input, state: state, answered_by: Some(ctx.user()) })
     }
 
     @temper.action
@@ -349,6 +417,9 @@ pub struct App {
     pub status: AppStatus,
     @temper.initial("")
     pub place: String,
+    // No place has had this name yet. Only such a name is taken for an app that an agent is about to build.
+    @temper.initial(true)
+    pub vacant: bool,
 }
 
 @derive(temper.Transitions)
@@ -360,6 +431,33 @@ impl App {
         }
         self.place = as_text(ctx.sender())
         self.status = AppStatus.Bound
+        self.vacant = false
+    }
+
+    @temper.action(opening: ["Free"])
+    pub fn begin(mut self, ctx: temper.Context) {
+        if !ctx.by_message() {
+            fail "Only a place takes an app in."
+        }
+        if !self.vacant {
+            fail "This name has been some place's already."
+        }
+        self.place = as_text(ctx.sender())
+        self.status = AppStatus.Bound
+        self.vacant = false
+    }
+
+    @temper.action
+    pub fn vacate(mut self, ctx: temper.Context) {
+        if self.status != AppStatus.Bound {
+            fail "This app is in no place."
+        }
+        if !ctx.by_message() || as_text(ctx.sender()) != self.place {
+            fail "Only its own place lets an app go."
+        }
+        self.place = ""
+        self.status = AppStatus.Free
+        self.vacant = true
     }
 
     @temper.action
@@ -431,6 +529,8 @@ pub struct Step {
     pub app: String,
     pub outcome: Outcome,
     pub said: String,
+    // The ask of the place that this refusal was put to its people as, if it was.
+    pub ask: String,
 }
 
 // Something a person asked the agent, and what came of it. The runner takes it up, says what the agent does as it
@@ -485,17 +585,17 @@ impl Turn {
     }
 
     @temper.action
-    pub fn note(mut self, tool: String, app: String, outcome: Outcome, said: String) {
+    pub fn note(mut self, tool: String, app: String, outcome: Outcome, said: String, ask: String) {
         if self.status != TurnStatus.Running {
             fail "This turn is not running."
         }
         if self.steps.length() >= 100 {
             fail "A turn has 100 steps at most."
         }
-        if len(tool) > 64 || len(app) > 96 || len(said) > 400 {
+        if len(tool) > 64 || len(app) > 96 || len(said) > 400 || len(ask) > 96 {
             fail "A step is said in short."
         }
-        self.steps = self.steps.append(Step { tool: tool, app: app, outcome: outcome, said: said })
+        self.steps = self.steps.append(Step { tool: tool, app: app, outcome: outcome, said: said, ask: ask })
         temper.arm_timer("patience", seconds(120))
     }
 

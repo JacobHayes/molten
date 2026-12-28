@@ -7,6 +7,7 @@ import { join, resolve } from "node:path";
 import { after, before, test } from "node:test";
 import { SYSTEM, startStack } from "../scripts/dev.mjs";
 import { pick, reachable } from "./connections.mjs";
+import { aboutApps } from "./runner.mjs";
 import { seal, sealingKey } from "./sealing.mjs";
 
 let stack, dir;
@@ -15,7 +16,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 before(async () => {
   dir = mkdtempSync(join(tmpdir(), "molten-runs-"));
-  stack = await startStack({ dataDir: dir, port: Number(process.env.MOLTEN_TEST_PORT ?? 18033), harness: resolve(import.meta.dirname, "../e2e/stub-harness.mjs") });
+  // A provider of decide calls that asks nobody, for the runner that the stack starts.
+  process.env.MOLTEN_DECIDE_PROVIDERS = resolve(import.meta.dirname, "../e2e/decide-provider.mjs");
+  stack = await startStack({ dataDir: dir, port: Number(process.env.MOLTEN_TEST_PORT ?? 18034), harness: resolve(import.meta.dirname, "../e2e/stub-harness.mjs") });
 });
 after(async () => {
   await stack?.stop();
@@ -181,6 +184,68 @@ test("a thread that somebody keeps is paid for by its owner, whoever asks, and e
   assert.doesNotMatch((await run(bob, { text: "What did they ask?", thread: "loose", wide: false })).reply, /secret/, "a thread that nobody keeps is each asker's own");
 });
 
+test("a decide call is answered apart from the runs: by no agent, and while runs wait their turn", async () => {
+  const call = (over = {}) => JSON.stringify({ "molten.decide": 1, state: "The bins are full", questions: { heads: { type: "yes_no", ask: "Heads?" } }, provider: "fixed", ...over });
+  // More slow runs than a forge has going at once, so that some wait.
+  const slow = [];
+  for (let i = 0; i < 4; i++) {
+    slow.push(code());
+    assert.equal((await move(ada, "Run", slow[i], "ask", { forge: "home", app: "chores", thread: `slow-${i}`, wide: false, text: "Slowly show me markdown", brief: "" })).http, 200);
+  }
+  const decided = await run(ada, { text: call(), thread: "molten.decide", wide: false });
+  const waiting = (await Promise.all(slow.map((id) => read(ada, "Run", id)))).filter((r) => r.fields.status === "Asked").length;
+  assert.equal(decided.status, "Done", decided.reply);
+  assert.ok(waiting > 0, "it was answered while runs that were asked before it still waited");
+  const said = JSON.parse(decided.reply);
+  assert.deepEqual(said.answers.heads, { answer: "yes", probability: 0.5 });
+  assert.equal(said.provider, "fixed");
+  assert.deepEqual(decided.steps, [], "nothing of an agent's is in it");
+  assert.equal(decided.connection, "ka", "the asker's connection pays, as for a run");
+  assert.equal(decided.payer, "p-ada");
+  assert.equal(decided.tokens_in, 7, "and what it used is counted");
+
+  const none = await run(person("p-eve"), { text: call(), thread: "molten.decide", wide: false });
+  assert.equal(none.status, "Failed", "somebody outside the forge decides nothing in it");
+  const wrong = await run(ada, { text: call({ questions: {} }), thread: "molten.decide", wide: false });
+  assert.equal(wrong.status, "Failed", "a call that is not well formed fails and says why");
+  assert.ok(wrong.reply.length > 0);
+  await until("the slow runs ending", async () => (await Promise.all(slow.map((id) => read(ada, "Run", id)))).every((r) => r.fields.status === "Done"), 40_000);
+});
+
+test("the runner's role asks a run for somebody who is not there, and it is that person's in every way", async () => {
+  const runner = stack.token({ subject: "molten-runner", roles: ["runner"] });
+  const asks = (asker, text, only = []) => ({ asker, forge: "home", app: "chores", thread: "auto", wide: true, text, brief: "", only });
+  const ended = (who, id) => until("the run's end", async () => {
+    const now = await read(who, "Run", id);
+    return now.fields?.status === "Done" || now.fields?.status === "Failed" ? now.fields : null;
+  });
+  assert.notEqual((await move(bob, "Run", code(), "ask_for", asks("p-ada", 'Add "Not mine to ask"'))).http, 200, "a person asks in nobody else's name");
+
+  const forAda = code();
+  assert.equal((await move(runner, "Run", forAda, "ask_for", asks("p-ada", 'Add "Gutters"'))).http, 200);
+  const done = await ended(ada, forAda);
+  assert.equal(done.reply, 'Added "Gutters".');
+  assert.equal(done.asker, "p-ada", "they read it as the one who asked");
+  assert.equal(done.connection, "ka", "and their own connection pays");
+
+  const forBob = code();
+  assert.equal((await move(runner, "Run", forBob, "ask_for", asks("p-bob", 'Add "Windows"'))).http, 200);
+  const refused = await ended(bob, forBob);
+  assert.equal(refused.steps[0].outcome, "refused", "the agent does what that person may, which for a viewer is not this");
+  assert.equal(refused.connection, "kb");
+
+  const held = code();
+  assert.equal((await move(runner, "Run", held, "ask_for", asks("p-ada", "Look into ledger", ["chores"]))).http, 200);
+  assert.match((await ended(ada, held)).reply, /cannot reach ledger/, "a run that is held to some apps reaches no other, though it is wide");
+  const builds = code();
+  assert.equal((await move(runner, "Run", builds, "ask_for", asks("p-ada", "Build an app called shed", ["chores"]))).http, 200);
+  await ended(ada, builds);
+  assert.ok(!(await read(ada, "Forge", "home")).fields.apps.includes("shed"), "and builds none");
+  const free = code();
+  assert.equal((await move(runner, "Run", free, "ask_for", asks("p-ada", "Look into ledger"))).http, 200);
+  assert.equal((await ended(ada, free)).reply, "Here is ledger.", "one that is held to none reaches every app of the forge");
+});
+
 test("of the connections there are, the one that pays is the asker's own or the one lent to their forge", () => {
   const c = (id, owner, more = {}) => ({ id, fields: { status: "Live", forge: "f", owner, lent: false, created: 1, ...more } });
   const forge = (fields) => ({ id: "f", fields: { connection: "", prefers: {}, ...fields } });
@@ -194,6 +259,13 @@ test("of the connections there are, the one that pays is the asker's own or the 
   assert.equal(pick([c("a", "ada"), c("b", "bob")], forge({ prefers: { bob: "a" } }), "bob").id, "b", "preferring somebody else's does not get it");
   assert.equal(pick([c("b", "bob", { status: "Removed" })], forge({}), "bob"), null);
   assert.equal(pick([c("b", "bob", { forge: "other" })], forge({}), "bob"), null);
+});
+
+test("an agent is told about Files and Machines where its run reaches a copy of them, and nowhere else", () => {
+  assert.equal(aboutApps(new Set(["chores", "notes_home"])), "");
+  assert.ok(aboutApps(new Set(["chores", "machines_home"])).includes("machines_home"));
+  assert.ok(!aboutApps(new Set(["machines_home"])).includes("files"));
+  assert.equal(aboutApps(new Set(["files_home", "machines_home"])).split("\n").length, 2);
 });
 
 test("a person's connection names no address on this machine or its network", async () => {

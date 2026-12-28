@@ -25,7 +25,11 @@ import { pathToFileURL } from "node:url";
 import chat from "./chat.mjs";
 import openrouter from "./openrouter.mjs";
 
-/** The mark of a decide call that travels as a model run: the first key of the run's text and of its reply. */
+/**
+ * The mark of a decide call, which travels as a model run so that it is asked, paid for, counted and read exactly
+ * as a run is: the first key of the run's text, `{"molten.decide":1,state,questions,provider?,model?}`, and of its
+ * reply, `{"molten.decide":1,answers,provider,model,asked}`. The runner answers such a run itself (`runner.mjs`).
+ */
 export const MARK = "molten.decide";
 const NAME = /^[A-Za-z][A-Za-z0-9_]{0,39}$/;
 const OPTION = /^[A-Za-z0-9][A-Za-z0-9_ .-]{0,39}$/;
@@ -36,7 +40,8 @@ const providers = new Map();
  * Add a provider, or put another in the place of one that is there. `decide` gets the connection as the harness
  * takes it (its secret included), the state and the questions as they were checked, the model that was asked for
  * if any, and `chat(system, prompt)`, which has the connection's own chat model answer in text. It gives
- * `{ answers, model, usage }` and throws when the whole call fails. `handles(connection)` says whether this
+ * `{ answers, model, usage }` and throws when the whole call fails: with `status: 429` on the error (and
+ * `retryAfter`, in seconds, if it knows) when it was asked too often, and it is then asked once more. `handles(connection)` says whether this
  * provider is the one for a connection that names none.
  */
 export function registerProvider(provider) {
@@ -126,7 +131,17 @@ export async function decide(connection, { state, questions, provider: named, mo
     if (result.stopReason === "error" || result.stopReason === "cancelled") throw new Error(result.error || "the model stopped without an answer");
     return { text: String(result.text ?? ""), usage: result.usage };
   };
-  const said = await provider.decide({ connection, state, questions: checked, model, signal, chat: chatWith });
+  // A provider that says it is asked too often (an error with `status: 429`) is asked once more, after a moment.
+  let said;
+  for (let again = false; ; again = true) {
+    try {
+      said = await provider.decide({ connection, state, questions: checked, model, signal, chat: chatWith });
+      break;
+    } catch (error) {
+      if (again || error?.status !== 429 || signal?.aborted) throw error;
+      await new Promise((done) => setTimeout(done, Math.min(Math.max(Number(error.retryAfter) || 1, 0.2), 5) * 1000));
+    }
+  }
   const answers = Object.fromEntries(Object.entries(checked).map(([name, q]) => [name, held(q, said?.answers?.[name])]));
   // `model` is what the provider says answered, which may be a dated name. `asked` is the name it was asked by.
   const answered = String(said?.model ?? model ?? connection.model ?? "");
@@ -145,42 +160,16 @@ export function readCall(text) {
 }
 
 /**
- * A harness that also answers decide calls. Today a decide call travels as a model run whose text is
- * `{"molten.decide":1,state,questions,provider?,model?}`, so that it is asked, paid for, counted and read exactly
- * as a run is, and the reply is `{"molten.decide":1,answers,provider,model}`. Every other run goes to the harness
- * as it came. The kinds of connection say what a connection may set for decide calls.
+ * The kinds of connection of a harness, with what a connection may set for decide calls: who answers them, and
+ * with which model. The runner offers these whatever the harness is.
  */
-export function withDecide(harness) {
-  return {
-    ...harness,
-    describeKinds: () => harness.describeKinds().map((kind) => (kind.kind !== "native" ? kind : {
-      ...kind,
-      fields: [
-        ...kind.fields.filter((f) => f.name !== "decide" && f.name !== "decideModel"),
-        { name: "decide", required: false, values: providerNames(), description: "Apps ask short typed questions (decide). Automatic is a decision model on an OpenRouter connection, which says how sure it is, and otherwise this chat model, which does not." },
-        { name: "decideModel", required: false, description: "As in liquid/d1.3 or typesafe/jev-1.16. Empty asks the default." },
-      ],
-    })),
-    createBackend(connection, options) {
-      const backend = harness.createBackend(connection, options);
-      return {
-        ...backend,
-        async run(turn) {
-          const call = readCall(turn.prompt);
-          if (!call) return backend.run(turn);
-          const emit = (event) => { try { turn.onEvent?.(event); } catch { /* a listener's fault is not the call's */ } };
-          try {
-            const { answers, provider, model, asked, usage } = await decide(connection, call, { harness, signal: turn.signal });
-            emit({ type: "usage", ...usage });
-            emit({ type: "stop", stopReason: "end_turn" });
-            return { stopReason: "end_turn", text: JSON.stringify({ [MARK]: 1, answers, provider, model, asked }), usage };
-          } catch (error) {
-            const why = turn.signal?.aborted ? "the call was stopped" : String(error.message ?? error);
-            emit({ type: "stop", stopReason: "error", error: why });
-            return { stopReason: "error", text: "", usage: undefined, error: `Nothing was decided: ${why}` };
-          }
-        },
-      };
-    },
-  };
+export function decideFields(kinds) {
+  return kinds.map((kind) => (kind.kind !== "native" ? kind : {
+    ...kind,
+    fields: [
+      ...kind.fields.filter((f) => f.name !== "decide" && f.name !== "decideModel"),
+      { name: "decide", required: false, values: providerNames(), description: "Apps ask short typed questions (decide). Automatic is a decision model on an OpenRouter connection, which says how sure it is, and otherwise this chat model, which does not." },
+      { name: "decideModel", required: false, description: "As in liquid/d1.3 or typesafe/jev-1.16. Empty asks the default." },
+    ],
+  }));
 }

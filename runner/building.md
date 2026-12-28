@@ -86,7 +86,7 @@ Asking people something from an app:
   ```
 
   `kind` is `approve`, `yes_no`, `pick` (with 2 to 8 `choices`) or `text`. `rule` is `first`, `count` (with `need`), `majority` or `everyone`. `voters` is a `Set<User>` of the people asked, or empty for anyone; `within` is seconds until it lapses to `fallback`, or 0.
-- The hearing move is `pub fn decided(mut self, request: String, status: String, outcome: String, about: String, ctx: temper.Context)`: `status` is `Settled`, `Lapsed` or `Withdrawn`. Add `"steward"` to the app's roles and `permit role(steward) on Bill moves [decided]`, and `permit automaton on Bill moves [asked, not_asked]`.
+- The hearing move is `pub fn decided(mut self, request: String, status: String, outcome: String, about: String, ctx: temper.Context)`: `status` is `Settled`, `Lapsed` or `Withdrawn`. Add `"courier"` to the app's roles and `permit role(courier) on Bill moves [decided]`, and `permit automaton on Bill moves [asked, not_asked]`.
 
 An app that calls an outside service:
 

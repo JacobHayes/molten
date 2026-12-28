@@ -17,7 +17,7 @@ import { root } from "./lib.mjs";
 const APP = "automations_1a2b3c"; // as a forge's copy of the template is named
 const shots = process.env.MOLTEN_SHOTS;
 if (shots) mkdirSync(shots, { recursive: true });
-const up = await raise({ port: Number(process.env.MOLTEN_E2E_PORT ?? 18074), name: APP });
+const up = await raise({ port: Number(process.env.MOLTEN_E2E_PORT ?? 18050), name: APP });
 let browser;
 const pages = [];
 const step = (text) => console.log(`ok  ${text}`);
@@ -86,7 +86,7 @@ try {
   await detail(ada).locator('[data-outcome="ok"]').waitFor({ timeout: 45_000 });
   assert.ok((await chores()).includes("Water the plants"), "the agent did it, as the owner");
   await shot(ada, "automations-01-ran");
-  step("run now has the agent do it from the owner's browser, and the outcome is in its history");
+  step("run now has the agent do it as the owner, held to that app, and the outcome is in its history");
 
   await back(ada);
 

@@ -58,6 +58,7 @@ them may ask in it (`askers`).
 | `reply` | while `Running`, what the model is writing now: the text since its last tool, which starts anew at each tool. The answer when `Done`: what it wrote after its last tool. Why when `Failed` |
 | `steps` | what the agent did, in order: `{ tool, app, outcome, said, ask }`. A step with a `tool` is a tool it used that changed or was refused something, with `outcome` one of `ok`, `refused`, `failed`. A step whose `tool` is `""` is something the model said on its way, before a tool: `said` holds it, up to 400 characters |
 | `connection`, `model` | which provider connection paid and which model answered |
+| `only` | the apps a wide run is held to, of the forge's. Empty, as for every run a person asks, is all of them |
 | `tokens_in`, `tokens_out` | what it used, where the provider says |
 
 Models often say what they are about to do before each tool ("I will read the manual first"). That is progress
@@ -96,3 +97,11 @@ of its own app in the forge it is shown in.
 
 A run is an ordinary record: `POST /api/automatons/molten_system/tdata/Run('<id>')/App.ask` with a person's token
 and `{ forge, app, thread, wide, text, brief }`, then read or follow the record.
+
+## With nobody there
+
+`Run.ask_for { asker, forge, app, thread, wide, text, brief, only }` asks a run for somebody who is not there. Only
+the runner's role may make it, and the tender of the Automations app does, for a prompt that came due
+([automations.md](automations.md)). The run is its asker's in every way: their role in each app at that moment,
+their provider connection or the one lent to their forge, and theirs to read. `only` holds a wide run to some of
+the forge's apps: its agent reaches those and no other, and builds none. Empty is every app of the forge.

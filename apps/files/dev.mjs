@@ -2,7 +2,7 @@
 //
 //   node apps/files/dev.mjs       run until stopped, and say the links to open
 //
-// It starts a fresh install on ports 18058 to 18061 (MOLTEN_PORT says otherwise), makes Ada its owner with a
+// It starts a fresh install on ports 18064 to 18067 (MOLTEN_PORT says otherwise), makes Ada its owner with a
 // forge called Home, and has the forge install Files from the catalog as an admin would under Manage, so the copy
 // is the steward's `files_home`. A browser becomes Ada by a device link, and anybody else by an invite link. The
 // data is in a temporary directory that goes when it stops.
@@ -41,7 +41,7 @@ const free = (port) => new Promise((done) => {
  * ways to act as a person over the node's API, links for a browser, and `stop`, which also takes the data away.
  * `templates` are the apps the forge installs besides Files, by the names of their folders.
  */
-export async function raise({ port = Number(process.env.MOLTEN_PORT ?? 18058), templates = [] } = {}) {
+export async function raise({ port = Number(process.env.MOLTEN_PORT ?? 18064), templates = [] } = {}) {
   for (let p = port; p < port + 4; p++) if (!(await free(p))) throw new Error(`port ${p} is in use`);
   const dir = mkdtempSync(join(tmpdir(), "molten-files-"));
   const stack = await startStack({ dataDir: dir, port, harness: "none", templates: join(root, "apps") });

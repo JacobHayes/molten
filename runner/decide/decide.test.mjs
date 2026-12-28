@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { standIn } from "../../e2e/decide-standin.mjs";
 import * as harness from "../harness/index.mjs";
-import { decide, providerFor, readCall, registerProvider, withDecide } from "./index.mjs";
+import { decide, decideFields, providerFor, readCall, registerProvider } from "./index.mjs";
 
 let provider;
 let connection;
@@ -95,17 +95,38 @@ test("a provider of one's own is one function", async () => {
   assert.equal(said.model, "a coin");
 });
 
-test("a harness with decide answers a decide call as a run, and leaves every other run to the harness", async () => {
-  const inner = { describeKinds: harness.describeKinds, checkConnection: harness.checkConnection, createBackend: () => ({ run: async ({ prompt }) => ({ stopReason: "end_turn", text: `heard ${prompt}` }) }) };
-  const backend = withDecide(inner).createBackend(connection);
-  assert.equal((await backend.run({ prompt: "What is for dinner?" })).text, "heard What is for dinner?");
-  const run = await backend.run({ prompt: JSON.stringify({ "molten.decide": 1, state: "Newsletter", questions }) });
-  assert.equal(run.stopReason, "end_turn");
-  assert.equal(readCall(run.text).answers.urgent.answer, "no");
-  assert.equal(run.usage.inputTokens, 40, "what it used is counted as a run's is");
-  const failed = await backend.run({ prompt: JSON.stringify({ "molten.decide": 1, state: "x", questions: {} }) });
-  assert.equal(failed.stopReason, "error");
-  assert.ok(failed.error);
-  const native = withDecide(inner).describeKinds().find((k) => k.kind === "native");
-  assert.ok(native.fields.some((f) => f.name === "decide" && f.values.includes("openrouter") && f.values.includes("chat")), "a connection may say who answers its decide calls");
+test("a provider that is asked too often is asked once more, and no more than that", async () => {
+  let calls = 0;
+  const busy = (times) => async ({ questions: asked }) => {
+    if (++calls <= times) throw Object.assign(new Error("asked too often"), { status: 429, retryAfter: 0.2 });
+    return { answers: Object.fromEntries(Object.keys(asked).map((name) => [name, { answer: "no" }])), model: "m" };
+  };
+  const heads = { heads: { type: "yes_no", ask: "Heads?" } };
+  registerProvider({ name: "busy", decide: busy(1) });
+  assert.equal((await decide({ kind: "native", decide: "busy" }, { state: "x", questions: heads })).answers.heads.answer, "no");
+  assert.equal(calls, 2);
+  calls = 0;
+  registerProvider({ name: "busy", decide: busy(2) });
+  await assert.rejects(decide({ kind: "native", decide: "busy" }, { state: "x", questions: heads }), (error) => error.status === 429);
+  assert.equal(calls, 2);
+  // Any other failure is said at once.
+  calls = 0;
+  registerProvider({ name: "busy", decide: async () => { calls++; throw Object.assign(new Error("down"), { status: 503 }); } });
+  await assert.rejects(decide({ kind: "native", decide: "busy" }, { state: "x", questions: heads }));
+  assert.equal(calls, 1);
+});
+
+test("the Decisions API saying it is asked too often is such a failure", async () => {
+  const before = provider.calls.length;
+  const said = await decide(connection, { state: "busy-once: Newsletter", questions });
+  assert.equal(said.answers.urgent.answer, "no");
+  assert.equal(provider.calls.length, before + 2);
+});
+
+test("a connection may say who answers its decide calls, whatever the harness is", () => {
+  const native = decideFields(harness.describeKinds()).find((k) => k.kind === "native");
+  assert.ok(native.fields.some((f) => f.name === "decide" && f.values.includes("openrouter") && f.values.includes("chat")));
+  assert.ok(native.fields.some((f) => f.name === "decideModel"));
+  assert.equal(readCall("What is for dinner?"), null, "what a person asks is no decide call");
+  assert.equal(readCall(JSON.stringify({ "molten.decide": 1, state: "x", questions })).state, "x");
 });

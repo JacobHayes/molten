@@ -22,6 +22,7 @@ import { createServer } from "node:http";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ON_HOST, open, pick } from "./connections.mjs";
+import { MARK, decide, decideFields, readCall } from "./decide/index.mjs";
 import { writeKey } from "./secrets.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -34,11 +35,24 @@ const SAID_MOST = 40;
 const AT_ONCE = 4;
 const AT_ONCE_IN_FORGE = 2;
 const WAITING_EACH = 5;
+/** Decide calls (`decide/index.mjs`) are small and are not a chat: so many at once beside the runs, and each this long at most. */
+const DECIDE_AT_ONCE = 4;
+const DECIDE_MS = 90_000;
 /** The tools that read and change nothing, which are not worth a line in the run unless they are refused. */
 const QUIET = new Set(["whoami", "find_app", "inspect_app", "construction_manual", "app_history"]);
 /** The tools that are about one app, and the argument that names it. */
 const ABOUT = { inspect_app: "app", use_app: "app", evolve_app: "app", set_app_interface: "app", app_history: "app", delete_app: "app", set_app_hook: "app", replicate_app: "from" };
 const MAKES = new Set(["construct_app", "replicate_app"]);
+
+/**
+ * What an agent is told about an app of the catalog, and only where the run reaches a copy of it: by the
+ * template's name, which a forge's copy starts with (`machines_<forge id>`).
+ */
+const ABOUT_APPS = {
+  files: (app) => `In \`${app}\` a small text file is a File record with its whole text in \`text\`: File.write { name, folder, kind, text } makes one under a new id, and File.rewrite { text } changes what it says.`,
+  machines: (app) => `In \`${app}\` a Job you ask for (exec, read, write) comes back \`Waiting\` until a person approves it. Say that it waits, and read the job again once they have answered: do not ask again. Its \`workspace\` is the id of a Workspace record that is Open, on a Host that is Live.`,
+};
+export const aboutApps = (apps) => [...apps].flatMap((app) => Object.entries(ABOUT_APPS).filter(([template]) => app === template || app.startsWith(`${template}_`)).map(([, say]) => say(app))).join("\n");
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const short = (text, most) => (text.length > most ? `${text.slice(0, most - 1)}…` : text);
@@ -65,7 +79,8 @@ export async function startRunner({ gateway, node = "", mcp, port, tokens, harne
   const taken = new Set();
   let running = 0;
   const waiting = [];
-  const kinds = harness.describeKinds().filter((k) => k.enabledByDefault || allow.includes(k.kind));
+  // A connection may say who answers its decide calls, whatever the harness is.
+  const kinds = decideFields(harness.describeKinds()).filter((k) => k.enabledByDefault || allow.includes(k.kind));
   const allowed = new Set(kinds.map((k) => k.kind));
 
   /** One request about Molten's own records, as the runner. */
@@ -139,6 +154,7 @@ export async function startRunner({ gateway, node = "", mcp, port, tokens, harne
     if (name === "replicate_app") return refuse("An agent does not copy apps. Build what was asked for with construct_app, or tell the person that an admin can install an app from the catalog under Manage.");
     if (MAKES.has(name)) {
       if (!ctx.wide) return refuse("This agent works in one app and builds none.");
+      if (ctx.held) return refuse("This agent is held to the apps it was given and builds none.");
       if (!ctx.builds) return refuse(`${ctx.name} is ${ctx.role} in ${ctx.forge.title}. Building an app takes an editor or an admin.`);
       if (!makes) log(`a ${name} with no name in it: ${JSON.stringify(args).slice(0, 300)}`);
       if (!makes) return refuse("Say what the app is called: its source starts with @temper.automaton(name: \"<name>\", ...).");
@@ -258,13 +274,17 @@ export async function startRunner({ gateway, node = "", mcp, port, tokens, harne
         return; // Another runner took it up, or it has ended.
       }
       beat = setInterval(() => move(id, "still").catch(() => {}), 45_000);
+      // A wide run may be held to some of the forge's apps (`Run.only`), and then builds none.
+      const only = new Set(row.fields.only ?? []);
+      const reach = (apps) => (wide ? apps.filter((name) => only.size === 0 || only.has(name)) : [app]);
       ctx = {
         asker, role, wide,
+        held: only.size > 0,
         name: forge.fields.names[asker],
         agent: `${app}-agent`.slice(0, 64),
-        builds: wide && (role === "admin" || role === "editor"),
+        builds: wide && only.size === 0 && (role === "admin" || role === "editor"),
         forge: { id: forgeId, title: forge.fields.title },
-        apps: new Set(wide ? forge.fields.apps : [app]),
+        apps: new Set(reach(forge.fields.apps)),
         /** The names this run took for apps that are not built yet. */
         begun: new Set(),
         /** Those of them that the node has made an app of since. */
@@ -293,7 +313,7 @@ export async function startRunner({ gateway, node = "", mcp, port, tokens, harne
           const now = (await molten("GET", at)).fields;
           if (!now.members[asker]) throw ctx.end(new Error("You are no longer in this forge, so this was stopped."));
           if (!wide) return;
-          ctx.apps = new Set(now.apps.filter((name) => !ctx.begun.has(name) || ctx.built.has(name)));
+          ctx.apps = new Set(reach(now.apps).filter((name) => !ctx.begun.has(name) || ctx.built.has(name)));
         },
         /** Why the run was stopped from outside the model, if it was. */
         ended: null,
@@ -342,6 +362,7 @@ export async function startRunner({ gateway, node = "", mcp, port, tokens, harne
         guide,
         `You are working for ${ctx.name}, who is ${role} in the forge "${forge.fields.title}".`,
         wide ? `The apps in this forge: ${[...ctx.apps].join(", ") || "none yet"}.` : `You work in the app \`${app}\` and in no other.`,
+        aboutApps(ctx.apps),
         brief,
       ].filter(Boolean).join("\n\n");
 
@@ -418,6 +439,62 @@ export async function startRunner({ gateway, node = "", mcp, port, tokens, harne
     }
   }
 
+  // ---- One decide call
+  //
+  // A decide call comes as a run (docs/decide.md) and is no conversation: there is no agent, no tool, no history
+  // and no thread, so it is answered here, apart from the runs and never behind them. It is its asker's as a run
+  // is: they have to be in the forge, and a connection of theirs or the one lent to their forge pays.
+
+  /** The connections as they were last heard of, so that a call does not read them all. Null until they were read once. */
+  let connections = null;
+
+  async function answerDecide(row, call) {
+    const id = row.id;
+    const { asker, forge: forgeId, app } = row.fields;
+    const ending = new AbortController();
+    const timer = setTimeout(() => ending.abort(), DECIDE_MS);
+    let started = false;
+    try {
+      const forge = await molten("GET", `Forge('${encodeURIComponent(forgeId)}')`).catch(() => null);
+      if (!forge?.fields.members[asker]) throw new Error("You are not in this forge.");
+      if (!forge.fields.apps.includes(app)) throw new Error(`There is no app ${app} in this forge.`);
+      // One that was connected a moment ago may not have been heard of yet.
+      const connection = (connections && pick([...connections.values()], forge, asker)) ?? pick(await every("Connection"), forge, asker);
+      if (!connection) throw new Error("No provider connected. Connect one of your own in Settings, or ask an admin to share one with this forge.");
+      const opened = await open(connection, { unseal: sealing.unseal, allowed, local: localProviders });
+      try {
+        await move(id, "start", { connection: connection.id, model: short(String(call.model || opened.decideModel || ""), 120), payer: asker });
+        started = true;
+      } catch {
+        return; // Another runner took it up, or it has ended.
+      }
+      const { answers, provider, model, asked, usage } = await decide(opened, call, { harness, signal: ending.signal });
+      await move(id, "finish", { reply: JSON.stringify({ [MARK]: 1, answers, provider, model, asked }), tokens_in: usage.inputTokens, tokens_out: usage.outputTokens });
+      const tokens = usage.inputTokens + usage.outputTokens;
+      if (tokens > 0) await molten("POST", `Forge('${encodeURIComponent(forgeId)}')/App.tally`, { app, tokens }).catch((error) => log(`decide ${id}: its tokens were not counted: ${error.message}`));
+    } catch (error) {
+      const why = ending.signal.aborted ? "the call took too long" : String(error.message ?? error);
+      log(`decide ${id} failed: ${why}`);
+      if (!started) await move(id, "start", { connection: "", model: "", payer: "" }).catch(() => {});
+      await move(id, "abandon", { why: short(started ? `Nothing was decided: ${why}` : why, 400) }).catch(() => {});
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  let deciding = 0;
+  const toDecide = [];
+  function pumpDecide() {
+    while (deciding < DECIDE_AT_ONCE && toDecide.length > 0) {
+      const [row, call] = toDecide.shift();
+      deciding++;
+      answerDecide(row, call).finally(() => {
+        deciding--;
+        pumpDecide();
+      });
+    }
+  }
+
   /** The forges that have runs going, and how many each. */
   const going = new Map();
 
@@ -446,6 +523,12 @@ export async function startRunner({ gateway, node = "", mcp, port, tokens, harne
       thread.set(row.id, row);
       if (row.fields.status !== "Asked" || taken.has(row.id)) continue;
       taken.add(row.id);
+      // A decide call is answered apart from the runs: it waits behind none of them, and none behind it.
+      const call = readCall(row.fields.text);
+      if (call) {
+        toDecide.push([row, call]);
+        continue;
+      }
       // Somebody who asks faster than they are answered waits with a few, and is told so for the rest.
       if (waiting.filter((w) => w.fields.asker === row.fields.asker).length >= WAITING_EACH) {
         move(row.id, "start", { connection: "", model: "", payer: "" }).then(() => move(row.id, "abandon", { why: "You have several questions waiting already. Ask again when some are answered." })).catch(() => {});
@@ -454,6 +537,7 @@ export async function startRunner({ gateway, node = "", mcp, port, tokens, harne
       waiting.push(row);
     }
     pump();
+    pumpDecide();
   }
 
   // ---- Threads: who reads the runs of each
@@ -485,7 +569,9 @@ export async function startRunner({ gateway, node = "", mcp, port, tokens, harne
 
   const checking = new Set();
   function check(rows) {
+    connections ??= new Map();
     for (const row of rows) {
+      connections.set(row.id, row);
       if (row.fields.status !== "Live" || row.fields.checked !== "" || checking.has(row.id)) continue;
       checking.add(row.id);
       (async () => {

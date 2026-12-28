@@ -27,7 +27,7 @@ import { ask, askBox, asked, asking, askForgeKey, connectModel, file, forgeAgent
 
 const shots = process.env.MOLTEN_SHOTS ?? join(root, ".molten/e2e");
 mkdirSync(shots, { recursive: true });
-const { stack, stop, node, deploy, person, record } = await start(Number(process.env.MOLTEN_E2E_PORT ?? 18054), { templates: [join(root, "e2e/fixtures/helper")] });
+const { stack, stop, node, deploy, person, record } = await start(Number(process.env.MOLTEN_E2E_PORT ?? 18050), { templates: [join(root, "e2e/fixtures/helper")] });
 const step = (text) => console.log(`ok  ${text}`);
 
 const pageOf = (page) => page.frameLocator("main.stage iframe");

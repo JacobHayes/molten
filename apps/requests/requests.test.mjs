@@ -8,7 +8,7 @@ let up, ada, bo, cy, vi;
 let count = 0;
 
 before(async () => {
-  up = await raise({ port: Number(process.env.MOLTEN_TEST_PORT ?? 18064) });
+  up = await raise({ port: Number(process.env.MOLTEN_TEST_PORT ?? 18034) });
   await up.join("p-bo", "Bo", "participant");
   await up.join("p-cy", "Cy", "editor");
   await up.join("p-vi", "Vi", "viewer");
@@ -174,4 +174,14 @@ test("an app hears of an ask that lapsed or was taken back, too", async () => {
   await until("the poll being asked", async () => (await pollNow("l3")).status === "Open");
   assert.equal((await move(ada, "l3", "withdraw")).http, 200, "an admin takes back what an app asked");
   await until("the poll hearing that it was taken back", async () => (await pollNow("l3")).status === "Undecided");
+});
+
+test("the outcome is carried by a role of its own, which the steward has not and which does nothing else", async () => {
+  const steward = () => up.stack.token({ subject: "molten-steward", roles: ["steward", "admin"] });
+  const courier = () => up.stack.token({ subject: "molten-courier", roles: ["courier"] });
+  await refused(poll(steward, "l1", "decided", { request: "l1", status: "Settled", outcome: "Tacos", about: "" }), "the steward saying what was decided");
+  await refused(move(steward, "l1", "told", { trouble: "" }), "the steward saying an app was told");
+  await refused(poll(courier, "l9", "start", { question: "Where to?", places: ["Tacos", "Ramen"], voters: [], within: 0 }), "the courier asking something");
+  await refused(move(courier, "c1", "ask", asks()), "the courier asking people");
+  await refused(up.read(courier(), "Forge", "home"), "the courier reading who is in a forge");
 });

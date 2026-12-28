@@ -8,19 +8,22 @@
 //   from_app, on_record, on_id, on_move                the move that is to hear it, on the app that asked
 //   status, outcome, about                             what it hears, with the record's id as `request`
 //
-// and a move `told { trouble }` that the role `steward` may make. For each record that waits, the courier makes
+// and a move `told { trouble }` that the role `courier` may make, which may also read the records. For each record that waits, the courier makes
 // `<on_record>('<on_id>').<on_move> { request, status, outcome, about }` on `from_app`, if that is an app of the
 // same forge, and then `told`: with no trouble if the move was made, with the refusal if it was refused. An app
 // that the node cannot reach just then is tried again. The move is made once however often it is tried, and an
-// app lets it with `permit role(steward) on <Record> moves [<move>]`.
+// app lets it with `"courier"` among its roles and `permit role(courier) on <Record> moves [<move>]`.
 //
-// It uses the steward's token and its way of following records (`startSteward`'s answer).
+// It has a token of its own, of the one role `courier`, so an app that hears outcomes lets in nothing that can do
+// more than tell it. Which app is whose forge's it has from the steward, which reads that anyway
+// (`startSteward`'s answer).
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const clean = (id) => id.replace(/[^A-Za-z0-9_]/g, "_");
 const quoted = (id) => `('${encodeURIComponent(id)}')`;
 
-export function startCourier(steward) {
-  const { call, follow, templates, log, stopping } = steward;
+export function startCourier(steward, { token }) {
+  const { follow, templates, log, stopping } = steward;
+  const call = steward.caller(token);
   const forgeOf = new Map(); // app -> the forge it is bound to
   const following = new Set(); // the apps whose records are followed
 

@@ -3,13 +3,14 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { raise, until } from "./dev.mjs";
+import { runId, threadOf } from "./tender.mjs";
 
 let up, ada, bob, cy;
 const APP = "automations_home";
 const MINUTE = 60_000;
 
 before(async () => {
-  up = await raise({ port: Number(process.env.MOLTEN_TEST_PORT ?? 18074), name: APP, harness: "none" });
+  up = await raise({ port: Number(process.env.MOLTEN_TEST_PORT ?? 18034), name: APP, harness: "none" });
   await up.join("p-bob", "Bob", "editor");
   await up.join("p-cy", "Cy", "participant");
   [ada, bob, cy] = ["p-ada", "p-bob", "p-cy"].map((who) => () => up.person(who));
@@ -82,17 +83,24 @@ test("one that reaches the whole forge waits for an admin's yes", async () => {
   assert.equal((await read(bob, "wide")).status, "Active");
 });
 
-test("a run is taken up once, and nothing new starts while it goes", async () => {
+test("a prompt that comes due is asked for its owner with nobody there, once, and held to its apps", async () => {
   const later = plan(Date.now() + 60 * MINUTE, { does: "prompt", text: "Sort the chores", app: "", record: "", move_name: "", input: "" });
   assert.equal((await move(bob, "sort", "create", later)).http, 200);
   assert.equal((await move(bob, "sort", "run_now")).http, 200);
   assert.notEqual((await move(bob, "sort", "run_now")).http, 200);
+  // Nobody has a page open: the tender takes it up and asks for the run as Bob.
+  const taken = await until("the tender taking it up", async () => { const f = await read(bob, "sort"); return f.state === "Running" && f; });
+  assert.equal(taken.run, runId("sort", 1));
+  const run = await until("the run being asked", async () => { const r = await up.read(bob(), "Run", taken.run); return r.http === 200 && r.fields; });
+  assert.deepEqual([run.asker, run.forge, run.app, run.thread, run.wide, run.text], ["p-bob", "home", APP, threadOf("sort"), true, "Sort the chores"]);
+  assert.deepEqual(run.only, ["chores"], "the apps it is limited to are what the run is held to");
+  assert.notEqual((await up.read(cy(), "Run", taken.run)).http, 200, "it is Bob's run, and nobody else reads it");
+  assert.equal((await up.read(ada(), "Tender", "main", APP)).fields.unattended, true, "and the app's pages are told that they need not start it");
   assert.notEqual((await move(cy, "sort", "began", { n: 1, run: "r1" })).http, 200, "it is not Cy's");
-  assert.equal((await move(bob, "sort", "began", { n: 1, run: "r1" })).http, 200);
-  assert.notEqual((await move(bob, "sort", "began", { n: 1, run: "r2" })).http, 200, "a second browser takes up nothing");
+  assert.notEqual((await move(bob, "sort", "began", { n: 1, run: "r2" })).http, 200, "a browser takes up nothing that is taken");
   assert.equal((await move(bob, "sort", "settled", { n: 1, ok: true, said: "Sorted.", lost: false })).http, 200);
   const f = await read(cy, "sort");
-  assert.deepEqual([f.state, f.history.length, f.history[0].by_hand, f.history[0].run], ["Idle", 1, true, "r1"]);
+  assert.deepEqual([f.state, f.history.length, f.history[0].by_hand, f.history[0].run], ["Idle", 1, true, taken.run]);
 });
 
 test("its owner and an admin stop it, and only its owner starts it again", async () => {

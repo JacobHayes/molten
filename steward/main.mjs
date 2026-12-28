@@ -3,6 +3,7 @@
 //   MOLTEN_NODE           the node's address
 //   MOLTEN_SYSTEM         the name of Molten's own automaton
 //   MOLTEN_STEWARD_TOKEN  the file its token is kept fresh in
+//   MOLTEN_COURIER_TOKEN  the file the courier's token is kept fresh in. Without it no outcome is carried
 //   MOLTEN_TEMPLATES      the folder of the apps that forges can have copies of
 import { readFileSync } from "node:fs";
 import { startCourier } from "./courier.mjs";
@@ -16,5 +17,6 @@ const steward = await startSteward({
   templates: need("MOLTEN_TEMPLATES"),
   log: (line) => console.error(`steward: ${line}`),
 });
-startCourier(steward);
+if (process.env.MOLTEN_COURIER_TOKEN) startCourier(steward, { token: () => readFileSync(process.env.MOLTEN_COURIER_TOKEN, "utf8").trim() });
+else console.error("steward: no MOLTEN_COURIER_TOKEN, so apps do not hear how what they asked for ended");
 for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => steward.stop().then(() => process.exit(0)));

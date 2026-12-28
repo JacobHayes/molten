@@ -12,7 +12,7 @@ const code = () => randomBytes(12).toString("hex");
 
 before(async () => {
   dir = mkdtempSync(join(tmpdir(), "molten-test-"));
-  stack = await startStack({ dataDir: dir, port: Number(process.env.MOLTEN_TEST_PORT ?? 18033), harness: "none", templates: dir });
+  stack = await startStack({ dataDir: dir, port: Number(process.env.MOLTEN_TEST_PORT ?? 18034), harness: "none", templates: dir });
   setupCode = new URL(stack.ownerLink).hash.split("=")[1];
 });
 

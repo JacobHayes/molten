@@ -3,7 +3,7 @@
 // Whoever starts a poll names the places and who is asked. The poll asks them through the forge's Requests app,
 // where it waits in each one's inbox, and names its own move `decided` to hear the outcome. Nobody answers here.
 // The Requests app is the one of the same forge: the steward writes its name into a copy when it installs one.
-@temper.automaton(name: "lunch", visibility: "private", summary: "Where to have lunch, asked of everyone.", roles: ["viewer", "participant", "editor", "admin", "steward"])
+@temper.automaton(name: "lunch", visibility: "private", summary: "Where to have lunch, asked of everyone.", roles: ["viewer", "participant", "editor", "admin", "courier"])
 @temper.import(alias: "requests", automaton: "requests", moves: ["Request.raise"])
 @temper.statement("permit role(admin) on automaton propose")
 @temper.statement("permit role(admin) on automaton deploy")
@@ -15,8 +15,8 @@
 @temper.statement("permit role(editor) on Poll moves [start]")
 @temper.statement("permit role(admin) on Poll moves [start]")
 @temper.statement("permit automaton on Poll moves [asked, not_asked]")
-// The outcome of a request comes by the steward, which makes the move that the request names.
-@temper.statement("permit role(steward) on Poll moves [decided]")
+// The outcome of a request comes by the courier, which makes the move that the request names.
+@temper.statement("permit role(courier) on Poll moves [decided]")
 
 pub enum PollStatus { Asking, Open, Decided, Undecided, Unasked }
 

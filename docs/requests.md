@@ -43,7 +43,7 @@ outcome is the words, and under the other rules it is empty and the answers are 
 ```blood
 @temper.import(alias: "requests", automaton: "requests", moves: ["Request.raise"])
 @temper.statement("permit automaton on Poll moves [asked, not_asked]")
-@temper.statement("permit role(steward) on Poll moves [decided]")      // and "steward" among the app's roles
+@temper.statement("permit role(courier) on Poll moves [decided]")      // and "courier" among the app's roles
 
 temper.send_app(requests, Request, temper.id(Request, as_text(ctx.own_id())), "raise", {
     kind: "pick", title: question, body: "", about: "", choices: places, rule: "majority", need: 0, voters: voters,
@@ -63,18 +63,20 @@ pub fn decided(mut self, request: String, status: String, outcome: String, about
   another's name. The person whose move set it off is not known over there: send their id in `voters` or in the
   text if it matters.
 - `failed` is made if the forge has no Requests app or it would not take the ask.
-- When the request ends, the steward makes `on_move` on `on_record('on_id')` of the app that asked, and of no
+- When the request ends, Molten's courier makes `on_move` on `on_record('on_id')` of the app that asked, and of no
   other, with `{ request, status, outcome, about }`: the request's id, `Settled`, `Lapsed` or `Withdrawn`, the
   outcome, and the exact thing again. Nobody has to have a page open. The request then says `told: Done`, or
   `Failed` with the refusal in `trouble`, which its line under "What was decided" shows.
 
-### Why the outcome comes by the steward
+### Why the outcome comes by the courier
 
 An automaton sends only to automatons its source names, so Requests cannot answer an app it did not know when it
 was written. Listening (`@temper.subscribe`) would work without anything in between, and is capped by the kernel
 at 16 listeners for one record type. So a template whose records name a move to be told says which record type in
-`app.json` (`"tells": "Request"`), and the steward's courier (`steward/courier.mjs`) makes those moves: once each,
-only to an app of the same forge, again later if the node could not be reached. Any app that keeps the fields
+`app.json` (`"tells": "Request"`), and the courier (`steward/courier.mjs`, which runs beside the steward) makes
+those moves: once each, only to an app of the same forge, again later if the node could not be reached. It has a
+token of its own with the one role `courier`, so an app that lets that role make its hearing move lets in nothing
+else: not the steward, which may deploy and give grants, and nobody of the forge. Any app that keeps the fields
 that file lists can be answered the same way.
 
 ## Who answers

@@ -4,7 +4,7 @@
 //
 //   node e2e/starters.mjs
 //
-// MOLTEN_STARTERS_PORT says which four ports the stack has. With MOLTEN_STARTERS_SHOTS, a folder, it also leaves
+// MOLTEN_E2E_PORT says which four ports the stack has. With MOLTEN_STARTERS_SHOTS, a folder, it also leaves
 // pictures of every screen there, in the light and in the dark, on a desktop and on a phone. Pictures of a failure
 // land in .molten/e2e.
 import assert from "node:assert/strict";
@@ -15,7 +15,7 @@ import { invite, open, root, start } from "./lib.mjs";
 
 const failures = join(root, ".molten/e2e");
 mkdirSync(failures, { recursive: true });
-const { stack, stop, person, browser, record } = await start(Number(process.env.MOLTEN_STARTERS_PORT ?? 18062));
+const { stack, stop, person, browser, record } = await start(Number(process.env.MOLTEN_E2E_PORT ?? 18050));
 const step = (text) => console.log(`ok  ${text}`);
 
 const stage = (page) => page.frameLocator("main.stage iframe");

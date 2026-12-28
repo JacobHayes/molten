@@ -19,7 +19,7 @@ import { raise, until } from "./dev.mjs";
 
 const shots = process.env.MOLTEN_SHOTS;
 if (shots) mkdirSync(shots, { recursive: true });
-const up = await raise({ port: Number(process.env.MOLTEN_E2E_PORT ?? 18058), templates: ["chores"] });
+const up = await raise({ port: Number(process.env.MOLTEN_E2E_PORT ?? 18050), templates: ["chores"] });
 let browser;
 const step = (text) => console.log(`ok  ${text}`);
 const sha = (bytes) => createHash("sha256").update(bytes).digest("hex");

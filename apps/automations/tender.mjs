@@ -17,6 +17,7 @@
 //   MOLTEN_GATEWAY         where the gateway is, e.g. http://127.0.0.1:18030
 //   MOLTEN_RUNNER_TOKENS   the folder with the runner's `own.token` and `agents.token`
 //   MOLTEN_SYSTEM          the name of Molten's own automaton, `molten_system` if not given
+//   MOLTEN_TENDER_EVERY    how often it looks at what is due, in milliseconds: 2000 if not given
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -31,7 +32,10 @@ const at = (record, id) => `${record}('${encodeURIComponent(id)}')`;
 /** The id a firing's model run has, and the thread every run of one automation is in. The page counts the same. */
 export const runId = (automation, n) => `auto-${automation}-${n}`.slice(0, 96);
 export const threadOf = (automation) => `auto-${automation}`.slice(0, 96);
-/** What the model is told besides the prompt: that nobody is there, and which apps it is to keep to. */
+/**
+ * What the model is told besides the prompt: that nobody is there, and which apps it is to keep to. A run the
+ * tender starts is also held to them (`Run.only`); one that a browser starts is only told.
+ */
 export function briefFor(fields) {
   const apps = fields.apps ?? [];
   return [
@@ -70,7 +74,7 @@ export function startTender({ gateway, system = "molten_system", tokens, every =
   async function canAsk() {
     if (unattended !== null && Date.now() - unattendedAsked < 300_000) return unattended;
     unattendedAsked = Date.now();
-    const said = await call(tokens.own(), "POST", "/api/authorize", { app: system, moves: [{ set: "Run", id: "new", action: "ask_for", input: { asker: "nobody", forge: "f", app: "a", thread: "t", wide: false, text: "x", brief: "" } }] });
+    const said = await call(tokens.own(), "POST", "/api/authorize", { app: system, moves: [{ set: "Run", id: "new", action: "ask_for", input: { asker: "nobody", forge: "f", app: "a", thread: "t", wide: false, text: "x", brief: "", only: [] } }] });
     unattended = said.ok && said.body?.answers?.[0]?.allowed === true;
     return unattended;
   }
@@ -124,7 +128,7 @@ export function startTender({ gateway, system = "molten_system", tokens, every =
     const id = runId(row.id, f.n);
     const taken = await own("POST", copy.app, `${at("Automation", row.id)}/App.began`, { n: f.n, run: id });
     if (!taken.ok) return;
-    const asked = await own("POST", system, `${at("Run", id)}/App.ask_for`, { asker: f.owner, forge: copy.forge, app: copy.app, thread: threadOf(row.id), wide: true, text: f.text, brief: briefFor(f) });
+    const asked = await own("POST", system, `${at("Run", id)}/App.ask_for`, { asker: f.owner, forge: copy.forge, app: copy.app, thread: threadOf(row.id), wide: true, text: f.text, brief: briefFor(f), only: (f.apps ?? []).slice(0, 16) });
     if (!asked.ok && asked.status !== 409) await settle(copy.app, row, false, `The run was not started: ${asked.why}`);
   }
 
@@ -174,6 +178,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const dir = process.env.MOLTEN_RUNNER_TOKENS;
   if (!process.env.MOLTEN_GATEWAY || !dir) throw new Error("set MOLTEN_GATEWAY and MOLTEN_RUNNER_TOKENS");
   const read = (file) => () => readFileSync(join(dir, file), "utf8").trim();
-  const tender = startTender({ gateway: process.env.MOLTEN_GATEWAY, system: process.env.MOLTEN_SYSTEM, tokens: { own: read("own.token"), agents: read("agents.token") }, log: (line) => console.error(`tender: ${line}`) });
+  const tender = startTender({ gateway: process.env.MOLTEN_GATEWAY, system: process.env.MOLTEN_SYSTEM, tokens: { own: read("own.token"), agents: read("agents.token") }, every: Number(process.env.MOLTEN_TENDER_EVERY) || 2000, log: (line) => console.error(`tender: ${line}`) });
   for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => tender.stop().then(() => process.exit(0)));
 }

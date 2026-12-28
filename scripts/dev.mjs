@@ -1,4 +1,5 @@
-// Runs Molten on this machine: a Temper node, the gateway in front of it, the MCP connector and the agent runner.
+// Runs Molten on this machine: a Temper node, the gateway in front of it, the MCP connector, the steward with its
+// courier, the agent runner and the tender of automations.
 //
 //   node scripts/dev.mjs          run until stopped
 //   node scripts/dev.mjs token    print a token for an agent of your own that builds apps
@@ -11,13 +12,26 @@
 //   MOLTEN_MCP_URL  the address agents from outside reach the MCP connector at, if it is not http://<listen>:<port+2>/mcp
 //   MOLTEN_HARNESS  the module that runs models for the runner, `runner/harness/index.mjs` if not given. `none`
 //                   runs no runner
+//   MOLTEN_DECIDE_PROVIDERS       modules that each add a provider of decide calls, with commas between: docs/decide.md
 //   MOLTEN_ALLOW_KINDS            kinds of connection besides the ones that are on by default, as in `codex,acp`
 //   MOLTEN_ALLOW_LOCAL_PROVIDERS  `1` lets a connection name a provider on this machine or its network
 //   MOLTEN_NODE_FLAGS  more flags for the node, with spaces between
-//   MOLTEN_LOGS     `inherit` sends what the four say to this process's own output, for a journal. If not given it
+//   MOLTEN_LOGS     `inherit` sends what they all say to this process's own output, for a journal. If not given it
 //                   goes to files under the data's `logs`
 //
 // The tests and the end-to-end check start the same stack through `startStack`, on a directory of their own.
+//
+// Ports. Everything here listens on 127.0.0.1 in 18030-18039 and 18050-18099, and a stack is four ports in a row
+// (gateway, node, connector, runner). Each line is a default, and the variable that says another first port:
+//
+//   18030-18033  this script, `mise run dev`                                  MOLTEN_PORT
+//   18034-18037  every test of `mise run test`, one after another             MOLTEN_TEST_PORT
+//   18038        the outside service that a test stands in for                MOLTEN_TEST_SERVICE_PORT
+//   18050-18053  every script of `mise run e2e`, one after another            MOLTEN_E2E_PORT
+//   18054        the outside service or provider that one of them stands in for, always the port after the stack
+//   18056-18059  `mise run page`                                              MOLTEN_PAGE_PORT
+//   18060-18075  an app's own stack, started by hand with `node apps/<app>/dev.mjs`: agent 18060, files 18064,
+//                requests 18068, automations 18072                            MOLTEN_PORT
 import { execFileSync, spawn } from "node:child_process";
 import { generateKeyPairSync, randomBytes } from "node:crypto";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
@@ -29,6 +43,7 @@ const ISSUER = "molten";
 const AUDIENCE = "records";
 const RUNNER = "molten-runner";
 const STEWARD = "molten-steward";
+const COURIER = "molten-courier";
 /** The name of Molten's own automaton. The one before it was `molten`, with places where this has forges. */
 export const SYSTEM = "molten_system";
 
@@ -87,6 +102,9 @@ export async function startStack({
   listen = process.env.MOLTEN_LISTEN ?? "127.0.0.1",
   harness = process.env.MOLTEN_HARNESS ?? join(root, "runner/harness/index.mjs"),
   templates = join(root, "apps"),
+  // The tender of automations (`apps/automations/tender.mjs`). `false` starts none, and `{ every }` says how
+  // often it looks, in milliseconds.
+  tender = true,
   // More flags for the node, as in `--egress-override <egress>=http://127.0.0.1:<port>` for a test.
   nodeFlags = (process.env.MOLTEN_NODE_FLAGS ?? "").split(" ").filter(Boolean),
 } = {}) {
@@ -169,8 +187,8 @@ export async function startStack({
     const code = await setupCode(url.node, system);
     const ownerLink = code ? `${process.env.MOLTEN_URL ?? url.gateway}/apps/molten/ui/#claim=${code}` : null;
     // Nothing that runs beside the node holds the key. Each has tokens that last ten minutes and are written anew
-    // every three: the steward one for its role, the runner one for its role and one that the gateway takes at
-    // /auth/agent and the node for nothing.
+    // every three: the steward one for its role, the courier one for its role, the runner one for its role and one
+    // that the gateway takes at /auth/agent and the node for nothing. The tender reads the runner's two.
     const hold = (name) => {
       const dir = join(dataDir, name);
       mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -185,6 +203,9 @@ export async function startStack({
       // The steward gives each app of a forge the grant that makes the forge's people its people, which takes a
       // role that the app lets give grants.
       steward.write("own.token", token({ subject: STEWARD, roles: ["steward", "admin"], ttl: 600 }));
+      // The courier tells apps how what they asked of another app ended, and holds nothing but the role that
+      // such apps let make that one move.
+      steward.write("courier.token", token({ subject: COURIER, roles: ["courier"], ttl: 600 }));
       runner.write("own.token", token({ subject: RUNNER, roles: ["runner"], ttl: 600 }));
       runner.write("agents.token", token({ subject: RUNNER, audience: `${AUDIENCE}/runner`, ttl: 600 }));
     };
@@ -193,7 +214,7 @@ export async function startStack({
     const stopStack = stop;
     stop = async () => { clearInterval(renewing); await stopStack(); };
     run("steward", ["node", join(root, "steward/main.mjs")], {
-      MOLTEN_NODE: url.node, MOLTEN_SYSTEM: SYSTEM, MOLTEN_STEWARD_TOKEN: join(steward.dir, "own.token"), MOLTEN_TEMPLATES: templates,
+      MOLTEN_NODE: url.node, MOLTEN_SYSTEM: SYSTEM, MOLTEN_STEWARD_TOKEN: join(steward.dir, "own.token"), MOLTEN_COURIER_TOKEN: join(steward.dir, "courier.token"), MOLTEN_TEMPLATES: templates,
     });
     if (harness !== "none") {
       run("runner", ["node", join(root, "runner/main.mjs")], {
@@ -201,6 +222,12 @@ export async function startStack({
         MOLTEN_RUNNER_TOKENS: runner.dir, MOLTEN_RUNNER_KEY: join(runner.dir, "sealing.key"), MOLTEN_HARNESS: resolve(harness),
       });
       await until("the runner", async () => (await fetch(`http://127.0.0.1:${port + 3}/`)).status === 404);
+    }
+    // What comes due in a forge's automations is done whether anybody has Molten open or not.
+    if (tender) {
+      run("tender", ["node", join(root, "apps/automations/tender.mjs")], {
+        MOLTEN_GATEWAY: url.gateway, MOLTEN_SYSTEM: SYSTEM, MOLTEN_RUNNER_TOKENS: runner.dir, ...(tender.every ? { MOLTEN_TENDER_EVERY: String(tender.every) } : {}),
+      });
     }
     return { url, ownerLink, token, stop: () => stop(), system: SYSTEM, builderToken: () => token({ subject: "builder", agent: "builder", agentKind: "builder", roles: ["admin"], ttl: 3600 }) };
   } catch (error) {

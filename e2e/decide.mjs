@@ -17,7 +17,7 @@ import { join } from "node:path";
 import { standIn } from "./decide-standin.mjs";
 import { invite, open, root, start } from "./lib.mjs";
 
-const port = Number(process.env.MOLTEN_E2E_PORT ?? 18070);
+const port = Number(process.env.MOLTEN_E2E_PORT ?? 18050);
 const live = process.env.MOLTEN_DECIDE_LIVE === "1";
 const shots = process.env.MOLTEN_SHOTS;
 if (shots) mkdirSync(shots, { recursive: true });

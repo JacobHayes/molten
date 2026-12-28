@@ -16,7 +16,7 @@ Needs [mise](https://mise.jdx.dev). The kernel is built from the head of the for
 branch; `.molten/kernel/current` says which commit is running.
 
 ```sh
-mise run dev     # gateway, node, MCP connector and runner on 127.0.0.1:18030-18033, data in .molten/data
+mise run dev     # gateway, node, MCP connector and runner on 127.0.0.1:18030-18033, with the steward and the tender beside them; data in .molten/data
 mise run test    # what the system automaton allows and refuses, against a real node
 mise run e2e     # everything in headless browsers, with a stand-in for the model; pictures of a failure land in .molten/e2e
 mise run page    # a page on what is new and how to try it, with pictures and recordings of the real screens, into $MOLTEN_PAGE_DIR
@@ -35,7 +35,8 @@ address: `MOLTEN_DATA=/var/lib/molten MOLTEN_PORT=18030 MOLTEN_URL=https://molte
 `MOLTEN_LISTEN` is the address the gateway listens on (127.0.0.1 if not
 given); the node, the connector and the runner are always local, on the three
 ports after the gateway's. Browsers and agents alike come to the gateway. The owner link is printed at each start until
-somebody has used it. `scripts/dev.mjs` lists the rest.
+somebody has used it. `scripts/dev.mjs` lists the rest, and which ports the
+tests and the end-to-end checks take when nothing says otherwise.
 
 [`deploy/molten.service`](deploy/molten.service) is a systemd user unit that
 does this behind a proxy that ends TLS: copy it to `~/.config/systemd/user/`,
@@ -72,7 +73,8 @@ permission system.
 | System automaton | `system/molten.blood`. The install's owner, forges, who is in each with which role, invites, which forge each app is in and what fills the shell's slots there, device links, provider connections, model runs and the apps that can be installed. Its rules are checked by the node like any app's |
 | Shell | `shell/`. Static files: sign-in, the bar, settings, what waits for a yes, and the frames that pages are shown in. The rest of a screen is a page of an app. It reads and changes the system automaton through the same bridge that app pages use. [docs/shell.md](docs/shell.md) |
 | Runner | `runner/`. Takes up model runs, has a model work on each with the node's own tools as the person who asked, and writes each step and the answer back as moves. It alone opens the provider keys that browsers seal to it. [docs/model-runs.md](docs/model-runs.md) |
-| Steward | `steward/`. Makes a forge's people the people of each of its apps. Keeps the catalog: each folder of `apps/` with an `app.json` is a template, and a forge that wants one gets a copy of its own, named `<template>_<forge id>`. A new forge wants the Agent app, so it has one moments after it is made. Says that an app is built when an agent from outside built it, and keeps what such agents are told (`Guide`) |
+| Steward | `steward/`. Makes a forge's people the people of each of its apps. Keeps the catalog: each folder of `apps/` with an `app.json` is a template, and a forge that wants one gets a copy of its own, named `<template>_<forge id>`. A new forge wants the Agent app, so it has one moments after it is made. Says that an app is built when an agent from outside built it, and keeps what such agents are told (`Guide`). Beside it runs the courier, with a token of its own, which tells an app how what it asked of Requests ended |
+| Tender | `apps/automations/tender.mjs`. Does what comes due in a forge's automations as each one's owner, with nobody there: makes the move, or asks for the model run. [docs/automations.md](docs/automations.md) |
 | Apps | `apps/`. The templates that come with Molten: `agent` (the default agent, in the ask slot); `requests` (asks that wait for people and settle by a rule, [docs/requests.md](docs/requests.md)), `files` ([docs/files.md](docs/files.md)), `automations` ([docs/automations.md](docs/automations.md)) and `machines` ([docs/machines.md](docs/machines.md)); the starters `tasks` (a board), `notes` and `polls`; and the small demos `chores`, `palette`, `lunch` (a poll that asks through Requests), `notify` (which calls an outside service with a key) and `triage` (a demo of decide). [docs/building-apps.md](docs/building-apps.md) says how one is put together |
 | Machine program | `machine/`. One file that somebody starts on a computer to attach it to a forge through the Machines app. It dials out, offers folders as workspaces and takes up jobs. [docs/machines.md](docs/machines.md) |
 
@@ -233,7 +235,8 @@ commands and read and write files in the folders it offers, and see what came ba
 the page, and on the home screen, for a person's yes to exactly that command. A command runs as the user who
 started the program and reaches everything that user can. [docs/machines.md](docs/machines.md)
 
-What is not there yet: standing prompts.
+A standing prompt is an automation: the Automations app wakes the agent on a schedule, as whoever set it up,
+whether they have Molten open or not. [docs/automations.md](docs/automations.md)
 
 Known limits:
 
@@ -272,7 +275,8 @@ Each is its own branch. All but the last are meant to be offered upstream:
    here. (done)
 2. Widgets and the page bridge. (done)
 3. Runner: model runs as records, provider connections, and the agent as an app in a slot. (done)
-4. Wiring between apps from the screen, and standing prompts.
+4. Standing prompts. (done, as the Automations app)
+5. Wiring between apps from the screen.
 
 ## License
 

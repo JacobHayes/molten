@@ -50,7 +50,10 @@ export default {
       signal: signal ?? AbortSignal.timeout(60_000),
     });
     const said = await response.json().catch(() => null);
-    if (!response.ok || !said?.answers) throw new Error(String(said?.error?.message ?? said?.error ?? `the provider answered ${response.status}`).slice(0, 300));
+    if (!response.ok || !said?.answers) {
+      const why = String(said?.error?.message ?? (typeof said?.error === "string" ? said.error : "") ?? "").slice(0, 300) || `the provider answered ${response.status}`;
+      throw Object.assign(new Error(why), { status: response.status, retryAfter: Number(response.headers.get("retry-after")) || undefined });
+    }
     return {
       answers: Object.fromEntries(Object.entries(questions).map(([name, q]) => [name, fromWire(q, said.answers[name])])),
       // The provider names the dated model that answered. `asked` is the name to ask it by again.

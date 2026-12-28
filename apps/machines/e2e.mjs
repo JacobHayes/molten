@@ -11,7 +11,7 @@
 //   Somebody who only watches sees the log and no way to run or answer. The program stopped is a machine away, and
 //   started again it is live. A machine that is removed takes its program's key with it.
 //
-//   node apps/machines/e2e.mjs      ports 18100 to 18103, or MOLTEN_E2E_PORT and the three after
+//   node apps/machines/e2e.mjs      ports 18050 to 18053, or MOLTEN_E2E_PORT and the three after
 //
 // Pictures at desktop and phone width, light and dark, go to MOLTEN_SHOTS or `.molten/e2e/`.
 import assert from "node:assert/strict";
@@ -23,7 +23,7 @@ import { invite, open, outsideAgent, root, start } from "../../e2e/lib.mjs";
 
 const shots = process.env.MOLTEN_SHOTS ?? join(root, ".molten/e2e");
 mkdirSync(shots, { recursive: true });
-const { stack, stop, person, record, browser } = await start(Number(process.env.MOLTEN_E2E_PORT ?? 18100));
+const { stack, stop, person, record, browser } = await start(Number(process.env.MOLTEN_E2E_PORT ?? 18050));
 const step = (text) => console.log(`ok  ${text}`);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function until(what, look, ms = 20_000) {
@@ -314,7 +314,8 @@ try {
   await host.getByRole("button", { name: "Remove Build box" }).click();
   await host.waitFor({ state: "detached" });
   assert.equal(await box.ended, 2, `the program ends when its machine is removed: ${box.said.text.split("\n").slice(-3).join(" | ")}`);
-  assert.equal(await takes(code), 401, "and its key is good for nothing any more");
+  // The page takes the key back a moment after the machine is gone from the list.
+  await until("its key being good for nothing any more", async () => (await takes(code)) === 401);
   step("removing a machine ends its program and takes its key back");
 
   for (const page of [ada, bo]) assert.deepEqual(page.failures, [], "no page threw");

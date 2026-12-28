@@ -19,7 +19,7 @@ import { raise } from "./dev.mjs";
 
 const shots = process.env.MOLTEN_SHOTS;
 if (shots) mkdirSync(shots, { recursive: true });
-const up = await raise({ port: Number(process.env.MOLTEN_E2E_PORT ?? 18060) });
+const up = await raise({ port: Number(process.env.MOLTEN_E2E_PORT ?? 18050) });
 let browser;
 const step = (text) => console.log(`ok  ${text}`);
 const HOME = `${up.stack.url.gateway}/apps/molten/ui/#/f/home`;

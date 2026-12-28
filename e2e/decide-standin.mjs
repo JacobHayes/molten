@@ -1,6 +1,7 @@
 // Stands in for a provider in the checks of decide: one address that speaks the Decisions API and the chat
 // completions API, and says the same thing each time. What it holds likely is read off the state: "FINAL NOTICE"
 // is surely a yes, "Newsletter" surely a no, "refuse-this" is refused, and anything else is a yes it is not sure of.
+// A state with "busy-once" in it is turned away the first time as asked too often (429), and answered the next.
 import { createServer } from "node:http";
 
 const yesFor = (state) => (/FINAL NOTICE/.test(state) ? 0.97 : /Newsletter/.test(state) ? 0.03 : 0.62);
@@ -19,6 +20,7 @@ function answerOf(question, state) {
 /** Start it on a port of this machine, or with 0 on any that is free. Answers with `{ url, calls, stop }`, where `calls` are the requests it got. */
 export async function standIn(port) {
   const calls = [];
+  const turnedAway = new Set();
   const server = createServer(async (request, response) => {
     let raw = "";
     for await (const chunk of request) raw += chunk;
@@ -29,6 +31,11 @@ export async function standIn(port) {
     if (request.url === "/v1/decisions") {
       if (body.model === "no/such-model") return json(400, { error: { code: 400, message: "Model no/such-model does not exist" } });
       const state = typeof body.state === "string" ? body.state : JSON.stringify(body.state);
+      if (/busy-once/.test(state) && !turnedAway.has(state)) {
+        turnedAway.add(state);
+        response.setHeader("Retry-After", "0");
+        return json(429, { error: { code: 429, message: "Rate limited upstream" } });
+      }
       return json(200, { model: `${body.model}-dated`, answers: Object.fromEntries(Object.entries(body.questions).map(([name, q]) => [name, answerOf(q, state)])), usage: { input_tokens: 40, output_tokens: 0 } });
     }
     if (request.url === "/v1/chat/completions") {

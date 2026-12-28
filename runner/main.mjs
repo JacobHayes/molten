@@ -16,7 +16,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { loadProviders, withDecide } from "./decide/index.mjs";
+import { loadProviders } from "./decide/index.mjs";
 import { startRunner } from "./runner.mjs";
 import { sealingKey } from "./sealing.mjs";
 
@@ -33,8 +33,7 @@ const runner = await startRunner({
   tools: process.env.MOLTEN_MCP_URL || need("MOLTEN_MCP"),
   port: Number(need("MOLTEN_RUNNER_PORT")),
   tokens: { own: held("own.token"), agents: held("agents.token") },
-  // A decide call travels as a run today, and is answered in front of the harness.
-  harness: withDecide(await import(pathToFileURL(resolve(process.env.MOLTEN_HARNESS ?? join(dirname(fileURLToPath(import.meta.url)), "harness/index.mjs"))).href)),
+  harness: await import(pathToFileURL(resolve(process.env.MOLTEN_HARNESS ?? join(dirname(fileURLToPath(import.meta.url)), "harness/index.mjs"))).href),
   sealing: sealingKey(need("MOLTEN_RUNNER_KEY")),
   allow: (process.env.MOLTEN_ALLOW_KINDS ?? "").split(",").map((k) => k.trim()).filter(Boolean),
   localProviders: process.env.MOLTEN_ALLOW_LOCAL_PROVIDERS === "1",

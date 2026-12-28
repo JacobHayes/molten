@@ -94,7 +94,8 @@ export function outsideGuide() {
 export async function startSteward({ node, system, token, templates: folder, abandonedMs = 15 * 60_000, log = () => {} }) {
   const stopping = new AbortController();
 
-  async function call(method, path, body, type = "application/json", key = randomBytes(12).toString("hex")) {
+  /** A way to ask the node as whoever a token says. The steward's own is `call`. */
+  const caller = (token) => async function call(method, path, body, type = "application/json", key = randomBytes(12).toString("hex")) {
     const headers = { Authorization: `Bearer ${token()}` };
     if (method !== "GET") Object.assign(headers, { "Content-Type": type, "Idempotency-Key": key });
     const answer = await fetch(`${node}${path}`, { method, headers, body: body === undefined ? undefined : typeof body === "string" ? body : JSON.stringify(body), signal: method === "GET" ? stopping.signal : undefined });
@@ -102,7 +103,8 @@ export async function startSteward({ node, system, token, templates: folder, aba
     let said = null;
     try { said = JSON.parse(text); } catch { /* a page, or nothing */ }
     return { status: answer.status, ok: answer.ok, body: said, text, why: said?.why ?? said?.error ?? `the node answered ${answer.status}` };
-  }
+  };
+  const call = caller(token);
   /** The same, for what has to go well. */
   async function must(what, method, path, body, type) {
     const said = await call(method, path, body, type);
@@ -436,5 +438,5 @@ export async function startSteward({ node, system, token, templates: folder, aba
   arrivals();
   catalog();
 
-  return { stop: async () => stopping.abort(), stopping: stopping.signal, call, own, every, follow, templates, log };
+  return { stop: async () => stopping.abort(), stopping: stopping.signal, call, caller, own, every, follow, templates, log };
 }

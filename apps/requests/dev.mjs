@@ -2,7 +2,7 @@
 //
 //   node apps/requests/dev.mjs       run until stopped, and say the links to open
 //
-// It starts a fresh install on ports 18060 to 18063 (MOLTEN_PORT says another first one), makes Ada its owner
+// It starts a fresh install on ports 18068 to 18071 (MOLTEN_PORT says another first one), makes Ada its owner
 // with a forge called Home, and has the forge install Requests and Lunch from the catalog, as an admin does
 // under Manage. A browser becomes Ada by a device link, and anybody else by an invite link. The data is in a
 // temporary directory that goes when it stops.
@@ -39,7 +39,7 @@ const free = (port) => new Promise((done) => {
  * Answers with the stack, ways to act as a person over the node's API, links for a browser, and `stop`, which
  * also takes the data away.
  */
-export async function raise({ port = 18060, lunch = true } = {}) {
+export async function raise({ port = Number(process.env.MOLTEN_PORT ?? 18068), lunch = true } = {}) {
   for (let p = port; p < port + 4; p++) if (!(await free(p))) throw new Error(`port ${p} is in use`);
   const dir = mkdtempSync(join(tmpdir(), "molten-requests-"));
   const stack = await startStack({ dataDir: dir, port, harness: "none" });
@@ -107,7 +107,7 @@ export async function raise({ port = 18060, lunch = true } = {}) {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const up = await raise({ port: Number(process.env.MOLTEN_PORT ?? 18060) });
+  const up = await raise();
   await up.join("p-bo", "Bo");
   await up.join("p-cy", "Cy");
   console.log(`Requests and Lunch are up at ${up.stack.url.gateway}/apps/molten/ui/`);

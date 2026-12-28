@@ -6,7 +6,7 @@
 //   temper.send_app(requests, Request, id, "raise", { kind: "pick", title: ..., ..., on_record: "Poll", on_id: id, on_move: "decided" },
 //                   applied: "asked", failed: "not_asked")
 //
-// The request notes which app that was, as the node says it. When it ends, Molten's steward makes the move the app
+// The request notes which app that was, as the node says it. When it ends, Molten's courier makes the move the app
 // named, on the app that asked and on no other: `decided(request, status, outcome, about)`. docs/requests.md.
 //
 // An ask is typed: an approval of one exact thing (`about`, kept as it was asked and shown beside the buttons),
@@ -17,21 +17,21 @@
 //
 // Voters are people. A model that votes would be one more move beside `answer`, made by whoever runs models, that
 // goes through the same `closes` and `winner`: nothing else here knows who an answer is from.
-@temper.automaton(name: "requests", visibility: "private", summary: "Asks that wait for people, and what they said.", roles: ["viewer", "participant", "editor", "admin", "steward"])
+@temper.automaton(name: "requests", visibility: "private", summary: "Asks that wait for people, and what they said.", roles: ["viewer", "participant", "editor", "admin", "courier"])
 @temper.statement("permit role(admin) on automaton propose")
 @temper.statement("permit role(admin) on automaton deploy")
 @temper.statement("permit role(viewer) on Request read *")
 @temper.statement("permit role(participant) on Request read *")
 @temper.statement("permit role(editor) on Request read *")
 @temper.statement("permit role(admin) on Request read *")
-@temper.statement("permit role(steward) on Request read *")
+@temper.statement("permit role(courier) on Request read *")
 @temper.statement("permit role(participant) on Request moves [ask, answer]")
 @temper.statement("permit role(editor) on Request moves [ask, answer]")
 @temper.statement("permit role(admin) on Request moves [ask, answer, withdraw]")
 @temper.statement("permit person on Request moves [withdraw] when is_asker")
 // Any app of the install may ask. Only the forge's people read or answer what it asked.
 @temper.statement("permit automaton on Request moves [raise, expire]")
-@temper.statement("permit role(steward) on Request moves [told]")
+@temper.statement("permit role(courier) on Request moves [told]")
 
 pub enum RequestStatus { Open, Settled, Lapsed, Withdrawn }
 pub enum Kind { Approve, YesNo, Pick, Text }
@@ -245,7 +245,7 @@ impl Request {
         temper.cancel_timer("deadline")
     }
 
-    // The steward, once the app that asked has heard the outcome, or would not hear it.
+    // The courier, once the app that asked has heard the outcome, or would not hear it.
     @temper.action
     pub fn told(mut self, trouble: String) {
         if self.told != Told.Waiting {

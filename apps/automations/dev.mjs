@@ -3,7 +3,7 @@
 //
 //   node apps/automations/dev.mjs       run until stopped, and say the links to open
 //
-// It starts a fresh install on ports 18070 to 18073 (MOLTEN_PORT for others), makes Ada its owner with a forge
+// It starts a fresh install on ports 18072 to 18075 (MOLTEN_PORT for others), makes Ada its owner with a forge
 // called Home, puts the Automations app and Chores in it, lets the app's agent act across the forge, and gives Ada
 // a provider connection that the stand-in harness answers. A browser becomes Ada by a device link, and anybody
 // else by an invite link. The data is in a temporary directory that goes when it stops.
@@ -17,7 +17,6 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { seal } from "../../runner/sealing.mjs";
 import { SYSTEM, startStack } from "../../scripts/dev.mjs";
-import { startTender } from "./tender.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "../..");
@@ -45,16 +44,14 @@ const free = (port) => new Promise((done) => {
  * in a real forge, and Chores for it to act in. Answers with the stack, ways to act as a person over the node's
  * API, links for a browser, and `stop`, which also takes the data away.
  *
- * `harness` is the module that stands in for a model, or "none" for no runner. `tender: false` starts no tender,
- * so that only a browser takes up what is due.
+ * `harness` is the module that stands in for a model, or "none" for no runner. The tender is the stack's own, as
+ * on a real install, looking more often. `tender: false` starts none, so that only a browser takes up what is due.
  */
-export async function raise({ port = Number(process.env.MOLTEN_PORT ?? 18070), name = "automations_home", harness = join(root, "e2e/stub-harness.mjs"), tender = true } = {}) {
+export async function raise({ port = Number(process.env.MOLTEN_PORT ?? 18072), name = "automations_home", harness = join(root, "e2e/stub-harness.mjs"), tender = true } = {}) {
   for (let p = port; p < port + 4; p++) if (!(await free(p))) throw new Error(`port ${p} is in use`);
   const dir = mkdtempSync(join(tmpdir(), "molten-automations-"));
-  const stack = await startStack({ dataDir: dir, port, harness, templates: join(dir, "no-templates") });
-  let tending = null;
+  const stack = await startStack({ dataDir: dir, port, harness, templates: join(dir, "no-templates"), tender: tender && { every: 300 } });
   const stop = async () => {
-    await tending?.stop();
     await stack.stop();
     rmSync(dir, { recursive: true, force: true });
   };
@@ -107,16 +104,6 @@ export async function raise({ port = Number(process.env.MOLTEN_PORT ?? 18070), n
       return id;
     }
     if (harness !== "none") await connect(ada);
-
-    if (tender) {
-      const runner = join(dir, "runner");
-      const kept = (file, make) => () => { try { return readFileSync(join(runner, file), "utf8").trim(); } catch { return make(); } };
-      tending = startTender({
-        gateway: stack.url.gateway, system: SYSTEM, every: 300, log: (line) => console.error(`tender: ${line}`),
-        // The stack writes the runner's tokens to a folder. With no runner the same are made here.
-        tokens: { own: kept("own.token", () => stack.token({ subject: "molten-runner", roles: ["runner"] })), agents: kept("agents.token", () => stack.token({ subject: "molten-runner", audience: "records/runner" })) },
-      });
-    }
 
     const ui = `${stack.url.gateway}/apps/molten/ui/`;
     return {

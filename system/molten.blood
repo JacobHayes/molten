@@ -60,6 +60,7 @@
 @temper.statement("permit person on Run read * when is_asker")
 @temper.statement("permit person on Run read * when is_reader")
 @temper.statement("permit role(runner) on Run moves [start, show, still, note, stream, finish, abandon]")
+@temper.statement("permit role(runner) on Run moves [ask_for]")
 @temper.statement("permit role(runner) on Run read *")
 @temper.statement("permit automaton on Run moves [stall]")
 @temper.statement("permit person on Connection moves [add]")
@@ -1048,7 +1049,8 @@ pub struct Step {
 // A model run: something a person had an app ask a model, and what came of it. This is how any app uses an agent.
 // The asker is whoever made the record, so no app says who asked. The runner takes it up with that person's rights
 // and their provider connection, says what the agent does and writes as it goes, and ends it. A run that nobody
-// takes up, or whose runner goes quiet, fails by itself.
+// takes up, or whose runner goes quiet, fails by itself. What is asked with nobody there (`ask_for`, which only the
+// runner's role may make, for a forge's automations) names its asker, and is that person's run in every way.
 @derive(temper.Entity)
 @temper.timer(name: "patience", action: "stall")
 pub struct Run {
@@ -1076,6 +1078,10 @@ pub struct Run {
     pub model: String,
     pub tokens_in: i64,
     pub tokens_out: i64,
+    // The apps a wide run is held to: of the forge's apps, its agent reaches these and no other, and builds none.
+    // Empty is every app of the forge.
+    @temper.initial(Set())
+    pub only: Set<String>,
 }
 
 @derive(temper.Transitions)
@@ -1102,7 +1108,25 @@ impl Run {
             fail "A run says which forge, which app and which thread it is in."
         }
         temper.arm_timer("patience", seconds(60))
-        Run { status: RunStatus.Asked, asker: ctx.user(), forge: forge, app: app, thread: thread, wide: wide, text: text, brief: brief, readers: Set(), payer: "", steps: [], reply: "", connection: "", model: "", tokens_in: 0, tokens_out: 0 }
+        Run { status: RunStatus.Asked, asker: ctx.user(), forge: forge, app: app, thread: thread, wide: wide, text: text, brief: brief, readers: Set(), payer: "", steps: [], reply: "", connection: "", model: "", tokens_in: 0, tokens_out: 0, only: Set() }
+    }
+
+    // A run for somebody who is not there: what an automation of theirs asks when it comes due. It is taken up
+    // exactly as one they asked themselves, with the rights and the provider connection they have at that moment.
+    // `only` holds a wide run to some of the forge's apps.
+    @temper.action
+    pub fn ask_for(asker: User, forge: String, app: String, thread: String, wide: bool, text: String, brief: String, only: Set<String>, ctx: temper.Context) -> Run {
+        if only.size() > 16 {
+            fail "A run is held to 16 apps at most."
+        }
+        if text == "" || len(text) > 8000 || len(brief) > 4000 {
+            fail "Ask in 1 to 8000 characters."
+        }
+        if forge == "" || len(forge) > 96 || app == "" || len(app) > 96 || thread == "" || len(thread) > 96 {
+            fail "A run says which forge, which app and which thread it is in."
+        }
+        temper.arm_timer("patience", seconds(60))
+        Run { status: RunStatus.Asked, asker: asker, forge: forge, app: app, thread: thread, wide: wide, text: text, brief: brief, readers: Set(), payer: "", steps: [], reply: "", connection: "", model: "", tokens_in: 0, tokens_out: 0, only: only }
     }
 
     // The runner says who else reads it: whoever the run's thread is shared with at the time.

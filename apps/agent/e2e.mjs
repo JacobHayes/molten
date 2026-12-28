@@ -17,7 +17,7 @@ import { raise, until } from "./dev.mjs";
 const APP = "agent_1a2b3c"; // as a forge's copy of the template is named: nothing in the pages may assume "agent"
 const shots = process.env.MOLTEN_SHOTS;
 if (shots) mkdirSync(shots, { recursive: true });
-const up = await raise({ port: Number(process.env.MOLTEN_E2E_PORT ?? 18040), name: APP, chores: true, connected: false });
+const up = await raise({ port: Number(process.env.MOLTEN_E2E_PORT ?? 18050), name: APP, chores: true, connected: false });
 let browser;
 const step = (text) => console.log(`ok  ${text}`);
 const HOME = `${up.stack.url.gateway}/apps/molten/ui/#/f/home`;

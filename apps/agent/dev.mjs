@@ -2,7 +2,7 @@
 //
 //   node apps/agent/dev.mjs       run until stopped, and say the links to open
 //
-// It starts a fresh install on ports 18040 to 18043, makes Ada its owner with a forge called Home, deploys
+// It starts a fresh install on ports 18050 to 18053, makes Ada its owner with a forge called Home, deploys
 // `agent.blood` with its pages, trusts it to act across the forge, puts its ask page in the shell's ask slot,
 // and gives Ada a provider connection that the stand-in harness answers. A browser becomes Ada by a device
 // link, and anybody else by an invite link. The data is in a temporary directory that goes when it stops.
@@ -46,7 +46,7 @@ const free = (port) => new Promise((done) => {
  * `harness` is the module that stands in for a model, or "none" for no runner. `chores` adds the Chores app, for
  * an agent to act in. `connected` gives Ada a provider connection.
  */
-export async function raise({ port = 18040, name = "agent", harness = join(here, "dev-harness.mjs"), chores = false, connected = true } = {}) {
+export async function raise({ port = 18050, name = "agent", harness = join(here, "dev-harness.mjs"), chores = false, connected = true } = {}) {
   for (let p = port; p < port + 4; p++) if (!(await free(p))) throw new Error(`port ${p} is in use`);
   const dir = mkdtempSync(join(tmpdir(), "molten-agent-"));
   const stack = await startStack({ dataDir: dir, port, harness });

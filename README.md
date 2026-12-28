@@ -182,12 +182,13 @@ Kinds of connection that use a sign-in of the machine Molten runs on are for
 the install's owner alone to set up.
 
 **An agent of your own.** Settings also gives an agent that runs somewhere
-else a key: a record of Molten's that says whose it is, and a token of the
-gateway's that only its `/mcp` and `/api` take. Each call is passed on as that
-person's agent, with the role they have then, for the apps the key names.
+else a key: a record of Molten's that says whose it is, and a credential that
+the agent sends straight to the node's MCP connector. Each call is made as
+that person's agent, with the role they have then, for the apps the key names.
 Take the key back, or leave the forge, and its next call is refused. The
-screen shows the address, the key once, and settings to paste into an MCP
-client. `/mcp` takes POST with a Bearer token; it has no OAuth discovery.
+screen shows the connector's address, the key once, and settings to paste into
+an MCP client. The connector takes POST with a Bearer token; it has no OAuth
+discovery.
 
 **Approvals.** When the node refuses the agent a move for lack of rights, the
 runner puts that one move to the forge: which app, record and move, and with
@@ -224,7 +225,7 @@ Each is its own branch. All but the last are meant to be offered upstream:
   nowhere.
 - `tenant-sends`: messages between automatons stay within a tenant.
 - `molten-gateway`: sign-in, role tokens for one automaton, tokens for a
-  runner's agents, keys for people's own agents, `/mcp`, device links and
+  runner's agents, keys for people's own agents, device links and
   sandboxed pages in the gateway. Built on
   `molten`; this is what Molten runs.
 

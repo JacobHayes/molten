@@ -52,7 +52,7 @@ const nameIn = (source) => {
  * for agents' tokens with. `harness` is `runner/harness/index.mjs` or something that stands in for it, `sealing`
  * the runner's key, `allow` the kinds of connection that are on besides the harness's defaults.
  */
-export async function startRunner({ gateway, mcp, port, tokens, harness, sealing, system = "molten_system", allow = [], localProviders = false, log = () => {} }) {
+export async function startRunner({ gateway, mcp, port, tokens, harness, sealing, system = "molten_system", tools = mcp, allow = [], localProviders = false, log = () => {} }) {
   const stopping = new AbortController();
   const gates = new Map(); // secret -> run context
   const threads = new Map(); // "forge/app/thread" -> Map<run id, row>
@@ -498,7 +498,7 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
   // What a browser seals secrets to, and the kinds of connection there are here.
   (async () => {
     for (let wait = 500; !stopping.signal.aborted; wait = Math.min(wait * 2, 15_000)) {
-      const said = await molten("POST", "Service('runner')/App.announce", { sealing_key: JSON.stringify(sealing.publicJwk), kinds: JSON.stringify(kinds.map((k) => ({ ...k, onHost: ON_HOST.has(k.kind) }))) }).then(() => true, (error) => { log(`the runner could not say what it offers: ${error.message}`); return false; });
+      const said = await molten("POST", "Service('runner')/App.announce", { sealing_key: JSON.stringify(sealing.publicJwk), kinds: JSON.stringify(kinds.map((k) => ({ ...k, onHost: ON_HOST.has(k.kind) }))), tools }).then(() => true, (error) => { log(`the runner could not say what it offers: ${error.message}`); return false; });
       if (said) return;
       await sleep(wait);
     }

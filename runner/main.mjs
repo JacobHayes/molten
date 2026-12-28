@@ -3,6 +3,7 @@
 //
 //   MOLTEN_GATEWAY        the gateway's address
 //   MOLTEN_MCP            the MCP connector's address
+//   MOLTEN_MCP_URL        the address that agents from outside reach the connector at, if it is another
 //   MOLTEN_SYSTEM         the name of Molten's own automaton
 //   MOLTEN_RUNNER_PORT    the local port of the gate that models reach their tools through
 //   MOLTEN_RUNNER_TOKENS  a folder with `own.token` and `agents.token`
@@ -23,6 +24,7 @@ const runner = await startRunner({
   gateway: need("MOLTEN_GATEWAY"),
   mcp: need("MOLTEN_MCP"),
   system: need("MOLTEN_SYSTEM"),
+  tools: process.env.MOLTEN_MCP_URL || need("MOLTEN_MCP"),
   port: Number(need("MOLTEN_RUNNER_PORT")),
   tokens: { own: held("own.token"), agents: held("agents.token") },
   harness: await import(pathToFileURL(resolve(process.env.MOLTEN_HARNESS ?? join(dirname(fileURLToPath(import.meta.url)), "harness/index.mjs"))).href),

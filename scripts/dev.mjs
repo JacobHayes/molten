@@ -8,6 +8,7 @@
 //   MOLTEN_PORT     the gateway's port, 18030 if not given. The node, the connector and the runner take the next three
 //   MOLTEN_LISTEN   the address the gateway listens on, 127.0.0.1 if not given. The other three are always local
 //   MOLTEN_URL      the address people open, if it is not http://127.0.0.1:<port>. It is what the owner link has
+//   MOLTEN_MCP_URL  the address agents from outside reach the MCP connector at, if it is not http://<listen>:<port+2>/mcp
 //   MOLTEN_HARNESS  the module that runs models for the runner, `runner/harness/index.mjs` if not given. `none`
 //                   runs no runner
 //   MOLTEN_ALLOW_KINDS            kinds of connection besides the ones that are on by default, as in `codex,acp`
@@ -91,7 +92,7 @@ export async function startStack({
   mkdirSync(join(dataDir, "logs"), { recursive: true });
   const key = kept(join(dataDir, "gateway.key"), newSigningKey);
   const vaultKey = kept(join(dataDir, "vault.key"), () => randomBytes(32).toString("hex"));
-  const url = { gateway: `http://${listen === "0.0.0.0" ? "127.0.0.1" : listen}:${port}`, node: `http://127.0.0.1:${port + 1}`, mcp: `http://127.0.0.1:${port + 2}/mcp` };
+  const url = { gateway: `http://${listen === "0.0.0.0" ? "127.0.0.1" : listen}:${port}`, node: `http://127.0.0.1:${port + 1}`, mcp: `http://${listen === "0.0.0.0" ? "127.0.0.1" : listen}:${port + 2}/mcp` };
 
   const children = [];
   let stopping = false;
@@ -135,8 +136,6 @@ export async function startStack({
       "--sessions", "--own-role", "system",
       "--roles-from", `${SYSTEM}/App=forge,Forge,members`, "--building-field", "building",
       "--agent-key", `${SYSTEM}/AgentKey=who`,
-      // Agents come to the gateway too, which swaps a key for a token. The connector stays local.
-      "--mcp", url.mcp,
       "--device-link", `${SYSTEM}/DeviceLink=redeem,who`,
       "--runner", RUNNER,
     ], { TEMPER_GATEWAY_KEY_HEX: key });
@@ -153,7 +152,8 @@ export async function startStack({
       TEMPER_JWT_ISSUER: ISSUER,
       TEMPER_VAULT_MASTER_KEY: vaultKey,
     });
-    run("mcp", ["unikon-mcp-blood", "serve", "--temper", url.node, "--listen", `127.0.0.1:${port + 2}`]);
+    // The connector listens where the gateway does: agents from outside come to it with a key of their person's.
+    run("mcp", ["unikon-mcp-blood", "serve", "--temper", url.node, "--listen", `${listen}:${port + 2}`]);
     await until("the node", async () => (await fetch(`${url.node}/healthz`)).ok);
     await until("the gateway", async () => (await fetch(`${url.gateway}/healthz`)).ok);
 
@@ -191,7 +191,7 @@ export async function startStack({
     });
     if (harness !== "none") {
       run("runner", ["node", join(root, "runner/main.mjs")], {
-        MOLTEN_GATEWAY: url.gateway, MOLTEN_MCP: `${url.gateway}/mcp`, MOLTEN_RUNNER_PORT: String(port + 3), MOLTEN_SYSTEM: SYSTEM,
+        MOLTEN_GATEWAY: url.gateway, MOLTEN_MCP: url.mcp, MOLTEN_RUNNER_PORT: String(port + 3), MOLTEN_SYSTEM: SYSTEM,
         MOLTEN_RUNNER_TOKENS: runner.dir, MOLTEN_RUNNER_KEY: join(runner.dir, "sealing.key"), MOLTEN_HARNESS: resolve(harness),
       });
       await until("the runner", async () => (await fetch(`http://127.0.0.1:${port + 3}/`)).status === 404);
@@ -287,7 +287,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   } else {
     const stack = await startStack();
     console.log(`Molten is at ${process.env.MOLTEN_URL ?? stack.url.gateway}/   kernel ${kernel().commit.slice(0, 12)}`);
-    console.log(`  agents come to ${process.env.MOLTEN_URL ?? stack.url.gateway}/mcp   the node itself is at ${stack.url.node}`);
+    console.log(`  agents come to ${process.env.MOLTEN_MCP_URL ?? stack.url.mcp}   the node itself is at ${stack.url.node}`);
     if (stack.ownerLink) console.log(`\nNobody owns this install yet. Open this once to become its owner:\n  ${stack.ownerLink}\n`);
     for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => stack.stop().then(() => process.exit(0)));
   }

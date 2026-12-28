@@ -668,7 +668,7 @@ const ui = { h, form, attempt, state, me, isAdmin, render: () => render(), get s
  * says so: the address field, the settings to paste and the sentence above them are all made from it.
  */
 const outside = {
-  address: () => `${location.origin}/mcp`,
+  address: () => state.service?.fields.tools ?? "",
   settings: (key) => ({ mcpServers: { molten: { type: "http", url: outside.address(), headers: { Authorization: `Bearer ${key}` } } } }),
 };
 

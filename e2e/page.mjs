@@ -23,7 +23,7 @@ mkdirSync(out, { recursive: true });
 const OURS = /^(shot|clip)-[a-z0-9-]+\.(png|webm)$/;
 for (const name of readdirSync(out)) if (OURS.test(name)) rmSync(join(out, name));
 
-const { stack, stop, person, browser, record } = await start(Number(process.env.MOLTEN_PAGE_PORT ?? 18044), { harness: join(root, "e2e/page-harness.mjs") });
+const { stack, stop, person, browser, record } = await start(Number(process.env.MOLTEN_PAGE_PORT ?? 18054), { harness: join(root, "e2e/page-harness.mjs") });
 const scratch = mkdtempSync(join(tmpdir(), "molten-page-"));
 
 const SIZES = {

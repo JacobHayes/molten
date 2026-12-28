@@ -1172,17 +1172,21 @@ pub struct Service {
     pub sealing_key: String,
     @temper.initial("")
     pub kinds: String,
+    // Where an agent that runs somewhere else reaches the node's tools.
+    @temper.initial("")
+    pub tools: String,
 }
 
 @derive(temper.Transitions)
 impl Service {
     @temper.action(opening: ["Free"])
-    pub fn announce(mut self, sealing_key: String, kinds: String) {
-        if len(sealing_key) > 2000 || len(kinds) > 16000 {
+    pub fn announce(mut self, sealing_key: String, kinds: String, tools: String) {
+        if len(sealing_key) > 2000 || len(kinds) > 16000 || len(tools) > 300 {
             fail "That is too long."
         }
         self.sealing_key = sealing_key
         self.kinds = kinds
+        self.tools = tools
     }
 }
 

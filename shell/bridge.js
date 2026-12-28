@@ -1,13 +1,15 @@
 // The Molten page bridge: what an app's page or widget talks to its records through.
 //
 //   <script src="/apps/molten/ui/bridge.js"></script>
-//   const me = await molten.ready;                         // { viewer: { id, name, role }, app, place, people, kind }
+//   const me = await molten.ready;                         // { viewer: { id, name, role }, app, forge, people, kind }
 //   const stop = molten.watch("Chore", (rows) => draw(rows)); // every record of a type, and again on each change
 //   await molten.move("Chore", id, "finish", {}, { optimistic: (f) => ({ ...f, status: "Done" }) });
 //   const [add] = await molten.can([{ record: "Chore", move: "add", input: { title: "x" } }]);
+//   await molten.agent.run({ text: "Sort these by who is free", thread: "main" });   // a model run: docs/model-runs.md
+//   molten.agent.watch("main", (runs) => draw(runs));
 //   molten.onTheme((theme) => redraw(theme.mode));         // only for what CSS cannot follow, like a canvas
 //
-// The bridge also puts the place's theme on the page: the custom properties of /apps/molten/ui/page.css, now and
+// The bridge also puts the forge's theme on the page: the custom properties of /apps/molten/ui/page.css, now and
 // whenever somebody picks another. A page that is written with those names needs to do nothing.
 //
 // A page holds no token and reaches no server: it works only in a frame of the Molten shell. Each call is a message
@@ -66,7 +68,7 @@
     }
 
     const api = {
-      /** Who is looking, in which app and place, and who else is in the place. */
+      /** Who is looking, in which app and forge, and who else is in the forge. */
       ready: transport.call("hello", {}),
 
       /** One page of a type's records: `{ filter, orderby, top }` as the node's lists take them. */
@@ -138,6 +140,49 @@
         };
       },
 
+      /**
+       * Model runs: how a page has a model do something (docs/model-runs.md). A run is asked as whoever is looking,
+       * with their rights and their provider connection, and is this page's app's own: no page sees another app's.
+       */
+      agent: {
+        /**
+         * Ask. `thread` is a name of the page's own choosing that ties runs into one conversation. `wide` asks for
+         * an agent that works in every app of the forge, which an admin has to have let this app have; without it
+         * the agent works in this app alone. `brief` tells the model about its task, and `readers` are the ids of
+         * the people who may read this run besides the asker. Answers with the run as it was made.
+         */
+        run: ({ text, thread, wide = false, brief = "", readers = [], id = randomId() }) => transport.call("agent.run", { id, text, thread, wide, brief, readers }),
+        /**
+         * This app's runs that the viewer may read, in one thread or in all with `null`, now and on each change,
+         * oldest first: `[{ id, fields: { status, asker, thread, text, reply, steps, model, tokens_in, ... } }]`.
+         * `reply` grows while the model writes. Answers with a way to stop.
+         */
+        watch(thread, draw) {
+          const sub = `a${++count}`;
+          const rows = new Map();
+          handlers.set(sub, (event) => {
+            for (const id of event.gone ?? []) rows.delete(id);
+            for (const row of event.rows) rows.set(row.id, row);
+            draw([...rows.values()].sort((x, y) => x.fields.created - y.fields.created));
+          });
+          transport.call("agent.watch", { thread, sub }).catch((error) => draw([], error));
+          return () => {
+            handlers.delete(sub);
+            transport.call("unwatch", { sub }).catch(() => {});
+          };
+        },
+        /** Say anew who else may read a run that the viewer asked. */
+        share: (id, readers) => transport.call("agent.share", { id, readers }),
+        /** Whether a run would find a provider now: `{ connected, title, mine, wide, kinds }`. */
+        status: () => transport.call("agent.status", {}),
+      },
+
+      /** Go to a page of this forge: `{ app, page }`, `{ settings: true }` or `{}` for its home. */
+      navigate: (to = {}) => transport.call("navigate", to),
+
+      /** Which app and page of the forge the person has open, as `{ app, page }`: for what fills the ask slot. */
+      looking: () => transport.call("looking", {}),
+
       /** A widget says how tall it wants to be, in CSS pixels. */
       resize: (height) => transport.call("resize", { height }).catch(() => {}),
 
@@ -180,7 +225,7 @@
   }
 
   /**
-   * What the place looks like, as the shell says it: `{ contract, title, mode, vars }`. The values go onto this
+   * What the forge looks like, as the shell says it: `{ contract, title, mode, vars }`. The values go onto this
    * page as custom properties, and the fonts that come with Molten are added to it.
    */
   function followTheme() {

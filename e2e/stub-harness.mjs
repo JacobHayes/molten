@@ -1,0 +1,85 @@
+// Stands in for the harness in the checks, so that a run does the same thing each time. It is a real client of
+// the tools it is given: what it changes is changed, and what is refused is refused by the node. It knows one kind
+// of connection, which calls no provider, and writes its answer in pieces as a model does.
+import { readFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const file = (path) => readFileSync(join(root, path), "utf8");
+
+export const describeKinds = () => [{
+  kind: "native", enabledByDefault: true, title: "A model by API", secret: "optional", usesHostLogin: false, models: "fetched",
+  fields: [{ name: "api", required: true, values: ["openai-completions"] }, { name: "baseUrl", required: false }, { name: "model", required: true }],
+  note: "The stand-in for the checks.",
+}, { kind: "claude-code", enabledByDefault: true, title: "Claude Code", secret: "none", usesHostLogin: true, models: "fetched", fields: [], note: "The stand-in for the checks." }];
+
+export const checkConnection = async (connection) => (connection.secret === "a key that is wrong" ? { ok: false, reason: "the provider did not take the key" } : { ok: true, models: [{ id: "stub-1", name: "Stub One" }, { id: "stub-2", name: "Stub Two" }], model: connection.model ?? null });
+
+export function createBackend(connection) {
+  return {
+    async run({ prompt, history = [], mcpUrl, onEvent = () => {} }) {
+      const text = await answer({ prompt, history, mcpUrl, connection });
+      // In pieces, with a pause, so that whoever watches sees it grow.
+      for (const piece of text.match(/[\s\S]{1,40}/g) ?? []) {
+        onEvent({ type: "text", text: piece });
+        if (/slowly/i.test(prompt)) await new Promise((r) => setTimeout(r, 400));
+      }
+      const usage = { inputTokens: prompt.length, outputTokens: text.length };
+      onEvent({ type: "usage", ...usage });
+      onEvent({ type: "stop", stopReason: "end_turn" });
+      return { stopReason: "end_turn", text, usage };
+    },
+  };
+}
+
+async function answer({ prompt, history, mcpUrl, connection }) {
+  let calls = 0;
+  const tool = async (name, args) => {
+    const answer = await fetch(mcpUrl, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: ++calls, method: "tools/call", params: { name, arguments: args } }) });
+    const { result } = await answer.json();
+    return { ok: !result.isError, text: result.content.map((c) => c.text).join("\n") };
+  };
+
+  if (/build .*chores/i.test(prompt)) {
+    const made = await tool("construct_app", { temper: file("apps/chores/chores.blood"), why: "A shared list of chores." });
+    if (!made.ok) return `I could not build it: ${made.text}`;
+    await tool("set_app_interface", { app: "chores", files: { "index.html": file("apps/chores/page.html") }, why: "The list itself." });
+    await tool("set_app_interface", { app: "chores", page: "glance", title: "Chores to do", kind: "widget", files: { "index.html": file("apps/chores/widget.html") }, why: "What is open, at a glance." });
+    return "I built Chores. It is on your home screen.";
+  }
+  if (/build .*palette/i.test(prompt)) {
+    const made = await tool("construct_app", { temper: file("apps/palette/palette.blood"), why: "Themes of the forge's own." });
+    if (!made.ok) return `I could not build it: ${made.text}`;
+    await tool("set_app_interface", { app: "palette", files: { "index.html": file("apps/palette/page.html") }, why: "The themes, and a way to write one." });
+    return "I built Palette. Write a theme there, and pick it under Manage this forge.";
+  }
+  const called = prompt.match(/build an app called (\w+)/i);
+  if (called) {
+    const made = await tool("construct_app", { temper: file("apps/chores/chores.blood").replace('name: "chores"', `name: "${called[1]}"`), why: "They asked for it." });
+    return made.ok ? `I built ${called[1]}.` : `I could not build it: ${made.text}`;
+  }
+  const add = prompt.match(/add "(.+)"/i);
+  if (add) {
+    const made = await tool("use_app", { app: "chores", thing: "Chore", move: "add", input: { title: add[1] }, why: "They asked for it." });
+    return made.ok ? `Added "${add[1]}".` : "You may not add chores here.";
+  }
+  const peek = prompt.match(/look into (\w+)/i);
+  if (peek) {
+    const seen = await tool("inspect_app", { app: peek[1] });
+    return seen.ok ? `Here is ${peek[1]}.` : `I cannot reach ${peek[1]} from this forge.`;
+  }
+  if (/who pays/i.test(prompt)) return `This is paid for with ${connection.model}, key ${connection.secret ?? "none"}.`;
+  if (/what did .* ask/i.test(prompt)) return `Before this: ${history.filter((h) => h.role === "user").map((h) => h.text).join(" | ") || "nothing"}.`;
+  const show = prompt.match(/show me (\w+)/i);
+  if (show) return SHOWS[show[1]] ?? "I have no such thing to show.";
+  return "I only know a few tricks.";
+}
+
+/** Answers that put each kind of rich output in front of whoever draws them, with something hostile in each. */
+const SHOWS = {
+  markdown: "# A heading\n\nSome **bold** and a [link](https://example.com) and `code`.\n\n- one\n- two\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n<img src=x onerror=\"parent.postMessage({hacked:1},'*')\">\n\n[bad](javascript:alert(1))",
+  mermaid: "Here it is:\n\n```mermaid\ngraph TD\n  A[Ask] --> B[Run]\n  B --> C[Answer]\n```",
+  svg: "```svg\n<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 100 40\"><script>parent.postMessage({hacked:1},'*')</script><rect width=\"100\" height=\"40\" fill=\"teal\"/><text x=\"10\" y=\"25\" fill=\"white\">drawn</text></svg>\n```",
+  html: "```html\n<button id=\"b\">Press</button><p id=\"o\">not yet</p><script>b.onclick=()=>{o.textContent='pressed'};try{parent.molten.move('Chore','x','add',{title:'hacked'})}catch(e){}</script>\n```",
+};

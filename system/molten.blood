@@ -1,28 +1,36 @@
-// Molten's own automaton: who owns the install, the places, who is in each with which role, the invites into
-// them, which place each app belongs to, what people ask the agent, and what a place looks like.
-@temper.automaton(name: "molten", visibility: "private", summary: "Places, the people in them and the apps they hold.", roles: ["system", "owner", "runner"])
+// Molten's own automaton: who owns the install, the forges, who is in each with which role, the invites into
+// them, which forge each app belongs to, and what people ask the agent.
+@temper.automaton(name: "molten_system", visibility: "private", summary: "Places, the people in them and the apps they hold.", roles: ["system", "owner", "runner", "steward"])
 @temper.statement("permit role(system) on automaton propose")
 @temper.statement("permit role(system) on automaton deploy")
 @temper.statement("permit role(system) on Install moves [prepare]")
 @temper.statement("permit role(system) on Install read *")
 @temper.statement("permit person on Install moves [claim]")
 @temper.statement("permit person on Install read [status]")
-@temper.statement("permit role(owner) on Place moves [found]")
-@temper.statement("permit person on Place moves [join]")
-@temper.statement("permit person on Place moves [rename, leave, look] when is_member")
-@temper.statement("permit person on Place moves [invite, revoke, set_role, remove, add_app, remove_app, set_theme] when is_admin")
-@temper.statement("permit role(owner) on Place moves [offer] when is_admin")
-@temper.statement("permit automaton on Place moves [app_bound, app_refused, app_gone, app_stays]")
-@temper.statement("permit role(runner) on Place moves [built, unbuilt, settled, refer]")
-@temper.statement("permit person on Place moves [answer] when is_member")
-@temper.statement("permit role(runner) on Place read [title, members, names, apps, adding, dropping]")
-@temper.statement("permit person on Place read [status, title, members, names, apps, offered, adding, refused, asks, theme, looks] when is_member")
-@temper.statement("permit person on Place read [invites] when is_admin")
-@temper.statement("permit person on Place read [status] when was_member")
-@temper.statement("permit role(system) on Place read [members]")
+@temper.statement("permit role(owner) on Forge moves [found]")
+@temper.statement("permit person on Forge moves [join]")
+@temper.statement("permit person on Forge moves [rename, leave, look] when is_member")
+@temper.statement("permit person on Forge moves [invite, revoke, set_role, remove, add_app, remove_app, set_theme] when is_admin")
+@temper.statement("permit role(owner) on Forge moves [offer] when is_admin")
+@temper.statement("permit automaton on Forge moves [app_bound, app_refused, app_gone, app_stays]")
+@temper.statement("permit role(runner) on Forge moves [built, unbuilt, settled, refer, tally]")
+@temper.statement("permit person on Forge moves [answer] when is_member")
+@temper.statement("permit role(runner) on Forge read [title, members, names, apps, adding, dropping, wide, connection, prefers]")
+@temper.statement("permit person on Forge read [status, title, members, names, apps, offered, adding, refused, asks, wide, connection, prefers, slots, wanted, used, theme, looks] when is_member")
+@temper.statement("permit person on Forge read [invites] when is_admin")
+@temper.statement("permit person on Forge read [status] when was_member")
+@temper.statement("permit role(system) on Forge read [members]")
+@temper.statement("permit role(steward) on Forge read [members]")
+@temper.statement("permit role(system) on Forge moves [carry]")
+@temper.statement("permit role(system) on Install moves [restore]")
+@temper.statement("permit person on Forge moves [trust, use_connection, fill, install] when is_admin")
+@temper.statement("permit person on Forge moves [prefer] when is_member")
+@temper.statement("permit role(steward) on Forge moves [built, unbuilt, settled, installed]")
+@temper.statement("permit role(steward) on Forge read [apps, adding, dropping, wanted, slots]")
+@temper.statement("permit role(steward) on App read [status, forge, building]")
 @temper.statement("permit automaton on App moves [adopt, begin, settle, release, vacate]")
 @temper.statement("permit role(system) on App read *")
-@temper.statement("permit role(runner) on App read [status, place, building]")
+@temper.statement("permit role(runner) on App read [status, forge, building]")
 @temper.statement("permit person on AgentKey moves [make]")
 @temper.statement("permit person on AgentKey moves [revoke] when is_owner")
 @temper.statement("permit person on AgentKey read * when is_owner")
@@ -33,11 +41,25 @@
 @temper.statement("permit person on DeviceLink moves [offer]")
 @temper.statement("permit role(system) on DeviceLink moves [redeem]")
 @temper.statement("permit role(system) on DeviceLink read *")
-@temper.statement("permit person on Turn moves [ask]")
-@temper.statement("permit person on Turn read * when is_asker")
-@temper.statement("permit role(runner) on Turn moves [start, still, note, finish, abandon]")
-@temper.statement("permit role(runner) on Turn read *")
-@temper.statement("permit automaton on Turn moves [stall]")
+@temper.statement("permit person on Run moves [ask]")
+@temper.statement("permit person on Run moves [share] when is_asker")
+@temper.statement("permit person on Run read * when is_asker")
+@temper.statement("permit person on Run read * when is_reader")
+@temper.statement("permit role(runner) on Run moves [start, still, note, stream, finish, abandon]")
+@temper.statement("permit role(runner) on Run read *")
+@temper.statement("permit automaton on Run moves [stall]")
+@temper.statement("permit person on Connection moves [add]")
+@temper.statement("permit role(owner) on Connection moves [add_on_host]")
+@temper.statement("permit person on Connection moves [set, lend, remove] when is_owner")
+@temper.statement("permit person on Connection read [status, owner, forge, kind, title, settings, lent, checked] when is_owner")
+@temper.statement("permit person on Connection read [status, owner, forge, kind, title, lent, checked] when is_lent")
+@temper.statement("permit role(runner) on Connection read *")
+@temper.statement("permit role(runner) on Connection moves [checked]")
+@temper.statement("permit role(runner) on Service moves [announce]")
+@temper.statement("permit person on Service read *")
+@temper.statement("permit role(steward) on Template moves [list]")
+@temper.statement("permit person on Template read *")
+@temper.statement("permit role(steward) on Template read *")
 
 pub enum InstallStatus { Unclaimed, Claimed }
 
@@ -56,6 +78,13 @@ impl Install {
             fail "A setup code has 16 characters or more."
         }
         Install { status: InstallStatus.Unclaimed, setup_code: setup_code, owner: None }
+    }
+
+    // An install that had its owner in an earlier shape. Only the service brings one over.
+    @temper.action
+    pub fn restore(owner: User) -> Install {
+        temper.give_grant(owner, role("owner"))
+        Install { status: InstallStatus.Claimed, setup_code: "", owner: Some(owner) }
     }
 
     @temper.action
@@ -90,11 +119,11 @@ pub struct Invite {
     pub expires: Time,
 }
 
-pub enum PlaceStatus { Open }
+pub enum ForgeStatus { Open }
 
 pub enum Mode { system, light, dark }
 
-// What one person has a place look like for themselves: a theme of their own choosing, or "" for the place's,
+// What one person has a forge look like for themselves: a theme of their own choosing, or "" for the forge's,
 // and whether it is light, dark or as their device says.
 pub struct Look {
     pub theme: String,
@@ -103,7 +132,7 @@ pub struct Look {
 
 pub enum AskState { Waiting, Approved, Declined }
 
-// A move that the node refused the agent because the person it worked for may not make it. Somebody in the place
+// A move that the node refused the agent because the person it worked for may not make it. Somebody in the forge
 // who may make it can approve it, and their own browser then makes it as them.
 pub struct Ask {
     pub turn: String,
@@ -118,39 +147,49 @@ pub struct Ask {
 }
 
 @derive(temper.Entity)
-pub struct Place {
-    pub status: PlaceStatus,
+pub struct Forge {
+    pub status: ForgeStatus,
     pub title: String,
     pub members: Map<User, Role>,
     pub names: Map<User, String>,
     pub invites: Map<String, Invite>,
     pub apps: Set<temper.Id<App>>,
-    // The apps that an admin may add: those that were built for this place or taken out of it, and those that the
+    // The apps that an admin may add: those that were built for this forge or taken out of it, and those that the
     // install's owner names. So nobody takes a name before its app is there.
     @temper.initial(Set())
     pub offered: Set<temper.Id<App>>,
     pub adding: Option<temper.Id<App>>,
     pub refused: Option<temper.Id<App>>,
-    // Who left or was removed. They are let see that the place changed and nothing else, which is how their own
+    // Who left or was removed. They are let see that the forge changed and nothing else, which is how their own
     // screen learns that they are out.
     @temper.initial(Set())
     pub left: Set<User>,
     @temper.initial(Map())
     pub asks: Map<String, Ask>,
-    // The name that the place is letting go of, until its App record has answered.
+    // The name that the forge is letting go of, until its App record has answered.
     @temper.initial(None)
     pub dropping: Option<temper.Id<App>>,
-    // The theme of the place: "" for Molten's default, the name of one that comes with Molten, or "<app>/<id>"
-    // for a Theme record of `molten` or of an app of this place. It is only a name. The shell reads the theme and
-    // every value in it, and shows the default when the name leads nowhere or its app has left the place.
-    @temper.initial("")
+    // The apps whose agent may act in every app of the forge, as whoever asks. An admin says which.
+    pub wide: Set<String>,
+    // The connection that pays for whoever in the forge has none of their own, if its owner lends it.
+    pub connection: String,
+    // The connection each person would rather use here, of those that are theirs.
+    pub prefers: Map<User, String>,
+    // What fills each named slot of the shell here, as "app/page".
+    pub slots: Map<String, String>,
+    // The templates that the forge is to get a copy of, and whether that copy's agent may act in every app.
+    pub wanted: Map<String, bool>,
+    // The tokens that model runs have used here, by the app that asked.
+    pub used: Map<String, i64>,
+    // The theme of the forge: "" for Molten's default, the name of one that comes with Molten, or "<app>/<id>"
+    // for a Theme record of Molten's own or of an app of this forge. It is only a name. The shell reads the theme
+    // and every value in it, and shows the default when the name leads nowhere or its app has left the forge.
     pub theme: String,
-    @temper.initial(Map())
     pub looks: Map<User, Look>,
 }
 
 @derive(temper.Transitions)
-impl Place {
+impl Forge {
     @temper.predicate
     pub fn is_member(self, ctx: temper.Context) -> bool {
         match ctx.acting_for() {
@@ -189,15 +228,15 @@ impl Place {
     }
 
     @temper.action
-    pub fn found(title: String, name: String, ctx: temper.Context) -> Place {
+    pub fn found(title: String, name: String, ctx: temper.Context) -> Forge {
         if title == "" || len(title) > 60 {
-            fail "A place has a title of up to 60 characters."
+            fail "A forge has a title of up to 60 characters."
         }
         if !self.good_name(name) {
             fail "A name has 1 to 40 characters."
         }
-        Place {
-            status: PlaceStatus.Open,
+        Forge {
+            status: ForgeStatus.Open,
             title: title,
             members: Map(ctx.user() -> Role.admin),
             names: Map(ctx.user() -> name),
@@ -209,9 +248,94 @@ impl Place {
             refused: None,
             left: Set(),
             asks: Map(),
+            wide: Set(),
+            connection: "",
+            prefers: Map(),
+            slots: Map(),
+            wanted: Map("agent" -> true),
+            used: Map(),
             theme: "",
             looks: Map(),
         }
+    }
+
+    // A forge as it was in an install of an earlier shape, with its people. Only the service brings one over.
+    @temper.action
+    pub fn carry(title: String, members: Map<User, Role>, names: Map<User, String>, offered: Set<temper.Id<App>>) -> Forge {
+        if title == "" || len(title) > 60 || self.admins(members) < 1 {
+            fail "A forge has a title and an admin."
+        }
+        Forge { status: ForgeStatus.Open, title: title, members: members, names: names, invites: Map(), apps: Set(), offered: offered, adding: None, dropping: None, refused: None, left: Set(), asks: Map(), wide: Set(), connection: "", prefers: Map(), slots: Map(), wanted: Map("agent" -> true), used: Map(), theme: "", looks: Map() }
+    }
+
+    // Let an app's agent act in every app of the forge as whoever asks it, or no longer.
+    @temper.action
+    pub fn trust(mut self, app: String, wide: bool) {
+        if len(app) > 96 {
+            fail "That is no app's name."
+        }
+        self.wide = if wide { self.wide.add(app) } else { self.wide.exclude(Set(app)) }
+    }
+
+    @temper.action
+    pub fn use_connection(mut self, connection: String) {
+        if len(connection) > 96 {
+            fail "That is no connection."
+        }
+        self.connection = connection
+    }
+
+    @temper.action
+    pub fn prefer(mut self, connection: String, ctx: temper.Context) {
+        if len(connection) > 96 {
+            fail "That is no connection."
+        }
+        self.prefers = if connection == "" { self.prefers.remove(ctx.user()) } else { self.prefers.put(ctx.user(), connection) }
+    }
+
+    // Say which page of which app fills a slot of the shell here, or with "" that nothing does.
+    @temper.action
+    pub fn fill(mut self, slot: String, with: String) {
+        if slot == "" || len(slot) > 40 || len(with) > 200 || self.slots.size() >= 16 && !self.slots.has(slot) {
+            fail "A slot and what fills it are said in short."
+        }
+        self.slots = if with == "" { self.slots.remove(slot) } else { self.slots.put(slot, with) }
+    }
+
+    // Ask for a copy of a template. `wide` is the admin's yes to its agent acting in every app of the forge.
+    @temper.action
+    pub fn install(mut self, template: String, wide: bool) {
+        if template == "" || len(template) > 60 || self.wanted.size() >= 8 {
+            fail "Name a template, and not too many at once."
+        }
+        self.wanted = self.wanted.put(template, wide)
+    }
+
+    // The service made the copy, or could not. What the template fills goes where the forge has nothing yet.
+    @temper.action
+    pub fn installed(mut self, template: String, app: String, fills: String, with: String) {
+        if !self.wanted.has(template) {
+            fail "Nobody asked for this."
+        }
+        if app != "" && self.wanted.get(template) == Some(true) {
+            self.wide = self.wide.add(app)
+        }
+        if app != "" && fills != "" && !self.slots.has(fills) {
+            self.slots = self.slots.put(fills, with)
+        }
+        self.wanted = self.wanted.remove(template)
+    }
+
+    @temper.action
+    pub fn tally(mut self, app: String, tokens: i64) {
+        if len(app) > 96 || tokens < 0 {
+            fail "That is no tally."
+        }
+        let before = match self.used.get(app) {
+            Some(n) => n,
+            None => 0,
+        }
+        self.used = self.used.put(app, before + tokens)
     }
 
     @temper.action
@@ -223,7 +347,7 @@ impl Place {
             fail "This code is in use."
         }
         if self.invites.size() >= 16 {
-            fail "A place has 16 open invites at most."
+            fail "A forge has 16 open invites at most."
         }
         self.invites = self.invites.put(code, Invite { role: role, expires: ctx.now() + minutes(10080) })
     }
@@ -242,7 +366,7 @@ impl Place {
             fail "A name has 1 to 40 characters."
         }
         if self.members.has(ctx.user()) {
-            fail "You are in this place already."
+            fail "You are in this forge already."
         }
         if !self.invites.has(code) {
             fail "This invite is not open."
@@ -263,7 +387,7 @@ impl Place {
             fail "A name has 1 to 40 characters."
         }
         if !self.members.has(ctx.user()) {
-            fail "You are not in this place."
+            fail "You are not in this forge."
         }
         self.names = self.names.put(ctx.user(), name)
     }
@@ -272,7 +396,7 @@ impl Place {
         len(theme) <= 162
     }
 
-    // An admin says what the place looks like, for everyone who has not said otherwise for themselves.
+    // An admin says what the forge looks like, for everyone who has not said otherwise for themselves.
     @temper.action
     pub fn set_theme(mut self, theme: String) {
         if !self.good_theme(theme) {
@@ -281,11 +405,11 @@ impl Place {
         self.theme = theme
     }
 
-    // Anyone in the place says what it looks like for them alone.
+    // Anyone in the forge says what it looks like for them alone.
     @temper.action
     pub fn look(mut self, theme: String, mode: Mode, ctx: temper.Context) {
         if !self.members.has(ctx.user()) {
-            fail "You are not in this place."
+            fail "You are not in this forge."
         }
         if !self.good_theme(theme) {
             fail "A theme is named in 162 characters or fewer."
@@ -296,11 +420,11 @@ impl Place {
     @temper.action
     pub fn set_role(mut self, who: User, role: Role) {
         if !self.members.has(who) {
-            fail "They are not in this place."
+            fail "They are not in this forge."
         }
         let next = self.members.put(who, role)
         if self.admins(next) < 1 {
-            fail "A place keeps an admin."
+            fail "A forge keeps an admin."
         }
         self.members = next
     }
@@ -308,11 +432,11 @@ impl Place {
     @temper.action
     pub fn remove(mut self, who: User) {
         if !self.members.has(who) {
-            fail "They are not in this place."
+            fail "They are not in this forge."
         }
         let next = self.members.remove(who)
         if self.admins(next) < 1 {
-            fail "A place keeps an admin."
+            fail "A forge keeps an admin."
         }
         self.members = next
         self.names = self.names.remove(who)
@@ -323,11 +447,11 @@ impl Place {
     @temper.action
     pub fn leave(mut self, ctx: temper.Context) {
         if !self.members.has(ctx.user()) {
-            fail "You are not in this place."
+            fail "You are not in this forge."
         }
         let next = self.members.remove(ctx.user())
         if self.admins(next) < 1 {
-            fail "A place keeps an admin."
+            fail "A forge keeps an admin."
         }
         self.members = next
         self.names = self.names.remove(ctx.user())
@@ -338,10 +462,10 @@ impl Place {
     @temper.action
     pub fn offer(mut self, app: temper.Id<App>) {
         if self.apps.contains(app) {
-            fail "This app is in the place already."
+            fail "This app is in the forge already."
         }
         if self.offered.size() >= 64 {
-            fail "A place is offered 64 apps at most."
+            fail "A forge is offered 64 apps at most."
         }
         self.offered = self.offered.add(app)
     }
@@ -349,7 +473,7 @@ impl Place {
     @temper.action
     pub fn add_app(mut self, app: temper.Id<App>) {
         if !self.offered.contains(app) {
-            fail "This app is not offered to this place."
+            fail "This app is not offered to this forge."
         }
         if self.adding != None {
             fail "Another app is being added."
@@ -359,15 +483,15 @@ impl Place {
         temper.send(App, app, "adopt", {}, applied: ["app_bound"], failed: ["app_refused"])
     }
 
-    // An agent is about to build this app for somebody in this place. The name is taken for the place first, so
-    // that the agent's token can name it, and only a name that no place had before is taken this way.
+    // An agent is about to build this app for somebody in this forge. The name is taken for the forge first, so
+    // that the agent's token can name it, and only a name that no forge had before is taken this way.
     @temper.action
     pub fn built(mut self, app: temper.Id<App>) {
         if as_text(app) == "molten" {
             fail "This name is Molten's own."
         }
         if self.apps.contains(app) {
-            fail "This app is in the place already."
+            fail "This app is in the forge already."
         }
         if self.adding != None {
             fail "Another app is being added."
@@ -381,7 +505,7 @@ impl Place {
     @temper.action
     pub fn settled(mut self, app: temper.Id<App>) {
         if !self.apps.contains(app) {
-            fail "This app is not in the place."
+            fail "This app is not in the forge."
         }
         temper.send(App, app, "settle", {})
     }
@@ -390,7 +514,7 @@ impl Place {
     @temper.action
     pub fn unbuilt(mut self, app: temper.Id<App>) {
         if !self.apps.contains(app) {
-            fail "This app is not in the place."
+            fail "This app is not in the forge."
         }
         if self.dropping != None {
             fail "Another name is being let go."
@@ -417,7 +541,7 @@ impl Place {
     @temper.action
     pub fn refer(mut self, id: String, turn: String, by: User, app: temper.Id<App>, thing: String, move_name: String, record: String, input: String) {
         if !self.members.has(by) || !self.apps.contains(app) {
-            fail "An ask is about an app of this place, for somebody in it."
+            fail "An ask is about an app of this forge, for somebody in it."
         }
         if len(id) < 16 || len(id) > 96 || len(turn) > 96 || len(thing) > 64 || len(move_name) > 64 || len(record) > 96 || len(input) > 2000 {
             fail "This is too long to ask about."
@@ -470,30 +594,30 @@ impl Place {
     @temper.action
     pub fn remove_app(mut self, app: temper.Id<App>) {
         if !self.apps.contains(app) {
-            fail "This app is not in the place."
+            fail "This app is not in the forge."
         }
         self.apps = self.apps.exclude(Set(app))
         self.offered = self.offered.add(app)
         temper.send(App, app, "release", {})
     }
 
-    @temper.invariant("A place always has an admin.")
+    @temper.invariant("A forge always has an admin.")
     pub fn has_admin(self) -> bool {
         self.admins(self.members) >= 1
     }
 
-    @temper.invariant("Everyone in a place has a name there, and nobody else does.")
+    @temper.invariant("Everyone in a forge has a name there, and nobody else does.")
     pub fn members_are_named(self) -> bool {
         self.members.keys().all({ u => self.names.has(u) }) && self.names.keys().all({ u => self.members.has(u) })
     }
 
-    @temper.invariant("Only people in a place have a look of their own there.")
+    @temper.invariant("Only people in a forge have a look of their own there.")
     pub fn looks_are_members(self) -> bool {
         self.looks.keys().all({ u => self.members.has(u) })
     }
 
-    @temper.step_rule("Nobody comes into a place without using up an invite.")
-    pub fn joining_uses_an_invite(before: Place, after: Place) -> bool {
+    @temper.step_rule("Nobody comes into a forge without using up an invite.")
+    pub fn joining_uses_an_invite(before: Forge, after: Forge) -> bool {
         after.members.keys().all({ u => before.members.has(u) }) || after.invites.size() < before.invites.size()
     }
 }
@@ -505,11 +629,11 @@ pub enum AppStatus { Free, Bound }
 pub struct App {
     pub status: AppStatus,
     @temper.initial("")
-    pub place: String,
-    // No place has had this name yet. Only such a name is taken for an app that an agent is about to build.
+    pub forge: String,
+    // No forge has had this name yet. Only such a name is taken for an app that an agent is about to build.
     @temper.initial(true)
     pub vacant: bool,
-    // A place has taken this name for an app that an agent is building, and it is not built yet.
+    // A forge has taken this name for an app that an agent is building, and it is not built yet.
     @temper.initial(false)
     pub building: bool,
 }
@@ -519,9 +643,9 @@ impl App {
     @temper.action(opening: ["Free"])
     pub fn adopt(mut self, ctx: temper.Context) {
         if !ctx.by_message() {
-            fail "Only a place takes an app in."
+            fail "Only a forge takes an app in."
         }
-        self.place = as_text(ctx.sender())
+        self.forge = as_text(ctx.sender())
         self.status = AppStatus.Bound
         self.vacant = false
     }
@@ -529,12 +653,12 @@ impl App {
     @temper.action(opening: ["Free"])
     pub fn begin(mut self, ctx: temper.Context) {
         if !ctx.by_message() {
-            fail "Only a place takes an app in."
+            fail "Only a forge takes an app in."
         }
         if !self.vacant {
-            fail "This name has been some place's already."
+            fail "This name has been some forge's already."
         }
-        self.place = as_text(ctx.sender())
+        self.forge = as_text(ctx.sender())
         self.status = AppStatus.Bound
         self.vacant = false
         self.building = true
@@ -542,8 +666,8 @@ impl App {
 
     @temper.action
     pub fn settle(mut self, ctx: temper.Context) {
-        if self.status != AppStatus.Bound || !ctx.by_message() || as_text(ctx.sender()) != self.place {
-            fail "Only its own place says that an app is built."
+        if self.status != AppStatus.Bound || !ctx.by_message() || as_text(ctx.sender()) != self.forge {
+            fail "Only its own forge says that an app is built."
         }
         self.building = false
     }
@@ -551,15 +675,15 @@ impl App {
     @temper.action
     pub fn vacate(mut self, ctx: temper.Context) {
         if self.status != AppStatus.Bound {
-            fail "This app is in no place."
+            fail "This app is in no forge."
         }
-        if !ctx.by_message() || as_text(ctx.sender()) != self.place {
-            fail "Only its own place lets an app go."
+        if !ctx.by_message() || as_text(ctx.sender()) != self.forge {
+            fail "Only its own forge lets an app go."
         }
         if !self.building {
             fail "Only a name whose app was never built is let go this way."
         }
-        self.place = ""
+        self.forge = ""
         self.status = AppStatus.Free
         self.vacant = true
         self.building = false
@@ -568,18 +692,18 @@ impl App {
     @temper.action
     pub fn release(mut self, ctx: temper.Context) {
         if self.status != AppStatus.Bound {
-            fail "This app is in no place."
+            fail "This app is in no forge."
         }
-        if !ctx.by_message() || as_text(ctx.sender()) != self.place {
-            fail "Only its own place lets an app go."
+        if !ctx.by_message() || as_text(ctx.sender()) != self.forge {
+            fail "Only its own forge lets an app go."
         }
-        self.place = ""
+        self.forge = ""
         self.status = AppStatus.Free
     }
 
-    @temper.invariant("An app that is bound says which place it is in.")
+    @temper.invariant("An app that is bound says which forge it is in.")
     pub fn bound_has_place(self) -> bool {
-        (self.status == AppStatus.Bound) == (self.place != "")
+        (self.status == AppStatus.Bound) == (self.forge != "")
     }
 }
 
@@ -592,7 +716,7 @@ pub struct AgentKey {
     pub status: AgentKeyStatus,
     pub who: Option<User>,
     pub name: String,
-    pub place: String,
+    pub forge: String,
 }
 
 @derive(temper.Transitions)
@@ -603,11 +727,11 @@ impl AgentKey {
     }
 
     @temper.action
-    pub fn make(name: String, place: String, ctx: temper.Context) -> AgentKey {
-        if name == "" || len(name) > 60 || len(place) > 96 {
+    pub fn make(name: String, forge: String, ctx: temper.Context) -> AgentKey {
+        if name == "" || len(name) > 60 || len(forge) > 96 {
             fail "Say what the agent is called, in 60 characters or fewer."
         }
-        AgentKey { status: AgentKeyStatus.Live, who: Some(ctx.user()), name: name, place: place }
+        AgentKey { status: AgentKeyStatus.Live, who: Some(ctx.user()), name: name, forge: forge }
     }
 
     @temper.action
@@ -624,12 +748,12 @@ pub enum ThemeStatus { Kept, Retired }
 
 // A theme that somebody wrote: a title, and in `tokens` the JSON of its values (docs/themes.md). Nothing here
 // reads the values: the shell does, each by its kind, before any of them is put on a screen. A theme is anyone's
-// to read, and a place has it only if an admin of that place picks it.
+// to read, and a forge has it only if an admin of that forge picks it.
 @derive(temper.Entity)
 pub struct Theme {
     pub status: ThemeStatus,
     pub by: User,
-    pub place: String,
+    pub forge: String,
     pub title: String,
     pub tokens: String,
 }
@@ -646,11 +770,11 @@ impl Theme {
     }
 
     @temper.action
-    pub fn keep(place: String, title: String, tokens: String, ctx: temper.Context) -> Theme {
-        if len(place) > 96 || !self.fits(title, tokens) {
+    pub fn keep(forge: String, title: String, tokens: String, ctx: temper.Context) -> Theme {
+        if len(forge) > 96 || !self.fits(title, tokens) {
             fail "A theme has a title of up to 60 characters and values of up to 8000."
         }
-        Theme { status: ThemeStatus.Kept, by: ctx.user(), place: place, title: title, tokens: tokens }
+        Theme { status: ThemeStatus.Kept, by: ctx.user(), forge: forge, title: title, tokens: tokens }
     }
 
     @temper.action
@@ -673,9 +797,9 @@ impl Theme {
         self.status = ThemeStatus.Retired
     }
 
-    @temper.step_rule("A theme stays its author's, in its place.")
+    @temper.step_rule("A theme stays its author's, in its forge.")
     pub fn author_stays(before: Theme, after: Theme) -> bool {
-        after.by == before.by && after.place == before.place
+        after.by == before.by && after.forge == before.forge
     }
 }
 
@@ -720,78 +844,119 @@ impl DeviceLink {
     }
 }
 
-pub enum TurnStatus { Asked, Running, Done, Failed }
+pub enum RunStatus { Asked, Running, Done, Failed }
 
 pub enum Outcome { ok, refused, failed }
 
-// One thing the agent did for a turn: the tool it used, on which app, and how that ended.
+// One thing the agent did in a run: the tool it used, on which app, and how that ended.
 pub struct Step {
     pub tool: String,
     pub app: String,
     pub outcome: Outcome,
     pub said: String,
-    // The ask of the place that this refusal was put to its people as, if it was.
+    // The ask of the forge that this refusal was put to its people as, if it was.
     pub ask: String,
 }
 
-// Something a person asked the agent, and what came of it. The runner takes it up, says what the agent does as it
-// does it, and ends it. A turn that nobody takes up, or whose runner goes quiet, fails by itself.
+// A model run: something a person had an app ask a model, and what came of it. This is how any app uses an agent.
+// The asker is whoever made the record, so no app says who asked. The runner takes it up with that person's rights
+// and their provider connection, says what the agent does and writes as it goes, and ends it. A run that nobody
+// takes up, or whose runner goes quiet, fails by itself.
 @derive(temper.Entity)
 @temper.timer(name: "patience", action: "stall")
-pub struct Turn {
-    pub status: TurnStatus,
+pub struct Run {
+    pub status: RunStatus,
     pub asker: User,
-    pub place: String,
-    pub chat: String,
+    pub forge: String,
+    // The app whose page asked, and a thread of that app's own that the run belongs to. Earlier runs of the same
+    // thread that the asker may read are what the model is told went before.
     pub app: String,
+    pub thread: String,
+    // "app" lets the agent use the app that asked and nothing else. "forge" lets it use and change every app of the
+    // forge, and build new ones, which the forge's admins have to have let that app do.
+    pub wide: bool,
     pub text: String,
+    // What the app tells the model about its task, besides what Molten tells every agent.
+    pub brief: String,
+    // Who else may read this run: the people a conversation is shared with.
+    pub readers: Set<User>,
     pub steps: Vec<Step>,
     pub reply: String,
+    // Whose provider connection paid, which model answered, and how many tokens went in and out.
+    pub connection: String,
+    pub model: String,
+    pub tokens_in: i64,
+    pub tokens_out: i64,
 }
 
 @derive(temper.Transitions)
-impl Turn {
+impl Run {
     @temper.predicate
     pub fn is_asker(self, ctx: temper.Context) -> bool {
         Some(self.asker) == ctx.acting_for()
     }
 
-    @temper.action
-    pub fn ask(place: String, chat: String, app: String, text: String, ctx: temper.Context) -> Turn {
-        if text == "" || len(text) > 4000 {
-            fail "Ask in 1 to 4000 characters."
+    @temper.predicate
+    pub fn is_reader(self, ctx: temper.Context) -> bool {
+        match ctx.acting_for() {
+            Some(u) => self.readers.contains(u),
+            None => false,
         }
-        if place == "" || len(place) > 96 || chat == "" || len(chat) > 96 || len(app) > 96 {
-            fail "A turn says which place and which chat it is in."
-        }
-        temper.arm_timer("patience", seconds(60))
-        Turn { status: TurnStatus.Asked, asker: ctx.user(), place: place, chat: chat, app: app, text: text, steps: [], reply: "" }
     }
 
     @temper.action
-    pub fn start(mut self) {
-        if self.status != TurnStatus.Asked {
-            fail "This turn was taken up already."
+    pub fn ask(forge: String, app: String, thread: String, wide: bool, text: String, brief: String, readers: Set<User>, ctx: temper.Context) -> Run {
+        if text == "" || len(text) > 8000 || len(brief) > 4000 {
+            fail "Ask in 1 to 8000 characters."
         }
-        self.status = TurnStatus.Running
+        if forge == "" || len(forge) > 96 || app == "" || len(app) > 96 || thread == "" || len(thread) > 96 {
+            fail "A run says which forge, which app and which thread it is in."
+        }
+        if readers.size() > 64 {
+            fail "A run has 64 readers at most."
+        }
+        temper.arm_timer("patience", seconds(60))
+        Run { status: RunStatus.Asked, asker: ctx.user(), forge: forge, app: app, thread: thread, wide: wide, text: text, brief: brief, readers: readers, steps: [], reply: "", connection: "", model: "", tokens_in: 0, tokens_out: 0 }
+    }
+
+    // The asker says anew who else may read it, as when a conversation is shared with one more person.
+    @temper.action
+    pub fn share(mut self, readers: Set<User>) {
+        if readers.size() > 64 {
+            fail "A run has 64 readers at most."
+        }
+        self.readers = readers
+    }
+
+    @temper.action
+    pub fn start(mut self, connection: String, model: String) {
+        if self.status != RunStatus.Asked {
+            fail "This run was taken up already."
+        }
+        if len(connection) > 96 || len(model) > 120 {
+            fail "Say which connection and model in short."
+        }
+        self.connection = connection
+        self.model = model
+        self.status = RunStatus.Running
         temper.arm_timer("patience", seconds(120))
     }
 
     @temper.action
     pub fn still(mut self) {
-        if self.status != TurnStatus.Running {
-            fail "This turn is not running."
+        if self.status != RunStatus.Running {
+            fail "This run is not running."
         }
         temper.arm_timer("patience", seconds(120))
     }
 
     @temper.action
     pub fn note(mut self, tool: String, app: String, outcome: Outcome, said: String, ask: String) {
-        if self.status != TurnStatus.Running {
-            fail "This turn is not running."
+        if self.status != RunStatus.Running {
+            fail "This run is not running."
         }
         if self.steps.length() >= 100 {
-            fail "A turn has 100 steps at most."
+            fail "A run has 100 steps at most."
         }
         if len(tool) > 64 || len(app) > 96 || len(said) > 400 || len(ask) > 96 {
             fail "A step is said in short."
@@ -800,51 +965,221 @@ impl Turn {
         temper.arm_timer("patience", seconds(120))
     }
 
+    // What the model has written so far, while it writes.
     @temper.action
-    pub fn finish(mut self, reply: String) {
-        if self.status != TurnStatus.Running {
-            fail "This turn is not running."
+    pub fn stream(mut self, reply: String) {
+        if self.status != RunStatus.Running {
+            fail "This run is not running."
         }
-        if reply == "" || len(reply) > 16000 {
-            fail "A reply has 1 to 16000 characters."
+        if len(reply) > 32000 {
+            fail "A reply has 32000 characters at most."
         }
         self.reply = reply
-        self.status = TurnStatus.Done
+        temper.arm_timer("patience", seconds(120))
+    }
+
+    @temper.action
+    pub fn finish(mut self, reply: String, tokens_in: i64, tokens_out: i64) {
+        if self.status != RunStatus.Running {
+            fail "This run is not running."
+        }
+        if reply == "" || len(reply) > 32000 {
+            fail "A reply has 1 to 32000 characters."
+        }
+        self.reply = reply
+        self.tokens_in = tokens_in
+        self.tokens_out = tokens_out
+        self.status = RunStatus.Done
         temper.cancel_timer("patience")
     }
 
     @temper.action
     pub fn abandon(mut self, why: String) {
-        if self.status != TurnStatus.Asked && self.status != TurnStatus.Running {
-            fail "This turn has ended."
+        if self.status != RunStatus.Asked && self.status != RunStatus.Running {
+            fail "This run has ended."
         }
         if why == "" || len(why) > 400 {
             fail "Say why in 1 to 400 characters."
         }
         self.reply = why
-        self.status = TurnStatus.Failed
+        self.status = RunStatus.Failed
         temper.cancel_timer("patience")
     }
 
     @temper.action
     pub fn stall(mut self, ctx: temper.Context) {
-        if self.status != TurnStatus.Asked && self.status != TurnStatus.Running {
-            fail "This turn has ended."
+        if self.status != RunStatus.Asked && self.status != RunStatus.Running {
+            fail "This run has ended."
         }
         if !ctx.by_timer() {
-            fail "Only time running out stalls a turn."
+            fail "Only time running out stalls a run."
         }
         self.reply = "The agent did not answer in time."
-        self.status = TurnStatus.Failed
+        self.status = RunStatus.Failed
     }
 
-    @temper.invariant("A turn that has ended says how.")
+    @temper.invariant("A run that has ended says how.")
     pub fn ended_says_how(self) -> bool {
-        implies(self.status == TurnStatus.Done || self.status == TurnStatus.Failed, self.reply != "")
+        implies(self.status == RunStatus.Done || self.status == RunStatus.Failed, self.reply != "")
     }
 
-    @temper.step_rule("What was asked, by whom and where, stays as it was, and a turn that has ended stays ended.")
-    pub fn asked_stays(before: Turn, after: Turn) -> bool {
-        after.asker == before.asker && after.text == before.text && after.place == before.place && (before.status != TurnStatus.Done && before.status != TurnStatus.Failed || after.status == before.status)
+    @temper.step_rule("What was asked, by whom and where, stays as it was, and a run that has ended stays ended.")
+    pub fn asked_stays(before: Run, after: Run) -> bool {
+        after.asker == before.asker && after.text == before.text && after.forge == before.forge && after.app == before.app && after.wide == before.wide && (before.status != RunStatus.Done && before.status != RunStatus.Failed || after.status == before.status)
+    }
+}
+
+pub enum ConnectionStatus { Live, Removed }
+
+// A way to reach a model that one person set up for one forge, and pays for. What is secret about it is sealed to
+// the runner's key in the browser before it comes here, and nobody but the runner is let read even that.
+@derive(temper.Entity)
+pub struct Connection {
+    pub status: ConnectionStatus,
+    pub owner: User,
+    pub forge: String,
+    pub kind: String,
+    pub title: String,
+    // What the kind needs to know and is no secret, as JSON: an address, a wire format, a model.
+    pub settings: String,
+    pub sealed: String,
+    // The owner lets the forge's admins make this the connection of everyone in the forge who has none.
+    pub lent: bool,
+    // What the runner found when it tried the connection, as JSON: whether it works, why not, and its models.
+    pub checked: String,
+}
+
+@derive(temper.Transitions)
+impl Connection {
+    @temper.predicate
+    pub fn is_owner(self, ctx: temper.Context) -> bool {
+        Some(self.owner) == ctx.acting_for()
+    }
+
+    @temper.predicate
+    pub fn is_lent(self) -> bool {
+        self.lent
+    }
+
+    pub fn fits(forge: String, kind: String, title: String, settings: String, sealed: String) -> bool {
+        forge != "" && len(forge) <= 96 && kind != "" && len(kind) <= 40 && title != "" && len(title) <= 60 && len(settings) <= 4000 && len(sealed) <= 12000
+    }
+
+    // One that calls a provider over the network with a key of the person's own.
+    @temper.action
+    pub fn add(forge: String, title: String, settings: String, sealed: String, ctx: temper.Context) -> Connection {
+        if !self.fits(forge, "native", title, settings, sealed) {
+            fail "A connection says which forge it is for and what it is called, in short."
+        }
+        Connection { status: ConnectionStatus.Live, owner: ctx.user(), forge: forge, kind: "native", title: title, settings: settings, sealed: sealed, lent: false, checked: "" }
+    }
+
+    // One that runs a program on the machine Molten runs on, with that machine's own sign-in. Only the install's
+    // owner makes these.
+    @temper.action
+    pub fn add_on_host(forge: String, kind: String, title: String, settings: String, sealed: String, ctx: temper.Context) -> Connection {
+        if !self.fits(forge, kind, title, settings, sealed) {
+            fail "A connection says which forge it is for and what it is called, in short."
+        }
+        Connection { status: ConnectionStatus.Live, owner: ctx.user(), forge: forge, kind: kind, title: title, settings: settings, sealed: sealed, lent: false, checked: "" }
+    }
+
+    @temper.action
+    pub fn set(mut self, title: String, settings: String) {
+        if self.status != ConnectionStatus.Live || !self.fits(self.forge, self.kind, title, settings, self.sealed) {
+            fail "This connection is gone, or that is too long."
+        }
+        self.title = title
+        self.settings = settings
+        self.checked = ""
+    }
+
+    @temper.action
+    pub fn checked(mut self, result: String) {
+        if self.status != ConnectionStatus.Live || len(result) > 12000 {
+            fail "This connection is gone, or that is too long."
+        }
+        self.checked = result
+    }
+
+    @temper.action
+    pub fn lend(mut self, lent: bool) {
+        if self.status != ConnectionStatus.Live {
+            fail "This connection is gone."
+        }
+        self.lent = lent
+    }
+
+    @temper.action
+    pub fn remove(mut self) {
+        if self.status != ConnectionStatus.Live {
+            fail "This connection is gone."
+        }
+        self.sealed = ""
+        self.lent = false
+        self.status = ConnectionStatus.Removed
+    }
+
+    @temper.step_rule("A connection stays its owner's, for its forge.")
+    pub fn owner_stays(before: Connection, after: Connection) -> bool {
+        after.owner == before.owner && after.forge == before.forge && after.kind == before.kind
+    }
+}
+
+// What the runner says about itself: the key that secrets are sealed to, and the kinds of connection it knows.
+pub enum ServiceStatus { Free }
+
+@derive(temper.Entity)
+@temper.initial_status(Free)
+pub struct Service {
+    pub status: ServiceStatus,
+    @temper.initial("")
+    pub sealing_key: String,
+    @temper.initial("")
+    pub kinds: String,
+}
+
+@derive(temper.Transitions)
+impl Service {
+    @temper.action(opening: ["Free"])
+    pub fn announce(mut self, sealing_key: String, kinds: String) {
+        if len(sealing_key) > 2000 || len(kinds) > 16000 {
+            fail "That is too long."
+        }
+        self.sealing_key = sealing_key
+        self.kinds = kinds
+    }
+}
+
+// An app that a forge can have a copy of its own of.
+pub enum TemplateStatus { Free }
+
+@derive(temper.Entity)
+@temper.initial_status(Free)
+pub struct Template {
+    pub status: TemplateStatus,
+    @temper.initial("")
+    pub title: String,
+    @temper.initial("")
+    pub summary: String,
+    // Its agent wants to act in every app of a forge, which the forge's admins have to agree to.
+    @temper.initial(false)
+    pub wide: bool,
+    // The slot of the shell that its copy fills when the forge has nothing there, as "slot=page", or nothing.
+    @temper.initial("")
+    pub fills: String,
+}
+
+@derive(temper.Transitions)
+impl Template {
+    @temper.action(opening: ["Free"])
+    pub fn list(mut self, title: String, summary: String, wide: bool, fills: String) {
+        if title == "" || len(title) > 60 || len(summary) > 300 || len(fills) > 96 {
+            fail "A template is said in short."
+        }
+        self.title = title
+        self.summary = summary
+        self.wide = wide
+        self.fills = fills
     }
 }

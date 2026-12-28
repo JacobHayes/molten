@@ -8,6 +8,16 @@ const RECORD = /^[A-Z][A-Za-z0-9_]{0,63}$/;
 const MOVE = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
 const APP = /^[a-z][a-z0-9_-]{0,63}$/;
 const ID = /^[A-Za-z0-9_.~-]{1,96}$/;
+/** Molten's own automaton, where forges, runs and connections are kept. */
+export const SYSTEM = "molten_system";
+
+/** The connection that would pay for what `who` asks in a forge, as the runner picks it (runner/connections.mjs). */
+export function connectionFor(connections, forge, who) {
+  const live = connections.filter((c) => c.fields.status === "Live" && c.fields.forge === forge.id);
+  const own = live.filter((c) => c.fields.owner === who).sort((a, b) => a.fields.created - b.fields.created);
+  const lent = live.find((c) => c.id === forge.fields.connection && c.fields.lent);
+  return own.find((c) => c.id === forge.fields.prefers?.[who]) ?? (forge.fields.prefers?.[who] === lent?.id ? lent : null) ?? own[0] ?? lent ?? null;
+}
 
 function check(what, pattern, value) {
   if (typeof value !== "string" || !pattern.test(value)) throw { status: 400, code: "bad_name", why: `${what} is not a name` };
@@ -90,6 +100,33 @@ export class Host {
         this.#room(app, check("the record", RECORD, record), check("the id", ID, id)).send(String(channel).slice(0, 32), data ?? {});
       },
     };
+    // Model runs and going elsewhere are for a page that is shown in a forge.
+    if (ctx.forge) {
+      const mine = (r) => r.fields?.app === app && r.fields.forge === ctx.forge().id;
+      Object.assign(ops, {
+        "agent.run": ({ id, text, thread, wide, brief, readers }) => this.#move(SYSTEM, {
+          record: "Run", id, name: "ask", key: id,
+          // Which app and which forge is the shell's to say, and who asks is whoever is signed in.
+          input: { forge: ctx.forge().id, app, thread: String(thread ?? "main"), wide: wide === true, text: String(text ?? ""), brief: String(brief ?? ""), readers: Array.isArray(readers) ? readers.map(String) : [] },
+        }),
+        "agent.watch": ({ thread, sub }) => {
+          const wanted = (r) => mine(r) && (thread === null || thread === undefined || r.fields.thread === thread);
+          subs.set(sub, this.#feed(SYSTEM, "Run").subscribe((rows, gone = []) => emit({ sub, rows: rows.filter(wanted), gone })));
+        },
+        "agent.share": async ({ id, readers }) => {
+          const run = row(await this.request(SYSTEM, "GET", at("Run", check("the id", ID, id))));
+          if (!mine(run)) throw { status: 404, code: "no_such_run", why: "this app has no such run" };
+          return this.#move(SYSTEM, { record: "Run", id, name: "share", input: { readers: Array.isArray(readers) ? readers.map(String) : [] }, key: MoltenBridge.randomId() });
+        },
+        "agent.status": async () => {
+          const forge = ctx.forge();
+          const [connections, service] = await Promise.all([this.#list(SYSTEM, "Connection", { top: 500 }), this.request(SYSTEM, "GET", at("Service", "runner")).catch(() => null)]);
+          const pays = connectionFor(connections, forge, this.#session.subject);
+          return { connected: !!pays, title: pays?.fields.title ?? null, mine: pays?.fields.owner === this.#session.subject, wide: (forge.fields.wide ?? []).includes(app), running: !!service?.fields?.sealing_key };
+        },
+        navigate: (to) => ctx.navigate?.({ app: to?.app === undefined ? undefined : check("the app", APP, to.app), page: to?.page === undefined || to.page === null ? undefined : check("the page", ID, to.page), settings: to?.settings === true }),
+      });
+    }
     return {
       call: async (op, args) => {
         const run = ops[op] ?? ctx.extra?.[op];

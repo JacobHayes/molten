@@ -56,11 +56,11 @@ const closeAll = async (page) => {
 };
 
 try {
-  // A place with something in it: two apps, a few chores, three people of whom one is away, and a move that waits.
+  // A forge with something in it: two apps, a few chores, three people of whom one is away, and a move that waits.
   const ada = await open("desktop", "light");
   await ada.goto(stack.ownerLink);
   await ada.getByLabel("Your name").fill("Ada");
-  await ada.getByLabel("Your first place").fill("Hayes house");
+  await ada.getByLabel("Your first forge").fill("Hayes house");
   await ada.getByRole("button", { name: "Set up" }).click();
   await ada.locator(".person", { hasText: "Ada" }).waitFor();
   await ask(ada, "Build us a chores app");
@@ -94,7 +94,7 @@ try {
         if (fullPage) await page.setViewportSize({ width, height });
       };
 
-      // Before anybody is signed in to a place
+      // Before anybody is signed in to a forge
       const visitor = await open(size, scheme);
       await visitor.goto(stack.ownerLink);
       await visitor.getByLabel("Your name").waitFor();
@@ -160,9 +160,9 @@ try {
       await shot(page, "app-palette");
       await page.goBack();
 
-      // The same place in the other theme that comes with Molten
+      // The same forge in the other theme that comes with Molten
       await page.locator("details.manage > summary", { hasText: "Manage" }).click();
-      await page.getByLabel("Theme of this place").selectOption({ label: BUILT_IN.ember.title });
+      await page.getByLabel("Theme of this forge").selectOption({ label: BUILT_IN.ember.title });
       await closeAll(page);
       await page.evaluate(() => scrollTo(0, 0));
       await shot(page, "ember-home", { fullPage: true });
@@ -171,7 +171,7 @@ try {
       await shot(page, "ember-app");
       await page.goBack();
       await page.locator("details.manage > summary", { hasText: "Manage" }).click();
-      await page.getByLabel("Theme of this place").selectOption({ label: BUILT_IN.graticule.title });
+      await page.getByLabel("Theme of this forge").selectOption({ label: BUILT_IN.graticule.title });
       await page.context().close();
       console.log(`ok  ${size}, ${scheme}`);
     }

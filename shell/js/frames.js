@@ -1,14 +1,14 @@
 // Frames: an app's page or widget, shown by the shell and kept apart from it.
 //
 // The shell reads the page from the gateway with the viewer's token for that app, so a private app's page is there
-// for the people of its place alone, and puts it in a frame that is sandboxed without `allow-same-origin`. Such a
+// for the people of its forge alone, and puts it in a frame that is sandboxed without `allow-same-origin`. Such a
 // page has an origin of its own: it cannot read the shell's memory, storage or cookies, cannot reach the gateway
 // with anyone's sign-in, and cannot move the window it sits in. All it can do is send messages up. The shell
 // answers a message only from a window it made itself, for the app it made that window for, and only with the
 // pass it gave that window's first page when it came in. A page that the frame went on to afterwards has the
 // window but not the pass.
 //
-// What the place looks like goes down to every frame the same way: the names and values of the theme, which the
+// What the forge looks like goes down to every frame the same way: the names and values of the theme, which the
 // bridge puts on the page, and the bytes of Molten's own fonts, which a frame may not fetch from here itself.
 import { bundledFont } from "./theme.js";
 
@@ -77,7 +77,7 @@ export function mountFrame(container, host, ctx, { page, title, onResize }) {
   iframe.setAttribute("referrerpolicy", "no-referrer");
   iframe.title = title;
 
-  const transport = host.serve({ ...ctx, extra: { resize: ({ height }) => onResize?.(Math.max(60, Math.min(Number(height) || 0, 640))) } });
+  const transport = host.serve({ ...ctx, extra: { ...ctx.extra, resize: ({ height }) => onResize?.(Math.max(60, Math.min(Number(height) || 0, 640))) } });
   transport.onEvent((event) => iframe.contentWindow?.postMessage({ molten: 1, event }, "*"));
 
   const frame = { iframe, transport, pass: MoltenBridge.randomId(), entered: false };

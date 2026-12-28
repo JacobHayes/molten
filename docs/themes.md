@@ -1,6 +1,6 @@
 # Themes
 
-What Molten looks like is data. A theme is a title and a set of named values; a place has one, and each person
+What Molten looks like is data. A theme is a title and a set of named values; a forge has one, and each person
 may pick their own and whether it is light or dark. The shell and every app's page and widget are drawn from the
 same names, so a theme changes all of them at once, while they are open.
 
@@ -81,17 +81,17 @@ and a theme written for another version is shown with a note.
 
 ## Where a theme comes from
 
-A place's theme and a person's are names:
+A forge's theme and a person's are names:
 
 - `graticule`, `ember`: the ones that come with Molten (`BUILT_IN` in `shell/js/theme.js`).
-- `molten/<id>`: a `Theme` record of Molten's own automaton, written under Manage this place, Look, Write a theme.
-- `<app>/<id>`: a `Theme` record of an app of the place. **An app offers themes by keeping records called `Theme`
-  with a `title`, the JSON above as a string in `tokens`, and the status `Kept`**, readable by the place's roles.
+- `molten_system/<id>`: a `Theme` record of Molten's own automaton, written under Manage this forge, Look, Write a theme.
+- `<app>/<id>`: a `Theme` record of an app of the forge. **An app offers themes by keeping records called `Theme`
+  with a `title`, the JSON above as a string in `tokens`, and the status `Kept`**, readable by the forge's roles.
   [`apps/palette`](../apps/palette) is such an app, in 50 lines. Nothing else is needed: the shell lists them
-  in the picker, and when the app leaves the place its themes leave with it.
+  in the picker, and when the app leaves the forge its themes leave with it.
 
-An admin picks the place's with the move `Place.set_theme`, and anyone in the place picks their own theme and
-light, dark or as their device has it with `Place.look`. Both are in the menus of the home screen.
+An admin picks the forge's with the move `Forge.set_theme`, and anyone in the forge picks their own theme and
+light, dark or as their device has it with `Forge.look`. Both are in the menus of the home screen.
 
 ## A theme is not trusted
 
@@ -106,7 +106,7 @@ Whoever writes a theme, the shell reads it before any of it is shown (`compile` 
 - The floor holds: type is never under 12px, focus is never under 2px wide.
 
 Whatever the theme, the shell keeps to itself where things are and in which order, every word it says, the shape
-of the mark, and what a button does. The screens before a place is known (setting up, an invite, a device link)
+of the mark, and what a button does. The screens before a forge is known (setting up, an invite, a device link)
 are always in the default theme.
 
 ## Into the frames

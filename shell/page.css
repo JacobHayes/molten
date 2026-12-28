@@ -1,6 +1,6 @@
 /* What Molten looks like, for the shell and for every app's page and widget:
      <link rel="stylesheet" href="/apps/molten/ui/page.css">
-   The names under "theme" are the theme contract (docs/themes.md). A place picks a theme and a person may pick
+   The names under "theme" are the theme contract (docs/themes.md). A forge picks a theme and a person may pick
    their own; the shell puts its values over these, here and in each frame through bridge.js. So write with the
    names and never with a colour, a size or a family of your own, and a page looks right under any theme. */
 

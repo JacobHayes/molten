@@ -3,7 +3,7 @@
 // A theme is a title and a set of named values (docs/themes.md has the list). It says nothing else: no CSS, no
 // addresses, no pictures. Whatever a theme says is read here, each value by its kind, and a value that is not
 // what its kind allows is left out in favour of the default theme's. So a theme from anywhere (a record that
-// somebody in the place wrote, or one that an app keeps) can be put on the shell and into every app's frame.
+// somebody in the forge wrote, or one that an app keeps) can be put on the shell and into every app's frame.
 //
 // The first half of this file has no browser in it, so that node reads it too.
 
@@ -188,7 +188,7 @@ export const EMBER = {
   },
 };
 
-/** The themes that are always there, by the name a place or a person picks them by. The first is the default. */
+/** The themes that are always there, by the name a forge or a person picks them by. The first is the default. */
 export const BUILT_IN = { graticule: GRATICULE, ember: EMBER };
 export const DEFAULT = "graticule";
 

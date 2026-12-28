@@ -3,13 +3,18 @@
 //
 //   MOLTEN_GATEWAY        the gateway's address
 //   MOLTEN_MCP            the MCP connector's address
+//   MOLTEN_SYSTEM         the name of Molten's own automaton
 //   MOLTEN_RUNNER_PORT    the local port of the gate that models reach their tools through
 //   MOLTEN_RUNNER_TOKENS  a folder with `own.token` and `agents.token`
-//   MOLTEN_BACKEND        the module that answers for the agent
+//   MOLTEN_RUNNER_KEY     the file of the key that connections' secrets are sealed to, made if it is not there
+//   MOLTEN_HARNESS        the module that runs models, `harness/index.mjs` here if not given
+//   MOLTEN_ALLOW_KINDS    kinds of connection to switch on besides the harness's defaults, as in `codex,acp`
+//   MOLTEN_ALLOW_LOCAL_PROVIDERS  `1` lets a person's connection name a provider on this machine or its network
 import { readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { startRunner } from "./runner.mjs";
+import { sealingKey } from "./sealing.mjs";
 
 const need = (name) => process.env[name] ?? (() => { throw new Error(`${name} is not set`); })();
 const held = (name) => () => readFileSync(join(need("MOLTEN_RUNNER_TOKENS"), name), "utf8").trim();
@@ -17,9 +22,13 @@ const held = (name) => () => readFileSync(join(need("MOLTEN_RUNNER_TOKENS"), nam
 const runner = await startRunner({
   gateway: need("MOLTEN_GATEWAY"),
   mcp: need("MOLTEN_MCP"),
+  system: need("MOLTEN_SYSTEM"),
   port: Number(need("MOLTEN_RUNNER_PORT")),
   tokens: { own: held("own.token"), agents: held("agents.token") },
-  backend: await import(pathToFileURL(resolve(need("MOLTEN_BACKEND"))).href),
+  harness: await import(pathToFileURL(resolve(process.env.MOLTEN_HARNESS ?? join(dirname(fileURLToPath(import.meta.url)), "harness/index.mjs"))).href),
+  sealing: sealingKey(need("MOLTEN_RUNNER_KEY")),
+  allow: (process.env.MOLTEN_ALLOW_KINDS ?? "").split(",").map((k) => k.trim()).filter(Boolean),
+  localProviders: process.env.MOLTEN_ALLOW_LOCAL_PROVIDERS === "1",
   log: (line) => console.error(`runner: ${line}`),
 });
 for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => runner.stop().then(() => process.exit(0)));

@@ -1,12 +1,12 @@
 // The whole of Molten, from a fresh install, in real browsers without a head. The model is stood in for by
 // `stub-backend.mjs`, which uses the agent's real tools, so each run does the same.
 //
-//   An owner claims the install, makes a place and asks the agent for an app, which appears as it is built. A
+//   An owner claims the install, makes a forge and asks the agent for an app, which appears as it is built. A
 //   second person joins by invite with only a name. Each sees the other's moves and that they are here. What a
 //   role does not allow is refused, for a person and for the agent acting for them, and the agent's refused move
-//   waits for somebody who may make it. A role that is taken away is gone with the next request. People leave and are removed, places are made, an app is taken out and put
+//   waits for somebody who may make it. A role that is taken away is gone with the next request. People leave and are removed, forges are made, an app is taken out and put
 //   back, and a phone signs in by a device link. Agents from outside come with a key that their person gave
-//   them, which ends with that person's place in the place or when it is taken back.
+//   them, which ends with that person's forge in the forge or when it is taken back.
 //
 // Screenshots go to MOLTEN_SHOTS, or `.molten/e2e/`.
 import assert from "node:assert/strict";
@@ -83,7 +83,7 @@ async function wears(what, where, theme, scheme) {
   assert.equal(await read(), want, what);
 }
 async function invite(admin, role) {
-  if (!(await admin.getByLabel("They come in as").isVisible())) await admin.getByText("Manage this place").click();
+  if (!(await admin.getByLabel("They come in as").isVisible())) await admin.getByText("Manage this forge").click();
   await admin.getByLabel("They come in as").selectOption(role);
   await admin.getByRole("button", { name: "Make a link" }).click();
   return admin.locator('[data-manage="invites"] .link input').inputValue();
@@ -95,10 +95,10 @@ try {
   const ada = await person();
   await ada.goto(stack.ownerLink);
   await ada.getByLabel("Your name").fill("Ada");
-  await ada.getByLabel("Your first place").fill("Hayes house");
+  await ada.getByLabel("Your first forge").fill("Hayes house");
   await ada.getByRole("button", { name: "Set up" }).click();
   await ada.locator(".person", { hasText: "Ada" }).waitFor();
-  step("the owner link makes its opener the owner, who makes a place");
+  step("the owner link makes its opener the owner, who makes a forge");
 
   const late = await person();
   await late.goto(stack.ownerLink);
@@ -115,7 +115,7 @@ try {
   await ada.locator('[data-app="chores"]').waitFor();
   await widget(ada).getByText("chores to do").waitFor();
   assert.equal((await fetch(`${stack.url.gateway}/apps/chores/ui/`)).status, 404, "a private app has no page for a stranger");
-  step("the owner asks the agent for an app, and it is on the home screen with its widget, for the place alone");
+  step("the owner asks the agent for an app, and it is on the home screen with its widget, for the forge alone");
 
   // A second person
   const bo = await joins(await invite(ada, "viewer"), "Bo");
@@ -131,21 +131,21 @@ try {
   }
   step("each sees that both are here");
 
-  // What the place looks like
+  // What the forge looks like
   const { graticule, ember } = BUILT_IN;
-  await wears("a place starts in the default theme", widget(bo), graticule, "light");
-  await ada.getByLabel("Theme of this place").selectOption({ label: ember.title });
+  await wears("a forge starts in the default theme", widget(bo), graticule, "light");
+  await ada.getByLabel("Theme of this forge").selectOption({ label: ember.title });
   await wears("the admin's own widget changes as she picks", widget(ada), ember, "light");
   await wears("and so does the widget of somebody else who is there, without a reload", widget(bo), ember, "light");
   await wears("and the shell around it", bo, ember, "light");
   await bo.getByLabel("You", { exact: true }).click();
-  assert.equal(await bo.getByLabel("Theme of this place").count(), 0, "a viewer is not offered the place's theme");
+  assert.equal(await bo.getByLabel("Theme of this forge").count(), 0, "a viewer is not offered the forge's theme");
   await bo.getByRole("button", { name: "Dark" }).click();
   await wears("somebody who wants it dark has it dark", widget(bo), ember, "dark");
   await bo.getByLabel("Theme for you").selectOption({ label: graticule.title });
   await wears("and in a theme of their own", widget(bo), graticule, "dark");
   await wears("which is theirs alone", widget(ada), ember, "light");
-  step("an admin picks a theme for the place and every open frame changes with the shell; one person picks their own");
+  step("an admin picks a theme for the forge and every open frame changes with the shell; one person picks their own");
 
   await (await ask(ada, "Build us a palette app")).getByText("I built Palette").waitFor();
   await ada.locator('[data-app="palette"]').getByRole("link", { name: "Open" }).click();
@@ -156,12 +156,12 @@ try {
   await pageOf(ada).getByRole("button", { name: "Keep it" }).click();
   await pageOf(ada).locator('li[data-theme="Moss"]:not([data-pending])').waitFor();
   await ada.goBack();
-  await ada.getByLabel("Theme of this place").selectOption({ label: "Moss (Palette)" });
-  await wears("a theme that an app keeps is the place's once an admin picks it", widget(ada), moss, "light");
+  await ada.getByLabel("Theme of this forge").selectOption({ label: "Moss (Palette)" });
+  await wears("a theme that an app keeps is the forge's once an admin picks it", widget(ada), moss, "light");
   assert.equal(await ada.evaluate(() => getComputedStyle(document.body).backgroundColor), shade(graticule, "light", "color-ground"), "what is not a plain value never reaches the screen");
   await ada.locator('[data-manage="look"]').getByText("Left out of Moss").waitFor();
   await ada.locator('[data-manage="apps"] li', { hasText: "Palette" }).getByRole("button", { name: "Remove" }).click();
-  await wears("and when the app leaves the place, so does its theme", widget(ada), graticule, "light");
+  await wears("and when the app leaves the forge, so does its theme", widget(ada), graticule, "light");
   await bo.getByRole("button", { name: "As my device" }).click();
   await bo.getByLabel("You", { exact: true }).click();
   step("an app offers themes as records, an admin picks one, and only its plain values are used");
@@ -196,7 +196,7 @@ try {
   const bos = (await (await bo.context().request.post(`${stack.url.gateway}/auth/token`, { data: { app: "chores" } })).json()).token;
   const asBo = (path) => fetch(`${stack.url.node}${path}`, { headers: { Authorization: `Bearer ${bos}` } }).then((r) => r.status);
   assert.equal(await asBo("/automatons/chores/Chore"), 200);
-  assert.equal(await asBo("/automatons/molten/Place"), 404, "the node itself has a token for one app find no other, whoever asks it");
+  assert.equal(await asBo("/automatons/molten/Forge"), 404, "the node itself has a token for one app find no other, whoever asks it");
   step("a viewer is refused a move, and so is the agent acting for them, which is shown; no agent or token reaches beyond its app");
 
   // What the agent was refused, put to somebody who may
@@ -212,7 +212,7 @@ try {
   const log = await fetch(`${stack.url.node}/automatons/chores/Chore`, { headers: { Authorization: `Bearer ${stack.token({ subject: "p-check", roles: ["admin"] })}` } }).then((r) => r.json());
   assert.equal(log.rows.filter((r) => r.fields.title === "Feed the cat").length, 1, "and it was done once");
   await openApp(ada);
-  step("the move the agent was refused waits for somebody in the place who may make it, and is made as them when they say yes");
+  step("the move the agent was refused waits for somebody in the forge who may make it, and is made as them when they say yes");
 
   // Roles, given and taken away
   await ada.goBack();
@@ -238,7 +238,7 @@ try {
   await bo.getByRole("button", { name: "Leave Hayes house" }).click();
   await bo.getByText("Nothing here yet").waitFor();
   await ada.locator(".person", { hasText: "Bo" }).waitFor({ state: "detached" });
-  step("somebody leaves a place, and is out of it on both screens");
+  step("somebody leaves a forge, and is out of it on both screens");
 
   const cy = await joins(await invite(ada, "editor"), "Cy");
   await widget(cy).locator("body").waitFor();
@@ -258,7 +258,7 @@ try {
   assert.ok(paged.ok, `an admin's agent changes the app: ${paged.text}`);
   const after = (await (await fetch(`${stack.url.node}/automatons/chores/surfaces`, { headers: { Authorization: `Bearer ${stack.token({ subject: "p-check", roles: ["admin"] })}` } })).json()).surface_version;
   assert.ok(after > before, "and the app has a new version of its page");
-  step("agents from outside use and change an app over the gateway's /mcp, each with its person's role and for that place's apps alone");
+  step("agents from outside use and change an app over the gateway's /mcp, each with its person's role and for that forge's apps alone");
 
   await ada.locator("[data-connect] li", { hasText: "Ada's desktop" }).getByRole("button", { name: "Take back" }).click();
   await ada.locator("[data-connect] li", { hasText: "Ada's desktop" }).waitFor({ state: "detached" });
@@ -269,28 +269,28 @@ try {
   const gone = await cys("use_app", { app: "chores", thing: "Chore", move: "add", input: { title: "Left behind" }, why: "Trying after removal." });
   assert.equal(gone.status, 403, "the key of somebody who was removed does nothing with its very next call");
   await cy.context().close();
-  step("somebody who is removed loses the place without a reload, and their agent's key with it; a key that is taken back is refused");
+  step("somebody who is removed loses the forge without a reload, and their agent's key with it; a key that is taken back is refused");
 
-  // A name that an app outside the place has already
+  // A name that an app outside the forge has already
   const taken = await fetch(`${stack.url.node}/automatons`, { method: "POST", headers: { Authorization: `Bearer ${stack.builderToken()}` }, body: readFileSync(join(root, "apps/chores/chores.blood"), "utf8").replace('name: "chores"', 'name: "ledger"') });
   assert.equal(taken.status, 200);
   const squat = await ask(ada, "Build an app called ledger");
   await squat.locator('.steps li[data-outcome="refused"]').waitFor();
-  assert.equal(await ada.locator('[data-app="ledger"]').count(), 0, "the place does not get an app that was somebody's already");
+  assert.equal(await ada.locator('[data-app="ledger"]').count(), 0, "the forge does not get an app that was somebody's already");
   assert.equal((await ada.context().request.post(`${stack.url.gateway}/auth/token`, { data: { app: "ledger" } })).status(), 403, "and nobody in it gets a role there");
   const fresh = await ask(ada, "Build an app called errands");
   await fresh.getByText("I built errands").waitFor();
-  assert.equal((await ada.context().request.post(`${stack.url.gateway}/auth/token`, { data: { app: "errands" } })).status(), 200, "an app that the agent built is the place's once it is built");
+  assert.equal((await ada.context().request.post(`${stack.url.gateway}/auth/token`, { data: { app: "errands" } })).status(), 200, "an app that the agent built is the forge's once it is built");
   await ada.locator('[data-manage="apps"] li', { hasText: "Errands" }).getByRole("button", { name: "Remove" }).click();
   await ada.locator('[data-app="errands"]').waitFor({ state: "detached" });
-  step("an agent builds under no name that an app outside the place has, and what it builds is the place's from then on");
+  step("an agent builds under no name that an app outside the forge has, and what it builds is the forge's from then on");
 
-  // Apps and places
+  // Apps and forges
   await ada.locator('[data-manage="apps"] li', { hasText: "Chores" }).getByRole("button", { name: "Remove" }).click();
   await ada.locator('[data-app="chores"]').waitFor({ state: "detached" });
   await ada.locator('[data-offered="chores"]').getByRole("button", { name: "Add" }).click();
   await widget(ada).locator('li[data-chore="Feed the cat"]').waitFor();
-  step("an app that is taken out of a place is offered back to it, and added again");
+  step("an app that is taken out of a forge is offered back to it, and added again");
 
   await openApp(ada);
   for (const title of ["Water the plants", "Fold the laundry"]) {
@@ -327,12 +327,12 @@ try {
   await other.context().close();
   step("a device link signs a phone in as the same person, once, with what she asked the agent");
 
-  await ada.getByLabel("A new place").fill("Trip to Lisbon");
+  await ada.getByLabel("A new forge").fill("Trip to Lisbon");
   await ada.getByRole("button", { name: "Make it" }).click();
-  await ada.getByRole("combobox", { name: "Place" }).waitFor();
-  assert.equal(await ada.getByRole("combobox", { name: "Place" }).locator("option:checked").textContent(), "Trip to Lisbon");
-  assert.equal(await ada.locator('[data-app="chores"]').count(), 0, "a new place starts with no apps");
-  step("the owner makes a second place and is in it");
+  await ada.getByRole("combobox", { name: "Forge" }).waitFor();
+  assert.equal(await ada.getByRole("combobox", { name: "Forge" }).locator("option:checked").textContent(), "Trip to Lisbon");
+  assert.equal(await ada.locator('[data-app="chores"]').count(), 0, "a new forge starts with no apps");
+  step("the owner makes a second forge and is in it");
 
   console.log(`\nAll of it works. Screenshots are in ${shots}`);
 } finally {

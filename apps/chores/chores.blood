@@ -1,6 +1,6 @@
-// A demo app: the chores of a place. Everyone in the place sees them, participants tick them off, and editors
-// decide what is on the list. The roles are the four a Molten place gives.
-@temper.automaton(name: "chores", visibility: "private", summary: "The chores of a place, and who did them.", roles: ["viewer", "participant", "editor", "admin"])
+// A demo app: the chores of a forge. Everyone in the forge sees them, participants tick them off, and editors
+// decide what is on the list. The roles are the four a Molten forge gives.
+@temper.automaton(name: "chores", visibility: "private", summary: "The chores of a forge, and who did them.", roles: ["viewer", "participant", "editor", "admin"])
 @temper.statement("permit role(admin) on automaton propose")
 @temper.statement("permit role(admin) on automaton deploy")
 @temper.statement("permit role(viewer) on Chore read *")

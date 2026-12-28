@@ -34,7 +34,7 @@
 (async () => {
   const $ = (id) => document.getElementById(id);
   const me = await molten.ready;
-  $("who").textContent = `${me.place.title} · you are ${me.viewer.role === "viewer" ? "watching" : `a${/^[ae]/.test(me.viewer.role) ? "n" : ""} ${me.viewer.role}`}`;
+  $("who").textContent = `${me.forge.title} · you are ${me.viewer.role === "viewer" ? "watching" : `a${/^[ae]/.test(me.viewer.role) ? "n" : ""} ${me.viewer.role}`}`;
 
   // What this viewer's role lets them do at all. A refusal for any other reason is about one chore's state.
   const asked = await molten.can(["add", "finish", "drop"].map((move) => ({ record: "Chore", move, input: move === "add" ? { title: "x" } : {} })));

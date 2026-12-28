@@ -2,7 +2,7 @@
 //
 // The gateway keeps the sign-in itself in a cookie that no script reads. What is here lasts minutes and stays in
 // memory: a token that says who the person is, for Molten's own automaton, and for each app one that carries
-// their role in the app's place and counts for that app alone.
+// their role in the app's forge and counts for that app alone.
 
 /** How long before its end a token is no longer handed out. */
 const MARGIN_MS = 30_000;
@@ -17,7 +17,7 @@ async function post(path, body) {
 export class Session {
   subject = null;
   #identity = null; // { token, expiresAt }
-  #roles = new Map(); // app -> Promise<{ token, role, place, expiresAt }>
+  #roles = new Map(); // app -> Promise<{ token, role, forge, expiresAt }>
 
   /** Sign in as whoever this browser was, or as somebody new. */
   async start() {
@@ -40,9 +40,9 @@ export class Session {
     this.#roles.clear();
   }
 
-  /** A key for an agent of this person's own, for these apps of a place. The gateway says it once. */
-  agentKey(key, place, apps, agent) {
-    return post("/auth/key", { key, place, apps, agent });
+  /** A key for an agent of this person's own, for these apps of a forge. The gateway says it once. */
+  agentKey(key, forge, apps, agent) {
+    return post("/auth/key", { key, place: forge, apps, agent });
   }
 
   async leave() {
@@ -66,12 +66,12 @@ export class Session {
 
   /** The token to ask about `app` with. Molten's own automaton reads who is asking from its records, not from a role. */
   async tokenFor(app) {
-    return app === "molten" ? this.identity() : (await this.role(app)).token;
+    return app === "molten_system" ? this.identity() : (await this.role(app)).token;
   }
 
   /** Have the next call ask the gateway again, after the node said a token has ended. */
   forget(app) {
-    if (app === "molten") this.#identity = null;
+    if (app === "molten_system") this.#identity = null;
     else this.#roles.delete(app);
   }
 }

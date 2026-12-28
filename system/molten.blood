@@ -1,0 +1,360 @@
+// Molten's own automaton: who owns the install, the places, who is in each with which role, the invites into
+// them, and which place each app belongs to.
+@temper.automaton(name: "molten", visibility: "private", summary: "Places, the people in them and the apps they hold.", roles: ["system", "owner"])
+@temper.statement("permit role(system) on automaton propose")
+@temper.statement("permit role(system) on automaton deploy")
+@temper.statement("permit role(system) on Install moves [prepare]")
+@temper.statement("permit role(system) on Install read *")
+@temper.statement("permit person on Install moves [claim]")
+@temper.statement("permit person on Install read [status]")
+@temper.statement("permit role(owner) on Place moves [found]")
+@temper.statement("permit person on Place moves [join]")
+@temper.statement("permit person on Place moves [rename, leave] when is_member")
+@temper.statement("permit person on Place moves [invite, revoke, set_role, remove, add_app, remove_app] when is_admin")
+@temper.statement("permit automaton on Place moves [app_bound, app_refused]")
+@temper.statement("permit person on Place read [status, title, members, names, apps, adding, refused] when is_member")
+@temper.statement("permit person on Place read [invites] when is_admin")
+@temper.statement("permit role(system) on Place read [members]")
+@temper.statement("permit automaton on App moves [adopt, release]")
+@temper.statement("permit role(system) on App read *")
+@temper.statement("permit person on DeviceLink moves [offer]")
+@temper.statement("permit role(system) on DeviceLink moves [redeem]")
+@temper.statement("permit role(system) on DeviceLink read *")
+
+pub enum InstallStatus { Unclaimed, Claimed }
+
+@derive(temper.Entity)
+pub struct Install {
+    pub status: InstallStatus,
+    pub setup_code: String,
+    pub owner: Option<User>,
+}
+
+@derive(temper.Transitions)
+impl Install {
+    @temper.action
+    pub fn prepare(setup_code: String) -> Install {
+        if len(setup_code) < 16 {
+            fail "A setup code has 16 characters or more."
+        }
+        Install { status: InstallStatus.Unclaimed, setup_code: setup_code, owner: None }
+    }
+
+    @temper.action
+    pub fn claim(mut self, setup_code: String, ctx: temper.Context) {
+        if self.status != InstallStatus.Unclaimed {
+            fail "This install has its owner."
+        }
+        if setup_code != self.setup_code {
+            fail "This is not the setup code."
+        }
+        temper.give_grant(ctx.user(), role("owner"))
+        self.owner = Some(ctx.user())
+        self.setup_code = ""
+        self.status = InstallStatus.Claimed
+    }
+
+    @temper.invariant("An install that was claimed has an owner, and its setup code is gone.")
+    pub fn claimed_has_owner(self) -> bool {
+        implies(self.status == InstallStatus.Claimed, self.owner != None && self.setup_code == "")
+    }
+
+    @temper.step_rule("An install never changes its owner.")
+    pub fn owner_stays(before: Install, after: Install) -> bool {
+        before.owner == None || after.owner == before.owner
+    }
+}
+
+pub enum Role { viewer, participant, editor, admin }
+
+pub struct Invite {
+    pub role: Role,
+    pub expires: Time,
+}
+
+pub enum PlaceStatus { Open }
+
+@derive(temper.Entity)
+pub struct Place {
+    pub status: PlaceStatus,
+    pub title: String,
+    pub members: Map<User, Role>,
+    pub names: Map<User, String>,
+    pub invites: Map<String, Invite>,
+    pub apps: Set<temper.Id<App>>,
+    pub adding: Option<temper.Id<App>>,
+    pub refused: Option<temper.Id<App>>,
+}
+
+@derive(temper.Transitions)
+impl Place {
+    @temper.predicate
+    pub fn is_member(self, ctx: temper.Context) -> bool {
+        match ctx.acting_for() {
+            Some(u) => self.members.has(u),
+            None => false,
+        }
+    }
+
+    @temper.predicate
+    pub fn is_admin(self, ctx: temper.Context) -> bool {
+        match ctx.acting_for() {
+            Some(u) => self.members.get(u) == Some(Role.admin),
+            None => false,
+        }
+    }
+
+    pub fn admins(members: Map<User, Role>) -> i64 {
+        members.keys().filter({ u => members.get(u) == Some(Role.admin) }).size()
+    }
+
+    pub fn good_name(name: String) -> bool {
+        name != "" && len(name) <= 40
+    }
+
+    @temper.action
+    pub fn found(title: String, name: String, ctx: temper.Context) -> Place {
+        if title == "" || len(title) > 60 {
+            fail "A place has a title of up to 60 characters."
+        }
+        if !self.good_name(name) {
+            fail "A name has 1 to 40 characters."
+        }
+        Place {
+            status: PlaceStatus.Open,
+            title: title,
+            members: Map(ctx.user() -> Role.admin),
+            names: Map(ctx.user() -> name),
+            invites: Map(),
+            apps: Set(),
+            adding: None,
+            refused: None,
+        }
+    }
+
+    @temper.action
+    pub fn invite(mut self, code: String, role: Role, ctx: temper.Context) {
+        if len(code) < 16 {
+            fail "An invite's code has 16 characters or more."
+        }
+        if self.invites.has(code) {
+            fail "This code is in use."
+        }
+        if self.invites.size() >= 16 {
+            fail "A place has 16 open invites at most."
+        }
+        self.invites = self.invites.put(code, Invite { role: role, expires: ctx.now() + minutes(10080) })
+    }
+
+    @temper.action
+    pub fn revoke(mut self, code: String) {
+        if !self.invites.has(code) {
+            fail "There is no such invite."
+        }
+        self.invites = self.invites.remove(code)
+    }
+
+    @temper.action
+    pub fn join(mut self, code: String, name: String, ctx: temper.Context) {
+        if !self.good_name(name) {
+            fail "A name has 1 to 40 characters."
+        }
+        if self.members.has(ctx.user()) {
+            fail "You are in this place already."
+        }
+        if !self.invites.has(code) {
+            fail "This invite is not open."
+        }
+        let invite = self.invites.get(code).unwrap()
+        if ctx.now() >= invite.expires {
+            fail "This invite has run out."
+        }
+        self.members = self.members.put(ctx.user(), invite.role)
+        self.names = self.names.put(ctx.user(), name)
+        self.invites = self.invites.remove(code)
+    }
+
+    @temper.action
+    pub fn rename(mut self, name: String, ctx: temper.Context) {
+        if !self.good_name(name) {
+            fail "A name has 1 to 40 characters."
+        }
+        if !self.members.has(ctx.user()) {
+            fail "You are not in this place."
+        }
+        self.names = self.names.put(ctx.user(), name)
+    }
+
+    @temper.action
+    pub fn set_role(mut self, who: User, role: Role) {
+        if !self.members.has(who) {
+            fail "They are not in this place."
+        }
+        let next = self.members.put(who, role)
+        if self.admins(next) < 1 {
+            fail "A place keeps an admin."
+        }
+        self.members = next
+    }
+
+    @temper.action
+    pub fn remove(mut self, who: User) {
+        if !self.members.has(who) {
+            fail "They are not in this place."
+        }
+        let next = self.members.remove(who)
+        if self.admins(next) < 1 {
+            fail "A place keeps an admin."
+        }
+        self.members = next
+        self.names = self.names.remove(who)
+    }
+
+    @temper.action
+    pub fn leave(mut self, ctx: temper.Context) {
+        if !self.members.has(ctx.user()) {
+            fail "You are not in this place."
+        }
+        let next = self.members.remove(ctx.user())
+        if self.admins(next) < 1 {
+            fail "A place keeps an admin."
+        }
+        self.members = next
+        self.names = self.names.remove(ctx.user())
+    }
+
+    @temper.action
+    pub fn add_app(mut self, app: temper.Id<App>) {
+        if self.apps.contains(app) {
+            fail "This app is in the place already."
+        }
+        if self.adding != None {
+            fail "Another app is being added."
+        }
+        self.adding = Some(app)
+        self.refused = None
+        temper.send(App, app, "adopt", {}, applied: ["app_bound"], failed: ["app_refused"])
+    }
+
+    @temper.action
+    pub fn app_bound(mut self) {
+        if self.adding == None {
+            fail "No app is being added."
+        }
+        self.apps = self.apps.add(self.adding.unwrap())
+        self.adding = None
+    }
+
+    @temper.action
+    pub fn app_refused(mut self) {
+        if self.adding == None {
+            fail "No app is being added."
+        }
+        self.refused = self.adding
+        self.adding = None
+    }
+
+    @temper.action
+    pub fn remove_app(mut self, app: temper.Id<App>) {
+        if !self.apps.contains(app) {
+            fail "This app is not in the place."
+        }
+        self.apps = self.apps.exclude(Set(app))
+        temper.send(App, app, "release", {})
+    }
+
+    @temper.invariant("A place always has an admin.")
+    pub fn has_admin(self) -> bool {
+        self.admins(self.members) >= 1
+    }
+
+    @temper.invariant("Everyone in a place has a name there, and nobody else does.")
+    pub fn members_are_named(self) -> bool {
+        self.members.keys().all({ u => self.names.has(u) }) && self.names.keys().all({ u => self.members.has(u) })
+    }
+
+    @temper.step_rule("Nobody comes into a place without using up an invite.")
+    pub fn joining_uses_an_invite(before: Place, after: Place) -> bool {
+        after.members.keys().all({ u => before.members.has(u) }) || after.invites.size() < before.invites.size()
+    }
+}
+
+pub enum AppStatus { Free, Bound }
+
+@derive(temper.Entity)
+@temper.initial_status(Free)
+pub struct App {
+    pub status: AppStatus,
+    @temper.initial("")
+    pub place: String,
+}
+
+@derive(temper.Transitions)
+impl App {
+    @temper.action(opening: ["Free"])
+    pub fn adopt(mut self, ctx: temper.Context) {
+        if !ctx.by_message() {
+            fail "Only a place takes an app in."
+        }
+        self.place = as_text(ctx.sender())
+        self.status = AppStatus.Bound
+    }
+
+    @temper.action
+    pub fn release(mut self, ctx: temper.Context) {
+        if self.status != AppStatus.Bound {
+            fail "This app is in no place."
+        }
+        if !ctx.by_message() || as_text(ctx.sender()) != self.place {
+            fail "Only its own place lets an app go."
+        }
+        self.place = ""
+        self.status = AppStatus.Free
+    }
+
+    @temper.invariant("An app that is bound says which place it is in.")
+    pub fn bound_has_place(self) -> bool {
+        (self.status == AppStatus.Bound) == (self.place != "")
+    }
+}
+
+pub enum DeviceLinkStatus { Offered, Used }
+
+@derive(temper.Entity)
+pub struct DeviceLink {
+    pub status: DeviceLinkStatus,
+    pub who: User,
+    pub code: String,
+    pub expires: Time,
+}
+
+@derive(temper.Transitions)
+impl DeviceLink {
+    @temper.action
+    pub fn offer(code: String, ctx: temper.Context) -> DeviceLink {
+        if len(code) < 16 {
+            fail "A link's code has 16 characters or more."
+        }
+        DeviceLink { status: DeviceLinkStatus.Offered, who: ctx.user(), code: code, expires: ctx.now() + minutes(10) }
+    }
+
+    @temper.action
+    pub fn redeem(mut self, code: String, ctx: temper.Context) {
+        if self.status != DeviceLinkStatus.Offered {
+            fail "This link was used."
+        }
+        if code != self.code {
+            fail "This is not the link's code."
+        }
+        if ctx.now() >= self.expires {
+            fail "This link has run out."
+        }
+        self.code = ""
+        self.status = DeviceLinkStatus.Used
+    }
+
+    @temper.step_rule("A link stays one person's.")
+    pub fn who_stays(before: DeviceLink, after: DeviceLink) -> bool {
+        after.who == before.who
+    }
+}

@@ -1,0 +1,147 @@
+// What the system automaton lets happen and what it refuses, asked of a real node.
+import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, before, test } from "node:test";
+import { startStack } from "../scripts/dev.mjs";
+
+let stack, dir, setupCode;
+const code = () => randomBytes(12).toString("hex");
+
+before(async () => {
+  dir = mkdtempSync(join(tmpdir(), "molten-test-"));
+  stack = await startStack({ dataDir: dir, port: Number(process.env.MOLTEN_TEST_PORT ?? 18033) });
+  setupCode = new URL(stack.ownerLink).hash.split("=")[1];
+});
+
+after(async () => {
+  await stack?.stop();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+const person = (subject) => stack.token({ subject });
+const system = () => stack.token({ subject: "temper-gateway", roles: ["system"] });
+
+async function ask(token, method, path, body) {
+  const headers = { Authorization: `Bearer ${token}` };
+  if (method === "POST") headers["Idempotency-Key"] = code();
+  const answer = await fetch(`${stack.url.node}/automatons/molten/${path}`, { method, headers, body: body && JSON.stringify(body) });
+  return { ...(await answer.json()), http: answer.status };
+}
+const move = (token, record, id, name, input = {}) => ask(token, "POST", `${record}('${id}')/App.${name}`, input);
+const read = (token, record, id) => ask(token, "GET", `${record}('${id}')`);
+
+/** The move was refused, and the record is as it was. */
+async function refused(answer, reader, record, id) {
+  const was = await read(reader, record, id);
+  assert.notEqual((await answer).http, 200);
+  assert.deepEqual((await read(reader, record, id)).fields, was.fields);
+}
+
+/** A person who can read a place settles after its messages to App records have come back. */
+async function settled(token, place) {
+  for (let i = 0; i < 100; i++) {
+    const now = await read(token, "Place", place);
+    if (now.fields.adding === null) return now.fields;
+    await new Promise((r) => setTimeout(r, 20));
+  }
+  throw new Error("the place never heard back about its app");
+}
+
+let ada, bob, cat;
+
+test("the setup code makes one person the owner, once", async () => {
+  ada = person("p-ada");
+  bob = person("p-bob");
+  cat = person("p-cat");
+  assert.notEqual((await move(ada, "Place", "early", "found", { title: "Early", name: "Ada" })).http, 200, "nobody founds a place before the install has an owner");
+  assert.notEqual((await move(bob, "Install", "main", "claim", { setup_code: "not the code at all" })).http, 200);
+  assert.equal((await read(bob, "Install", "main")).fields.setup_code, undefined, "the code is not for people to read");
+
+  assert.equal((await move(ada, "Install", "main", "claim", { setup_code: setupCode })).http, 200);
+  assert.notEqual((await move(bob, "Install", "main", "claim", { setup_code: setupCode })).http, 200);
+  assert.equal((await read(system(), "Install", "main")).fields.owner, "p-ada");
+
+  assert.equal((await move(ada, "Place", "home", "found", { title: "Home", name: "Ada" })).http, 200);
+  assert.notEqual((await move(bob, "Place", "bobs", "found", { title: "Bob's", name: "Bob" })).http, 200, "only the owner founds places");
+});
+
+test("an invite lets one person in, with its role, and only an admin makes one", async () => {
+  assert.equal((await read(bob, "Place", "home")).http, 403, "a place is closed to those outside it");
+  const invite = code();
+  assert.equal((await move(ada, "Place", "home", "invite", { code: invite, role: "viewer" })).http, 200);
+
+  const joined = await move(bob, "Place", "home", "join", { code: invite, name: "Bob" });
+  assert.equal(joined.http, 200);
+  assert.equal(joined.fields.members["p-bob"], "viewer");
+  assert.equal(joined.fields.names["p-bob"], "Bob");
+  assert.equal(joined.fields.invites, undefined, "a viewer does not see the open invites");
+
+  await refused(move(cat, "Place", "home", "join", { code: invite, name: "Cat" }), ada, "Place", "home");
+  await refused(move(bob, "Place", "home", "invite", { code: code(), role: "admin" }), ada, "Place", "home");
+  await refused(move(cat, "Place", "home", "join", { code: "a code nobody made", name: "Cat" }), ada, "Place", "home");
+
+  // A member may follow the place over the gateway's socket. Whatever comes down it, an invite's code does not.
+  const heard = [];
+  const socket = new WebSocket(`${stack.url.gateway.replace("http", "ws")}/apps/molten/ws/Place/home?token=${bob}`);
+  socket.onmessage = ({ data }) => heard.push(String(data));
+  for (let i = 0; i < 100 && !heard.some((said) => said.includes("SNAPSHOT")); i++) await new Promise((r) => setTimeout(r, 20));
+  const second = code();
+  await move(ada, "Place", "home", "invite", { code: second, role: "editor" });
+  await new Promise((r) => setTimeout(r, 300));
+  socket.close();
+  assert.ok(heard.some((said) => said.includes("p-bob")), "a member is shown the place");
+  assert.ok(!heard.some((said) => said.includes(second) || said.includes(invite)), "but no invite's code");
+  assert.equal((await move(ada, "Place", "home", "revoke", { code: second })).http, 200);
+  await refused(move(cat, "Place", "home", "join", { code: second, name: "Cat" }), ada, "Place", "home");
+});
+
+test("a place keeps an admin, and whoever is removed is out", async () => {
+  await refused(move(ada, "Place", "home", "set_role", { who: "p-ada", role: "viewer" }), ada, "Place", "home");
+  await refused(move(ada, "Place", "home", "leave"), ada, "Place", "home");
+  await refused(move(ada, "Place", "home", "remove", { who: "p-ada" }), ada, "Place", "home");
+  await refused(move(bob, "Place", "home", "set_role", { who: "p-bob", role: "admin" }), ada, "Place", "home");
+
+  assert.equal((await move(ada, "Place", "home", "set_role", { who: "p-bob", role: "participant" })).fields.members["p-bob"], "participant");
+  assert.equal((await move(bob, "Place", "home", "rename", { name: "Robert" })).fields.names["p-bob"], "Robert");
+
+  const gone = await move(ada, "Place", "home", "remove", { who: "p-bob" });
+  assert.deepEqual(gone.fields.members, { "p-ada": "admin" });
+  assert.deepEqual(gone.fields.names, { "p-ada": "Ada" });
+  assert.equal((await read(bob, "Place", "home")).http, 403);
+  assert.equal((await ask(bob, "GET", "Place")).rows.length, 0, "and it is no longer among their places");
+});
+
+test("an app is in one place at a time", async () => {
+  assert.equal((await move(ada, "Place", "second", "found", { title: "Second", name: "Ada" })).http, 200);
+  await move(ada, "Place", "home", "add_app", { app: "lists" });
+  assert.deepEqual((await settled(ada, "home")).apps, ["lists"]);
+  assert.equal((await read(system(), "App", "lists")).fields.place, "home");
+  assert.equal((await read(ada, "App", "lists")).http, 403, "people read where an app is from their place, not from the app");
+
+  await move(ada, "Place", "second", "add_app", { app: "lists" });
+  const turned_away = await settled(ada, "second");
+  assert.deepEqual(turned_away.apps, []);
+  assert.equal(turned_away.refused, "lists");
+  assert.equal((await read(system(), "App", "lists")).fields.place, "home");
+
+  assert.equal((await move(ada, "Place", "home", "remove_app", { app: "lists" })).http, 200);
+  await move(ada, "Place", "second", "add_app", { app: "lists" });
+  assert.deepEqual((await settled(ada, "second")).apps, ["lists"]);
+  assert.equal((await read(system(), "App", "lists")).fields.place, "second");
+});
+
+test("a device link is used once, by the gateway alone, with its code", async () => {
+  const secret = code();
+  assert.equal((await move(ada, "DeviceLink", "d1", "offer", { code: secret })).http, 200);
+  assert.equal((await read(ada, "DeviceLink", "d1")).http, 403, "nobody reads a link back");
+  assert.notEqual((await move(ada, "DeviceLink", "d1", "redeem", { code: secret })).http, 200, "a person does not redeem");
+  assert.notEqual((await move(system(), "DeviceLink", "d1", "redeem", { code: "another code entirely" })).http, 200);
+
+  const used = await move(system(), "DeviceLink", "d1", "redeem", { code: secret });
+  assert.equal(used.http, 200);
+  assert.equal(used.fields.who, "p-ada");
+  assert.notEqual((await move(system(), "DeviceLink", "d1", "redeem", { code: secret })).http, 200);
+});

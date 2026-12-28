@@ -245,6 +245,8 @@ class Feed {
       socket.onopen = () => socket.send(JSON.stringify({ type: "SUBSCRIBE", set: this.#record, ...(after.at === null ? {} : { after: after.at }) }));
       socket.onmessage = ({ data }) => {
         const m = JSON.parse(data);
+        // The gateway says so when the viewer may read something no more. Which records, a new reading tells.
+        if (m.type === "ERROR" && m.status === 403 && !first) reading = reading.then(() => this.#all()).catch(() => socket.close());
         if (m.type !== "CHANGES" || m.set !== this.#record) return;
         after.at = m.after;
         const rows = m.rows.map(row);

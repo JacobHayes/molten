@@ -1,6 +1,8 @@
 /* Molten's shell. The colours and controls are in page.css, which app pages may use too. */
 @import "page.css";
 html, body { height: 100%; }
+/* What is scrolled to comes to rest clear of the bar above and of the agent's box and what was said below. */
+html { scroll-padding: 72px 0 calc(min(46vh, 420px) + 90px); }
 body { background: var(--bg); }
 #app { min-height: 100%; display: flex; flex-direction: column; }
 .center { text-align: center; padding: 20vh var(--gap); }
@@ -87,3 +89,4 @@ main.stage iframe { flex: 1; width: 100%; border: 0; background: transparent; co
 .asks { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .asks li { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; background: var(--sunk); border-radius: var(--radius); padding: 10px 14px; }
 .asks p { margin: 0; overflow-wrap: anywhere; }
+.snippet { width: 100%; font: 12px/1.4 ui-monospace, monospace; resize: vertical; background: var(--sunk); color: inherit; border: 1px solid var(--line); border-radius: 8px; padding: 8px; }

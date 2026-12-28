@@ -40,6 +40,11 @@ export class Session {
     this.#roles.clear();
   }
 
+  /** A key for an agent of this person's own, for these apps of a place. The gateway says it once. */
+  agentKey(key, place, apps, agent) {
+    return post("/auth/key", { key, place, apps, agent });
+  }
+
   async leave() {
     await post("/auth/leave");
   }

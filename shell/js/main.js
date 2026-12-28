@@ -21,6 +21,8 @@ const state = {
   mayFound: false,
   /** What this person asked the agent, in every place. */
   turns: [],
+  /** The keys this person gave agents of their own. */
+  keys: [],
   /** The pages of each app in the place on screen. */
   catalog: new Map(),
   /** Who was heard in the place on screen, and when. */
@@ -168,9 +170,10 @@ async function lookAtApps() {
   let changed = false;
   await Promise.all((place?.fields.apps ?? []).map(async (app) => {
     // Asked with the viewer's token for the app: a private app is there for the people of its place alone.
-    const said = await host.request(app, "GET", "surfaces").catch((error) => (error.status === 404 ? { missing: true } : null));
+    // Nobody has a role in an app whose name the place has taken and that an agent is still building.
+    const said = await host.request(app, "GET", "surfaces").catch((error) => (error.status === 404 ? { missing: true } : error.status === 403 ? { building: true } : null));
     if (!said) return;
-    const now = { missing: !!said.missing, main: said.surface_version ?? 0, pages: said.pages ?? [] };
+    const now = { missing: !!said.missing, building: !!said.building, main: said.surface_version ?? 0, pages: said.pages ?? [] };
     if (JSON.stringify(state.catalog.get(app)) === JSON.stringify(now)) return;
     state.catalog.set(app, now);
     changed = true;
@@ -373,10 +376,11 @@ function appTiles(place) {
     return h("article", { class: "tile app", "data-app": app },
       h("h3", null, titled(app)),
       known?.missing && h("p", { class: "quiet" }, "This app is not running on the node."),
+      known?.building && h("p", { class: "quiet" }, "Being built…"),
       h("div", { class: "pages" },
         known?.main > 0 && h("a", { class: "button", href: `#/p/${place.id}/${app}` }, "Open"),
         pages.map((p) => h("a", { class: "button", href: `#/p/${place.id}/${app}/${p.name}` }, p.title || titled(p.name))),
-        known && !known.missing && known.main === 0 && pages.length === 0 && h("span", { class: "quiet" }, "No page yet")));
+        known && !known.missing && !known.building && known.main === 0 && pages.length === 0 && h("span", { class: "quiet" }, "No page yet")));
   });
 }
 
@@ -415,6 +419,42 @@ function manage(place) {
             id !== me() && h("button", { class: "plain", onclick: (e) => attempt(() => sys.move("Place", place.id, "remove", { who: id }), e.target) }, "Remove"))))))));
 }
 
+/** Give an agent that runs somewhere else a key to this place's apps, with the role its person has. */
+function connect(place) {
+  const given = state.shown.key?.place === place.id && state.shown.key;
+  const apps = place.fields.apps.filter((app) => !state.catalog.get(app)?.building).slice(0, 16);
+  const keys = state.keys.filter((k) => k.fields.place === place.id && k.fields.status === "Live");
+  const address = `${location.origin}/mcp`;
+  const config = given && JSON.stringify({ mcpServers: { molten: { type: "http", url: address, headers: { Authorization: `Bearer ${given.key}` } } } }, null, 2);
+  return h("details", { class: "manage", "data-connect": true, open: state.shown.connect, ontoggle: (e) => { state.shown.connect = e.target.open; } },
+    h("summary", null, "Connect an agent of your own"),
+    h("div", { class: "manage-body" },
+      h("section", { "data-keep": "connect" },
+        h("p", { class: "quiet" }, `An agent with a key uses and changes the apps of ${place.fields.title} over MCP, as you, with the role you have at that moment. A key is for the apps that are here now, and lasts 30 days unless you take it back.`),
+        apps.length === 0 ? h("p", { class: "quiet" }, "There is no app here yet for a key to be for.") : form(async ({ agent }) => {
+          const id = sys.newId();
+          await sys.move("AgentKey", id, "make", { name: agent.trim(), place: place.id });
+          const slug = agent.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "agent";
+          try {
+            state.shown.key = { place: place.id, id, key: (await session.agentKey(id, place.id, apps, slug)).key };
+          } catch (error) {
+            await sys.move("AgentKey", id, "revoke").catch(() => {});
+            throw error;
+          }
+        }, h("div", { class: "row" }, h("label", { class: "grow" }, "What the agent is called", h("input", { name: "agent", required: true, maxlength: 60, placeholder: "My laptop's agent" })), h("button", null, "Make a key"))),
+        given && [
+          h("p", null, "This is shown once. The agent sends the key as its Bearer token with each POST to the address."),
+          h("label", null, "Address", linkField(address)),
+          h("label", null, "Key", linkField(given.key)),
+          h("label", null, "For an MCP client's settings", h("textarea", { class: "snippet", readonly: true, rows: 10, "aria-label": "MCP settings", onfocus: (e) => e.target.select() }, config)),
+        ],
+        keys.length > 0 && h("ul", null, keys.map((k) => h("li", { "data-key": k.id }, h("span", null, k.fields.name),
+          h("button", { class: "plain", onclick: (e) => attempt(async () => {
+            await sys.move("AgentKey", k.id, "revoke");
+            if (state.shown.key?.id === k.id) state.shown.key = null;
+          }, e.target) }, "Take back")))))));
+}
+
 function homeScreen(place) {
   const widgets = widgetTiles(place);
   const apps = appTiles(place);
@@ -427,7 +467,8 @@ function homeScreen(place) {
       widgets.length > 0 && h("section", null, h("h2", null, "At a glance"), h("div", { class: "grid", "data-widgets": true }, widgets)),
       h("section", null, h("h2", null, "Apps"),
         apps.length > 0 ? h("div", { class: "grid" }, apps) : h("p", { class: "empty" }, "No apps yet. Ask the agent below to build one.")),
-      isAdmin(place) && manage(place)),
+      isAdmin(place) && manage(place),
+      connect(place)),
     agentBar(place, null),
   ];
 }
@@ -443,6 +484,7 @@ function appScreen(place, r) {
   const stage = h("main", { class: "stage" });
   if (!place.fields.apps.includes(r.app)) stage.append(h("p", { class: "frame-gone" }, "This app is not in this place."));
   else if (!known) stage.append(h("p", { class: "frame-gone" }, "Opening…"));
+  else if (known.building) stage.append(h("p", { class: "frame-gone" }, "This app is being built…"));
   else if (!version) stage.append(h("p", { class: "frame-gone" }, "This app has no such page."));
   else {
     stage.append(...syncFrames(`app:${place.id}`, [{
@@ -622,6 +664,10 @@ async function boot() {
     render();
     lookAtApps();
     lookAtAsks();
+  });
+  sys.watch("AgentKey", (rows) => {
+    state.keys = rows.filter((k) => !k.pending).sort((a, b) => a.fields.created - b.fields.created);
+    render();
   });
   sys.watch("Turn", (rows) => {
     state.turns = rows;

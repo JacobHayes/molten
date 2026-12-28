@@ -1,5 +1,5 @@
 // Files: what a forge keeps, in folders. Everyone in the forge reads every file. Participants add files and look
-// after their own. Editors organise: they rename, move and delete anything, bring a deleted file back, and keep the
+// after their own. Editors organise: they rename, move and delete anything, bring any deleted file back, and keep the
 // folders. The roles are the four a Molten forge gives.
 //
 // A File says what a file is: its name, its folder (the id of a Folder, or "" for the top), its type and its size.
@@ -28,9 +28,9 @@
 @temper.statement("permit role(participant) on Folder read *")
 @temper.statement("permit role(editor) on Folder read *")
 @temper.statement("permit role(admin) on Folder read *")
-// A participant adds files, and what they added is theirs to finish, rename, move, rewrite and delete.
+// A participant adds files, and what they added is theirs to finish, rename, move, rewrite, delete and bring back.
 @temper.statement("permit role(participant) on File moves [begin, write]")
-@temper.statement("permit role(participant) on File moves [finish, rename, move_to, rewrite, trash] when is_owner")
+@temper.statement("permit role(participant) on File moves [finish, rename, move_to, rewrite, trash, restore] when is_owner")
 @temper.statement("permit role(participant) on Part moves [put]")
 @temper.statement("permit role(editor) on File moves [begin, write, finish, rename, move_to, rewrite, trash, restore]")
 @temper.statement("permit role(admin) on File moves [begin, write, finish, rename, move_to, rewrite, trash, restore]")
@@ -142,7 +142,7 @@ impl File {
         self.folder = folder
     }
 
-    // Delete it. It is out of sight, and an editor can bring it back.
+    // Delete it. It is out of sight, and whoever may delete it can bring it back.
     @temper.action
     pub fn trash(mut self) {
         if self.status == FileStatus.Trashed {

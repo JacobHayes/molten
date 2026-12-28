@@ -87,7 +87,7 @@ export function mountFrame(container, host, ctx, { page, title, onResize, mayVan
   iframe.setAttribute("referrerpolicy", "no-referrer");
   iframe.title = title;
 
-  const transport = host.serve({ ...ctx, extra: { ...ctx.extra, resize: ({ height }) => onResize?.(heightOf(height, mayVanish)) } });
+  const transport = host.serve({ ...ctx, page, extra: { ...ctx.extra, resize: ({ height }) => onResize?.(heightOf(height, mayVanish)) } });
   transport.onEvent((event) => iframe.contentWindow?.postMessage({ molten: 1, event }, "*"));
 
   const frame = { iframe, transport, pass: MoltenBridge.randomId(), entered: false };

@@ -127,6 +127,13 @@ try {
 
   await row(ada, "big-photo.png").locator(".open").click();
   await until("the large picture being drawn", () => stage(ada).locator("#shown img").evaluate((img) => img.naturalWidth === 1000).catch(() => false));
+  // A picture larger than the space for it is made to fit, whole.
+  const fit = await stage(ada).locator("#shown").evaluate((shown) => {
+    const [space, img] = [shown.getBoundingClientRect(), shown.querySelector("img").getBoundingClientRect()];
+    return { inside: img.top >= space.top - 1 && img.bottom <= space.bottom + 1 && img.left >= space.left - 1 && img.right <= space.right + 1, scrolls: shown.scrollHeight > shown.clientHeight + 1, ratio: img.width / img.height };
+  });
+  assert.ok(fit.inside && !fit.scrolls, "a large picture is all in view");
+  assert.ok(Math.abs(fit.ratio - 1000 / 800) < 0.02, "and keeps its shape");
   const back = await saved(ada);
   assert.equal(back.name, "big-photo.png");
   assert.equal(sha(back.bytes), sha(sent["big-photo.png"].buffer), "what comes out is what went in");
@@ -176,6 +183,10 @@ try {
   });
   await row(ada, "packing.csv").waitFor();
   assert.equal(await row(ada, "harbour.png").count(), 0, "a folder lists what is in it");
+  // A reload comes back to the folder that was open.
+  await ada.reload();
+  await stage(ada).locator("#crumbs [aria-current]", { hasText: "Trip" }).waitFor();
+  await row(ada, "packing.csv").waitFor();
   await stage(ada).locator("#crumbs button", { hasText: "Files" }).click();
   assert.equal(await row(ada, "packing.csv").count(), 0, "what was dropped went into the folder that was open");
   await menu(ada, row(ada, "harbour.png"));
@@ -188,6 +199,35 @@ try {
   await stage(ada).locator("#ask-name").fill("trip-notes.md");
   await stage(ada).locator("#ask-ok").click();
   await row(ada, "trip-notes.md").waitFor();
+  // A name that is taken where the thing is: the question stays open and says so, and nothing is changed.
+  await menu(ada, row(ada, "trip-notes.md"));
+  await pick(ada, "Rename");
+  await stage(ada).locator("#ask-name").fill("Voice.wav");
+  await stage(ada).locator("#ask-ok").click();
+  await stage(ada).locator("#ask-error").waitFor();
+  assert.ok(await stage(ada).locator("#ask").evaluate((dialog) => dialog.open), "the question is still there");
+  await stage(ada).locator("#ask-cancel").click();
+  await stage(ada).locator("#new-folder").click();
+  await stage(ada).locator("#ask-name").fill("trip");
+  await stage(ada).locator("#ask-ok").click();
+  await stage(ada).locator("#ask-error").waitFor();
+  await stage(ada).locator("#ask-cancel").click();
+  assert.equal(await stage(ada).locator("[data-folder]").count(), 1);
+  assert.equal(await row(ada, "trip-notes.md").count(), 1);
+  // A file that is added where its name is taken gets a name of its own.
+  await stage(ada).locator("#picker").setInputFiles([sent["voice.wav"], sent["voice.wav"]]);
+  await until("both copies being listed under names of their own", async () => new Set(await stage(ada).locator('[data-file^="voice"]').evaluateAll((rows) => rows.map((r) => r.dataset.file))).size === 3);
+  // A file that could not be sent says so and goes at another try. An empty one says that it is.
+  const cut = (route) => (route.request().method() === "POST" ? route.abort() : route.continue());
+  await ada.route("**/api/automatons/**", cut);
+  await stage(ada).locator("#picker").setInputFiles({ name: "empty.txt", mimeType: "text/plain", buffer: Buffer.alloc(0) });
+  await stage(ada).locator('[data-sending="empty.txt"][data-failed]').waitFor({ timeout: 60_000 });
+  assert.equal(await row(ada, "empty.txt").count(), 0);
+  await ada.unroute("**/api/automatons/**", cut);
+  await stage(ada).locator('[data-sending="empty.txt"]').getByRole("button").first().click();
+  await row(ada, "empty.txt").locator(".open").click();
+  await stage(ada).locator('#shown[data-as="text"] .none').waitFor();
+  await stage(ada).locator("#close").click();
   await stage(ada).locator("#find").fill("harb");
   await row(ada, "harbour.png").waitFor();
   assert.equal(await stage(ada).locator("#list > li").count(), 1, "finding by name looks in every folder");
@@ -232,19 +272,45 @@ try {
   await stage(cy).locator("#ask-name").fill("shopping.txt");
   await stage(cy).locator("#ask-ok").click();
   await row(ada, "shopping.txt").waitFor();
+  // What a participant deletes they can take back at once, or find under what is deleted. Not anybody else's.
+  await menu(cy, row(cy, "shopping.txt"));
+  await pick(cy, "Delete");
+  await row(ada, "shopping.txt").waitFor({ state: "detached" });
+  await stage(cy).locator("#note button").click();
+  await row(ada, "shopping.txt").waitFor();
+  await menu(cy, row(cy, "shopping.txt"));
+  await pick(cy, "Delete");
+  await row(cy, "shopping.txt").waitFor({ state: "detached" });
+  await stage(cy).locator("#trash-link").click();
+  assert.ok(await stage(cy).locator("#upload").isHidden(), "nothing is added among what is deleted");
+  await menu(cy, row(cy, "shopping.txt"));
+  await pick(cy, "Bring back");
+  await row(ada, "shopping.txt").waitFor();
+  await stage(cy).locator("#crumbs button").first().click();
+  assert.equal(await tries(ada, "File", notes.id, "trash", {}), "made");
+  assert.equal(await tries(cy, "File", notes.id, "restore", {}), 403);
+  assert.equal(await tries(ada, "File", notes.id, "restore", {}), "made");
+  await row(cy, "trip-notes.md").waitFor();
   step("a viewer reads, a participant adds and changes their own, and the node holds both to it");
 
   const dee = await joins("editor", "Dee");
   await openFiles(dee);
+  // Somebody who has the file open when it is deleted is told, and has it again when it is brought back.
+  await row(bo, "shopping.txt").locator(".open").click();
+  await stage(bo).locator("#shown pre").waitFor();
   await menu(dee, row(dee, "shopping.txt"));
   await pick(dee, "Delete");
   await row(dee, "shopping.txt").waitFor({ state: "detached" });
   await row(cy, "shopping.txt").waitFor({ state: "detached" });
+  await stage(bo).locator('#shown[data-as="gone"]').waitFor();
+  assert.ok(await stage(bo).locator("#v-download").isHidden());
   await stage(dee).locator("#trash-link").click();
   await menu(dee, row(dee, "shopping.txt"));
   await pick(dee, "Bring back");
   await row(cy, "shopping.txt").waitFor();
-  await stage(dee).locator("#trash-link").click();
+  await stage(bo).locator("#shown pre").waitFor();
+  await stage(bo).locator("#close").click();
+  await stage(dee).locator("#crumbs button").first().click();
   // A folder that is taken away takes nothing with it.
   await menu(dee, folder(dee, "Trip"));
   await pick(dee, "Remove folder");
@@ -266,6 +332,7 @@ try {
   await row(ada, "summary.md").locator(".open").click();
   await stage(ada).locator("#shown article p", { hasText: "Three things" }).waitFor();
   await stage(ada).locator("#close").click();
+  up.fine(await up.move(eve, "File", "wide", "write", { name: "wide.md", folder: "", kind: "text/markdown", text: `# Wide\n\n${"long".repeat(60)}\n\n| item | packed |\n| --- | --- |\n| tent | yes |\n\n\`\`\`\n${"code ".repeat(60)}\n\`\`\`\n` }, up.app), "an agent writing a wide file");
   step("an agent writes a text file that people open, and reads the ones people added");
 
   // ---- A reference: another app's page, and the widget at home, open a file
@@ -306,6 +373,11 @@ try {
   await shot(phone, "10-phone-picture");
   await phone.emulateMedia({ colorScheme: "light" });
   await shot(phone, "11-phone-light");
+  await stage(phone).locator("#close").tap();
+  await row(phone, "wide.md").locator(".open").tap();
+  await stage(phone).locator("#shown article td").first().waitFor();
+  assert.ok(await stage(phone).locator("#shown article").evaluate((article) => article.scrollWidth <= article.clientWidth + 1), "Markdown with long words is within a phone's width");
+  await shot(phone, "12-phone-markdown");
   step("on a phone the list, the menu and a file are within the screen");
   console.log("Files: all of it holds");
 } catch (error) {

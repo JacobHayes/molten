@@ -185,6 +185,15 @@ export class Host {
           subs.set(sub, () => heard.delete(hear));
         },
         save: (file) => save(file),
+        // Where somebody was in a page, for the page to pick up after a reload: kept for this tab alone.
+        keep: ({ what }) => {
+          const text = JSON.stringify(what ?? null);
+          if (text.length > 2048) throw { status: 400, code: "bad_input", why: "what a page keeps is 2 KB at most" };
+          try { sessionStorage.setItem(`molten.kept.${ctx.forge().id}/${app}/${ctx.page ?? ""}`, text); } catch { /* a tab that keeps nothing */ }
+        },
+        kept: () => {
+          try { return JSON.parse(sessionStorage.getItem(`molten.kept.${ctx.forge().id}/${app}/${ctx.page ?? ""}`)); } catch { return null; }
+        },
       });
     }
     return {

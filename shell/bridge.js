@@ -11,6 +11,7 @@
 //   molten.navigate({ app, with: { file: id } });          // go to another app's page and say what it should show
 //   molten.onArrive((what) => show(what.file));            // ... which that page hears
 //   molten.save({ name: "notes.csv", data: text });        // a download
+//   molten.keep({ tab: "done" }); await molten.kept();     // where the person was, for after a reload
 //
 // The bridge also puts the forge's theme on the page: the custom properties of /apps/molten/ui/page.css, now and
 // whenever somebody picks another. A page that is written with those names needs to do nothing.
@@ -236,6 +237,13 @@
        * a text. A page in a frame cannot start a download itself.
        */
       save: (file) => transport.call("save", file),
+
+      /**
+       * Keep up to 2 KB of JSON about where the person is in this page (a folder, a tab, an order), and have it
+       * back with `kept()` when the page is opened again in the same browser tab, as after a reload.
+       */
+      keep: (what) => transport.call("keep", { what }),
+      kept: () => transport.call("kept", {}),
 
       /** Which app and page of the forge the person has open, as `{ app, page }`: for what fills the ask slot. */
       looking: () => transport.call("looking", {}),

@@ -126,7 +126,8 @@ changes come over the gateway's socket, as the viewer may read them),
 moves made once with an optimistic display (`move`), which moves the viewer may
 make (`can`), and signals that are not kept (`signal`, `onSignal`).
 A page sends the person to another page of the forge and says what it should show there (`navigate` with `with`,
-heard by `onArrive`), and hands them a download (`save`).
+heard by `onArrive`), hands them a download (`save`), and keeps where they were in it for after a reload
+(`keep`, `kept`).
 A page asks for model runs with `molten.agent` ([docs/model-runs.md](docs/model-runs.md)).
 `/apps/molten/ui/page.css` has the names and classes that the shell itself is drawn with.
 

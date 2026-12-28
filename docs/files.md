@@ -12,16 +12,21 @@ place.
 - **Look** at a file by pressing it: pictures, text and Markdown, sound and video are shown in the page. A PDF
   opens in a tab of its own, because a browser shows none inside a sandboxed frame. Anything else offers its
   download.
-- **Organise**: folders in folders, rename, move, delete. Find a file by its name across every folder.
+- **Organise**: folders in folders, rename, move, delete. Find a file by its name across every folder. Two files
+  in a folder do not share a name: a file added under a taken name becomes `notes (2).md`, and a rename or move
+  onto a taken name is refused where it is asked. The page sees to this, not the app, so an agent's moves can
+  still make two of a name.
 - **Recent files** is a widget for the home screen. Pressing a file there opens it in Files.
 
 | Role | May |
 | --- | --- |
 | viewer | read and download every file |
-| participant | also add files, and rename, move and delete the ones they added |
-| editor, admin | also do that to anybody's file, bring a deleted file back, and make, rename, move and remove folders |
+| participant | also add files, and rename, move, delete and bring back the ones they added |
+| editor, admin | also do that to anybody's file, and make, rename, move and remove folders |
 
-Deleting takes a file out of sight, and an editor brings it back from "Deleted". Nothing frees the space: the
+Deleting takes a file out of sight. Whoever deleted it can undo that at once, and whoever may delete a file
+brings it back from "Deleted" later. The page comes back to the folder that was open after a reload
+(`molten.keep` and `molten.kept`, which the shell holds for the browser tab). Nothing frees the space: the
 node keeps what it was given.
 
 ## For an agent

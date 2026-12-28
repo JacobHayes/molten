@@ -12,7 +12,7 @@
   main { width: min(860px, 100%); margin: 0 auto; padding: var(--space-5) var(--gap) var(--space-6); display: grid; gap: var(--space-4); }
   svg { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: square; }
 
-  .top { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: end; justify-content: space-between; }
+  .top { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; justify-content: space-between; }
   .top .tools { display: flex; gap: var(--space-2); flex-wrap: wrap; }
   #crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; min-width: 0; }
   #crumbs button { border: 0; background: none; padding: 0 var(--space-1); min-height: 28px; color: var(--color-muted); font-weight: 400; max-width: 100%; overflow: hidden; text-overflow: ellipsis; display: block; }
@@ -38,6 +38,12 @@
   .more { width: var(--control-h); padding: 0; border-color: transparent; background: none; flex: none; -webkit-tap-highlight-color: transparent; }
   @media (pointer: coarse) { .more { width: var(--touch-target); } }
   #empty { margin: var(--space-3); text-align: center; }
+  /* What was just done, with a way to take it back. */
+  #note { position: fixed; z-index: 20; left: 50%; bottom: var(--space-4); transform: translateX(-50%); width: max-content; max-width: calc(100vw - 2 * var(--space-3)); display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4); background: var(--color-surface); border: var(--border-width) solid var(--color-edge); box-shadow: var(--shadow-lg); border-radius: var(--radius-sm); }
+  #note[hidden] { display: none; }
+  #note:has(#note-undo[hidden]) { padding-right: var(--space-4); }
+  #note span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #note button { flex: none; }
   .foot { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); justify-content: space-between; font-size: 0.9em; }
 
   /* Files on their way. */
@@ -48,6 +54,7 @@
   #sending progress::-webkit-progress-value { background: var(--color-text); }
   #sending progress::-moz-progress-bar { background: var(--color-text); }
   #sending .error { grid-column: 1 / -1; }
+  #sending .acts { display: flex; gap: var(--space-3); }
 
   /* Where files that are dragged over the page will land. */
   #veil { position: fixed; inset: var(--space-2); z-index: 5; display: grid; place-items: center; pointer-events: none; border: 2px dashed var(--color-accent); background: color-mix(in srgb, var(--color-ground) 86%, transparent); font: 600 1.1rem var(--font-heading); text-transform: var(--type-heading-case); letter-spacing: var(--type-heading-spacing); }
@@ -71,13 +78,18 @@
   #viewer header h2 { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 1rem; text-transform: none; letter-spacing: 0; }
   #viewer header button { width: var(--control-h); padding: 0; border-color: transparent; background: none; flex: none; }
   @media (pointer: coarse) { #viewer header button { width: var(--touch-target); } }
-  #shown { min-height: 0; overflow: auto; display: grid; place-items: center; background: var(--color-sunken); }
+  #shown { min-height: 0; min-width: 0; overflow: auto; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; background: var(--color-sunken); }
   #shown > img, #shown > video { max-width: 100%; max-height: 100%; object-fit: contain; display: block; }
   #shown > audio { width: min(520px, 90%); }
   #shown > object { width: 100%; height: 100%; border: 0; display: grid; place-items: center; }
   #shown > pre, #shown > article { place-self: stretch; margin: 0; padding: var(--space-4); overflow: auto; background: var(--color-surface); }
   #shown > pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.87rem; }
-  #shown > article { display: grid; gap: var(--space-3); align-content: start; }
+  #shown > article { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); align-content: start; overflow-wrap: anywhere; }
+  #shown > article .wide { overflow-x: auto; }
+  #shown > article table { border-collapse: collapse; overflow-wrap: normal; }
+  #shown > article :is(th, td) { padding: var(--space-1) var(--space-3); border: var(--border-width) solid var(--color-border); text-align: left; vertical-align: top; }
+  #shown > article th { background: var(--color-band); font-weight: 600; }
+  #shown > article li.check { list-style: none; margin-left: -1.4em; }
   #shown > article :is(h1, h2, h3, h4) { font: 600 1.15rem / 1.3 var(--font-body); text-transform: none; letter-spacing: 0; color: var(--color-text); }
   #shown > article h1 { font-size: 1.4rem; }
   #shown > article :is(ul, ol) { margin: 0; padding-left: 1.4em; }
@@ -99,20 +111,17 @@
 </head>
 <body>
 <main>
-  <div class="top">
-    <div style="min-width:0;display:grid;gap:var(--space-1)">
-      <h1>Files</h1>
-      <nav id="crumbs" aria-label="Folder"></nav>
-    </div>
-    <div class="tools">
+  <div class="top" id="top">
+    <nav id="crumbs" aria-label="Folder"></nav>
+    <div class="tools" id="tools">
       <button id="new-folder" hidden>New folder</button>
       <button class="primary" id="upload" hidden><svg viewBox="0 0 18 18" aria-hidden="true"><path d="M9 13V3M5 7l4-4 4 4M3 15h12"/></svg>Upload</button>
       <input type="file" id="picker" multiple hidden aria-label="Files to upload">
     </div>
   </div>
   <p class="error" id="error" role="alert" hidden></p>
-  <section class="panel" id="sending" hidden><h3 class="label">Uploading</h3><ul class="rows" id="queue"></ul></section>
-  <div class="bar">
+  <section class="panel" id="sending" hidden><h3 class="label" id="sending-title">Uploading</h3><ul class="rows" id="queue"></ul></section>
+  <div class="bar" id="bar">
     <input type="search" id="find" placeholder="Find a file by name" aria-label="Find a file by name">
     <div class="segments" role="group" aria-label="Order">
       <button id="by-name" aria-pressed="true">Name</button><button id="by-new" aria-pressed="false">Newest</button>
@@ -126,6 +135,7 @@
 </main>
 
 <div id="veil" hidden></div>
+<div id="note" role="status" hidden><span id="note-text"></span><button id="note-undo">Undo</button></div>
 <div id="menu" role="menu" hidden></div>
 
 <dialog id="ask" aria-labelledby="ask-title">
@@ -149,6 +159,7 @@
   <footer>
     <small class="quiet" id="viewer-about"></small>
     <div class="acts">
+      <button id="v-restore" hidden>Bring back</button>
       <button id="v-delete" hidden>Delete</button>
       <button id="v-move" hidden>Move</button>
       <button id="v-rename" hidden>Rename</button>
@@ -207,7 +218,19 @@
   $("new-folder").hidden = !mayOrganise;
   $("limit").textContent = mayAdd ? "A file can be up to 8 MB." : "";
 
-  const fail = (error) => { $("error").textContent = error?.why ?? String(error?.message ?? "That did not work."); $("error").hidden = false; };
+  /** What went wrong, for a person: with no connection the node said nothing, and the shell's own words are no help. */
+  const why = (error) => (error?.code === "offline" ? "That did not go through. Check your connection and try again." : error?.why ?? String(error?.message ?? "That did not work."));
+  const fail = (error) => { $("error").textContent = why(error); $("error").hidden = false; };
+  /** A line at the foot of the page for a few seconds, with a way to take back what it says if `undo` is given. */
+  let noteEnds = 0;
+  function note(text, undo) {
+    clearTimeout(noteEnds);
+    $("note-text").textContent = text;
+    $("note-undo").hidden = !undo;
+    $("note-undo").onclick = () => { $("note").hidden = true; undo(); };
+    $("note").hidden = false;
+    noteEnds = setTimeout(() => { $("note").hidden = true; }, 8000);
+  }
   const act = (work) => { $("error").hidden = true; return Promise.resolve().then(work).catch(fail); };
 
   // ---- Where the viewer is
@@ -231,7 +254,7 @@
   /** The files that are listed now, in the order they are listed: also what the viewer steps through. */
   function listed() {
     const find = $("find").value.trim().toLowerCase();
-    const rows = at === TRASH ? files.filter((r) => r.fields.status === "Trashed")
+    const rows = at === TRASH ? deleted()
       : find ? kept().filter((r) => r.fields.name.toLowerCase().includes(find))
       : kept().filter((r) => placed(r.fields.folder) === at);
     return rows.sort(order === "new" && at !== TRASH ? (a, b) => b.fields.created - a.fields.created : byName);
@@ -240,9 +263,19 @@
   function go(to) {
     at = to;
     $("find").value = "";
+    $("error").hidden = true;
     closeMenu();
     draw();
+    remember();
   }
+  /** Where the viewer is, for the shell to hand back after a reload. */
+  const remember = () => molten.keep?.({ at, order, file: viewing }).catch(() => {});
+  /** Somebody who may change a file may also bring it back, so what they deleted is theirs to see. */
+  const deleted = () => files.filter((r) => r.fields.status === "Trashed" && mayChange(r));
+  const same = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
+  /** Whether a name is taken in a folder by a file, or by a folder, other than the one with the id `but`. */
+  const fileThere = (name, folder, but) => kept().some((r) => r.id !== but && placed(r.fields.folder) === folder && same(r.fields.name, name));
+  const folderThere = (name, parent, but) => folders.some((f) => f.id !== but && placed(f.fields.parent) === parent && same(f.fields.name, name));
 
   // ---- The list
   const FOLDER = '<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M2 5h5l2 2h7v8H2z"/></svg>';
@@ -295,23 +328,26 @@
     $("list").replaceChildren(...inFolders.map(folderRow), ...rows.map(fileRow));
     const nothing = inFolders.length + rows.length === 0 && loaded.files && loaded.folders;
     $("empty").hidden = !nothing;
-    $("empty").textContent = find ? "No file has that in its name." : at === TRASH ? "Nothing is deleted." : mayAdd ? "Nothing here yet. Drop files on this page, or press Upload." : "Nothing here yet.";
+    $("empty").textContent = find ? "No file has that in its name." : at === TRASH ? "Nothing is deleted." : at !== "" ? (mayAdd ? "This folder is empty. Drop files here, or press Upload." : "This folder is empty.") : mayAdd ? "Nothing here yet. Drop files on this page, or press Upload." : "Nothing here yet.";
     const all = kept();
     $("total").textContent = `${all.length === 1 ? "1 file" : `${all.length} files`} · ${sized(all.reduce((sum, r) => sum + r.fields.size, 0))}`;
-    const gone = files.filter((r) => r.fields.status === "Trashed").length;
-    $("trash-link").hidden = !mayOrganise || (gone === 0 && at !== TRASH);
-    $("trash-link").textContent = at === TRASH ? "Back to the files" : `Deleted (${gone})`;
-    $("by-name").parentElement.hidden = at === TRASH;
+    const gone = deleted().length;
+    $("trash-link").hidden = gone === 0 || at === TRASH;
+    $("trash-link").textContent = `Deleted (${gone})`;
+    // Among the deleted files there is nothing to add, find or put in order: the way back is "Files" above.
+    $("bar").hidden = $("tools").hidden = at === TRASH;
+    $("top").hidden = $("crumbs").hidden && (!mayAdd || at === TRASH);
     if ($("viewer").open) redrawViewer();
   }
-  $("trash-link").onclick = () => go(at === TRASH ? "" : TRASH);
-  $("find").oninput = draw;
+  $("trash-link").onclick = () => go(TRASH);
+  $("find").oninput = () => { $("error").hidden = true; draw(); };
   for (const [id, value] of [["by-name", "name"], ["by-new", "new"]]) {
     $(id).onclick = () => {
       order = value;
       $("by-name").setAttribute("aria-pressed", String(value === "name"));
       $("by-new").setAttribute("aria-pressed", String(value === "new"));
       draw();
+      remember();
     };
   }
 
@@ -351,7 +387,7 @@
   addEventListener("scroll", closeMenu, true);
 
   function fileMenu(row) {
-    if (row.fields.status === "Trashed") return [["Open", () => view(row.id)], ["Download", () => download(row)], ...(mayOrganise ? [["Bring back", () => restore(row)]] : [])];
+    if (row.fields.status === "Trashed") return [["Open", () => view(row.id)], ["Download", () => download(row)], ...(mayChange(row) ? [["Bring back", () => restore(row)]] : [])];
     const items = [["Open", () => view(row.id)], ["Download", () => download(row)]];
     if (mayChange(row)) items.push(["Rename", () => renameFile(row)], ["Move", () => moveFile(row)], ["Delete", () => trash(row), true]);
     return items;
@@ -359,9 +395,15 @@
   const folderMenu = (folder) => [["Open", () => go(folder.id)], ["Rename", () => renameFolder(folder)], ["Move", () => moveFolder(folder)], ["Remove folder", () => dropFolder(folder), true]];
 
   // ---- One small question: a name, a folder, or both
-  let answer = null;
-  /** Ask for a name and, with `places`, a folder. Answers `{ name, folder }`, or null if it was put away. */
-  function ask({ title, label, name, ok, places, place }) {
+  let answering = null;
+  /**
+   * Ask for a name and, with `places`, a folder, and `run({ name, folder })` with what was said. What `run` throws
+   * is said in the dialog, which stays open with what was typed, and closes once `run` is through.
+   */
+  function ask({ title, label, name, ok, places, place, most = 120, run }) {
+    answering = run;
+    $("ask-name").maxLength = most;
+    $("ask-ok").disabled = false;
     $("ask-title").textContent = title;
     $("ask-ok").textContent = ok;
     $("ask-name-field").hidden = name === undefined;
@@ -380,14 +422,24 @@
       const dot = name.lastIndexOf(".");
       input.setSelectionRange(0, dot > 0 ? dot : name.length);
     }
-    return new Promise((done) => { answer = done; });
   }
-  $("ask-cancel").onclick = () => $("ask").close("");
-  $("ask").addEventListener("close", () => {
-    const said = $("ask").returnValue === "ok" ? { name: $("ask-name").value.trim(), folder: $("ask-folder").value } : null;
-    answer?.(said);
-    answer = null;
+  $("ask-cancel").onclick = () => $("ask").close();
+  $("ask").querySelector("form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const run = answering;
+    $("ask-error").hidden = true;
+    $("ask-ok").disabled = true;
+    try {
+      await run({ name: $("ask-name").value.trim(), folder: $("ask-folder").value });
+      if (answering === run) $("ask").close();
+    } catch (error) {
+      $("ask-error").textContent = why(error);
+      $("ask-error").hidden = false;
+      $("ask-name").focus();
+    }
+    $("ask-ok").disabled = false;
   });
+  const taken = (what, where) => ({ why: `There is already a ${what} with that name ${where}.` });
   /** Every folder a thing may go in, as `{ id, path }`, without the ones in `except` and what is in them. */
   function places(except = null) {
     const all = [{ id: "", path: "Files" }];
@@ -399,27 +451,46 @@
   }
 
   // ---- What is done to files and folders
-  async function renameFile(row) {
-    const said = await ask({ title: "Rename", name: row.fields.name, ok: "Rename" });
-    if (said?.name && said.name !== row.fields.name) await act(() => molten.move("File", row.id, "rename", { name: said.name }, { optimistic: (f) => ({ ...f, name: said.name }) }));
+  function renameFile(row) {
+    ask({ title: "Rename", name: row.fields.name, ok: "Rename", run: async ({ name }) => {
+      if (name === row.fields.name) return;
+      if (fileThere(name, placed(row.fields.folder), row.id)) throw taken("file", "here");
+      await molten.move("File", row.id, "rename", { name }, { optimistic: (f) => ({ ...f, name }) });
+    } });
   }
-  async function moveFile(row) {
-    const said = await ask({ title: `Move ${row.fields.name}`, ok: "Move here", places: places(), place: placed(row.fields.folder) });
-    if (said && said.folder !== placed(row.fields.folder)) await act(() => molten.move("File", row.id, "move_to", { folder: said.folder }, { optimistic: (f) => ({ ...f, folder: said.folder }) }));
+  function moveFile(row) {
+    ask({ title: `Move ${row.fields.name}`, ok: "Move here", places: places(), place: placed(row.fields.folder), run: async ({ folder }) => {
+      if (folder === placed(row.fields.folder)) return;
+      if (fileThere(row.fields.name, folder, row.id)) throw taken("file", "in that folder");
+      await molten.move("File", row.id, "move_to", { folder }, { optimistic: (f) => ({ ...f, folder }) });
+    } });
   }
-  const trash = (row) => act(() => molten.move("File", row.id, "trash", {}, { optimistic: (f) => ({ ...f, status: "Trashed" }) }));
   const restore = (row) => act(() => molten.move("File", row.id, "restore", {}, { optimistic: (f) => ({ ...f, status: "Kept" }) }));
-  async function newFolder() {
-    const said = await ask({ title: "New folder", name: "", ok: "Make folder" });
-    if (said?.name) await act(() => molten.move("Folder", molten.newId(), "add", { name: said.name, parent: at === TRASH ? "" : at }, { optimistic: { status: "Kept", name: said.name, parent: at } }));
+  /** Delete a file. Whoever did it can take it back for a moment, and finds it under "Deleted" after that. */
+  const trash = (row) => act(async () => {
+    await molten.move("File", row.id, "trash", {}, { optimistic: (f) => ({ ...f, status: "Trashed" }) });
+    note(`Deleted ${row.fields.name}`, () => restore(row));
+  });
+  function newFolder() {
+    const parent = at === TRASH ? "" : at;
+    ask({ title: "New folder", name: "", ok: "Make folder", most: 60, run: async ({ name }) => {
+      if (folderThere(name, parent)) throw taken("folder", "here");
+      await molten.move("Folder", molten.newId(), "add", { name, parent }, { optimistic: { status: "Kept", name, parent } });
+    } });
   }
-  async function renameFolder(folder) {
-    const said = await ask({ title: "Rename folder", name: folder.fields.name, ok: "Rename" });
-    if (said?.name && said.name !== folder.fields.name) await act(() => molten.move("Folder", folder.id, "rename", { name: said.name }, { optimistic: (f) => ({ ...f, name: said.name }) }));
+  function renameFolder(folder) {
+    ask({ title: "Rename folder", name: folder.fields.name, ok: "Rename", most: 60, run: async ({ name }) => {
+      if (name === folder.fields.name) return;
+      if (folderThere(name, placed(folder.fields.parent), folder.id)) throw taken("folder", "here");
+      await molten.move("Folder", folder.id, "rename", { name }, { optimistic: (f) => ({ ...f, name }) });
+    } });
   }
-  async function moveFolder(folder) {
-    const said = await ask({ title: `Move ${folder.fields.name}`, ok: "Move here", places: places(folder.id), place: placed(folder.fields.parent) });
-    if (said && said.folder !== placed(folder.fields.parent)) await act(() => molten.move("Folder", folder.id, "move_to", { parent: said.folder }, { optimistic: (f) => ({ ...f, parent: said.folder }) }));
+  function moveFolder(folder) {
+    ask({ title: `Move ${folder.fields.name}`, ok: "Move here", places: places(folder.id), place: placed(folder.fields.parent), run: async ({ folder: parent }) => {
+      if (parent === placed(folder.fields.parent)) return;
+      if (folderThere(folder.fields.name, parent, folder.id)) throw taken("folder", "in that folder");
+      await molten.move("Folder", folder.id, "move_to", { parent }, { optimistic: (f) => ({ ...f, parent }) });
+    } });
   }
   /** A folder that goes takes nothing with it: what was in it moves up to where the folder was. */
   async function dropFolder(folder) {
@@ -475,47 +546,72 @@
     });
   }
 
-  const queue = []; // { file, folder, li, bar, state }
+  const queue = []; // { file, folder, li }
   let sendingNow = false;
   function enqueue(list) {
-    if (!mayAdd) return;
-    const folder = at === TRASH ? "" : at;
+    if (!mayAdd) return note("You can look at and download files here, not add them.");
+    if (at === TRASH) return note("Go back to Files to add files.");
     for (const file of list) {
-      const bar = el("progress", { max: 1, value: 0 });
-      const state = el("small", { className: "quiet", textContent: sized(file.size) });
-      const li = el("li", {}, el("span", { className: "name", textContent: file.name }), state, bar);
+      const li = el("li");
       li.dataset.sending = file.name;
       $("queue").append(li);
-      const entry = { file, folder, li, bar, state };
+      const entry = { file, folder: at, li };
       if (file.size > MOST) refuse(entry, `${file.name} is ${sized(file.size)}. A file can be up to 8 MB.`);
-      else queue.push(entry);
+      else wait(entry);
     }
-    $("sending").hidden = false;
     if (!sendingNow) sendAll();
+    else titled();
   }
-  function refuse(entry, why) {
-    entry.bar.remove();
+  /** The panel says what is in it: files on their way, or only ones that did not go. */
+  function titled() {
+    $("sending").hidden = $("queue").children.length === 0;
+    $("sending-title").textContent = sendingNow || queue.length > 0 ? "Uploading" : "Not uploaded";
+  }
+  /** Put a file in line, with a bar for how far it is. */
+  function wait(entry) {
+    entry.bar = el("progress", { max: 1, value: 0 });
+    delete entry.li.dataset.failed;
+    entry.li.replaceChildren(el("span", { className: "name", textContent: entry.file.name }), el("small", { className: "quiet", textContent: sized(entry.file.size) }), entry.bar);
+    queue.push(entry);
+  }
+  /** Say why a file did not go. One that may go another time, as when the connection was lost, can be tried again. */
+  function refuse(entry, reason, again = false) {
     entry.li.dataset.failed = "";
-    const dismiss = el("button", { className: "plain", textContent: "Dismiss", onclick: () => { entry.li.remove(); $("sending").hidden = $("queue").children.length === 0; } });
-    entry.state.replaceWith(dismiss);
-    entry.li.append(el("span", { className: "error", textContent: why }));
+    const acts = el("span", { className: "acts" });
+    if (again) acts.append(el("button", { className: "plain", textContent: "Try again", onclick: () => { wait(entry); if (!sendingNow) sendAll(); else titled(); } }));
+    acts.append(el("button", { className: "plain", textContent: "Dismiss", onclick: () => { entry.li.remove(); titled(); } }));
+    entry.li.replaceChildren(el("span", { className: "name", textContent: entry.file.name }), acts, el("span", { className: "error", textContent: reason }));
   }
   async function sendAll() {
     sendingNow = true;
+    titled();
     while (queue.length > 0) {
       const entry = queue.shift();
       try {
         await send(entry);
         entry.li.remove();
       } catch (error) {
-        refuse(entry, error?.why ?? "It could not be sent.");
+        const offline = error?.code === "offline" || !error?.status;
+        refuse(entry, offline ? "Could not upload. Check your connection." : why(error), true);
       }
     }
     sendingNow = false;
-    $("sending").hidden = $("queue").children.length === 0;
+    titled();
   }
-  async function send({ file, folder, bar }) {
-    const name = file.name.slice(0, 120) || "file";
+  /** A name for a new file that no file in its folder has: "notes.md", then "notes (2).md". */
+  const claimed = new Set(); // "<folder>/<name>" of what this page sent, until the records say so too
+  function free(name, folder) {
+    const dot = name.lastIndexOf(".");
+    const [stem, end] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ""];
+    let made = name;
+    for (let n = 2; fileThere(made, folder) || claimed.has(`${folder}/${made.toLowerCase()}`); n++) made = `${stem.slice(0, 120 - end.length - 6)} (${n})${end}`;
+    claimed.add(`${folder}/${made.toLowerCase()}`);
+    return made;
+  }
+  async function send(entry) {
+    const { file, folder, bar } = entry;
+    // The name is found once, so that another try is the same file and not one more.
+    const name = (entry.name ??= free(file.name.slice(0, 120) || "file", folder));
     const bytes = new Uint8Array(await file.arrayBuffer());
     const kind = file.type || (isMarkdown({ kind: "", name }) ? "text/markdown" : "");
     const about = { kind, name, parts: 1, size: bytes.length };
@@ -543,14 +639,17 @@
   // Files that are dragged onto the page land in the folder that is open.
   let over = 0;
   const carriesFiles = (event) => [...(event.dataTransfer?.types ?? [])].includes("Files");
+  const takes = () => mayAdd && at !== TRASH;
   addEventListener("dragenter", (event) => {
-    if (!mayAdd || !carriesFiles(event)) return;
+    if (!carriesFiles(event)) return;
     event.preventDefault();
+    if (!takes()) return;
     over++;
-    $("veil").textContent = `Drop to add to ${at === TRASH ? "Files" : pathOf(at)}`;
+    $("veil").textContent = `Drop to add to ${pathOf(at)}`;
     $("veil").hidden = false;
   });
-  addEventListener("dragover", (event) => { if (mayAdd && carriesFiles(event)) event.preventDefault(); });
+  // Whoever may not add is still heard, so that the frame does not go to the file that was dropped.
+  addEventListener("dragover", (event) => { if (carriesFiles(event)) { event.preventDefault(); if (!takes()) event.dataTransfer.dropEffect = "none"; } });
   addEventListener("dragleave", () => { if (--over <= 0) { over = 0; $("veil").hidden = true; } });
   addEventListener("drop", (event) => {
     if (!carriesFiles(event)) return;
@@ -572,6 +671,7 @@
     const inline = (s) => esc(s)
       .replace(/`([^`]+)`/g, "<code>$1</code>")
       .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+      .replace(/~~([^~]+)~~/g, "<del>$1</del>")
       .replace(/(^|[\s(])\*([^*\s][^*]*)\*/g, "$1<em>$2</em>")
       .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
     const out = [];
@@ -593,6 +693,16 @@
         out.push(`<pre><code>${esc(code.join("\n"))}</code></pre>`);
         continue;
       }
+      // A table: lines of cells between bars, the second of them a rule of dashes.
+      if (/^\s*\|.*\|\s*$/.test(line) && /^\s*\|[\s:|-]+\|\s*$/.test(lines[i + 1] ?? "")) {
+        flush();
+        const cells = (l) => l.trim().slice(1, -1).split("|").map((c) => inline(c.trim()));
+        const rows = [];
+        for (let j = i + 2; j < lines.length && /^\s*\|.*\|\s*$/.test(lines[j]); j++) rows.push(lines[j]);
+        out.push(`<div class="wide"><table><thead><tr>${cells(line).map((c) => `<th>${c}</th>`).join("")}</tr></thead><tbody>${rows.map((r) => `<tr>${cells(r).map((c) => `<td>${c}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`);
+        i += 1 + rows.length;
+        continue;
+      }
       const head = /^(#{1,4})\s+(.*)$/.exec(line);
       const item = /^\s*(?:([-*+])|(\d+)[.)])\s+(.*)$/.exec(line);
       if (head) { flush(); out.push(`<h${head[1].length}>${inline(head[2])}</h${head[1].length}>`); }
@@ -600,7 +710,8 @@
         const kind = item[1] ? "ul" : "ol";
         if (para.length || (list && list !== kind)) flush();
         if (!list) { out.push(`<${kind}>`); list = kind; }
-        out.push(`<li>${inline(item[3])}</li>`);
+        const box = /^\[([ xX])\]\s+(.*)$/.exec(item[3]);
+        out.push(box ? `<li class="check">${box[1] === " " ? "\u2610" : "\u2611"} ${inline(box[2])}</li>` : `<li>${inline(item[3])}</li>`);
       }
       else if (/^>\s?/.test(line)) { flush(); out.push(`<blockquote>${inline(line.replace(/^>\s?/, ""))}</blockquote>`); }
       else if (/^\s*([-*_])\s*\1\s*\1[\s\-*_]*$/.test(line)) { flush(); out.push("<hr>"); }
@@ -616,12 +727,14 @@
     showing = null;
     if (!$("viewer").open) $("viewer").showModal();
     redrawViewer();
+    remember();
   }
   function closeViewer() {
     if ($("viewer").open) $("viewer").close();
   }
   $("viewer").addEventListener("close", () => {
     viewing = null;
+    remember();
     showing = null;
     $("shown").replaceChildren();
     for (const url of urls) URL.revokeObjectURL(url);
@@ -637,6 +750,11 @@
     $("viewer-about").textContent = [f.kind || "file", sized(f.size), `added by ${who(f.owner)}`, when(f.created), f.status === "Trashed" ? "deleted" : pathOf(placed(f.folder))].join(" · ");
     const gone = f.status === "Trashed";
     $("v-rename").hidden = $("v-move").hidden = $("v-delete").hidden = gone || !mayChange(row);
+    $("v-restore").hidden = !gone || !mayChange(row);
+    $("v-restore").onclick = () => restore(row);
+    // A file that somebody deleted while it was open here is said to be gone, to those who cannot have it back.
+    const lost = gone && !mayChange(row);
+    $("v-download").hidden = lost;
     const around = listed();
     const i = around.findIndex((r) => r.id === row.id);
     $("prev").disabled = i <= 0;
@@ -649,12 +767,13 @@
     $("v-delete").onclick = async () => { await trash(row); closeViewer(); };
 
     // The bytes are drawn once for each state of them: a new name or folder draws nothing again.
-    const state = `${row.id}:${f.size}:${f.parts === 0 ? row.position : 0}`;
+    const state = lost ? `${row.id}:gone` : `${row.id}:${f.size}:${f.parts === 0 ? row.position : 0}`;
     if (showing === state) return;
     showing = state;
-    const as = showsAs(f);
+    const as = lost ? "gone" : showsAs(f);
     const shown = $("shown");
     shown.dataset.as = as;
+    if (lost) return shown.replaceChildren(none("This file was deleted."));
     if (as === "none") return shown.replaceChildren(none("There is no preview for this kind of file.", el("button", { textContent: "Download", onclick: () => download(row) })));
     const waiting = none("Opening…");
     shown.replaceChildren(waiting);
@@ -689,6 +808,7 @@
     } else {
       const text = (await blob.slice(0, 600_000).text()) + (blob.size > 600_000 ? "\n\n… the rest is in the download." : "");
       if (showing !== state) return;
+      if (text === "") return shown.replaceChildren(none("This file is empty."));
       shown.replaceChildren(as === "markdown" ? el("article", { innerHTML: markdown(text) }) : el("pre", { textContent: text }));
     }
   }
@@ -702,18 +822,21 @@
   for (const dialog of [$("viewer"), $("ask")]) dialog.addEventListener("click", (event) => { if (event.target === dialog) dialog.close(""); });
 
   // ---- The records, and what another page asked to be shown
-  let wanted = null; // { file } or { folder }, until the records that say where it is have come
+  // Where the viewer was before a reload, unless another page sends them somewhere now.
+  const before = await molten.kept?.().catch(() => null);
+  let wanted = before && typeof before === "object" ? { file: before.file, folder: before.at, quiet: true } : null; // { file } or { folder }, until the records that say where it is have come
+  if (before?.order === "new") $("by-new").click();
   function arrive() {
     if (!wanted || !loaded.files || !loaded.folders) return;
-    const { file, folder } = wanted;
+    const { file, folder, quiet } = wanted;
     wanted = null;
     const row = typeof file === "string" ? rowOf(file) : null;
     if (row && row.fields.status !== "Sending") {
-      go(row.fields.status === "Trashed" ? (mayOrganise ? TRASH : "") : placed(row.fields.folder));
+      go(row.fields.status === "Trashed" ? (mayChange(row) ? TRASH : "") : placed(row.fields.folder));
       return view(row.id);
     }
-    if (typeof folder === "string" && folderOf(folder)) return go(folder);
-    if (file || folder) fail({ why: "That file is not here any more." });
+    if (typeof folder === "string" && (folderOf(folder) || (folder === TRASH && deleted().length > 0))) return go(folder);
+    if ((file || folder) && !quiet) fail({ why: "That file is not here any more." });
   }
   molten.watch("Folder", (rows) => {
     folders = rows.filter((r) => r.fields.status === "Kept");

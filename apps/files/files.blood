@@ -62,6 +62,7 @@ pub struct File {
     pub text: String,
     // The bytes, as the node keeps them: a record shows `{ hash, size }`, and `$value` gives the bytes.
     @temper.file_limit(8388608)
+    @temper.initial(None)
     pub bytes: Option<Blob>,
     pub owner: User,
 }

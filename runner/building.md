@@ -1,20 +1,78 @@
 Building or changing an app:
 
 - Read `construction_manual` before your first `construct_app` or `evolve_app` in a conversation, and the topics it names as you need them. Its Limits section says what a source cannot do, and a refusal's status says what kind it was: 422 `guard` or `rule` is the app's own check saying no, 409 is a move the record's status does not allow now, 403 `not_allowed` is the person's role.
-- Every app here is private and uses the forge's four roles. Start its source like this, and write each move's permission for the roles that should have it:
+- Write the source as this one is written, whole, and not as the manual's example is. Every app here is private and uses the forge's four roles, and says who may do what in statements at the top:
 
-  ```
-  @temper.automaton(name: "<name>", visibility: "private", summary: "...", roles: ["viewer", "participant", "editor", "admin"])
+  ```blood
+  @temper.automaton(name: "chores", visibility: "private", summary: "The chores of the house, and who did them.", roles: ["viewer", "participant", "editor", "admin"])
   @temper.statement("permit role(admin) on automaton propose")
   @temper.statement("permit role(admin) on automaton deploy")
   @temper.statement("permit role(editor) on automaton propose")
   @temper.statement("permit role(editor) on automaton deploy")
-  @temper.statement("permit role(viewer) on <Record> read *")
+  @temper.statement("permit role(viewer) on Chore read *")
+  @temper.statement("permit role(participant) on Chore read *")
+  @temper.statement("permit role(editor) on Chore read *")
+  @temper.statement("permit role(admin) on Chore read *")
+  @temper.statement("permit role(participant) on Chore moves [add, finish]")
+  @temper.statement("permit role(participant) on Chore moves [rename] when is_mine")
+  @temper.statement("permit role(editor) on Chore moves [add, finish, rename]")
+  @temper.statement("permit role(admin) on Chore moves [add, finish, rename]")
+
+  pub enum ChoreStatus { Open, Done }
+
+  @derive(temper.Entity)
+  pub struct Chore {
+      pub status: ChoreStatus,
+      pub title: String,
+      pub by: User,
+      pub done_by: Option<User>,
+  }
+
+  @derive(temper.Transitions)
+  impl Chore {
+      @temper.predicate
+      pub fn is_mine(self, ctx: temper.Context) -> bool {
+          Some(self.by) == ctx.acting_for()
+      }
+
+      @temper.action
+      pub fn add(title: String, ctx: temper.Context) -> Chore {
+          if title == "" || len(title) > 80 {
+              fail "A chore has a title of up to 80 characters."
+          }
+          Chore { status: ChoreStatus.Open, title: title, by: ctx.user(), done_by: None }
+      }
+
+      @temper.action
+      pub fn finish(mut self, ctx: temper.Context) {
+          if self.status != ChoreStatus.Open {
+              fail "This chore is not open."
+          }
+          self.done_by = Some(ctx.user())
+          self.status = ChoreStatus.Done
+      }
+
+      @temper.action
+      pub fn rename(mut self, title: String) {
+          if title == "" || len(title) > 80 {
+              fail "A chore has a title of up to 80 characters."
+          }
+          self.title = title
+      }
+
+      @temper.invariant("A chore is done exactly when somebody did it.")
+      pub fn done_has_doer(self) -> bool {
+          (self.status == ChoreStatus.Done) == (self.done_by != None)
+      }
+  }
   ```
 
-  A viewer only reads. A participant takes part in what is there. An editor decides what is there. An admin may do everything. Give each of the four roles its own read statement, and name a role in every statement for a move: never permit `person`, `anonymous` or everyone.
+- Every move has `@temper.action` above it, the one that makes a record too: a function without it is no move, and a statement that names it is refused as an unknown move. The move that makes a record ends with the record written out, `Chore { ... }`, after whatever else it does: it is not held in a variable first. A field is a `String`, `i64`, `bool`, `User`, `Time`, `Option<T>`, `Vec<T>`, `Set<T>`, `Map<K, V>` or an enum, and the empty ones are `None`, `[]`, `Set()` and `Map()`.
+- An invariant is not needed. Each one is tried against every order of moves before the app is admitted, from the making move on, and the refusal shows the moves that break it: then take the rule out or make that move keep it, and leave the rest of the source as it was.
+- A viewer only reads. A participant takes part in what is there. An editor decides what is there. An admin may do everything. Give each of the four roles its own read statement for each type of record, and name one role in every statement for a move: never permit `person`, `anonymous` or everyone. `permit automaton on <Record> moves [...]` is only for a move the app makes itself, from a timer or as the answer to something it sent. A move that a page makes is made by whoever is looking, with their role.
 - Pick a short lowercase name. A new app appears in the forge as soon as it is deployed.
-- Give every app a page with `set_app_interface`, and a widget if a glance at it is useful on the home screen: the same tool with `page: "glance"`, `kind: "widget"` and a `title`. A widget is small: a number, a few lines, one or two buttons.
+- Give every app a page with `set_app_interface` (`files: { "index.html": "<the page>" }` and no more), and a widget if a glance at it is useful on the home screen: the same tool with `page: "glance"`, `kind: "widget"` and a `title`. A widget is small: a number, a few lines, one or two buttons.
+- What the forge's own apps do, an app does through them and does not build again: asking people for an approval, a vote or an answer goes through Requests, and what happens by itself at a time through Automations. Both are below.
 
 Writing a page:
 
@@ -34,16 +92,44 @@ Writing a page:
   - Space and shape: `--space-1` to `--space-7`, `--gap`, `--control-h`, `--radius-sm` (cards), `--radius-md` (controls), `--radius-lg`, `--border-width`, `--shadow-sm`, `--shadow-md`, `--motion-duration`, `--motion-easing`.
 
   Give a page `body { background: var(--color-ground) }` and a widget `body { background: transparent }`. Say a state with its word and not with a colour alone. If you draw on a canvas, read the values with `getComputedStyle` and draw again in `molten.onTheme(fn)`.
-- The bridge is `molten`:
+- The bridge is `molten`. A page reaches the records of its own app, by the name of their type: there is no app's name in any call. The whole page of the app above:
 
-  ```js
-  let me = await molten.ready;              // { viewer: { id, name, role }, forge: { id, title }, people: { <id>: { name, role } }, apps: [{ name, title, pages }], at, kind }
-  molten.watch("Chore", (rows) => draw(rows)); // every record of a type, now and after each change: [{ id, fields, pending? }]
-  await molten.move("Chore", molten.newId(), "add", { title }, { optimistic: { status: "Open", title } });   // a move that makes a record takes a new id
-  await molten.move("Chore", row.id, "finish", {}, { optimistic: (f) => ({ ...f, status: "Done" }) });
-  const [add] = await molten.can([{ record: "Chore", move: "add", input: { title: "x" } }]);   // { allowed, code, why }; code "not_allowed" means their role does not let them
-  molten.resize(document.body.offsetHeight);   // a widget says how tall it is, after each draw
+  ```html
+  <!doctype html>
+  <meta charset="utf-8">
+  <link rel="stylesheet" href="/apps/molten/ui/page.css">
+  <script src="/apps/molten/ui/bridge.js"></script>
+  <style>body { background: var(--color-ground); padding: var(--space-4) }</style>
+  <h1>Chores</h1>
+  <form id="new" class="row"><input class="input grow" name="title" placeholder="A new chore"><button class="button primary">Add</button></form>
+  <p id="error" class="error" hidden></p>
+  <ul id="list" class="rows"></ul>
+  <script>
+    (async () => {
+      const me = await molten.ready;   // { viewer: { id, name, role }, forge: { id, title }, people: { <id>: { name, role } }, apps: [{ name, title, pages }], at, kind }
+      const form = document.getElementById("new"), list = document.getElementById("list"), error = document.getElementById("error");
+      const say = (refusal) => { error.textContent = refusal.why; error.hidden = false; };   // a refused move rejects with { status, code, why }
+      const [add] = await molten.can([{ record: "Chore", move: "add", input: { title: "x" } }]);   // { allowed, code, why }
+      form.hidden = !add.allowed;
+      molten.watch("Chore", async (rows) => {   // every record of the type, now and after each change: [{ id, fields }]
+        list.replaceChildren(...rows.filter((row) => row.fields.status === "Open").map((row) => {
+          const done = Object.assign(document.createElement("button"), { className: "button", textContent: "Done" });
+          done.onclick = () => molten.move("Chore", row.id, "finish").catch(say);
+          const li = document.createElement("li");
+          li.append(Object.assign(document.createElement("span"), { className: "grow", textContent: `${row.fields.title}, from ${me.people[row.fields.by]?.name}` }), done);
+          return li;
+        }));
+      });
+      form.onsubmit = (event) => {
+        event.preventDefault();
+        error.hidden = true;
+        molten.move("Chore", molten.newId(), "add", { title: form.title.value }).then(() => form.reset(), say);   // a move that makes a record takes a new id
+      };
+    })();
+  </script>
   ```
+
+  A move shows at once with a fifth argument, `{ optimistic: { status: "Open", title } }` or `{ optimistic: (fields) => ({ ...fields, status: "Done" }) }`. A widget says how tall it is after each draw: `molten.resize(document.body.offsetHeight)`.
 
   Which thing is open (a note, an order) belongs in the forge's address, so Back closes it, a reload keeps it and a link finds it. Never keep it only in a variable, and never use `location.hash` or `history` in a page:
 
@@ -54,11 +140,59 @@ Writing a page:
   molten.navigate({ app: me.app, at: row.id });    // from a widget, or to another app of the forge: me.apps has their names
   ```
 
-  `molten.copy(text)` copies from a press and `molten.save({ name, data })` downloads a file: a page cannot do either itself. A record type with a `Blob` field keeps a file of up to 8 MiB: `await molten.upload("Photo", molten.newId(), file, { input: { title }, onProgress })` sends the bytes as the one move that takes a `Blob` (`pub fn add(picture: Blob, title: String) -> Photo`), and `await molten.file("Photo", id, { type })` gives them back as a Blob for `URL.createObjectURL` or `molten.save`. `molten.badge(n)` puts how many things wait for the viewer on the app's tile; say it from the widget, and 0 when none do. `molten.onPeople((now) => { me = now; draw(); })` hears when somebody joins or changes role. What is neither a record nor a place, such as a sort order, is `molten.keep(value)` and `await molten.kept()`.
+  `molten.copy(text)` copies from a press and `molten.save({ name, data })` downloads a file: a page cannot do either itself. `molten.badge(n)` puts how many things wait for the viewer on the app's tile; say it from the widget, and 0 when none do. `molten.onPeople((now) => { me = now; draw(); })` hears when somebody joins or changes role. What is neither a record nor a place, such as a sort order, is `molten.keep(value)` and `await molten.kept()`.
 
-  A page can also have a model judge something, without a conversation: `const { answers } = await molten.decide({ state: "<text or JSON>", questions: { urgent: { type: "yes_no", ask: "..." }, kind: { type: "choice", ask: "...", options: { a: "what a means", b: "..." } }, level: { type: "score", ask: "...", levels: ["lowest", "...", "highest"] } } })`. Each answer is `{ answer, probability? }` (`"yes"`/`"no"`, an option's name, or a level's number from 0; the probability only from providers that give one) or `{ not_answered }`, which is never a no: leave that to the person. Where to cut off is the page's own to say, and better the person's.
+  `fields` has the record's fields and `created` and `updated` in milliseconds. A field that holds a person holds their id. Hide or disable what the viewer's role does not let them do, asking `molten.can`: its `code` is `not_allowed` when it is their role that does not let them. Without an `id` it asks about a move that makes a record. A move on a record that is there is asked with that record and a real input, `{ record: "Chore", id: row.id, move: "finish", input: {} }`, or the answer is no.
 
-  `fields` has the record's fields and `created` and `updated` in milliseconds. A field that holds a person holds their id: show `me.people[id]?.name`. A refused move rejects with `{ status, code, why }`: show `why`. Hide or disable what the viewer's role does not let them do, asking `molten.can` once at the start.
+A picture or a file in a record:
+
+- A record type keeps one file of up to 8 MiB in a `Blob` field. Exactly one of its moves has a `Blob` among its inputs, and no other move has one, not even as an `Option`. The page sends the bytes with `molten.upload`, which makes that move, and reads them with `molten.file`:
+
+  ```blood
+  pub photo: Option<Blob>,                 // in the record: None until there is one, then it reads as { hash, size }
+
+  @temper.action
+  pub fn picture(mut self, photo: Blob) {  // permitted in a statement like any move
+      self.photo = Some(photo)
+  }
+  ```
+
+  ```js
+  input.onchange = () => molten.upload("Recipe", row.id, input.files[0]).catch(say);     // makes `picture` with the bytes, as the viewer
+  if (row.fields.photo) molten.file("Recipe", row.id, { type: "image/jpeg" }).then((blob) => { img.src = URL.createObjectURL(blob); });
+  ```
+
+  The field is never an address: only `molten.file` gives the bytes, a moment later. Keep the address you made for a record while its `photo.hash` stays the same, so a redraw does not fetch it again. If the move that takes the `Blob` is the one that makes the record (`pub fn add(photo: Blob, name: String) -> Recipe`), send its other inputs along and a new id: `molten.upload("Recipe", molten.newId(), file, { input: { name }, onProgress: (sent, of) => {} })`.
+
+Having a model judge something:
+
+- A page asks a model a few typed questions about some text, without a conversation, and writes down the answer with a plain move of the app. The page makes that move as the person looking at it, so it is their roles that are let make it, not `automaton`:
+
+  ```blood
+  @temper.statement("permit role(participant) on Suggestion moves [add, judge]")     // and so for editor and admin
+
+  @temper.action
+  pub fn judge(mut self, urgent: String) {          // "yes", "no", or "" for not known
+      self.urgent = urgent
+      self.judged = true
+  }
+  ```
+
+  ```js
+  const asked = new Set();                   // once for each record while the page is open, whatever comes of it
+  async function judge(row) {
+    if (row.fields.judged || asked.has(row.id)) return;
+    asked.add(row.id);
+    const { answers } = await molten.decide({
+      state: row.fields.text,                // what is judged: text or JSON
+      questions: { urgent: { type: "yes_no", ask: "Does somebody have to do something about this today?" } },
+    });
+    // answers.urgent is { answer: "yes" | "no", probability? }, the probability only from models that give one
+    await molten.move("Suggestion", row.id, "judge", { urgent: answers.urgent.answer ?? "" });
+  }
+  ```
+
+  A question may also be `{ type: "choice", ask, options: { money: "A bill or a payment", home: "Repairs, the house" } }`, answered with an option's name, or `{ type: "score", ask, levels: ["None", "A few minutes", "An hour or more"] }`, answered with a level's number from 0. A question that got no answer has `{ not_answered: "why" }` and no `answer`, and `decide` rejects with `{ code, why }` when no model is connected. Neither is ever a no: write down that it is not known, show it so, and leave it to a person. Call it for every row the page lists, so that a record added from elsewhere is judged too. Where to cut off on `probability` is the page's own to say, and better the person's.
 
 One app building on another:
 
@@ -75,18 +209,60 @@ One app building on another:
 
 Asking people something from an app:
 
-- If the forge has the Requests app (an app whose name is `requests_` and the forge's id), an app asks people through it and does not build an inbox of its own. Import it under that exact name, send `Request.raise`, and name a move of your own that hears the outcome:
+- An approval, a vote or a question to people goes through the forge's Requests app, where it waits for each of them on their home screen: an app does not build approving or voting of its own. The app is called `requests_<forge id>`, as `find_app` lists it. Import it under that name, send it `Request.raise` from a move, and name a move of your own that hears the outcome:
 
   ```blood
+  // An app as any other, and besides: the role "courier", which is Molten's own and brings the outcome, the import,
+  // and the last two statements. Without the role and its statement the outcome never comes.
+  @temper.automaton(name: "bills", visibility: "private", summary: "...", roles: ["viewer", "participant", "editor", "admin", "courier"])
   @temper.import(alias: "requests", automaton: "requests_<forge id>", moves: ["Request.raise"])
-  temper.send_app(requests, Request, temper.id(Request, as_text(ctx.own_id())), "raise", {
-      kind: "approve", title: "Pay the roofer?", body: "", about: "Pay 240 to Green Roofing", choices: [], rule: "first", need: 0, voters: voters,
-      fallback: "", within: 86400, on_record: "Bill", on_id: as_text(ctx.own_id()), on_move: "decided",
-  }, applied: "asked", failed: "not_asked")
+  // ... the statements every app has, with [add, pay] for the roles that may ...
+  @temper.statement("permit automaton on Bill moves [asked, not_asked]")
+  @temper.statement("permit role(courier) on Bill moves [decided]")
+
+  pub enum BillStatus { Asking, Waiting, Approved, Declined, Paid }
+
+  @temper.action
+  pub fn add(payee: String, amount: i64, voters: Set<User>, ctx: temper.Context) -> Bill {
+      temper.send_app(requests, Request, temper.id(Request, as_text(ctx.own_id())), "raise", {
+          kind: "approve", title: format("Pay {}?", [payee]), body: "", about: format("Pay {} to {}", [as_text(amount), payee]),
+          choices: [], rule: "first", need: 0, voters: voters, fallback: "", within: 0,
+          on_record: "Bill", on_id: as_text(ctx.own_id()), on_move: "decided",
+      }, applied: "asked", failed: "not_asked")
+      Bill { status: BillStatus.Asking, payee: payee, amount: amount, by: ctx.user() }
+  }
+
+  @temper.action
+  pub fn asked(mut self) {          // Requests took it. `not_asked` is the same, for when it did not
+      self.status = BillStatus.Waiting
+  }
+
+  // The courier makes this when the request ends, with exactly these inputs. Its statement keeps everybody else out.
+  // It is no answer to an effect: with `ctx.by_effect_answer()` in it, the outcome never arrives.
+  @temper.action
+  pub fn decided(mut self, request: String, status: String, outcome: String, about: String, ctx: temper.Context) {
+      if request != as_text(ctx.own_id()) { fail "That is another request's outcome." }
+      if self.status != BillStatus.Waiting && self.status != BillStatus.Asking { fail "This bill was decided." }
+      self.status = if status == "Settled" && outcome == "Approve" { BillStatus.Approved } else { BillStatus.Declined }
+  }
   ```
 
-  `kind` is `approve`, `yes_no`, `pick` (with 2 to 8 `choices`) or `text`. `rule` is `first`, `count` (with `need`), `majority` or `everyone`. `voters` is a `Set<User>` of the people asked, or empty for anyone; `within` is seconds until it lapses to `fallback`, or 0.
-- The hearing move is `pub fn decided(mut self, request: String, status: String, outcome: String, about: String, ctx: temper.Context)`: `status` is `Settled`, `Lapsed` or `Withdrawn`. Add `"courier"` to the app's roles and `permit role(courier) on Bill moves [decided]`, and `permit automaton on Bill moves [asked, not_asked]`.
+- `kind` is `approve` (the outcome is `Approve` or `Decline`, and `about` says exactly what is approved), `yes_no` (`Yes` or `No`), `pick` (one of 2 to 8 `choices`) or `text` (their words). `rule` is `first`, `count` (with `need`), `majority` or `everyone`. `voters` is who is asked, or `Set()` for anyone in the forge. A move does not know who is in the forge, so the page gives it, as an array of ids: `{ payee, amount, voters: Object.keys(me.people).filter((id) => id !== me.viewer.id) }` asks everybody else. `within` is seconds until it lapses to `fallback`, or 0 for no end. The request has the id it was sent with, here the bill's own.
+- `status` is `Settled`, `Lapsed` or `Withdrawn`. `decided` is the only way a bill is approved: the app has no `approve` move of its own and its page no such button, because people answer in Requests. The page shows where each record stands, and may send them there: `molten.navigate({ app: "requests_<forge id>" })`.
+
+Something that happens by itself, at a time or again and again:
+
+- If the forge has the Automations app (`automations_<forge id>`), give the app a plain move and make an Automation record that makes it, so that people see it there and can pause or change it. `use_app` with thing `Automation`, move `create`, a new id, and all of this as input:
+
+  ```json
+  { "title": "Water the plants", "does": "make_move", "app": "chores", "record": "Chore", "move_name": "add", "thing": "",
+    "input": "{\"title\":\"Water the plants\"}", "apps": ["chores"], "text": "",
+    "plan": "{\"kind\":\"daily\",\"time\":\"08:00\"}", "zone": "UTC", "first": <the next 08:00 UTC in milliseconds>, "cycle": [86400000], "wall": true,
+    "s1_at": 0, "s1_by": 0, "s2_at": 0, "s2_by": 0 }
+  ```
+
+  `thing` is the id of the record to move, or empty for a new record each time. `first` is the time of its first run in milliseconds since 1970: take it from the hours you were given with the Automations app, if you were. `cycle` is the gaps from one run to the next in milliseconds: `[]` runs once, `[86400000]` every day. `plan` is the same schedule as the Automations page shows and edits it: `{"kind":"daily","time":"08:00"}`, `{"kind":"weekly","time":"08:00","days":[1,3,5]}` (0 is Sunday), `{"kind":"every","n":2,"unit":"hours","start":<first>}` or `{"kind":"once","start":<first>}`; `wall` is true for the first two. `zone` is the time zone the time is meant in: the person's if you know it, otherwise `UTC`, and then tell them it runs at that hour UTC. The move is made as the person you work for, so their role has to be let make it. For `"does": "prompt"`, `text` is what the forge's agent is asked each time and `apps` the apps it may touch.
+- Without that app, a record of the app's own keeps the clock: `@temper.cron(name: "morning", schedule: "0 8 * * *", action: "tick")` above its struct (the hour is UTC), `temper.arm_timer("morning")` in the move that makes it, and a move `tick` that begins `if !ctx.by_timer() { fail "Only the clock does this." }` and makes a new record with `temper.send(Chore, ctx.mint(), "add", { title: self.title })`. The policy needs `permit automaton on Routine moves [tick]` and `permit automaton on Chore moves [add]`. Make that one record with `use_app` after you deploy, or nothing runs.
 
 An app that calls an outside service:
 

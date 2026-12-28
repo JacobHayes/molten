@@ -1429,7 +1429,7 @@ pub struct Guide {
 impl Guide {
     @temper.action(opening: ["Free"])
     pub fn write(mut self, text: String) {
-        if len(text) > 24000 {
+        if len(text) > 32000 {
             fail "That is too long."
         }
         self.text = text

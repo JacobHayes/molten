@@ -12,6 +12,8 @@
 //   MOLTEN_DECIDE_PROVIDERS  modules that each add a provider of decide calls, with commas between: docs/decide.md
 //   MOLTEN_ALLOW_KINDS    kinds of connection to switch on besides the harness's defaults, as in `codex,acp`
 //   MOLTEN_ALLOW_LOCAL_PROVIDERS  `1` lets a person's connection name a provider on this machine or its network
+//   MOLTEN_RUNNER_REFUSED  a folder that every source the node refuses an agent is written to, with why: for
+//                         working on what agents are told (`e2e/guide-check.mjs`). Nothing is kept if not given
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -35,6 +37,7 @@ const runner = await startRunner({
   sealing: sealingKey(need("MOLTEN_RUNNER_KEY")),
   allow: (process.env.MOLTEN_ALLOW_KINDS ?? "").split(",").map((k) => k.trim()).filter(Boolean),
   localProviders: process.env.MOLTEN_ALLOW_LOCAL_PROVIDERS === "1",
+  refused: process.env.MOLTEN_RUNNER_REFUSED ?? "",
   log: (line) => console.error(`runner: ${line}`),
 });
 for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => runner.stop().then(() => process.exit(0)));

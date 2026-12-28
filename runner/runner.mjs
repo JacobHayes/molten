@@ -17,7 +17,7 @@
 //
 // The model never has that token. It reaches the node's MCP connector through `toolGate`, which adds it.
 import { randomBytes } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -48,10 +48,18 @@ const MAKES = new Set(["construct_app", "replicate_app"]);
  * template's name, which a forge's copy starts with (`machines_<forge id>`).
  */
 const ABOUT_APPS = {
+  requests: (app) => `\`${app}\` is this forge's Requests app. What an app asks of people (an approval, a vote, an answer) it asks through it, by that name, as "Asking people something from an app" shows.`,
+  automations: (app, now) => `\`${app}\` is this forge's Automations app. What should happen at a time or on a schedule is an Automation record in it, as "Something that happens by itself" shows. The next time it is each hour in UTC, as a time in milliseconds: ${hours(now)}.`,
   files: (app) => `In \`${app}\` a small text file is a File record with its whole text in \`text\`: File.write { name, folder, kind, text } makes one under a new id, and File.rewrite { text } changes what it says.`,
   machines: (app) => `In \`${app}\` a Job you ask for (exec, read, write) comes back \`Waiting\` until a person approves it. Say that it waits, and read the job again once they have answered: do not ask again. Its \`workspace\` is the id of a Workspace record that is Open, on a Host that is Live.`,
 };
-export const aboutApps = (apps) => [...apps].flatMap((app) => Object.entries(ABOUT_APPS).filter(([template]) => app === template || app.startsWith(`${template}_`)).map(([, say]) => say(app))).join("\n");
+export const aboutApps = (apps, now = Date.now()) => [...apps].flatMap((app) => Object.entries(ABOUT_APPS).filter(([template]) => app === template || app.startsWith(`${template}_`)).map(([, say]) => say(app, now))).join("\n");
+
+/** The coming 24 full hours, each with its time in milliseconds: a model has no clock and adds long numbers badly. */
+const hours = (now) => Array.from({ length: 24 }, (_, i) => (Math.floor(now / 3_600_000) + 1 + i) * 3_600_000).map((t) => `${new Date(t).toISOString().slice(11, 16)} ${t}`).join(", ");
+
+/** What time it is, for a model that has no clock. */
+const clock = (now = Date.now()) => `It is ${new Date(now).toISOString().slice(0, 16).replace("T", " ")} UTC now, a ${["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][new Date(now).getUTCDay()]}.`;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const short = (text, most) => (text.length > most ? `${text.slice(0, most - 1)}…` : text);
@@ -69,9 +77,10 @@ const nameIn = (source) => {
 /**
  * `tokens.own()` is the runner's token for Molten's own records, and `tokens.agents()` the one it asks the gateway
  * for agents' tokens with. `harness` is `runner/harness/index.mjs` or something that stands in for it, `sealing`
- * the runner's key, `allow` the kinds of connection that are on besides the harness's defaults.
+ * the runner's key, `allow` the kinds of connection that are on besides the harness's defaults, `refused` a folder
+ * that every source the node refuses is written to.
  */
-export async function startRunner({ gateway, mcp, port, tokens, harness, sealing, system = "molten_system", tools = mcp, allow = [], localProviders = false, log = () => {} }) {
+export async function startRunner({ gateway, mcp, port, tokens, harness, sealing, system = "molten_system", tools = mcp, allow = [], localProviders = false, refused = "", log = () => {} }) {
   const stopping = new AbortController();
   const gates = new Map(); // secret -> run context
   const threads = new Map(); // "forge/app/thread" -> Map<run id, row>
@@ -174,6 +183,7 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
     const words = result?.content?.map((c) => c.text ?? "").join("\n") ?? said?.error?.message ?? "";
     if (!result || result.isError) {
       if (makes) await ctx.unbegin(makes);
+      if (refused && (name === "construct_app" || name === "evolve_app")) keepRefused(ctx, makes || about, args.temper, words);
       // The node says in its own words why not. A caller whom the policy does not let is one thing, anything else another.
       if (/bound_to_another_app/.test(words)) {
         const why = "This app would use an app that is not in this forge, and an agent builds only on the apps of its forge.";
@@ -181,6 +191,9 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
         if (result) result.content.push({ type: "text", text: why });
         return said;
       }
+      // The forge took the name, and the node has an app of it that no forge has: a template of the catalog. The
+      // node's own words for that point at a path that no agent has.
+      if (name === "construct_app" && makes && /is here already/.test(words)) return refuse(`The name \`${makes}\` is taken. Pick another.`);
       if (!/not_allowed|NoMatchingPermit|forbid/i.test(words)) {
         note("failed", words);
         // A model that writes source before it has read how gets nowhere by trying again.
@@ -202,7 +215,40 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
       await ctx.arrived(makes);
     }
     if (makes) ctx.apps.add(makes);
+    // The node admits a move that no statement lets anybody make. Nothing says so until a page tries it.
+    if (name === "construct_app" || name === "evolve_app") {
+      const nobody = unpermitted(typeof args.temper === "string" ? args.temper : args.temper?.spec);
+      if (nobody.length > 0) result.content.push({ type: "text", text: `This is deployed, but no statement lets anybody make ${nobody.map((move) => `\`${move}\``).join(", ")}, so every try is refused. Evolve the app with each in a \`moves [...]\` list: of the roles of the people whose page makes it, of \`automaton\` when the app itself makes it, of \`role(courier)\` when it hears a request's outcome.` });
+      const unheard = deaf(typeof args.temper === "string" ? args.temper : args.temper?.spec);
+      if (unheard.length > 0) result.content.push({ type: "text", text: `This is deployed, but ${unheard.map((move) => `\`${move}\``).join(", ")} will never hear a request's outcome: the courier makes it, which is no answer to an effect, so its \`ctx.by_effect_answer()\` check refuses it. Evolve the app with that check taken out of that move.` });
+    }
     return said;
+  }
+
+  /** The moves of a source that the courier is let make and that ask for an effect's answer, which the courier's is not. */
+  function deaf(source) {
+    if (typeof source !== "string") return [];
+    const heard = [...source.matchAll(/@temper\.statement\("permit role\(courier\)[^"]*\bmoves\s*\[([^\]]*)\]/g)].flatMap((m) => m[1].split(",").map((move) => move.trim()));
+    return [...new Set(heard)].filter((move) => new RegExp(`\\bfn\\s+${move}\\s*\\((?:(?!@temper\\.)[^])*?by_effect_answer`).test(source));
+  }
+
+  /** The moves of a source that none of its statements permits. Empty when it cannot be told. */
+  function unpermitted(source) {
+    if (typeof source !== "string" || /moves\s*\*|@temper\.permit\(/.test(source)) return [];
+    const let_ = new Set([...source.matchAll(/@temper\.statement\("permit[^"]*\bmoves\s*\[([^\]]*)\]/g)].flatMap((m) => m[1].split(",").map((move) => move.trim())));
+    const moves = [...source.matchAll(/@temper\.action\s+pub\s+fn\s+(\w+)/g)].map((m) => m[1]);
+    return let_.size === 0 ? [] : [...new Set(moves.filter((move) => !let_.has(move)))];
+  }
+
+  /** For whoever works on what agents are told (`e2e/guide-check.mjs`): a source the node refused, and why. */
+  let refusals = 0;
+  function keepRefused(ctx, app, source, why) {
+    try {
+      mkdirSync(refused, { recursive: true });
+      writeFileSync(join(refused, `${ctx.forge.id}-${app || "app"}-${++refusals}.blood`), `// ${String(why).replace(/\s+/g, " ").slice(0, 600)}\n${typeof source === "string" ? source : source?.spec ?? JSON.stringify(source)}\n`);
+    } catch (error) {
+      log(`a refused source was not kept: ${error.message}`);
+    }
   }
 
   const server = createServer(async (request, response) => {
@@ -362,6 +408,7 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
         `You are working for ${ctx.name}, who is ${role} in the forge "${forge.fields.title}".`,
         wide ? `The apps in this forge: ${[...ctx.apps].join(", ") || "none yet"}.` : `You work in the app \`${app}\` and in no other.`,
         aboutApps(ctx.apps),
+        clock(),
         brief,
       ].filter(Boolean).join("\n\n");
 

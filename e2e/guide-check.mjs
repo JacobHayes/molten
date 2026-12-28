@@ -1,0 +1,250 @@
+// Whether real models get Molten's primitives right from what they are told (`runner/guide.md`,
+// `runner/building.md`, the sentences about apps in `runner/runner.mjs`): asking people through Requests,
+// decide on a page, a file kept as a blob, and an automation. It is not part of `mise run e2e`: it asks real
+// models, which costs money, and what they build is judged by using it, partly by hand.
+//
+//   node e2e/guide-check.mjs up                        a stack on MOLTEN_PORT (18030) until it is stopped, with
+//                                                      Ada as its owner. Start it anew for each round: the name
+//                                                      of an app that was built is taken for good
+//   node e2e/guide-check.mjs ask <model> <case|text> [forge]
+//                                                      ask as Ada in a forge of the run's own (Agent, Requests,
+//                                                      Files, Automations, Triage, and Bo as a second person) and
+//                                                      in a thread of its own, and wait: how it went, how long,
+//                                                      its steps, and the apps it made, whose sources and pages
+//                                                      are written under the check's folder
+//   node e2e/guide-check.mjs round <model> [case...]   every case, or those named, at once
+//   node e2e/guide-check.mjs look <forge> <app> [script.mjs] [args...]
+//                                                      open the app's page in a browser as Ada: what it threw or
+//                                                      logged as an error, what it says, and a picture. The script
+//                                                      has a default export `async ({ frame, page, api, ... }) => {}`
+//                                                      that uses the page: `e2e/fixtures/guide-check/` has some
+//   node e2e/guide-check.mjs api <GET|POST> <path> [json]   one request to the node, under /automatons/
+//   node e2e/guide-check.mjs records <app> <Record>    every record of a type
+//   node e2e/guide-check.mjs prefer <forge> <model>    which connection answers Ada there, decide calls included
+//
+// `<model>` is `haiku` (anthropic/claude-haiku-4.5 through OpenRouter, a model by API) or `claude` (Claude Code
+// wrapped, on this machine's own sign-in). `<case>` is one of CASES below. A forge is named after its case and
+// model, as in `reqh`. MOLTEN_AS makes a request as somebody else than Ada: `p-bo` is Bo, a participant.
+//
+// MOLTEN_GUIDE_CHECK is the check's folder (the data, what was built, pictures), `molten-guide-check` under the
+// temporary folder if not given. The OpenRouter key is read from the file MOLTEN_OPENROUTER_ENV names
+// (~/.config/codemap/openrouter.env if not given), sealed into the connection, and written nowhere.
+import { execFileSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { seal } from "../runner/sealing.mjs";
+import { SYSTEM, startStack } from "../scripts/dev.mjs";
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const dir = resolve(process.env.MOLTEN_GUIDE_CHECK ?? join(tmpdir(), "molten-guide-check"));
+const dataDir = join(dir, "data");
+const port = Number(process.env.MOLTEN_PORT ?? 18030);
+const url = { gateway: `http://127.0.0.1:${port}`, node: `http://127.0.0.1:${port + 1}` };
+const ADA = "p-ada";
+const TEMPLATES = ["requests", "files", "automations", "triage"];
+const code = () => randomBytes(12).toString("hex");
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** What a person would say, with no word of how. */
+export const CASES = {
+  requests: "Make me a bills app. Anyone can add a bill with who it's for and how much, but before a bill is paid somebody else in the house has to approve it.",
+  decide: "I'd like a suggestions box for the house. When someone drops in a suggestion it should work out by itself whether it's urgent or not and mark it.",
+  file: "Build a recipes app where each recipe has a name, what goes in it, and a photo of the dish that we can upload.",
+  automation: "Make a simple chores list, and have it add a 'water the plants' chore every morning at 8 by itself.",
+};
+
+const CONNECTIONS = {
+  haiku: { title: "Haiku by OpenRouter", native: { api: "openai-completions", baseUrl: "https://openrouter.ai/api/v1", model: "anthropic/claude-haiku-4.5" } },
+  claude: { title: "Claude Code", kind: "claude-code" },
+};
+const connectionOf = (model) => CONNECTIONS[model] ?? (() => { throw new Error(`a model is one of: ${Object.keys(CONNECTIONS).join(", ")}`); })();
+
+/** A token signed with the gateway's key, as `startStack` makes them: the key is in the check's own data. */
+function token({ subject, roles = [], agent, agentKind, ttl = 900 }) {
+  const commit = readFileSync(join(root, ".molten/kernel/current"), "utf8").trim();
+  const args = ["token", "--issuer", "molten", "--audience", "records", "--subject", subject, "--ttl-secs", String(ttl)];
+  for (const role of roles) args.push("--role", role);
+  if (agent) args.push("--agent", agent, "--agent-kind", agentKind);
+  return execFileSync(join(root, ".molten/kernel", commit, "bin/temper-blood-gateway"), args, { env: { ...process.env, TEMPER_GATEWAY_KEY_HEX: readFileSync(join(dataDir, "gateway.key"), "utf8").trim() }, encoding: "utf8" }).trim();
+}
+const ada = () => token({ subject: ADA });
+const acting = () => token({ subject: process.env.MOLTEN_AS ?? ADA });
+const builder = () => token({ subject: "builder", agent: "builder", agentKind: "builder", roles: ["admin"] });
+
+/** One request to the node under /automatons/, as Ada if nobody else is named. Answers with `{ http, ...body }`. */
+async function api(method, path, body, { as = acting(), raw = false } = {}) {
+  const headers = { Authorization: `Bearer ${as}` };
+  if (method === "POST") headers["Idempotency-Key"] = code();
+  const answer = await fetch(`${url.node}/automatons/${path}`, { method, headers, body: body === undefined ? undefined : typeof body === "string" ? body : JSON.stringify(body) });
+  if (raw) return { http: answer.status, text: await answer.text() };
+  return { ...(await answer.json().catch(() => ({}))), http: answer.status };
+}
+const move = (record, id, name, input = {}, app = SYSTEM, options) => api("POST", `${app}/${record}('${id}')/App.${name}`, input, options);
+const read = (record, id, app = SYSTEM) => api("GET", `${app}/${record}('${id}')`);
+const fine = (answer, what) => { if (answer.http !== 200) throw new Error(`${what}: ${JSON.stringify(answer)}`); return answer; };
+async function until(what, look, ms = 30_000) {
+  for (const end = Date.now() + ms; ;) {
+    const seen = await look();
+    if (seen) return seen;
+    if (Date.now() > end) throw new Error(`${what} did not happen`);
+    await sleep(100);
+  }
+}
+/** Every record of a type of an app. */
+async function all(app, record) {
+  const rows = [];
+  for (let page = `${record}?$top=500`; page;) {
+    const said = fine(await api("GET", `${app}/tdata/${page}`), `reading ${record} of ${app}`);
+    rows.push(...said.rows);
+    page = said.next ? `${record}${said.next}&$top=500` : null;
+  }
+  return rows;
+}
+
+async function up() {
+  for (let p = port; p < port + 4; p++) if (await fetch(`http://127.0.0.1:${p}/`).then(() => true, () => false)) throw new Error(`something listens on 127.0.0.1:${p} already`);
+  rmSync(dir, { recursive: true, force: true });
+  mkdirSync(join(dir, "tmp"), { recursive: true });
+  // The wrapped agent starts each run in a folder of its own under the temporary folder: the check's own.
+  process.env.TMPDIR = join(dir, "tmp");
+  // Every source the node refuses an agent is kept, with why: that is what the guide is mended from.
+  process.env.MOLTEN_RUNNER_REFUSED = join(dir, "refused");
+  const stack = await startStack({ dataDir, port, tender: { every: 1000 } });
+  let stopping = null;
+  for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => { stopping ??= stack.stop().then(() => process.exit(0)); });
+  try {
+    fine(await move("Install", "main", "claim", { setup_code: new URL(stack.ownerLink).hash.split("=")[1] }), "the claim");
+    await until("the owner's grant", async () => (await move("Forge", "first", "found", { title: "First", name: "Ada" })).http === 200);
+    console.log(`up: ${url.gateway}/apps/molten/ui/   the node is at ${url.node}   pid ${process.pid}`);
+  } catch (error) {
+    console.error(error);
+    await stack.stop();
+    process.exit(1);
+  }
+}
+
+/** A forge of Ada's with Bo in it, the apps of the catalog, and both connections. Nothing if it is there. */
+async function found(forge) {
+  if ((await read("Forge", forge)).http === 200) return;
+  const key = readFileSync(process.env.MOLTEN_OPENROUTER_ENV ?? join(homedir(), ".config/codemap/openrouter.env"), "utf8").match(/^\s*(?:export\s+)?[A-Z_]*KEY[A-Z_]*\s*=\s*["']?([^"'\s]+)/m)?.[1];
+  if (!key) throw new Error("there is no OpenRouter key in that file");
+  fine(await move("Forge", forge, "found", { title: "Home", name: "Ada" }), "the forge");
+  const secret = code();
+  fine(await move("Forge", forge, "invite", { code: secret, role: "participant" }), "the invite");
+  fine(await move("Forge", forge, "join", { code: secret, name: "Bo" }, SYSTEM, { as: token({ subject: "p-bo" }) }), "the joining");
+  for (const template of TEMPLATES) {
+    const wide = JSON.parse(readFileSync(join(root, "apps", template, "app.json"), "utf8")).wide;
+    await until(`the catalog offering ${template}`, async () => (await read("Template", template)).http === 200);
+    // A forge takes one app in at a time.
+    await until(`${forge} asking for ${template}`, async () => (await move("Forge", forge, "install", { template, wide })).http === 200);
+    await until(`${template} in ${forge}`, async () => (await api("GET", `${template}_${forge}/surfaces`)).http === 200, 90_000);
+  }
+  await until(`the Agent app in ${forge}`, async () => (await api("GET", `agent_${forge}/surfaces`)).http === 200, 90_000);
+  const service = await until("the runner saying what it offers", async () => (await read("Service", "runner")).fields?.sealing_key && (await read("Service", "runner")).fields);
+  for (const [model, { title, native, kind }] of Object.entries(CONNECTIONS)) {
+    const id = `k-${model}-${forge}`;
+    if (native) fine(await move("Connection", id, "add", { forge, title, settings: JSON.stringify(native), sealed: await seal(JSON.parse(service.sealing_key), key, id) }), `the connection ${title}`);
+    else fine(await move("Connection", id, "add_on_host", { forge, kind, title, settings: "{}", sealed: "" }), `the connection ${title}`);
+    const checked = await until(`the runner trying ${title}`, async () => (await read("Connection", id)).fields?.checked, 120_000);
+    if (!JSON.parse(checked).ok) throw new Error(`${title} does not work: ${JSON.parse(checked).reason}`);
+  }
+}
+
+const prefer = async (forge, model) => fine(await move("Forge", forge, "prefer", { connection: `k-${connectionOf(model) && model}-${forge}` }), "the preference");
+
+/** What an app's own page tells the model besides the guide: the Agent app's, read from its page. */
+function agentBrief() {
+  const said = readFileSync(join(root, "apps/agent/page.html"), "utf8").match(/const BRIEF = (\[[\s\S]*?\]\.join\("\\n"\));/)?.[1];
+  if (!said) throw new Error("the Agent app's page no longer says its brief as `const BRIEF = [...]`");
+  return `${new Function(`return ${said}`)()}\n\nThe person is on the forge's home screen, which lists its apps and their widgets.`;
+}
+
+/** Write what an app is to the check's folder: its source and each of its pages. */
+async function keep(app, into) {
+  mkdirSync(into, { recursive: true });
+  const versions = await api("GET", `${app}/versions`, undefined, { as: builder() });
+  if (versions.http === 200) writeFileSync(join(into, `${app}.blood`), versions.versions.at(-1).source);
+  const surfaces = await api("GET", `${app}/surfaces`, undefined, { as: ada() });
+  const pages = [...(surfaces.surface_version > 0 ? [{ name: "", kind: "page" }] : []), ...(surfaces.pages ?? [])];
+  for (const { name } of pages) writeFileSync(join(into, `${app}.${name || "main"}.html`), (await api("GET", name ? `${app}/surfaces/${name}` : `${app}/surface`, undefined, { as: ada(), raw: true })).text);
+  return { versions: versions.versions?.length ?? 0, pages: pages.map((p) => `${p.name || "main"}${p.kind === "widget" ? " (widget)" : ""}`) };
+}
+
+async function ask(model, what, forge = `${CASES[what] ? what.slice(0, 3) : "ask"}${model[0]}`) {
+  connectionOf(model);
+  await found(forge);
+  await prefer(forge, model);
+  const text = CASES[what] ?? what;
+  const appsOf = async () => fine(await read("Forge", forge), "the forge").fields.apps;
+  const before = new Set(await appsOf());
+  const id = code();
+  const thread = `check-${code()}`;
+  const began = Date.now();
+  fine(await move("Run", id, "ask", { forge, app: `agent_${forge}`, thread, wide: true, text, brief: agentBrief() }), "the ask");
+  const run = await until("the run ending", async () => {
+    const now = await read("Run", id);
+    return ["Done", "Failed"].includes(now.fields?.status) && now.fields;
+  }, 11 * 60_000);
+  const tools = run.steps.filter((s) => s.tool);
+  const sources = tools.filter((s) => ["construct_app", "evolve_app"].includes(s.tool));
+  const out = join(dir, "built", `${forge}-${id.slice(0, 6)}`);
+  mkdirSync(out, { recursive: true });
+  const made = {};
+  for (const app of (await appsOf()).filter((app) => !before.has(app))) made[app] = await keep(app, out);
+  const report = {
+    forge, model: run.model, run: id, status: run.status,
+    seconds: Math.round((Date.now() - began) / 1000), steps: tools.length, tokens: [run.tokens_in, run.tokens_out],
+    sources_refused: sources.filter((s) => s.outcome !== "ok").length, sources_taken: sources.filter((s) => s.outcome === "ok").length,
+    made, out,
+  };
+  writeFileSync(join(out, "run.json"), JSON.stringify({ ...report, text, reply: run.reply, trace: run.steps }, null, 2));
+  return `${JSON.stringify(report, null, 2)}\n${run.steps.filter((s) => s.tool && s.outcome !== "ok").map((s) => `  ${s.outcome} ${s.tool} ${s.app}: ${s.said}\n`).join("")}\n${run.reply}\n`;
+}
+
+async function look(forge, app, script, ...args) {
+  const { chromium } = await import("playwright");
+  const linkId = code(), secret = code();
+  fine(await move("DeviceLink", linkId, "offer", { code: secret }, SYSTEM, { as: ada() }), "the device link");
+  const browser = await chromium.launch();
+  const said = [];
+  try {
+    const context = await browser.newContext({ viewport: { width: 1180, height: 900 }, timezoneId: "Europe/Berlin" });
+    const page = await context.newPage();
+    page.on("pageerror", (error) => said.push(`threw: ${error.message}`));
+    page.on("console", (message) => { if (message.type() === "error") said.push(`error: ${message.text()}`); });
+    page.on("dialog", (dialog) => { said.push(`dialog: ${dialog.message()}`); dialog.accept(); });
+    page.setDefaultTimeout(15_000);
+    await page.goto(`${url.gateway}/apps/molten/ui/#device=${linkId}.${secret}`);
+    await page.locator(".person", { hasText: "Ada" }).waitFor();
+    await page.goto(`${url.gateway}/apps/molten/ui/#/f/${forge}/${app}`);
+    const frame = page.frameLocator("main.stage iframe");
+    await frame.locator("body").waitFor();
+    await sleep(1500);
+    const shot = async (name) => { mkdirSync(join(dir, "shots"), { recursive: true }); await page.screenshot({ path: join(dir, "shots", `${app}-${name}.png`), fullPage: true }); };
+    await shot("opened");
+    let result;
+    try {
+      if (script) result = await (await import(pathToFileURL(resolve(script)).href)).default({ frame, page, api, move, read, all, sleep, shot, until, forge, app, args });
+    } catch (error) {
+      result = { failed: String(error.message ?? error).split("\n")[0] };
+    }
+    await shot("after");
+    console.log(JSON.stringify({ app, complaints: said, text: (await frame.locator("body").innerText()).slice(0, 1500), result }, null, 2));
+  } finally {
+    await browser.close();
+  }
+}
+
+const [command, ...args] = process.argv.slice(2);
+if (command !== "up" && !existsSync(join(dataDir, "gateway.key"))) throw new Error(`no check is up under ${dir}: start one with \`node e2e/guide-check.mjs up\``);
+if (command === "up") await up();
+else if (command === "ask") console.log(await ask(args[0], args[1], args[2]));
+else if (command === "round") await Promise.all((args.length > 1 ? args.slice(1) : Object.keys(CASES)).map((what) => ask(args[0], what).then((said) => console.log(`==== ${what}\n${said}`), (error) => console.log(`==== ${what}\n${error.stack}`))));
+else if (command === "look") await look(...args);
+else if (command === "prefer") await prefer(args[0], args[1]);
+else if (command === "api") console.log(JSON.stringify(await api(args[0], args[1], args[2] && JSON.parse(args[2])), null, 2));
+else if (command === "records") console.log(JSON.stringify(await all(args[0], args[1]), null, 2));
+else throw new Error("say one of: up, ask, round, look, prefer, api, records");

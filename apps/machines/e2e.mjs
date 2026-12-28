@@ -83,17 +83,50 @@ try {
 
   // ---- Attaching: the shell asks, the page shows a command once
   const asks = [];
-  ada.on("dialog", (dialog) => asks.push(dialog.message()));
+  const shown = (page) => until("the command", async () => (await app(page).getByLabel("Command to run on the machine").inputValue()) || null);
+  const parts = (command) => { const [fetchLine, joinLine] = command.split("\n"); const [, address, code] = joinLine.match(/join (\S+) (\S+)/); return { fetchLine, address, code }; };
+  const keyOf = (code) => JSON.parse(Buffer.from(code.split(".")[1], "base64url").toString()).key;
+  const takes = async (code) => (await fetch(`${stack.url.gateway}/api/automatons/${name}/tdata/Job`, { headers: { Authorization: `Bearer ${keyOf(code)}` } })).status;
+
+  // Somebody who says no to the shell's question has only changed their mind.
+  ada.removeAllListeners("dialog");
+  ada.once("dialog", (dialog) => dialog.dismiss());
   await app(ada).getByLabel("Attach a machine").fill("Build box");
   await app(ada).getByRole("button", { name: "Get its command" }).click();
-  const command = await until("the command", async () => (await app(ada).getByLabel("Command to run on the machine").inputValue()) || null);
+  await until("the button back", () => app(ada).getByRole("button", { name: "Get its command" }).isEnabled());
+  assert.equal(await app(ada).locator("#error").isVisible(), false, "saying no to the key is not shown as an error");
+  assert.equal(await app(ada).locator("#hosts li").count(), 0, "and attaches nothing");
+  ada.on("dialog", (dialog) => { asks.push(dialog.message()); return dialog.accept(); });
+
+  await ada.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await app(ada).getByRole("button", { name: "Get its command" }).click();
+  const lost = await shown(ada);
   assert.equal(asks.length, 1, "the shell asked before it gave a key");
   assert.ok(asks[0].includes("Job.take") && !asks[0].includes("Job.approve"), "and said which moves the key is for");
-  const [fetchLine, joinLine] = command.split("\n");
-  const [, address, code] = joinLine.match(/join (\S+) (\S+)/);
-  assert.equal(address, stack.url.gateway, "the command names the address Molten is at");
+  assert.equal(parts(lost).address, stack.url.gateway, "the command names the address Molten is at");
   await app(ada).locator('#hosts li[data-host="Build box"][data-status="Offered"]').waitFor();
+  assert.equal(await app(ada).locator("#attach").isVisible(), false, "the command takes the form's place while it is shown");
+  await app(ada).getByRole("button", { name: "Copy", exact: true }).click();
+  await until("the copy", async () => (await ada.evaluate(() => navigator.clipboard.readText())) === lost);
   await ada.screenshot({ path: join(shots, "machines-attach.png"), fullPage: true });
+
+  // A second machine cannot take the name of one that is there.
+  await app(ada).getByRole("button", { name: "Done" }).click();
+  await app(ada).getByLabel("Attach a machine").fill("build box");
+  await app(ada).getByRole("button", { name: "Get its command" }).click();
+  await app(ada).locator("#error").waitFor();
+  assert.equal(await app(ada).locator("#hosts li").count(), 1, "a name that a machine here has is not given twice");
+
+  // The command is lost with the page. Whoever attached the machine gets another, and the first is good for nothing.
+  await ada.reload();
+  const row = app(ada).locator('#hosts li[data-host="Build box"][data-status="Offered"]');
+  await row.getByRole("button", { name: "New command for Build box" }).click();
+  const command = await shown(ada);
+  const { fetchLine, address, code } = parts(command);
+  assert.notEqual(keyOf(code), keyOf(parts(lost).code), "a new command holds a new key");
+  await until("the old key taken back", async () => (await takes(parts(lost).code)) === 401);
+  assert.equal(await takes(code), 200, "and the new one is taken");
+  await app(ada).getByRole("button", { name: "Done" }).click();
 
   // The program comes from Molten itself, as the command's first line fetches it.
   const from = fetchLine.match(/(https?:\S+)/)[1];
@@ -102,13 +135,16 @@ try {
   const programFile = join(scratch, "molten-machine.mjs");
   writeFileSync(programFile, await fetched.text());
   assert.equal(readFileSync(programFile, "utf8"), readFileSync(join(root, "machine/molten-machine.mjs"), "utf8"), "and it is the one in this repository");
-  step("attaching a machine asks the person in the shell, and shows a command with the program's address and a key held to the program's own moves");
+  step("attaching a machine asks the person in the shell, and shows a command that can be copied, with the program's address and a key held to the program's own moves");
+  step("a command that was lost is made again by whoever attached the machine, and the lost one stops working");
 
   // ---- The program joins, and waits to be admitted
   let box = program([programFile, "join", address, code, "--folder", folder, "--name", "buildbox-1"]);
   const host = app(ada).locator('#hosts li[data-host="Build box"]');
   await app(ada).locator('#hosts li[data-host="Build box"][data-status="Joined"]').waitFor();
   await host.getByText("buildbox-1").waitFor();
+  await until("the program's own word", () => box.said.text.includes("Build box: joined"));
+  assert.ok(existsSync(join(scratch, "kept")), "the program keeps what it joined with once Molten has taken it");
   await host.locator('[data-workspace="project"]').waitFor();
   assert.equal(await app(ada).locator("#run-panel").isVisible(), false, "a machine that is not admitted takes no command");
   await host.getByRole("button", { name: "Admit Build box" }).click();
@@ -130,6 +166,11 @@ try {
   await failed.waitFor();
   assert.ok((await failed.locator(".badge").textContent()).includes("3"), "a command that ends badly says how");
   assert.ok((await failed.getByLabel("Output").textContent()).includes("to-stderr"), "and what it wrote to stderr is kept");
+
+  await run(ada, "Command", "printf '\\033[1;31mred\\033[0m and plain\\n'");
+  const coloured = app(ada).locator('#jobs li[data-status="Done"]', { has: app(ada).locator("code.what", { hasText: "printf" }) });
+  await coloured.waitFor();
+  assert.equal((await coloured.getByLabel("Output").textContent()).trim(), "red and plain", "a terminal's colour codes are left out of what is kept");
   step("an admin runs a command and sees what it wrote and how it ended");
 
   await run(ada, "Write a file", "notes/today.md", "# Today\n\nShip machines.\n");
@@ -149,6 +190,8 @@ try {
   const long = job(ada, "echo started; sleep 60", "Running");
   await long.waitFor();
   await until("the output while it runs", async () => (await long.getByLabel("Output").textContent()).includes("started"));
+  // Somebody who comes to the page while it runs finds it unfolded, with Stop in sight.
+  await ada.reload();
   await long.getByRole("button", { name: "Stop" }).click();
   await job(ada, "echo started; sleep 60", "Stopped").waitFor();
   step("output shows while a command runs, and stopping it ends it on the machine");
@@ -193,9 +236,23 @@ try {
   assert.ok(existsSync(join(folder, "notes/today.md")), "what was denied never ran");
   step("what an agent asks over MCP waits for a person's yes to exactly that command, the agent cannot answer itself, and a no means it never runs");
 
+  // An agent can name a workspace that is not there. That gets no yes, only a way to clear it.
+  await agent("use_app", { app: name, thing: "Job", move: "exec", id: "agent-nowhere", input: { workspace: "no-such-workspace", command: "ls" }, why: "Guessing." });
+  const nowhere = app(ada).locator('#waiting li[data-ask="agent-nowhere"]');
+  await nowhere.waitFor();
+  assert.equal(await nowhere.getByRole("button").count(), 1, "an ask for a workspace that does not exist has no yes to give");
+  await nowhere.getByRole("button").click();
+  await app(ada).locator('#jobs li[data-job="agent-nowhere"][data-status="Denied"]').waitFor();
+  step("an ask that names no real workspace can only be cleared away");
+
   // ---- Pictures of the whole page, for a person to look at
   await app(ada).locator('#jobs li[data-what="echo molten-$((6 * 7)) && pwd"] summary').click();
-  await agent("use_app", { app: name, thing: "Job", move: "exec", id: "agent-shot", input: { workspace, command: "npm test -- --watch=false" }, why: "For the picture." });
+  // Long commands, with and without a place to break, in the log and in what waits: they must not widen the page.
+  const longCommand = `echo ${"a-long-argument ".repeat(9)}&& echo ${"x".repeat(150)}`;
+  await run(ada, "Command", longCommand);
+  await job(ada, longCommand, "Done").waitFor();
+  await app(ada).locator(`#jobs li[data-what=${JSON.stringify(longCommand)}] summary`).click();
+  await agent("use_app", { app: name, thing: "Job", move: "exec", id: "agent-shot", input: { workspace, command: `npm test -- --watch=false --reporter=${"dot,".repeat(40)} && find . -name '*.log' -newer package.json -print` }, why: "For the picture." });
   await app(ada).locator('#waiting li[data-ask="agent-shot"]').waitFor();
   const link = await invite(ada, "viewer");
   await open(ada);
@@ -212,8 +269,14 @@ try {
       await view.setViewportSize({ width, height: Math.max(height, tall + 260) });
       await sleep(400);
       // Nothing is wider than the screen.
+      await app(view).locator("details.more summary").click();
       const wide = await app(view).locator("html").evaluate((el) => el.scrollWidth - el.clientWidth);
       assert.ok(wide <= 1, `the page fits a ${label} in ${scheme} (${wide}px over)`);
+      // The yes and the no are on the screen, whole, without going sideways.
+      for (const answer of ["Approve", "Deny"]) {
+        const box = await app(view).locator('#waiting li[data-ask="agent-shot"]').getByRole("button", { name: answer }).boundingBox();
+        assert.ok(box.x >= 0 && box.x + box.width <= width && box.width >= 60, `${answer} is in reach on a ${label} (${Math.round(box.x)} to ${Math.round(box.x + box.width)} of ${width})`);
+      }
       await view.screenshot({ path: join(shots, `machines-${label}-${scheme}.png`), fullPage: true });
       await context.close();
     }
@@ -251,8 +314,7 @@ try {
   await host.getByRole("button", { name: "Remove Build box" }).click();
   await host.waitFor({ state: "detached" });
   assert.equal(await box.ended, 2, `the program ends when its machine is removed: ${box.said.text.split("\n").slice(-3).join(" | ")}`);
-  const after = await fetch(`${stack.url.gateway}/api/automatons/${name}/tdata/Job`, { headers: { Authorization: `Bearer ${JSON.parse(Buffer.from(code.split(".")[1], "base64url").toString()).key}` } });
-  assert.equal(after.status, 401, "and its key is good for nothing any more");
+  assert.equal(await takes(code), 401, "and its key is good for nothing any more");
   step("removing a machine ends its program and takes its key back");
 
   for (const page of [ada, bo]) assert.deepEqual(page.failures, [], "no page threw");

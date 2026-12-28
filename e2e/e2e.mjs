@@ -404,7 +404,7 @@ try {
   const adas = await outsideAgent(ada, "Ada's desktop");
   const surface = async () => (await node(checkAdmin(), "GET", "/automatons/chores/surfaces")).body.surface_version;
   const before = await surface();
-  const paged = await adas("set_app_interface", { app: "chores", files: { "index.html": file("apps/chores/page.html") }, why: "The same page, put there from outside." });
+  const paged = await adas("set_app_interface", { app: "chores", files: { "index.html": `${file("apps/chores/page.html")}\n<!-- from outside -->\n` }, why: "The page again, put there from outside." });
   assert.ok(paged.ok, `an admin's agent changes the app: ${paged.text}`);
   assert.ok(await surface() > before, "and the app has a new version of its page");
   step("agents from outside use and change an app with the key and address that Settings gave their person, each with that person's role and for that forge's apps alone");

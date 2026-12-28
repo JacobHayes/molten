@@ -29,7 +29,7 @@
 @temper.statement("permit role(editor) on Job read *")
 @temper.statement("permit role(admin) on Job read *")
 // An admin attaches, admits and removes a machine. `join`, `beat` and `leave` are its program's.
-@temper.statement("permit role(admin) on Host moves [attach, admit, retire, join, beat, leave]")
+@temper.statement("permit role(admin) on Host moves [attach, renew, admit, retire, join, beat, leave]")
 @temper.statement("permit role(editor) on Host moves [join, beat, leave]")
 @temper.statement("permit automaton on Host moves [lapse]")
 // A workspace is offered by the machine's program, from the folders it was started with.
@@ -73,6 +73,22 @@ impl Host {
         Host { status: HostStatus.Offered, title: title, keeper: ctx.user(), key: key, name: "", os: "", user: "", version: "", seen: ctx.now() }
     }
 
+    // Whoever attached the machine gives its program a new key, when the command was lost or the key ran out. The
+    // machine, its workspaces and its log stay as they are.
+    @temper.action
+    pub fn renew(mut self, key: String, ctx: temper.Context) {
+        if !ctx.is_person() || ctx.user() != self.keeper {
+            fail "Whoever attached this machine gives it a new key."
+        }
+        if self.status == HostStatus.Gone {
+            fail "This machine was removed. Attach it again."
+        }
+        if len(key) > 96 {
+            fail "That is not a key's id."
+        }
+        self.key = key
+    }
+
     // The program says it is there and what it runs on. A machine that was admitted before is live again.
     @temper.action
     pub fn join(mut self, name: String, os: String, user: String, version: String, ctx: temper.Context) {
@@ -100,7 +116,7 @@ impl Host {
             self.status = HostStatus.Live
         }
         if self.status == HostStatus.Live {
-            temper.arm_timer("patience", seconds(330))
+            temper.arm_timer("patience", seconds(250))
         }
     }
 
@@ -113,7 +129,7 @@ impl Host {
             fail "This machine has not joined, or was admitted already."
         }
         self.status = HostStatus.Live
-        temper.arm_timer("patience", seconds(330))
+        temper.arm_timer("patience", seconds(250))
     }
 
     // The program is still there. It says so every two minutes.
@@ -127,7 +143,7 @@ impl Host {
         }
         self.seen = ctx.now()
         self.status = HostStatus.Live
-        temper.arm_timer("patience", seconds(330))
+        temper.arm_timer("patience", seconds(250))
     }
 
     // The program was stopped.
@@ -250,7 +266,7 @@ pub struct Job {
 
 @derive(temper.Transitions)
 impl Job {
-    // Run a shell command in a workspace. Read the record afterwards for `status`, `exit` and `output`.
+    // Run a shell command in a workspace: `workspace` is the id of a Workspace record that is Open. Read the record afterwards for `status`, `exit` and `output`.
     @temper.action
     pub fn exec(workspace: String, command: String, ctx: temper.Context) -> Job {
         if workspace == "" || len(workspace) > 96 || command == "" || len(command) > 2000 {
@@ -258,7 +274,7 @@ impl Job {
         }
         let waits = ctx.is_agent()
         if !waits {
-            temper.arm_timer("patience", seconds(60))
+            temper.arm_timer("patience", seconds(30))
         }
         Job { status: if waits { JobStatus.Waiting } else { JobStatus.Queued }, workspace: workspace, kind: JobKind.Exec, what: command, text: "", asker: ctx.user(), by_agent: waits, answered_by: None, output: "", cut: false, exit: -1, note: if waits { "Waiting for a person to say yes. Read this job again for what came of it." } else { "" }, stopping: false, tails: 0 }
     }
@@ -271,7 +287,7 @@ impl Job {
         }
         let waits = ctx.is_agent()
         if !waits {
-            temper.arm_timer("patience", seconds(60))
+            temper.arm_timer("patience", seconds(30))
         }
         Job { status: if waits { JobStatus.Waiting } else { JobStatus.Queued }, workspace: workspace, kind: JobKind.Read, what: path, text: "", asker: ctx.user(), by_agent: waits, answered_by: None, output: "", cut: false, exit: -1, note: if waits { "Waiting for a person to say yes. Read this job again for what came of it." } else { "" }, stopping: false, tails: 0 }
     }
@@ -287,7 +303,7 @@ impl Job {
         }
         let waits = ctx.is_agent()
         if !waits {
-            temper.arm_timer("patience", seconds(60))
+            temper.arm_timer("patience", seconds(30))
         }
         Job { status: if waits { JobStatus.Waiting } else { JobStatus.Queued }, workspace: workspace, kind: JobKind.Write, what: path, text: text, asker: ctx.user(), by_agent: waits, answered_by: None, output: "", cut: false, exit: -1, note: if waits { "Waiting for a person to say yes. Read this job again for what came of it." } else { "" }, stopping: false, tails: 0 }
     }
@@ -304,7 +320,7 @@ impl Job {
         self.answered_by = Some(ctx.user())
         self.note = ""
         self.status = JobStatus.Queued
-        temper.arm_timer("patience", seconds(60))
+        temper.arm_timer("patience", seconds(30))
     }
 
     @temper.action

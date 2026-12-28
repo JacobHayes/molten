@@ -36,6 +36,7 @@
   .history .said { flex: 1 1 100%; overflow-wrap: anywhere; white-space: pre-wrap; }
   form { display: grid; gap: var(--space-3); }
   form textarea { min-height: 6.5em; resize: vertical; width: 100%; }
+  form label > textarea.mono { font-family: var(--font-mono); font-size: max(16px, var(--type-text-size)); letter-spacing: 0; }
   form .pair { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); }
   fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: var(--space-2); min-width: 0; }
   legend { padding: 0; margin-bottom: var(--space-1); font: 500 var(--type-label-size) / 1.4 var(--font-label); text-transform: var(--type-label-case); letter-spacing: var(--type-label-spacing); color: var(--color-muted); }
@@ -80,13 +81,14 @@
         <label>What the agent is asked<textarea name="text" maxlength="4000" placeholder="Look over the open chores and add what is missing for the week."></textarea></label>
       </div>
       <div id="does-move" hidden style="display: grid; gap: var(--space-3);">
+        <p class="quiet">For when you know an app's record types and moves by name. If you do not, ask the agent instead: it finds them itself.</p>
         <label>In which app<select name="app"></select><input name="app_text" maxlength="96" placeholder="chores" hidden aria-label="In which app"></label>
         <div class="pair">
           <label>Type of record<input name="record" maxlength="64" placeholder="Chore"></label>
           <label>Move<input name="move_name" maxlength="64" placeholder="add"></label>
         </div>
         <label>Which record (empty for a new one each time)<input name="thing" maxlength="96"></label>
-        <label>With what, as JSON<textarea name="input" maxlength="4000" class="mono" placeholder='{ "title": "Take the bins out" }'></textarea></label>
+        <label>With what, as JSON<textarea name="input" maxlength="4000" class="mono" spellcheck="false" autocapitalize="off" placeholder='{ "title": "Take the bins out" }'></textarea></label>
       </div>
 
       <fieldset>
@@ -105,6 +107,7 @@
         </div>
         <label id="start-field" hidden><span id="start-label">At</span><input name="start" type="datetime-local"></label>
         <p class="quiet" id="when-says"></p>
+        <p class="quiet" id="open-says" hidden>The agent is asked from your own browser, so this runs while you have Molten open. If you are away when it is due, it runs once when you next open Molten.</p>
       </fieldset>
 
       <fieldset id="reach">
@@ -134,14 +137,20 @@
   const admin = () => me.viewer.role === "admin";
   const nameOf = (id) => me.people[id]?.name ?? "Somebody who left";
   // A copy of an app is named `<app>_<forge>`. People know it by the first part.
-  const appName = (app) => app.replace(new RegExp(`_${me.forge.id.replace(/[^A-Za-z0-9_]/g, "_")}$`), "");
+  // The shell may say what each is called (`me.forge.apps`, docs/automations.md); otherwise the name is read off the id.
+  function appName(app) {
+    const said = Array.isArray(me.forge.apps) && me.forge.apps.find((a) => (a.id ?? a) === app)?.title;
+    if (said) return said;
+    const bare = app.replace(new RegExp(`_${me.forge.id.replace(/[^A-Za-z0-9_]/g, "_")}$`), "").replace(/_/g, " ");
+    return bare.charAt(0).toUpperCase() + bare.slice(1);
+  }
   $("where").textContent = `${me.forge.title} · times are in ${ZONE.replace(/_/g, " ")}`;
 
   // ---- Time
 
-  const clock = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
-  const dayClock = new Intl.DateTimeFormat(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit" });
-  const dateClock = new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  const clock = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+  const dayClock = new Intl.DateTimeFormat(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" });
+  const dateClock = new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
   function when(t) {
     const away = Math.abs(t - Date.now());
     return (away < 20 * HOUR ? clock : away < 6 * DAY ? dayClock : dateClock).format(new Date(t));
@@ -213,6 +222,11 @@
   let open = null;   // the automation that is looked at
   const fail = (error) => { $("error").textContent = error?.why ?? "That did not work."; $("error").hidden = false; };
   const act = (work) => { $("error").hidden = true; return work().catch(fail); };
+  /** Whether a prompt is started from its owner's browser, which it is until something may start one with nobody there. */
+  const fromBrowser = (f) => f.does === "prompt" && !tender?.unattended;
+  /** One that reaches the whole forge and has no admin's yes: it does not run, by the clock or by hand. */
+  const unapproved = (f) => f.apps.length === 0 && !f.approved_by;
+  const repeats = (f) => planOf(f).kind !== "once";
   const move = (id, name, input = {}) => molten.move("Automation", id, name, input);
 
   // ---- Doing what is due, where it is this person's and nothing else does it
@@ -266,6 +280,8 @@
   const last = (f) => f.history.at(-1);
   const does = (f) => (f.does === "prompt" ? `Asks the agent: ${f.text}` : `Makes ${f.record}.${f.move_name} in ${appName(f.app)}`);
   function nextSays(f) {
+    if (f.status !== "Blocked" && f.state === "Due") return `due since ${when(f.firing_due)}`;
+    if (f.status !== "Blocked" && f.state === "Running") return "working on it now";
     if (f.status === "Active") return `next ${until(f.next)}, ${when(f.next)}`;
     if (f.status === "Waiting") return "runs once an admin says yes";
     if (f.status === "Paused") return "paused";
@@ -290,7 +306,8 @@
         el("p", { className: "line" }, `${saysFor(f)} · ${nextSays(f)}${mine(f) ? "" : ` · ${nameOf(f.owner)}'s`}`),
         f.status === "Blocked" ? el("p", { className: "line said", textContent: f.why }) : last(f) ? outcomeLine(last(f)) : el("p", { className: "line said", textContent: does(f) }));
       Object.assign(item.dataset, { automation: f.title, status: f.status, state: f.state });
-      item.onclick = () => { open = row.id; draw(); };
+      item.dataset.id = row.id;
+      item.onclick = () => look(row.id);
       return item;
     }));
   }
@@ -301,31 +318,31 @@
     const f = row.fields;
     const view = $("detail-view");
     Object.assign(view.dataset, { automation: f.title, status: f.status, state: f.state });
-    const button = (label, work, kind = "") => { const b = el("button", { type: "button", className: kind, textContent: label }); b.onclick = () => act(work); return b; };
+    const button = (label, work, kind = "") => { const b = el("button", { type: "button", className: kind, textContent: label }); b.onclick = async () => { b.disabled = true; await act(work); b.disabled = false; }; return b; };
     const notes = [];
-    if (f.status === "Blocked") notes.push(el("p", { className: "note bad", textContent: `${f.why}${mine(f) ? " Resume it once you may again." : ""}` }));
+    if (f.status === "Blocked") notes.push(el("p", { className: "note bad", textContent: `${f.why}${mine(f) ? " It is yours: resume it once you may again." : ""}` }));
     if (f.status === "Waiting") notes.push(el("p", { className: "note", textContent: admin() ? `${mine(f) ? "This" : `${nameOf(f.owner)}'s automation`} would reach the whole forge, as ${mine(f) ? "you" : nameOf(f.owner)}. It runs once an admin says yes.` : "This reaches the whole forge, so it runs once an admin of the forge says yes." }));
     if (f.status === "Paused" && f.why) notes.push(el("p", { className: "note", textContent: f.why }));
     if (f.state === "Due") {
-      const waits = f.does === "prompt" && !tender?.unattended ? (mine(f) ? "It starts in a moment, from this browser." : `It starts when ${nameOf(f.owner)} next opens Molten: a prompt is run from its owner's browser.`) : tender ? "It is about to be taken up." : "Nothing takes it up here: the tender, which makes moves for automations, is not running on this install.";
+      const waits = fromBrowser(f) ? (mine(f) ? "It starts in a moment, from this browser." : `It starts when ${nameOf(f.owner)} next opens Molten: a prompt is run from its owner's browser.`) : tender ? "It is about to be taken up." : "Nothing takes it up here: the tender, which makes moves for automations, is not running on this install.";
       notes.push(el("p", { className: "note plain", textContent: `Due since ${when(f.firing_due)}. ${waits}` }));
     }
     if (f.state === "Running") notes.push(el("p", { className: "note plain", textContent: `Working on it since ${when(f.began)}.` }));
 
     const actions = el("div", { className: "actions" });
     if (mine(f)) {
-      if (["Active", "Paused", "Ended"].includes(f.status) && f.state === "Idle") actions.append(button("Run now", () => move(row.id, "run_now"), "primary"));
+      if (["Active", "Paused", "Ended"].includes(f.status) && f.state === "Idle" && !unapproved(f)) actions.append(button("Run now", () => move(row.id, "run_now"), "primary"));
       if (["Paused", "Blocked"].includes(f.status)) actions.append(button("Resume", () => move(row.id, "resume")));
     }
     if (f.status === "Waiting" && admin()) actions.append(button("Say yes", () => move(row.id, "approve"), "primary"), button("Say no", () => move(row.id, "decline")));
     if ((mine(f) || admin()) && ["Active", "Waiting"].includes(f.status)) actions.append(button("Pause", () => move(row.id, "pause")));
     if (mine(f)) actions.append(button("Change", async () => edit(row)));
-    if (mine(f) || admin()) actions.append(button("Remove", async () => { if (confirm(`Remove "${f.title}"?`)) { await move(row.id, "remove"); open = null; draw(); } }));
+    if (mine(f) || admin()) actions.append(button("Remove", async () => { if (confirm(`Remove "${f.title}"?`)) { await move(row.id, "remove"); look(null); } }));
 
     const reach = f.apps.length ? f.apps.map(appName).join(", ") : `The whole forge${f.approved_by ? `, with ${nameOf(f.approved_by)}'s yes` : ""}`;
     const facts = el("dl", {},
       el("dt", { textContent: "When" }), el("dd", { textContent: saysFor(f) }),
-      el("dt", { textContent: "Next" }), el("dd", { textContent: f.status === "Active" ? `${when(f.next)}, ${until(f.next)}` : nextSays(f) }),
+      el("dt", { textContent: "Next" }), el("dd", { textContent: f.status === "Active" && f.state === "Idle" ? `${when(f.next)}, ${until(f.next)}` : nextSays(f) }),
       el("dt", { textContent: "As" }), el("dd", { textContent: `${nameOf(f.owner)}${mine(f) ? " (you)" : ""}, with what ${mine(f) ? "you" : "they"} may do at that moment` }),
       el("dt", { textContent: "May touch" }), el("dd", { textContent: reach }));
 
@@ -340,16 +357,36 @@
       return li;
     });
 
+    // What it takes for it to run, and what happens to what it missed, said once and only where it applies.
+    const live = ["Active", "Waiting"].includes(f.status), missed = repeats(f) ? ", not once for each time it missed." : ".";
+    const footnote = !live ? "" : fromBrowser(f)
+      ? (mine(f) ? `The agent is asked from your own browser, so this runs while you have Molten open. If you are away when it is due, it runs once when you next open Molten${missed}`
+        : `The agent is asked from ${nameOf(f.owner)}'s browser, so this runs while they have Molten open. If they are away when it is due, it runs once when they next open Molten${missed}`)
+      : repeats(f) ? "If Molten was down or nobody could take it up when it was due, it runs once when that is over, not once for each time it missed." : "";
+
     view.replaceChildren(...[
-      el("div", { className: "back" }, button("← All automations", async () => { open = null; draw(); }, "plain")),
+      el("div", { className: "back" }, button("← All automations", async () => look(null), "plain")),
       el("div", { className: "head" }, el("h2", { textContent: f.title }), badge(f)),
       ...notes, actions, facts,
+      footnote ? el("p", { className: "quiet", textContent: footnote }) : null,
       el("div", {}, el("h3", { textContent: f.does === "prompt" ? "The agent is asked" : `Makes ${f.record}.${f.move_name} in ${appName(f.app)}${f.thing ? `, on ${f.thing}` : ", on a new record each time"}` }), el("p", { className: `what${f.does === "prompt" ? "" : " mono"}`, textContent: f.does === "prompt" ? f.text : f.input || "{}" })),
       reply && f.state === "Running" && reply.fields.reply ? el("div", {}, el("h3", { textContent: "So far" }), el("p", { className: "what", textContent: reply.fields.reply })) : null,
       el("div", {}, el("h3", { textContent: "What happened" }), past.length ? el("ul", { className: "rows history" }, ...past) : el("p", { className: "quiet", textContent: "It has not run yet." })),
-      el("p", { className: "quiet", textContent: "If Molten was down or nobody could take it up when it was due, it runs once when that is over, not once for each time it missed." }),
     ].filter(Boolean));
   }
+
+  // Which one is open. A page cannot keep that by itself: its frame has no storage, and the browser's way back
+  // inside it looks to the shell like the page leaving. Where the shell keeps a place inside an app in the forge's
+  // address (`me.at`, docs/automations.md), it is told, and a reload or the way back finds it again.
+  const carried = typeof me.at === "string";
+  function look(id) {
+    const was = open;
+    open = id;
+    if (carried) molten.navigate({ app: me.app, at: id ?? "" }).catch(() => {});
+    draw();
+    if (!id && was) [...$("list").children].find((item) => item.dataset.id === was)?.focus({ focusVisible: false });
+  }
+  if (carried && me.at) open = me.at;
 
   function draw() {
     if (!$("form-view").hidden) return;
@@ -378,7 +415,7 @@
   function readPlan() {
     const kind = fld.kind.value;
     if (kind === "once") return { kind, start: new Date(fld.start.value).getTime() };
-    if (kind === "every") return { kind, n: Math.max(1, Math.floor(Number(fld.n.value) || 1)), unit: fld.unit.value, start: new Date(fld.start.value).getTime() };
+    if (kind === "every") return { kind, n: Math.floor(Number(fld.n.value)), unit: fld.unit.value, start: new Date(fld.start.value).getTime() };
     if (kind === "daily") return { kind, time: fld.time.value || "09:00" };
     return { kind, time: fld.time.value || "09:00", days: chosenDays };
   }
@@ -394,8 +431,11 @@
     $("start-field").hidden = kind !== "every" && kind !== "once";
     $("start-label").textContent = kind === "every" ? "Starting" : "At";
     for (const b of $("days").children) b.setAttribute("aria-pressed", String(chosenDays.includes(Number(b.dataset.day))));
-    const plan = readPlan(), s = (kind !== "weekly" || chosenDays.length) && schedule(plan);
-    $("when-says").textContent = s && Number.isFinite(s.first) ? `${says(plan)}. First ${s.first <= Date.now() ? "right away" : `${when(s.first)}, ${until(s.first)}`}.${s.wall ? " It keeps to that time when the clocks change." : ""}` : "";
+    const plan = readPlan(), s = (kind !== "weekly" || chosenDays.length) && (kind !== "every" || plan.n >= 1) && schedule(plan);
+    const first = s && Number.isFinite(s.first) && (s.first <= Date.now() ? "right away" : `${when(s.first)}, ${until(s.first)}`);
+    $("when-says").textContent = !first ? "" : kind === "once" ? (s.first <= Date.now() ? "Once, right away." : `Once, at ${first}.`)
+      : `${says(plan)}. First ${first}.${s.wall ? " It keeps to that time when the clocks change." : ""}`;
+    $("open-says").hidden = move || !!tender?.unattended;
 
     const apps = forgeApps();
     $("reach").hidden = move;
@@ -421,7 +461,7 @@
     for (const b of $("does").children) b.setAttribute("aria-pressed", String(b === picked));
     shape();
   };
-  form.addEventListener("input", shape);
+  form.addEventListener("input", () => { $("form-error").hidden = true; shape(); });
 
   function show(row) {
     editing = row?.id ?? null;
@@ -446,6 +486,7 @@
     fld.whole.checked = !!f && f.does === "prompt" && f.apps.length === 0;
     fld.apps_text.value = (f?.apps ?? []).join(", ");
     $("form-error").hidden = true;
+    $("error").hidden = true;
     $("form-view").hidden = false;
     $("list-view").hidden = $("detail-view").hidden = $("new").hidden = true;
     shape();
@@ -465,6 +506,7 @@
     if (!title) return say("Give it a name.");
     const plan = readPlan();
     if (plan.kind === "weekly" && !plan.days.length) return say("Pick at least one day.");
+    if (plan.kind === "every" && !(plan.n >= 1 && plan.n <= 1000)) return say("Say every how many, from 1 to 1000.");
     const s = schedule(plan);
     if (!s || !Number.isFinite(s.first)) return say("Say when.");
     if (plan.kind === "once" && s.first < Date.now() - MIN) return say("That time has passed.");
@@ -494,9 +536,9 @@
         if (admin()) await move(id, "approve").catch(() => {});
         else await molten.requests?.raise?.({ kind: "perform", title: `Let "${title}" reach the whole forge`, body: `${nameOf(me.viewer.id)} wants this automation to act as them in every app: ${input.text.slice(0, 300)}`, voters: "admin", about: { record: "Automation", id, move: "approve", input: {} } }).catch(() => {});
       }
-      open = id;
       tuned.add(id);
-      hide();
+      $("form-view").hidden = true;
+      look(id);
     } catch (error) {
       say(error?.why ?? "That was refused.");
     } finally {
@@ -506,7 +548,8 @@
 
   // ---- What changes
 
-  molten.watch("Automation", (now) => { rows = now; draw(); tend(); retune(); });
+  // What a move was refused for is said until the record moves on, not after.
+  molten.watch("Automation", (now) => { rows = now; $("error").hidden = true; draw(); tend(); retune(); });
   molten.watch("Tender", (now) => {
     const said = now.find((r) => r.id === "main")?.fields;
     try { tender = said ? { apps: JSON.parse(said.apps), unattended: said.unattended } : null; } catch { tender = null; }

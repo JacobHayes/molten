@@ -112,3 +112,6 @@ page under words of its own. The apps of a forge are the forge's own, and an age
 and page is shown.
 
 The Agent app does this for a fenced `molten-widget` block in an answer, and keeps only those near the screen live.
+
+A page has no clipboard of its own in its frame. `molten.copy(text)`, called from a press, has the shell put the
+text on the person's clipboard, and rejects when the browser would not.

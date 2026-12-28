@@ -270,7 +270,7 @@ impl Automation {
         self.strikes = if overdue && !lost { self.strikes + 1 } else { 0 }
         self.watch_wait = seconds(15)
         self.status = if lost { AutomationStatus.Blocked } else { self.status }
-        self.why = if lost { "Its owner may no longer run automations in this forge, so it stopped." } else { self.why }
+        self.why = if lost { "The right to run automations in this forge was taken away, so it stopped." } else { self.why }
         if overdue && !lost {
             temper.arm_timer("watch")
         }
@@ -281,8 +281,8 @@ impl Automation {
         if self.status == AutomationStatus.Removed || self.status == AutomationStatus.Blocked {
             fail "This automation is stopped."
         }
-        if self.status == AutomationStatus.Waiting {
-            fail "This automation waits for an admin's yes."
+        if self.status == AutomationStatus.Waiting || (self.apps.size() == 0 && self.approved_by == None) {
+            fail "This automation needs an admin's yes before it reaches the whole forge."
         }
         if self.state != FiringState.Idle {
             fail "Its last run is still going."

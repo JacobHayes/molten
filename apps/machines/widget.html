@@ -9,7 +9,7 @@
 <style>
   body { background: transparent; padding: var(--space-2) var(--space-3) var(--space-3); }
   .rows { margin-top: var(--space-1); }
-  .rows > li { display: grid; gap: var(--space-2); }
+  .rows > li { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
   pre { margin: 0; padding: var(--space-1) var(--space-2); background: var(--color-sunken); border: var(--border-width) solid var(--color-border); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 120px; overflow: auto; }
   .actions { display: flex; gap: var(--space-2); }
   .actions button { flex: 1; }
@@ -27,27 +27,32 @@
   const [may] = await molten.can([{ record: "Job", move: "exec", input: { workspace: "x", command: "x" } }]);
   const mayAnswer = may.allowed || may.code !== "not_allowed";
   const nameOf = (id) => (id === me.viewer.id ? "Your" : `${me.people[id]?.name ?? "Somebody"}'s`);
-  let live = new Set();
-  let titles = new Map();
+  let hosts = [];
+  let titles = null; // workspace id -> title, once they are read
   let jobs = [];
   function draw() {
+    // A machine that is called live and has not spoken for longer than its two minutes has died without a word.
+    const live = hosts.filter((r) => r.fields.status === "Live" && Date.now() - r.fields.seen < 150_000);
+    if (!titles) return;
     const waiting = jobs.filter((j) => j.fields.status === "Waiting").sort((a, b) => a.fields.created - b.fields.created);
-    $("count").textContent = live.size;
-    $("unit").textContent = `${live.size === 1 ? "machine" : "machines"} live${waiting.length > 0 ? ` · ${waiting.length} waiting for a yes` : ""}`;
+    $("count").textContent = live.length;
+    $("unit").textContent = `${live.length === 1 ? "machine" : "machines"} live${waiting.length > 0 ? ` · ${waiting.length} waiting for a yes` : ""}`;
     $("waiting").replaceChildren(...waiting.slice(0, 3).map((job) => {
       const f = job.fields;
       const li = document.createElement("li");
       li.dataset.ask = job.id;
-      const said = Object.assign(document.createElement("small"), { className: "quiet", textContent: `${nameOf(f.asker)} agent, in ${titles.get(f.workspace) ?? "a workspace"}${f.kind === "Exec" ? "" : f.kind === "Read" ? ", reads" : ", writes"}` });
+      // An agent can name a workspace that is not there. That cannot run, so there is no yes to give.
+      const known = titles.has(f.workspace);
+      const said = Object.assign(document.createElement("small"), { className: "quiet", textContent: `${nameOf(f.asker)} agent, in ${known ? titles.get(f.workspace) : "a workspace that does not exist"}${f.kind === "Exec" ? "" : f.kind === "Read" ? ", reads" : ", writes"}` });
       const what = Object.assign(document.createElement("pre"), { className: "mono", textContent: f.what });
       li.append(said, what);
       if (mayAnswer) {
         const actions = Object.assign(document.createElement("div"), { className: "actions" });
         const yes = Object.assign(document.createElement("button"), { className: "primary", textContent: "Approve" });
-        const no = Object.assign(document.createElement("button"), { textContent: "Deny" });
+        const no = Object.assign(document.createElement("button"), { textContent: known ? "Deny" : "Dismiss" });
         yes.onclick = () => molten.move("Job", job.id, "approve").catch(() => {});
         no.onclick = () => molten.move("Job", job.id, "deny", { why: "" }).catch(() => {});
-        actions.append(yes, no);
+        actions.append(...(known ? [yes, no] : [no]));
         li.append(actions);
       }
       return li;
@@ -56,7 +61,8 @@
     $("more").textContent = `and ${waiting.length - 3} more`;
     molten.resize(document.body.offsetHeight);
   }
-  molten.watch("Host", (rows) => { live = new Set(rows.filter((r) => r.fields.status === "Live").map((r) => r.id)); draw(); });
+  molten.watch("Host", (rows) => { hosts = rows; draw(); });
+  setInterval(draw, 30_000);
   molten.watch("Workspace", (rows) => { titles = new Map(rows.map((r) => [r.id, r.fields.title])); draw(); });
   molten.watch("Job", (rows) => { jobs = rows; draw(); });
 })();

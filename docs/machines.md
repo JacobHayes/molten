@@ -15,7 +15,10 @@ Three parts:
 ## Attaching one
 
 1. An admin opens Machines, types a name under "Attach a machine" and says yes when the shell asks. The page
-   shows two lines once: one fetches the program from Molten, the other starts it.
+   shows two lines, with a Copy button: one fetches the program from Molten, the other starts it. If they are
+   lost before the program has started, or the key runs out later, whoever attached the machine presses "New
+   command" on its row: that makes a new key, takes the old one back and keeps the machine, its workspaces and
+   its log.
 2. They run that on the computer: `node molten-machine.mjs join <address> <code> --folder <path>`, with one
    `--folder` for each folder to offer, or none for the folder they are in. The code is kept in
    `~/.config/molten-machine`, in a file only that user reads, so `node molten-machine.mjs run` is enough afterwards.
@@ -44,20 +47,26 @@ The app's own automaton is the queue. Nothing here needed a new part of the kern
 
 | Record | What it is | Moves |
 | --- | --- | --- |
-| `Host` | One attached computer: `Offered`, `Joined`, `Live`, `Away` or `Gone` | `attach`, `admit`, `retire` (an admin, in person); `join`, `beat`, `leave` (the program); `lapse` (a timer, five and a half minutes after the last word) |
+| `Host` | One attached computer: `Offered`, `Joined`, `Live`, `Away` or `Gone` | `attach`, `admit`, `retire` (an admin, in person); `renew` (whoever attached it, with a new key); `join`, `beat`, `leave` (the program); `lapse` (a timer, a little over four minutes after the last word) |
 | `Workspace` | A folder on a machine that jobs start in | `offer`, `again`, `close` (the program, from the folders it was started with) |
 | `Job` | One thing asked: `Exec`, `Read` or `Write` | `exec`, `read`, `write`, `stop` (an editor or admin, or their agent); `approve`, `deny` (an editor or admin, in person); `take`, `tail`, `finish`, `fault` (the program); `stall` (a timer) |
 
 A job that a person asks is `Queued` at once. One that an agent asks is `Waiting` until a person approves or
 denies it: the automaton tells the two apart (`ctx.is_agent()`), and `approve` takes a person (`ctx.is_person()`),
 so an agent cannot answer its own ask, and neither can the program. The program's moves take an agent of the kind
-`worker`. A job that no machine takes up within a minute, or whose machine goes quiet for a minute and a half,
+`worker`. A job that no machine takes up within half a minute, or whose machine goes quiet for a minute and a half,
 fails and says so.
+
+A machine whose program is stopped says so and is `Away` at once. One that dies without a word (no power, no
+network) is still `Live` in its record until the timer runs out, so the page goes by when it last spoke: after
+two and a half minutes of silence it shows "Not answering", offers nothing to run on it, and gives no yes for
+what an agent asks of it. An ask that names a workspace that does not exist can only be dismissed.
 
 What comes back is bounded, because every change is an event the node keeps: the last 8,000 bytes of what a
 command wrote (stdout and stderr together) or the first 8,000 of a file, with `cut` saying there was more, and the
 exit status. A file is written whole, up to 8,000 characters. While a command runs its output is sent every two
-seconds at most. A command is ended after ten minutes (`--timeout <seconds>` when joining says otherwise).
+seconds at most. A command is started with `NO_COLOR=1` and `TERM=dumb`, and what a terminal would act on
+(colours, cursor moves) is left out of what is kept. A command is ended after ten minutes (`--timeout <seconds>` when joining says otherwise).
 
 ## For an agent
 
@@ -70,14 +79,15 @@ An agent uses these like any app's moves, with `use_app` over the MCP connector:
 | `use_app { app, thing: "Job", move: "write", id, input: { workspace, path, text } }` | Ask to write a text file, whole |
 | `use_app { app, thing: "Job", move: "stop", id }` | Take an ask back, or end what runs |
 
-The workspaces and their ids are the `Workspace` records. The answer is the job, `Waiting`, and the agent reads
+The workspaces and their ids are the `Workspace` records: take `workspace` from one that is `Open`, on a `Host`
+that is `Live`. The answer is the job, `Waiting`, and the agent reads
 it again for `status`, `exit` and `output` once a person has answered. The forge's own agent reaches the app when
 it acts forge-wide; an agent from outside needs a key that was made after Machines was installed.
 
 ## Limits of this version
 
-- **A key lasts 30 days**, as every agent key does. Then the program stops and says so, and the machine is
-  attached again. The gateway has no way yet to exchange a short code for a machine's key or to renew one, which
+- **A key lasts 30 days**, as every agent key does. Then the program stops and says so, and whoever attached the
+  machine gets a new command for it ("New command"). The gateway has no way yet to exchange a short code for a machine's key or to renew one, which
   is also why the page shows the key itself.
 - **The program works as whoever attached it.** If that person stops being an editor or admin of the forge, the
   node refuses the program, and the machine shows as away.

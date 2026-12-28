@@ -125,6 +125,15 @@ export class Host {
         this.#room(app, check("the record", RECORD, record), check("the id", ID, id)).send(String(channel).slice(0, 32), data ?? {});
       },
     };
+    // A page in a sandboxed frame has no clipboard of its own. The person's press in it counts here too.
+    ops.copy = async ({ text }) => {
+      try {
+        await navigator.clipboard.writeText(String(text ?? "").slice(0, 20_000));
+      } catch {
+        throw { status: 403, code: "not_copied", why: "The browser did not let that be copied." };
+      }
+      return {};
+    };
     // Model runs and going elsewhere are for a page that is shown in a forge.
     if (ctx.forge) {
       const mine = (r) => r.fields?.app === app && r.fields.forge === ctx.forge().id;

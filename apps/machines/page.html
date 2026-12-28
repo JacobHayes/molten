@@ -8,7 +8,9 @@
 <link rel="stylesheet" href="/apps/molten/ui/page.css">
 <style>
   body { background: var(--color-ground); }
-  main { width: min(860px, 100%); margin: 0 auto; padding: var(--space-5) var(--gap) var(--space-7); display: grid; gap: var(--space-5); }
+  main { width: min(860px, 100%); margin: 0 auto; padding: var(--space-5) var(--gap) var(--space-7); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-5); }
+  /* Nothing a machine or an agent wrote sets how wide the page is: every box may shrink, and long text wraps. */
+  .panel, .stack, .rows > li, .grow, details.more { min-width: 0; }
   header { display: grid; gap: var(--space-1); }
   .stack { display: grid; gap: var(--space-3); }
   .rows:empty { display: none; }
@@ -20,7 +22,7 @@
   /* What will run, or what ran: always in full, in its own box, never cut by the layout. */
   pre { margin: 0; padding: var(--space-2) var(--space-3); background: var(--color-sunken); border: var(--border-width) solid var(--color-border); border-radius: var(--radius-sm); white-space: pre-wrap; overflow-wrap: anywhere; max-width: 100%; }
   pre.out { max-height: 320px; overflow: auto; }
-  pre.out:empty::before { content: "Nothing written yet."; color: var(--color-muted); font-family: var(--font-body); }
+  pre.out:empty::before { content: attr(data-empty); color: var(--color-muted); font-family: var(--font-body); }
   .ask { border-left: 3px solid var(--color-warning); padding-left: var(--space-3) !important; }
   .ask .actions { width: 100%; }
   .ask .actions button { flex: 1; }
@@ -41,9 +43,14 @@
   .note { border-left: 3px solid var(--color-edge); padding-left: var(--space-3); color: var(--color-muted); }
   details.more > summary { cursor: pointer; color: var(--color-muted); }
   details.more > .stack { padding-top: var(--space-3); }
+  .moves { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2); }
+  .moves li { display: grid; gap: 2px; }
+  .moves code { overflow-wrap: anywhere; }
   #attach .grow { flex-basis: 260px; }
   @media (max-width: 560px) {
     #attach button { flex: 1 0 100%; }
+    .rows > li > .actions { width: 100%; }
+    .rows > li > .actions button { flex: 1; }
     .job > summary { flex-wrap: wrap; }
     .job > summary .what { flex-basis: 100%; order: 3; }
     form.run button.primary { width: 100%; }
@@ -82,13 +89,14 @@
     <div class="stack">
       <ul class="rows" id="hosts"></ul>
       <p class="quiet" id="no-hosts" hidden>No computer is attached to this forge yet.</p>
+      <p class="quiet" id="ask-admin" hidden>An admin of the forge attaches one, and admits it once its program has started.</p>
       <form id="attach" hidden>
         <div class="row"><label class="grow">Attach a machine<input name="title" required maxlength="40" placeholder="What to call it, like Jacob's laptop"></label><button>Get its command</button></div>
       </form>
       <div class="stack" id="attached" hidden>
-        <p>Run this on <b id="attached-name"></b>, in a terminal, with Node 20 or newer. It is shown once, and it holds a key: treat it as a password. The key is yours, lasts 30 days, and is listed under Settings, where you can take it back.</p>
+        <p>Run this on <b id="attached-name"></b>, in a terminal, with Node 20 or newer. It holds a key: treat it as a password. The key is yours, lasts 30 days, and is listed under Settings, where you can take it back. If you lose the command, "New command" on the machine's row makes another.</p>
         <label>Command<textarea class="snippet" id="command" readonly aria-label="Command to run on the machine"></textarea></label>
-        <div class="row"><button type="button" id="copy">Copy</button><small id="copied" role="status"></small></div>
+        <div class="row"><button type="button" class="primary" id="copy">Copy</button><button type="button" id="shown">Done</button><small id="copied" role="status"></small></div>
         <p class="note">Every <code>--folder</code> becomes a workspace. A command runs in a shell as the user who started the program and reaches everything that user can: their files, their keys, the network. The folder is where a command starts, not a fence. Use a user or a container that has only what you would hand over.</p>
       </div>
       <p class="quiet" id="no-keys" hidden>This Molten's shell cannot hand out a machine's key yet, so no machine can be attached from here.</p>
@@ -106,16 +114,13 @@
     <summary>How an agent uses a machine</summary>
     <div class="stack">
       <p>An agent uses this app's moves like any other app's, with <code>use_app</code> over MCP. What it asks waits here until an editor or admin says yes to exactly that command. Then it reads the job for what came of it.</p>
-      <table class="data">
-        <thead><tr><th>Move</th><th>Input</th><th>What it does</th></tr></thead>
-        <tbody>
-          <tr><td><code>Job.exec</code></td><td><code>workspace, command</code></td><td>Runs a shell command in the workspace's folder</td></tr>
-          <tr><td><code>Job.read</code></td><td><code>workspace, path</code></td><td>Reads a text file of the workspace</td></tr>
-          <tr><td><code>Job.write</code></td><td><code>workspace, path, text</code></td><td>Writes a text file of the workspace, whole, up to 8,000 characters</td></tr>
-          <tr><td><code>Job.stop</code></td><td></td><td>Takes back what has not started, or ends what runs</td></tr>
-        </tbody>
-      </table>
-      <p class="quiet">Each makes a <code>Job</code> under an id of the agent's choosing. The workspaces and their ids are the <code>Workspace</code> records. A job's <code>status</code> goes from <code>Waiting</code> to <code>Queued</code>, <code>Running</code> and <code>Done</code> (or <code>Denied</code>, <code>Failed</code>, <code>Stopped</code>); <code>exit</code> is how the command ended and <code>output</code> the last 8,000 characters it wrote, or the first 8,000 of a file. A command is ended after ten minutes.</p>
+      <ul class="moves">
+        <li><code>Job.exec { workspace, command }</code><span>Runs a shell command in the workspace's folder</span></li>
+        <li><code>Job.read { workspace, path }</code><span>Reads a text file of the workspace</span></li>
+        <li><code>Job.write { workspace, path, text }</code><span>Writes a text file of the workspace, whole, up to 8,000 characters</span></li>
+        <li><code>Job.stop</code><span>Takes back what has not started, or ends what runs</span></li>
+      </ul>
+      <p class="quiet">Each makes a <code>Job</code> under an id of the agent's choosing. <code>workspace</code> is the id of a <code>Workspace</code> record that is <code>Open</code>, on a machine that is <code>Live</code>. A job's <code>status</code> goes from <code>Waiting</code> to <code>Queued</code>, <code>Running</code> and <code>Done</code> (or <code>Denied</code>, <code>Failed</code>, <code>Stopped</code>); <code>exit</code> is how the command ended and <code>output</code> the last 8,000 characters it wrote, or the first 8,000 of a file. A command is ended after ten minutes.</p>
     </div>
   </details>
 </main>
@@ -156,19 +161,35 @@
   const act = async (work, button) => {
     $("error").hidden = true;
     if (button) button.disabled = true;
-    try { return await work(); } catch (error) { fail(error); } finally { if (button) button.disabled = false; }
+    // Somebody who says no to the shell's question has changed their mind. That is not an error.
+    try { return await work(); } catch (error) { if (error?.code !== "not_given") fail(error); } finally { if (button) button.disabled = false; }
   };
 
   let hosts = [];
   let workspaces = [];
   let jobs = [];
   const open = new Set(); // the jobs whose output is unfolded
+  const loaded = new Set(); // which of the three kinds of record have been read once
   const hostOf = (id) => hosts.find((x) => x.id === id);
   const workspaceOf = (id) => workspaces.find((w) => w.id === id);
   const where = (job) => {
     const w = workspaceOf(job.fields.workspace);
     const host = w && hostOf(w.fields.host);
-    return w ? `${w.fields.title} on ${host?.fields.title ?? "a machine that is gone"}` : "a workspace that is gone";
+    return w ? `${w.fields.title} on ${host?.fields.title ?? "a machine that is gone"}` : "a workspace that does not exist";
+  };
+  // A machine says it is there every two minutes. One that is called live and has missed that has died without a
+  // word (no power, no network), and the node only says so some minutes later. `heard` is when this page last saw
+  // it speak, which holds even where this device's clock is off.
+  const QUIET = 150_000;
+  const heard = new Map(); // host id -> [seen, when this page saw that]
+  const silence = (host) => Math.min(Date.now() - host.fields.seen, Date.now() - (heard.get(host.id)?.[1] ?? 0));
+  const answers = (host) => host?.fields.status === "Live" && silence(host) < QUIET;
+  /** Why a job in this workspace would not run now, or null when it would. */
+  const stuck = (id) => {
+    const w = workspaceOf(id);
+    if (!w) return "unknown";
+    const host = hostOf(w.fields.host);
+    return w.fields.status !== "Open" || !host || host.fields.status === "Gone" ? "closed" : answers(host) ? null : "away";
   };
   const ago = (at) => {
     const s = Math.max(0, Math.round((Date.now() - at) / 1000));
@@ -182,19 +203,26 @@
   const HOST = { Offered: ["ring", "Not started"], Joined: ["warn", "Wants in"], Live: ["good", "Live"], Away: ["ring", "Away"] };
   function hostRow(host) {
     const f = host.fields;
-    const [mark, word] = HOST[f.status];
+    const quiet = f.status === "Live" && !answers(host);
+    const [mark, word] = quiet ? ["warn", "Not answering"] : HOST[f.status];
+    const mine = f.keeper === me.viewer.id;
     const folders = workspaces.filter((w) => w.fields.host === host.id && w.fields.status === "Open");
-    const said = f.name ? `${f.name} · ${f.os} · runs as ${f.user}` : "Waiting for its program to start. Run the command that was shown when it was attached.";
-    return h("li", { dataset: { host: f.title, status: f.status } },
+    const said = f.name ? `${f.name} · ${f.os} · runs as ${f.user}` : "Waiting for its program to start, with the command that was shown when it was attached.";
+    const again = mine ? "\"New command\" makes another" : `${nameOf(f.keeper)} attached it and can get a new command, or remove it and attach it again`;
+    return h("li", { dataset: { host: f.title, status: f.status, answers: String(answers(host)) } },
       h("div", { class: "grow stack", style: "gap: var(--space-1)" },
         h("div", { class: "line" }, h("span", { class: "name" }, f.title), h("span", { class: `badge ${mark}` }, word)),
         h("small", {}, said),
-        f.status === "Joined" && h("small", {}, `Attached by ${nameOf(f.keeper)}. Admit it if this is the computer you expect.`),
-        f.status === "Away" && h("small", {}, `Its program is not running, or cannot reach Molten. Last heard ${ago(f.seen)}.`),
+        f.status === "Offered" && h("small", {}, `Lost the command? ${again}.`),
+        f.status === "Joined" && h("small", {}, mayAttach ? `Attached by ${nameOf(f.keeper)}. Admit it if this is the computer you expect.` : `Attached by ${nameOf(f.keeper)}. Waiting for an admin to admit it.`),
+        f.status === "Live" && !quiet && h("small", {}, `Heard ${ago(f.seen)}.`),
+        quiet && h("small", {}, `Called live, but last heard ${ago(f.seen)}: its computer may be asleep, off or without network. Nothing runs on it until it speaks again.`),
+        f.status === "Away" && h("small", {}, `Its program is not running, or cannot reach Molten. Last heard ${ago(f.seen)}. Start it there with "node molten-machine.mjs run". If its key ran out or was taken back, ${again}.`),
         folders.length > 0 && h("ul", { class: "folders" }, folders.map((w) => h("li", { dataset: { workspace: w.fields.title } }, h("span", {}, w.fields.title), h("code", { class: "quiet" }, w.fields.path)))),
       ),
       mayAttach && h("div", { class: "actions" },
         f.status === "Joined" && h("button", { class: "primary", "aria-label": `Admit ${f.title}`, onclick: (e) => act(() => molten.move("Host", host.id, "admit"), e.target) }, "Admit"),
+        mine && molten.key && ["Offered", "Away"].includes(f.status) && h("button", { "aria-label": `New command for ${f.title}`, onclick: (e) => act(() => renew(host), e.target) }, "New command"),
         h("button", { class: "plain", "aria-label": `Remove ${f.title}`, onclick: (e) => act(async () => {
           if (!confirm(`Remove ${f.title}? Its program stops taking commands.`)) return;
           await molten.move("Host", host.id, "retire");
@@ -209,10 +237,11 @@
     const there = hosts.filter((x) => x.fields.status !== "Gone").sort((a, b) => a.fields.created - b.fields.created);
     $("hosts").replaceChildren(...there.map(hostRow));
     $("no-hosts").hidden = there.length > 0;
+    $("ask-admin").hidden = mayAttach || there.length > 0;
     // Where a command can be run now: the open folders of machines that are live.
     const select = $("run").workspace;
     const was = select.value;
-    const usable = workspaces.filter((w) => w.fields.status === "Open" && hostOf(w.fields.host)?.fields.status === "Live");
+    const usable = workspaces.filter((w) => w.fields.status === "Open" && answers(hostOf(w.fields.host)));
     select.replaceChildren(...usable.map((w) => h("option", { value: w.id }, `${w.fields.title} on ${hostOf(w.fields.host).fields.title}`)));
     if (usable.some((w) => w.id === was)) select.value = was;
     $("run-panel").hidden = !mayRun || usable.length === 0;
@@ -220,18 +249,26 @@
 
   // ---- What waits for a yes
 
+  const WHY = {
+    unknown: "The agent named a workspace that is not there, so this cannot run.",
+    closed: "That workspace is closed or its machine was removed, so this cannot run.",
+    away: "That machine is not answering. A yes can be given once it is live again.",
+  };
   function askRow(job) {
     const f = job.fields;
-    return h("li", { class: "ask", dataset: { ask: job.id } },
+    const why = stuck(f.workspace);
+    return h("li", { class: "ask", dataset: { ask: job.id, ...(why ? { stuck: why } : {}) } },
       h("div", { class: "grow stack", style: "gap: var(--space-2)" },
         h("p", {}, `${asker(job)} asks to ${VERB[f.kind]}${f.kind === "Exec" ? "" : " a file"} in `, h("b", {}, where(job)), h("small", {}, ` · ${ago(f.created)}`)),
         h("pre", { class: "mono", "aria-label": f.kind === "Exec" ? "The command" : "The file" }, f.what),
-        f.kind === "Write" && h("pre", { class: "mono out", "aria-label": "What the file would hold" }, f.text),
+        f.kind === "Write" && f.text !== "" && h("pre", { class: "mono out", "aria-label": "What the file would hold" }, f.text),
+        why && h("small", {}, WHY[why]),
       ),
       mayRun
         ? h("div", { class: "actions" },
-          h("button", { class: "primary", onclick: (e) => act(() => { open.add(job.id); return molten.move("Job", job.id, "approve"); }, e.target) }, "Approve"),
-          h("button", { onclick: (e) => act(() => molten.move("Job", job.id, "deny", { why: "" }), e.target) }, "Deny"))
+          // A yes to what cannot run would only sit there and fail, so there is none to give.
+          !why && h("button", { class: "primary", onclick: (e) => act(() => { open.add(job.id); return molten.move("Job", job.id, "approve"); }, e.target) }, "Approve"),
+          h("button", { onclick: (e) => act(() => molten.move("Job", job.id, "deny", { why: why === "unknown" ? "There is no such workspace. The Workspace records have the ids." : "" }), e.target) }, why === "unknown" ? "Dismiss" : "Deny"))
         : h("small", {}, "An editor or admin answers this."),
     );
   }
@@ -243,6 +280,7 @@
     return { Waiting: ["warn", "Waiting"], Queued: ["ring", "Queued"], Running: ["warn", "Running"], Failed: ["bad", "Failed"], Denied: ["bad", "Denied"], Stopped: ["ring", "Stopped"] }[f.status];
   }
   const rows = new Map(); // job id -> { li, draw }
+  const unfolded = new Set(); // the jobs that were unfolded by themselves while they ran
   function jobRow(job) {
     const mark = h("span", {});
     const what = h("code", { class: "what" });
@@ -269,24 +307,32 @@
         mark.textContent = word;
         what.textContent = f.kind === "Exec" ? f.what : `${VERB[f.kind]} ${f.what}`;
         when.textContent = ago(f.created);
-        said.textContent = `${asker(now)} · ${where(now)}${f.answered_by ? ` · ${f.status === "Denied" ? "denied" : "approved"} by ${nameOf(f.answered_by)}` : ""}${f.status === "Done" || f.status === "Stopped" ? ` · exit ${f.exit}` : ""}`;
+        const active = f.status === "Queued" || f.status === "Running";
+        // `exit` is how a command ended, and there is none for what never ran or was only read or written.
+        const ended = f.kind === "Exec" && f.exit >= 0 && (f.status === "Done" || f.status === "Stopped");
+        said.textContent = `${asker(now)} · ${where(now)}${f.answered_by ? ` · ${f.status === "Denied" ? "denied" : "approved"} by ${nameOf(f.answered_by)}` : ""}${ended ? ` · exit ${f.exit}` : ""}`;
         note.textContent = f.status === "Waiting" ? "Waiting for an editor or admin to say yes." : f.note;
         note.hidden = !note.textContent;
-        text.hidden = f.kind !== "Write";
+        text.hidden = f.kind !== "Write" || f.text === "";
         if (f.kind === "Write") text.textContent = f.text;
         // Stay at the end while it grows, unless the reader has gone up to look at something.
         const atEnd = out.scrollHeight - out.scrollTop - out.clientHeight < 24;
-        out.hidden = f.status === "Waiting" || f.status === "Denied" || (f.kind === "Write" && f.status !== "Done");
+        out.hidden = f.status === "Waiting" || f.status === "Denied" || (f.kind !== "Exec" && f.status !== "Done") || (!active && f.status !== "Done" && f.output === "");
+        out.dataset.empty = active ? "Nothing written yet." : "It wrote nothing.";
         if (out.textContent !== f.output) out.textContent = f.output;
         if (atEnd) out.scrollTop = out.scrollHeight;
         cut.textContent = f.cut ? (f.kind === "Read" ? "The file is longer. This is its beginning." : "There was more. This is the end of it.") : "";
         stop.hidden = !mayRun || !["Waiting", "Queued", "Running"].includes(f.status) || f.stopping;
+        // What is under way is unfolded, whoever asked for it, so that its output and Stop are in sight. Once.
+        if (active && !unfolded.has(now.id)) { unfolded.add(now.id); open.add(now.id); }
         if (open.has(now.id) && !details.open) details.open = true;
       },
     };
   }
 
   function drawJobs() {
+    // Until the workspaces are read, an ask would look as if it named none.
+    if (!loaded.has("Workspace") || !loaded.has("Host")) return;
     const waiting = jobs.filter((j) => j.fields.status === "Waiting").sort((a, b) => a.fields.created - b.fields.created);
     $("waiting").replaceChildren(...waiting.map(askRow));
     $("asks").hidden = waiting.length === 0;
@@ -310,10 +356,16 @@
     $("older").textContent = `and ${sorted.length - SHOWN} older`;
   }
 
-  molten.watch("Host", (all) => { hosts = all; drawHosts(); drawJobs(); });
-  molten.watch("Workspace", (all) => { workspaces = all; drawHosts(); drawJobs(); });
+  molten.watch("Host", (all) => {
+    hosts = all;
+    for (const host of all) if (heard.get(host.id)?.[0] !== host.fields.seen) heard.set(host.id, [host.fields.seen, loaded.has("Host") ? Date.now() : 0]);
+    loaded.add("Host");
+    drawHosts();
+    drawJobs();
+  });
+  molten.watch("Workspace", (all) => { workspaces = all; loaded.add("Workspace"); drawHosts(); drawJobs(); });
   molten.watch("Job", (all) => { jobs = all; drawJobs(); });
-  setInterval(() => { drawHosts(); drawJobs(); }, 30_000);
+  setInterval(() => { drawHosts(); drawJobs(); }, 15_000);
 
   // ---- Running something yourself
 
@@ -352,31 +404,78 @@
 
   // ---- Attaching a machine
 
+  const quote = (text) => (/^[\w@%+=:,./-]+$/.test(text) ? text : `'${text.replaceAll("'", "'\\''")}'`);
+  /** The key of a machine and the two lines that start its program with it. The shell asks the person first. */
+  async function keyFor(title) {
+    return molten.key.make({ name: `Machine: ${title}`, moves: MOVES });
+  }
+  function show(title, id, given, folders) {
+    const code = `mm1.${btoa(JSON.stringify({ app: me.app, host: id, key: given.key })).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "")}`;
+    $("attached-name").textContent = title;
+    $("command").value = `curl -fsSL ${given.origin}/apps/molten/ui/molten-machine.mjs -o molten-machine.mjs\nnode molten-machine.mjs join ${given.origin} ${code} ${folders.map((path) => `--folder ${quote(path)}`).join(" ")}`;
+    $("copied").textContent = "";
+    // The command takes the form's place until the person is done with it, and comes into sight.
+    $("attach").hidden = true;
+    $("attached").hidden = false;
+    $("attached").scrollIntoView({ block: "center", behavior: "smooth" });
+  }
+  $("shown").addEventListener("click", () => {
+    $("command").value = "";
+    $("attached").hidden = true;
+    $("attach").hidden = !mayAttach || !molten.key;
+  });
+
   $("attach").addEventListener("submit", (event) => {
     event.preventDefault();
     const title = event.target.title.value.trim();
     if (!title) return;
     act(async () => {
+      // Two machines of one name could not be told apart, here or among the keys under Settings.
+      if (hosts.some((x) => x.fields.status !== "Gone" && x.fields.title.toLowerCase() === title.toLowerCase())) throw { why: `A machine here is called ${title} already. Give this one another name.` };
       const id = molten.newId();
       // The shell asks the person, and gives a key that is held to this app and to the program's own moves.
-      const given = await molten.key.make({ name: `Machine: ${title}`, moves: MOVES });
+      const given = await keyFor(title);
       try {
         await molten.move("Host", id, "attach", { title, key: given.id });
       } catch (error) {
         await molten.key.revoke(given.id).catch(() => {});
         throw error;
       }
-      const code = `mm1.${btoa(JSON.stringify({ app: me.app, host: id, key: given.key })).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "")}`;
-      $("attached-name").textContent = title;
-      $("command").value = `curl -fsSL ${given.origin}/apps/molten/ui/molten-machine.mjs -o molten-machine.mjs\nnode molten-machine.mjs join ${given.origin} ${code} --folder .`;
-      $("attached").hidden = false;
-      $("copied").textContent = "";
       event.target.reset();
+      show(title, id, given, ["."]);
     }, event.target.querySelector("button"));
   });
+
+  /** A new key and command for a machine whose command was lost or whose key ran out. The old key is taken back. */
+  async function renew(host) {
+    const f = host.fields;
+    const given = await keyFor(f.title);
+    try {
+      await molten.move("Host", host.id, "renew", { key: given.id });
+    } catch (error) {
+      await molten.key.revoke(given.id).catch(() => {});
+      throw error;
+    }
+    if (f.key) await molten.key.revoke(f.key).catch(() => {});
+    // It offers the folders it offered before, where it had any.
+    const folders = workspaces.filter((w) => w.fields.host === host.id && w.fields.status === "Open").map((w) => w.fields.path);
+    show(f.title, host.id, given, folders.length > 0 ? folders : ["."]);
+  }
+
   $("command").addEventListener("focus", (e) => e.target.select());
   $("copy").addEventListener("click", async () => {
-    try { await navigator.clipboard.writeText($("command").value); $("copied").textContent = "Copied."; } catch { $("command").select(); $("copied").textContent = "Select it and copy."; }
+    const text = $("command").value;
+    // The shell copies for a page in its frame. Without that, the browser's own ways, and at last the person's.
+    const ways = [
+      () => molten.copy(text),
+      () => navigator.clipboard.writeText(text),
+      async () => { $("command").select(); if (!document.execCommand("copy")) throw new Error("not copied"); },
+    ];
+    for (const way of ways) {
+      try { await way(); $("copied").textContent = "Copied."; return; } catch { /* the next way */ }
+    }
+    $("command").select();
+    $("copied").textContent = "It is selected. Copy it from there.";
   });
 })();
 </script>

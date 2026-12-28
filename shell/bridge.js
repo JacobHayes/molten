@@ -362,6 +362,12 @@
       },
 
       /**
+       * Put a text on the person's clipboard, from a press of theirs. A page in a sandboxed frame cannot do that
+       * itself, so the shell does. Rejects when the browser would not.
+       */
+      copy: (text) => transport.call("copy", { text: String(text) }),
+
+      /**
        * Go to a page of this forge: `{ app, page }`, `{ settings: true }` or `{}` for its home. `with` is up to 2 KB
        * of JSON for the page that is gone to, which says what it should show: `{ app, with: { file: "<id>" } }`.
        */

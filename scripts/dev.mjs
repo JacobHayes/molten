@@ -70,6 +70,7 @@ export async function startStack({
   port = Number(process.env.MOLTEN_PORT ?? 18030),
   listen = process.env.MOLTEN_LISTEN ?? "127.0.0.1",
   harness = process.env.MOLTEN_HARNESS ?? join(root, "runner/harness/index.mjs"),
+  templates = join(root, "apps"),
 } = {}) {
   const bin = kernelBin();
   mkdirSync(join(dataDir, "logs"), { recursive: true });
@@ -171,7 +172,7 @@ export async function startStack({
     const stopStack = stop;
     stop = async () => { clearInterval(renewing); await stopStack(); };
     run("steward", ["node", join(root, "steward/main.mjs")], {
-      MOLTEN_NODE: url.node, MOLTEN_SYSTEM: SYSTEM, MOLTEN_STEWARD_TOKEN: join(steward.dir, "own.token"), MOLTEN_TEMPLATES: join(root, "apps"),
+      MOLTEN_NODE: url.node, MOLTEN_SYSTEM: SYSTEM, MOLTEN_STEWARD_TOKEN: join(steward.dir, "own.token"), MOLTEN_TEMPLATES: templates,
     });
     if (harness !== "none") {
       run("runner", ["node", join(root, "runner/main.mjs")], {

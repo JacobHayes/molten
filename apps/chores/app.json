@@ -1,0 +1,12 @@
+{
+  "template": true,
+  "title": "Chores",
+  "summary": "The chores of a forge, and who did them.",
+  "wide": false,
+  "fills": null,
+  "source": "chores.blood",
+  "pages": [
+    { "name": null, "file": "page.html" },
+    { "name": "glance", "title": "Chores to do", "kind": "widget", "file": "widget.html" }
+  ]
+}

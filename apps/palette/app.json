@@ -1,0 +1,11 @@
+{
+  "template": true,
+  "title": "Palette",
+  "summary": "The themes a forge wrote for itself.",
+  "wide": false,
+  "fills": null,
+  "source": "palette.blood",
+  "pages": [
+    { "name": null, "file": "page.html" }
+  ]
+}

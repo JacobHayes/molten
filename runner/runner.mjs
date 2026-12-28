@@ -205,7 +205,8 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
 
   // ---- One run
 
-  const guide = readFileSync(join(here, "guide.md"), "utf8");
+  // Who the agent is here, and then how apps are built, which agents from outside are told too (`steward/outside.md`).
+  const guide = `${readFileSync(join(here, "guide.md"), "utf8")}\n${readFileSync(join(here, "building.md"), "utf8")}`;
   const every = async (record) => {
     const all = [];
     let page = `${record}?$top=500`;

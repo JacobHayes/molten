@@ -11,10 +11,12 @@ So the shell keeps only what a page could not be trusted with, and what has to b
   work when every app is broken.
 - **What waits for a yes.** Saying yes makes a move as you, so no page may draw the question or press the button.
 - **Settings** (`#/f/<forge>/-/settings`, for everyone): your provider connections, which one pays for your next
-  run here, lending one to the forge, and keys for agents of your own from outside. A provider key is typed here
+  run here, lending one to the forge, and keys for agents of your own from outside: for the apps that are here, or
+  for the whole forge, which an admin approves first. A provider key is typed here
   and nowhere else. It is sealed in the browser to the runner's public key, and only the sealed text is sent.
 - **Manage** (`#/f/<forge>/-/manage`, for admins): invites, people and roles, the forge's apps and whether each
-  one's agent may act forge-wide, the apps that can be installed, what fills the slots, and the look.
+  one's agent may act forge-wide, the keys for the whole forge that people asked for (approve, decline, take back),
+  the apps that can be installed, what fills the slots, and the look.
 - **The frames and the bridge** (`bridge.js`): the shell makes each call a page asks for, for that frame's app and
   as whoever is looking.
 

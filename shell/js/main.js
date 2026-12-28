@@ -672,37 +672,65 @@ const outside = {
   settings: (key) => ({ mcpServers: { molten: { type: "http", url: outside.address(), headers: { Authorization: `Bearer ${key}` } } } }),
 };
 
+/** What a key for the whole forge lets its agent do, said of whoever the agent is for. */
+const wideWords = (whose, they) => `use and change every app here as ${whose}, the ones to come included, and build new ones if ${they} an editor or an admin`;
+
 /** Give an agent that runs somewhere else a key to this forge's apps, with the role its person has. */
 function connect(forge) {
   const given = state.shown.key?.forge === forge.id && state.shown.key;
   const apps = forge.fields.apps.filter((app) => !state.catalog.get(app)?.building).slice(0, 16);
-  const keys = state.keys.filter((k) => k.fields.forge === forge.id && k.fields.status === "Live");
+  // A key that an admin ended is out of its person's sight, which no socket tells. The forge's own list does.
+  const keys = state.keys.filter((k) => k.fields.forge === forge.id && k.fields.status === "Live" && (!k.fields.wide || forge.fields.keys?.[k.id]));
   const address = outside.address();
   const config = given && JSON.stringify(outside.settings(given.key), null, 2);
+  const slugOf = (name) => name.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "agent";
+  // A key for the whole forge is its forge's to end, so that the forge's list of them stays true.
+  const takeBack = (k) => (k.fields.wide ? sys.move("Forge", forge.id, "end_key", { key: k.id }) : sys.move("AgentKey", k.id, "revoke"));
   return h("section", { class: "wide", "data-connect": true, "data-keep": "connect" }, h("h3", null, "An agent of your own"),
-    h("p", { class: "quiet" }, `An agent that runs somewhere else, with a key, uses and changes the apps of ${forge.fields.title} over MCP, as you, with the role you have at that moment. A key is for the apps that are here now, and lasts 30 days unless you take it back.`),
-    apps.length === 0 ? h("p", { class: "quiet" }, "There is no app here yet for a key to be for.") : form(async ({ agent }) => {
+    h("p", { class: "quiet" }, `An agent that runs somewhere else, with a key, uses and changes the apps of ${forge.fields.title} over MCP, as you, with the role you have at that moment. A key is for the apps that are here now, or for the whole forge once an admin approves that, and lasts 30 days unless you take it back.`),
+    form(async ({ agent, wide }) => {
       const id = sys.newId();
-      await sys.move("AgentKey", id, "make", { name: agent.trim(), forge: forge.id });
-      const slug = agent.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "agent";
+      const name = agent.trim();
+      if (wide) {
+        await sys.move("AgentKey", id, "make_wide", { name, forge: forge.id });
+        try {
+          await sys.move("Forge", forge.id, "want_key", { key: id, name });
+        } catch (error) {
+          await sys.move("AgentKey", id, "revoke").catch(() => {});
+          throw error;
+        }
+        if (isAdmin(forge) && confirm(`You are an admin here, so you can approve this yourself. Let "${name}" ${wideWords("you", "you are")}?`)) await sys.move("Forge", forge.id, "approve_key", { key: id });
+        return;
+      }
+      if (apps.length === 0) throw new Error("There is no app here yet for a key to be for. A key for the whole forge needs none.");
+      await sys.move("AgentKey", id, "make", { name, forge: forge.id });
       try {
-        state.shown.key = { forge: forge.id, id, key: (await session.agentKey(id, forge.id, apps, slug)).key };
+        state.shown.key = { forge: forge.id, id, key: (await session.agentKey(id, forge.id, apps, slugOf(name))).key };
       } catch (error) {
         await sys.move("AgentKey", id, "revoke").catch(() => {});
         throw error;
       }
-    }, h("div", { class: "row" }, h("label", { class: "grow" }, "What the agent is called", h("input", { name: "agent", required: true, maxlength: 60, placeholder: "My laptop's agent" })), h("button", null, "Make a key"))),
+    }, h("div", { class: "row" }, h("label", { class: "grow" }, "What the agent is called", h("input", { name: "agent", required: true, maxlength: 60, placeholder: "My laptop's agent" })), h("button", null, "Make a key")),
+    h("label", { class: "check" }, h("input", { type: "checkbox", name: "wide", value: "1" }),
+      h("span", { class: "quiet" }, `For the whole forge: this agent can ${wideWords("you", "you are")}. An admin of ${forge.fields.title} approves it first.`))),
     given && [
-      h("p", null, "This is shown once. The agent sends the key as its Bearer token with each POST to the address."),
+      h("p", null, given.wide ? "The agent sends the key as its Bearer token with each POST to the address. Among its tools it finds Molten's own guide to building apps here." : "This is shown once. The agent sends the key as its Bearer token with each POST to the address."),
       h("label", null, "Address", linkField(address)),
       h("label", { "data-secret": "" }, "Key", linkField(given.key)),
       h("label", null, "For an MCP client's settings", h("textarea", { class: "snippet", readonly: true, rows: 10, "aria-label": "MCP settings", onfocus: (e) => e.target.select() }, config)),
     ],
-    keys.length > 0 && h("ul", null, keys.map((k) => h("li", { "data-key": k.id }, h("span", null, k.fields.name),
-      h("button", { class: "plain", onclick: (e) => attempt(async () => {
-        await sys.move("AgentKey", k.id, "revoke");
-        if (state.shown.key?.id === k.id) state.shown.key = null;
-      }, e.target) }, "Take back")))));
+    keys.length > 0 && h("ul", null, keys.map((k) => {
+      const approved = k.fields.wide && k.fields.approved_by;
+      return h("li", { "data-key": k.id, "data-key-state": !k.fields.wide ? "apps" : approved ? "approved" : "waiting" }, h("span", { class: "grow" }, k.fields.name),
+        k.fields.wide && h("span", { class: `badge ${approved ? "good" : "ring"}` }, approved ? "For the whole forge" : "Waits for an admin"),
+        approved && h("button", { class: "plain", onclick: (e) => attempt(async () => {
+          state.shown.key = { forge: forge.id, id: k.id, wide: true, key: (await session.forgeKey(k.id, forge.id, slugOf(k.fields.name))).key };
+        }, e.target) }, "Show the key"),
+        h("button", { class: "plain", onclick: (e) => attempt(async () => {
+          await takeBack(k);
+          if (state.shown.key?.id === k.id) state.shown.key = null;
+        }, e.target) }, "Take back"));
+    })));
 }
 
 function settingsScreen(forge) {
@@ -791,6 +819,21 @@ function slotsOf(forge) {
     }));
 }
 
+/** The keys that people asked for, for agents of their own that are to reach the whole forge. An admin says yes or no. */
+function keysOf(forge) {
+  const { keys = {}, names, members } = forge.fields;
+  const asked = Object.entries(keys).filter(([, k]) => members[k.who]);
+  return h("section", { "data-manage": "keys", "data-keep": "keys" }, h("h3", null, "Agents with a key for the whole forge"),
+    h("p", { class: "hint" }, `Somebody here asks for such a key under Settings, for an agent of their own that runs somewhere else. Once you approve it, that agent can use and change every app in ${forge.fields.title} as its person, the ones to come included, and build new ones if that person is an editor or an admin. It never does more than its person may. Take it back and its next call is refused.`),
+    asked.length === 0 ? h("p", { class: "quiet" }, "Nobody has asked for one.") : h("ul", null, asked.map(([id, k]) => h("li", { class: "stack", "data-wide-key": id, "data-state": k.approved_by ? "approved" : "waiting" },
+      h("div", { class: "row" }, h("strong", { class: "grow" }, k.name),
+        k.approved_by ? h("span", { class: "badge good" }, `Approved by ${names[k.approved_by] ?? "an admin"}`) : h("span", { class: "badge ring" }, "Waits for a yes")),
+      h("p", { class: "quiet" }, `An agent of ${names[k.who]}, who is ${members[k.who]} here.`),
+      h("div", { class: "row" },
+        !k.approved_by && h("button", { "aria-label": `Approve ${k.name}`, onclick: (e) => attempt(() => sys.move("Forge", forge.id, "approve_key", { key: id }), e.target) }, "Approve"),
+        h("button", { class: "plain", "aria-label": `${k.approved_by ? "Take back" : "Decline"} ${k.name}`, onclick: (e) => attempt(() => sys.move("Forge", forge.id, "end_key", { key: id }), e.target) }, k.approved_by ? "Take back" : "Decline"))))));
+}
+
 function manageScreen(forge) {
   const { members, names, invites = {} } = forge.fields;
   const inviteLink = (code) => `${location.origin}${location.pathname}#join=${forge.id}.${code}`;
@@ -815,6 +858,7 @@ function manageScreen(forge) {
                 ROLES.map((r) => h("option", { selected: r === members[id] }, r))),
               id !== me() && h("button", { class: "plain", "aria-label": `Remove ${names[id]}`, onclick: (e) => attempt(() => sys.move("Forge", forge.id, "remove", { who: id }), e.target) }, "Remove")))))),
         appsOf(forge),
+        keysOf(forge),
         catalogOf(forge),
         slotsOf(forge),
         forgeLook(forge))),

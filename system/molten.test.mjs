@@ -192,6 +192,82 @@ test("a key for an agent is its maker's to read and to take back, and the gatewa
   assert.notEqual((await move(bob, "AgentKey", "k1", "revoke")).http, 200);
 });
 
+test("a key for a whole forge counts only while an admin's approval of it stands", async () => {
+  const kim = person("p-kim");
+  const invite = code();
+  await move(ada, "Forge", "home", "invite", { code: invite, role: "editor" });
+  assert.equal((await move(kim, "Forge", "home", "join", { code: invite, name: "Kim" })).http, 200);
+  const key = async (id) => (await read(system(), "AgentKey", id)).fields;
+  const until = async (what, look) => { for (let i = 0; i < 100; i++) { if (await look()) return; await new Promise((r) => setTimeout(r, 20)); } throw new Error(`${what} did not happen`); };
+
+  const made = await move(kim, "AgentKey", "w1", "make_wide", { name: "Kim's builder", forge: "home" });
+  assert.equal(made.fields.wide, true);
+  assert.equal(made.fields.approved_by, null, "nobody has approved a key that was only just made");
+  await refused(move(ada, "Forge", "home", "approve_key", { key: "w1" }), ada, "Forge", "home");
+  await refused(move(cat, "Forge", "home", "want_key", { key: "w1", name: "Cat's" }), ada, "Forge", "home");
+  assert.equal((await move(kim, "Forge", "home", "want_key", { key: "w1", name: "Kim's builder" })).fields.keys.w1.who, "p-kim");
+  await refused(move(kim, "Forge", "home", "approve_key", { key: "w1" }), ada, "Forge", "home");
+  assert.notEqual((await move(kim, "AgentKey", "w1", "approve", { who: "p-kim", by: "p-kim" })).http, 200, "nobody approves a key but its forge");
+  assert.equal((await key("w1")).approved_by, null);
+
+  assert.equal((await move(ada, "Forge", "home", "approve_key", { key: "w1" })).fields.keys.w1.approved_by, "p-ada");
+  await until("the key hearing of its approval", async () => (await key("w1")).approved_by === "p-ada");
+  assert.equal((await key("w1")).who, "p-kim");
+
+  // An admin takes the approval back, and the key is nobody's.
+  assert.equal((await move(ada, "Forge", "home", "end_key", { key: "w1" })).fields.keys.w1, undefined);
+  await until("the key ending", async () => (await key("w1")).who === null);
+  assert.equal((await key("w1")).approved_by, null);
+
+  // Its own person gives a key up, and nobody else who is no admin does.
+  await move(ada, "AgentKey", "w2", "make_wide", { name: "Ada's builder", forge: "home" });
+  await move(ada, "Forge", "home", "want_key", { key: "w2", name: "Ada's builder" });
+  await move(ada, "Forge", "home", "approve_key", { key: "w2" });
+  await until("the key hearing of its approval", async () => (await key("w2")).approved_by === "p-ada");
+  await refused(move(kim, "Forge", "home", "end_key", { key: "w2" }), ada, "Forge", "home");
+  assert.equal((await move(ada, "Forge", "home", "end_key", { key: "w2" })).http, 200);
+  await until("the key ending", async () => (await key("w2")).who === null);
+
+  // An approval reaches only a key of whoever asked for it in the forge, and only a key of that forge.
+  await move(kim, "AgentKey", "w3", "make_wide", { name: "Kim's other", forge: "home" });
+  await move(ada, "Forge", "home", "want_key", { key: "w3", name: "Not mine" });
+  await move(ada, "Forge", "home", "approve_key", { key: "w3" });
+  await move(kim, "AgentKey", "w4", "make_wide", { name: "For elsewhere", forge: "second" });
+  await move(kim, "Forge", "home", "want_key", { key: "w4", name: "For elsewhere" });
+  await move(ada, "Forge", "home", "approve_key", { key: "w4" });
+  await move(kim, "AgentKey", "n1", "make", { name: "For some apps", forge: "home" });
+  await move(kim, "Forge", "home", "want_key", { key: "n1", name: "For some apps" });
+  await move(ada, "Forge", "home", "approve_key", { key: "n1" });
+  await new Promise((r) => setTimeout(r, 400));
+  for (const id of ["w3", "w4", "n1"]) assert.equal((await key(id)).approved_by, null, `${id} is approved by nobody`);
+  for (const id of ["w3", "w4", "n1"]) await move(ada, "Forge", "home", "end_key", { key: id });
+});
+
+test("an agent with a key for a whole forge takes a name there if its person may build, and does nothing else of Molten's own", async () => {
+  // As the node sees an agent that came with such a key: its person, and that it is an agent that builds.
+  const agentOf = (subject) => stack.token({ subject, agent: "outside", agentKind: "builder" });
+  const cy = person("p-cy");
+  const invite = code();
+  await move(ada, "Forge", "home", "invite", { code: invite, role: "participant" });
+  await move(cy, "Forge", "home", "join", { code: invite, name: "Cy" });
+
+  await refused(move(agentOf("p-cy"), "Forge", "home", "begin_app", { app: "errands" }), ada, "Forge", "home");
+  await refused(move(agentOf("p-cat"), "Forge", "home", "begin_app", { app: "errands" }), ada, "Forge", "home");
+  assert.equal((await move(agentOf("p-kim"), "Forge", "home", "begin_app", { app: "errands" })).http, 200, "an editor's agent takes a name");
+  assert.ok((await settled(ada, "home")).apps.includes("errands"));
+  assert.equal((await read(system(), "App", "errands")).fields.building, true);
+  await refused(move(agentOf("p-kim"), "Forge", "home", "settled", { app: "errands" }), ada, "Forge", "home");
+  await move(runner(), "Forge", "home", "unbuilt", { app: "errands" });
+  await settled(ada, "home");
+
+  assert.equal((await read(agentOf("p-kim"), "Forge", "home")).fields.members, undefined, "such an agent reads what the forge is called and its apps, and not its people");
+  assert.notEqual((await move(agentOf("p-ada"), "Forge", "agents", "found", { title: "Agent's", name: "Ada" })).http, 200, "the owner's agent founds no forge");
+  await refused(move(agentOf("p-ada"), "Forge", "home", "invite", { code: code(), role: "admin" }), ada, "Forge", "home");
+  await refused(move(agentOf("p-ada"), "Forge", "home", "approve_key", { key: "w1" }), ada, "Forge", "home");
+  assert.notEqual((await move(agentOf("p-ada"), "AgentKey", "a1", "make_wide", { name: "More", forge: "home" })).http, 200, "and makes no key");
+  assert.notEqual((await move(agentOf("p-ada"), "Connection", "c-agent", "add_on_host", { forge: "home", kind: "claude-code", title: "Host", settings: "{}", sealed: "" })).http, 200);
+});
+
 test("a move that an agent was refused waits for one answer, from somebody in the forge", async () => {
   const id = code();
   const about = { id, turn: "t0", by: "p-bob", app: "ledger", thing: "Entry", move_name: "add", record: "", input: "{\"sum\":3}" };

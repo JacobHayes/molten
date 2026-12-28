@@ -21,7 +21,7 @@ import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { BUILT_IN, compile } from "../shell/js/theme.js";
-import { ask, askBox, asked, asking, connectModel, file, invite, menu, noProvider, open, outsideAgent, root, start, steps } from "./lib.mjs";
+import { ask, askBox, asked, asking, askForgeKey, connectModel, file, forgeAgent, invite, menu, noProvider, open, outsideAgent, root, start, steps } from "./lib.mjs";
 
 const shots = process.env.MOLTEN_SHOTS ?? join(root, ".molten/e2e");
 mkdirSync(shots, { recursive: true });
@@ -408,6 +408,55 @@ try {
   assert.ok(paged.ok, `an admin's agent changes the app: ${paged.text}`);
   assert.ok(await surface() > before, "and the app has a new version of its page");
   step("agents from outside use and change an app with the key and address that Settings gave their person, each with that person's role and for that forge's apps alone");
+
+  // ---- A key for the whole forge, which an admin approves, and an app that its agent builds
+  {
+  const waits = await askForgeKey(cy, "Cy's builder");
+  await cy.locator('[data-connect] [data-key][data-key-state="waiting"]', { hasText: "Cy's builder" }).waitFor();
+  const cyKey = await waits.getAttribute("data-key");
+  const early = await cy.context().request.post(`${stack.url.gateway}/auth/key`, { data: { key: cyKey, place: forge, agent: "cys-builder", wide: true, agent_kind: "builder" } });
+  assert.equal(early.status(), 403, "a key for the whole forge is given to nobody before an admin approved it");
+  await open(ada, "manage");
+  await ada.locator(`[data-wide-key="${cyKey}"][data-state="waiting"]`).getByRole("button", { name: "Approve Cy's builder" }).click();
+  await ada.locator(`[data-wide-key="${cyKey}"][data-state="approved"]`).waitFor();
+  const builder = await forgeAgent(cy, "Cy's builder");
+  const told = await builder("inspect_app", { app: "molten_system", thing: "Guide", id: "building" });
+  assert.ok(told.ok, `the agent finds how apps are built here among its tools: ${told.text.slice(0, 200)}`);
+  const trips = file("e2e/fixtures/trips/trips.blood");
+  assert.equal((await builder("construct_app", { temper: trips })).ok, false, "a name that the forge has not taken is built under by nobody");
+  const named = await builder("use_app", { app: "molten_system", thing: "Forge", id: forge, move: "begin_app", input: { app: "trips" } });
+  assert.ok(named.ok, `an editor's agent takes a name for the forge: ${named.text}`);
+  const made = await until("the agent builds under the name once the forge has it", async () => { const said = await builder("construct_app", { temper: trips }); return said.ok && said; });
+  assert.ok(made.ok);
+  // The forge's people become the app's people a moment after it is built.
+  await until("the agent gives the app its page", async () => (await builder("set_app_interface", { app: "trips", files: { "index.html": file("e2e/fixtures/trips/page.html") } })).ok);
+  assert.ok((await builder("use_app", { app: "trips", thing: "Trip", move: "add", input: { title: "Book the ferry" } })).ok, "and uses what it built, as its person");
+  assert.equal((await builder("use_app", { app: "molten_system", thing: "Forge", id: forge, move: "invite", input: { code: "0123456789abcdef", role: "admin" } })).ok, false, "such an agent does nothing else in Molten's own records");
+  await open(ada);
+  await ada.locator('[data-app="trips"]').getByRole("link", { name: "Open" }).click();
+  await pageOf(ada).getByText("Book the ferry").waitFor();
+  assert.equal((await tokenOf(ada, "trips")).status, 200, "what an agent from outside built is the forge's, and its people have their roles in it");
+  step("an agent from outside with a key for the whole forge, once an admin approved it, takes a name and builds an app that is the forge's, with its page");
+
+  await open(ada, "manage");
+  await ada.getByRole("button", { name: "Take back Cy's builder" }).click();
+  await ada.locator(`[data-wide-key="${cyKey}"]`).waitFor({ state: "detached" });
+  await until("a key whose approval was taken back is good no more", async () => (await builder("inspect_app", { app: "trips" })).status === 401);
+  await cy.locator("[data-connect] [data-key]", { hasText: "Cy's builder" }).waitFor({ state: "detached" });
+
+  // An admin approves a key of their own as they make it, and takes it back themselves.
+  await askForgeKey(ada, "Ada's builder");
+  const own = await forgeAgent(ada, "Ada's builder");
+  assert.ok((await own("inspect_app", { app: "trips" })).ok, "a key for the whole forge reaches an app that came after nobody listed it");
+  await ada.locator("[data-connect] [data-key]", { hasText: "Ada's builder" }).getByRole("button", { name: "Take back" }).click();
+  await ada.locator("[data-connect] [data-key]", { hasText: "Ada's builder" }).waitFor({ state: "detached" });
+  await until("a key that its person took back is good no more", async () => (await own("inspect_app", { app: "trips" })).status === 401);
+  await open(ada, "manage");
+  await ada.getByRole("button", { name: "Remove Trips" }).click();
+  await ada.locator('[data-app-row="trips"]').waitFor({ state: "detached" });
+  await open(ada, "settings");
+  step("a key for the whole forge ends when an admin takes the approval back or its person takes the key back");
+  }
 
   await ada.locator("[data-connect] li", { hasText: "Ada's desktop" }).getByRole("button", { name: "Take back" }).click();
   await ada.locator("[data-connect] li", { hasText: "Ada's desktop" }).waitFor({ state: "detached" });

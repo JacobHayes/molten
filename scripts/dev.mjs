@@ -136,6 +136,8 @@ export async function startStack({
       "--sessions", "--own-role", "system",
       "--roles-from", `${SYSTEM}/App=forge,Forge,members`, "--building-field", "building",
       "--agent-key", `${SYSTEM}/AgentKey=who`,
+      // A key for a whole forge: good once an admin approved it, for what the forge reaches at each request.
+      "--agent-key-wide", "wide,approved_by,reach",
       "--device-link", `${SYSTEM}/DeviceLink=redeem,who`,
       "--runner", RUNNER,
     ], { TEMPER_GATEWAY_KEY_HEX: key });

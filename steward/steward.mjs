@@ -30,11 +30,19 @@
 // When a template changes, a copy that is still what the template was is brought along. One that its forge's
 // agent has changed, in source or in pages, is left as it is.
 //
+// And it does for an agent from outside what the runner does for the forge's own agent. Such an agent comes with a
+// key for a whole forge, takes a name for the forge itself (`Forge.begin_app`) and builds the app at the node, with
+// nobody in between. The steward sees the name wait, and when an app of that name has been made since, it tells
+// the forge that the app is built, which is when the forge's people become its people. A name whose app was there
+// before is let go, and so is one that nothing was built under. What it tells such agents about building here is
+// `outside.md` and then `runner/building.md`, kept in the record `Guide('building')`.
+//
 // It holds a token of the roles `steward`, which Molten's own automaton lets read who is in each forge and which
 // app is whose, and `admin`, which an app has to let give grants, deploy and copy.
 import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -69,7 +77,14 @@ export function readTemplates(dir, log = () => {}) {
   return found;
 }
 
-export async function startSteward({ node, system, token, templates: folder, log = () => {} }) {
+/** What an agent from outside is told: who it is here and how a new app comes into a forge, then how apps are built. */
+export function outsideGuide() {
+  const here = dirname(fileURLToPath(import.meta.url));
+  return `${readFileSync(join(here, "outside.md"), "utf8")}\n${readFileSync(join(here, "../runner/building.md"), "utf8")}`;
+}
+
+/** `abandonedMs` is how long a name that an agent took may wait for its app before it is let go. */
+export async function startSteward({ node, system, token, templates: folder, abandonedMs = 15 * 60_000, log = () => {} }) {
   const stopping = new AbortController();
 
   async function call(method, path, body, type = "application/json") {
@@ -93,11 +108,15 @@ export async function startSteward({ node, system, token, templates: folder, log
   // ---- Whose people an app's people are
 
   const listed = new Map(); // app -> the forge whose list it was given
+  const awaited = new Map(); // a name that a forge took and whose app is not built yet -> { forge, since }
+  const installing = new Set(); // the names that the steward itself is making a copy under
   const listOf = (forge) => `${system}/Forge/${forge}.members`;
 
   async function tend(rows) {
     for (const row of rows) {
       const { status, forge, building } = row.fields;
+      if (status === "Bound" && building) awaited.set(row.id, { forge, since: row.fields.updated ?? Date.now() });
+      else awaited.delete(row.id);
       const now = status === "Bound" && !building ? forge : null;
       if (listed.get(row.id) === now) continue;
       const was = listed.get(row.id);
@@ -112,6 +131,40 @@ export async function startSteward({ node, system, token, templates: folder, log
       }
       if (now) listed.set(row.id, now);
       else listed.delete(row.id);
+    }
+  }
+
+  /**
+   * Look at the names that wait for their app. The runner says so itself for what its agents build, and saying it
+   * twice changes nothing. An agent from outside has nobody to say it, so this does: an app that was made after
+   * its forge took the name was made by an agent of that forge, since nobody else's token reaches the name. One
+   * that was there before is somebody else's, and is not this to give to the forge.
+   */
+  async function arrivals() {
+    while (!stopping.signal.aborted) {
+      for (const [app, { forge, since }] of [...awaited]) {
+        if (installing.has(app)) continue;
+        try {
+          const there = await call("GET", `/automatons/${app}/versions`);
+          if (there.status === 404) {
+            if (Date.now() - since < abandonedMs) continue;
+            awaited.delete(app);
+            await letGo(forge, app);
+            log(`${app} was never built for ${forge}, and the name is free again`);
+          } else if (there.ok && there.body.versions[0].admitted_at >= since) {
+            awaited.delete(app);
+            await must("the forge did not take it as built", "POST", `${one("Forge", forge)}/App.settled`, { app });
+          } else if (there.ok && Date.now() - since >= Math.min(abandonedMs, 20_000)) {
+            // The runner has had its time to say what became of a name that it took.
+            awaited.delete(app);
+            await letGo(forge, app);
+            log(`${app} was there before ${forge} took the name, and the name is let go`);
+          }
+        } catch (error) {
+          if (!stopping.signal.aborted) log(`${app} of ${forge} was not looked at: ${error.message}`);
+        }
+      }
+      await sleep(awaited.size > 0 ? 150 : 400);
     }
   }
 
@@ -278,7 +331,9 @@ export async function startSteward({ node, system, token, templates: folder, log
   async function install(forge, name) {
     const t = templates.get(name);
     const app = `${name}_${clean(forge)}`;
+    installing.add(app);
     const answer = async (made) => {
+      installing.delete(app);
       const fills = made && t.slot ? { fills: t.slot, with: `${app}/${t.page}` } : { fills: "", with: "" };
       const said = await call("POST", `${one("Forge", forge)}/App.installed`, { template: name, app: made ? app : "", ...fills });
       if (!said.ok) log(`${forge} was not told about ${name}: ${said.why}`);
@@ -351,6 +406,8 @@ export async function startSteward({ node, system, token, templates: folder, log
   async function catalog() {
     for (let wait = 500; !stopping.signal.aborted; wait = Math.min(wait * 2, 15_000)) {
       try {
+        const guide = outsideGuide();
+        if ((await call("GET", one("Guide", "building"))).body?.fields?.text !== guide) await must("the guide for agents from outside was not written", "POST", `${one("Guide", "building")}/App.write`, { text: guide });
         await prepare();
         break;
       } catch (error) {
@@ -363,6 +420,7 @@ export async function startSteward({ node, system, token, templates: folder, log
   }
 
   follow("App", tend);
+  arrivals();
   catalog();
 
   return { stop: async () => stopping.abort(), call, own, every, follow, templates, log };

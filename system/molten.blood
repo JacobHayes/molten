@@ -1,6 +1,6 @@
 // Molten's own automaton: who owns the install, the forges, who is in each with which role, the invites into
 // them, which forge each app belongs to, and what people ask the agent.
-@temper.automaton(name: "molten_system", visibility: "private", summary: "Forges, the people in them and the apps they hold.", roles: ["system", "owner", "runner", "steward"])
+@temper.automaton(name: "molten_system", visibility: "private", summary: "Molten's own records: forges, the people in them and the apps they hold. An agent that came with a key reads the record `building` of Guide here before it builds or changes an app (inspect_app with thing Guide and id building). A new app's name is taken for the forge first, with the move begin_app of Forge.", roles: ["system", "owner", "runner", "steward"])
 @temper.statement("permit role(system) on automaton propose")
 @temper.statement("permit role(system) on automaton deploy")
 @temper.statement("permit role(system) on Install moves [prepare]")
@@ -31,10 +31,23 @@
 @temper.statement("permit automaton on App moves [adopt, begin, settle, release, vacate]")
 @temper.statement("permit role(system) on App read *")
 @temper.statement("permit role(runner) on App read [status, forge, building]")
-@temper.statement("permit person on AgentKey moves [make]")
+@temper.statement("permit person on AgentKey moves [make, make_wide]")
 @temper.statement("permit person on AgentKey moves [revoke] when is_owner")
 @temper.statement("permit person on AgentKey read * when is_owner")
-@temper.statement("permit role(system) on AgentKey read [who]")
+@temper.statement("permit role(system) on AgentKey read [who, wide, approved_by]")
+@temper.statement("permit automaton on AgentKey moves [approve, end]")
+@temper.statement("permit role(steward) on AgentKey read [status, who, forge, wide, approved_by]")
+@temper.statement("permit person on Forge moves [want_key, end_key] when is_member")
+@temper.statement("permit person on Forge moves [approve_key] when is_admin")
+@temper.statement("permit person on Forge read [keys] when is_member")
+@temper.statement("permit agent on Forge moves [begin_app] when is_builder")
+@temper.statement("permit agent on Forge read [title, apps] when is_member")
+@temper.statement("forbid agent on Forge moves [found, offer]")
+@temper.statement("forbid agent on Connection moves [add_on_host]")
+@temper.statement("permit role(steward) on Guide moves [write]")
+@temper.statement("permit role(steward) on Guide read *")
+@temper.statement("permit agent on Guide read *")
+@temper.statement("permit person on Guide read *")
 @temper.statement("permit person on DeviceLink moves [offer]")
 @temper.statement("permit role(system) on DeviceLink moves [redeem]")
 @temper.statement("permit role(system) on DeviceLink read *")
@@ -139,6 +152,13 @@ pub struct KeptTheme {
     pub by: User,
 }
 
+// A key for the whole forge that somebody asked for, and the admin who approved it, if one did.
+pub struct WideKey {
+    pub who: User,
+    pub name: String,
+    pub approved_by: Option<User>,
+}
+
 pub enum AskState { Waiting, Approved, Declined }
 
 // A move that the node refused the agent because the person it worked for may not make it. Somebody in the forge
@@ -198,6 +218,14 @@ pub struct Forge {
     @temper.initial(Map())
     pub themes: Map<String, KeptTheme>,
     pub looks: Map<User, Look>,
+    // The keys that people here asked for, for agents of their own that are to reach every app of the forge, and
+    // which admin said yes to each. The key's own record is what counts: this is what the forge's screens show.
+    @temper.initial(Map())
+    pub keys: Map<temper.Id<AgentKey>, WideKey>,
+    // What an agent with such a key reaches: the forge's apps, and Molten's own automaton, where it says which
+    // name it is about to build. It follows `apps`.
+    @temper.initial(Set())
+    pub reach: Set<String>,
 }
 
 @derive(temper.Transitions)
@@ -269,6 +297,8 @@ impl Forge {
             theme: "",
             themes: Map(),
             looks: Map(),
+            keys: Map(),
+            reach: Set(),
         }
     }
 
@@ -278,7 +308,74 @@ impl Forge {
         if title == "" || len(title) > 60 || self.admins(members) < 1 {
             fail "A forge has a title and an admin."
         }
-        Forge { status: ForgeStatus.Open, title: title, members: members, names: names, invites: Map(), apps: Set(), offered: offered, adding: None, dropping: None, refused: None, left: Set(), asks: Map(), wide: Set(), connection: "", prefers: Map(), slots: Map(), wanted: Map("agent" -> true), used: Map(), theme: "", themes: Map(), looks: Map() }
+        Forge { status: ForgeStatus.Open, title: title, members: members, names: names, invites: Map(), apps: Set(), offered: offered, adding: None, dropping: None, refused: None, left: Set(), asks: Map(), wide: Set(), connection: "", prefers: Map(), slots: Map(), wanted: Map("agent" -> true), used: Map(), theme: "", themes: Map(), looks: Map(), keys: Map(), reach: Set() }
+    }
+
+    // Whoever an agent acts for may build here: an editor or an admin.
+    @temper.predicate
+    pub fn is_builder(self, ctx: temper.Context) -> bool {
+        match ctx.acting_for() {
+            Some(u) => self.members.get(u) == Some(Role.admin) || self.members.get(u) == Some(Role.editor),
+            None => false,
+        }
+    }
+
+    pub fn reach_of(apps: Set<temper.Id<App>>) -> Set<String> {
+        apps.map({ a => as_text(a) }).add("molten_system")
+    }
+
+    // Somebody asks that a key of theirs be good for every app of the forge. It is good for none until an admin
+    // approves it.
+    @temper.action
+    pub fn want_key(mut self, key: temper.Id<AgentKey>, name: String, ctx: temper.Context) {
+        if name == "" || len(name) > 60 || self.keys.has(key) || self.keys.size() >= 32 {
+            fail "Say what the agent is called, and a forge has 32 such keys at most."
+        }
+        self.keys = self.keys.put(key, WideKey { who: ctx.user(), name: name, approved_by: None })
+    }
+
+    // An admin lets that agent use and change every app of the forge as its person, and build new ones if that
+    // person may. The key's record takes the approval only if it is that person's and for this forge.
+    @temper.action
+    pub fn approve_key(mut self, key: temper.Id<AgentKey>, ctx: temper.Context) {
+        if !self.keys.has(key) {
+            fail "Nobody here asked for this key."
+        }
+        let asked = self.keys.get(key).unwrap()
+        self.keys = self.keys.put(key, WideKey { who: asked.who, name: asked.name, approved_by: Some(ctx.user()) })
+        self.reach = self.reach_of(self.apps)
+        temper.send(AgentKey, key, "approve", { who: asked.who, by: ctx.user() })
+    }
+
+    // An admin declines a key or takes its approval back, or its own person gives it up. Either way it is ended.
+    @temper.action
+    pub fn end_key(mut self, key: temper.Id<AgentKey>, ctx: temper.Context) {
+        if !self.keys.has(key) {
+            fail "Nobody here asked for this key."
+        }
+        if self.members.get(ctx.user()) != Some(Role.admin) && self.keys.get(key).unwrap().who != ctx.user() {
+            fail "An admin or the key's own person ends it."
+        }
+        self.keys = self.keys.remove(key)
+        temper.send(AgentKey, key, "end", {})
+    }
+
+    // An agent from outside, with a key for the whole forge, says which name it is about to build an app under.
+    // The forge takes the name as it does for its own agent, and the steward says when the app is built.
+    @temper.action
+    pub fn begin_app(mut self, app: temper.Id<App>) {
+        if as_text(app) == "molten" {
+            fail "This name is Molten's own."
+        }
+        if self.apps.contains(app) {
+            fail "This forge has that name already. If you took it a moment ago, go on and build the app."
+        }
+        if self.adding != None {
+            fail "Another app is being added. Try again in a moment."
+        }
+        self.adding = Some(app)
+        self.refused = None
+        temper.send(App, app, "begin", {}, applied: ["app_bound"], failed: ["app_refused"])
     }
 
     // Let an app's agent act in every app of the forge as whoever asks it, or no longer.
@@ -561,7 +658,9 @@ impl Forge {
         if self.dropping == None {
             fail "No name is being let go."
         }
-        self.apps = self.apps.exclude(Set(self.dropping.unwrap()))
+        let apps = self.apps.exclude(Set(self.dropping.unwrap()))
+        self.apps = apps
+        self.reach = self.reach_of(apps)
         self.dropping = None
     }
 
@@ -610,7 +709,9 @@ impl Forge {
         if self.adding == None {
             fail "No app is being added."
         }
-        self.apps = self.apps.add(self.adding.unwrap())
+        let apps = self.apps.add(self.adding.unwrap())
+        self.apps = apps
+        self.reach = self.reach_of(apps)
         self.offered = self.offered.exclude(Set(self.adding.unwrap()))
         self.adding = None
     }
@@ -629,7 +730,9 @@ impl Forge {
         if !self.apps.contains(app) {
             fail "This app is not in the forge."
         }
-        self.apps = self.apps.exclude(Set(app))
+        let apps = self.apps.exclude(Set(app))
+        self.apps = apps
+        self.reach = self.reach_of(apps)
         self.offered = self.offered.add(app)
         temper.send(App, app, "release", {})
     }
@@ -750,6 +853,12 @@ pub struct AgentKey {
     pub who: Option<User>,
     pub name: String,
     pub forge: String,
+    // The key is for every app of its forge, the ones to come included, and for building new ones. It is good
+    // only while `approved_by` names the admin of the forge who said yes.
+    @temper.initial(false)
+    pub wide: bool,
+    @temper.initial(None)
+    pub approved_by: Option<User>,
 }
 
 @derive(temper.Transitions)
@@ -764,7 +873,39 @@ impl AgentKey {
         if name == "" || len(name) > 60 || len(forge) > 96 {
             fail "Say what the agent is called, in 60 characters or fewer."
         }
-        AgentKey { status: AgentKeyStatus.Live, who: Some(ctx.user()), name: name, forge: forge }
+        AgentKey { status: AgentKeyStatus.Live, who: Some(ctx.user()), name: name, forge: forge, wide: false, approved_by: None }
+    }
+
+    // A key for the whole forge. Its person asks the forge for it next (`Forge.want_key`), and an admin approves.
+    @temper.action
+    pub fn make_wide(name: String, forge: String, ctx: temper.Context) -> AgentKey {
+        if name == "" || len(name) > 60 || forge == "" || len(forge) > 96 {
+            fail "Say what the agent is called, in 60 characters or fewer, and which forge it is for."
+        }
+        AgentKey { status: AgentKeyStatus.Live, who: Some(ctx.user()), name: name, forge: forge, wide: true, approved_by: None }
+    }
+
+    // Only the key's own forge approves it, where an admin said so, and only for the person who asked there.
+    @temper.action
+    pub fn approve(mut self, who: User, by: User, ctx: temper.Context) {
+        if !ctx.by_message() || as_text(ctx.sender()) != self.forge {
+            fail "Only its own forge approves a key."
+        }
+        if self.status != AgentKeyStatus.Live || !self.wide || self.who != Some(who) {
+            fail "This is no key of theirs for the whole forge."
+        }
+        self.approved_by = Some(by)
+    }
+
+    // The forge declined the key or took its approval back, so it is nobody's any more.
+    @temper.action
+    pub fn end(mut self, ctx: temper.Context) {
+        if !ctx.by_message() || as_text(ctx.sender()) != self.forge {
+            fail "Only its own forge ends a key this way."
+        }
+        self.who = None
+        self.approved_by = None
+        self.status = AgentKeyStatus.Revoked
     }
 
     @temper.action
@@ -773,7 +914,13 @@ impl AgentKey {
             fail "This key was taken back already."
         }
         self.who = None
+        self.approved_by = None
         self.status = AgentKeyStatus.Revoked
+    }
+
+    @temper.invariant("A key that is nobody's is approved by nobody.")
+    pub fn ended_is_unapproved(self) -> bool {
+        implies(self.who == None, self.approved_by == None)
     }
 }
 
@@ -1220,5 +1367,28 @@ impl Template {
         self.summary = summary
         self.wide = wide
         self.fills = fills
+    }
+}
+
+// What Molten tells an agent that comes from outside with a key, where such an agent finds it: how apps are
+// written here, and how a new one comes into a forge. The steward writes it at each start.
+pub enum GuideStatus { Free }
+
+@derive(temper.Entity)
+@temper.initial_status(Free)
+pub struct Guide {
+    pub status: GuideStatus,
+    @temper.initial("")
+    pub text: String,
+}
+
+@derive(temper.Transitions)
+impl Guide {
+    @temper.action(opening: ["Free"])
+    pub fn write(mut self, text: String) {
+        if len(text) > 24000 {
+            fail "That is too long."
+        }
+        self.text = text
     }
 }

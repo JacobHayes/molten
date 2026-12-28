@@ -72,7 +72,7 @@ permission system.
 | System automaton | `system/molten.blood`. The install's owner, forges, who is in each with which role, invites, which forge each app is in and what fills the shell's slots there, device links, provider connections, model runs and the apps that can be installed. Its rules are checked by the node like any app's |
 | Shell | `shell/`. Static files: sign-in, the bar, settings, what waits for a yes, and the frames that pages are shown in. The rest of a screen is a page of an app. It reads and changes the system automaton through the same bridge that app pages use. [docs/shell.md](docs/shell.md) |
 | Runner | `runner/`. Takes up model runs, has a model work on each with the node's own tools as the person who asked, and writes each step and the answer back as moves. It alone opens the provider keys that browsers seal to it. [docs/model-runs.md](docs/model-runs.md) |
-| Steward | `steward/`. Makes a forge's people the people of each of its apps. Keeps the catalog: each folder of `apps/` with an `app.json` is a template, and a forge that wants one gets a copy of its own, named `<template>_<forge id>`. A new forge wants the Agent app, so it has one moments after it is made |
+| Steward | `steward/`. Makes a forge's people the people of each of its apps. Keeps the catalog: each folder of `apps/` with an `app.json` is a template, and a forge that wants one gets a copy of its own, named `<template>_<forge id>`. A new forge wants the Agent app, so it has one moments after it is made. Says that an app is built when an agent from outside built it, and keeps what such agents are told (`Guide`) |
 | Apps | `apps/`. The templates that come with Molten: `agent` (the default agent, in the ask slot), `chores` and `palette` |
 
 ### An app
@@ -190,6 +190,18 @@ screen shows the connector's address, the key once, and settings to paste into
 an MCP client. The connector takes POST with a Bearer token; it has no OAuth
 discovery.
 
+A key may instead be for the whole forge: every app in it, the ones to come
+included. Anyone asks for one under Settings, and it is good for nothing until
+an admin approves it under Manage; taking the approval back ends it. Such an
+agent also builds new apps, if its person is an editor or an admin. Nobody
+stands between it and the node, so it takes the name for the forge itself
+(`Forge.begin_app`, the one thing it may do in Molten's own records), builds
+the app, and the steward, which sees the name wait, tells the forge that it is
+built. What such an agent has to know is among its tools, where an MCP client
+that was told nothing finds it: `find_app` lists Molten's own automaton, whose
+summary points to the record `Guide('building')`, which says how a name is
+taken and how apps and pages are written here.
+
 **Approvals.** When the node refuses the agent a move for lack of rights, the
 runner puts that one move to the forge: which app, record and move, and with
 what input. Everyone in the forge whom the node would let make it sees it on
@@ -203,8 +215,11 @@ What is not there yet: standing prompts.
 
 Known limits:
 
-- A key is for the apps that were in the forge when it was made. An agent with
-  a key uses and changes those, and builds no new one.
+- A key for some apps is for the apps that were in the forge when it was made.
+  Only a key for the whole forge follows the forge's apps and builds new ones.
+- For a moment after an agent from outside has built an app, the node says
+  that there is no such app: the forge's people become its people when the
+  steward has seen it, a fraction of a second later.
 - A change that takes a record out of a viewer's sight is not told to their
   socket as a change. The page reads again when something is refused, and when
   its socket comes again.

@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { after, before, test } from "node:test";
 import { SYSTEM, startStack } from "../scripts/dev.mjs";
+import { outsideGuide } from "./steward.mjs";
 
 const apps = resolve(import.meta.dirname, "../apps");
 const port = Number(process.env.MOLTEN_TEST_PORT ?? 18034);
@@ -190,6 +191,20 @@ test("an app of the copy's name that somebody built is not taken for the copy", 
   assert.ok(!now.apps.includes("palette_b2"));
   assert.equal(now.adding, null);
   assert.deepEqual(await automatons(), before);
+});
+
+test("a name that an agent from outside took is the forge's app once the agent has built it, with the forge's people", async () => {
+  // As the node sees an agent that came with a key for the whole forge: its person, and that it is an agent that builds.
+  const agent = stack.token({ subject: "p-ada", agent: "outside", agentKind: "builder" });
+  assert.equal((await move(agent, "Forge", "a1", "begin_app", { app: "errands" })).http, 200);
+  await until("the name being the forge's", async () => (await forge("a1")).apps.includes("errands"));
+  assert.notEqual((await ask(ada, "GET", "Chore", undefined, "errands")).http, 200, "there is no app of the name yet");
+  const built = await fetch(`${stack.url.node}/automatons`, { method: "POST", headers: { Authorization: `Bearer ${agent}`, "Idempotency-Key": code() }, body: file("chores/chores.blood").replace('name: "chores"', 'name: "errands"') });
+  assert.equal(built.status, 200);
+  await until("the forge's list reaching what the agent built", async () => (await ask(ada, "POST", "Chore('e1')/App.add", { title: "Post office" }, "errands")).http === 200);
+  assert.equal((await ask(bob, "GET", "Chore('e1')", undefined, "errands")).fields.title, "Post office", "a viewer of the forge reads it");
+  assert.equal((await ask(agent, "GET", "Guide('building')")).fields.text, outsideGuide(), "and such an agent reads how apps are built here");
+  assert.equal((await move(ada, "Forge", "a1", "remove_app", { app: "errands" })).http, 200);
 });
 
 test("a start on what is there already makes and changes nothing", async () => {

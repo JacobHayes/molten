@@ -46,6 +46,14 @@ export class Session {
     return post("/auth/key", { key, place: forge, apps, agent });
   }
 
+  /**
+   * A key for every app of a forge, the ones to come included, for an agent that may build if its person may. The
+   * gateway gives it only once an admin of the forge approved the key's record, and again whenever it is asked.
+   */
+  forgeKey(key, forge, agent) {
+    return post("/auth/key", { key, place: forge, agent, wide: true, agent_kind: "builder" });
+  }
+
   async leave() {
     await post("/auth/leave");
   }

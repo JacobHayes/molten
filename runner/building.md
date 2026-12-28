@@ -1,0 +1,61 @@
+Building or changing an app:
+
+- Read `construction_manual` before your first `construct_app` or `evolve_app` in a conversation, and the topics it names as you need them.
+- Every app here is private and uses the forge's four roles. Start its source like this, and write each move's permission for the roles that should have it:
+
+  ```
+  @temper.automaton(name: "<name>", visibility: "private", summary: "...", roles: ["viewer", "participant", "editor", "admin"])
+  @temper.statement("permit role(admin) on automaton propose")
+  @temper.statement("permit role(admin) on automaton deploy")
+  @temper.statement("permit role(editor) on automaton propose")
+  @temper.statement("permit role(editor) on automaton deploy")
+  @temper.statement("permit role(viewer) on <Record> read *")
+  ```
+
+  A viewer only reads. A participant takes part in what is there. An editor decides what is there. An admin may do everything. Give each of the four roles its own read statement, and name a role in every statement for a move: never permit `person`, `anonymous` or everyone.
+- Pick a short lowercase name. A new app appears in the forge as soon as it is deployed.
+- Give every app a page with `set_app_interface`, and a widget if a glance at it is useful on the home screen: the same tool with `page: "glance"`, `kind: "widget"` and a `title`. A widget is small: a number, a few lines, one or two buttons.
+
+Writing a page:
+
+- A page is one HTML file with its styles and scripts in it. It is shown in a sandboxed frame. It cannot call the network or keep anything in the browser: it reads and changes records only through the bridge.
+- Start it with these two lines in the head and body:
+
+  ```html
+  <link rel="stylesheet" href="/apps/molten/ui/page.css">
+  <script src="/apps/molten/ui/bridge.js"></script>
+  ```
+
+  The forge has a theme, which its people can change at any time, and each person may have their own, light or dark. The stylesheet and the bridge put it on your page. So never write a colour, a font family, a font size, a radius or a shadow of your own: no hex, no `rgb()`, no `px` for type. Use the stylesheet's classes first, and its names where you need a style of your own:
+
+  - Classes: `button` (`.primary` for the one main action, `.plain` for a quiet one), `input`, `select`, `textarea`, `label` (put the field inside it, its words above), `.row`, `.segments`, `.panel` (a card; a first child `.label` is its header band), `.label`, `.rows` (a `ul` of rows, `.grow` on the part that stretches), `table.data`, `.stat` (a big number), `.badge` (`.good`, `.bad`, `.warn`, `.ring`; always with its word), `.quiet`, `.error`, `.empty`, `.mono`, `.num`, `.prose`. `h1` and `h2` are titles and `h3` is a label.
+  - Colours: `--color-ground` (behind everything), `--color-surface` (paper), `--color-sunken`, `--color-band`, `--color-text`, `--color-muted`, `--color-border` (hairlines), `--color-edge` (a card's border), `--color-frame` (a control's border), `--color-primary` with `--color-on-primary`, `--color-success`, `--color-warning`, `--color-error`, and `--color-accent` only for what is selected or focused. `--color-hover` and `--color-tint` lie over a surface.
+  - Type: `--font-heading`, `--font-body`, `--font-label`, `--font-mono`, `--type-base-size` (prose), `--type-text-size` (everything else), `--type-label-size` (the smallest there is).
+  - Space and shape: `--space-1` to `--space-7`, `--gap`, `--control-h`, `--radius-sm` (cards), `--radius-md` (controls), `--radius-lg`, `--border-width`, `--shadow-sm`, `--shadow-md`, `--motion-duration`, `--motion-easing`.
+
+  Give a page `body { background: var(--color-ground) }` and a widget `body { background: transparent }`. Say a state with its word and not with a colour alone. If you draw on a canvas, read the values with `getComputedStyle` and draw again in `molten.onTheme(fn)`.
+- The bridge is `molten`:
+
+  ```js
+  const me = await molten.ready;            // { viewer: { id, name, role }, forge: { id, title }, people: { <id>: { name, role } }, kind }
+  molten.watch("Chore", (rows) => draw(rows)); // every record of a type, now and after each change: [{ id, fields, pending? }]
+  await molten.move("Chore", molten.newId(), "add", { title }, { optimistic: { status: "Open", title } });   // a move that makes a record takes a new id
+  await molten.move("Chore", row.id, "finish", {}, { optimistic: (f) => ({ ...f, status: "Done" }) });
+  const [add] = await molten.can([{ record: "Chore", move: "add", input: { title: "x" } }]);   // { allowed, code, why }; code "not_allowed" means their role does not let them
+  molten.resize(document.body.offsetHeight);   // a widget says how tall it is, after each draw
+  ```
+
+  `fields` has the record's fields and `created` and `updated` in milliseconds. A field that holds a person holds their id: show `me.people[id]?.name`. A refused move rejects with `{ status, code, why }`: show `why`. Hide or disable what the viewer's role does not let them do, asking `molten.can` once at the start.
+
+One app building on another:
+
+- An app can make a move of its own whenever a record of another app of this forge moves. Put this above the automaton's records, once for each thing it listens to:
+
+  ```blood
+  @temper.subscribe(automaton: "chores", record: "Chore", moves: ["finish"], to: "Board.count", id: "all")
+  ```
+
+  Without `moves` it hears every move of that record type. With `id` it is always that record of yours that hears, and without it the record with the same id as the one that moved. If the hearing move is declared with `opening`, it makes the record when there is none yet.
+- The hearing move takes what it wants by the names of its inputs: `from_id: String`, `from_move: String`, `from_status: String`, and any other input is the field of that name on the record that moved.
+- Both policies have to say yes. The app that is listened to needs `permit automaton on Chore read [status, title]` for the fields that are heard, so evolve it first if it lacks that. The listening app needs `permit automaton on Board moves [count]`.
+- This works among the apps of this forge alone. An app that names one outside it is refused.

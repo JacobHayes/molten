@@ -181,14 +181,43 @@ export const steps = (run, outcome) => run.locator(`[data-outcome="${outcome}"]`
 export async function outsideAgent(page, name) {
   await open(page, "settings");
   await page.getByLabel("What the agent is called").fill(name);
-  await page.getByRole("button", { name: "Make a key" }).click();
-  const { url, headers } = JSON.parse(await page.getByLabel("MCP settings").inputValue()).mcpServers.molten;
+  return handed(page, () => page.getByRole("button", { name: "Make a key" }).click());
+}
+
+/** Do what has the screen hand over a key, and answer with a way to call tools with what it handed over. */
+async function handed(page, act) {
+  const snippet = page.getByLabel("MCP settings");
+  const was = (await snippet.count()) > 0 ? await snippet.inputValue() : "";
+  await act();
+  for (let i = 0; i < 150 && ((await snippet.count()) === 0 || (await snippet.inputValue()) === was); i++) await new Promise((r) => setTimeout(r, 100));
+  const { url, headers } = JSON.parse(await snippet.inputValue()).mcpServers.molten;
   let calls = 0;
   return async (tool, args) => {
     const answer = await fetch(url, { method: "POST", headers: { ...headers, "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: ++calls, method: "tools/call", params: { name: tool, arguments: args } }) });
     const said = await answer.json().catch(() => null);
     return { status: answer.status, ok: answer.ok && said?.result?.isError !== true, text: said?.result?.content?.map((c) => c.text).join("\n") ?? JSON.stringify(said) };
   };
+}
+
+/**
+ * Have a person ask for a key for the whole forge, under Settings. An admin is asked whether to approve it
+ * themselves, and these pages say yes to what they are asked. Answers with the key's row there.
+ */
+export async function askForgeKey(page, name) {
+  await open(page, "settings");
+  await page.getByLabel("What the agent is called").fill(name);
+  await page.locator("[data-connect]").getByRole("checkbox").check();
+  await page.getByRole("button", { name: "Make a key" }).click();
+  const row = page.locator("[data-connect] [data-key]", { hasText: name });
+  await row.waitFor();
+  return row;
+}
+
+/** The agent of a key for the whole forge that was approved, as `outsideAgent` answers for a key for some apps. */
+export async function forgeAgent(page, name) {
+  await open(page, "settings");
+  const row = page.locator('[data-connect] [data-key][data-key-state="approved"]', { hasText: name });
+  return handed(page, () => row.getByRole("button", { name: "Show the key" }).click());
 }
 
 /** Have an admin make an invite link for a role. */

@@ -1,0 +1,32 @@
+// What an agent from outside builds in the end-to-end check, written as `runner/building.md` says apps are.
+@temper.automaton(name: "trips", visibility: "private", summary: "Trips to take.", roles: ["viewer", "participant", "editor", "admin"])
+@temper.statement("permit role(admin) on automaton propose")
+@temper.statement("permit role(admin) on automaton deploy")
+@temper.statement("permit role(editor) on automaton propose")
+@temper.statement("permit role(editor) on automaton deploy")
+@temper.statement("permit role(viewer) on Trip read *")
+@temper.statement("permit role(participant) on Trip read *")
+@temper.statement("permit role(editor) on Trip read *")
+@temper.statement("permit role(admin) on Trip read *")
+@temper.statement("permit role(participant) on Trip moves [add]")
+@temper.statement("permit role(editor) on Trip moves [add]")
+@temper.statement("permit role(admin) on Trip moves [add]")
+
+pub enum TripStatus { Planned }
+
+@derive(temper.Entity)
+pub struct Trip {
+    pub status: TripStatus,
+    pub title: String,
+}
+
+@derive(temper.Transitions)
+impl Trip {
+    @temper.action
+    pub fn add(title: String) -> Trip {
+        if title == "" || len(title) > 80 {
+            fail "A trip has a title of up to 80 characters."
+        }
+        Trip { status: TripStatus.Planned, title: title }
+    }
+}

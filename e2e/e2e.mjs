@@ -3,8 +3,8 @@
 //
 //   An owner claims the install, makes a place and asks the agent for an app, which appears as it is built. A
 //   second person joins by invite with only a name. Each sees the other's moves and that they are here. What a
-//   role does not allow is refused, for a person and for the agent acting for them, and a role that is taken away
-//   is gone with the next request. People leave and are removed, places are made, an app is taken out and put
+//   role does not allow is refused, for a person and for the agent acting for them, and the agent's refused move
+//   waits for somebody who may make it. A role that is taken away is gone with the next request. People leave and are removed, places are made, an app is taken out and put
 //   back, and a phone signs in by a device link.
 //
 // Screenshots go to MOLTEN_SHOTS, or `.molten/e2e/`.
@@ -115,8 +115,8 @@ try {
   assert.equal(await pageOf(bo).getByLabel("A new chore").isVisible(), false, "a viewer is offered no way to add");
   const tried = await inFrame(bo, () => molten.move("Chore", molten.newId(), "add", { title: "Sneaked in" }).then(() => "made", (error) => error.status));
   assert.equal(tried, 403, "the node refuses a viewer the move that an admin just made");
-  const denied = await ask(bo, 'Add "Sneaked in by the agent"');
-  await denied.locator('.steps li[data-outcome="refused"]').waitFor();
+  const denied = await ask(bo, 'Add "Feed the cat"');
+  await denied.locator('.steps li[data-outcome="refused"][data-answer="Waiting"]').waitFor();
   await denied.getByText("You may not add chores here").waitFor();
   const strayed = await ask(bo, "Look into molten");
   await strayed.locator('.steps li[data-outcome="refused"]').waitFor();
@@ -130,7 +130,26 @@ try {
   });
   assert.deepEqual(reached, { session: "blocked", shell: "blocked", storage: "blocked" }, "a page reaches neither the sign-in nor the shell");
   assert.equal(await pageOf(ada).locator("li").count(), 1, "and nothing was added");
-  step("a viewer is refused a move, and so is the agent acting for them, which is shown; no agent reaches beyond its place");
+  const bos = (await (await bo.context().request.post(`${stack.url.gateway}/auth/token`, { data: { app: "chores" } })).json()).token;
+  const asBo = (path) => fetch(`${stack.url.node}${path}`, { headers: { Authorization: `Bearer ${bos}` } }).then((r) => r.status);
+  assert.equal(await asBo("/automatons/chores/Chore"), 200);
+  assert.equal(await asBo("/automatons/molten/Place"), 404, "the node itself has a token for one app find no other, whoever asks it");
+  step("a viewer is refused a move, and so is the agent acting for them, which is shown; no agent or token reaches beyond its app");
+
+  // What the agent was refused, put to somebody who may
+  assert.equal(await bo.locator("[data-asks]").count(), 0);
+  await ada.goBack();
+  const waits = ada.locator("[data-asks] li", { hasText: "Bo" });
+  await waits.waitFor();
+  await ada.screenshot({ path: join(shots, "approval.png") });
+  await waits.getByRole("button", { name: "Do it" }).click();
+  await ada.locator("[data-asks]").waitFor({ state: "detached" });
+  await denied.locator('.steps li[data-answer="Approved"]', { hasText: "Ada" }).waitFor();
+  await pageOf(bo).locator('li[data-chore="Feed the cat"]').waitFor();
+  const log = await fetch(`${stack.url.node}/automatons/chores/Chore`, { headers: { Authorization: `Bearer ${stack.token({ subject: "p-check", roles: ["admin"] })}` } }).then((r) => r.json());
+  assert.equal(log.rows.filter((r) => r.fields.title === "Feed the cat").length, 1, "and it was done once");
+  await openApp(ada);
+  step("the move the agent was refused waits for somebody in the place who may make it, and is made as them when they say yes");
 
   // Roles, given and taken away
   await ada.goBack();
@@ -169,7 +188,7 @@ try {
   await ada.locator('[data-manage="apps"] li', { hasText: "Chores" }).getByRole("button", { name: "Remove" }).click();
   await ada.locator('[data-app="chores"]').waitFor({ state: "detached" });
   await ada.locator('[data-offered="chores"]').getByRole("button", { name: "Add" }).click();
-  await widget(ada).getByText("chores to do").waitFor();
+  await widget(ada).locator('li[data-chore="Feed the cat"]').waitFor();
   step("an app that is taken out of a place is offered back to it, and added again");
 
   await openApp(ada);

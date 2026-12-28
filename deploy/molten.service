@@ -1,0 +1,34 @@
+# A systemd user unit that keeps one Molten running: gateway, node, MCP connector and agent runner, started by
+# `mise run dev` in a checkout of this repository.
+#
+#   cp deploy/molten.service ~/.config/systemd/user/ && systemctl --user enable --now molten
+#   journalctl --user -u molten        # what it says, with the owner link until somebody has used it
+#
+# Put what differs on your machine in ~/.config/systemd/user/molten.service.d/local.conf rather than here.
+[Unit]
+Description=Molten
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# A checkout that mise trusts (`mise trust`). The kernel is built into its .molten/ at each start if its branch moved.
+WorkingDirectory=%h/molten
+ExecStart=%h/.local/bin/mise run dev
+# mise, and through its shims node and the `claude` command that the runner calls.
+Environment=PATH=%h/.local/bin:%h/.local/share/mise/shims:/usr/local/bin:/usr/bin:/bin
+# Where the gateway listens. The node, the connector and the runner take the three ports after it on 127.0.0.1.
+Environment=MOLTEN_LISTEN=127.0.0.1
+Environment=MOLTEN_PORT=18030
+# The address people open, as their browser has it. Links that Molten prints start with it.
+Environment=MOLTEN_URL=http://127.0.0.1:18030
+# The records, the gateway's signing key and the runner's tokens.
+Environment=MOLTEN_DATA=%h/.local/share/molten
+# To the journal, not to files under the data.
+Environment=MOLTEN_LOGS=inherit
+Restart=on-failure
+RestartSec=5
+UMask=0077
+
+[Install]
+WantedBy=default.target

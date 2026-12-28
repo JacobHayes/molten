@@ -1,52 +1,65 @@
-// The whole slice, from a fresh install, in real browsers without a head:
+// The whole of Molten, from a fresh install, in real browsers without a head. The model is stood in for by
+// `stub-backend.mjs`, which uses the agent's real tools, so each run does the same.
 //
-//   an owner claims the install and makes a place, an agent deploys the demo app through the MCP connector, the
-//   owner adds it and invites a second person as a viewer, who joins with only a name. Then: both are shown as here,
-//   a move by one shows for the other without a reload, the viewer is refused a move, and is let once promoted. A
-//   third browser, phone sized, signs in as the owner through a device link.
+//   An owner claims the install, makes a place and asks the agent for an app, which appears as it is built. A
+//   second person joins by invite with only a name. Each sees the other's moves and that they are here. What a
+//   role does not allow is refused, for a person and for the agent acting for them, and a role that is taken away
+//   is gone with the next request. People leave and are removed, places are made, an app is taken out and put
+//   back, and a phone signs in by a device link.
 //
 // Screenshots go to MOLTEN_SHOTS, or `.molten/e2e/`.
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { startStack } from "../scripts/dev.mjs";
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const here = dirname(fileURLToPath(import.meta.url));
+const root = resolve(here, "..");
 const shots = process.env.MOLTEN_SHOTS ?? join(root, ".molten/e2e");
 mkdirSync(shots, { recursive: true });
 const dir = mkdtempSync(join(tmpdir(), "molten-e2e-"));
-const stack = await startStack({ dataDir: dir, port: Number(process.env.MOLTEN_E2E_PORT ?? 18036) });
+const stack = await startStack({ dataDir: dir, port: Number(process.env.MOLTEN_E2E_PORT ?? 18036), backend: join(here, "stub-backend.mjs") });
 const browser = await chromium.launch();
 const step = (text) => console.log(`ok  ${text}`);
-
-/** What an agent with the connector does: one tool call. */
-let calls = 0;
-async function tool(name, args) {
-  const answer = await fetch(stack.url.mcp, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", Authorization: `Bearer ${stack.builderToken()}` },
-    body: JSON.stringify({ jsonrpc: "2.0", id: ++calls, method: "tools/call", params: { name, arguments: args } }),
-  });
-  const said = await answer.json();
-  assert.ok(said.result && !said.result.isError, `${name}: ${JSON.stringify(said).slice(0, 400)}`);
-  return said.result.structuredContent;
-}
-const file = (path) => readFileSync(join(root, path), "utf8");
 
 async function person(options = {}) {
   const context = await browser.newContext({ viewport: { width: 1180, height: 820 }, ...options });
   const page = await context.newPage();
   page.on("pageerror", (error) => { throw error; });
+  page.on("dialog", (dialog) => dialog.accept());
+  page.setDefaultTimeout(10_000);
   return page;
 }
-const pageOf = (page) => page.frameLocator('main.stage iframe');
+const pageOf = (page) => page.frameLocator("main.stage iframe");
 const widget = (page) => page.frameLocator('[data-widget="chores/glance"] iframe');
-const here = (page) => page.locator(".person[data-here]");
+const hereNow = (page) => page.locator(".person[data-here]");
+const openApp = (page) => page.locator('[data-app="chores"]').getByRole("link", { name: "Open" }).click();
 /** Run something in the app's page, in its frame, and say how it ended. */
 const inFrame = (page, work) => page.frames().find((f) => f.parentFrame() && !f.isDetached()).evaluate(work);
+/** Ask the agent from the box, and wait for the turn to end. */
+async function ask(page, text) {
+  await page.getByLabel("Ask the agent").fill(text);
+  await page.getByRole("button", { name: "Ask", exact: true }).click();
+  const turn = page.locator(".turn", { hasText: text }).last();
+  await turn.and(page.locator('[data-turn="Done"], [data-turn="Failed"]')).waitFor();
+  return turn;
+}
+async function joins(link, name) {
+  const page = await person();
+  await page.goto(link);
+  await page.getByLabel("Your name").fill(name);
+  await page.getByRole("button", { name: "Join" }).click();
+  return page;
+}
+async function invite(admin, role) {
+  if (!(await admin.getByLabel("They come in as").isVisible())) await admin.getByText("Manage this place").click();
+  await admin.getByLabel("They come in as").selectOption(role);
+  await admin.getByRole("button", { name: "Make a link" }).click();
+  return admin.locator('[data-manage="invites"] .link input').inputValue();
+}
 
 try {
   // The owner
@@ -67,59 +80,46 @@ try {
   await late.context().close();
   step("the owner link works once");
 
-  // An agent builds the app
-  await tool("construct_app", { temper: file("apps/chores/chores.blood"), why: "The household wants a shared list of chores." });
-  await tool("set_app_interface", { app: "chores", files: { "index.html": file("apps/chores/page.html") }, why: "The list itself." });
-  await tool("set_app_interface", { app: "chores", page: "glance", title: "Chores to do", kind: "widget", files: { "index.html": file("apps/chores/widget.html") }, why: "What is open, at a glance." });
-  assert.equal((await fetch(`${stack.url.gateway}/apps/chores/ui/`)).status, 404, "a private app has no page for a stranger");
-  step("an agent deploys the demo app, its page and its widget through the MCP connector");
-
-  await ada.getByText("Manage this place").click();
-  await ada.getByLabel("The name an agent gave it").fill("chores");
-  await ada.getByRole("button", { name: "Add", exact: true }).click();
+  // The agent builds an app
+  const built = await ask(ada, "Build us a chores app");
+  await built.getByText("I built Chores").waitFor();
+  assert.equal(await built.locator('.steps li[data-outcome="ok"]').count(), 3, `the turn says what the agent did: ${await built.locator(".steps").innerText()}`);
   await ada.locator('[data-app="chores"]').waitFor();
   await widget(ada).getByText("chores to do").waitFor();
-  step("the owner adds the app to the place, and its widget is on the home screen");
+  assert.equal((await fetch(`${stack.url.gateway}/apps/chores/ui/`)).status, 404, "a private app has no page for a stranger");
+  step("the owner asks the agent for an app, and it is on the home screen with its widget, for the place alone");
 
   // A second person
-  await ada.getByLabel("They come in as").selectOption("viewer");
-  await ada.getByRole("button", { name: "Make a link" }).click();
-  const invite = await ada.locator('[data-manage="invites"] .link input').inputValue();
-  const bo = await person();
-  await bo.goto(invite);
-  await bo.getByLabel("Your name").fill("Bo");
-  await bo.getByRole("button", { name: "Join" }).click();
+  const bo = await joins(await invite(ada, "viewer"), "Bo");
   await bo.locator('[data-app="chores"]').waitFor();
   await widget(bo).getByText("chores to do").waitFor();
   step("a second browser joins by the invite link with only a name, and sees the app");
 
-  const again = await person();
-  await again.goto(invite);
-  await again.getByLabel("Your name").fill("Cy");
-  await again.getByRole("button", { name: "Join" }).click();
-  await again.getByRole("alert").waitFor();
-  await again.context().close();
-  step("the invite lets one person in");
-
+  const used = await ada.locator('[data-manage="invites"] .link input').count();
+  assert.equal(used, 0, "an invite that was used is no longer on offer");
   for (const page of [ada, bo]) {
-    await here(page).filter({ hasText: "Ada" }).waitFor();
-    await here(page).filter({ hasText: "Bo" }).waitFor();
+    await hereNow(page).filter({ hasText: "Ada" }).waitFor();
+    await hereNow(page).filter({ hasText: "Bo" }).waitFor();
   }
   step("each sees that both are here");
 
-  // Moves
-  await ada.locator('[data-app="chores"]').getByRole("link", { name: "Open" }).click();
-  await pageOf(ada).getByLabel("A new chore").fill("Take out the bins");
-  await pageOf(ada).getByRole("button", { name: "Add" }).click();
-  await pageOf(ada).locator('li[data-chore="Take out the bins"]:not([data-pending])').waitFor();
+  // Moves, by hand and through the agent
+  await openApp(ada);
+  await (await ask(ada, 'Add "Take out the bins"')).getByText("Added").waitFor();
+  await pageOf(ada).locator('li[data-chore="Take out the bins"]').waitFor();
   await widget(bo).locator('li[data-chore="Take out the bins"]').waitFor();
-  step("a chore that the owner adds shows in the viewer's widget without a reload");
+  step("a chore that the owner has the agent add shows in her page and in the viewer's widget, without a reload");
 
-  await bo.locator('[data-app="chores"]').getByRole("link", { name: "Open" }).click();
+  await openApp(bo);
   await pageOf(bo).locator('li[data-chore="Take out the bins"]').waitFor();
   assert.equal(await pageOf(bo).getByLabel("A new chore").isVisible(), false, "a viewer is offered no way to add");
   const tried = await inFrame(bo, () => molten.move("Chore", molten.newId(), "add", { title: "Sneaked in" }).then(() => "made", (error) => error.status));
   assert.equal(tried, 403, "the node refuses a viewer the move that an admin just made");
+  const denied = await ask(bo, 'Add "Sneaked in by the agent"');
+  await denied.locator('.steps li[data-outcome="refused"]').waitFor();
+  await denied.getByText("You may not add chores here").waitFor();
+  const strayed = await ask(bo, "Look into molten");
+  await strayed.locator('.steps li[data-outcome="refused"]').waitFor();
   const reached = await inFrame(bo, async () => {
     const outcome = async (work) => { try { return await work(); } catch { return "blocked"; } };
     return {
@@ -129,22 +129,55 @@ try {
     };
   });
   assert.deepEqual(reached, { session: "blocked", shell: "blocked", storage: "blocked" }, "a page reaches neither the sign-in nor the shell");
-  await pageOf(ada).locator("li").first().waitFor();
   assert.equal(await pageOf(ada).locator("li").count(), 1, "and nothing was added");
-  step("a viewer is refused a move an editor may make, and a page reaches nothing of the shell's");
+  step("a viewer is refused a move, and so is the agent acting for them, which is shown; no agent reaches beyond its place");
 
+  // Roles, given and taken away
   await ada.goBack();
   await ada.getByLabel("Role of Bo").selectOption("participant");
   await pageOf(bo).getByRole("button", { name: "Finish Take out the bins" }).and(pageOf(bo).locator(":enabled")).click();
-  await ada.locator('[data-app="chores"]').getByRole("link", { name: "Open" }).click();
+  await openApp(ada);
   await pageOf(ada).locator('li[data-status="Done"]', { hasText: "Bo" }).waitFor();
   step("promoted to participant, the second person finishes the chore, and the owner sees who did it");
 
-  await pageOf(ada).getByLabel("A new chore").fill("Water the plants");
-  await pageOf(ada).getByRole("button", { name: "Add" }).click();
-  await pageOf(ada).getByLabel("A new chore").fill("Fold the laundry");
-  await pageOf(ada).getByRole("button", { name: "Add" }).click();
-  await pageOf(bo).locator('li[data-chore="Fold the laundry"]').waitFor();
+  const held = (await (await bo.context().request.post(`${stack.url.gateway}/auth/token`, { data: { app: "chores" } })).json()).token;
+  const reads = () => fetch(`${stack.url.gateway}/api/automatons/chores/tdata/Chore`, { headers: { Authorization: `Bearer ${held}` } }).then((r) => r.status);
+  assert.equal(await reads(), 200);
+  await ada.goBack();
+  await ada.getByLabel("Role of Bo").selectOption("viewer");
+  await ada.locator(".person", { hasText: "Bo" }).getByText("viewer").waitFor();
+  assert.equal(await reads(), 401, "a token says nothing once its role is no longer its holder's");
+  await pageOf(bo).getByRole("button", { name: "Reopen Take out the bins" }).and(pageOf(bo).locator(":disabled")).waitFor();
+  step("a role that is taken away is gone with the next request, and the page shows it");
+
+  // Leaving and being removed
+  await bo.goBack();
+  await bo.getByLabel("You", { exact: true }).click();
+  await bo.getByRole("button", { name: "Leave Hayes house" }).click();
+  await bo.getByText("Nothing here yet").waitFor();
+  await ada.locator(".person", { hasText: "Bo" }).waitFor({ state: "detached" });
+  step("somebody leaves a place, and is out of it on both screens");
+
+  const cy = await joins(await invite(ada, "editor"), "Cy");
+  await widget(cy).locator("body").waitFor();
+  await ada.locator('[data-manage="people"] li', { hasText: "Cy" }).getByRole("button", { name: "Remove" }).click();
+  await cy.getByText("Nothing here yet").waitFor();
+  await cy.context().close();
+  step("somebody who is removed loses the place without a reload");
+
+  // Apps and places
+  await ada.locator('[data-manage="apps"] li', { hasText: "Chores" }).getByRole("button", { name: "Remove" }).click();
+  await ada.locator('[data-app="chores"]').waitFor({ state: "detached" });
+  await ada.locator('[data-offered="chores"]').getByRole("button", { name: "Add" }).click();
+  await widget(ada).getByText("chores to do").waitFor();
+  step("an app that is taken out of a place is offered back to it, and added again");
+
+  await openApp(ada);
+  for (const title of ["Water the plants", "Fold the laundry"]) {
+    await pageOf(ada).getByLabel("A new chore").fill(title);
+    await pageOf(ada).getByRole("button", { name: "Add" }).click();
+    await pageOf(ada).locator(`li[data-chore="${title}"]:not([data-pending])`).waitFor();
+  }
   await ada.screenshot({ path: join(shots, "app-page.png") });
   await ada.goBack();
   await widget(ada).locator('li[data-chore="Fold the laundry"]').waitFor();
@@ -158,16 +191,24 @@ try {
   await phone.goto(link);
   await phone.locator(".person", { hasText: "Ada (you)" }).waitFor();
   await widget(phone).locator('li[data-chore="Fold the laundry"]').waitFor();
-  await here(phone).filter({ hasText: "Bo" }).waitFor();
-  await phone.screenshot({ path: join(shots, "phone-home.png"), fullPage: true });
-  await phone.locator('[data-app="chores"]').getByRole("link", { name: "Open" }).click();
+  await phone.getByRole("button", { name: /^Show/ }).click();
+  await phone.locator(".turn").first().waitFor();
+  await phone.screenshot({ path: join(shots, "phone-home.png") });
+  await openApp(phone);
   await pageOf(phone).locator('li[data-chore="Fold the laundry"]').waitFor();
   await phone.screenshot({ path: join(shots, "phone-app-page.png") });
   const other = await person();
   await other.goto(link);
   await other.getByText("Nothing here yet").waitFor();
   await other.context().close();
-  step("a device link signs a phone in as the same person, once");
+  step("a device link signs a phone in as the same person, once, with what she asked the agent");
+
+  await ada.getByLabel("A new place").fill("Trip to Lisbon");
+  await ada.getByRole("button", { name: "Make it" }).click();
+  await ada.getByRole("combobox", { name: "Place" }).waitFor();
+  assert.equal(await ada.getByRole("combobox", { name: "Place" }).locator("option:checked").textContent(), "Trip to Lisbon");
+  assert.equal(await ada.locator('[data-app="chores"]').count(), 0, "a new place starts with no apps");
+  step("the owner makes a second place and is in it");
 
   console.log(`\nAll of it works. Screenshots are in ${shots}`);
 } finally {

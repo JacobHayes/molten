@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import { endOf, readCode, within, writeCode } from "../../machine/molten-machine.mjs";
+import { endOf, plain, readCode, within, writeCode } from "../../machine/molten-machine.mjs";
 
 const dir = mkdtempSync(join(tmpdir(), "molten-machine-test-"));
 const folder = join(dir, "work");
@@ -40,4 +40,11 @@ test("a code is what the page made, and anything else is said to be none", () =>
   assert.deepEqual(readCode(writeCode(made)), made);
   assert.throws(() => readCode("hello"));
   assert.throws(() => readCode(`mm1.${Buffer.from("{}").toString("base64url")}`));
+});
+
+test("what a terminal would act on is left out of an output, and the words stay", () => {
+  assert.equal(plain("\u001b[1;31mFAIL\u001b[0m 2 tests\r\n"), "FAIL 2 tests\n");
+  assert.equal(plain("10%\r50%\r100%\ndone"), "100%\ndone", "a line drawn over itself keeps its last drawing");
+  assert.equal(plain("\u001b]0;a window title\u0007a\tb"), "a\tb");
+  assert.equal(plain("plain text, with [brackets] and 100%"), "plain text, with [brackets] and 100%");
 });

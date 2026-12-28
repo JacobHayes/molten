@@ -57,3 +57,6 @@ A page in the ask slot usually asks for model runs ([model-runs.md](model-runs.m
 `molten.navigate({ settings: true })` to send somebody to connect a model, and `molten.looking()` for the app and
 page that are open above it. It gets no more rights than any page: its runs reach beyond its own app only if an
 admin let that app's agent act forge-wide.
+
+A page has no clipboard of its own in its frame. `molten.copy(text)`, called from a press, has the shell put the
+text on the person's clipboard, and rejects when the browser would not.

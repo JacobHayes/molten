@@ -54,6 +54,20 @@ export function readCode(code) {
 }
 export const writeCode = ({ app, host, key }) => `mm1.${Buffer.from(JSON.stringify({ app, host, key })).toString("base64url")}`;
 
+/**
+ * A text without what a terminal would act on: colours, cursor moves, window titles. A log is not a terminal, and
+ * what stays is what a person would have read. A line that was drawn over itself (`\r`) keeps its last drawing.
+ */
+export function plain(text) {
+  return text
+    .replace(/\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)/g, "")
+    .replace(/\u001b\[[0-?]*[ -\/]*[@-~]/g, "")
+    .replace(/\u001b[@-Z\\-_]/g, "")
+    .replace(/\r\n/g, "\n")
+    .replace(/[^\n]*\r(?=[^\n])/g, "")
+    .replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, "");
+}
+
 /** The end of a text, in at most so many bytes of UTF-8, and whether something was left off. */
 export function endOf(text, bytes = KEEP_BYTES) {
   const all = Buffer.from(text.replaceAll("\u0000", ""), "utf8");
@@ -91,7 +105,7 @@ class Ended extends Error {}
  * One attached machine at work until `stop()`. `config` is `{ url, app, host, key, folders: [{ path, title }],
  * name?, timeout? }`. `log` hears what happens, a line at a time.
  */
-export function startMachine(config, { log = (line) => console.log(`${stamp()} ${line}`) } = {}) {
+export function startMachine(config, { log = (line) => console.log(`${stamp()} ${line}`), joined = () => {} } = {}) {
   const base = `${config.url.replace(/\/+$/, "")}/api/automatons/${config.app}`;
   const stopping = new AbortController();
   const running = new Map(); // job id -> { child, stopped }
@@ -163,7 +177,7 @@ export function startMachine(config, { log = (line) => console.log(`${stamp()} $
         if (error instanceof Ended) throw error;
         return { ok: false, why: error.message };
       });
-      if (said.ok) return said.body.fields.status;
+      if (said.ok) return said.body.fields;
       log(`${config.title}: could not join (${said.why}). Trying again in ${Math.round(wait / 1000)} s.`);
       await sleep(wait);
     }
@@ -195,7 +209,10 @@ export function startMachine(config, { log = (line) => console.log(`${stamp()} $
 
   function exec(id, folder, command) {
     return new Promise((over) => {
-      const child = spawn(command, { cwd: folder, shell: true, detached: process.platform !== "win32", stdio: ["ignore", "pipe", "pipe"] });
+      // Nobody sits at a terminal here, and most programs that are told so leave colours and progress bars out.
+      const env = { ...process.env, NO_COLOR: "1", TERM: "dumb" };
+      delete env.FORCE_COLOR;
+      const child = spawn(command, { cwd: folder, env, shell: true, detached: process.platform !== "win32", stdio: ["ignore", "pipe", "pipe"] });
       const job = { child, late: false };
       running.set(id, job);
       let all = "";
@@ -210,7 +227,7 @@ export function startMachine(config, { log = (line) => console.log(`${stamp()} $
       };
       child.stdout.on("data", take(new TextDecoder()));
       child.stderr.on("data", take(new TextDecoder()));
-      const now = () => { const kept = endOf(all); return { output: kept.text, cut: cut || kept.cut }; };
+      const now = () => { const kept = endOf(plain(all)); return { output: kept.text, cut: cut || kept.cut }; };
       // What it has written so far, every two seconds while that changes, and every thirty to say it still runs.
       const telling = setInterval(async () => {
         const shown = now();
@@ -291,8 +308,12 @@ export function startMachine(config, { log = (line) => console.log(`${stamp()} $
 
   (async () => {
     try {
-      status = await join();
-      if (status === null) return;
+      const host = await join();
+      if (host === null) return;
+      status = host.status;
+      // It goes by the name it was given in the forge, and is kept on this computer once Molten has taken it.
+      config.title = host.title;
+      joined(config);
       await offerFolders();
       log(`${config.title}: joined ${config.url} as ${about(config.name).name}, offering ${config.folders.map((f) => f.path).join(", ")}`);
       if (status === "Joined") log(`${config.title}: waiting for an admin of the forge to admit this machine, in the Machines app.`);
@@ -375,10 +396,12 @@ async function main(args) {
       if (!existsSync(full) || !statSync(full).isDirectory()) throw new Error(`${full} is not a folder.`);
       return { path: realpathSync(full), title: basename(full) || full };
     });
-    const config = { url: new URL(url).origin, ...readCode(code), folders, title: said.name ?? hostname(), ...(said.name ? { name: said.name } : {}), ...(said.timeout > 0 ? { timeout: said.timeout } : {}) };
-    save(config);
-    console.log(`Kept in ${fileOf(config.host)}. Next time: node ${basename(fileURLToPath(import.meta.url))} run`);
-    return serve([config]);
+    const config = { url: new URL(url).origin, ...readCode(code), folders, title: "This machine", ...(said.name ? { name: said.name } : {}), ...(said.timeout > 0 ? { timeout: said.timeout } : {}) };
+    // Kept only once Molten has taken it, so that a mistyped address or code is not tried for ever by `run`.
+    return serve([config], (joined) => {
+      save(joined);
+      console.log(`Kept in ${fileOf(joined.host)}. Next time: node ${basename(fileURLToPath(import.meta.url))} run`);
+    });
   }
   if (command === "run") {
     const all = saved();
@@ -397,9 +420,9 @@ async function main(args) {
   console.log(USAGE);
 }
 
-async function serve(configs) {
+async function serve(configs, joined = save) {
   console.log(`Commands run as ${userInfo().username} on ${hostname()} and can reach everything that user can.`);
-  const machines = configs.map((config) => startMachine(config));
+  const machines = configs.map((config) => startMachine(config, { joined }));
   let stopping = null;
   for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => { stopping ??= Promise.all(machines.map((m) => m.stop())).then(() => process.exit(0)); });
   await Promise.all(machines.map((m) => m.done));

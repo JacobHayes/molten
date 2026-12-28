@@ -1,11 +1,16 @@
 // The Agent app on a stack of its own, with a stand-in model, for working on its pages and for its checks.
 //
 //   node apps/agent/dev.mjs       run until stopped, and say the links to open
+//   MOLTEN_AGENT_REAL=1 node apps/agent/dev.mjs
+//                                 the same with the real harness and no connection: be Ada, and connect a model
+//                                 under Settings (Claude Code uses this machine's sign-in)
 //
 // It starts a fresh install on ports 18060 to 18063 (MOLTEN_PORT says another first one), makes Ada its owner
-// with a forge called Home, deploys `agent.blood` with its pages, trusts it to act across the forge, puts its ask page in the shell's ask slot,
-// and gives Ada a provider connection that the stand-in harness answers. A browser becomes Ada by a device
-// link, and anybody else by an invite link. The data is in a temporary directory that goes when it stops.
+// with a forge called Home, and gives Ada a provider connection that the stand-in harness answers. Run by itself
+// it uses the copy of the Agent app that the steward gives every forge from these files, as a real forge has it.
+// For the tests it deploys `agent.blood` with its pages under a name they say, trusts it to act across the forge
+// and puts its ask page in the shell's ask slot. A browser becomes Ada by a device link, and anybody else by an
+// invite link. The data is in a temporary directory that goes when it stops.
 //
 // `raise(options)` is the same for the tests: `agent.test.mjs` and `e2e.mjs`.
 import { randomBytes } from "node:crypto";
@@ -44,9 +49,10 @@ const free = (port) => new Promise((done) => {
  * `stop`, which also takes the data away.
  *
  * `harness` is the module that stands in for a model, or "none" for no runner. `chores` adds the Chores app, for
- * an agent to act in. `connected` gives Ada a provider connection.
+ * an agent to act in, and `palette` the Palette app, which has a page and no widget. `connected` gives Ada a
+ * provider connection. With `own`, the app is the forge's own copy of the template, which the steward installs.
  */
-export async function raise({ port = Number(process.env.MOLTEN_PORT ?? 18060), name = "agent", harness = join(here, "dev-harness.mjs"), chores = false, connected = true } = {}) {
+export async function raise({ port = Number(process.env.MOLTEN_PORT ?? 18060), name = "agent", harness = join(here, "dev-harness.mjs"), chores = false, palette = false, connected = true, own = false } = {}) {
   for (let p = port; p < port + 4; p++) if (!(await free(p))) throw new Error(`port ${p} is in use`);
   const dir = mkdtempSync(join(tmpdir(), "molten-agent-"));
   const stack = await startStack({ dataDir: dir, port, harness });
@@ -88,10 +94,19 @@ export async function raise({ port = Number(process.env.MOLTEN_PORT ?? 18060), n
       fine(await ask(stack.builderToken(), "POST", path, readFileSync(file, "utf8"), app, "text/html; charset=utf-8"), `the page ${name ?? "main"} of ${app}`);
     }
 
-    await install(readFileSync(join(here, manifest.source), "utf8").replace('name: "agent"', `name: "${name}"`), name);
-    for (const page of manifest.pages) await setPage(name, join(here, page.file), page.name ? page : {});
-    fine(await move(person(ada), "Forge", "home", "trust", { app: name, wide: manifest.wide }), "the trust");
-    fine(await move(person(ada), "Forge", "home", "fill", { slot: manifest.fills.slot, with: `${name}/${manifest.fills.page}` }), "the slot");
+    if (own) {
+      name = "agent_home";
+      await until("the steward giving the forge its Agent app", async () => (await read(person(ada), "Forge", "home")).fields?.slots?.[manifest.fills.slot] === `${name}/${manifest.fills.page}`, 60_000);
+    } else {
+      await install(readFileSync(join(here, manifest.source), "utf8").replace('name: "agent"', `name: "${name}"`), name);
+      for (const page of manifest.pages) await setPage(name, join(here, page.file), page.name ? page : {});
+      fine(await move(person(ada), "Forge", "home", "trust", { app: name, wide: manifest.wide }), "the trust");
+      fine(await move(person(ada), "Forge", "home", "fill", { slot: manifest.fills.slot, with: `${name}/${manifest.fills.page}` }), "the slot");
+    }
+    if (palette) {
+      await install(readFileSync(join(root, "apps/palette/palette.blood"), "utf8"), "palette");
+      await setPage("palette", join(root, "apps/palette/page.html"));
+    }
     if (chores) {
       await install(readFileSync(join(root, "apps/chores/chores.blood"), "utf8"), "chores");
       await setPage("chores", join(root, "apps/chores/page.html"));
@@ -138,7 +153,8 @@ export async function raise({ port = Number(process.env.MOLTEN_PORT ?? 18060), n
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const up = await raise({ chores: true });
+  const real = !!process.env.MOLTEN_AGENT_REAL;
+  const up = await raise({ chores: true, own: true, ...(real ? { harness: join(root, "runner/harness/index.mjs"), connected: false } : {}) });
   console.log(`The Agent app is up at ${up.stack.url.gateway}/apps/molten/ui/`);
   console.log(`  Be Ada, the owner (works once):  ${await up.deviceLink(up.ada)}`);
   console.log(`  Join as somebody else:           ${await up.inviteLink()}`);

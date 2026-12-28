@@ -34,6 +34,10 @@
   .sessions button[aria-current="true"] { background: var(--color-tint); box-shadow: inset 2px 0 0 var(--color-accent); }
   .sessions .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; font-weight: 500; }
   .sessions .sub { color: var(--color-muted); font: 400 var(--type-label-size) / 1.4 var(--font-label); letter-spacing: 0; }
+  .sessions .fold { display: block; color: var(--color-muted); font: 400 var(--type-label-size) / 1.4 var(--font-label); letter-spacing: 0; margin-top: var(--space-2); }
+  .sessions .fold::before { content: "▸ "; }
+  .sessions .fold[aria-expanded="true"]::before { content: "▾ "; }
+  .sessions button[data-closed] .name { font-weight: 400; color: var(--color-muted); }
 
   .talk { display: flex; flex-direction: column; min-width: 0; min-height: 0; height: 100%; }
   .talk-head { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--gap); border-bottom: var(--border-width) solid var(--color-edge); background: var(--color-surface); min-height: calc(var(--control-h) + 2 * var(--space-2)); }
@@ -101,9 +105,11 @@
   @keyframes blink { 50% { opacity: 0; } }
   .steps { list-style: none; margin: 0; padding: 0 0 0 var(--space-3); display: grid; gap: 2px; border-left: var(--border-width) solid var(--color-edge); font: 400 var(--type-label-size) / 1.5 var(--font-label); letter-spacing: 0; color: var(--color-muted); overflow-wrap: anywhere; }
   .steps li[data-outcome="refused"], .steps li[data-outcome="failed"] { color: var(--color-error); }
+  .answer .error[data-stopped] { color: var(--color-muted); }
+  .answer .meta button[data-stop] { color: var(--color-text); font-weight: 600; }
   /* What the model said on its way: there while it works, and behind "How it got there" once it has answered. */
   .steps li[data-said] { font-family: var(--font-body); font-size: var(--type-text-size); white-space: pre-wrap; }
-  .answer:not([data-status="Running"]):not([data-how]) .steps li[data-said] { display: none; }
+  .answer:not([data-status="Running"]):not([data-how]) .steps :is(li[data-said], li[data-read]) { display: none; }
   .how { justify-self: start; min-height: 0; height: auto; padding: 0; border: 0; background: none; color: var(--color-muted); font: 400 var(--type-label-size) / 1.5 var(--font-label); letter-spacing: 0; }
   .how::before { content: "▸ "; }
   .how[aria-expanded="true"]::before { content: "▾ "; }
@@ -143,8 +149,11 @@
   .live-head .quiet { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: var(--type-label-size); }
   .live-head button { min-height: 28px; flex: none; }
   .room { height: 120px; }
-  .live[data-live="page"] .room { height: min(420px, 60vh); }
+  /* An app's own page is given room to be used in, and more when asked. */
+  .live[data-live="page"] .room { height: min(440px, 62vh); }
+  .live[data-live="page"][data-tall] .room { height: min(860px, 88vh); }
   body[data-kind="ask"] .live[data-live="page"] .room { height: 260px; }
+  .live:not([data-live="page"]) [data-expand], body[data-kind="ask"] [data-expand] { display: none; }
   @media (pointer: coarse) { .live-head button { min-height: var(--touch-target); } }
   .ref { display: flex; align-items: center; gap: var(--space-3); max-width: 420px; }
   .ref .grow { flex: 1; min-width: 0; display: grid; }
@@ -155,20 +164,32 @@
   .strip-row { display: flex; gap: var(--space-2); align-items: center; min-height: 60px; }
   .strip-row input { flex: 1; min-width: 0; }
   /* With no model there is nothing to ask with: one quiet line says so, and can be put away. */
-  .quiet-line { flex: 1; display: flex; align-items: center; gap: var(--space-1); min-width: 0; padding: 0 var(--space-1) 0 var(--space-3); color: var(--color-muted); font-size: var(--type-label-size); }
+  .quiet-line { flex: 1; display: flex; align-items: center; gap: var(--space-1); min-width: 0; padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3); color: var(--color-muted); font-size: var(--type-label-size); line-height: 1.4; }
   .quiet-line .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .quiet-line button { min-height: 28px; font-size: inherit; }
-  @media (pointer: coarse) { .quiet-line button { min-height: 40px; padding: 0 var(--space-3); } }
+  @media (pointer: coarse) { .quiet-line { padding-top: 0; padding-bottom: 0; } .quiet-line button { min-height: 40px; padding: 0 var(--space-3); } }
   .strip-row:has(.quiet-line:not([hidden])) { min-height: 0; }
-  .shown { background: var(--color-surface); border: var(--border-width) solid var(--color-edge); border-radius: var(--radius-sm); margin-top: var(--space-2); }
-  .shown-head { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3); min-width: 0; }
-  .shown-head .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .shown-head button { min-height: 28px; }
-  .shown-body { padding: var(--space-3); border-top: var(--border-width) solid var(--color-border); overflow-y: auto; }
-  body[data-kind="ask"] .strip-row { margin-top: calc(-1 * var(--space-2)); }
+  /* What was last asked from here. At rest it is one line over the box, which opens on a tap; it is the whole
+     exchange only when the person has just asked or opened it, and it folds again when they go elsewhere. */
+  .shown { background: var(--color-surface); border: var(--border-width) solid var(--color-edge); border-radius: var(--radius-sm); margin-top: var(--space-2); min-width: 0; }
+  .shown:not([data-open]) { background: none; border-color: transparent; margin-top: var(--space-1); }
+  .shown-head { display: flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-1) 0 0; min-width: 0; }
+  .shown-head button { min-height: 28px; flex: none; }
+  .shown-head .peek { flex: 1; min-width: 0; display: flex; gap: var(--space-2); align-items: baseline; justify-content: flex-start; padding: 0 var(--space-3); border: 0; background: none; text-align: left; font-weight: 400; color: var(--color-muted); }
+  .shown-head .peek:hover { background: none; color: var(--color-text); }
+  .shown-head .peek::before { content: "▸"; flex: none; }
+  .shown[data-open] .peek::before { content: "▾"; }
+  .peek > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .peek .label { flex: 0 1 auto; max-width: 45%; }
+  .peek .said { flex: 1; font-size: var(--type-label-size); }
+  .shown[data-open] .peek .label { max-width: none; flex: 1; }
+  .shown[data-open] .peek .said, .shown:not([data-open]) #shown-open { display: none; }
+  .shown-body { padding: var(--space-3); border-top: var(--border-width) solid var(--color-border); overflow-y: auto; display: grid; gap: var(--space-3); }
+  .shown-body[hidden] { display: none; }
+  body[data-kind="ask"] .strip-row:not(:has(.quiet-line:not([hidden]))) { margin-top: calc(-1 * var(--space-2)); }
   /* Above the strip is this app's own page, which has its own box to ask in: the strip is nothing there. */
   body[data-away] { margin: 0; padding: 0; height: 0; min-height: 0; overflow: hidden; }
-  @media (pointer: coarse) { .shown-head button { min-height: var(--touch-target); } }
+  @media (pointer: coarse) { .shown[data-open] .shown-head button { min-height: var(--touch-target); } .shown-head button { min-height: 36px; } }
 </style>
 </head>
 <body hidden>
@@ -204,7 +225,7 @@
     </header>
     <div class="scroll" id="scroll"><div class="turns" id="turns"></div></div>
     <footer class="foot">
-      <div class="notice" id="no-provider" role="status" hidden><span><strong>No model connected.</strong> The agent needs a model of yours, or one lent to this forge.</span><button id="connect" data-connect>Connect a model</button></div>
+      <div class="notice" id="no-provider" role="status" hidden><span id="no-provider-words"></span><button id="connect" data-connect>Connect a model</button></div>
       <p class="error" id="error" role="alert" hidden></p>
       <p class="reading" id="read-only" role="status" hidden></p>
       <form class="compose" id="compose">
@@ -222,15 +243,14 @@
 <div class="strip" id="strip" hidden>
   <section class="shown" id="shown" hidden>
     <div class="shown-head">
-      <span class="label grow" id="shown-title"></span>
-      <button class="plain" id="shown-toggle" aria-expanded="true" aria-controls="shown-body">Hide</button>
+      <button type="button" class="peek" id="shown-toggle" aria-expanded="false" aria-controls="shown-body"><span class="label" id="shown-title"></span><span class="said" id="shown-line"></span></button>
       <button class="plain" id="shown-open">Open</button>
       <button class="plain" id="shown-away" aria-label="Put this answer away">✕</button>
     </div>
     <div class="shown-body" id="shown-body"></div>
   </section>
   <div class="strip-row">
-    <div class="quiet-line" id="strip-no-provider" role="status" hidden><span class="grow">No model connected.</span><button class="plain" id="strip-connect" data-connect>Connect one</button><button class="plain" id="strip-hush" data-hush aria-label="Hide this line">Hide</button></div>
+    <div class="quiet-line" id="strip-no-provider" role="status" hidden><span class="grow" id="strip-no-provider-words">No model connected.</span><button class="plain" id="strip-connect" data-connect>Connect one</button><button class="plain" id="strip-hush" data-hush aria-label="Hide this line">Hide</button></div>
     <form id="strip-form" style="display:contents">
       <input name="text" maxlength="8000" placeholder="Ask the agent" aria-label="Ask the agent" autocomplete="off">
       <button class="primary">Ask</button>
@@ -307,6 +327,9 @@ const Sealed = (() => {
     /** A Mermaid diagram, drawn by the library in the frame, at its strict level. */
     mermaid: (source) => frame("Diagram", `${head(`${base}vendor/mermaid.min.js`)}<div id="out"></div><script src="${base}vendor/mermaid.min.js"></` + `script><script>(()=>{
       const source=${inScript(source)};const out=document.getElementById("out");let n=0;
+      // A diagram that is wider than the screen is cut at its edge, which looks like its end: a line says it is not.
+      const more=document.createElement("p");more.className="quiet";more.id="more";more.textContent="It goes on to the side: swipe or scroll sideways.";more.hidden=true;out.after(more);
+      const hint=()=>{more.hidden=out.scrollWidth<=out.clientWidth+2};addEventListener("resize",hint);
       const fail=(why)=>{const pre=document.createElement("pre");pre.textContent=source;const p=document.createElement("p");p.className="error";p.textContent=String(why&&why.message||why).split("\\n")[0];out.replaceChildren(p,pre)};
       const colour=(name)=>{const probe=document.createElement("i");probe.style.color="var("+name+")";document.body.append(probe);const c=getComputedStyle(probe).color;probe.remove();const m=c.match(/[\\d.]+/g);return m?"#"+m.slice(0,3).map((v)=>Math.round(Number(v)).toString(16).padStart(2,"0")).join(""):"#888888"};
       async function draw(){
@@ -318,7 +341,7 @@ const Sealed = (() => {
           const {svg}=await mermaid.render("d"+(++n),source);
           out.innerHTML=svg;const drawn=out.querySelector("svg");if(drawn){drawn.style.height="auto";drawn.style.display="block";drawn.style.margin="0 auto";
             // On a narrow screen a wide diagram keeps letters that can be read and is scrolled sideways.
-            const wide=parseFloat(drawn.style.maxWidth)||drawn.viewBox.baseVal.width||0;if(wide)drawn.style.minWidth=Math.round(Math.min(wide,Math.max(wide*0.7,320)))+"px";out.style.overflowX="auto"}
+            const wide=parseFloat(drawn.style.maxWidth)||drawn.viewBox.baseVal.width||0;if(wide)drawn.style.minWidth=Math.round(Math.min(wide,Math.max(wide*0.7,320)))+"px";out.style.overflowX="auto";hint()}
         }catch(e){fail(e)}
       }
       draw();addEventListener("sealed-theme",draw);matchMedia("(prefers-color-scheme: dark)").addEventListener("change",draw);
@@ -493,19 +516,22 @@ const Rich = (() => {
    * model wrote says which app and page, and no more. If the shell does not show it, it is a card that goes there.
    */
   function reference(block) {
-    const [app, page] = block.text.trim().split("\n")[0].trim().split("/");
-    if (!APP.test(app ?? "") || (page !== undefined && !PAGE.test(page))) return code(block, "names no app");
-    const title = app.replace(/_[0-9a-f]{6}$/, "").replace(/[_-]+/g, " ").replace(/^./, (c) => c.toUpperCase());
-    // A model often names a page that is not there (`app/index` for the main page, which has no name). Then it is
-    // the app itself that is shown and opened.
-    let named = page;
-    const said = el("span", { class: "quiet" }, page ? `${app}/${page}` : app);
+    const [app, page, ...more] = block.text.trim().split("\n")[0].trim().split("/");
+    // What names nothing shows nothing: the answer around it says what the model meant to.
+    if (!APP.test(app ?? "") || more.length > 0 || (page && !PAGE.test(page))) return el("span", { hidden: true, "data-rich": "nothing" });
+    // `app` is the app itself, its own page, to be used where it is shown. `app/` is its widget, a glance. A model
+    // often names the main page, which has no name, `app/index` or `app/main`: that is the app itself too.
+    const whole = page === undefined || page === "index" || page === "main";
+    let named = whole || page === "" ? undefined : page;
+    // An app is called by its title alone, as the shell calls it.
+    const name = el("span", { class: "name" }, Rich.titleOf(app));
+    const said = el("span", { class: "quiet" });
     const open = el("button", { onclick: () => molten.navigate({ app, page: named }).catch((error) => { said.textContent = error?.why ?? "It could not be opened."; said.className = "error"; }) }, "Open");
-    const name = el("span", { class: "name" }, title);
     const card = () => el("div", { class: "panel ref", "data-rich": "widget", "data-app": app }, el("span", { class: "grow" }, name, said), open);
     if (typeof molten.embed !== "function") return card();
     const room = el("div", { class: "room" });
-    const holder = el("div", { class: "live", "data-rich": "widget", "data-app": app, "data-live": "opening" }, el("div", { class: "live-head" }, name, said, open), room);
+    const expand = el("button", { class: "plain", type: "button", "data-expand": true, "aria-expanded": "false", onclick: () => { const tall = holder.toggleAttribute("data-tall"); expand.textContent = tall ? "Smaller" : "Larger"; expand.setAttribute("aria-expanded", String(tall)); } }, "Larger");
+    const holder = el("div", { class: "live", "data-rich": "widget", "data-app": app, "data-live": "opening" }, el("div", { class: "live-head" }, name, said, expand, open), room);
     // Only what is near the screen is live: the shell shows a page a few of these at a time.
     let stop = null;
     let near = false;
@@ -513,13 +539,15 @@ const Rich = (() => {
     function start() {
       clearTimeout(again);
       if (stop || !near || !holder.isConnected) return;
-      stop = molten.embed({ app, page: named }, room, {
-        onOpen: ({ kind }) => { holder.dataset.live = kind === "page" ? "page" : "widget"; },
-        onHeight: (height) => { room.style.height = `${height}px`; },
+      // A shell that does not know `main` yet shows the app's widget where it has one, as it always did.
+      stop = molten.embed(named === undefined && whole ? { app, main: true } : { app, page: named }, room, {
+        onOpen: ({ kind }) => { holder.dataset.live = kind === "page" ? "page" : "widget"; if (kind === "page") room.style.height = ""; },
+        // A widget says how tall it is. A page is given its room here, and scrolls in it.
+        onHeight: (height) => { if (holder.dataset.live !== "page") room.style.height = `${height}px`; },
         onGone: ({ code }) => {
           stop = null;
           if (code === "too_many_embeds") { again = setTimeout(start, 1500); return; }
-          if (code === "no_such_page" && named !== undefined) { named = undefined; said.textContent = app; return start(); }
+          if (code === "no_such_page" && named !== undefined) { named = undefined; return start(); }
           watcher.disconnect();
           const fallback = card();
           fallback.dataset.key = holder.dataset.key ?? "";
@@ -585,7 +613,8 @@ const Rich = (() => {
     while (into.children.length > wanted.length) into.lastElementChild.remove();
   }
 
-  return { draw };
+  // How an app is called, which whoever knows the forge says once it is known (below).
+  return { draw, titleOf: (app) => app };
 })();
 
 // ---- What both the page and the strip know: the conversations, their runs, and how to ask
@@ -594,6 +623,13 @@ const Rich = (() => {
   const asking = me.kind === "ask";
   document.body.dataset.kind = asking ? "ask" : "page";
   const nameOf = (id) => (id === me.viewer.id ? "You" : me.people[id]?.name ?? "Somebody");
+  // An app by its title, as the shell says it. One that the shell has not said yet is called after its name,
+  // without the forge's id that a copy of a template carries.
+  const worded = (name) => name.replace(/[_-]+/g, " ").trim().replace(/^./, (c) => c.toUpperCase());
+  const appTitle = (app) => me.apps?.find((one) => one.name === app)?.title || worded(app.endsWith(`_${me.forge?.id}`) ? app.slice(0, -String(me.forge.id).length - 1) : app);
+  Rich.titleOf = appTitle;
+  let appsKey = JSON.stringify(me.apps?.map((one) => [one.name, one.title]) ?? []);
+  molten.onPeople?.((now) => { me = now; appsKey = JSON.stringify(me.apps?.map((one) => [one.name, one.title]) ?? []); redraw(); });
 
   /** What the model is told about where its answer is shown, after what Molten tells every agent. */
   const BRIEF = [
@@ -602,7 +638,7 @@ const Rich = (() => {
     "- ```mermaid: a Mermaid diagram.",
     "- ```svg: one <svg> element with a viewBox, shown as a picture on white paper in every theme. Give it colours of its own that read on white. Scripts and outside files in it do nothing.",
     "- ```html: a small piece of live HTML with its own styles and scripts, in a sealed frame. It reaches no network and no app's records, so put what it shows into it. It has the forge's theme: the classes of /apps/molten/ui/page.css and names such as var(--color-text), var(--color-surface), var(--space-3). Write no colour of your own.",
-    "- ```molten-widget: one line naming an app of this forge, as `app` or `app/page` for one of its pages or widgets. That page is shown live in your answer, where the person can use it, with a button, Open, that brings them to the whole app: `app` alone shows the app's widget if it has one, and its main page only if it has none. A widget is a glance and often does less than the app, so say only what can be done in what is shown, and send the person to Open for the rest. An app's main page has no name: write `app`, never `app/index` or `app/main`. `app/page` is only for a page or widget that was given a name. Use it to show an app you built or changed, or the one the person asked about, instead of describing it. Once per app is enough.",
+    "- ```molten-widget: one line naming an app of this forge, shown live in your answer with a button, Open, that brings the person to it. `app` alone is the app itself: its own page, at a size it can be used at, with a button to make it larger. Use that when the person asks to see or use an app, and to show one you built or changed, instead of describing it. `app/` with the slash is the app's widget, a glance that often does less than the app: use it for a quick look, and say only what can be done in what is shown. `app/name` is a page or widget that was given a name. Once per app is enough.",
     "Pictures by address are not fetched; use svg.",
   ].join("\n");
 
@@ -620,6 +656,7 @@ const Rich = (() => {
   const strangers = () => { if (sessions.some((s) => peopleOf(s).some((id) => !me.people[id]))) lookAtPeople(); };
 
   let sessions = []; // open conversations the viewer may read: [{ id, fields }]
+  let closed = []; // the viewer's own that they closed: still theirs to read
   let runs = []; // this app's runs the viewer may read, oldest first
   // Whether a run of the viewer's own would find a provider. In somebody else's conversation they pay: see `payOf`.
   let status = { connected: true, wide: false, title: null };
@@ -629,7 +666,7 @@ const Rich = (() => {
   const mine = (session) => session?.fields.owner === me.viewer.id;
   const peopleOf = (session) => [session.fields.owner, ...(session.fields.shared_with ?? [])];
   /** Whether the viewer may ask in a conversation: its owner, and whoever the owner let. */
-  const mayAsk = (session) => !session || mine(session) || (session.fields.askers ?? []).includes(me.viewer.id);
+  const mayAsk = (session) => !session || (session.fields.status === "Open" && (mine(session) || (session.fields.askers ?? []).includes(me.viewer.id)));
   // A conversation's runs are those of the kept thread that has its id. The viewer is given the ones they asked
   // and the ones the runner shows them because the thread is shared with them. A run by somebody the owner has
   // not let ask fails, and is shown to nobody but whoever tried.
@@ -699,6 +736,7 @@ const Rich = (() => {
   const lost = new Map(); // id -> the position at which a list no longer had it
   function taken() {
     sessions = watched.filter((row) => row.fields.status === "Open" && lost.get(row.id) !== row.position);
+    closed = watched.filter((row) => row.fields.status === "Closed" && row.fields.owner === me.viewer.id);
     strangers();
     keepThreads();
     redraw();
@@ -729,6 +767,10 @@ const Rich = (() => {
     heard.runs();
   });
 
+  // A connection that was tried and does not work pays for nothing, as Settings says of it. The shell says how
+  // the try went where it knows (`checked`).
+  const broken = () => status.connected === true && status.checked?.ok === false;
+  const usable = () => !!status.connected && !broken();
   async function readStatus() {
     status = await molten.agent.status().catch(() => status);
     redraw();
@@ -762,6 +804,17 @@ const Rich = (() => {
     return `${cut.slice(0, cut.lastIndexOf(" ") > 30 ? cut.lastIndexOf(" ") : 59).replace(/[\s,;:.]+$/, "")}…`;
   }
 
+  /** The person's clock, for an agent that sets something to happen at a time of theirs. */
+  const CLOCK = /^The person's time zone is .*$/m;
+  function clock() {
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+    const now = new Date();
+    const local = now.toLocaleString("en-GB", { weekday: "long", year: "numeric", month: "long", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
+    const off = -now.getTimezoneOffset();
+    const offset = `UTC${off < 0 ? "-" : "+"}${String(Math.floor(Math.abs(off) / 60)).padStart(2, "0")}:${String(Math.abs(off) % 60).padStart(2, "0")}`;
+    return `The person's time zone is ${zone} (${offset} now). Their local time is ${local}. Times they say are in that zone unless they say otherwise.`;
+  }
+
   /** Ask in a conversation, or in a new one. Answers with the conversation's id once the run is asked. */
   async function ask(text, session, { wide, brief = "", whole = null }) {
     let id = session?.id;
@@ -776,7 +829,7 @@ const Rich = (() => {
       await openThread(id).catch(() => {});
       if (!session.fields.title) molten.move("Session", id, "rename", { title }).catch(() => {});
     }
-    const run = await molten.agent.run({ text, thread: id, wide, brief: whole ?? [BRIEF, brief].filter(Boolean).join("\n\n") });
+    const run = await molten.agent.run({ text, thread: id, wide, brief: whole !== null ? whole.replace(CLOCK, clock()) : [BRIEF, clock(), brief].filter(Boolean).join("\n\n") });
     // The watch says it too, a moment later. Until then the page shows what was asked.
     if (run?.fields && !runs.some((r) => r.id === run.id)) runs = [...runs, run];
     readStatus();
@@ -793,10 +846,36 @@ const Rich = (() => {
     return Date.now() - ms < 86_400_000 && d.getDate() === new Date().getDate() ? d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : d.toLocaleDateString([], { month: "short", day: "numeric" });
   };
   const lasted = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s`; };
-  // What the agent did, in a person's words. A tool that is not known here is said by its name.
-  const DID = { construct_app: "Built", evolve_app: "Changed", set_app_interface: "Wrote a page of", use_app: "Used", inspect_app: "Read" };
-  const WENT = { refused: "not allowed", failed: "did not work" };
-  const did = (step) => `${DID[step.tool] ? `${DID[step.tool]}${step.app ? ` ${step.app}` : ""}` : `${step.tool}${step.app ? ` · ${step.app}` : ""}`}${step.outcome === "ok" ? "" : ` · ${WENT[step.outcome] ?? step.outcome}`}${step.said && step.outcome !== "ok" ? `: ${step.said}` : ""}${step.ask ? " · put to the people who may" : ""}`;
+  // What the agent did, in a person's words: a plain verb and the app by its title. A tool that is not known here
+  // is said by its name.
+  const DID = { construct_app: "Built", evolve_app: "Changed", set_app_interface: "Wrote a page of", use_app: "Used", inspect_app: "Read", app_history: "Read the history of", delete_app: "Removed", set_app_hook: "Set up" };
+  const ALONE = { find_app: "Looked at the forge's apps", construction_manual: "Read how apps are built", whoami: "Checked who is asking" };
+  // What it only read is, like what it said on its way, there while it works and behind "How it got there" after.
+  const READS = new Set(["inspect_app", "find_app", "construction_manual", "whoami", "app_history"]);
+  /** Why a step did not go through, as one sentence: what the node said, without the body it came in. */
+  function reason(said) {
+    const text = String(said ?? "").trim();
+    for (const key of ["why", "message", "detail", "reason", "error"]) {
+      const m = new RegExp(`"${key}"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)"`).exec(text);
+      if (!m) continue;
+      try { return JSON.parse(`"${m[1]}"`); } catch { return m[1]; }
+    }
+    if (/^[\[{]/.test(text)) return "";
+    return text.split("\n")[0].replace(/\s*[\[{]\s*"[\s\S]*$/, "").trim();
+  }
+  function did(step) {
+    const app = step.app ? appTitle(step.app) : "";
+    if (step.outcome === "ok") return ALONE[step.tool] ?? (DID[step.tool] ? `${DID[step.tool]}${app ? ` ${app}` : ""}` : `${worded(step.tool)}${app ? ` in ${app}` : ""}`);
+    // A step that was refused or failed is its reason and nothing else.
+    const why = reason(step.said);
+    const waits = step.ask ? " It waits for somebody who may." : "";
+    if (step.outcome !== "refused") return why || `${app ? `Something in ${app}` : "A step"} did not work.`;
+    // The node's own refusal names the record and the move, and no more.
+    return `${/[.!?]$/.test(why) ? why : `Not allowed${app ? ` in ${app}` : ""}${why ? `: ${why}` : ""}.`}${waits}`;
+  }
+  const going = (run) => run.fields.status === "Running" || run.fields.status === "Asked";
+  /** Whether a run ended because somebody stopped it, which is no failure. */
+  const stopped = (run) => run.fields.status === "Failed" && run.fields.reply === "Stopped.";
   // How long each run that is going has been going, said anew each second.
   setInterval(() => { if (!document.hidden) for (const node of document.querySelectorAll('.turn[data-status="Running"], .turn[data-status="Asked"]')) node.tick?.(); }, 1000);
   /** Ask again what a run that failed was asked, in its conversation. */
@@ -815,13 +894,21 @@ const Rich = (() => {
     } }, "Try again");
     // A run that the viewer's own connection was to pay for may have failed for that connection's sake.
     const fix = el("button", { class: "again", type: "button", "data-connect": true, onclick: goToSettings }, "Model settings");
-    const afterwards = el("span", { class: "row" }, retry, fix);
+    // A long failure is its first lines, and the rest for whoever wants it.
+    let whole = false;
+    const rest = el("button", { class: "again", type: "button", onclick: () => { whole = true; drawn = null; node.update(node.run); } }, "All of it");
+    const afterwards = el("span", { class: "row" }, retry, fix, rest);
     const steps = el("ul", { class: "steps" });
     const meta = el("div", { class: "meta" });
     // What the model said between its tools is there while it works. Afterwards it is behind this.
     const how = el("button", { class: "how", type: "button", "aria-expanded": "false", onclick: () => { how.setAttribute("aria-expanded", String(answer.toggleAttribute("data-how"))); } }, "How it got there");
     const answer = el("div", { class: "answer" }, how, steps, waiting, md, failed, afterwards, meta);
     const clock = el("span", { "data-clock": true });
+    // Whoever asked, and whoever keeps the conversation, may stop a run that is going, where the shell has a way to.
+    const halt = el("button", { type: "button", "data-stop": true, onclick: () => {
+      halt.disabled = true;
+      molten.agent.stop(node.run.id).catch((error) => { failed.textContent = error?.why ?? "It could not be stopped."; failed.hidden = false; }).finally(() => { halt.disabled = false; });
+    } }, "Stop");
     const copy = el("button", { type: "button", onclick: () => molten.copy(node.run.fields.reply ?? "").then(() => { copy.textContent = "Copied"; setTimeout(() => { copy.textContent = "Copy"; }, 1500); }, () => {}) }, "Copy");
     const who = el("span", { class: "who" });
     const at = el("span", { class: "at" });
@@ -832,24 +919,26 @@ const Rich = (() => {
     // and only a length that a run can have.
     let took = null;
     const tookOf = (f) => {
+      // A run says when it ended, where the forge's Molten keeps that.
+      if (f.ended > 0 && f.created && f.ended >= f.created) return lasted(f.ended - f.created);
       const ms = (f.updated ?? 0) - (f.created ?? 0);
       return f.status === "Done" && !(f.readers?.length) && ms > 0 && ms < 20 * 60_000 ? lasted(ms) : "";
     };
     node.tick = () => {
       const f = node.run.fields;
-      const going = f.status === "Running" || f.status === "Asked";
-      clock.textContent = !f.created ? "" : going ? lasted(Date.now() - f.created) : took ?? tookOf(f);
+      clock.textContent = !f.created ? "" : going(node.run) ? lasted(Date.now() - f.created) : took ?? tookOf(f);
       clock.hidden = clock.textContent === "";
     };
     node.update = (now) => {
       const was = node.run?.fields.status;
       node.run = now;
       const f = now.fields;
-      if ((was === "Running" || was === "Asked") && f.status === "Done" && f.created) took = lasted(Date.now() - f.created);
+      if ((was === "Running" || was === "Asked") && f.status === "Done" && f.created && !(f.ended > 0)) took = lasted(Date.now() - f.created);
       // Whether the viewer may ask it again is part of what is drawn: a conversation's rights change under it.
       const session = sessions.find((s) => s.id === f.thread);
       const mayRetry = f.status === "Failed" && f.asker === me.viewer.id && !!session && mayAsk(session) && !runs.some((r) => r.fields.thread === f.thread && (r.fields.created ?? 0) > (f.created ?? 0));
-      const key = JSON.stringify([f.status, f.reply, f.steps?.length, f.model, f.tokens_in, f.tokens_out, nameOf(f.asker), mayRetry]);
+      const mayStop = going(now) && typeof molten.agent.stop === "function" && (f.asker === me.viewer.id || mine(session));
+      const key = JSON.stringify([f.status, f.reply, f.steps?.length, f.model, f.tokens_in, f.tokens_out, f.ended, nameOf(f.asker), mayRetry, mayStop, appsKey]);
       if (key === drawn) return;
       drawn = key;
       node.dataset.status = f.status;
@@ -863,20 +952,26 @@ const Rich = (() => {
       const same = (step) => f.status === "Done" && reply.replace(/\s+/g, " ").startsWith(step.said.replace(/…$/, "").replace(/\s+/g, " "));
       const listed = (f.steps ?? []).filter((step) => step.tool !== "" || !same(step));
       steps.replaceChildren(...listed.map((step) => (step.tool === "" ? el("li", { "data-said": true }, step.said)
-        : el("li", { "data-outcome": step.outcome, "data-tool": step.tool }, did(step)))));
+        : el("li", { "data-outcome": step.outcome, "data-tool": step.tool, "data-read": step.outcome === "ok" && READS.has(step.tool) }, did(step)))));
       steps.hidden = steps.children.length === 0;
-      how.hidden = f.status === "Running" || f.status === "Asked" || !listed.some((step) => step.tool === "");
+      how.hidden = going(now) || !listed.some((step) => step.tool === "" || (step.outcome === "ok" && READS.has(step.tool)));
       waiting.hidden = failedNow || f.status === "Done" || reply !== "";
       waiting.textContent = f.status === "Asked" ? "Waiting for the agent" : "Working";
       md.hidden = reply === "";
       Rich.draw(md, reply, f.status === "Done");
       failed.hidden = !failedNow;
-      failed.textContent = f.reply || "The run failed.";
+      const why = f.reply || "The run failed.";
+      const long = why.length > 320 && !whole;
+      failed.textContent = long ? `${why.slice(0, 240).replace(/\s+\S*$/, "")}…` : why;
+      failed.toggleAttribute("data-stopped", stopped(now));
+      node.toggleAttribute("data-stopped", stopped(now));
       retry.hidden = !mayRetry;
-      fix.hidden = !(mayRetry && mine(session));
-      afterwards.hidden = retry.hidden && fix.hidden;
+      retry.textContent = stopped(now) ? "Ask it again" : "Try again";
+      fix.hidden = !(mayRetry && mine(session)) || stopped(now);
+      rest.hidden = !(failedNow && long);
+      afterwards.hidden = retry.hidden && fix.hidden && rest.hidden;
       const used = f.tokens_in || f.tokens_out ? `${tokens(f.tokens_in ?? 0)} in · ${tokens(f.tokens_out ?? 0)} out` : "";
-      meta.replaceChildren(...[f.model && el("span", { "data-model": f.model }, f.model), used && el("span", { "data-tokens": true }, used), clock, f.status === "Done" && reply !== "" && typeof molten.copy === "function" && copy].filter(Boolean));
+      meta.replaceChildren(...[f.model && el("span", { "data-model": f.model }, f.model), used && el("span", { "data-tokens": true }, used), clock, mayStop && halt, f.status === "Done" && reply !== "" && typeof molten.copy === "function" && copy].filter(Boolean));
       node.tick();
     };
     node.update(run);
@@ -899,37 +994,92 @@ const Rich = (() => {
   }
 
 
+  // ---- What is asked while the agent is still answering in the same conversation waits its turn
+  //
+  // A run does not see one that is going beside it, so the two would answer past each other, or change one app at
+  // once. What waits is this browser tab's: it is kept with how the page was left, so a reload or a look at
+  // another app does not lose it, and whoever is in a hurry asks it now.
+  const held = new Map(); // session id -> [{ text, wide, brief }]
+  const sending = new Set(); // sessions whose next held question is being asked just now
+  // What the page or the strip does about it: `back(one, error)` gives a question back to the box, `sent(asked)`
+  // hears that one was asked, `changed()` that what waits is not what it was.
+  const waits = { back() {}, sent() {}, changed() {} };
+  const goingIn = (id) => runs.some((run) => run.fields.thread === id && going(run));
+  const lastIn = (id) => runs.filter((run) => run.fields.thread === id).reduce((last, run) => ((run.fields.created ?? 0) >= (last?.fields.created ?? 0) ? run : last), null);
+  const failedIn = (id) => { const last = lastIn(id); return last?.fields.status === "Failed" && !stopped(last); };
+  const heldOf = (id) => held.get(id) ?? [];
+  function hold(id, one) {
+    held.set(id, [...heldOf(id), one]);
+    waits.changed();
+  }
+  function unhold(id, one) {
+    held.set(id, heldOf(id).filter((other) => other !== one));
+    waits.changed();
+  }
+  function send(id, one) {
+    if (!heldOf(id).includes(one) || sending.has(id)) return;
+    unhold(id, one);
+    const into = sessions.find((s) => s.id === id);
+    if (!into || !mayAsk(into)) return redraw();
+    sending.add(id);
+    ask(one.text, into, { wide: one.wide && !!status.wide, brief: one.brief ?? "" })
+      .then((asked) => waits.sent(asked), (error) => waits.back(one, error))
+      .finally(() => { sending.delete(id); redraw(); });
+  }
+  function release() {
+    for (const [id, list] of held) {
+      if (list.length === 0 || !sessions.some((s) => s.id === id)) { held.delete(id); waits.changed(); continue; }
+      // After an answer, or a run that was stopped, the next is asked. After a failure nothing is: the next
+      // would likely fail the same way.
+      if (!goingIn(id) && !failedIn(id)) send(id, list[0]);
+    }
+  }
+  /** What waits, as it was left in this tab: `[[session id, [{ text, wide, brief }]]]`. */
+  function restore(left) {
+    for (const [id, list] of Array.isArray(left) ? left : []) {
+      const good = (Array.isArray(list) ? list : []).filter((one) => typeof one?.text === "string" && one.text).map((one) => ({ text: one.text, wide: one.wide === true, brief: typeof one.brief === "string" ? one.brief : "" }));
+      if (typeof id === "string" && good.length > 0) held.set(id, good);
+    }
+  }
+  const heldNode = (id, one) => el("article", { class: "held" },
+    el("div", { class: "asked" }, el("span", { class: "by" }, failedIn(id) && !goingIn(id) ? "You · not asked, since the one before failed" : "You · asked once the answer above is there"), el("div", { class: "text" }, one.text),
+      el("span", { class: "row" },
+        el("button", { class: "again", type: "button", "data-held": "now", onclick: () => send(id, one) }, "Ask it now"),
+        el("button", { class: "again", type: "button", "data-held": "drop", onclick: () => { unhold(id, one); waits.back(one); redraw(); } }, "Take it back"))));
+
   // ---- The strip in the ask slot
   if (asking) {
     // On this app's own screen the page above has a box to ask in, so the strip is nothing there: no height and
     // nothing in it. Where the person is can only be asked, so it is asked again and again.
     let away = false;
+    let screenNow = ""; // "settings", "manage", "home" or "", where the shell says
+    let place = null; // the screen the person is on, to know when they go to another
     // Somebody who put the line about no model away has nothing here until there is a model: not in this tab.
     const left = (await molten.kept().catch(() => null)) ?? {};
     let hushed = left.hushed === true;
     let nothing = false;
+    // The run that was asked from here, as it was left. Whether its answer is open is not kept: at rest it is a line.
+    let shownRun = typeof left.shown === "string" ? left.shown : null;
+    let open = false;
     const size = () => molten.resize(away || nothing ? 0 : Math.ceil(document.documentElement.getBoundingClientRect().height));
+    const placeOf = (at) => (at ? `${at.screen ?? ""}|${at.app ?? ""}|${at.page ?? ""}` : null);
     async function look() {
       const at = await molten.looking().catch(() => null);
+      const here = placeOf(at);
       const now = !!at && at.app === me.app;
-      if (now === away) return;
+      const screen = typeof at?.screen === "string" ? at.screen : "";
+      // On another screen the answer is a line again: it was about where the person was.
+      const moved = here !== null && place !== null && here !== place;
+      if (here !== null) place = here;
+      if (now === away && screen === screenNow && !(moved && open)) return;
       away = now;
+      screenNow = screen;
+      if (moved) open = false;
       document.body.toggleAttribute("data-away", away);
-      $("strip").hidden = away || nothing;
+      draw();
       size();
     }
-    await look();
-    // The box comes with the answer that was left here, not ahead of it: both are there once the runs were read.
-    await loaded;
-    setInterval(() => { if (!document.hidden) look(); }, 250);
-    addEventListener("focus", look);
-    document.addEventListener("visibilitychange", look);
-    $("strip").hidden = away || nothing;
-    document.body.hidden = false;
-    // The run that was asked from here, and whether its answer is folded: as they were left, after a reload.
-    let shownRun = typeof left.shown === "string" ? left.shown : null;
-    let open = left.folded !== true;
-    const remember = () => molten.keep({ hushed, shown: shownRun, folded: !open }).catch(() => {});
+    const remember = () => molten.keep({ hushed, shown: shownRun, held: [...held] }).catch(() => {});
     // The answer is followed to its end while it is written, and read from its start once it is there. Somebody
     // who scrolls it themselves is left where they are.
     let following = false;
@@ -939,40 +1089,56 @@ const Rich = (() => {
     // The answer's own Open goes to its conversation, whichever is the latest by then.
     $("shown-open").onclick = () => molten.navigate({ app: me.app, page: undefined, at: runs.find((r) => r.id === shownRun)?.fields.thread ?? "" }).catch(() => {});
     // Put away, the answer is still in its conversation. Here there is the box alone again.
-    $("shown-away").onclick = () => { shownRun = null; remember(); draw(); size(); };
+    $("shown-away").onclick = () => { shownRun = null; open = false; remember(); draw(); size(); };
     $("strip-connect").onclick = goToSettings;
     $("strip-hush").onclick = () => {
       hushed = true;
       remember();
       draw();
     };
-    $("shown-toggle").onclick = () => { open = !open; remember(); draw(); };
+    $("shown-toggle").onclick = () => { open = !open; following = false; draw(); if (open) body.scrollTop = 0; };
     for (const moved of ["wheel", "touchmove", "keydown"]) body.addEventListener(moved, () => { following = false; }, { passive: true });
-    // The shell caps this frame. On a small screen the answer keeps to less than half of it.
-    body.style.maxHeight = `${Math.max(120, Math.min(480, Math.round(screen.height * 0.42)))}px`;
+    // The shell caps this frame. The answer keeps to well under half of the screen, on a small one too.
+    body.style.maxHeight = `${Math.max(120, Math.min(420, Math.round(screen.height * 0.38)))}px`;
+    /** One line of an answer, for the strip at rest. */
+    const lineOf = (run) => {
+      const f = run.fields;
+      if (going(run)) return f.status === "Asked" ? "Waiting for the agent…" : "Working…";
+      const words = (f.reply ?? "").replace(/```[\s\S]*?(```|$)/g, " ").replace(/[#*_`>|]+/g, "").replace(/\s+/g, " ").trim();
+      return words.slice(0, 200) || (f.status === "Failed" ? "It did not work." : "Answered.");
+    };
 
     function draw() {
       const run = runs.find((r) => r.id === shownRun);
-      $("strip-no-provider").hidden = status.connected || hushed;
-      form.hidden = !status.connected;
+      // On Settings the person is where a model is connected, and is told there what is missing.
+      const quiet = hushed || screenNow === "settings";
+      $("strip-no-provider").hidden = usable() || quiet;
+      $("strip-no-provider-words").textContent = broken() ? `${status.title || "Your model connection"} does not work.` : "No model connected.";
+      $("strip-connect").textContent = broken() ? "Put it right" : "Connect one";
+      form.hidden = !usable();
       const was = nothing;
-      nothing = !status.connected && hushed && !run;
+      nothing = !usable() && quiet && !run;
       $("strip").hidden = away || nothing;
       if (was !== nothing) size();
       $("shown").hidden = !run;
-      $("strip-open").hidden = !!run;
+      $("strip-open").hidden = !!run && open;
+      // What waits is asked when its turn comes, whether or not the answer before it is still shown here.
+      release();
       if (!run) return;
       const session = sessions.find((s) => s.id === run.fields.thread);
+      const waiting = session ? heldOf(session.id) : [];
       // The conversation is called after what it began with. What is asked into it later says that it goes on.
       const began = session ? runsOf(session)[0]?.id === run.id : true;
-      $("shown-title").textContent = `${session?.fields.title || "Agent"}${began ? "" : " · continued"}`;
+      $("shown").toggleAttribute("data-open", open);
+      $("shown-title").textContent = open ? `${session?.fields.title || "Agent"}${began ? "" : " · continued"}` : run.fields.text.replace(/\s+/g, " ").trim();
+      $("shown-line").textContent = waiting.length > 0 ? "Working… and your next question waits" : lineOf(run);
       body.hidden = !open;
-      $("shown-toggle").textContent = open ? "Hide" : "Show";
       $("shown-toggle").setAttribute("aria-expanded", String(open));
+      for (const node of body.querySelectorAll(":scope > .held")) node.remove();
       turnsInto(body, [run]);
+      body.append(...waiting.map((one) => heldNode(session.id, one)));
       if (!following) return;
-      const going = run.fields.status === "Running" || run.fields.status === "Asked";
-      if (going) body.scrollTop = body.scrollHeight;
+      if (going(run) || waiting.length > 0) body.scrollTop = body.scrollHeight;
       else {
         // Its start, with the last line of what was asked above it.
         const answer = body.querySelector(".answer");
@@ -980,6 +1146,18 @@ const Rich = (() => {
         following = false;
       }
     }
+
+    await look();
+    // The box comes with the answer that was left here, not ahead of it: both are there once the runs were read.
+    await loaded;
+    restore(left.held);
+    waits.changed = remember;
+    waits.back = (one, error) => { if (!form.text.value) form.text.value = one.text; if (error) say($("strip-error"), error); };
+    waits.sent = (asked) => { shownRun = asked.run; open = true; following = true; remember(); };
+    setInterval(() => { if (!document.hidden) look(); }, 250);
+    addEventListener("focus", look);
+    document.addEventListener("visibilitychange", look);
+    document.body.hidden = false;
     drawers.push(draw);
     draw();
     new ResizeObserver(size).observe(document.documentElement);
@@ -994,6 +1172,8 @@ const Rich = (() => {
       try {
         // Where the person is when they ask is what "this" and "here" mean to them.
         const at = await molten.looking().catch(() => null);
+        // Asking is not going elsewhere: the answer stays open where it was asked.
+        if (at) place = placeOf(at);
         const where = at?.app ? `The person is looking at the app \`${at.app}\`${at.page ? `, its page \`${at.page}\`` : ""}. "This" and "here" mean that app unless they say otherwise.` : "The person is on the forge's home screen, which lists its apps and their widgets.";
         // From here a person goes on in the conversation of their own that they were just in, if nobody else reads
         // it: what they ask at the foot of some screen is not for whoever an older conversation was shared with.
@@ -1002,10 +1182,16 @@ const Rich = (() => {
         await loaded;
         const latest = recent().find(mine);
         const goesOn = latest && !(latest.fields.shared_with?.length) && Date.now() - lastOf(latest) < FRESH_MS ? latest : null;
-        const asked = await ask(text, goesOn, { wide: status.wide, brief: where });
-        shownRun = asked.run;
         open = true;
         following = true;
+        // While the agent is still answering there, this waits for that answer, which is the one shown meanwhile.
+        if (goesOn && goingIn(goesOn.id)) {
+          shownRun = lastIn(goesOn.id).id;
+          hold(goesOn.id, { text, wide: !!status.wide, brief: where });
+          return draw();
+        }
+        const asked = await ask(text, goesOn, { wide: status.wide, brief: where });
+        shownRun = asked.run;
         remember();
         draw();
       } catch (error) {
@@ -1017,6 +1203,10 @@ const Rich = (() => {
   }
 
   // ---- The app's own page
+  // It is shown once the conversations were read: before that, what is asked would start another one beside the
+  // one it belongs in.
+  await loaded;
+  restore(((await molten.kept().catch(() => null)) ?? {}).held);
   $("app").hidden = false;
   document.body.hidden = false;
   let current = null; // the id of the open conversation, or null for one that is not made yet
@@ -1035,38 +1225,12 @@ const Rich = (() => {
   function sharingOf(s) {
     return wanted.get(s.id) ?? { people: [...(s.fields.shared_with ?? [])], askers: [...(s.fields.askers ?? [])] };
   }
-  const session = () => sessions.find((s) => s.id === current) ?? null;
+  const session = () => sessions.find((s) => s.id === current) ?? closed.find((s) => s.id === current) ?? null;
+  const isOpen = (s) => s.fields.status === "Open";
 
-  // What is asked while the agent is still answering in the same conversation waits its turn: a run does not see
-  // one that is going beside it, so the two would answer past each other, or change one app at once. It waits in
-  // this page alone, and whoever is in a hurry asks it now.
-  const held = new Map(); // session id -> [{ text, wide }]
-  const sending = new Set(); // sessions whose next held question is being asked just now
-  const goingIn = (id) => runs.some((run) => run.fields.thread === id && (run.fields.status === "Asked" || run.fields.status === "Running"));
-  const failedIn = (id) => runs.filter((run) => run.fields.thread === id).reduce((last, run) => ((run.fields.created ?? 0) >= (last?.fields.created ?? 0) ? run : last), null)?.fields.status === "Failed";
-  function send(id, one) {
-    const list = held.get(id) ?? [];
-    if (!list.includes(one) || sending.has(id)) return;
-    held.set(id, list.filter((other) => other !== one));
-    const into = sessions.find((s) => s.id === id);
-    if (!into || !mayAsk(into)) return draw();
-    sending.add(id);
-    ask(one.text, into, { wide: one.wide && !!status.wide })
-      .catch((error) => { if (!box.value) { box.value = one.text; fit(); } say($("error"), error); })
-      .finally(() => { sending.delete(id); draw(); });
-  }
-  function release() {
-    for (const [id, list] of held) {
-      if (list.length === 0 || !sessions.some((s) => s.id === id)) { held.delete(id); continue; }
-      // After an answer, the next is asked. After a failure nothing is: the next would likely fail the same way.
-      if (!goingIn(id) && !failedIn(id)) send(id, list[0]);
-    }
-  }
-  const heldNode = (id, one) => el("article", { class: "held" },
-    el("div", { class: "asked" }, el("span", { class: "by" }, failedIn(id) && !goingIn(id) ? "You · not asked, since the one before failed" : "You · asked once the answer above is there"), el("div", { class: "text" }, one.text),
-      el("span", { class: "row" },
-        el("button", { class: "again", type: "button", "data-held": "now", onclick: () => send(id, one) }, "Ask it now"),
-        el("button", { class: "again", type: "button", "data-held": "drop", onclick: () => { held.set(id, (held.get(id) ?? []).filter((other) => other !== one)); if (!box.value) { box.value = one.text; fit(); } draw(); } }, "Take it back"))));
+  let showClosed = false; // whether the list also has the conversations that were closed
+  waits.changed = () => molten.keep({ held: [...held] }).catch(() => {});
+  waits.back = (one, error) => { if (!box.value) { box.value = one.text; fit(); } if (error) say($("error"), error); };
 
   function pick(id) {
     current = id;
@@ -1085,23 +1249,30 @@ const Rich = (() => {
 
   function draw() {
     // Until the person picks, the latest conversation is the open one. One that went away closes.
-    if (sought && sessions.some((s) => s.id === sought)) { if (sought !== current) $("turns").replaceChildren(); current = sought; picked = true; sought = null; }
+    if (sought && [...sessions, ...closed].some((s) => s.id === sought)) { if (sought !== current) $("turns").replaceChildren(); current = sought; picked = true; sought = null; }
     if (!picked && current === null && sessions.length > 0) current = recent()[0].id;
     if (current !== null && !session()) { current = null; picked = false; sheetOpen = false; renaming = false; if (sessions.length > 0) current = recent()[0].id; }
     const now = session();
+    if (now && !isOpen(now)) showClosed = true;
 
     $("sessions").replaceChildren(...recent().map((s) => el("li", null, el("button", { "aria-current": s.id === current ? "true" : null, "data-session": s.id, onclick: () => pick(s.id) },
       el("span", { class: "name" }, s.fields.title || "New conversation"),
       el("span", { class: "sub" }, [mine(s) ? (s.fields.shared_with?.length ? `Shared with ${s.fields.shared_with.length}` : "Private") : `From ${nameOf(s.fields.owner)}`, !mayAsk(s) && "read only", when(lastOf(s))].filter(Boolean).join(" · "))))));
     if (sessions.length === 0) $("sessions").append(el("li", { class: "quiet", style: "padding: var(--space-2)" }, "None yet."));
+    // What the viewer closed is still theirs to read, under a fold. Nobody else has it any more.
+    if (closed.length > 0) $("sessions").append(
+      el("li", null, el("button", { class: "fold", "aria-expanded": String(showClosed), "data-closed-fold": true, onclick: () => { showClosed = !showClosed; draw(); } }, "Closed")),
+      ...(showClosed ? [...closed].sort((a, b) => lastOf(b) - lastOf(a)).map((s) => el("li", null, el("button", { "aria-current": s.id === current ? "true" : null, "data-session": s.id, "data-closed": true, onclick: () => pick(s.id) },
+        el("span", { class: "name" }, s.fields.title || "A conversation"),
+        el("span", { class: "sub" }, `Closed · ${when(lastOf(s))}`)))) : []));
 
     $("title").textContent = now ? now.fields.title || "New conversation" : "New conversation";
-    $("title").toggleAttribute("data-mine", !!now && mine(now));
-    $("title").title = now && mine(now) ? "Rename" : "";
+    $("title").toggleAttribute("data-mine", !!now && mine(now) && isOpen(now));
+    $("title").title = now && mine(now) && isOpen(now) ? "Rename" : "";
     $("title").hidden = renaming;
     $("rename").hidden = !renaming;
-    $("tray").hidden = !now || renaming;
-    if (now) {
+    $("tray").hidden = !now || renaming || !isOpen(now);
+    if (now && isOpen(now)) {
       const { people: others, askers } = sharingOf(now);
       $("people").textContent = mine(now) ? (others.length ? `Shared with ${others.length}` : "Share") : `From ${nameOf(now.fields.owner)}`;
       $("people").setAttribute("aria-expanded", String(sheetOpen));
@@ -1131,9 +1302,9 @@ const Rich = (() => {
     $("turns").querySelector(".hello")?.remove();
     for (const node of $("turns").querySelectorAll(":scope > .held")) node.remove();
     turnsInto($("turns"), shown);
-    const waits = now ? held.get(now.id) ?? [] : [];
-    $("turns").append(...waits.map((one) => heldNode(now.id, one)));
-    if (shown.length === 0 && waits.length === 0) $("turns").append(el("div", { class: "hello" }, el("h2", null, `Hello, ${me.viewer.name ?? "you"}.`),
+    const waiting = now ? heldOf(now.id) : [];
+    $("turns").append(...waiting.map((one) => heldNode(now.id, one)));
+    if (shown.length === 0 && waiting.length === 0) $("turns").append(el("div", { class: "hello" }, el("h2", null, `Hello, ${me.viewer.name ?? "you"}.`),
       el("p", null, "Ask the agent to build an app for this forge, change one, or do something in one for you."),
       el("p", null, now && !mine(now) ? `${nameOf(now.fields.owner)} shared this conversation with you.` : "A conversation is yours alone until you share it."),
       // Something to start from, put in the box to be changed or sent.
@@ -1145,18 +1316,22 @@ const Rich = (() => {
     const pay = payOf(now);
     const guest = !!now && !mine(now);
     const asks = mayAsk(now);
-    $("no-provider").hidden = guest || status.connected !== false;
+    $("no-provider").hidden = guest || !asks || (status.connected !== false && !broken());
+    $("no-provider-words").replaceChildren(...(broken()
+      ? [el("strong", null, `${status.title || "Your model connection"} does not work.`), " Put it right in Settings, or connect another model."]
+      : [el("strong", null, "No model connected."), " The agent needs a model of yours, or one lent to this forge."]));
+    $("connect").textContent = broken() ? "Model settings" : "Connect a model";
     $("compose").hidden = !asks;
     $("under").hidden = !asks;
     $("read-only").hidden = asks;
-    $("read-only").textContent = asks ? "" : `${nameOf(now.fields.owner)} lets you read this conversation, not ask in it.`;
+    $("read-only").textContent = asks ? "" : !isOpen(now) ? "You closed this conversation. It is here to read." : `${nameOf(now.fields.owner)} lets you read this conversation, not ask in it.`;
     if (!wideSet) $("wide").checked = !!status.wide;
     $("wide").disabled = !status.wide;
     $("wide-label").title = status.wide ? "" : "An admin of this forge has not let this app act in its other apps.";
     const lets = now && mine(now) ? sharingOf(now).askers.length : 0;
     $("via").textContent = guest
       ? (pay?.payer ? `Runs here are paid for by ${me.people[pay.payer]?.name ?? "whoever keeps this conversation"}` : "")
-      : status.connected && status.title ? `Paid with ${status.title}${status.mine ? "" : ", lent to this forge"}${lets ? `, also for what ${lets === 1 ? nameOf(sharingOf(now).askers[0]) : `${lets} others`} ask${lets === 1 ? "s" : ""}` : ""}` : "";
+      : usable() && status.title ? `Paid with ${status.title}${status.mine ? "" : ", lent to this forge"}${lets ? `, also for what ${lets === 1 ? nameOf(sharingOf(now).askers[0]) : `${lets} others`} ask${lets === 1 ? "s" : ""}` : ""}` : "";
     if (guest && pay?.payer) $("via").dataset.payer = pay.payer;
     else delete $("via").dataset.payer;
   }
@@ -1213,7 +1388,7 @@ const Rich = (() => {
   $("people").onclick = () => { sheetOpen = !sheetOpen; closing = false; draw(); if (sheetOpen) lookAtPeople(); };
   document.addEventListener("click", (event) => { if (sheetOpen && !$("tray").contains(event.target)) { sheetOpen = false; closing = false; draw(); } });
   document.addEventListener("keydown", (event) => { if (event.key === "Escape" && (sheetOpen || renaming)) { sheetOpen = false; closing = false; renaming = false; draw(); } });
-  $("title").onclick = () => { if (mine(session())) $("rename-go").onclick(); };
+  $("title").onclick = () => { const now = session(); if (now && mine(now) && isOpen(now)) $("rename-go").onclick(); };
   $("connect").onclick = goToSettings;
   $("wide").onchange = () => { wideSet = true; };
   $("rename-go").onclick = () => {
@@ -1239,6 +1414,11 @@ const Rich = (() => {
     if (!now) return;
     sheetOpen = false;
     closing = false;
+    // The page goes on to the latest of the ones that are open. The closed one is under the fold in the list.
+    current = null;
+    picked = false;
+    place(null);
+    $("turns").replaceChildren();
     // Its thread closes after it, which takes its runs from everybody else's view.
     molten.move("Session", now.id, "close", {}, { optimistic: (f) => ({ ...f, status: "Closed" }) })
       .then(() => molten.agent.thread.close(now.id).then(keep, keepThreads), (error) => say($("error"), error));
@@ -1265,8 +1445,8 @@ const Rich = (() => {
       // Without a model of the viewer's a run of theirs only fails. What they wrote stays in the box, and the
       // line that says how to get one is what answers. It is asked first: one may have come since.
       if (mine(session()) || !session()) {
-        if (status.connected === false) await readStatus();
-        if (status.connected === false) {
+        if (!usable()) await readStatus();
+        if (!usable()) {
           box.value = text;
           fit();
           $("no-provider").removeAttribute("data-nudge");
@@ -1278,7 +1458,7 @@ const Rich = (() => {
       }
       const wide = $("wide").checked && !!status.wide;
       if (session() && goingIn(session().id)) {
-        held.set(session().id, [...(held.get(session().id) ?? []), { text, wide }]);
+        hold(session().id, { text, wide, brief: "" });
         draw();
         $("scroll").scrollTop = $("scroll").scrollHeight;
         return;

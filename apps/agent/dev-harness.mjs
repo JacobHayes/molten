@@ -6,7 +6,11 @@ import * as stub from "../../e2e/stub-harness.mjs";
 export const { describeKinds, checkConnection } = stub;
 
 const MORE = {
-  widget: "Chores is where that lives:\n\n```molten-widget\nchores\n```\n\nAnd this names nothing:\n\n```molten-widget\n../Not An App\n```",
+  // An app's widget, named as the page asks for it, and a block that names nothing.
+  widget: "Chores is where that lives:\n\n```molten-widget\nchores/\n```\n\nAnd this names nothing:\n\n```molten-widget\n../Not An App\n```",
+  // The app itself: its own page where the shell shows that, and an app that has no widget to show instead.
+  chores: "Here is Chores:\n\n```molten-widget\nchores\n```",
+  palette: "Here is Palette:\n\n```molten-widget\npalette\n```",
   ghost: "It would be here:\n\n```molten-widget\nno_such_app\n```",
   index: "Here it is:\n\n```molten-widget\nchores/index\n```",
   everything: [
@@ -32,7 +36,7 @@ export function createBackend(connection) {
       const text = MORE[wanted];
       for (const piece of text.match(/[\s\S]{1,40}/g) ?? []) {
         args.onEvent?.({ type: "text", text: piece });
-        if (/slowly/i.test(args.prompt)) await new Promise((r) => setTimeout(r, 150));
+        if (/slowly/i.test(args.prompt)) await new Promise((r) => setTimeout(r, /very slowly/i.test(args.prompt) ? 350 : 150));
       }
       const usage = { inputTokens: args.prompt.length, outputTokens: text.length };
       args.onEvent?.({ type: "usage", ...usage });

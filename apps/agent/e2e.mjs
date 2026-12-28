@@ -17,13 +17,14 @@ import { raise, until } from "./dev.mjs";
 const APP = "agent_1a2b3c"; // as a forge's copy of the template is named: nothing in the pages may assume "agent"
 const shots = process.env.MOLTEN_SHOTS;
 if (shots) mkdirSync(shots, { recursive: true });
-const up = await raise({ port: Number(process.env.MOLTEN_E2E_PORT ?? 18050), name: APP, chores: true, connected: false });
+const up = await raise({ port: Number(process.env.MOLTEN_E2E_PORT ?? 18050), name: APP, chores: true, palette: true, connected: false });
+const ZONE = "Pacific/Auckland"; // where the browsers say they are, which is not where this machine is
 let browser;
 const step = (text) => console.log(`ok  ${text}`);
 const HOME = `${up.stack.url.gateway}/apps/molten/ui/#/f/home`;
 
 async function browserOf(link, options = {}) {
-  const context = await browser.newContext({ viewport: { width: 1180, height: 820 }, ...options });
+  const context = await browser.newContext({ viewport: { width: 1180, height: 820 }, timezoneId: ZONE, ...options });
   // Nothing outside this machine is asked for: the address a reply links to is answered here.
   await context.route((url) => url.hostname !== "127.0.0.1", (route) => route.fulfill({ contentType: "text/html", body: "<title>elsewhere</title>" }));
   const page = await context.newPage();
@@ -74,6 +75,10 @@ try {
   assert.equal(((await up.ask(up.person(up.ada), "GET", "tdata/Run?$top=500")).rows ?? []).length, 0);
   await stage(ada).locator("#no-provider").getByRole("button").click();
   await ada.locator('main[data-screen="settings"]').waitFor();
+  // Settings is where a model is connected, so the strip does not say there that none is: where the shell tells
+  // the strip which screen this is.
+  const inStrip = await frameOf(ada, "[data-slot-ask] > iframe");
+  if ((await inStrip.evaluate(() => molten.looking())).screen === "settings") await ada.locator("[data-slot-ask][data-empty]").waitFor({ state: "attached" });
   step("without a provider the page and the strip say so, and their button goes to the forge's settings");
 
   await up.connect(up.ada, { secret: "adas-key" });
@@ -178,9 +183,13 @@ try {
 
   // ---- Another app by reference, and the agent acting in it
   const pointer = await ask(ada, "Show me widget");
-  assert.equal(await pointer.locator('[data-rich="widget"]').count(), 1, "what names no app is shown as it was written");
+  assert.equal(await pointer.locator('[data-rich="widget"]').count(), 1);
+  assert.equal(await pointer.locator(".md pre").count(), 0, "a block that names no app is left out, not drawn as what was written");
   const added = await ask(ada, 'Add "Dishes"');
-  assert.equal(await added.locator(".steps li").count(), 1, "what the agent did is listed");
+  assert.equal(await added.locator('.steps li[data-tool="use_app"]').count(), 1, "what the agent did is listed");
+  const stepWords = await added.locator('.steps li[data-tool="use_app"]').textContent();
+  const choresTitle = await inPage.evaluate(async () => (await molten.who()).apps.find((app) => app.name === "chores").title);
+  assert.ok(stepWords.includes(choresTitle) && !stepWords.includes("use_app"), `a step names the app as the shell does, and no tool: ${stepWords}`);
   await shot(ada, "07-reference-and-steps");
   await pointer.locator('[data-rich="widget"]').getByRole("button").click();
   await ada.waitForURL((url) => url.hash === "#/f/home/chores");
@@ -229,6 +238,20 @@ try {
   await openAgent(ada);
   step("it stays inside what the answer scrolls in, an app that is not in the forge is a card, and a page that is not in an app is the app");
 
+  // ---- An app's own page in an answer, at a size it can be used at
+  const whole = await ask(ada, "Show me palette");
+  const room = whole.locator('.live[data-live="page"] .room');
+  await room.waitFor();
+  assert.equal(await whole.locator(".live-head .name").textContent(), await (await frameOf(ada, "main.stage > div > iframe")).evaluate(async () => (await molten.who()).apps.find((app) => app.name === "palette").title), "it is called by the app's title alone");
+  const small = (await room.boundingBox()).height;
+  assert.ok(small >= 300, `an app's page gets room to be used in: ${small}`);
+  await whole.locator("[data-expand]").click();
+  await until("the app's page growing when asked", async () => (await room.boundingBox()).height > small);
+  await shot(ada, "07e-app-in-answer");
+  await whole.locator("[data-expand]").click();
+  await until("and going back", async () => (await room.boundingBox()).height === small);
+  step("an app's own page is shown in an answer at a size it can be used at, and larger when asked");
+
   // ---- What a model says on its way is not the answer
   const told = await ask(ada, 'Think aloud and add "Plants", slowly', { wait: false });
   const aside = told.locator(".steps li[data-said]");
@@ -243,36 +266,54 @@ try {
   await told.locator(".how").click();
   assert.ok(await aside.first().isVisible(), "and is there for whoever asks how it got there");
   await shot(ada, "07d-how-it-got-there");
-  assert.equal(await told.locator(".steps li[data-outcome]").count(), 1, "in order with what the agent did");
+  assert.equal(await told.locator('.steps li[data-tool="use_app"]').count(), 1, "in order with what the agent did");
   await ada.goto(`${HOME}/chores`);
   step("what a model says between its tools is shown while it works and kept behind the answer, which is what it said last");
 
   // ---- The strip, on another app's screen and on the home screen
   await strip(ada).locator("#strip-form input").waitFor();
+  const resting = (await slot.boundingBox()).height;
   await strip(ada).getByRole("textbox", { name: "Ask the agent" }).fill("Who pays, slowly?");
   await strip(ada).getByRole("button", { name: "Ask", exact: true }).click();
-  await strip(ada).locator('.turn[data-status="Done"]').waitFor();
+  // What is asked while that is answered waits for it, here as in the app's page.
+  await strip(ada).locator('.turn[data-status="Running"], .turn[data-status="Asked"]').waitFor();
+  await strip(ada).getByRole("textbox", { name: "Ask the agent" }).fill("What did they ask?");
+  await strip(ada).getByRole("button", { name: "Ask", exact: true }).click();
+  await strip(ada).locator(".held").waitFor();
+  await shot(ada, "08a-strip-waiting");
+  await strip(ada).locator('.turn[data-status="Done"]', { hasText: "What did they ask?" }).waitFor();
+  assert.ok((await strip(ada).locator(".turn .md").textContent()).includes("Who pays, slowly?"), "and is asked after it, knowing of it");
+  assert.equal(await strip(ada).locator(".held").count(), 0);
   const tall = (await slot.boundingBox()).height;
-  assert.ok(tall > 100, "the strip grows to show the answer");
+  assert.ok(tall > resting + 60, "the strip grows to show the answer");
   await shot(ada, "08-strip-on-chores");
-  await strip(ada).locator("#shown-toggle").click();
-  await until("the strip folding", async () => (await slot.boundingBox()).height < tall);
   const runs = await up.ask(up.person(up.ada), "GET", "tdata/Run?$top=500");
   const fromStrip = runs.rows.find((row) => row.fields.text === "Who pays, slowly?").fields;
   assert.ok(fromStrip.brief.includes("chores"), "the model is told which app the person was looking at");
+  assert.ok(fromStrip.brief.includes(ZONE), "and which time zone their clock is in");
   assert.equal(fromStrip.app, APP);
   const threads = new Set(runs.rows.map((row) => row.fields.thread));
   assert.equal(threads.size, 1, "the strip goes on in the conversation the person was just in");
-  // A reload loses nothing: the strip shows the same exchange again, folded or not as it was left.
-  await ada.reload();
-  await strip(ada).locator("#shown-title").waitFor();
-  assert.ok(await strip(ada).locator(".turn", { hasText: "Who pays, slowly?" }).isHidden(), "folded, it comes back folded");
+  // On another screen the answer is one line over the box, and takes little of the screen.
+  const atRest = async (page, most) => {
+    await until("the strip folding to a line", async () => (await strip(page).locator(".turn").first().isHidden()) && (await page.locator("[data-slot-ask] > iframe").boundingBox()).height <= most);
+    assert.ok((await strip(page).locator("#shown-line").textContent()).trim().length > 0, "the line says something of the answer");
+  };
+  await ada.evaluate(() => { location.hash = "#/f/home"; });
+  await atRest(ada, resting + 48);
+  await shot(ada, "08b-strip-at-rest");
   await strip(ada).locator("#shown-toggle").click();
-  await strip(ada).locator(".turn", { hasText: "Who pays, slowly?" }).waitFor();
+  await strip(ada).locator(".turn", { hasText: "What did they ask?" }).waitFor();
+  // A reload loses nothing: the strip has the same exchange, at rest.
+  await ada.reload();
+  await strip(ada).locator("#shown-toggle").waitFor();
+  await atRest(ada, resting + 48);
+  await strip(ada).locator("#shown-toggle").click();
+  await strip(ada).locator(".turn", { hasText: "What did they ask?" }).waitFor();
   await strip(ada).locator("#shown-open").click();
   await ada.waitForURL((url) => url.hash.split("?")[0] === `#/f/home/${APP}`);
-  await stage(ada).locator(".turn", { hasText: "Who pays, slowly?" }).waitFor();
-  step("the strip goes on in the conversation the person was just in, says where they are, folds, comes back after a reload, and opens the whole of it");
+  await stage(ada).locator(".asked .text", { hasText: "Who pays, slowly?" }).waitFor();
+  step("the strip goes on in the conversation the person was just in, says where and when they are, has a second question wait, rests as one line on another screen and after a reload, and opens the whole of it");
 
   // ---- A conversation shared with a second person: its owner pays, and says who reads and who asks
   const session = [...threads][0];
@@ -378,6 +419,20 @@ try {
   const phone = await browserOf(await up.deviceLink(up.ada), { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, colorScheme: "dark" });
   await strip(phone).locator("#strip").waitFor();
   await shot(phone, "12-phone-home-dark");
+  // At rest the strip leaves a phone's screen to the page: the box, and a line of the last answer.
+  await strip(phone).getByRole("textbox", { name: "Ask the agent" }).fill("Who pays?");
+  await strip(phone).getByRole("button", { name: "Ask", exact: true }).click();
+  await strip(phone).locator('.turn[data-status="Done"]').waitFor();
+  await shot(phone, "12a-phone-answer-dark");
+  await phone.evaluate(() => { location.hash = "#/f/home/chores"; });
+  await stage(phone).getByRole("button", { name: "Add" }).waitFor();
+  await until("the strip folding to a line", () => strip(phone).locator(".turn").first().isHidden());
+  assert.ok(await strip(phone).locator("#shown-line").isVisible());
+  const footOnPhone = await phone.locator("[data-slot-ask]").boundingBox();
+  assert.ok(footOnPhone.height <= 844 * 0.15, `the strip at rest is a small part of a phone's screen: ${footOnPhone.height}`);
+  const addOnPhone = await stage(phone).getByRole("button", { name: "Add" }).boundingBox();
+  assert.ok(addOnPhone.y + addOnPhone.height <= footOnPhone.y, "and lies over none of the page's controls");
+  await shot(phone, "12b-phone-chores-dark");
   await openAgent(phone);
   await stage(phone).locator(".asked .text", { hasText: "Show me everything" }).waitFor();
   assert.ok(await stage(phone).locator(".side").isHidden(), "on a phone the conversation has the screen");
@@ -411,6 +466,7 @@ try {
   await stage(ada).locator(`[data-session="${session}"]`).click();
   await ask(ada, "Who pays, later?");
   await ada.goto(HOME);
+  await strip(ada).locator("#shown-toggle").click();
   await strip(ada).locator(".turn", { hasText: "Who pays, privately?" }).waitFor();
   await strip(ada).locator("#shown-open").click();
   await stage(ada).locator(`[data-session="${apart.thread}"][aria-current="true"]`).waitFor();
@@ -421,8 +477,8 @@ try {
   await stage(ada).locator(".turn", { hasText: "Who pays, privately?" }).waitFor();
   step("the strip's answer opens in its own conversation, and a reload stays in the conversation that was open");
 
-  // ---- What is asked while the agent answers waits its turn
-  const busy = await ask(ada, "Show me everything, slowly", { wait: false });
+  // ---- What is asked while the agent answers waits its turn, through a reload too
+  const busy = await ask(ada, "Show me everything, very slowly", { wait: false });
   await busy.and(stage(ada).locator('[data-status="Running"]')).waitFor();
   const box = stage(ada).getByRole("textbox", { name: "Ask the agent" });
   const send = stage(ada).getByRole("button", { name: "Ask", exact: true });
@@ -433,15 +489,39 @@ try {
   assert.equal(await stage(ada).locator(".held").count(), 2, "both wait on the page");
   assert.ok(!(await runsOf(up.ada)).some((row) => /afterwards|Never mind/.test(row.fields.text)), "and neither is a run yet");
   assert.equal(await busy.getAttribute("data-status"), "Running");
+  await ada.reload();
+  await stage(ada).locator(".held", { hasText: "Never mind this one" }).waitFor();
+  assert.equal(await stage(ada).locator(".held").count(), 2, "a reload loses neither");
+  await shot(ada, "15b-held");
   await stage(ada).locator(".held", { hasText: "Never mind this one" }).locator('[data-held="drop"]').click();
   assert.equal(await box.inputValue(), "Never mind this one", "one taken back is in the box again");
   await box.fill("");
+  // A run that is going can be stopped where the shell has a way to, and the next question is then asked.
+  const going = stage(ada).locator(".turn", { hasText: "Show me everything, very slowly" });
+  const canStop = await (await frameOf(ada, "main.stage > div > iframe")).evaluate(() => typeof molten.agent.stop === "function");
+  if (canStop) {
+    await going.locator("[data-stop]").click();
+    await going.and(stage(ada).locator("[data-stopped]")).waitFor();
+  } else assert.equal(await going.locator("[data-stop]").count(), 0, "no way to stop is offered where there is none");
   const after = stage(ada).locator(".turn", { hasText: "Who pays, afterwards?" });
-  await after.and(stage(ada).locator('[data-status="Done"]')).waitFor();
+  await after.and(stage(ada).locator('[data-status="Done"]')).waitFor({ timeout: 40_000 });
   assert.equal(await stage(ada).locator(".held").count(), 0);
   const order = (await runsOf(up.ada)).filter((row) => row.fields.thread === apart.thread).sort((a, b) => a.fields.created - b.fields.created).map((row) => row.fields.text);
-  assert.deepEqual(order.slice(-2), ["Show me everything, slowly", "Who pays, afterwards?"], "it was asked after the answer before it, and the one taken back never");
-  step("a question asked while the agent answers waits for that answer, and can be taken back");
+  assert.deepEqual(order.slice(-2), ["Show me everything, very slowly", "Who pays, afterwards?"], "it was asked after the answer before it, and the one taken back never");
+  step("a question asked while the agent answers waits for that answer through a reload, and can be taken back");
+
+  // ---- A conversation that was closed is still its owner's to read
+  await stage(ada).locator("#people").click();
+  await stage(ada).locator("#close").click();
+  await stage(ada).locator("#close-yes").click();
+  await stage(ada).locator(`[data-session="${apart.thread}"]`).waitFor({ state: "detached" });
+  await stage(ada).locator("[data-closed-fold]").click();
+  await stage(ada).locator(`[data-session="${apart.thread}"][data-closed]`).click();
+  await stage(ada).locator(".turn", { hasText: "Who pays, afterwards?" }).waitFor();
+  assert.ok(await stage(ada).locator("#compose").isHidden(), "nothing more is asked in it");
+  assert.ok(await stage(ada).locator("#read-only").isVisible(), "and it says why");
+  await shot(ada, "16-closed");
+  step("a closed conversation is under a fold in its owner's list, to read");
 
   console.log("\nThe Agent app works end to end.");
 } finally {

@@ -696,10 +696,10 @@ try {
   await ada.locator('[data-slot-pick="ask"]').selectOption(`${helperApp}/ask`);
   await ada.locator(`[data-slot-ask="${helperApp}"]`).waitFor();
   assert.match(await (await ask(ada, "Who pays?")).innerText(), /stub-2/, "whatever fills the slot asks for runs the same way");
-  assert.deepEqual(JSON.parse(await asking(ada).locator("body").getAttribute("data-looking")), { app: null, page: null });
+  assert.deepEqual(JSON.parse(await asking(ada).locator("body").getAttribute("data-looking")), { app: null, page: null, screen: "manage" });
   await openApp(ada);
   await ask(ada, "Who pays?");
-  assert.deepEqual(JSON.parse(await asking(ada).locator("body").getAttribute("data-looking")), { app: "chores", page: null }, "the page in the slot is told what the person has open");
+  assert.deepEqual(JSON.parse(await asking(ada).locator("body").getAttribute("data-looking")), { app: "chores", page: null, screen: "" }, "the page in the slot is told what the person has open");
   // A page in the ask slot that asks for no height takes no room at all, and is back when it asks for some.
   const strip = ada.locator("[data-slot-ask]");
   const inStrip = await frameOf(ada, "[data-slot-ask] iframe");
@@ -823,6 +823,170 @@ try {
   await connectModel(ada, { title: "Lisbon's key", model: "stub-1", key: "adas-secret" });
   await askBox(phone).waitFor({ timeout: 3000 });
   step("with no model connected the foot of a phone's screen is one line that can be put away, and the box to ask in is there the moment a model is");
+
+  // ---- What the bridge gained: stopping a run, describing and asking about another app, Manage by its parts,
+  // more kept, drops, asks through Requests, a code for a key, and a worn theme that follows its record
+  {
+  await ada.evaluate((to) => { location.hash = to; }, `#/f/${forge}`);
+  await ada.locator(`[data-app="chores"]`).waitFor();
+  await openApp(ada, "chores");
+  await pageOf(ada).getByLabel("A new chore").waitFor();
+  const inChores = await stage(ada);
+  /** Make a call of the bridge in a page, and answer with what it gave or how it was refused. */
+  const called = (frame, body, arg) => frame.evaluate(new Function("arg", `return (async () => { ${body} })().then((value) => ({ value }), (error) => ({ error: { status: error?.status, code: error?.code, why: error?.why } }));`), arg);
+
+  const described = (await called(inChores, "return molten.describe(arg);", "chores")).value;
+  const chore = described.records.find((r) => r.name === "Chore");
+  const add = chore.moves.find((m) => m.name === "add");
+  assert.ok(described.title && add.opening && !chore.moves.find((m) => m.name === "finish").opening, "a page reads which moves of another app make a record");
+  assert.deepEqual(add.input.map((i) => [i.name, i.type]), [["title", "string"]], "and what each move takes");
+  assert.equal((await called(inChores, 'return molten.describe("ledger");')).error.code, "no_such_app", "but nothing of an app that is not the forge's");
+  const [theirs, own] = (await called(inChores, 'return molten.can([{ app: arg, record: "Pin", move: "keep", input: { text: "x" } }, { record: "Chore", move: "add", input: { title: "x" } }]);', helperApp)).value;
+  assert.ok(theirs.allowed && own.allowed, "a page asks whether the viewer may make a move of another app of the forge");
+  assert.equal((await called(inChores, 'return molten.can([{ app: "ledger", record: "Theme", move: "add" }]);')).error.code, "no_such_app");
+  step("a page reads another app's record types, moves and inputs, and asks whether the viewer may make them");
+
+  const long = "k".repeat(40_000);
+  assert.equal((await called(inChores, "await molten.keep({ draft: arg }); return (await molten.kept()).draft.length;", long)).value, long.length, "a page keeps a long draft for the tab");
+  assert.equal((await called(inChores, "return molten.keep({ draft: arg });", "k".repeat(70_000))).error.code, "bad_input", "up to 64 KB");
+  await called(inChores, "return molten.keep(null);");
+
+  const strip = await frameOf(ada, "[data-slot-ask] iframe");
+  assert.deepEqual((await called(strip, "return molten.looking();")).value, { app: "chores", page: null, screen: "" });
+  await open(ada, "settings");
+  assert.equal((await called(await frameOf(ada, "[data-slot-ask] iframe"), "return molten.looking();")).value.screen, "settings", "what fills the ask slot hears which of the shell's own screens is open");
+  await open(ada);
+  assert.equal((await called(await frameOf(ada, "[data-slot-ask] iframe"), "return molten.looking();")).value.screen, "home");
+  step("a page keeps up to 64 KB for the tab, and the ask slot's page is told which screen it is under");
+
+  // The page of one app shows another app's main page, though that app has a widget.
+  await ada.evaluate((to) => { location.hash = to; }, `#/f/${forge}/${helperApp}/front`);
+  await ada.locator("main.stage iframe").waitFor();
+  const inHelper = await until("the helper's page is up", async () => { const f = await stage(ada); return (await f?.evaluate(() => typeof window.molten === "object").catch(() => false)) && f; });
+  const shows = (what) => called(inHelper, `const room = document.body.appendChild(Object.assign(document.createElement("div"), { style: "height:120px" }));
+    return new Promise((found, gone) => { const stop = molten.embed(arg, room, { onOpen: (said) => { stop(); room.remove(); found(said); }, onGone: gone }); });`, what);
+  assert.equal((await shows({ app: "chores" })).value.kind, "widget");
+  assert.deepEqual((await shows({ app: "chores", main: true })).value, { page: null, kind: "page" }, "a page asks for an app's main page even when the app has a widget");
+  assert.deepEqual((await shows({ app: "chores", page: "index" })).value, { page: null, kind: "page" }, "and `index` is the main page too");
+  // Going elsewhere takes the page that asked away, so nothing is waited for from it.
+  await called(inHelper, "molten.navigate({ app: arg, page: 'index' });", "chores").catch(() => {});
+  await pageOf(ada).getByLabel("A new chore").waitFor();
+  assert.equal(new URL(ada.url()).hash, `#/f/${forge}/chores`);
+  step("a page shows and opens another app's main page by asking for it");
+
+  // Manage, by its parts: for an admin, and nobody else.
+  assert.equal((await called(await stage(ada), 'return molten.navigate({ manage: true, section: "nowhere" });')).error.code, "bad_name");
+  await called(await stage(ada), 'molten.navigate({ manage: true, section: "secrets" });').catch(() => {});
+  await ada.locator('main[data-screen="manage"]').waitFor();
+  await until("the part that was asked for is on the screen", () => ada.locator('[data-manage="secrets"]').evaluate((el) => { const r = el.getBoundingClientRect(); return r.top < innerHeight && r.bottom > 0; }));
+  const eve = await joins(await invite(ada, "participant"), "Eve");
+  await openApp(eve, "chores");
+  await pageOf(eve).locator("body").waitFor();
+  const evesChores = await until("Eve's page is up", async () => { const f = await stage(eve); return (await f?.evaluate(() => typeof window.molten === "object").catch(() => false)) && f; });
+  assert.equal((await called(evesChores, "return molten.navigate({ manage: true });")).error.code, "not_allowed", "somebody who is no admin is not sent to Manage");
+  step("a page sends an admin to a part of Manage");
+
+  // An ask through the forge's Requests app, which this forge gets now.
+  const anAsk = { kind: "yes_no", title: "Order more stamps?", body: "", about: "", choices: [], rule: "first", need: 0, voters: [], fallback: "", within: 0 };
+  assert.equal((await called(evesChores, "return molten.requests.raise(arg);", anAsk)).error.code, "no_requests", "a forge without Requests says so");
+  await open(ada, "manage");
+  await ada.locator('[data-template="requests"]').getByRole("button", { name: /^Install/ }).click();
+  await ada.locator('[data-template="requests"][data-state="installed"]').waitFor({ timeout: 30_000 });
+  const requestsApp = `requests_${forge}`;
+  let refusal = null;
+  const raised = await until("the ask is made once the forge has Requests", async () => { const said = await called(evesChores, "return molten.requests.raise(arg);", anAsk); refusal = said.error; return said.value; }).catch((error) => { throw new Error(`${error.message}: ${JSON.stringify(refusal)}`); });
+  const kept = (await node(checkAdmin(), "GET", `/automatons/${requestsApp}/Request('${raised.id}')`)).body;
+  assert.equal(kept.fields.title, anAsk.title, "what a page raises is an ask in the forge's Requests app");
+  assert.equal(kept.fields.asker, await eve.evaluate(() => fetch("/auth/session", { method: "POST" }).then((r) => r.json()).then((s) => s.subject)), "made as whoever is looking");
+  await eve.context().close();
+  step("a page raises an ask through the forge's Requests app, as the viewer");
+
+  // A code in place of a key, which a program somewhere else trades for the key, once.
+  await openApp(ada, "chores");
+  await pageOf(ada).getByLabel("A new chore").waitFor();
+  const coded = (await called(await stage(ada), 'return molten.key.make({ name: "Lamp", moves: ["Chore.add"], code: true });')).value;
+  assert.ok(/^[0-9a-f]{16}$/.test(coded.code) && coded.key === undefined && coded.origin === stack.url.gateway && coded.expiresAt > Date.now(), "a page gets a short code and not the key");
+  const redeem = () => fetch(`${coded.origin}/auth/redeem`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code: coded.code }) });
+  const traded = await (await redeem()).json();
+  const lamp = await fetch(`${stack.url.gateway}/api/automatons/chores/tdata/Chore('lamp1')/App.add`, { method: "POST", headers: { Authorization: `Bearer ${traded.key}`, "Content-Type": "application/json", "Idempotency-Key": "lamp1" }, body: JSON.stringify({ title: "Change the bulb" }) });
+  assert.equal(lamp.status, 200, "whoever brings the code gets a key that makes the moves it was for");
+  assert.equal((await redeem()).status, 404, "once");
+  await called(await stage(ada), "return molten.key.revoke(arg);", coded.id);
+  step("a page asks for a code in place of a key, and a program trades it for the key once");
+
+  // A run is stopped by whoever asked it, where this Molten's runs can be stopped.
+  assert.equal((await called(await stage(ada), 'return molten.agent.stop("nosuchrun");')).error.status, 404, "a run that is not this app's is not stopped");
+  const stops = (await node(checkAdmin(), "GET", `/automatons/molten_system/openapi.json`)).body?.paths?.["/tdata/Run('{id}')/App.stop"];
+  if (stops) {
+    const ended = await called(await stage(ada), `const run = await molten.agent.run({ text: "Slowly now: count the chores", thread: "stopping" });
+      await molten.agent.stop(run.id);
+      return new Promise((done) => molten.agent.watch("stopping", (runs) => { const mine = runs.find((r) => r.id === run.id)?.fields; if (mine && !["Asked", "Running"].includes(mine.status)) done(mine.status); }));`);
+    assert.equal(ended.value, "Failed", `a run that its asker stopped has ended: ${JSON.stringify(ended)}`);
+    step("a page stops a run that is going");
+  }
+
+  // Files and a folder dropped over a page: the shell reads the folder through and hands the page its files.
+  const { mkdtempSync, rmSync, writeFileSync } = await import("node:fs");
+  const dropDir = mkdtempSync(join((await import("node:os")).tmpdir(), "molten-drop-"));
+  try {
+    mkdirSync(join(dropDir, "trip/photos/empty"), { recursive: true });
+    writeFileSync(join(dropDir, "trip/plan.txt"), "ferry at nine");
+    writeFileSync(join(dropDir, "trip/photos/quay.txt"), "quay");
+    writeFileSync(join(dropDir, "loose.txt"), "loose");
+    mkdirSync(join(dropDir, "many"));
+    for (let i = 0; i < 520; i++) writeFileSync(join(dropDir, "many", `f${String(i).padStart(3, "0")}.txt`), "x");
+    await called(await stage(ada), `window.drops = []; window.overs = [];
+      molten.onDrop(async (items, more) => window.drops.push({ files: await Promise.all(items.map(async (i) => [[...i.path, i.file.name].join("/"), i.file.size < 100 ? await i.file.text() : ""])), ...more }), { onOver: (over) => window.overs.push(over) });`);
+    const line = await ada.context().newCDPSession(ada);
+    const box = await ada.locator("main.stage iframe").boundingBox();
+    const [x, y] = [Math.round(box.x + box.width / 2), Math.round(box.y + box.height / 2)];
+    const drag = (type, files, at = { x, y }) => line.send("Input.dispatchDragEvent", { type, ...at, data: { items: [], files, dragOperationsMask: 1 } });
+    const drop = async (files) => {
+      const had = await (await stage(ada)).evaluate(() => window.drops.length);
+      // The drag comes in over the bar, which is the shell's own, and goes on over the page.
+      await drag("dragEnter", files, { x, y: 10 });
+      await ada.locator("[data-drop-sheet]").waitFor({ state: "attached" });
+      await drag("dragOver", files);
+      await drag("drop", files);
+      return until("the page is handed what was dropped", async () => (await stage(ada)).evaluate((n) => window.drops[n], had));
+    };
+    const first = await drop([join(dropDir, "trip"), join(dropDir, "loose.txt")]);
+    assert.deepEqual(first.files.sort(), [["loose.txt", "loose"], ["trip/photos/quay.txt", "quay"], ["trip/plan.txt", "ferry at nine"]], "each file comes with the folders it was in, and its bytes");
+    assert.ok(first.folders.some((f) => f.join("/") === "trip/photos/empty") && !first.cut, "a folder with nothing in it is said too");
+    assert.equal(await ada.locator("[data-drop-sheet]").count(), 0, "and nothing lies over the page once the drop is done");
+    assert.ok((await (await stage(ada)).evaluate(() => window.overs)).includes(true), "the page hears the drag come over it");
+    // A drag that comes in over the page itself is the frame's to hear: its bridge says so, and the sheet is there.
+    await (await stage(ada)).evaluate(() => { const carried = new DataTransfer(); carried.items.add(new File(["x"], "x.txt")); document.dispatchEvent(new DragEvent("dragenter", { dataTransfer: carried, bubbles: true })); });
+    await ada.locator("[data-drop-sheet]").waitFor({ state: "attached" });
+    await ada.mouse.move(x, y);
+    await ada.locator("[data-drop-sheet]").waitFor({ state: "detached" });
+    const second = await drop([join(dropDir, "many")]);
+    assert.ok(second.cut && second.files.length === 500, "a drop of more files than a page is handed says that it was cut");
+    await line.detach();
+  } finally {
+    rmSync(dropDir, { recursive: true, force: true });
+  }
+  step("files and folders dropped over a page reach it through the shell, with their folders");
+
+  // A theme that the forge wears from an app's record is on every screen the moment the record is revised.
+  await open(ada, "manage");
+  await ada.locator('[data-template="palette"]').getByRole("button", { name: /^Install/ }).click();
+  await ada.locator('[data-template="palette"][data-state="installed"]').waitFor({ timeout: 30_000 });
+  const tide = (text) => ({ tokens: { "color-text": text } });
+  const themed = (move, text) => node(checkAdmin(), "POST", `/automatons/palette_${forge}/Theme('tide')/App.${move}`, { title: "Tide", tokens: JSON.stringify(tide(text)) });
+  await until("the palette takes a theme", async () => (await themed("add", "#123456")).status === 200);
+  // The themes to pick from are read when Manage is come to.
+  await open(ada);
+  await open(ada, "manage");
+  await ada.locator("[data-theme-pick] option", { hasText: "Tide (" }).first().waitFor({ state: "attached" });
+  await ada.getByLabel("Theme of this forge").selectOption(await ada.locator('[data-manage="look"] option', { hasText: "Tide (" }).first().getAttribute("value"));
+  await wears("the forge wears a theme that an app keeps", asking(ada), tide("#123456"), "light");
+  assert.equal((await themed("revise", "#5a1e6b")).status, 200);
+  await wears("and when somebody revises that theme, it is on the screen at once", asking(ada), tide("#5a1e6b"), "light");
+  await wears("in the shell too", ada, tide("#5a1e6b"), "light");
+  await ada.getByLabel("Theme of this forge").selectOption({ index: 0 });
+  step("a theme that is worn from an app's record changes on the screen when the record is revised");
+  }
 
   for (const page of [ada, phone]) assert.deepEqual(page.failures.map(String), [], "no page threw anything");
   console.log("\nAll of it works.");

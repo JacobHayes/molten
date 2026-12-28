@@ -78,6 +78,102 @@ export function heightOf(height, mayVanish = false) {
   return mayVanish && asked <= 0 ? 0 : Math.max(mayVanish ? 28 : 60, Math.min(asked, 640));
 }
 
+// ---- Files and folders dropped over a page
+//
+// A frame takes the drag events over it, and a page in a sandboxed frame cannot read a folder that is dropped on
+// it. So while files are dragged over the window, the shell lays a sheet of nothing over the frame of each page
+// that asked for drops (`molten.onDrop`), takes the drop there itself, reads the folders through, and hands the
+// page the files with the folders each was in. A drag that comes in over a frame is the frame's to hear, so its
+// bridge says so (`drop.near`). The sheets go when the drag leaves the window or ends.
+
+/** The most files that one drop hands a page. */
+const DROP_MOST = 500;
+const drops = new Set(); // { iframe, container, say, sheet }: the frames whose pages take drops
+let over = 0; // how many things of the shell's own page the drag is inside of
+
+const withFiles = (event) => [...(event.dataTransfer?.types ?? [])].includes("Files");
+
+function uncover() {
+  over = 0;
+  for (const one of drops) {
+    if (!one.sheet) continue;
+    one.sheet.remove();
+    one.sheet = null;
+    one.say({ over: false });
+  }
+}
+
+/**
+ * What was dropped, read through: `{ items: [{ file, path }], folders: [path], cut }`. The entries are taken
+ * before anything is waited for, since the drop's data is gone after that.
+ */
+function dropped(transfer) {
+  const tops = [...(transfer?.items ?? [])].filter((item) => item.kind === "file").map((item) => item.webkitGetAsEntry?.() ?? item.getAsFile());
+  const items = [];
+  const folders = [];
+  let cut = false;
+  const named = (name) => String(name).slice(0, 255);
+  const walk = async (entry, path) => {
+    if (cut || !entry) return;
+    if (entry instanceof File || entry.isFile) {
+      if (items.length >= DROP_MOST) return void (cut = true);
+      const file = entry instanceof File ? entry : await new Promise((found, failed) => entry.file(found, failed)).catch(() => null);
+      if (file) items.push({ file, path });
+      return;
+    }
+    if (!entry.isDirectory || path.length >= 32) return;
+    const inner = [...path, named(entry.name)];
+    if (folders.length < DROP_MOST) folders.push(inner);
+    // A folder is read a part at a time, until a part comes back empty.
+    const reader = entry.createReader();
+    for (;;) {
+      const part = await new Promise((found, failed) => reader.readEntries(found, failed)).catch(() => []);
+      if (part.length === 0 || cut) break;
+      for (const one of part.sort((a, b) => a.name.localeCompare(b.name))) await walk(one, inner);
+    }
+  };
+  return tops.reduce((before, top) => before.then(() => walk(top, [])), Promise.resolve()).then(() => ({ items, folders, cut }));
+}
+
+/** Lay a sheet over every frame that takes drops and is on the screen. */
+function cover() {
+  for (const one of drops) {
+    const { iframe, container } = one;
+    if (one.sheet || !iframe.isConnected || iframe.closest("[inert]") || iframe.getClientRects().length === 0) continue;
+    const sheet = document.createElement("div");
+    sheet.dataset.dropSheet = "";
+    if (getComputedStyle(container).position === "static") container.style.position = "relative";
+    const px = (n) => `${n}px`;
+    Object.assign(sheet.style, { position: "absolute", zIndex: "40", left: px(iframe.offsetLeft), top: px(iframe.offsetTop), width: px(iframe.offsetWidth), height: px(iframe.offsetHeight) });
+    sheet.addEventListener("dragenter", (event) => { event.preventDefault(); one.say({ over: true }); });
+    sheet.addEventListener("dragover", (event) => { event.preventDefault(); event.dataTransfer.dropEffect = "copy"; });
+    sheet.addEventListener("dragleave", () => one.say({ over: false }));
+    sheet.addEventListener("drop", (event) => {
+      event.preventDefault();
+      const reading = dropped(event.dataTransfer);
+      uncover();
+      reading.then((said) => { if (drops.has(one) && said.items.length + said.folders.length > 0) one.say(said); });
+    });
+    container.append(sheet);
+    one.sheet = sheet;
+  }
+}
+
+if (typeof addEventListener === "function") {
+  addEventListener("dragenter", (event) => {
+    if (drops.size === 0 || !withFiles(event)) return;
+    over++;
+    cover();
+  }, true);
+  // Leaving the last thing the drag was inside of is leaving the window, or going into a frame that has no sheet.
+  addEventListener("dragleave", (event) => { if (withFiles(event) && --over <= 0) setTimeout(() => { if (over <= 0) uncover(); }, 80); }, true);
+  // A file that is dropped beside a page's frame is not opened in place of Molten.
+  addEventListener("dragover", (event) => { if (drops.size > 0 && withFiles(event) && !event.defaultPrevented && !event.target.closest?.("[data-drop-sheet]")) { event.preventDefault(); event.dataTransfer.dropEffect = "none"; } });
+  addEventListener("drop", (event) => { if (drops.size > 0 && withFiles(event)) { if (!event.target.closest?.("[data-drop-sheet]")) event.preventDefault(); setTimeout(uncover); } });
+  // No mouse moves while something is dragged, so one that does says the drag is over, however it ended.
+  for (const sign of ["mousemove", "pointerdown", "keydown"]) addEventListener(sign, () => { if (over > 0 || [...drops].some((one) => one.sheet)) uncover(); }, true);
+}
+
 // ---- A page of one app shown inside a page of another
 //
 // A page must not pass another app's calls on, or it could act in that app. So the page leaves room and asks the
@@ -100,7 +196,7 @@ function boxOf(said) {
 }
 
 /**
- * What the page in `iframe` may have shown inside it. `find({ app, page })` is the shell's word on what that
+ * What the page in `iframe` may have shown inside it. `find({ app, page, main })` is the shell's word on what that
  * names: `{ ctx, page, kind, title }`, or it throws. Answers with the calls of the bridge and a way to end it all.
  */
 function embedsOf(iframe, container, host, find) {
@@ -125,10 +221,10 @@ function embedsOf(iframe, container, host, find) {
     layer = sized = null;
   };
   const calls = {
-    "embed.open": ({ id, app, page }) => {
+    "embed.open": ({ id, app, page, main }) => {
       if (typeof id !== "string" || !EMBED_ID.test(id) || open.has(id)) throw { status: 400, code: "bad_name", why: "an embed needs an id of its own" };
       if (open.size >= EMBEDS) throw { status: 429, code: "too_many_embeds", why: `a page shows ${EMBEDS} pages of other apps at most` };
-      const found = find({ app, page: page ?? undefined });
+      const found = find({ app, page: page ?? undefined, main: main === true });
       if (!layer) {
         layer = Object.assign(document.createElement("div"), { className: "embeds" });
         // The layer is placed against the box that holds the frame.
@@ -215,7 +311,17 @@ function mountOnce(container, host, ctx, { page, title, onResize, onGone, onLeft
   // A page may have the shell show pages of other apps of its forge inside its own box. One that is shown that way
   // has none of its own.
   const embeds = ctx.embed ? embedsOf(iframe, container, host, ctx.embed) : null;
-  const transport = host.serve({ ...ctx, page, extra: { ...ctx.extra, ...embeds?.calls, resize: ({ height }) => onResize?.(heightOf(height, mayVanish)) } });
+  // A page that asks for drops (`molten.onDrop`) is told of them for as long as it listens.
+  const drop = (say) => {
+    const one = { iframe, container, say, sheet: null };
+    drops.add(one);
+    return () => {
+      drops.delete(one);
+      one.sheet?.remove();
+    };
+  };
+  const near = () => { if ([...drops].some((one) => one.iframe === iframe)) cover(); };
+  const transport = host.serve({ ...ctx, page, follow: { ...ctx.follow, drop }, extra: { ...ctx.extra, ...embeds?.calls, "drop.near": near, resize: ({ height }) => onResize?.(heightOf(height, mayVanish)) } });
   transport.onEvent((event) => iframe.contentWindow?.postMessage({ molten: 1, event }, "*"));
 
   const frame = { iframe, transport, pass: MoltenBridge.randomId(), entered: false };

@@ -353,6 +353,16 @@ function tellFrames() {
   }
 }
 
+/** Models write an app's main page as `index`. It is that, unless the app has a page of that very name. */
+const mainIfIndex = (app, page) => (page === "index" && !state.catalog.get(app)?.pages.some((p) => p.name === "index") ? undefined : page);
+
+/** Bring a part of Manage into view, once the screen that a page sent an admin to has been drawn. */
+function seekPart(section, tries = 0) {
+  const part = route().screen === "manage" ? document.querySelector(`[data-screen="manage"] [data-manage="${section}"]`) : null;
+  if (part) return part.scrollIntoView({ block: "start" });
+  if (tries < 20) setTimeout(() => seekPart(section, tries + 1), 50);
+}
+
 function frameContext(forge, app, kind, page) {
   const current = () => forgeOf(forge.id) ?? forge;
   // Only a page that is open by itself is at a place: the one that the address names.
@@ -386,11 +396,18 @@ function frameContext(forge, app, kind, page) {
     app,
     forge: current,
     // A page asks to go somewhere in its own forge. Where that is, the shell says.
-    navigate: ({ app: to, page: named, at: where, settings }) => {
+    navigate: ({ app: to, page: named, at: where, settings, manage, section }) => {
       const now = current();
       if (settings) return go(at(now, SETTINGS));
+      if (manage) {
+        if (!isAdmin(now)) throw { status: 403, code: "not_allowed", why: "Only an admin manages a forge." };
+        go(at(now, MANAGE));
+        // The part that was asked for is brought into view once the screen is there.
+        if (section) seekPart(section);
+        return;
+      }
       if (to && !now.fields.apps.includes(to)) throw { status: 404, code: "no_such_app", why: "there is no such app in this forge" };
-      go(to ? pageAt(now, to, named, where) : at(now));
+      go(to ? pageAt(now, to, mainIfIndex(to, named), where) : at(now));
     },
     // A page says where the person now is in it. That is a step in the browser's history, so Back undoes it.
     setAt: (where, replace) => {
@@ -414,9 +431,12 @@ function frameContext(forge, app, kind, page) {
     extra: { looking: () => lookingAt },
     // What a page may have shown inside it (frames.js): a page of an app of this same forge, which the viewer is
     // then given as themselves. With no page named it is the app's widget, or else its main page.
-    embed: ({ app: to, page }) => {
+    // `main` asks for the main page even of an app that has a widget, and the page `index` is the main page too.
+    embed: ({ app: to, page: asked, main }) => {
       const known = (forgeOf(forge.id) ?? forge).fields.apps.includes(to) ? state.catalog.get(to) : null;
-      const found = !known || known.building || known.missing ? null : page ? known.pages.find((p) => p.name === page) : known.pages.find((p) => p.kind === "widget") ?? (known.main ? { kind: "page" } : null);
+      const page = mainIfIndex(to, asked);
+      const whole = known?.main ? { kind: "page" } : null;
+      const found = !known || known.building || known.missing ? null : page ? known.pages.find((p) => p.name === page) : main || asked === "index" ? whole : known.pages.find((p) => p.kind === "widget") ?? whole;
       if (!found) throw { status: 404, code: "no_such_page", why: "this forge has no such page" };
       return { ctx: frameContext(forge, to, "embed", found.name), page: found.name, kind: found.kind, title: found.title || titled(to) };
     },
@@ -557,9 +577,40 @@ function wear({ mode, compiled }) {
   }
 }
 
+/** What an app's Theme records come to as themes to pick from: those that are kept, in one order. */
+const keptThemes = (rows) => rows.filter((t) => t.fields?.status === "Kept" && typeof t.fields.title === "string" && typeof t.fields.tokens === "string")
+  .map((t) => ({ id: t.id, fields: { title: t.fields.title.slice(0, 60), tokens: t.fields.tokens } })).sort((a, b) => a.id.localeCompare(b.id));
+
+const worn = new Map(); // app -> stop(): the apps whose Theme records this person is wearing one of
+
+/**
+ * A theme that is worn from an app's records (the person's own pick, or the forge's) is followed, so that it is on
+ * the screen the moment somebody revises it.
+ */
+function followWorn(forge) {
+  const apps = new Set([forge?.fields.looks?.[me()]?.theme, forge?.fields.theme].flatMap((ref) => {
+    const app = typeof ref === "string" && ref.includes("/") ? ref.slice(0, ref.indexOf("/")) : "";
+    return app && app !== "molten_system" && forge.fields.apps.includes(app) ? [app] : [];
+  }));
+  for (const [app, stop] of worn) if (!apps.has(app)) stop(), worn.delete(app);
+  for (const app of apps) {
+    if (worn.has(app)) continue;
+    const rows = new Map();
+    worn.set(app, host.follow(app, "Theme", (changed, gone = []) => {
+      for (const id of gone) rows.delete(id);
+      for (const row of changed) rows.set(row.id, row);
+      const themes = keptThemes([...rows.values()]);
+      if (JSON.stringify(state.appThemes.get(app)) === JSON.stringify(themes)) return;
+      state.appThemes.set(app, themes);
+      render();
+    }));
+  }
+}
+
 function showLook(forge) {
   const now = lookOf(forge);
   wear(now);
+  followWorn(forge);
   // What this browser wore last is what it starts in next time, before it has read anything.
   if (forge) localStorage.setItem("molten.look", JSON.stringify({ mode: now.mode, light: now.compiled.light, dark: now.compiled.dark }));
 }
@@ -588,8 +639,7 @@ async function lookAtThemes(again = false) {
     // it does not have.
     const described = await host.request(app, "GET", "openapi").catch(() => null);
     const rows = described?.paths?.["/tdata/Theme"] ? await door(app).call("list", { record: "Theme", query: { top: 50 } }).catch(() => []) : [];
-    const themes = rows.filter((t) => t.fields?.status === "Kept" && typeof t.fields.title === "string" && typeof t.fields.tokens === "string")
-      .map((t) => ({ id: t.id, fields: { title: t.fields.title.slice(0, 60), tokens: t.fields.tokens } }));
+    const themes = keptThemes(rows);
     if (JSON.stringify(state.appThemes.get(app)) === JSON.stringify(themes)) return;
     state.appThemes.set(app, themes);
     changed = true;
@@ -1142,7 +1192,7 @@ function slotOf(forge, slot) {
 }
 
 /** Where the person is, for the page in the ask slot to tell its agent. */
-let lookingAt = { app: null, page: null };
+let lookingAt = { app: null, page: null, screen: "" };
 
 /**
  * The ask slot: on every screen of a forge, whatever the forge's admins put there to ask an agent with. Nothing
@@ -1248,7 +1298,7 @@ function render() {
   localStorage.setItem("molten.forge", forge.id);
   showLook(forge);
   attend(forge.id);
-  lookingAt = { app: r.screen === "app" ? r.app : null, page: r.page ?? null };
+  lookingAt = { app: r.screen === "app" ? r.app : null, page: r.page ?? null, screen: r.screen === "app" ? "" : r.screen === "manage" && !isAdmin(forge) ? "home" : r.screen };
   // Managing is an admin's. Anyone else who comes by its address is at home, and the address says so.
   if (r.screen === "manage" && !isAdmin(forge)) history.replaceState(history.state, "", at(forge));
   if (r.screen === "app") entitle(`${waitsIn(forge)} ${titled(r.app)}`.trim(), forge.fields.title), show(`app:${forge.id}`, appScreen(forge, r));

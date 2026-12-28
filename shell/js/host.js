@@ -34,6 +34,49 @@ function check(what, pattern, value) {
   return value;
 }
 
+/** The parts of Manage that a page may send an admin to. */
+const SECTIONS = ["people", "apps", "look", "secrets"];
+/** The most characters of JSON that a page keeps for a tab (`molten.keep`). */
+const KEEP_MOST = 64 * 1024;
+
+/** What a move takes for one input, from the node's description of it: `{ name, type, ... }`. */
+function inputOf(name, schema, required) {
+  let said = schema && typeof schema === "object" ? schema : {};
+  let optional = !required;
+  // Something that may be left out is described as this or nothing.
+  if (Array.isArray(said.anyOf)) {
+    optional ||= said.anyOf.some((one) => one?.type === "null");
+    said = said.anyOf.find((one) => one?.type !== "null") ?? {};
+  }
+  const kind = (one) => (["string", "integer", "number", "boolean", "array", "object"].includes(one?.type) ? one.type : "any");
+  const text = (value) => String(value).slice(0, 120);
+  return {
+    name: text(name), type: kind(said),
+    ...(optional ? { optional: true } : {}),
+    ...(Array.isArray(said.enum) ? { options: said.enum.slice(0, 64).map(text) } : {}),
+    ...(said.type === "array" ? { of: kind(said.items) } : {}),
+    ...(typeof (said.description ?? said.items?.description) === "string" ? { hint: text(said.description ?? said.items.description) } : {}),
+  };
+}
+
+/** An app's record types and their moves, read from what the node says of the app (its OpenAPI description). */
+function recordsOf(described) {
+  const records = new Map(); // name -> Map<move, { name, opening, input }>
+  const of = (name) => records.get(name) ?? records.set(name, new Map()).get(name);
+  for (const [path, said] of Object.entries(described?.paths ?? {})) {
+    const m = /^\/tdata\/([A-Z][A-Za-z0-9_]{0,63})(\('\{id\}'\))?(?:\/App\.([A-Za-z_][A-Za-z0-9_]{0,63}))?$/.exec(path);
+    if (!m) continue;
+    const moves = of(m[1]);
+    if (!m[3]) continue;
+    const move = moves.get(m[3]) ?? moves.set(m[3], { name: m[3], opening: false, input: [] }).get(m[3]);
+    // A move that makes a record has an address without an id as well.
+    if (!m[2]) move.opening = true;
+    const body = said?.post?.requestBody?.content?.["application/json"]?.schema;
+    if (move.input.length === 0 && body?.properties) move.input = Object.entries(body.properties).slice(0, 64).map(([name, schema]) => inputOf(name, schema, (body.required ?? []).includes(name)));
+  }
+  return [...records].slice(0, 64).map(([name, moves]) => ({ name, moves: [...moves.values()].slice(0, 64) }));
+}
+
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // A record of which the viewer may read nothing comes without fields that are its own.
 const readable = (fields) => fields && Object.keys(fields).some((name) => name !== "created" && name !== "updated");
@@ -120,7 +163,8 @@ export class Host {
       },
       unwatch: ({ sub }) => subs.get(sub)?.(),
       move: (args) => this.#move(app, args),
-      can: ({ moves }) => this.#can(app, moves),
+      // A page may ask about a move of another app of its forge that the viewer can open, and of no other.
+      can: ({ moves }) => this.#can(app, moves, ctx.forge ? async () => (await ctx.hello()).apps.map((one) => one.name) : null),
       room: ({ record, id, sub }) => {
         const room = this.#room(app, check("the record", RECORD, record), check("the id", ID, id));
         subs.set(sub, room.subscribe((signal) => emit({ sub, ...signal })));
@@ -163,6 +207,12 @@ export class Host {
       const thread = async (id) => {
         const found = row(await this.request(SYSTEM, "GET", at("Thread", check("the id", ID, id))));
         if (!mine(found)) throw { status: 404, code: "no_such_thread", why: "this app has no such thread" };
+        return found;
+      };
+      /** An app of this forge that the viewer can open, this one included, as `ready` lists it. */
+      const opened = async (name) => {
+        const found = (await ctx.hello()).apps.find((one) => one.name === check("the app", APP, name));
+        if (!found) throw { status: 404, code: "no_such_app", why: "This forge has no such app for you to open." };
         return found;
       };
       const status = async (id) => {
@@ -224,11 +274,32 @@ export class Host {
           return this.#move(SYSTEM, { record: "Thread", id, name: "close", input: {}, key: MoltenBridge.randomId() });
         },
         "agent.status": ({ thread: id }) => status(id),
+        // A run of this app in this forge is stopped. Whether this person may stop it is the node's to say.
+        "agent.stop": async ({ id }) => {
+          // A run that is not this person's to read is not said to be there.
+          const found = await this.request(SYSTEM, "GET", at("Run", check("the id", ID, id))).then(row, () => null);
+          if (!found || !mine(found)) throw { status: 404, code: "no_such_run", why: "This app has no such run." };
+          return this.#move(SYSTEM, { record: "Run", id, name: "stop", input: {}, key: MoltenBridge.randomId() });
+        },
+        // What another app of the forge keeps and takes, as the node describes it to this viewer.
+        describe: async ({ app: named }) => {
+          const found = await opened(named);
+          return { title: found.title, records: recordsOf(await this.request(found.name, "GET", "openapi")) };
+        },
+        // An ask in the forge's Requests app, made as the viewer. What an ask takes is that app's to say.
+        "requests.raise": async ({ id, input }) => {
+          const forge = ctx.forge();
+          const requests = [`requests_${forge.id}`, "requests"].find((name) => forge.fields.apps.includes(name));
+          if (!requests) throw { status: 404, code: "no_requests", why: "This forge has no Requests app. An admin can install it under Manage." };
+          if (!input || typeof input !== "object" || Array.isArray(input) || JSON.stringify(input).length > 16_384) throw { status: 400, code: "bad_input", why: "An ask is an object of up to 16 KB." };
+          const made = await this.#move(requests, { record: "Request", id, name: "ask", input, key: id });
+          return { id: made.id };
+        },
         // A key for a program of this app's own that works from somewhere else, as the viewer: a machine's
         // program, a worker. The person is asked here, by the shell, and the key is held to this app and to the
         // moves that were named, so it never gives more than the page could do itself while it is open. What it
         // adds is that it lasts: until it is taken back, here or under Settings, or 30 days.
-        "key.make": async ({ name, moves }) => {
+        "key.make": async ({ name, moves, code }) => {
           const label = String(name ?? "").trim().slice(0, 60);
           const held = (Array.isArray(moves) ? moves : []).map((one) => {
             const [record, move, ...more] = String(one).split(".");
@@ -243,8 +314,10 @@ export class Host {
           await this.#move(SYSTEM, { record: "AgentKey", id, name: "make", key: id, input: { name: label, forge: forge.id } });
           try {
             const slug = label.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "worker";
-            const given = await this.#session.workerKey(id, forge.id, app, slug, held);
-            // Where Molten is, for the program to come to. A page in a frame cannot see that by itself.
+            const given = await this.#session.workerKey(id, forge.id, app, slug, held, { code: code === true });
+            // Where Molten is, for the program to come to. A page in a frame cannot see that by itself. With a
+            // code, the gateway keeps the key until the program fetches it with the code, once.
+            if (code === true) return { id, code: given.code, expiresAt: given.expiresAt, origin: location.origin };
             return { id, key: given.key, expiresAt: given.expiresAt, origin: location.origin };
           } catch (error) {
             await this.#move(SYSTEM, { record: "AgentKey", id, name: "revoke", key: MoltenBridge.randomId(), input: {} }).catch(() => {});
@@ -265,7 +338,11 @@ export class Host {
             // Where in that app: a place of its own, which the address holds and the page is told.
             at: to?.at === undefined || to.at === null ? "" : check("the place", AT, to.at),
             settings: to?.settings === true,
+            // The screen an admin manages the forge on, and which part of it.
+            manage: to?.manage === true,
+            section: to?.section === undefined || to.section === null ? undefined : SECTIONS.find((part) => part === to.section),
           };
+          if (to?.section !== undefined && to.section !== null && !target.section) throw { status: 400, code: "bad_name", why: `A part of Manage is one of ${SECTIONS.join(", ")}.` };
           // What the page that is gone to should show, such as a file: it is told once it is there.
           if (to?.with !== undefined && target.app) this.#bring(`${ctx.forge().id}/${target.app}`, to.with);
           return ctx.navigate?.(target);
@@ -283,7 +360,7 @@ export class Host {
         // Where somebody was in a page, for the page to pick up after a reload: kept for this tab alone.
         keep: ({ what }) => {
           const text = JSON.stringify(what ?? null);
-          if (text.length > 2048) throw { status: 400, code: "bad_input", why: "what a page keeps is 2 KB at most" };
+          if (text.length > KEEP_MOST) throw { status: 400, code: "bad_input", why: "What a page keeps is 64 KB at most." };
           try { sessionStorage.setItem(`molten.kept.${ctx.forge().id}/${app}/${ctx.page ?? ""}`, text); } catch { /* a tab that keeps nothing */ }
         },
         kept: () => {
@@ -422,21 +499,45 @@ export class Host {
         }
         return new Blob(pieces, { type: "application/octet-stream" });
       } catch (error) {
-        throw error instanceof TypeError ? { status: 0, code: "offline", why: "the file could not be read" } : error;
+        // No answer, or one that broke off: the bytes did not come, and nothing says the file is not there.
+        throw error instanceof TypeError ? { status: 0, code: "offline", why: "The file could not be fetched. Check your connection and try again." } : error;
       }
     }
   }
 
-  async #can(app, moves) {
+  /**
+   * Which moves the viewer may make. `others()` names the apps besides `app` that an entry may be about (`m.app`):
+   * a frame's forge's apps that the viewer can open. Each app is asked about its own moves, as the viewer.
+   */
+  async #can(app, moves, others = null) {
     if (!Array.isArray(moves) || moves.length > 64) throw { status: 400, code: "bad_input", why: "ask about 64 moves at most" };
-    const asked = moves.map((m) => ({
-      set: check("the record", RECORD, m.record),
-      id: m.id === undefined || m.id === null ? "new" : check("the id", ID, m.id),
-      action: check("the move", MOVE, m.move),
-      input: m.input ?? {},
+    const open = others && moves.some((m) => m?.app !== undefined && m.app !== null && m.app !== app) ? await others() : [];
+    const asked = moves.map((m) => {
+      const about = m?.app === undefined || m.app === null ? app : check("the app", APP, m.app);
+      if (about !== app && !open.includes(about)) throw { status: 404, code: "no_such_app", why: "This forge has no such app for you to open." };
+      return {
+        app: about,
+        set: check("the record", RECORD, m.record),
+        id: m.id === undefined || m.id === null ? "new" : check("the id", ID, m.id),
+        action: check("the move", MOVE, m.move),
+        input: m.input ?? {},
+      };
+    });
+    const answers = new Array(asked.length);
+    await Promise.all([...new Set(asked.map((m) => m.app))].map(async (about) => {
+      const at = asked.flatMap((m, i) => (m.app === about ? [i] : []));
+      const said = await this.request(about, "POST", "authorize", { body: { app: about, moves: at.map((i) => ({ set: asked[i].set, id: asked[i].id, action: asked[i].action, input: asked[i].input })) } });
+      said.answers.forEach((a, n) => { answers[at[n]] = { allowed: a.allowed, code: a.refusal?.code ?? null, why: a.refusal?.why ?? null }; });
     }));
-    const said = await this.request(app, "POST", "authorize", { body: { app, moves: asked } });
-    return said.answers.map((a) => ({ allowed: a.allowed, code: a.refusal?.code ?? null, why: a.refusal?.why ?? null }));
+    return answers;
+  }
+
+  /**
+   * Follow every record of a type of an app as the viewer may read it: `fn(rows, gone)` gets them all once they
+   * are read, and then each change. For the shell's own use, as a page's `watch` is. Answers with a way to stop.
+   */
+  follow(app, record, fn) {
+    return this.#feed(check("the app", APP, app), check("the record", RECORD, record)).subscribe(fn);
   }
 
   /** What the viewer may read in these apps may have changed, so everything that is followed there is read again. */

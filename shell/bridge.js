@@ -7,9 +7,11 @@
 //   await molten.move("Chore", id, "finish", {}, { optimistic: (f) => ({ ...f, status: "Done" }) });
 //   const [add] = await molten.can([{ record: "Chore", move: "add", input: { title: "x" } }]);
 //   await molten.agent.run({ text: "Sort these by who is free", thread: "main" });   // a model run: docs/model-runs.md
-//   molten.agent.watch("main", (runs) => draw(runs));
+//   molten.agent.watch("main", (runs) => draw(runs));      // and molten.agent.stop(id) ends one that is still going
 //   molten.onTheme((theme) => redraw(theme.mode));         // only for what CSS cannot follow, like a canvas
 //   const stop = molten.embed({ app: "chores", page: "glance" }, element);   // another app's page, live, where `element` is
+//   const { title, records } = await molten.describe("chores");   // another app's record types, their moves and inputs
+//   const { id } = await molten.requests.raise({ kind, title, ... });   // an ask in the forge's Requests app, as the viewer
 //
 // Where somebody is, in three kinds (docs/shell.md, "A place in an app"):
 //   molten.navigate({ app, page, at: id });                // `at`: a place in an app, such as a record's id. It is in the
@@ -17,12 +19,14 @@
 //   molten.navigate({ app, with: { file: id } });          // `with`: something handed over once, to the page gone to,
 //   molten.onArrive((what) => show(what.file));            //   which hears it and nobody else
 //   molten.keep({ tab: "done" }); await molten.kept();     // `keep`: how the page was left, for this browser tab alone
+//   molten.navigate({ manage: true, section: "secrets" }); // the shell's own screens: Manage (admins), `{ settings: true }`
 //
 // What every page may ask of the shell, since a page in a frame cannot do it itself:
 //   molten.copy(text);                                     // onto the clipboard, from a press
 //   molten.save({ name: "notes.csv", data: text });        // a download
 //   await molten.upload("Photo", id, file, { input: { title }, onProgress: (sent, of) => {} });  // a record's file, up
 //   const blob = await molten.file("Photo", id, { type: "image/png" });   // to 8 MiB (molten.fileLimit), and back
+//   molten.onDrop((items, { cut, folders }) => { ... });   // files and folders dropped on the page: [{ file, path: ["folder"] }]
 //   molten.badge(3);                                       // how many things of this app wait for whoever is looking
 //   molten.onPeople((me) => { ... });                      // the forge's people or apps changed: `ready`, as it is now
 //
@@ -255,6 +259,8 @@
       /**
        * Which of these moves the viewer may make now: `[{ record, id?, move, input? }]` to `[{ allowed, code, why }]`.
        * The code `not_allowed` says the viewer's role does not let them. Any other refusal is about the record.
+       * An entry may name another app of the forge that the viewer can open, as `{ app, record, move, ... }`: the
+       * answer is then about that app's move. Up to 64 at a time.
        */
       can: (moves) => transport.call("can", { moves }),
 
@@ -334,13 +340,19 @@
          * thread that somebody else keeps, `payer` is them and `connected` is null: that is theirs to know.
          */
         status: (thread) => transport.call("agent.status", { thread }),
+        /**
+         * Stop a run of this app that is asked or running: its asker may, and the owner of its thread. The run ends
+         * `Failed` with the reply "Stopped.", as `watch` then says. Answers with the run as the move left it.
+         */
+        stop: (id) => transport.call("agent.stop", { id }),
         /** Hear `status()` of the viewer's own runs now, and again the moment it changes. Answers with a way to stop. */
         onStatus: (fn) => follow("agent.status", fn),
       },
 
       /**
        * Show a page of another app of this forge inside this page, live: `{ app, page }`, or `{ app }` for that
-       * app's widget (its main page if it has none). The page gives the room: `element`, an empty box of its own.
+       * app's widget (its main page if it has none), or `{ app, main: true }` for its main page even when it has a
+       * widget. The page called `index` is the main page too. The page gives the room: `element`, an empty box of its own.
        * The shell shows the other page over that room, in a frame of its own in which it is the viewer's as in any
        * other, and keeps it there as this page scrolls and changes; this page passes on none of its calls and
        * learns nothing of its records. It is cut to this page's frame and to whatever `element` is scrolled under,
@@ -352,7 +364,7 @@
        * why })` says that it is not shown, or no longer: the app or page is not in this forge or not the viewer's
        * to open, or this page shows too many (8 at most, `too_many_embeds`).
        */
-      embed({ app, page }, element, { onOpen, onHeight, onGone } = {}) {
+      embed({ app, page, main }, element, { onOpen, onHeight, onGone } = {}) {
         const id = `e${++count}`;
         const one = { element, sent: "", seen: false, born: Date.now(), under: null, looked: 0 };
         const stop = () => {
@@ -375,13 +387,34 @@
           if (onHeight) onHeight(event.height);
           else element.style.height = `${event.height}px`;
         });
-        transport.call("embed.open", { id, app, page: page ?? null }).then((found) => {
+        transport.call("embed.open", { id, app, page: page ?? null, main: main === true }).then((found) => {
           if (!embeds.has(id)) return transport.call("embed.close", { id }).catch(() => {});
           one.open = true;
           onOpen?.(found);
         }, gone);
         if (!placing) placing = requestAnimationFrame(place);
         return stop;
+      },
+
+      /**
+       * What another app of this forge keeps and takes, for a page that offers its moves to pick from: its title,
+       * its record types, each one's moves and what each move takes. Only for an app that the viewer can open
+       * (`no_such_app` otherwise), as the node describes it to them.
+       * `{ title, records: [{ name, moves: [{ name, opening, input: [{ name, type, ... }] }] }] }`: `opening` says that
+       * the move makes a record. `type` is "string", "integer", "number", "boolean", "array", "object" or "any". An
+       * input may also say `optional: true`, `options: [...]` for a text that is one of a few, `of` for what an array
+       * holds, and `hint` for what the node says of it, such as "a user".
+       */
+      describe: (app) => transport.call("describe", { app }),
+
+      /**
+       * Ask the people of the forge something through its Requests app, as whoever is looking: `raise(input)` makes
+       * `Request.ask` there with `input` as given (docs/requests.md says what an ask takes) and answers `{ id }`, the
+       * new request's id. Rejects with `{ code: "no_requests" }` in a forge that has no Requests app, and with the
+       * node's refusal otherwise.
+       */
+      requests: {
+        raise: (input = {}) => transport.call("requests.raise", { id: randomId(), input }),
       },
 
       /**
@@ -424,9 +457,14 @@
        * it makes no others. The shell asks the person first. Answers `{ id, key, expiresAt, origin }`: the key is
        * said once, and `origin` is the address the program reaches Molten at. The node takes the key from an
        * agent of the kind `worker` (`ctx.agent_kind_is("worker")` in a move), with the role its person has then.
+       *
+       * With `code: true` it answers `{ id, code, expiresAt, origin }` instead: a code of 16 characters in place of
+       * the key, for a command that a person pastes somewhere else. The program gets the key for it, once and within
+       * ten minutes (`expiresAt` is when the code ends), with `POST <origin>/auth/redeem {"code"}`, which answers
+       * `{ key, expiresAt }` and needs no sign-in. A code that was used or has ended is a 404 there.
        */
       key: {
-        make: ({ name, moves }) => transport.call("key.make", { name, moves }),
+        make: ({ name, moves, code = false }) => transport.call("key.make", { name, moves, code: code === true }),
         /** Take a key back, by the id that `make` gave. Its person may also do that under Settings. */
         revoke: (id) => transport.call("key.revoke", { id }),
       },
@@ -442,7 +480,10 @@
       },
 
       /**
-       * Go to a page of this forge: `{ app, page }`, `{ settings: true }` or `{}` for its home. `at` is the place in
+       * Go to a page of this forge: `{ app, page }`, `{ settings: true }` or `{}` for its home. `{ manage: true }` is
+       * the screen an admin manages the forge on, and with `section` ("people", "apps", "look" or "secrets") that
+       * part of it; for somebody who is no admin it rejects with `not_allowed`. The page `index` is an app's main
+       * page. `at` is the place in
        * that app to open, up to 200 characters, which the page reads as `me.at` and the address keeps:
        * `{ app, at: "<id>" }`. To the page that is open already it is only a new place (`onAt`). `with` is up to
        * 2 KB of JSON that is handed to the page gone to and kept nowhere: `{ app, with: { file: "<id>" } }`.
@@ -460,6 +501,33 @@
         transport.call("arrivals", { sub }).catch(() => {});
         return () => {
           handlers.delete(sub);
+          transport.call("unwatch", { sub }).catch(() => {});
+        };
+      },
+
+      /**
+       * Take the files and folders that the person drops on this page. A page in a frame cannot read a dropped
+       * folder, so the shell catches the drop over this page's frame, reads the folders through, and hands over
+       * `fn(items, { cut, folders })`: `items` is `[{ file: File, path: ["folder", "inner"] }]`, where `path` names
+       * the folders the file was in, outermost first, and is empty for a file dropped by itself. `folders` is every
+       * folder that was dropped or found, as such paths, the empty ones too. One drop gives 500 files at most:
+       * `cut` is true when there were more, and the rest are left out. `onOver(over)` hears a drag with files
+       * coming over the page and leaving it, for a page that shows where the drop lands. Answers with a way to stop.
+       */
+      onDrop(fn, { onOver } = {}) {
+        const sub = `d${++count}`;
+        handlers.set(sub, (event) => {
+          const said = event.value ?? {};
+          if (typeof said.over === "boolean") return onOver?.(said.over);
+          if (Array.isArray(said.items)) fn(said.items, { cut: said.cut === true, folders: said.folders ?? [] });
+        });
+        transport.call("follow", { what: "drop", sub }).catch(() => {});
+        // A drag that comes in over this page is the frame's to hear and not the shell's, so the shell is told.
+        const near = (event) => { if ([...(event.dataTransfer?.types ?? [])].includes("Files")) transport.call("drop.near", {}).catch(() => {}); };
+        if (typeof addEventListener === "function") addEventListener("dragenter", near, true);
+        return () => {
+          handlers.delete(sub);
+          if (typeof removeEventListener === "function") removeEventListener("dragenter", near, true);
           transport.call("unwatch", { sub }).catch(() => {});
         };
       },
@@ -514,7 +582,7 @@
       fileLimit: 8 * 1024 * 1024,
 
       /**
-       * Keep up to 2 KB of JSON about how the person left this page (a tab, an order, a draft's place), and have it
+       * Keep up to 64 KB of JSON about how the person left this page (a tab, an order, a draft's place), and have it
        * back with `kept()` when the page is opened again in the same browser tab: after a reload, after the shell
        * loaded the page anew because the viewer's role changed, or on coming back to it. What should also be found
        * by Back or by a link is a place, and goes in `setAt`.
@@ -522,7 +590,11 @@
       keep: (what) => transport.call("keep", { what }),
       kept: () => transport.call("kept", {}),
 
-      /** Which app and page of the forge the person has open, as `{ app, page }`: for what fills the ask slot. */
+      /**
+       * Which app and page of the forge the person has open, as `{ app, page, screen }`: for what fills the ask
+       * slot. `screen` is "" with an app open, and else which of the shell's own screens it is: "home", "settings"
+       * or "manage".
+       */
       looking: () => transport.call("looking", {}),
 
       /**

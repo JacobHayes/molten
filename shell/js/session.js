@@ -41,25 +41,32 @@ export class Session {
     this.#tokens.clear();
   }
 
-  /** A key for an agent of this person's own, for these apps of a forge. The gateway says it once. */
-  agentKey(key, forge, apps, agent) {
-    return post("/auth/key", { key, place: forge, apps, agent });
+  /**
+   * A key for an agent of this person's own, for these apps of a forge. The gateway says it once.
+   *
+   * With `{ code: true }`, here and for the two kinds of key below, the gateway keeps the key and answers
+   * `{ code, expiresAt }` instead: 16 characters that whoever brings them to `POST /auth/redeem {"code"}` gets the
+   * key for (`{ key, expiresAt }`), once and within ten minutes, with no sign-in. So a command that a person
+   * pastes somewhere else need not carry the key. A gateway that is started again has forgotten its codes.
+   */
+  agentKey(key, forge, apps, agent, { code = false } = {}) {
+    return post("/auth/key", { key, place: forge, apps, agent, ...(code ? { as_code: true } : {}) });
   }
 
   /**
    * A key for every app of a forge, the ones to come included, for an agent that may build if its person may. The
    * gateway gives it only once an admin of the forge approved the key's record, and again whenever it is asked.
    */
-  forgeKey(key, forge, agent) {
-    return post("/auth/key", { key, place: forge, agent, wide: true, agent_kind: "builder" });
+  forgeKey(key, forge, agent, { code = false } = {}) {
+    return post("/auth/key", { key, place: forge, agent, wide: true, agent_kind: "builder", ...(code ? { as_code: true } : {}) });
   }
 
   /**
    * A key for a program that works for one app from outside, as this person: an agent of the kind `worker`, held
    * to that app and to these of its moves (`<app>/<Record>.<move>`).
    */
-  workerKey(key, forge, app, agent, moves) {
-    return post("/auth/key", { key, place: forge, apps: [app], agent, agent_kind: "worker", moves });
+  workerKey(key, forge, app, agent, moves, { code = false } = {}) {
+    return post("/auth/key", { key, place: forge, apps: [app], agent, agent_kind: "worker", moves, ...(code ? { as_code: true } : {}) });
   }
 
   async leave() {

@@ -222,7 +222,8 @@ try {
   const ghost = await ask(ada, "Show me ghost");
   await ghost.locator('.ref[data-rich="widget"]').getByRole("button", { name: "Open" }).waitFor();
   const guessed = await ask(ada, "Show me index");
-  await guessed.locator('.live[data-live="widget"]').waitFor();
+  // `app/index` is the app's main page, which the shell shows as such.
+  await guessed.locator('.live[data-live="page"]').waitFor();
   await guessed.locator(".live").getByRole("button", { name: "Open" }).click();
   await ada.waitForURL((url) => url.hash === "#/f/home/chores");
   await openAgent(ada);

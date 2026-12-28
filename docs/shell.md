@@ -61,7 +61,8 @@ A slot is a part of the screen that a forge hands to a page of one of its apps. 
 | `home` | In place of the people, widgets and apps of the home screen. The bar, what waits for a yes and the ask slot stay | The shell's own home screen |
 
 The look is the third thing a forge hands over, by the theme contract and not by a page: see
-[themes.md](themes.md).
+[themes.md](themes.md). A theme that is worn from an app's Theme record (the forge's, or a person's own pick) is
+followed while it is worn: when somebody revises the record, the shell and every frame change at once.
 
 ## How an app fills one
 
@@ -86,9 +87,11 @@ for a height again. The Agent app does that while its own screen is open.
 
 A page in the ask slot usually asks for model runs ([model-runs.md](model-runs.md)): `molten.agent.run` and
 `watch` for the conversation, `molten.agent.thread` for a conversation that its owner shares and pays for,
-`molten.agent.status()` for whether anything would pay for a run,
-`molten.navigate({ settings: true })` to send somebody to connect a model, and `molten.looking()` for the app and
-page that are open above it. It gets no more rights than any page: its runs reach beyond its own app only if an
+`molten.agent.status()` for whether anything would pay for a run, `molten.agent.stop(id)` to end a run that is
+still going (its asker may, and the owner of its thread: the run ends `Failed`),
+`molten.navigate({ settings: true })` to send somebody to connect a model, and `molten.looking()` for what is
+open above it: `{ app, page, screen }`, where `screen` is `""` with an app open and else `"home"`, `"settings"` or
+`"manage"`, so that a strip can keep quiet on the shell's own screens. It gets no more rights than any page: its runs reach beyond its own app only if an
 admin let that app's agent act forge-wide.
 
 ## A page inside a page
@@ -106,8 +109,10 @@ const stop = molten.embed({ app: "chores", page: "glance" }, element, { onOpen, 
   The embedding page passes on none of its calls and learns nothing of its records. All it hears is what was found
   (`onOpen({ page, kind })`), how tall the page wants to be (`onHeight`, as a widget says it with `molten.resize`;
   without `onHeight` the bridge makes `element` that tall), and that it is gone (`onGone({ code, why })`).
-- `{ app }` with no page is the app's widget, or its main page if it has none. The page shown is told its `kind` is
-  `embed`, and can have nothing shown inside itself.
+- `{ app }` with no page is the app's widget, or its main page if it has none. `{ app, main: true }` is the main
+  page even of an app that has a widget, and so is the page called `index`, which is how a model tends to write
+  it (unless the app has a page of that very name). The page shown is told its `kind` is `embed`, and can have
+  nothing shown inside itself.
 - The bridge says where the room is in the page's viewport whenever that changes, and what it is scrolled under.
   The shell keeps the frame there, cut to the embedding page's own frame and to that, so it is never drawn outside
   the page that asked or over the shell. While something of the embedding page lies over the room (a menu, a
@@ -130,7 +135,7 @@ Where somebody is comes in three kinds, and a page uses each for what it is.
 | --- | --- | --- | --- |
 | `at` | Where in the app: the note, folder or request that is open | The forge's address: `#/f/<forge>/<app>[/<page>]?at=<text>` | `me.at`, `molten.setAt(at)`, `molten.onAt(fn)`, `molten.navigate({ app, page, at })` |
 | `with` | Something handed over once to the page gone to | Nowhere: the shell passes it on and forgets it | `molten.navigate({ app, with })`, `molten.onArrive(fn)` |
-| `keep` | How the page was left: a sort order, a draft, a tab | The shell, for this browser tab and this page | `molten.keep(value)`, `await molten.kept()` |
+| `keep` | How the page was left: a sort order, a draft, a tab. Up to 64 KB of JSON | The shell, for this browser tab and this page | `molten.keep(value)`, `await molten.kept()` |
 
 - `at` is the page's own text, up to 200 characters, usually a record's id. `molten.ready` gives it (`""` when
   the address names none). Read it as carefully as anything typed: anybody can write an address.
@@ -143,6 +148,10 @@ Where somebody is comes in three kinds, and a page uses each for what it is.
 - Only a page that is open by itself has a place. A widget or a page in a slot calls `navigate` with `at` to open
   its app there. A page sets only its own place, and `navigate` stays within the forge.
 - A link to a thing in another app is `at`. `with` is for what does not belong in an address, up to 2 KB of JSON.
+- `navigate` also leads to the shell's own screens: `{}` is the forge's home, `{ settings: true }` the person's
+  settings, and `{ manage: true }` the screen an admin manages the forge on, with `section` (`"people"`, `"apps"`,
+  `"look"` or `"secrets"`) for the part of it to bring into view. Somebody who is no admin is not sent there: the
+  call rejects with `not_allowed`, so the page can say who to ask. The page `index` of an app is its main page.
 
 A frame is made anew when the app is updated, when the viewer's role changes, and when a page makes a history
 step of its own inside its frame and the person goes back over it. In each case the new frame gets the same `at`
@@ -166,6 +175,44 @@ A page in a sandboxed frame has no clipboard, no downloads and no storage of its
 - `molten.ready` lists the forge's apps that the viewer can open: `apps: [{ name, title, pages: [{ name, title,
   kind }] }]`, beside `people`. `molten.onPeople((me) => ...)` is called with all of `ready` as it is now when
   somebody joins, leaves or changes role, or an app is installed, removed or renamed.
+
+## Other apps of the forge
+
+A page works in its own app. Of the other apps of its forge that the viewer can open, it may learn and ask this
+much, and no page makes a move in another app:
+
+- `await molten.describe(app)` reads what the app keeps and takes, as the node describes it to the viewer (the
+  app's OpenAPI description, `GET /api/automatons/<app>/openapi`):
+  `{ title, records: [{ name, moves: [{ name, opening, input: [{ name, type }] }] }] }`. `opening` says that the
+  move makes a record. `type` is `string`, `integer`, `number`, `boolean`, `array`, `object` or `any`; an input
+  may also say `optional: true`, `options: [...]` when it is one of a few texts, `of` for what an array holds, and
+  `hint` for the node's own word on it, such as "a user". An app that is not in the forge, or not the viewer's to
+  open, is `no_such_app`.
+- `molten.can([{ app, record, move, id?, input? }])`: an entry of `can` may name such an app, and the answer is
+  then about that app's move, for the viewer. Without `app` it is about the page's own.
+- `await molten.requests.raise(input)` asks the people of the forge something through its Requests app
+  ([requests.md](requests.md)): it makes `Request.ask` there as the viewer, with `input` passed on as given (up to
+  16 KB), and answers `{ id }`. In a forge that has no Requests app it rejects with `{ code: "no_requests" }`.
+  The Requests app is the forge's copy of the template (`requests_<forge id>`), or an app called `requests`.
+
+## Dropped files and folders
+
+A frame takes the drag events over it, and a page in a sandboxed frame is not let read a folder that is dropped
+on it. So the shell does it:
+
+```js
+const stop = molten.onDrop((items, { cut, folders }) => {
+  for (const { file, path } of items) upload(file, path);   // path: ["trip", "photos"], or [] for a loose file
+}, { onOver: (over) => zone.classList.toggle("over", over) });
+```
+
+- While files are dragged over the window, the shell lays a sheet of nothing over the frame of each page that
+  called `onDrop`, takes the drop there, and reads every dropped folder through (`webkitGetAsEntry`). A drag that
+  comes in over the frame itself is said by the frame's bridge, and the sheet is up before it has moved far.
+- The page is handed `File` objects with the names of the folders each was in, outermost first. `folders` lists
+  every folder that was dropped or found, the empty ones too, so that a page can make them.
+- One drop hands over 500 files at most. `cut` is true when there were more, and the page says so.
+- A page that did not call `onDrop` is left alone, and so is a drag of anything but files.
 
 ## Files
 
@@ -191,4 +238,21 @@ img.src = URL.createObjectURL(blob);                  // shown in the page, or m
 - The shell asks the node for an address for the one file (`POST …/tdata/<Record>('<id>')/$value` with `{ input }`),
   which holds for five minutes under one key, and sends the bytes there with `PUT` and their SHA-256. Reading is
   `GET` on the same path. A program with a token does the same.
-- `file` hands the page a Blob, never an address: nothing in a frame can fetch from Molten.
+- `file` hands the page a Blob, never an address: nothing in a frame can fetch from Molten. When the bytes could
+  not be fetched (no connection, or one that broke off) it rejects with `{ code: "offline", why }`, as `upload`
+  and a move do, with a `why` that is fit to show a person. A file that is not there is the node's 404.
+
+## A key for a program of the app's own
+
+`molten.key.make({ name, moves })` asks the person, through the shell, for a key that a program of this app holds
+somewhere else: a machine's program, a worker. It acts as that person, in this app, with the named moves alone,
+until the key is taken back (`molten.key.revoke(id)`, or under Settings) or for 30 days. It answers
+`{ id, key, expiresAt, origin }`.
+
+With `code: true` it answers `{ id, code, expiresAt, origin }`: 16 characters in place of the key, for a command
+that the person pastes on another machine. The program trades the code for the key with
+`POST <origin>/auth/redeem {"code": "<code>"}`, which answers `{ key, expiresAt }` once, within ten minutes
+(`expiresAt` of `make` is when the code ends), and needs no sign-in. A code that was used, has ended, or was made
+before the gateway was last started is a 404. `Session.agentKey`, `forgeKey` and `workerKey`
+([`shell/js/session.js`](../shell/js/session.js)) all take `{ code: true }`, so the shell's own "Agents from
+outside" can hand out a code the same way.

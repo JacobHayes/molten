@@ -44,7 +44,7 @@ async function until(what, look, ms = 20_000) {
 /** Ask a run as somebody and wait for how it ends. */
 async function run(who, input) {
   const id = code();
-  const asked = await move(who, "Run", id, "ask", { forge: "home", app: "chores", thread: "main", wide: true, brief: "", readers: [], ...input });
+  const asked = await move(who, "Run", id, "ask", { forge: "home", app: "chores", thread: "main", wide: true, brief: "", ...input });
   assert.equal(asked.http, 200, JSON.stringify(asked));
   return until("the run's end", async () => {
     const now = await read(who, "Run", id);
@@ -138,12 +138,33 @@ test("an agent acts in the forge's other apps only for an app that an admin trus
   assert.match(inOne.reply, /cannot reach ledger/, "a run that is not wide touches the app that asked and no other");
 });
 
-test("the model is told what went before in its thread, of what its asker may read", async () => {
-  await run(ada, { text: "Remember the heron", thread: "t9", readers: ["p-bob"] });
-  await run(ada, { text: "Remember the secret", thread: "t9" });
+test("a thread that somebody keeps is paid for by its owner, whoever asks, and each asker's agent does what that asker may", async () => {
+  await move(ada, "Thread", "t9", "open", { forge: "home", app: "chores" });
+  await run(ada, { text: "Remember the heron", thread: "t9" });
+  const shut = await run(bob, { text: "Who pays?", thread: "t9", wide: false });
+  assert.equal(shut.status, "Failed", "nobody asks in a thread they were not let into");
+  assert.deepEqual(shut.readers, [], "and what they tried is not shown in it");
+
+  await move(ada, "Thread", "t9", "share", { readers: ["p-bob"], askers: [] });
+  await until("the earlier run being shown", async () => (await ask(bob, "GET", "Run")).rows.some((r) => r.fields.text === "Remember the heron"));
+  assert.equal((await run(bob, { text: "Who pays?", thread: "t9", wide: false })).status, "Failed", "reading is not asking");
+
+  await move(ada, "Thread", "t9", "share", { readers: [], askers: ["p-bob"] });
+  const paid = await run(bob, { text: "Who pays?", thread: "t9", wide: false });
+  assert.match(paid.reply, /key adas-secret/, "the owner's connection pays, though the asker has one of their own");
+  assert.equal(paid.payer, "p-ada");
+  assert.equal(paid.asker, "p-bob", "and the run says who asked");
+  assert.ok((await read(ada, "Run", (await ask(ada, "GET", "Run")).rows.find((r) => r.fields.asker === "p-bob" && r.fields.thread === "t9" && r.fields.status === "Done").id)).fields.reply, "the owner reads what was asked in their thread");
   const told = await run(bob, { text: "What did they ask?", thread: "t9", wide: false });
-  assert.match(told.reply, /heron/);
-  assert.doesNotMatch(told.reply, /secret/);
+  assert.match(told.reply, /heron/, "the model is told what went before in the thread");
+  const tried = await run(bob, { text: 'Add "Windows"', thread: "t9" });
+  assert.equal(tried.steps[0].outcome, "refused", "a viewer's agent adds nothing, though the owner could");
+
+  await move(ada, "Thread", "t9", "share", { readers: [], askers: [] });
+  await until("the runs being taken from view", async () => !(await ask(bob, "GET", "Run")).rows.some((r) => r.fields.text === "Remember the heron"));
+
+  await run(ada, { text: "Remember the secret", thread: "loose" });
+  assert.doesNotMatch((await run(bob, { text: "What did they ask?", thread: "loose", wide: false })).reply, /secret/, "a thread that nobody keeps is each asker's own");
 });
 
 test("of the connections there are, the one that pays is the asker's own or the one lent to their forge", () => {

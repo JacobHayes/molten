@@ -26,7 +26,7 @@ run = "node scripts/dev.mjs token"
 [tasks.test]
 description = "Behavioural tests of the system automaton, against a real node"
 depends = ["kernel"]
-run = "node --test system/ runner/"
+run = "node --test --test-concurrency=1 system/ runner/ steward/ apps/"
 
 [tasks.e2e]
 description = "End to end, headless: fresh install, two people, one app"

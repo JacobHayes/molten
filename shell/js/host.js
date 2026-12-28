@@ -111,26 +111,45 @@ export class Host {
     // Model runs and going elsewhere are for a page that is shown in a forge.
     if (ctx.forge) {
       const mine = (r) => r.fields?.app === app && r.fields.forge === ctx.forge().id;
+      /** A thread of this app in this forge, as the viewer may read it. */
+      const thread = async (id) => {
+        const found = row(await this.request(SYSTEM, "GET", at("Thread", check("the id", ID, id))));
+        if (!mine(found)) throw { status: 404, code: "no_such_thread", why: "this app has no such thread" };
+        return found;
+      };
       Object.assign(ops, {
-        "agent.run": ({ id, text, thread, wide, brief, readers }) => this.#move(SYSTEM, {
+        "agent.run": ({ id, text, thread, wide, brief }) => this.#move(SYSTEM, {
           record: "Run", id, name: "ask", key: id,
           // Which app and which forge is the shell's to say, and who asks is whoever is signed in.
-          input: { forge: ctx.forge().id, app, thread: String(thread ?? "main"), wide: wide === true, text: String(text ?? ""), brief: String(brief ?? ""), readers: Array.isArray(readers) ? readers.map(String) : [] },
+          input: { forge: ctx.forge().id, app, thread: String(thread ?? "main"), wide: wide === true, text: String(text ?? ""), brief: String(brief ?? "") },
         }),
         "agent.watch": ({ thread, sub }) => {
           const wanted = (r) => mine(r) && (thread === null || thread === undefined || r.fields.thread === thread);
           subs.set(sub, this.#feed(SYSTEM, "Run").subscribe((rows, gone = []) => emit({ sub, rows: rows.filter(wanted), gone })));
         },
-        "agent.share": async ({ id, readers }) => {
-          const run = row(await this.request(SYSTEM, "GET", at("Run", check("the id", ID, id))));
-          if (!mine(run)) throw { status: 404, code: "no_such_run", why: "this app has no such run" };
-          return this.#move(SYSTEM, { record: "Run", id, name: "share", input: { readers: Array.isArray(readers) ? readers.map(String) : [] }, key: MoltenBridge.randomId() });
+        "agent.open": ({ id }) => this.#move(SYSTEM, { record: "Thread", id, name: "open", key: id, input: { forge: ctx.forge().id, app } }),
+        "agent.threads": ({ sub }) => {
+          subs.set(sub, this.#feed(SYSTEM, "Thread").subscribe((rows, gone = []) => emit({ sub, rows: rows.filter(mine), gone })));
         },
-        "agent.status": async () => {
+        "agent.invite": async ({ id, readers, askers }) => {
+          await thread(id);
+          const ids = (list) => (Array.isArray(list) ? list.map(String) : []);
+          return this.#move(SYSTEM, { record: "Thread", id, name: "share", input: { readers: ids(readers), askers: ids(askers) }, key: MoltenBridge.randomId() });
+        },
+        "agent.close": async ({ id }) => {
+          await thread(id);
+          return this.#move(SYSTEM, { record: "Thread", id, name: "close", input: {}, key: MoltenBridge.randomId() });
+        },
+        "agent.status": async ({ thread: id }) => {
           const forge = ctx.forge();
+          const me = this.#session.subject;
+          const base = { wide: (forge.fields.wide ?? []).includes(app) };
+          // In a thread that somebody else keeps, they pay, and what they pay with is theirs to know.
+          const kept = id ? await thread(id).catch(() => null) : null;
+          if (kept && kept.fields.owner !== me) return { ...base, connected: null, payer: kept.fields.owner, title: null, mine: false, running: true };
           const [connections, service] = await Promise.all([this.#list(SYSTEM, "Connection", { top: 500 }), this.request(SYSTEM, "GET", at("Service", "runner")).catch(() => null)]);
-          const pays = connectionFor(connections, forge, this.#session.subject);
-          return { connected: !!pays, title: pays?.fields.title ?? null, mine: pays?.fields.owner === this.#session.subject, wide: (forge.fields.wide ?? []).includes(app), running: !!service?.fields?.sealing_key };
+          const pays = connectionFor(connections, forge, me);
+          return { ...base, connected: !!pays, payer: me, title: pays?.fields.title ?? null, mine: pays?.fields.owner === me, running: !!service?.fields?.sealing_key };
         },
         navigate: (to) => ctx.navigate?.({ app: to?.app === undefined ? undefined : check("the app", APP, to.app), page: to?.page === undefined || to.page === null ? undefined : check("the page", ID, to.page), settings: to?.settings === true }),
       });

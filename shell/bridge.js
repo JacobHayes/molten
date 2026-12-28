@@ -151,10 +151,10 @@
         /**
          * Ask. `thread` is a name of the page's own choosing that ties runs into one conversation. `wide` asks for
          * an agent that works in every app of the forge, which an admin has to have let this app have; without it
-         * the agent works in this app alone. `brief` tells the model about its task, and `readers` are the ids of
-         * the people who may read this run besides the asker. Answers with the run as it was made.
+         * the agent works in this app alone. `brief` tells the model about its task. Answers with the run as it was
+         * made. A run is read by whoever asked it, and by the people its thread is shared with if it is a kept one.
          */
-        run: ({ text, thread, wide = false, brief = "", readers = [], id = randomId() }) => transport.call("agent.run", { id, text, thread, wide, brief, readers }),
+        run: ({ text, thread, wide = false, brief = "", id = randomId() }) => transport.call("agent.run", { id, text, thread, wide, brief }),
         /**
          * This app's runs that the viewer may read, in one thread or in all with `null`, now and on each change,
          * oldest first: `[{ id, fields: { status, asker, thread, text, reply, steps, model, tokens_in, ... } }]`.
@@ -174,10 +174,37 @@
             transport.call("unwatch", { sub }).catch(() => {});
           };
         },
-        /** Say anew who else may read a run that the viewer asked. */
-        share: (id, readers) => transport.call("agent.share", { id, readers }),
-        /** Whether a run would find a provider now: `{ connected, title, mine, wide, running }`. */
-        status: () => transport.call("agent.status", {}),
+        /**
+         * Threads that are kept, so that they can be shared. A thread is its maker's: every run in it is paid for
+         * by its owner's provider connection, whoever asks, while each asker's agent may do only what that asker
+         * may. `open()` makes one and answers with it; use its `id` as the `thread` of runs.
+         */
+        thread: {
+          open: (id = randomId()) => transport.call("agent.open", { id }),
+          /** The owner says who else reads the thread and who of them may ask in it: ids of people of the forge. */
+          share: (id, { readers = [], askers = [] } = {}) => transport.call("agent.invite", { id, readers, askers }),
+          close: (id) => transport.call("agent.close", { id }),
+          /** This app's threads that the viewer keeps or was let into, now and on each change. */
+          watch(draw) {
+            const sub = `t${++count}`;
+            const rows = new Map();
+            handlers.set(sub, (event) => {
+              for (const id of event.gone ?? []) rows.delete(id);
+              for (const row of event.rows) rows.set(row.id, row);
+              draw([...rows.values()].sort((x, y) => x.fields.created - y.fields.created));
+            });
+            transport.call("agent.threads", { sub }).catch((error) => draw([], error));
+            return () => {
+              handlers.delete(sub);
+              transport.call("unwatch", { sub }).catch(() => {});
+            };
+          },
+        },
+        /**
+         * Whether a run would find a provider now: `{ connected, payer, title, mine, wide, running }`. With a
+         * thread that somebody else keeps, `payer` is them and `connected` is null: that is theirs to know.
+         */
+        status: (thread) => transport.call("agent.status", { thread }),
       },
 
       /** Go to a page of this forge: `{ app, page }`, `{ settings: true }` or `{}` for its home. */

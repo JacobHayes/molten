@@ -12,7 +12,7 @@ const code = () => randomBytes(12).toString("hex");
 
 before(async () => {
   dir = mkdtempSync(join(tmpdir(), "molten-test-"));
-  stack = await startStack({ dataDir: dir, port: Number(process.env.MOLTEN_TEST_PORT ?? 18033), harness: "none" });
+  stack = await startStack({ dataDir: dir, port: Number(process.env.MOLTEN_TEST_PORT ?? 18033), harness: "none", templates: dir });
   setupCode = new URL(stack.ownerLink).hash.split("=")[1];
 });
 
@@ -211,16 +211,16 @@ test("a move that an agent was refused waits for one answer, from somebody in th
 });
 
 test("a run is its asker's to read and the runner's to answer, and ends once", async () => {
-  const asked = await move(bob, "Run", "t1", "ask", { forge: "home", app: "chores", thread: "c1", wide: false, text: "What needs doing?", brief: "", readers: [] });
+  const asked = await move(bob, "Run", "t1", "ask", { forge: "home", app: "chores", thread: "c1", wide: false, text: "What needs doing?", brief: "" });
   assert.equal(asked.http, 200);
   assert.equal(asked.fields.asker, "p-bob", "who asks is whoever made the record");
   assert.equal((await read(ada, "Run", "t1")).http, 403, "nobody else reads what somebody asked");
   assert.equal((await ask(ada, "GET", "Run")).rows.length, 0);
 
-  await refused(move(bob, "Run", "t1", "start", { connection: "", model: "" }), bob, "Run", "t1");
+  await refused(move(bob, "Run", "t1", "start", { connection: "", model: "", payer: "" }), bob, "Run", "t1");
   await refused(move(runner(), "Run", "t1", "finish", { reply: "Too soon.", tokens_in: 0, tokens_out: 0 }), bob, "Run", "t1");
-  assert.equal((await move(runner(), "Run", "t1", "start", { connection: "k1", model: "m" })).http, 200);
-  await refused(move(runner(), "Run", "t1", "start", { connection: "k1", model: "m" }), bob, "Run", "t1");
+  assert.equal((await move(runner(), "Run", "t1", "start", { connection: "k1", model: "m", payer: "p-bob" })).http, 200);
+  await refused(move(runner(), "Run", "t1", "start", { connection: "k1", model: "m", payer: "p-bob" }), bob, "Run", "t1");
   assert.equal((await move(runner(), "Run", "t1", "note", { tool: "use_app", app: "chores", outcome: "refused", said: "Not for a viewer.", ask: "" })).http, 200);
   assert.equal((await move(runner(), "Run", "t1", "stream", { reply: "The b" })).fields.reply, "The b");
   await refused(move(bob, "Run", "t1", "finish", { reply: "I answer myself.", tokens_in: 0, tokens_out: 0 }), bob, "Run", "t1");
@@ -236,20 +236,30 @@ test("a run is its asker's to read and the runner's to answer, and ends once", a
   await refused(move(runner(), "Run", "t1", "note", { tool: "x", app: "", outcome: "ok", said: "", ask: "" }), bob, "Run", "t1");
 });
 
-test("a run is read by the people it is shared with, by nobody else, and only its asker shares it", async () => {
-  await move(bob, "Run", "s1", "ask", { forge: "home", app: "chores", thread: "c2", wide: false, text: "Ours.", brief: "", readers: ["p-ada"] });
+test("a run is read by whoever the runner shows it to, and a thread is its owner's to share", async () => {
+  await move(bob, "Run", "s1", "ask", { forge: "home", app: "chores", thread: "c2", wide: false, text: "Ours.", brief: "" });
+  await refused(move(bob, "Run", "s1", "show", { readers: ["p-ada"] }), bob, "Run", "s1");
+  assert.equal((await read(ada, "Run", "s1")).http, 403);
+  assert.equal((await move(runner(), "Run", "s1", "show", { readers: ["p-ada"] })).http, 200);
   assert.equal((await read(ada, "Run", "s1")).fields.text, "Ours.", "a reader reads all of it");
-  assert.deepEqual((await ask(ada, "GET", "Run")).rows.map((r) => r.id), ["s1"], "and finds it among the runs, without the ones not shared");
+  assert.deepEqual((await ask(ada, "GET", "Run")).rows.map((r) => r.id), ["s1"], "and finds it among the runs, without the ones not shown to them");
   assert.equal((await read(cat, "Run", "s1")).http, 403);
   assert.equal((await ask(cat, "GET", "Run")).rows.length, 0);
-
-  await refused(move(ada, "Run", "s1", "share", { readers: ["p-ada", "p-cat"] }), bob, "Run", "s1");
-  await refused(move(cat, "Run", "s1", "share", { readers: ["p-cat"] }), bob, "Run", "s1");
-  assert.equal((await move(bob, "Run", "s1", "share", { readers: ["p-cat"] })).http, 200);
-  assert.equal((await read(cat, "Run", "s1")).fields.text, "Ours.");
-  assert.equal((await read(ada, "Run", "s1")).http, 403, "whoever is taken off the list reads it no more");
+  await move(runner(), "Run", "s1", "show", { readers: [] });
+  assert.equal((await read(ada, "Run", "s1")).http, 403, "whoever is taken off reads it no more");
   assert.equal((await read(bob, "Run", "s1")).fields.asker, "p-bob", "the asker reads it whoever else does");
-  await refused(move(cat, "Run", "s1", "ask", { forge: "home", app: "chores", thread: "c2", wide: false, text: "Mine now.", brief: "", readers: [] }), bob, "Run", "s1");
+
+  const opened = await move(bob, "Thread", "th1", "open", { forge: "home", app: "chores" });
+  assert.equal(opened.fields.owner, "p-bob");
+  assert.equal((await read(ada, "Thread", "th1")).http, 403, "a thread is nobody else's to read until it is shared");
+  await refused(move(ada, "Thread", "th1", "share", { readers: ["p-ada"], askers: ["p-ada"] }), bob, "Thread", "th1");
+  assert.equal((await move(bob, "Thread", "th1", "share", { readers: ["p-ada"], askers: [] })).http, 200);
+  assert.deepEqual((await read(ada, "Thread", "th1")).fields.readers, ["p-ada"]);
+  assert.deepEqual((await ask(ada, "GET", "Thread")).rows.map((r) => r.id), ["th1"]);
+  assert.equal((await read(cat, "Thread", "th1")).http, 403);
+  await refused(move(ada, "Thread", "th1", "close"), bob, "Thread", "th1");
+  await move(bob, "Thread", "th1", "share", { readers: [], askers: [] });
+  assert.equal((await read(ada, "Thread", "th1")).http, 403);
 });
 
 test("a connection is its owner's, its secret is nobody's to read but the runner's, and only the install's owner makes one on the host", async () => {

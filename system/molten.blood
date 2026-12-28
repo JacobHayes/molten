@@ -39,10 +39,14 @@
 @temper.statement("permit role(system) on DeviceLink moves [redeem]")
 @temper.statement("permit role(system) on DeviceLink read *")
 @temper.statement("permit person on Run moves [ask]")
-@temper.statement("permit person on Run moves [share] when is_asker")
+@temper.statement("permit person on Thread moves [open]")
+@temper.statement("permit person on Thread moves [share, close] when is_owner")
+@temper.statement("permit person on Thread read * when is_owner")
+@temper.statement("permit person on Thread read * when is_let_in")
+@temper.statement("permit role(runner) on Thread read *")
 @temper.statement("permit person on Run read * when is_asker")
 @temper.statement("permit person on Run read * when is_reader")
-@temper.statement("permit role(runner) on Run moves [start, still, note, stream, finish, abandon]")
+@temper.statement("permit role(runner) on Run moves [start, show, still, note, stream, finish, abandon]")
 @temper.statement("permit role(runner) on Run read *")
 @temper.statement("permit automaton on Run moves [stall]")
 @temper.statement("permit person on Connection moves [add]")
@@ -814,6 +818,67 @@ impl DeviceLink {
     }
 }
 
+pub enum ThreadStatus { Open, Closed }
+
+// A conversation that runs belong to, when it is to be shared. It is its maker's: every run in it is paid for by
+// the owner's provider connection, whoever asks. The owner says who else reads it and who else may ask in it.
+// What an asker's agent may do is still what that asker may do, never what the owner may.
+@derive(temper.Entity)
+pub struct Thread {
+    pub status: ThreadStatus,
+    pub owner: User,
+    pub forge: String,
+    pub app: String,
+    pub readers: Set<User>,
+    pub askers: Set<User>,
+}
+
+@derive(temper.Transitions)
+impl Thread {
+    @temper.predicate
+    pub fn is_owner(self, ctx: temper.Context) -> bool {
+        Some(self.owner) == ctx.acting_for()
+    }
+
+    @temper.predicate
+    pub fn is_let_in(self, ctx: temper.Context) -> bool {
+        match ctx.acting_for() {
+            Some(u) => self.readers.contains(u) || self.askers.contains(u),
+            None => false,
+        }
+    }
+
+    @temper.action
+    pub fn open(forge: String, app: String, ctx: temper.Context) -> Thread {
+        if forge == "" || len(forge) > 96 || app == "" || len(app) > 96 {
+            fail "A thread says which forge and which app it is in."
+        }
+        Thread { status: ThreadStatus.Open, owner: ctx.user(), forge: forge, app: app, readers: Set(), askers: Set() }
+    }
+
+    // Who else reads the thread, and who of them may ask in it, which the owner then pays for.
+    @temper.action
+    pub fn share(mut self, readers: Set<User>, askers: Set<User>) {
+        if readers.size() > 64 || askers.size() > 64 {
+            fail "A thread is shared with 64 people at most."
+        }
+        self.readers = readers
+        self.askers = askers
+    }
+
+    @temper.action
+    pub fn close(mut self) {
+        self.readers = Set()
+        self.askers = Set()
+        self.status = ThreadStatus.Closed
+    }
+
+    @temper.step_rule("A thread stays its owner's, in its forge and app.")
+    pub fn owner_stays(before: Thread, after: Thread) -> bool {
+        after.owner == before.owner && after.forge == before.forge && after.app == before.app
+    }
+}
+
 pub enum RunStatus { Asked, Running, Done, Failed }
 
 pub enum Outcome { ok, refused, failed }
@@ -848,8 +913,10 @@ pub struct Run {
     pub text: String,
     // What the app tells the model about its task, besides what Molten tells every agent.
     pub brief: String,
-    // Who else may read this run: the people a conversation is shared with.
+    // Who else may read this run: the people its thread is shared with, as the runner keeps it.
     pub readers: Set<User>,
+    // Whose provider connection pays: the owner of the run's thread, or else the asker.
+    pub payer: String,
     pub steps: Vec<Step>,
     pub reply: String,
     // Whose provider connection paid, which model answered, and how many tokens went in and out.
@@ -875,39 +942,37 @@ impl Run {
     }
 
     @temper.action
-    pub fn ask(forge: String, app: String, thread: String, wide: bool, text: String, brief: String, readers: Set<User>, ctx: temper.Context) -> Run {
+    pub fn ask(forge: String, app: String, thread: String, wide: bool, text: String, brief: String, ctx: temper.Context) -> Run {
         if text == "" || len(text) > 8000 || len(brief) > 4000 {
             fail "Ask in 1 to 8000 characters."
         }
         if forge == "" || len(forge) > 96 || app == "" || len(app) > 96 || thread == "" || len(thread) > 96 {
             fail "A run says which forge, which app and which thread it is in."
         }
-        if readers.size() > 64 {
-            fail "A run has 64 readers at most."
-        }
         temper.arm_timer("patience", seconds(60))
-        Run { status: RunStatus.Asked, asker: ctx.user(), forge: forge, app: app, thread: thread, wide: wide, text: text, brief: brief, readers: readers, steps: [], reply: "", connection: "", model: "", tokens_in: 0, tokens_out: 0 }
+        Run { status: RunStatus.Asked, asker: ctx.user(), forge: forge, app: app, thread: thread, wide: wide, text: text, brief: brief, readers: Set(), payer: "", steps: [], reply: "", connection: "", model: "", tokens_in: 0, tokens_out: 0 }
     }
 
-    // The asker says anew who else may read it, as when a conversation is shared with one more person.
+    // The runner says who else reads it: whoever the run's thread is shared with at the time.
     @temper.action
-    pub fn share(mut self, readers: Set<User>) {
-        if readers.size() > 64 {
-            fail "A run has 64 readers at most."
+    pub fn show(mut self, readers: Set<User>) {
+        if readers.size() > 130 {
+            fail "A run has 130 readers at most."
         }
         self.readers = readers
     }
 
     @temper.action
-    pub fn start(mut self, connection: String, model: String) {
+    pub fn start(mut self, connection: String, model: String, payer: String) {
         if self.status != RunStatus.Asked {
             fail "This run was taken up already."
         }
-        if len(connection) > 96 || len(model) > 120 {
+        if len(connection) > 96 || len(model) > 120 || len(payer) > 96 {
             fail "Say which connection and model in short."
         }
         self.connection = connection
         self.model = model
+        self.payer = payer
         self.status = RunStatus.Running
         temper.arm_timer("patience", seconds(120))
     }

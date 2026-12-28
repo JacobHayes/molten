@@ -13,24 +13,39 @@ This is version 1 of the contract. `molten.agent` and the fields below only grow
 ```js
 const run = await molten.agent.run({ text: "Sort these by who is free", thread: "main" });
 const stop = molten.agent.watch("main", (runs) => draw(runs));   // oldest first, again on each change
-await molten.agent.share(run.id, ["<person id>"]);              // who else may read it
-const { connected, title, mine, wide } = await molten.agent.status();
+const { connected, payer, title, mine, wide } = await molten.agent.status();
+
+const thread = await molten.agent.thread.open();                 // a conversation to share
+await molten.agent.thread.share(thread.id, { readers: ["<person id>"], askers: ["<person id>"] });
+await molten.agent.run({ text: "And by weekday?", thread: thread.id });
 ```
 
-`molten.agent.run({ text, thread, wide, brief, readers })`
+`molten.agent.run({ text, thread, wide, brief })`
 
 - `text`: what the person asks, up to 8000 characters.
-- `thread`: a name of the page's own choosing. Runs with the same thread are one conversation: the model is told
-  the earlier runs of the thread that the asker may read.
+- `thread`: ties runs into one conversation. Any name of the page's own choosing gives each person a private
+  conversation of that name. The id of a thread made with `molten.agent.thread.open()` gives one that can be shared.
 - `wide`: `false` (the default) gives the agent the app that asked and nothing else. `true` gives it every app of
   the forge and lets it build new ones, as the asker. That is only allowed for an app that an admin of the forge has
   trusted to act forge-wide (`Forge.trust`, or the yes given when a template was installed). Otherwise the run fails
   and says so.
 - `brief`: up to 4000 characters that tell the model about its task, after what Molten tells every agent.
-- `readers`: ids of people who may read the run besides its asker.
 
 The page does not say which app or forge it is, or who asks. The shell fills those in: the app is the one the frame
 was made for, and the asker is whoever is signed in.
+
+## Threads: one owner
+
+A kept thread (`Thread`) belongs to whoever opened it. The owner says who else reads it (`readers`) and who of
+them may ask in it (`askers`).
+
+- Every run in the thread is paid for by the owner's provider connection, whoever asks: one connection, one model,
+  one cache. By letting somebody ask, the owner agrees to pay for what they ask.
+- What an asker's agent may do is what that asker may do, never what the owner may: the agent's token is issued
+  for the asker.
+- Each run says who asked it (`asker`) and who paid (`payer`), and the owner reads every run in their thread.
+- The runner keeps each run's `readers` in step with the thread, so taking somebody off the thread takes its runs
+  from their view.
 
 ## What a run is
 
@@ -38,7 +53,8 @@ was made for, and the asker is whoever is signed in.
 |---|---|
 | `status` | `Asked`, `Running`, `Done` or `Failed` |
 | `asker`, `forge`, `app`, `thread`, `wide`, `text`, `brief` | as asked; they never change |
-| `readers` | who else may read it; the asker changes it with `share` |
+| `readers` | who else may read it: the people its thread is shared with, kept by the runner |
+| `payer` | whose provider connection paid: the thread's owner, or else the asker |
 | `reply` | what the model has written so far while `Running`; the answer when `Done`; why when `Failed` |
 | `steps` | each tool the agent used that changed or was refused something: `{ tool, app, outcome, said, ask }`, with `outcome` one of `ok`, `refused`, `failed` |
 | `connection`, `model` | which provider connection paid and which model answered |
@@ -52,24 +68,25 @@ The agent of a run acts as the person who asked, with the role they have in each
 decides each call; a move it refuses is noted as `refused`, and where that makes sense it is put to the people of
 the forge who may do it (`ask`).
 
-A run is paid for by a provider connection, picked when it starts:
+A run is paid for by a provider connection of its payer (the owner of its thread, or else the asker), picked when
+it starts:
 
-1. the connection the asker prefers in this forge, if it is theirs (or is the forge's shared one);
-2. else a connection of the asker's own for this forge;
+1. the connection the payer prefers in this forge, if it is theirs (or is the forge's shared one);
+2. else a connection of the payer's own for this forge;
 3. else the connection an admin picked for the forge, if its owner lends it;
 4. else the run fails with "No provider connected".
 
-In a conversation several people share, each run uses its own asker's connection. Nobody's connection pays for
-somebody else unless its owner lent it and an admin picked it for the forge.
+Nobody's connection pays for somebody else unless they own the thread and let that person ask in it, or they lent
+the connection and an admin picked it for the forge.
 
 What each app used is counted on the forge (`Forge.used`, tokens by app).
 
 ## Who reads a run
 
-Its asker, the people in `readers`, and the runner. Nobody else, an admin included. A page only ever sees the runs
+Its asker, the people its thread is shared with, and the runner. Nobody else, an admin included. A page only ever sees the runs
 of its own app in the forge it is shown in.
 
 ## Without a page
 
 A run is an ordinary record: `POST /api/automatons/molten_system/tdata/Run('<id>')/App.ask` with a person's token
-and `{ forge, app, thread, wide, text, brief, readers }`, then read or follow the record.
+and `{ forge, app, thread, wide, text, brief }`, then read or follow the record.

@@ -35,12 +35,68 @@ test("what is due is done once, as its owner, and the record says how it went", 
   assert.deepEqual(await chores(), ["Take the bins out"]);
 });
 
+// A chore that the first test's automation made, and a move on it that somebody who only takes part may not make.
+const BINS = "auto-bins-1";
+const notCys = (over = {}) => ({ move_name: "drop", thing: BINS, input: "{}", ...over });
+
 test("an owner who may not do the thing has it fail, with the reason on the record", async () => {
-  assert.equal((await move(cy, "cy-bins", "create", plan(Date.now() + 500, { input: JSON.stringify({ title: "Not Cy's to add" }) }))).http, 200);
+  assert.equal((await move(cy, "cy-bins", "create", plan(Date.now() + 500, notCys()))).http, 200);
   const f = await ended("cy-bins");
   assert.equal(f.history[0].outcome, "failed");
   assert.ok(f.history[0].said.length > 0);
-  assert.ok(!(await chores()).includes("Not Cy's to add"));
+  assert.equal((await up.read(ada(), "Chore", BINS, "chores")).fields.status, "Open", "and the chore is as it was");
+});
+
+test("the move is made with a token for that one move, so it does what it names and nothing else", async () => {
+  assert.equal((await move(bob, "drops", "create", plan(Date.now() + 300, { move_name: "finish", thing: BINS, input: "{}" }))).http, 200);
+  assert.equal((await ended("drops")).history[0].outcome, "ok");
+  assert.equal((await up.read(ada(), "Chore", BINS, "chores")).fields.status, "Done");
+  assert.equal((await move(bob, "undo", "create", plan(Date.now() + 300, { move_name: "reopen", thing: BINS, input: "{}" }))).http, 200);
+  assert.equal((await ended("undo")).history[0].outcome, "ok");
+});
+
+test("said plainly, as an agent says it, its times are worked out for it", async () => {
+  const says = (over = {}) => ({ title: "Plain", text: "", apps: [], every: "day", at: "09:00", zone: "America/New_York", app: "chores", record: "Chore", move_name: "add", input: JSON.stringify({ title: "Plainly" }), ...over });
+  assert.equal((await move(bob, "plain", "schedule", says())).http, 200);
+  const f = await until("its times being worked out", async () => { const now = await read(ada, "plain"); return !now.unplanned && now; });
+  assert.deepEqual([f.status, f.does, f.apps, f.zone, f.wall], ["Active", "make_move", ["chores"], "America/New_York", true]);
+  const there = new Intl.DateTimeFormat("en-GB", { timeZone: "America/New_York", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(f.next));
+  assert.equal(there, "09:00", "the next run is at nine on the wall there");
+  assert.ok(f.next > Date.now() && f.next <= Date.now() + 24 * 60 * MINUTE);
+  assert.ok(f.s1_at > Date.now(), "with that zone's next clock change");
+  assert.equal(JSON.parse(f.plan).kind, "daily", "and the page reads it as one it made itself");
+
+  // Some days of a week, at an offset from UTC in place of a zone.
+  assert.equal((await move(bob, "plain", "reschedule", says({ every: "week", days: ["mon", "thu"], zone: undefined, offset: 120 }))).http, 200);
+  const week = await until("its new times", async () => { const now = await read(ada, "plain"); return !now.unplanned && now; });
+  const wall = new Date(week.next + 120 * MINUTE);
+  assert.deepEqual([wall.getUTCHours(), wall.getUTCMinutes(), [1, 4].includes(wall.getUTCDay())], [9, 0, true]);
+  assert.equal(week.cycle.reduce((sum, gap) => sum + gap, 0), 7 * 24 * 60 * MINUTE, "its gaps go round a week");
+
+  // Once, a moment from now: it runs.
+  const soon = new Date(Date.now() + 2 * MINUTE);
+  assert.equal((await move(bob, "plain", "reschedule", says({ every: "once", at: `${soon.toISOString().slice(0, 16)}`, zone: "UTC" }))).http, 200);
+  const once = await until("its one time", async () => { const now = await read(ada, "plain"); return !now.unplanned && now; });
+  assert.equal(once.next, Math.floor(soon.getTime() / MINUTE) * MINUTE);
+  assert.equal(once.cycle.length, 0);
+
+  // What is no time stops it, and says what is wrong.
+  assert.equal((await move(bob, "odd", "schedule", says({ at: "teatime" }))).http, 200);
+  const odd = await until("it saying that this is no time", async () => { const now = await read(ada, "odd"); return now.status === "Blocked" && now; });
+  assert.ok(odd.why.length > 0);
+  assert.notEqual((await move(bob, "bad", "schedule", says({ every: "fortnight" }))).http, 200);
+  for (const id of ["plain", "odd"]) assert.equal((await move(bob, id, "remove")).http, 200);
+});
+
+test("one that was said plainly runs when its time comes", async () => {
+  // The next whole minute, in UTC: at most a minute away.
+  const at = new Date(Math.floor(Date.now() / MINUTE) * MINUTE + MINUTE + (new Date().getUTCSeconds() > 50 ? MINUTE : 0));
+  const hhmm = at.toISOString().slice(11, 16);
+  assert.equal((await move(bob, "soon", "schedule", { title: "Soon", text: "", apps: [], every: "once", at: hhmm, offset: 0, app: "chores", record: "Chore", move_name: "add", input: JSON.stringify({ title: "Said plainly" }) })).http, 200);
+  const f = await until("it running at its time", async () => { const now = await read(ada, "soon"); return now.history.length >= 1 && now.state === "Idle" && now; }, 130_000);
+  assert.equal(f.history[0].outcome, "ok", JSON.stringify(f.history));
+  assert.ok(f.history[0].at >= at.getTime(), "and not before it");
+  assert.ok((await chores()).includes("Said plainly"));
 });
 
 test("what came due many times while nothing ran is done once, and the next is ahead", async () => {
@@ -177,9 +233,9 @@ test("an owner who may no longer make automations has theirs stop, and the recor
 });
 
 test("one that repeats and keeps failing stops, and starts again when its owner changes it", async () => {
-  // Cy may not add a chore, so each firing fails. Run by hand here: the clock's own firings are a minute apart.
+  // Cy may not drop a chore, so each firing fails. Run by hand here: the clock's own firings are a minute apart.
   const far = Date.now() + 60 * MINUTE;
-  assert.equal((await move(cy, "stuck", "create", plan(far, { cycle: [60 * MINUTE] }))).http, 200);
+  assert.equal((await move(cy, "stuck", "create", plan(far, notCys({ cycle: [60 * MINUTE] })))).http, 200);
   let f;
   for (let n = 1; (f = await read(cy, "stuck")).status === "Active"; n++) {
     assert.ok(n <= 20, "it went on failing without stopping");
@@ -192,8 +248,14 @@ test("one that repeats and keeps failing stops, and starts again when its owner 
   assert.ok(f.why.length > 0, "and it says why");
   assert.notEqual((await move(cy, "stuck", "run_now")).http, 200);
   // Changed, it is on again.
-  assert.equal((await move(cy, "stuck", "edit", plan(far, { cycle: [60 * MINUTE] }))).http, 200);
+  assert.equal((await move(cy, "stuck", "edit", plan(far, notCys({ cycle: [60 * MINUTE] })))).http, 200);
   assert.deepEqual([(f = await read(cy, "stuck")).status, f.why], ["Active", ""]);
+  // And it is given as many tries again: one more failure does not stop it at once.
+  const before = f.history.length;
+  assert.equal((await move(cy, "stuck", "run_now")).http, 200);
+  f = await until("it failing once more", async () => { const now = await read(cy, "stuck"); return now.state === "Idle" && now.history.at(-1).n > f.n && now; });
+  assert.ok(before > 0);
+  assert.deepEqual([f.status, f.history.at(-1).outcome], ["Active", "failed"]);
   // A run that goes well in between starts the count again: Bob may add a chore.
   assert.equal((await move(bob, "mends", "create", plan(far, { cycle: [60 * MINUTE], record: "Nothing" }))).http, 200);
   assert.equal((await move(bob, "mends", "run_now")).http, 200);

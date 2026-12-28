@@ -10,9 +10,14 @@ forge installs a copy under Manage, and an agent may change that copy.
 - One automation: pause, resume, run now, change, remove, when it is next due, whom it runs as, what it may touch,
   and the last twenty times it ran, each with its outcome and what was said.
 - A form: a name, a prompt for the agent or a move (app, type of record, move, its input as JSON), and when: once,
-  every few minutes or hours, every day at a time, or on some days of the week at a time.
-- A widget for the home screen, "Coming up": the next four, and a line when something needs a look (one of yours
-  that stopped or failed, or for an admin one that waits for a yes).
+  every few minutes or hours, every day at a time, or on some days of the week at a time. Where the shell can
+  read an app's record types and moves (`molten.describe`), they are picked from lists and the JSON starts with
+  the move's fields; otherwise they are typed. A move that the node would refuse right now is said so when it is
+  saved, with the node's reason, and a second press of Save keeps it anyway.
+- A widget for the home screen, "Coming up": the next four, each with its owner's name if it is not yours, and a
+  line when something needs a look (one of yours that stopped or failed, or for an admin one that waits for a
+  yes).
+- An admin who pauses somebody else's automation is asked first, since only its owner can start it again.
 
 Everyone in the forge reads every automation. A participant, an editor or an admin makes them. An automation is
 its owner's alone to change, run and resume. Its owner and any admin may pause or remove it.
@@ -21,7 +26,7 @@ its owner's alone to change, run and resume. Its owner and any admin may pause o
 
 "Make a move" asks for an app, a type of record, a move and what the move is given, as JSON. These make a new
 record each time, so "Which record" stays empty. The automation runs as its owner, so the move has to be one the
-owner may make: a participant's `Chore.add` is refused, and "What happened" says so.
+owner may make: a participant's `Chore.drop` is refused, and "What happened" says so in the node's own words.
 
 | App | Type of record | Move | With what |
 | --- | --- | --- | --- |
@@ -45,14 +50,15 @@ node fires a timer as whoever armed it, with what that person holds at that mome
   somebody's automation cannot start it again as themselves.
 - **Losing the right.** If the owner may no longer make automations here (they left the forge, or became a
   viewer), the node refuses the firing, and the automaton itself then makes `blocked` on the record (the timer's
-  `refused` move), which sets the automation to `Blocked` with a plain reason. The owner resumes it when they may
+  `refused` move, which is given the node's reason as `why`), which sets the automation to `Blocked` and keeps
+  that reason. The owner resumes it when they may
   again. The page shows it, and so does the widget.
 - **A firing does nothing by itself.** `fire` only says that a run is due (`state: Due`). Whoever takes it up says
   so first (`began`), does it as the owner, and says how it went (`settled`). One firing is open at a time.
   - A **move** is made by the tender ([`apps/automations/tender.mjs`](../apps/automations/tender.mjs)), a small
     process that holds the runner's tokens. It asks the gateway for a token for the owner's agent in the one app
-    the move is in, and makes the move with it, so the node judges it by what the owner may do then. A refusal is
-    the firing's outcome, in words.
+    the move is in, held to that one move (`"moves": ["<app>/<Record>.<move>"]`), and makes the move with it, so
+    the node judges it by what the owner may do then. A refusal is the firing's outcome, in the node's words.
   - A **prompt** is a model run ([model-runs.md](model-runs.md)) in a thread of the automation's own
     (`auto-<id>`), so each run is told what the earlier ones did. The tender asks for it as the owner
     (`Run.ask_for`, which only the runner's role may make), whether the owner has Molten open or not, and tells
@@ -65,18 +71,62 @@ node fires a timer as whoever armed it, with what that person holds at that mome
 - **Time zones.** The node knows only UTC, so the page works the schedule out in the person's own zone and gives
   the record the first instant, the gaps from one run to the next (which repeat, so "Mon, Wed, Fri at 9" is three
   gaps) and the next two times that zone's clocks change. With those the record keeps "9 on the wall" across a
-  clock change by itself. The page renews the two clock changes whenever the owner looks at it, so this holds for
-  as long as the owner opens Molten about once a year. Somebody in another zone sees the schedule with its zone
+  clock change by itself. A clock change is used once (`fire` zeroes `s1_by` or `s2_by` after applying it). The
+  page renews the two clock changes whenever the owner looks at it (`retune`), and the tender, which holds the
+  runner's role, writes the next two of `zone` once `s1_at` has passed, so this holds for an owner who never
+  looks. A daily time inside the hour that a clock change skips runs an hour early on that one night: the node's
+  timers count in UTC and do not know that the wall time is missing. Somebody in another zone sees the schedule with its zone
   named, and the next run in their own time.
 - **What it may touch.** A move touches the one app it names. A prompt names the apps it is limited to, or the
-  whole forge. One that reaches the whole forge waits (`Waiting`) until an admin says yes (`approve`), and waits
-  again after any change to it. An admin's own is approved as they save.
+  whole forge. One that reaches the whole forge waits (`Waiting`) until an admin says yes, and waits again after
+  any change to it. An admin's own is approved as they save.
+- **The yes.** Where the forge has Requests and the shell has `molten.requests.raise`, the owner's page asks the
+  forge's admins there: an approval of the one move `Automation.approve {"rev": n}` on this automation
+  ([requests.md](requests.md), "An approval of a move"), which waits in every admin's inbox for a week. The page
+  notes the ask (`sought`) and links to it. When it ends the courier tells `Automation.decided`, which makes the
+  move itself: Approve sets it `Active` (`approved_via` is the request), Decline pauses it with the reason, and
+  an ask that lapsed or was taken back leaves it waiting, with "Ask the admins" on its page again. `decided`
+  counts only what was asked of admins about the automation as it is now: `rev` counts up with every change.
+  Without Requests, and always beside it, an admin says yes or no on the automation's own page (`approve` with
+  the `rev` they saw, `decline`), and the widget tells them that one waits.
+- **Changing one** (`edit`, `reschedule`) leaves one that its owner paused paused, and a finished one-off
+  finished unless its new time is ahead. `pause` by someone other than the owner sets `why`.
+- **Failing again and again.** Once five runs in a row have failed (`streak`; ones that were passed over do not
+  count), a repeating automation stops (`Blocked`, with a `why`) and its timer is cancelled. `edit` or `resume`
+  by its owner starts it again with the count at nothing.
+
+## Said plainly: `schedule`
+
+`create` and `edit` take what a browser counted: the first instant, the gaps, the clock changes. Whoever has no
+browser to count in, an agent most of all, says it plainly with `Automation.schedule` (and `reschedule` to change
+one):
+
+```json
+{ "title": "Morning tidy", "text": "Look over the open chores and add what is missing.", "apps": ["chores_home"],
+  "every": "week", "at": "09:00", "days": ["mon", "thu"], "zone": "Europe/Berlin" }
+```
+
+| Input | What it is |
+| --- | --- |
+| `title`, `text`, `apps` | Its name, what the agent is asked, and the apps it is limited to (`[]` is the whole forge, which waits for an admin) |
+| `every`, `at` | `"day"`, `"week"` or `"once"`, and the time on the wall: `"09:00"`, or for once also `"2027-03-01T17:30"` (a bare time is its next occurrence) |
+| `days` | Optional, for a week: `"mon"` to `"sun"` |
+| `zone` or `offset` | Optional: an IANA zone, or the minutes the wall is ahead of UTC (`-300`). With neither it is the zone of its owner's other automations, or the install's |
+| `app`, `record`, `move_name`, `thing`, `input` | Optional: a move in place of a prompt, as on the form. `apps` is then that one app |
+| `moves` | Optional: the moves a prompt's agent is held to, each as `app/Record.move` |
+
+The record is `unplanned` until the tender has worked the instants out in that zone (`planned`, within a few
+seconds; the owner's page does it where no tender runs and the zone is the browser's), or has said why it is no
+time (`unplannable`, which stops it with the reason). The clock is armed by its owner all the same, as every
+clock is, and looks again every five seconds until then. From there on it is an automation like any other, and
+its owner changes it in the form. Every few minutes or hours is still `create`'s.
 
 ## Limits that are worth knowing
 
 - **Limiting a prompt to some apps is a wall where the tender starts it.** The run is held to those apps
   (`Run.only`): its agent reaches no other and builds none. A run that a browser starts, on a Molten without
-  `ask_for`, is only told which apps to keep to. The move path is held either way: its token is for the one app.
+  `ask_for`, is only told which apps to keep to. The move path is held either way: its token is for the one app
+  and the one move.
 - The app's template says `wide: true`, so installing it asks an admin to let its agent act across the forge.
   Without that yes every prompt fails and says so.
 - Whoever may deploy a new version of a forge's copy (its admins) could write one that names somebody else as an
@@ -86,21 +136,15 @@ node fires a timer as whoever armed it, with what that person holds at that mome
 
 ## Seams
 
-What this app would like from the parts of Molten it does not own. Each has a fallback that is what runs today.
-Three are done: the stack starts the tender (`scripts/dev.mjs`), a run can be asked for somebody who is not
-there (`Run.ask_for`), and such a run is held to the automation's apps (`Run.only`).
+What this app uses from the parts of Molten it does not own, each found by looking for it, with a fallback:
 
-1. **Approval through Requests** (`apps/requests`, the bridge). When an automation waits for a yes and its owner
-   is no admin, the page calls, if the bridge has it:
-   `molten.requests.raise({ kind: "perform", title, body, voters: "admin", about: { record: "Automation", id, move: "approve", input: {} } })`.
-   The answer this app expects is the move itself: the admin who says yes makes `Automation.approve` on this app
-   as themselves, exactly as a refused agent move is approved today. `decline` is the no. Until then an admin says
-   yes or no on the automation's own page, and the widget tells them that one waits.
-2. **Narrowing to moves.** The kernel can hold a token to named moves (`only_moves`) and stand a record behind it
-   (`delegation_in`). An automation could carry `moves: ["chores/Chore.add"]` and the tender (or the runner, for
-   a prompt) would ask the gateway for a token with `only_moves` set to them and `delegation_in` pointing at
-   `<copy>/Automation/<id>.owner`, so that removing the automation ends the token. `/auth/agent` takes neither
-   today.
+- `molten.requests.raise(input)` for the yes of the forge's admins (above). Without it, or without Requests in the
+  forge, the yes is given on the automation's page.
+- `molten.describe(app)` for the lists of record types and moves, and `molten.can` with an `app` for whether a
+  move would be made now. Without them the names are typed and a mistake shows at the first firing.
+- `Run.ask_for` for a prompt with nobody there, and `moves` in its input for the moves the run is held to: the
+  tender asks Molten's own automaton (`/api/authorize`) whether it takes each. Without `ask_for` the owner's
+  browser starts the run; without `moves` in it a prompt's `moves` are kept and not yet enforced.
 
 ## Running it by itself
 

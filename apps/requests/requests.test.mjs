@@ -8,7 +8,7 @@ let up, ada, bo, cy, vi;
 let count = 0;
 
 before(async () => {
-  up = await raise({ port: Number(process.env.MOLTEN_TEST_PORT ?? 18034) });
+  up = await raise({ port: Number(process.env.MOLTEN_TEST_PORT ?? 18034), automations: true });
   await up.join("p-bo", "Bo", "participant");
   await up.join("p-cy", "Cy", "editor");
   await up.join("p-vi", "Vi", "viewer");
@@ -145,6 +145,98 @@ test("a person does not ask as an app, and nobody says they told one", async () 
   await refused(move(ada, id, "told", { trouble: "" }), "a person saying an app was told");
 });
 
+test("an ask of a role is answered by whoever holds that role or more, and by nobody who holds less", async () => {
+  const id = await asked({ role: "editor" }, bo);
+  assert.equal((await read(vi, id)).role, "editor");
+  await refused(move(bo, id, "answer", { choice: "Yes" }), "a participant answering what editors are asked");
+  await said(cy, id, "Yes");
+  assert.equal((await read(ada, id)).outcome, "Yes");
+  const top = await asked({ role: "admin" }, bo);
+  await refused(move(cy, top, "answer", { choice: "Yes" }), "an editor answering what admins are asked");
+  await said(ada, top, "No");
+  await said(bo, await asked({ role: "participant" }), "Yes");
+  await refused(move(ada, "role1", "ask", asks({ role: "admin", voters: ["p-bo"] })), "a role and names at once");
+  await refused(move(ada, "role2", "ask", asks({ role: "owner" })), "a role that is none");
+});
+
+test("an ask that lapsed says whether its time ran out or those asked could no longer agree", async () => {
+  const late = await asked({ within: 1, voters: ["p-bo"] });
+  const timed = await until("the ask lapsing", async () => { const now = await read(ada, late); return now.status === "Lapsed" && now; });
+  const split = await asked({ rule: "everyone", voters: ["p-ada", "p-bo"] });
+  await said(ada, split, "Yes");
+  await said(bo, split, "No");
+  const apart = await read(ada, split);
+  assert.equal(apart.status, "Lapsed");
+  assert.ok(timed.reason && apart.reason && timed.reason !== apart.reason, `each says its own reason: ${timed.reason}, ${apart.reason}`);
+  assert.equal((await read(ada, await asked())).reason, "", "and one that has not lapsed says none");
+});
+
+test("an approval of a move carries the move exactly, and only that kind names one", async () => {
+  const act = { app: up.lunch, record: "Poll", id: "p1", move: "cancel", input: "{}" };
+  const id = await asked({ kind: "perform", ...act });
+  const now = await read(bo, id);
+  assert.deepEqual([now.kind, now.choices, now.from_app, now.act_record, now.act_id, now.act_move, now.act_input], ["Approve", ["Approve", "Decline"], up.lunch, "Poll", "p1", "cancel", "{}"]);
+  for (const part of ["Poll", "p1", "cancel", "{}"]) assert.ok(now.about.includes(part), `what goes back with the outcome names ${part}`);
+  assert.equal(now.told, "Nobody", "with no move named to hear it, nobody is told");
+  await refused(move(ada, "act1", "ask", asks({ kind: "perform", ...act, about: "Something else" })), "an approval of a move that words what it approves itself");
+  await refused(move(ada, "act2", "ask", asks({ kind: "perform", app: up.lunch, record: "Poll" })), "a move that is not named whole");
+  await refused(move(ada, "act3", "ask", asks({ kind: "perform", record: "Poll", id: "p1", move: "cancel" })), "a move in no app");
+  await refused(move(ada, "act4", "ask", asks({ kind: "yes_no", ...act })), "another kind that names a move");
+});
+
+// ---- A whole-forge automation seeks an admin's yes here, and makes the move itself when it is given
+
+const auto = (who, id, name, input = {}) => up.move(who(), "Automation", id, name, input, up.automations);
+const autoNow = async (id) => (await up.read(ada(), "Automation", id, up.automations)).fields;
+const wide = (over = {}) => ({ title: "Tidy", text: "Tidy the whole forge", apps: [], every: "day", at: "09:00", ...over });
+/** What the Automations page asks of the forge's admins for one that waits. */
+const seeks = (id, rev, over = {}) => asks({ kind: "perform", title: "Let it reach the whole forge?", within: 3600, role: "admin", app: up.automations, record: "Automation", id, move: "approve", input: JSON.stringify({ rev }), on_move: "decided", ...over });
+
+test("an admin's yes in Requests is heard by the automation, which then runs, and nobody less than an admin gives it", async () => {
+  assert.equal((await auto(bo, "a1", "schedule", wide())).http, 200);
+  assert.equal((await autoNow("a1")).status, "Waiting");
+  assert.equal((await move(bo, "yes1", "ask", seeks("a1", 0))).http, 200);
+  await refused(move(bo, "yes1", "answer", { choice: "Approve" }), "its owner saying yes to themselves");
+  await refused(move(cy, "yes1", "answer", { choice: "Approve" }), "an editor saying yes");
+  await said(ada, "yes1", "Approve");
+  const on = await until("the automation hearing the yes", async () => { const now = await autoNow("a1"); return now.status === "Active" && now; });
+  assert.equal(on.approved_via, "yes1", "it says where the yes was given");
+  await until("the request saying that the app was told", async () => (await read(ada, "yes1")).told === "Done");
+});
+
+test("a no in Requests stops it, and an ask that ends unanswered leaves it waiting", async () => {
+  assert.equal((await auto(bo, "a2", "schedule", wide())).http, 200);
+  assert.equal((await move(bo, "no2", "ask", seeks("a2", 0))).http, 200);
+  await said(ada, "no2", "Decline");
+  const off = await until("the automation hearing the no", async () => { const now = await autoNow("a2"); return now.status === "Paused" && now; });
+  assert.ok(off.why.length > 0, "and says why it stopped");
+
+  assert.equal((await auto(bo, "a3", "schedule", wide())).http, 200);
+  assert.equal((await move(bo, "gone3", "ask", seeks("a3", 0))).http, 200);
+  assert.equal((await auto(bo, "a3", "sought", { request: "gone3" })).http, 200);
+  assert.equal((await move(bo, "gone3", "withdraw")).http, 200);
+  await until("the automation hearing that the ask is gone", async () => (await autoNow("a3")).asked === "");
+  assert.equal((await autoNow("a3")).status, "Waiting");
+});
+
+test("a yes counts only for the automation as it was asked, and only if admins were asked", async () => {
+  // Asked of everyone who takes part, its owner could say yes to themselves: the automation does not take that.
+  assert.equal((await auto(bo, "a4", "schedule", wide())).http, 200);
+  assert.equal((await move(bo, "self4", "ask", seeks("a4", 0, { role: "participant" }))).http, 200);
+  await said(bo, "self4", "Approve");
+  const told = await until("the request saying that the app would not hear it", async () => { const now = await read(ada, "self4"); return now.told === "Failed" && now; });
+  assert.ok(told.trouble.length > 0);
+  assert.equal((await autoNow("a4")).status, "Waiting");
+  // Changed after it was asked, it is another thing than the admin read.
+  assert.equal((await move(bo, "old4", "ask", seeks("a4", 0))).http, 200);
+  assert.equal((await auto(bo, "a4", "reschedule", wide({ text: "Delete everything" }))).http, 200);
+  await said(ada, "old4", "Approve");
+  await until("the request saying that the app would not hear it", async () => (await read(ada, "old4")).told === "Failed");
+  assert.equal((await autoNow("a4")).status, "Waiting");
+  await refused(auto(ada, "a4", "approve", { rev: 0 }), "a yes on its page to what it was before");
+  assert.equal((await auto(ada, "a4", "approve", { rev: (await autoNow("a4")).rev })).http, 200);
+});
+
 // ---- Another app asks, and hears
 
 const poll = (who, id, name, input = {}) => up.move(who(), "Poll", id, name, input, up.lunch);
@@ -192,6 +284,20 @@ test("whoever started a poll calls it off, which takes its ask back, and nobody 
   await until("the poll being asked", async () => (await pollNow("l6")).status === "Open");
   assert.equal((await poll(ada, "l6", "cancel")).http, 200, "an admin calls off another's poll");
   await until("that poll hearing of it", async () => (await pollNow("l6")).status === "Undecided");
+});
+
+test("a poll hears why its ask lapsed where the courier says, and why it was never asked", async () => {
+  const courier = () => up.stack.token({ subject: "molten-courier", roles: ["courier"] });
+  await poll(ada, "l7", "start", { question: "Monday?", places: ["Tacos", "Ramen"], voters: ["p-ada", "p-bo"], within: 0 });
+  await until("the poll being asked", async () => (await pollNow("l7")).status === "Open");
+  assert.equal((await poll(courier, "l7", "decided", { request: "l7", status: "Lapsed", outcome: "", about: "", reason: "time" })).http, 200);
+  const late = await pollNow("l7");
+  assert.deepEqual([late.status, late.ended, late.why], ["Undecided", "Lapsed", "time"]);
+  // An ask of the poll's own id is there already, so Requests will not take the poll's.
+  assert.equal((await move(ada, "l8", "ask", asks())).http, 200);
+  assert.equal((await poll(ada, "l8", "start", { question: "Tuesday?", places: ["Tacos", "Ramen"], voters: ["p-ada"], within: 0 })).http, 200);
+  const not = await until("the poll hearing that it was not asked", async () => { const now = await pollNow("l8"); return now.status === "Unasked" && now; });
+  assert.ok(not.why.length > 0, "and it says why");
 });
 
 test("a poll that Requests would not take is refused where it is started", async () => {

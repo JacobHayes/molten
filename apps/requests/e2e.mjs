@@ -15,11 +15,11 @@ import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { chromium } from "playwright";
-import { raise } from "./dev.mjs";
+import { raise, until } from "./dev.mjs";
 
 const shots = process.env.MOLTEN_SHOTS;
 if (shots) mkdirSync(shots, { recursive: true });
-const up = await raise({ port: Number(process.env.MOLTEN_E2E_PORT ?? 18050) });
+const up = await raise({ port: Number(process.env.MOLTEN_E2E_PORT ?? 18050), automations: true });
 let browser;
 const step = (text) => console.log(`ok  ${text}`);
 const HOME = `${up.stack.url.gateway}/apps/molten/ui/#/f/home`;
@@ -267,6 +267,46 @@ try {
   await up.join("p-di", "Di", "participant");
   await asking.locator("#people").getByLabel("Di").waitFor({ timeout: 5000 });
   step("somebody who joins the forge is in an open form's list of people without a reload");
+
+  // ---- The question has a most, which the form says as it comes near
+  const count = asking.locator("#title-count");
+  assert.ok(await count.isHidden(), "a short question is not counted at the person");
+  await asking.getByLabel("What do you ask?").fill("x".repeat(130));
+  await count.waitFor();
+  assert.equal((await asking.getByLabel("What do you ask?").inputValue()).length, 120);
+  const full = await count.innerText();
+  await asking.getByLabel("What do you ask?").fill("x".repeat(110));
+  assert.notEqual(await count.innerText(), full, "and at the most it says so");
+  await asking.getByLabel("What do you ask?").fill("");
+  await asking.getByRole("button", { name: "Not now" }).click();
+  step("a question near its 120 characters shows how many it has, and says when that is the most");
+
+  // ---- An approval of one exact move, asked of the forge's admins: what Automations asks for one that reaches the whole forge
+  const made = await up.move(up.person("p-bo"), "Automation", "tidy", "schedule", { title: "Tidy up", text: "Tidy every app", apps: [], every: "day", at: "09:00" }, up.automations);
+  assert.equal(made.http, 200, JSON.stringify(made));
+  const sought = await up.move(up.person("p-bo"), "Request", "yes-tidy", "ask", { kind: "perform", title: "Let Tidy up reach the whole forge?", body: "Bo wants this automation to act as them in every app.", about: "", choices: [], rule: "first", need: 0, voters: [], fallback: "", within: 3600,
+    role: "admin", app: up.automations, record: "Automation", id: "tidy", move: "approve", input: JSON.stringify({ rev: 0 }), on_move: "decided" }, up.requests);
+  assert.equal(sought.http, 200, JSON.stringify(sought));
+  await inbox(ada);
+  const yes = waiting(ada, "Let Tidy up reach the whole forge?");
+  await yes.waitFor();
+  const exact = await yes.locator(".about pre").innerText();
+  for (const part of ["Automation", "approve", "tidy", '{"rev":0}']) assert.ok(exact.includes(part), `the move is shown exactly: ${part}`);
+  await inbox(bo);
+  await open(bo, "Let Tidy up reach the whole forge?").waitFor();
+  assert.equal(await open(bo, "Let Tidy up reach the whole forge?").locator(".choices button").count(), 0, "whoever asked the admins does not answer for them");
+  await inbox(cy);
+  await stage(cy).locator("#none, #waiting [data-request]").first().waitFor();
+  assert.equal(await stage(cy).locator('[data-title="Let Tidy up reach the whole forge?"]').count(), 0, "an ask of the admins is not shown to an editor");
+  await shot(ada, "17-desk-approve-move");
+  await yes.getByRole("button", { name: "Approve" }).click();
+  await ended(ada, "Let Tidy up reach the whole forge?").and(stage(ada).locator('[data-outcome="Approve"]')).waitFor();
+  await until("the automation making the move it was approved for", async () => (await up.read(up.person(up.ada), "Automation", "tidy", up.automations)).fields.status === "Active");
+  // The move's own record is a step away.
+  await ended(ada, "Let Tidy up reach the whole forge?").locator("summary").click();
+  await ended(ada, "Let Tidy up reach the whole forge?").getByRole("button", { name: /See it in/ }).click();
+  await stage(ada).locator('#detail-view[data-automation="Tidy up"][data-status="Active"]').waitFor();
+  step("an approval of one exact move is shown to the admins it is asked of and to nobody less, and the app that asked makes the move once it is given");
 
   // ---- How it looks, where pictures are wanted
   if (shots) {

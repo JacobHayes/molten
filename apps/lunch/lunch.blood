@@ -35,6 +35,10 @@ pub struct Poll {
     // How its request ended when no place was agreed on: "Lapsed" or "Withdrawn". "" otherwise.
     @temper.initial("")
     pub ended: String,
+    // Why: of one that lapsed, "time" or "unreachable" as Requests says it; of one that was never asked, the
+    // words Requests refused it with.
+    @temper.initial("")
+    pub why: String,
 }
 
 @derive(temper.Transitions)
@@ -61,7 +65,7 @@ impl Poll {
             kind: "pick", title: question, body: "", about: "", choices: places, rule: "majority", need: 0, voters: voters,
             fallback: "", within: within, on_record: "Poll", on_id: as_text(ctx.own_id()), on_move: "decided",
         }, applied: "asked", failed: "not_asked")
-        Poll { status: PollStatus.Asking, question: question, places: places, by: ctx.user(), voters: voters, place: "", ended: "" }
+        Poll { status: PollStatus.Asking, question: question, places: places, by: ctx.user(), voters: voters, place: "", ended: "", why: "" }
     }
 
     @temper.action
@@ -72,13 +76,15 @@ impl Poll {
         self.status = PollStatus.Open
     }
 
-    // The forge has no Requests app, or it would not take the question.
+    // The forge has no Requests app, or it would not take the question: `why` is what the node or Requests said,
+    // which a `failed` move is given when it takes an input of that name.
     @temper.action
-    pub fn not_asked(mut self, ctx: temper.Context) {
+    pub fn not_asked(mut self, why: String, ctx: temper.Context) {
         if self.status != PollStatus.Asking || !ctx.by_effect_answer() {
             fail "Only the answer to its own asking ends a poll this way."
         }
         self.status = PollStatus.Unasked
+        self.why = why
     }
 
     // Calling a poll off takes its request back. Requests then says `Withdrawn` to `decided`, which ends the poll.
@@ -106,8 +112,9 @@ impl Poll {
     }
 
     // What the request came to: `status` is Settled, Lapsed or Withdrawn, and `outcome` the place they agreed on.
+    // `reason` says why one lapsed, where the courier hands it on: "time" or "unreachable".
     @temper.action
-    pub fn decided(mut self, request: String, status: String, outcome: String, about: String, ctx: temper.Context) {
+    pub fn decided(mut self, request: String, status: String, outcome: String, about: String, reason: Option<String>, ctx: temper.Context) {
         if self.status != PollStatus.Open && self.status != PollStatus.Asking {
             fail "This poll is over."
         }
@@ -119,6 +126,10 @@ impl Poll {
             self.status = PollStatus.Decided
         } else {
             self.ended = if status == "Withdrawn" { "Withdrawn" } else { "Lapsed" }
+            self.why = match reason {
+                Some(said) => said,
+                None => "",
+            }
             self.status = PollStatus.Undecided
         }
     }

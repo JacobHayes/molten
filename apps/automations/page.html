@@ -83,13 +83,13 @@
         <label>What the agent is asked<textarea name="text" maxlength="4000" placeholder="Look over the open chores and add what is missing for the week."></textarea></label>
       </div>
       <div id="does-move" hidden style="display: grid; gap: var(--space-3);">
-        <p class="quiet">For when you know an app's record types and moves by name. If you do not, ask the agent instead: it finds them itself.</p>
+        <p class="quiet" id="move-says">For when you know an app's record types and moves by name. If you do not, ask the agent instead: it finds them itself.</p>
         <label>In which app<select name="app"></select><input name="app_text" maxlength="96" placeholder="chores" hidden aria-label="In which app"></label>
         <div class="pair">
-          <label>Type of record<input name="record" maxlength="64" placeholder="Chore"></label>
-          <label>Move<input name="move_name" maxlength="64" placeholder="add"></label>
+          <label for="record-text">Type of record<select name="record_pick" id="record-pick" hidden></select><input name="record" id="record-text" maxlength="64" placeholder="Chore"></label>
+          <label for="move-text">Move<select name="move_pick" id="move-pick" hidden></select><input name="move_name" id="move-text" maxlength="64" placeholder="add"></label>
         </div>
-        <label>Which record (empty for a new one each time)<input name="thing" maxlength="96"></label>
+        <label><span id="thing-label">Which record (empty for a new one each time)</span><input name="thing" maxlength="96"></label>
         <label>With what, as JSON<textarea name="input" maxlength="4000" class="mono" spellcheck="false" autocapitalize="off" placeholder='{ "title": "Take the bins out" }'></textarea></label>
       </div>
 
@@ -231,8 +231,8 @@
   let runs = new Map();
   let tender = null; // what the tender said of this forge: { apps, unattended }, or null where none runs
   let open = null;   // the automation that is looked at
-  /** Why something was refused, in words: the node's own for "nothing lets you" say little to a person. */
-  const refusal = (error, otherwise) => (error?.status === 403 || /NoMatchingPermit/.test(`${error?.code} ${error?.why}`) ? "You may not do that in this forge now. Its admins decide who may." : error?.why ?? otherwise);
+  /** Why something was refused: the node says it in a sentence of its own. */
+  const refusal = (error, otherwise) => error?.why ?? otherwise;
   const fail = (error) => { $("error").textContent = refusal(error, "That did not work."); $("error").hidden = false; };
   /** Whether somebody may still have automations run here: not one who only looks on, nor one who left. */
   const takesPart = (id) => ["participant", "editor", "admin"].includes(me.people[id]?.role);
@@ -243,13 +243,13 @@
   /** Whether a prompt is started from its owner's browser, which it is until something may start one with nobody there. */
   const fromBrowser = (f) => f.does === "prompt" && !tender?.unattended;
   /** One that reaches the whole forge and has no admin's yes: it does not run, by the clock or by hand. */
-  const unapproved = (f) => f.apps.length === 0 && !f.approved_by;
+  const unapproved = (f) => f.apps.length === 0 && !f.approved_by && !f.approved_via;
   const repeats = (f) => planOf(f).kind !== "once";
-  /** How many of the last runs failed one after another, as the record counts them: at five it stops. */
-  const failedRunning = (f) => f.history.reduce((run, p) => (p.outcome === "failed" ? run + 1 : p.outcome === "ok" ? 0 : run), 0);
-  const stuck = (f) => f.status === "Blocked" && failedRunning(f) >= 5;
+  /** One that stopped because it failed again and again: the record counts the failures since it last went well, or was changed or resumed. */
+  const stuck = (f) => f.status === "Blocked" && (f.streak ?? 0) >= 5;
   /** When one that repeats would next run if it were started now: on its own beat, past what it missed. */
   function nextIfResumed(f) {
+    if (f.unplanned) return null;
     if (!f.cycle.length) return f.next > Date.now() ? f.next : null;
     const total = f.cycle.reduce((sum, gap) => sum + gap, 0);
     let t = f.next + Math.max(0, Math.floor((Date.now() - f.next) / total)) * total;
@@ -301,6 +301,27 @@
     }
   }
 
+  /**
+   * One that was said plainly (`schedule`, as an agent does) has its times worked out by the tender. Where none runs,
+   * its owner's page does it, for a time that is meant in this browser's zone.
+   */
+  const planning = new Set();
+  function planOwn() {
+    if (tender) return;
+    for (const row of rows) {
+      const f = row.fields, key = `${row.id}:${f.rev}`;
+      if (!f.unplanned || !mine(f) || planning.has(key) || (f.zone && f.zone !== ZONE) || (!f.zone && f.offset !== 100000 && f.offset !== -new Date().getTimezoneOffset())) continue;
+      planning.add(key);
+      const days = (f.days ?? []).map((d) => DAYS.findIndex((name) => name.toLowerCase() === String(d).trim().toLowerCase().slice(0, 3))).filter((d) => d >= 0);
+      const clockAt = /^\d{1,2}:\d{2}$/.test(f.at.trim()) ? f.at.trim().padStart(5, "0") : null, start = new Date(f.at).getTime();
+      const plan = f.every === "once" ? { kind: "once", start: clockAt ? schedule({ kind: "daily", time: clockAt })?.first : start } : clockAt && (f.every === "day" ? { kind: "daily", time: clockAt } : { kind: "weekly", time: clockAt, days });
+      const s = plan && (plan.kind !== "weekly" || days.length) && schedule(plan);
+      if (!s || !Number.isFinite(s.first)) continue;
+      const [a, b] = shifts(Date.now());
+      move(row.id, "planned", { plan: JSON.stringify(plan), zone: ZONE, first: s.first, cycle: s.cycle, wall: s.wall, s1_at: a.at, s1_by: a.by, s2_at: b.at, s2_by: b.by }).catch(() => {});
+    }
+  }
+
   // ---- The list
 
   const STATUS = {
@@ -310,6 +331,7 @@
   const last = (f) => f.history.at(-1);
   const does = (f) => (f.does === "prompt" ? `Asks the agent: ${f.text}` : `Makes ${f.record}.${f.move_name} in ${appName(f.app)}`);
   function nextSays(f) {
+    if (f.unplanned && ["Active", "Waiting"].includes(f.status)) return "its times are being worked out";
     if (f.status !== "Blocked" && f.state === "Due") return `due since ${when(f.firing_due)}`;
     if (f.status !== "Blocked" && f.state === "Running") return "working on it now";
     if (doomed(f)) return "stops when it is next due";
@@ -325,13 +347,23 @@
   }
 
   /**
-   * One that waits for a yes: an admin's own is theirs to give. Anybody else's goes to the admins, through the
-   * Requests app where the shell has it (docs/automations.md), and by the button on this page otherwise.
+   * One that waits for a yes: an admin's own is theirs to give. Anybody else's goes to the forge's admins through
+   * its Requests app, where there is one, as an approval of the one move `Automation.approve` on this automation as
+   * it is now (docs/requests.md). When they have answered, the courier tells `Automation.decided`, which makes it.
+   * Without Requests an admin says yes on this page, and the widget tells them that one waits.
    */
-  async function seekYes(id, title, text) {
-    if (admin()) await move(id, "approve").catch(() => {});
-    else await molten.requests?.raise?.({ kind: "perform", title: `Let "${title}" reach the whole forge`, body: `${nameOf(me.viewer.id)} wants this automation to act as them in every app: ${text.slice(0, 300)}`, voters: "admin", about: { record: "Automation", id, move: "approve", input: {} } }).catch(() => {});
+  async function seekYes(id, f) {
+    if (admin()) return move(id, "approve", { rev: f.rev ?? 0 }).catch(() => {});
+    const made = await molten.requests?.raise?.({
+      kind: "perform", title: `Let "${f.title}" reach the whole forge?`.slice(0, 120),
+      body: `${nameOf(me.viewer.id)} wants this automation to act as them in every app of ${me.forge.title}, and to build new ones. ${saysFor(f)}, it asks the agent: ${f.text.slice(0, 600)}`,
+      about: "", choices: [], rule: "first", need: 0, voters: [], fallback: "", within: 7 * 24 * 3600,
+      role: "admin", app: me.app, record: "Automation", id, move: "approve", input: JSON.stringify({ rev: f.rev ?? 0 }), on_move: "decided",
+    }).catch(() => null);
+    if (made?.id) await move(id, "sought", { request: made.id }).catch(() => {});
   }
+  /** The Requests app of this forge, if the shell says it has one. */
+  const requestsApp = () => me.apps?.find((a) => /^requests(_|$)/.test(a.name))?.name;
 
   function drawList() {
     const shown = rows.filter((r) => r.fields.status !== "Removed").sort((a, b) => {
@@ -344,7 +376,8 @@
       const item = el("button", { className: "item", type: "button" },
         el("span", { className: "top" }, el("span", { className: "name", textContent: f.title }), badge(f)),
         // The time of something that happens once and is still to come is said as what is next, not twice.
-        el("p", { className: "line" }, `${planOf(f).kind === "once" && f.status === "Active" ? "Once" : saysFor(f)} · ${nextSays(f)}${mine(f) ? "" : ` · ${nameOf(f.owner)}'s`}`),
+        // What the badge beside the name says already is not said again: that it is paused, stopped or over.
+        el("p", { className: "line" }, [planOf(f).kind === "once" && f.status === "Active" ? "Once" : f.unplanned ? "" : saysFor(f), ["Paused", "Blocked", "Ended"].includes(f.status) && f.state === "Idle" ? "" : nextSays(f), mine(f) ? "" : `${nameOf(f.owner)}'s`].filter(Boolean).join(" · ")),
         f.status === "Blocked" ? el("p", { className: "line said", textContent: f.why }) : last(f) ? outcomeLine(last(f)) : el("p", { className: "line said", textContent: does(f) }));
       Object.assign(item.dataset, { automation: f.title, status: f.status, state: f.state });
       item.dataset.id = row.id;
@@ -355,18 +388,26 @@
 
   // ---- One automation
 
+  const ranNow = new Map(); // automation -> when Run now was last pressed
   function drawDetail(row) {
     const f = row.fields;
     const view = $("detail-view");
     Object.assign(view.dataset, { automation: f.title, status: f.status, state: f.state });
     const button = (label, work, kind = "") => { const b = el("button", { type: "button", className: kind, textContent: label }); b.onclick = async () => { b.disabled = true; await act(work); b.disabled = false; }; return b; };
+    const linkTo = (label, where) => { const b = el("button", { type: "button", className: "plain", textContent: label }); b.onclick = () => molten.navigate(where).catch(() => {}); return b; };
     const notes = [];
     const can = takesPart(f.owner), left = !me.people[f.owner];
     // One that stopped is its owner's to start again: because they may again, or once what kept failing is put right.
     const onlyOwner = left ? " Its owner is no longer in this forge, so nobody can start it again: it can only be removed." : ` Only ${nameOf(f.owner)} can start it again.`;
-    if (f.status === "Blocked") notes.push(el("p", { className: "note bad", textContent: `${f.why}${!mine(f) ? onlyOwner : !can ? " Once an admin of this forge lets you take part again, resume it here." : stuck(f) ? " Change what is wrong and it starts again, or resume it to try once more." : " You may again now: resume it to start it."}` }));
+    if (f.status === "Blocked") notes.push(el("p", { className: "note bad", textContent: `${f.why}${!mine(f) ? onlyOwner : !can ? " Once an admin of this forge lets you take part again, resume it here." : stuck(f) ? " Change what is wrong, or resume it as it is: either starts it again." : f.unplanned ? "" : " If you may again now, resume it to start it."}` }));
     if (doomed(f)) notes.push(el("p", { className: "note bad", textContent: mine(f) ? "You only look on in this forge now, so this stops when it is next due. An admin can let you take part again." : `${nameOf(f.owner)} ${left ? "is no longer in this forge" : "only looks on in this forge now"}, so this stops when it is next due.` }));
-    if (f.status === "Waiting") notes.push(el("p", { className: "note", textContent: admin() ? `${mine(f) ? "This" : `${nameOf(f.owner)}'s automation`} would reach the whole forge, as ${mine(f) ? "you" : nameOf(f.owner)}. It runs once an admin says yes.` : `This reaches the whole forge, so it runs once an admin says yes${admins().length ? `: ${admins().join(" or ")}` : ""}.` }));
+    if (f.status === "Waiting") {
+      const said = admin() ? `${mine(f) ? "This" : `${nameOf(f.owner)}'s automation`} would reach the whole forge, as ${mine(f) ? "you" : nameOf(f.owner)}. It runs once an admin says yes.` : `This reaches the whole forge, so it runs once an admin says yes${admins().length ? `: ${admins().join(" or ")}` : ""}.`;
+      // Where the yes is sought: in the admins' inbox, if the forge has Requests and the ask is open there.
+      const there = requestsApp();
+      notes.push(el("p", { className: "note" }, said, f.asked ? " They are asked in Requests. " : mine(f) && !admin() && molten.requests?.raise && there ? " They have not been asked in Requests, or the ask there ended. " : "",
+        f.asked && there ? linkTo("Open the ask", { app: there, at: f.asked }) : null));
+    }
     if (f.status === "Paused" && (f.why || !mine(f))) notes.push(el("p", { className: "note", textContent: `${f.why}${mine(f) ? "" : onlyOwner}`.trim() }));
     if (f.state === "Due") {
       const waits = fromBrowser(f) ? (mine(f) ? "It starts in a moment, from this browser." : `It starts when ${nameOf(f.owner)} next opens Molten: a prompt is run from its owner's browser.`) : tender ? "It is about to be taken up." : "Nothing takes it up here: the tender, which makes moves for automations, is not running on this install.";
@@ -377,20 +418,30 @@
     const actions = el("div", { className: "actions" });
     // What only its owner does, and only while they may have automations run here: the node refuses it otherwise.
     if (mine(f) && can) {
-      if (["Active", "Paused", "Ended"].includes(f.status) && f.state === "Idle" && !unapproved(f)) actions.append(button("Run now", () => move(row.id, "run_now"), "primary"));
-      if (["Paused", "Blocked"].includes(f.status)) actions.append(button("Resume", async () => { if ((await move(row.id, "resume")).fields?.status === "Waiting") await seekYes(row.id, f.title, f.text); }));
+      // A second press right after the first would run it twice, once the first is taken up: it is held back a moment.
+      if (["Active", "Paused", "Ended"].includes(f.status) && f.state === "Idle" && !unapproved(f) && !f.unplanned) {
+        const now = button("Run now", async () => { ranNow.set(row.id, Date.now()); setTimeout(draw, 4100); await move(row.id, "run_now"); }, "primary");
+        now.disabled = Date.now() - (ranNow.get(row.id) ?? 0) < 4000;
+        actions.append(now);
+      }
+      if (["Paused", "Blocked"].includes(f.status)) actions.append(button("Resume", async () => { if ((await move(row.id, "resume")).fields?.status === "Waiting") await seekYes(row.id, f); }));
+      if (f.status === "Waiting" && !admin() && !f.asked && molten.requests?.raise && requestsApp()) actions.append(button("Ask the admins", () => seekYes(row.id, f), "primary"));
     }
-    if (f.status === "Waiting" && admin()) actions.append(button("Say yes", () => move(row.id, "approve"), "primary"), button("Say no", () => move(row.id, "decline")));
+    // An admin says yes to it as they see it: one that was changed meanwhile is refused, and shown again.
+    if (f.status === "Waiting" && admin()) actions.append(button("Say yes", () => move(row.id, "approve", { rev: f.rev ?? 0 }), "primary"), button("Say no", () => move(row.id, "decline")));
     if ((mine(f) || admin()) && ["Active", "Waiting"].includes(f.status)) actions.append(button("Pause", async () => { if (mine(f) || confirm(`Pause ${nameOf(f.owner)}'s "${f.title}"? Only ${nameOf(f.owner)} can start it again.`)) await move(row.id, "pause"); }));
     if (mine(f) && can) actions.append(button("Change", async () => edit(row)));
     if (mine(f) || admin()) actions.append(button("Remove", async () => { if (confirm(`Remove "${f.title}"?`)) { await move(row.id, "remove"); look(null); } }));
 
-    const reach = f.apps.length ? f.apps.map(appName).join(", ") : `The whole forge${f.approved_by ? `, with ${nameOf(f.approved_by)}'s yes` : ""}`;
+    const reach = f.apps.length ? f.apps.map(appName).join(", ") : `The whole forge${f.approved_by ? `, with ${nameOf(f.approved_by)}'s yes` : f.approved_via ? ", with an admin's yes in Requests" : ""}`;
+    // The moves its agent is held to, where whoever made it named some: `app/Record.move`.
+    const held = (f.moves ?? []).map((m) => { const [app, rest] = m.split("/"); return rest ? `${rest} in ${appName(app)}` : m; });
     const facts = el("dl", {},
-      el("dt", { textContent: "When" }), el("dd", { textContent: saysFor(f) }),
+      el("dt", { textContent: "When" }), el("dd", { textContent: f.unplanned ? `Every ${f.every === "once" ? "" : f.every} at ${f.at}`.replace("Every  at", "Once, at") : saysFor(f) }),
       el("dt", { textContent: "Next" }), el("dd", { textContent: f.status === "Active" && f.state === "Idle" && !doomed(f) ? `${when(f.next)}, ${until(f.next)}` : `${nextSays(f)}${["Paused", "Blocked"].includes(f.status) && f.state === "Idle" && mine(f) && can && nextIfResumed(f) ? ` · if resumed now, next ${when(nextIfResumed(f))}` : ""}` }),
       el("dt", { textContent: "As" }), el("dd", { textContent: `${nameOf(f.owner)}${mine(f) ? " (you)" : ""}, with what ${mine(f) ? "you" : "they"} may do at that moment` }),
-      el("dt", { textContent: "May touch" }), el("dd", { textContent: reach }));
+      el("dt", { textContent: "May touch" }), el("dd", { textContent: reach }),
+      ...(held.length ? [el("dt", { textContent: "Only these moves" }), el("dd", { textContent: held.join(", ") })] : []));
 
     const reply = f.does === "prompt" && mine(f) ? [...runs.values()].filter((r) => r.fields.thread === threadOf(row.id)).at(-1) : null;
     const past = [...f.history].reverse().map((p) => {
@@ -454,6 +505,7 @@
   let held = false;         // what is being changed is paused, and stays so when it is saved
   let setIn = "";           // the zone the times of what is being changed were meant in, where it is not this one
   let chosenDays = [1, 2, 3, 4, 5];
+  let warned = "";          // the move that the person was told they may not make, and saved all the same
   const local = (t) => { const d = new Date(t - new Date(t).getTimezoneOffset() * MIN); return d.toISOString().slice(0, 16); };
   $("days").replaceChildren(...[1, 2, 3, 4, 5, 6, 0].map((d) => {
     const b = el("button", { type: "button", textContent: DAYS[d] });
@@ -506,13 +558,52 @@
       ? (admin() ? "It acts as you in every app of the forge. You are an admin, so your yes is given as you save." : "It acts as you in every app of the forge. An admin has to say yes before it runs.")
       : "It acts as you, and the agent is told to keep to these apps.";
   }
+  // What an app's records and moves are called, as the shell reads them off the app (`molten.describe`): then they
+  // are picked, not typed. A shell without it, or an app it cannot describe, leaves the names to be typed.
+  const described = new Map(); // app -> { records } or null
+  let offered = "";            // what the JSON was last filled with by the form, so that it is not put over somebody's own
+  const blank = (type) => (/^(Vec|List|Set)\b/.test(type) ? [] : /^Map\b/.test(type) ? {} : /^(i64|int|i32|u64|f64|Millis|Time)\b/.test(type) ? 0 : /^bool/.test(type) ? false : "");
+  const skeleton = (move) => JSON.stringify(Object.fromEntries((move?.input ?? []).filter((i) => !/^Opt/.test(i.type ?? "")).map((i) => [i.name, blank(i.type ?? "")])), null, 1).replace(/\n\s*/g, " ");
+  async function describe(app) {
+    if (!app || !molten.describe) return null;
+    if (!described.has(app)) described.set(app, await molten.describe(app).then((d) => (Array.isArray(d?.records) && d.records.some((r) => r.moves?.length) ? d : null), () => null));
+    return described.get(app);
+  }
+  /** Offer the record types and moves of the app that is chosen, keeping what is chosen already where it is still there. */
+  async function offerMoves(fill = true) {
+    const app = forgeApps() ? fld.app.value : "";
+    const d = await describe(app);
+    if ((forgeApps() ? fld.app.value : "") !== app) return; // another app was picked meanwhile
+    fld.record_pick.hidden = fld.move_pick.hidden = !d;
+    fld.record.hidden = fld.move_name.hidden = !!d;
+    // Each label names the one of its two that is shown.
+    fld.record.parentElement.htmlFor = d ? "record-pick" : "record-text";
+    fld.move_name.parentElement.htmlFor = d ? "move-pick" : "move-text";
+    $("move-says").textContent = d ? "Pick the move, and say what it is given. It is made as you, so it has to be one you may make." : "For when you know an app's record types and moves by name. If you do not, ask the agent instead: it finds them itself.";
+    if (!d) { $("thing-label").textContent = "Which record (empty for a new one each time)"; return; }
+    const records = d.records.filter((r) => r.moves?.length);
+    fld.record_pick.replaceChildren(...records.map((r) => el("option", { value: r.name, textContent: r.name })));
+    if (records.some((r) => r.name === fld.record.value)) fld.record_pick.value = fld.record.value;
+    fld.record.value = fld.record_pick.value;
+    const moves = records.find((r) => r.name === fld.record.value)?.moves ?? [];
+    // What makes a new record is first: that is what most automations do.
+    const sorted = [...moves].sort((a, b) => Number(!!b.opening) - Number(!!a.opening));
+    fld.move_pick.replaceChildren(...sorted.map((m) => el("option", { value: m.name, textContent: m.opening ? `${m.name} (a new one)` : m.name })));
+    if (sorted.some((m) => m.name === fld.move_name.value)) fld.move_pick.value = fld.move_name.value;
+    fld.move_name.value = fld.move_pick.value;
+    const move = sorted.find((m) => m.name === fld.move_name.value);
+    $("thing-label").textContent = !move ? "Which record" : move.opening ? "Which record (empty for a new one each time)" : `Which ${fld.record.value}, by its id`;
+    if (fill && move && (!fld.input.value.trim() || fld.input.value === offered)) { fld.input.value = offered = skeleton(move); }
+  }
   function offerApps(picked = []) {
     const apps = forgeApps();
     const select = fld.app, was = select.value;
     select.hidden = apps === null;
     fld.app_text.hidden = apps !== null;
     if (apps) select.replaceChildren(...apps.map((a) => el("option", { value: a, textContent: appName(a) })));
-    if (was) select.value = was;
+    // The agent's own app is first in most forges, and is the one nobody means here.
+    const first = apps?.find((a) => !/^agent(_|$)/.test(a));
+    if (was && apps?.includes(was)) select.value = was; else if (first) select.value = first;
     $("reach-apps").replaceChildren(...(apps ?? []).map((a) => el("label", { className: "check" }, el("input", { type: "checkbox", name: "reach", value: a, checked: picked.includes(a) }), appName(a))));
   }
 
@@ -521,8 +612,17 @@
     if (!picked) return;
     for (const b of $("does").children) b.setAttribute("aria-pressed", String(b === picked));
     shape();
+    if (doesNow() === "make_move") offerMoves();
   };
-  form.addEventListener("input", (event) => { if (event.target === fld.start) startTouched = true; $("form-error").hidden = true; shape(); });
+  form.addEventListener("input", (event) => {
+    if (event.target === fld.start) startTouched = true;
+    if (event.target === fld.record_pick) fld.record.value = fld.record_pick.value;
+    if (event.target === fld.move_pick) fld.move_name.value = fld.move_pick.value;
+    if ([fld.app, fld.record_pick, fld.move_pick].includes(event.target)) offerMoves();
+    warned = "";
+    $("form-error").hidden = true;
+    shape();
+  });
 
   function show(row) {
     editing = row?.id ?? null;
@@ -542,6 +642,9 @@
     fld.move_name.value = f?.move_name ?? "";
     fld.thing.value = f?.thing ?? "";
     fld.input.value = f?.input ?? "";
+    offered = "";
+    warned = "";
+    offerMoves(!f);
     fld.kind.value = plan.kind ?? "daily";
     fld.time.value = plan.time ?? "09:00";
     fld.n.value = plan.n ?? 1;
@@ -581,8 +684,19 @@
     if (move_) {
       Object.assign(input, { app: (forgeApps() ? fld.app.value : fld.app_text.value).trim(), record: fld.record.value.trim(), move_name: fld.move_name.value.trim(), thing: fld.thing.value.trim(), input: fld.input.value.trim() });
       if (!input.app || !input.record || !input.move_name) return say("Say which app, which type of record and which move.", !input.app ? fld.app_text : !input.record ? fld.record : fld.move_name);
-      if (input.input) { try { JSON.parse(input.input); } catch { return say("What the move is given has to be JSON, like { \"title\": \"Bins\" }.", fld.input); } }
+      let given = {};
+      if (input.input) { try { given = JSON.parse(input.input); } catch { return say("What the move is given has to be JSON, like { \"title\": \"Bins\" }.", fld.input); } }
       input.apps = [input.app];
+      // Whether the move would be made if it were due now, asked of the node as this person: so a mistake shows
+      // here and not at 9 tomorrow. A second press of Save keeps it all the same, since tomorrow may differ.
+      const key = JSON.stringify([input.app, input.record, input.move_name, input.thing, input.input]);
+      if (molten.describe && warned !== key) {
+        const [would] = await molten.can([{ app: input.app, record: input.record, ...(input.thing ? { id: input.thing } : { id: molten.newId() }), move: input.move_name, input: given }]).catch(() => []);
+        if (would && !would.allowed) {
+          warned = key;
+          return say(`${input.record}.${input.move_name} would be refused if it were due now: ${would.why ?? would.refusal?.why ?? (would.code === "not_allowed" ? "you may not make it there." : "the app would not take it.")} Put it right, or press Save again to keep it as it is.`);
+        }
+      }
     } else {
       input.text = fld.text.value.trim();
       if (!input.text) return say("Say what the agent is asked.", fld.text);
@@ -597,7 +711,7 @@
     $("save").disabled = true;
     try {
       const made = await move(id, editing ? "edit" : "create", input);
-      if (made.fields?.status === "Waiting") await seekYes(id, title, input.text);
+      if (made.fields?.status === "Waiting") await seekYes(id, made.fields);
       tuned.add(id);
       $("form-view").hidden = true;
       look(id);
@@ -611,12 +725,12 @@
   // ---- What changes
 
   // What a move was refused for is said until the record moves on, not after.
-  molten.watch("Automation", (now) => { rows = now; known = true; $("error").hidden = true; draw(); tend(); retune(); });
+  molten.watch("Automation", (now) => { rows = now; known = true; $("error").hidden = true; draw(); tend(); retune(); planOwn(); });
   molten.watch("Tender", (now) => {
     const said = now.find((r) => r.id === "main")?.fields;
     try { tender = said ? { apps: JSON.parse(said.apps), unattended: said.unattended } : null; } catch { tender = null; }
     if (!$("form-view").hidden) { offerApps([...form.querySelectorAll('[name="reach"]:checked')].map((box) => box.value)); shape(); }
-    draw(); tend();
+    draw(); tend(); planOwn();
   });
   molten.agent.watch(null, (now) => { runs = new Map(now.map((r) => [r.id, r])); draw(); tend(); });
   // Who may do what here changes with the forge's people: somebody who was made to only look on sees it at once.

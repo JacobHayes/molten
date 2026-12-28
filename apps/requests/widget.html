@@ -33,8 +33,10 @@
   const h = (tag, props = {}, ...children) => { const node = Object.assign(document.createElement(tag), props); node.append(...children.flat().filter(Boolean)); return node; };
   const me = await molten.ready;
   const mine = me.viewer.id;
-  const [answer] = await molten.can([{ record: "Request", move: "answer", input: { choice: "Yes" } }]);
-  const mayAnswer = answer.allowed || answer.code !== "not_allowed";
+  // Whoever takes part answers, and an ask of a role is for whoever holds that role or more.
+  const RANK = ["viewer", "participant", "editor", "admin"];
+  const holds = (role) => RANK.indexOf(me.viewer.role) >= RANK.indexOf(role);
+  const mayAnswer = holds("participant");
   const appOf = (name) => name.replace(/_[A-Za-z0-9]+$/, "").replace(/[-_]+/g, " ").replace(/^./, (c) => c.toUpperCase());
   const open = () => molten.navigate({ app: me.app });
   $("all").onclick = open;
@@ -67,7 +69,7 @@
   function draw() {
     // An ask of nobody by name does not wait for its own asker.
     const mineToAnswer = rows.filter((r) => mayAnswer && r.fields.status === "Open" && r.fields.answers[mine] === undefined
-      && (r.fields.voters.includes(mine) || (r.fields.voters.length === 0 && r.fields.asker !== mine)))
+      && (r.fields.voters.includes(mine) || (r.fields.voters.length === 0 && r.fields.asker !== mine && (!r.fields.role || holds(r.fields.role)))))
       // What runs out first is first, and after those the newest: as the app's own page has them.
       .sort((a, b) => (due(a) === due(b) ? b.fields.created - a.fields.created : due(a) - due(b)));
     for (const id of [...held.keys()]) if (!mineToAnswer.some((r) => r.id === id)) undo(id);

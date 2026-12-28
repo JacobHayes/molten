@@ -36,11 +36,12 @@ const free = (port) => new Promise((done) => {
 
 /**
  * A stack with a forge `home` that has the copies `requests_home` and, unless `lunch` is false, `lunch_home`.
+ * `automations` adds `automations_home`, whose whole-forge automations seek an admin's yes through Requests.
  * No runner of models is started unless `harness` names the module that runs them (MOLTEN_HARNESS in scripts/dev.mjs).
  * Answers with the stack, ways to act as a person over the node's API, links for a browser, and `stop`, which
  * also takes the data away.
  */
-export async function raise({ port = Number(process.env.MOLTEN_PORT ?? 18068), lunch = true, harness = "none" } = {}) {
+export async function raise({ port = Number(process.env.MOLTEN_PORT ?? 18068), lunch = true, automations = false, harness = "none" } = {}) {
   for (let p = port; p < port + 4; p++) if (!(await free(p))) throw new Error(`port ${p} is in use`);
   const dir = mkdtempSync(join(tmpdir(), "molten-requests-"));
   const stack = await startStack({ dataDir: dir, port, harness });
@@ -77,10 +78,11 @@ export async function raise({ port = Number(process.env.MOLTEN_PORT ?? 18068), l
     }
     const requests = await install("requests");
     const poll = lunch ? await install("lunch") : null;
+    const auto = automations ? await install("automations") : null;
 
     const ui = `${stack.url.gateway}/apps/molten/ui/`;
     return {
-      stack, stop, ada, person, ask, move, read, requests, lunch: poll,
+      stack, stop, ada, person, ask, move, read, requests, lunch: poll, automations: auto,
       /** A link that signs a browser in as somebody who is known already. It works once. */
       async deviceLink(subject) {
         const id = code();

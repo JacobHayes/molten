@@ -91,7 +91,8 @@
   <section class="panel" id="new" hidden>
     <h3 class="label">Ask people something</h3>
     <form id="ask" novalidate>
-      <label>What do you ask? <input name="title" maxlength="120" placeholder="Shall we get the big tent?"></label>
+      <label>What do you ask? <input name="title" maxlength="120" placeholder="Shall we get the big tent?" aria-describedby="title-count"></label>
+      <p class="quiet" id="title-count" hidden></p>
       <fieldset>
         <legend>They answer with</legend>
         <div class="segments" id="kind" role="group" aria-label="They answer with">
@@ -149,7 +150,7 @@
   </section>
 
   <section class="panel" id="past-section" hidden>
-    <h3 class="label">What was decided</h3>
+    <h3 class="label">What came of them</h3>
     <ul class="rows past" id="past"></ul>
     <p class="quiet" id="more" hidden></p>
   </section>
@@ -172,6 +173,14 @@
   /** What an app is called: a forge's copy of a template is named `<template>_<forge id>`. */
   const appOf = (name) => name.replace(/_[A-Za-z0-9]+$/, "").replace(/[-_]+/g, " ").replace(/^./, (c) => c.toUpperCase());
   const KINDS = { Approve: "Approval", YesNo: "Yes or no", Pick: "Pick one", Text: "In words" };
+  /** An approval of one exact move, which the app that asked makes once it is given. */
+  const performs = (f) => f.kind === "Approve" && Boolean(f.act_move);
+  const kindOf = (f) => (performs(f) ? "Approval of a move" : KINDS[f.kind]);
+  const appTitle = (name) => (me.apps ?? []).find((app) => app.name === name)?.title ?? appOf(name);
+  // An ask of a role is for whoever holds that role or more at the moment they answer: the node judges it then.
+  const RANK = ["viewer", "participant", "editor", "admin"];
+  const holds = (role) => RANK.indexOf(me.viewer.role) >= RANK.indexOf(role);
+  const ROLES = { participant: "anyone who takes part", editor: "the forge's editors and admins", admin: "the forge's admins" };
   const words = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
   function ruleOf(f) {
@@ -196,14 +205,21 @@
     if (!there) return appOf(f.from_app);
     return h("button", { className: "plain", type: "button", textContent: appOf(f.from_app), title: `Open ${appOf(f.from_app)}`, onclick: () => molten.navigate({ app: f.from_app, at: f.on_id || undefined }).catch(() => {}) });
   }
-  /** Why an ask lapsed: its time ran out, or those asked by name could no longer meet its rule. */
-  const ranOut = (f) => Boolean(f.due) && (f.updated ?? Date.now()) >= new Date(f.due).getTime() - 1500;
+  /** Why an ask lapsed: its time ran out, or those asked by name could no longer meet its rule. One from before the record said so is told by its times. */
+  const ranOut = (f) => (f.reason ? f.reason === "time" : Boolean(f.due) && (f.updated ?? Date.now()) >= new Date(f.due).getTime() - 1500);
+  /** The one exact move an approval is of, as the app that asked will make it. */
+  const moveOf = (f) => h("div", { className: "about" }, h("span", { className: "label", textContent: "Exactly this move" }),
+    h("pre", {}, `${f.act_record}.${f.act_move}\non the ${f.act_record} ${f.act_id}\nin ${appTitle(f.from_app)}\nwith ${f.act_input || "{}"}`),
+    h("span", { className: "quiet" }, `${appTitle(f.from_app)} makes it once this is approved. `,
+      (me.apps ?? []).some((app) => app.name === f.from_app) && h("button", { className: "plain", type: "button", textContent: `See it in ${appTitle(f.from_app)}`, onclick: () => molten.navigate({ app: f.from_app, at: f.act_id }).catch(() => {}) })));
+  const aboutOf = (f) => (performs(f) ? moveOf(f) : f.about && h("div", { className: "about" }, h("span", { className: "label", textContent: f.kind === "Approve" ? "Exactly this" : "About" }), h("pre", { textContent: f.about })));
 
   // What this viewer's role lets them do at all.
-  const [mayAsk, mayAnswer] = (await molten.can([
+  const [mayAsk] = (await molten.can([
     { record: "Request", id: molten.newId(), move: "ask", input: { kind: "yes_no", title: "x", body: "", about: "", choices: [], rule: "first", need: 0, voters: [], fallback: "", within: 0 } },
-    { record: "Request", move: "answer", input: { choice: "Yes" } },
   ])).map((a) => a.allowed || a.code !== "not_allowed");
+  // Whoever takes part answers. Which asks, each ask says.
+  const mayAnswer = () => holds("participant");
   $("new-open").hidden = !mayAsk;
 
   // How the page was left is kept for this browser tab: a reload, or coming back from another app, finds the ask
@@ -236,9 +252,11 @@
     });
   };
 
-  const asked = (f) => f.voters.length === 0 || f.voters.includes(mine);
+  const asked = (f) => (f.role ? holds(f.role) : f.voters.length === 0 || f.voters.includes(mine));
   // What waits for the viewer: asked of them and not answered. An ask of nobody by name does not wait for its own asker.
-  const waits = (f) => mayAnswer && f.answers[mine] === undefined && (f.voters.includes(mine) || (f.voters.length === 0 && f.asker !== mine));
+  const waits = (f) => mayAnswer() && f.answers[mine] === undefined && (f.voters.includes(mine) || (f.voters.length === 0 && asked(f) && f.asker !== mine));
+  // An ask of a role is shown to those who hold it, and to whoever asked.
+  const shown = (f) => !f.role || holds(f.role) || f.asker === mine;
   // Words that are being written, by the ask they answer: a card is drawn again whenever somebody else answers.
   const drafts = new Map(Object.entries(before?.words ?? {}));
   const say = (row, choice) => act(row, () => molten.move("Request", row.id, "answer", { choice }, { optimistic: (f) => ({ ...f, answers: { ...f.answers, [mine]: choice } }) })
@@ -246,7 +264,7 @@
   const fit = (area) => { area.style.height = "auto"; area.style.height = `${area.scrollHeight + 2}px`; };
   const list = (names) => names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
   /** Who said what, in the order they are asked or answered. */
-  const saidList = (f) => h("ul", { className: "said" }, Object.entries(f.answers).map(([who, what]) => h("li", {}, h("span", { textContent: nameOf(who) }), h("span", { textContent: what }))));
+  const saidList = (f, but) => h("ul", { className: "said" }, Object.entries(f.answers).filter(([who]) => who !== but).map(([who, what]) => h("li", {}, h("span", { textContent: nameOf(who) }), h("span", { textContent: what }))));
 
   // Taking back an ask that people have answered loses what they said, so it is asked once more on the card.
   const taking = new Set(); // request ids
@@ -260,7 +278,7 @@
     const answered = Object.keys(f.answers).length;
     const of = f.voters.length > 0 ? ` of ${f.voters.length}` : "";
     const still = f.voters.filter((id) => f.answers[id] === undefined).map((id) => (id === mine ? "you" : nameOf(id)));
-    const may = mayAnswer && asked(f);
+    const may = mayAnswer() && asked(f);
     let answer = null;
     if (may && f.kind === "Text") {
       const input = h("textarea", { maxLength: 2000, required: true, rows: 1, value: drafts.get(row.id) ?? said ?? "", ariaLabel: `Your answer to ${f.title}` });
@@ -281,15 +299,16 @@
       }));
     }
     return h("article", { className: "panel ask", data: { request: row.id, title: f.title, kind: f.kind, ...(row.pending ? { pending: "" } : {}) } },
-      h("div", { className: "label" }, h("span", {}, `${KINDS[f.kind]} · from `, fromOf(f)), due && h("span", { className: "due", title: new Date(f.due).toLocaleString() }, due)),
+      h("div", { className: "label" }, h("span", {}, `${kindOf(f)} · from `, fromOf(f)), due && h("span", { className: "due", title: new Date(f.due).toLocaleString() }, due)),
       h("p", { className: "question", textContent: f.title }),
       f.body && h("p", { className: "body", textContent: f.body }),
-      f.about && h("div", { className: "about" }, h("span", { className: "label", textContent: f.kind === "Approve" ? "Exactly this" : "About" }), h("pre", { textContent: f.about })),
+      aboutOf(f),
       answer,
       troubles.has(row.id) && h("p", { className: "error", role: "alert", textContent: troubles.get(row.id) }),
-      answered > 0 && saidList(f),
+      // Words that the viewer sent are in the box they may change them in, and not once more below it.
+      answered > (may && f.kind === "Text" && said !== undefined ? 1 : 0) && saidList(f, may && f.kind === "Text" ? mine : undefined),
       h("p", { className: "foot" },
-        h("span", { className: "grow" }, `${ruleOf(f)} · ${answered}${of} answered`, still.length > 0 && answered > 0 ? ` · waiting on ${list(still)}` : still.length > 0 ? ` · asked of ${list(still)}` : "",
+        h("span", { className: "grow" }, `${ruleOf(f)} · ${answered}${of} answered`, still.length > 0 && answered > 0 ? ` · waiting on ${list(still)}` : still.length > 0 ? ` · asked of ${list(still)}` : f.role ? ` · asked of ${ROLES[f.role] ?? f.role}` : "",
           f.fallback && ` · if ${f.due ? "it is not decided in time" : "they cannot agree"}, it is ${f.kind === "Text" ? `“${f.fallback}”` : f.fallback}`),
         (f.asker === mine || me.viewer.role === "admin") && !taking.has(row.id) && h("button", { className: "plain", type: "button", textContent: "Take back", ariaLabel: `Take back ${f.title}`,
           onclick: () => { if (answered === 0) return withdraw(row); taking.add(row.id); draw(); } })),
@@ -319,11 +338,11 @@
       h("summary", {}, h("span", { className: "grow", textContent: f.title }), badge),
       h("div", {},
         f.body && h("p", { className: "body", textContent: f.body }),
-        f.about && h("div", { className: "about" }, h("span", { className: "label", textContent: f.kind === "Approve" ? "Exactly this" : "About" }), h("pre", { textContent: f.about })),
+        aboutOf(f),
         why && h("p", { textContent: why }),
         answers > 0 ? saidList(f) : h("p", { className: "quiet", textContent: "Nobody answered." }),
         answers > 0 && silent.length > 0 && h("p", { className: "quiet", textContent: `No answer from ${list(silent)}.` }),
-        h("p", { className: "quiet" }, `${KINDS[f.kind]} from `, fromOf(f), ` · ${ruleOf(f).toLowerCase()} · ${when(f.updated ?? f.created)}${f.told === "Failed" ? ` · ${appOf(f.from_app)} did not hear of it: ${f.trouble}` : ""}`))),
+        h("p", { className: "quiet" }, `${kindOf(f)} from `, fromOf(f), ` · ${ruleOf(f).toLowerCase()} · ${when(f.updated ?? f.created)}${f.told === "Failed" ? ` · ${appTitle(f.from_app)} did not hear of it: ${f.trouble}` : ""}`))),
       troubles.has(row.id) && h("p", { className: "error", role: "alert", textContent: "It had ended before your answer arrived, so yours is not counted." }));
   }
 
@@ -388,7 +407,9 @@
     molten.badge(waiting.length);
     point();
   }
-  molten.watch("Request", (now) => { rows = now; draw(); });
+  let all = [];
+  const see = () => { rows = all.filter((r) => shown(r.fields)); draw(); };
+  molten.watch("Request", (now) => { all = now; see(); });
   // Time passes without any record changing.
   setInterval(draw, 30_000);
 
@@ -419,6 +440,10 @@
     form.fallback_choice.value = choicesNow().includes(had) ? had : "";
     form.fallback_choice.hidden = kind === "text";
     form.fallback.hidden = kind !== "text";
+    // The question has a most, which is said as it comes near and not only by the keys doing nothing.
+    const long = form.title.value.length;
+    $("title-count").hidden = long < 100;
+    $("title-count").textContent = long >= 120 ? "120 of 120 characters: that is the most. Say the rest under “More to say”." : `${long} of 120 characters`;
     $("anyone").textContent = ticked().length > 0 ? "" : rule === "majority" || rule === "everyone" ? "Nobody ticked: everyone here who may answer is asked." : "Nobody ticked: anyone here may answer.";
   }
   function people() {
@@ -432,7 +457,7 @@
     me = now;
     people();
     shape();
-    draw();
+    see();
   }
 
   // What is wrong is said beside the field it is about, and goes with the next thing the person changes.
@@ -461,7 +486,7 @@
   $("kind").addEventListener("click", (event) => { if (event.target.dataset.kind) { kind = event.target.dataset.kind; right(); shape(); remember(); } });
   form.addEventListener("input", () => { right(); shape(); remember(); });
   // Whoever joins or leaves while the form is open is there to be ticked, or is not, at once.
-  molten.onPeople((now) => { me = now; people(); shape(); draw(); });
+  molten.onPeople((now) => { me = now; people(); shape(); see(); });
   people();
   shape();
   // An ask that was being written when the page was left is there again.

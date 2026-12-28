@@ -89,7 +89,7 @@
     $("look").dataset.tone = look.some((r) => r.fields.status === "Active" && !stops(r.fields)) ? "bad" : "warn";
     $("look").onclick = () => go(look.length === 1 ? look[0].id : null);
     // One whose owner only looks on now, or left, is refused when it comes due: it is not coming up.
-    const coming = live.filter((r) => r.fields.status === "Active" && takesPart(r.fields.owner)).sort((a, b) => a.fields.next - b.fields.next);
+    const coming = live.filter((r) => r.fields.status === "Active" && !r.fields.unplanned && takesPart(r.fields.owner)).sort((a, b) => a.fields.next - b.fields.next);
     $("next").replaceChildren(...coming.slice(0, 4).map((row) => {
       const f = row.fields, li = document.createElement("li");
       li.dataset.automation = f.title;

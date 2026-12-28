@@ -28,6 +28,9 @@
     transition: width var(--motion-duration) var(--motion-easing); }
   .option > * { position: relative; }
   .option .what { overflow-wrap: anywhere; }
+  .option .said { display: grid; min-width: 0; }
+  .option .who { color: var(--color-muted); font-size: var(--type-label-size); overflow-wrap: anywhere; }
+  .option .who:empty { display: none; }
   .option:disabled { opacity: 1; }
   .option:disabled:hover { border-color: var(--color-border); background: var(--color-surface); }
   .option[aria-pressed="true"] { border-color: var(--color-accent); box-shadow: inset 3px 0 0 var(--color-accent); }
@@ -118,7 +121,7 @@
     const by = el("span");
     const picks = el("span");
     const buttons = first.fields.options.map((what, choice) => {
-      const button = el("button", { type: "button", className: "option", onclick: () => pick(row, choice) }, el("span", { className: "what" }, what), el("span", { className: "num" }));
+      const button = el("button", { type: "button", className: "option", onclick: () => pick(row, choice) }, el("span", { className: "said" }, el("span", { className: "what" }, what), el("span", { className: "who" })), el("span", { className: "num" }));
       button.dataset.option = what;
       return button;
     });
@@ -146,6 +149,8 @@
       buttons.forEach((button, choice) => {
         button.style.setProperty("--share", `${total > 0 ? Math.round((counts[choice] / total) * 100) : 0}%`);
         button.lastChild.textContent = counts[choice];
+        // Who picked it, by name: a forge is few people who know each other.
+        button.querySelector(".who").textContent = Object.keys(votes).filter((id) => votes[id] === choice).map((id) => (id === me.viewer.id ? "You" : me.people[id]?.name ?? "Somebody")).join(", ");
         button.setAttribute("aria-pressed", String(votes[me.viewer.id] === choice));
         button.toggleAttribute("data-ahead", most > 0 && counts[choice] === most);
         button.disabled = !open || !mayVote || !!row.pending;
@@ -164,7 +169,7 @@
 
   molten.watch("Poll", async (rows) => {
     // Somebody who joined the forge after this page was opened: ask who is here again.
-    if (rows.some((r) => !me.people[r.fields.asked_by])) me = await molten.who().catch(() => me);
+    if (rows.some((r) => !me.people[r.fields.asked_by] || Object.keys(r.fields.votes).some((id) => !me.people[id]))) me = await molten.who().catch(() => me);
     const shown = rows.filter((r) => r.fields.status !== "Dropped").sort((a, b) => b.fields.created - a.fields.created);
     for (const id of cards.keys()) if (!shown.some((r) => r.id === id)) cards.delete(id);
     const nodes = (status) => shown.filter((r) => r.fields.status === status).map((row) => {

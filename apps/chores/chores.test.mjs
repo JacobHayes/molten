@@ -1,0 +1,82 @@
+// The chores of a forge on a real node: who may put a chore on the list, change what it says, take it off and
+// put it back.
+import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { after, before, test } from "node:test";
+import { SYSTEM, startStack } from "../../scripts/dev.mjs";
+
+const port = Number(process.env.MOLTEN_TEST_PORT ?? 18034);
+const code = () => randomBytes(12).toString("hex");
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+let stack, dir, app, ada, bob;
+
+before(async () => {
+  dir = mkdtempSync(join(tmpdir(), "molten-chores-"));
+  stack = await startStack({ dataDir: dir, port, harness: resolve(import.meta.dirname, "../../e2e/stub-harness.mjs") });
+  // An admin and a participant of one forge, and the forge's own copy of the app.
+  ada = stack.token({ subject: "p-ada" });
+  bob = stack.token({ subject: "p-bob" });
+  await system(ada, "Install", "main", "claim", { setup_code: new URL(stack.ownerLink).hash.split("=")[1] });
+  await until("the owner's grant", async () => (await system(ada, "Forge", "home", "found", { title: "Home", name: "Ada" })).http === 200);
+  const invite = code();
+  await system(ada, "Forge", "home", "invite", { code: invite, role: "participant" });
+  await system(bob, "Forge", "home", "join", { code: invite, name: "Bob" });
+  assert.equal((await system(ada, "Forge", "home", "install", { template: "chores", wide: false })).http, 200);
+  app = await until("the copy of the template", async () => (await ask(ada, "GET", `/automatons/${SYSTEM}/Forge('home')`)).fields.apps.find((name) => name.startsWith("chores")));
+  await until("the forge's people being the app's", async () => (await ask(bob, "GET", `/automatons/${app}/Chore`)).http === 200);
+});
+after(async () => {
+  await stack?.stop();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+async function ask(token, method, path, body) {
+  const headers = { Authorization: `Bearer ${token}` };
+  if (method === "POST") headers["Idempotency-Key"] = code();
+  const answer = await fetch(`${stack.url.node}${path}`, { method, headers, body: body && JSON.stringify(body) });
+  return { ...(await answer.json().catch(() => ({}))), http: answer.status };
+}
+const system = (token, record, id, name, input = {}) => ask(token, "POST", `/automatons/${SYSTEM}/${record}('${id}')/App.${name}`, input);
+const move = (token, id, name, input = {}) => ask(token, "POST", `/automatons/${app}/Chore('${id}')/App.${name}`, input);
+const read = async (token, id) => (await ask(token, "GET", `/automatons/${app}/Chore('${id}')`)).fields;
+
+async function until(what, look, ms = 20_000) {
+  for (const end = Date.now() + ms; ;) {
+    const seen = await look();
+    if (seen) return seen;
+    if (Date.now() > end) throw new Error(`${what} did not happen`);
+    await sleep(50);
+  }
+}
+
+test("a participant ticks a chore off, and an admin rewords it", async () => {
+  const id = code();
+  assert.equal((await move(ada, id, "add", { title: "Bins" })).http, 200);
+  assert.notEqual((await move(bob, id, "reword", { title: "Mine now" })).http, 200, "what a chore says is an editor's to change");
+  assert.equal((await move(bob, id, "finish")).http, 200);
+  const reworded = await move(ada, id, "reword", { title: "Bins and recycling" });
+  assert.equal(reworded.http, 200, JSON.stringify(reworded));
+  const now = await read(ada, id);
+  assert.equal(now.title, "Bins and recycling");
+  assert.equal(now.status, "Done", "a chore that is reworded stays done");
+  assert.ok(now.done_by, "by whoever did it");
+});
+
+test("a chore that was taken off comes back to do", async () => {
+  const id = code();
+  await move(ada, id, "add", { title: "Hoover" });
+  await move(bob, id, "finish");
+  assert.notEqual((await move(bob, id, "drop")).http, 200, "a participant takes nothing off the list");
+  assert.equal((await move(ada, id, "drop")).http, 200);
+  assert.notEqual((await move(ada, id, "reword", { title: "Gone" })).http, 200, "what is off the list is not reworded");
+  assert.notEqual((await move(bob, id, "restore")).http, 200);
+  assert.equal((await move(ada, id, "restore")).http, 200);
+  const back = await read(bob, id);
+  assert.equal(back.status, "Open");
+  assert.equal(back.done_by, null);
+  assert.notEqual((await move(ada, id, "restore")).http, 200, "and only what is off comes back");
+});

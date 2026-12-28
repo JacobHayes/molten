@@ -1,5 +1,5 @@
 // A demo app: the chores of a forge. Everyone in the forge sees them, participants tick them off, and editors
-// decide what is on the list. The roles are the four a Molten forge gives.
+// decide what is on the list: they add chores, reword them, take them off and put them back. The roles are the four a Molten forge gives.
 @temper.automaton(name: "chores", visibility: "private", summary: "The chores of a forge, and who did them.", roles: ["viewer", "participant", "editor", "admin"])
 @temper.statement("permit role(admin) on automaton propose")
 @temper.statement("permit role(admin) on automaton deploy")
@@ -8,8 +8,8 @@
 @temper.statement("permit role(editor) on Chore read *")
 @temper.statement("permit role(admin) on Chore read *")
 @temper.statement("permit role(participant) on Chore moves [finish, reopen]")
-@temper.statement("permit role(editor) on Chore moves [add, finish, reopen, drop]")
-@temper.statement("permit role(admin) on Chore moves [add, finish, reopen, drop]")
+@temper.statement("permit role(editor) on Chore moves [add, finish, reopen, reword, drop, restore]")
+@temper.statement("permit role(admin) on Chore moves [add, finish, reopen, reword, drop, restore]")
 
 pub enum ChoreStatus { Open, Done, Dropped }
 
@@ -22,9 +22,13 @@ pub struct Chore {
 
 @derive(temper.Transitions)
 impl Chore {
+    pub fn fits(title: String) -> bool {
+        title != "" && len(title) <= 80
+    }
+
     @temper.action
     pub fn add(title: String) -> Chore {
-        if title == "" || len(title) > 80 {
+        if !self.fits(title) {
             fail "A chore has a title of up to 80 characters."
         }
         Chore { status: ChoreStatus.Open, title: title, done_by: None }
@@ -48,6 +52,18 @@ impl Chore {
         self.status = ChoreStatus.Open
     }
 
+    // What a chore says, changed. It stays to do or done as it was.
+    @temper.action
+    pub fn reword(mut self, title: String) {
+        if self.status == ChoreStatus.Dropped {
+            fail "This chore is off the list."
+        }
+        if !self.fits(title) {
+            fail "A chore has a title of up to 80 characters."
+        }
+        self.title = title
+    }
+
     @temper.action
     pub fn drop(mut self) {
         if self.status == ChoreStatus.Dropped {
@@ -55,6 +71,15 @@ impl Chore {
         }
         self.done_by = None
         self.status = ChoreStatus.Dropped
+    }
+
+    // The way back, for a chore that was taken off by mistake. It is to do again.
+    @temper.action
+    pub fn restore(mut self) {
+        if self.status != ChoreStatus.Dropped {
+            fail "This chore is on the list."
+        }
+        self.status = ChoreStatus.Open
     }
 
     @temper.invariant("A chore is done exactly when somebody did it.")

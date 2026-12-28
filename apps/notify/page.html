@@ -13,8 +13,11 @@
   form { display: grid; gap: var(--space-3); }
   form button { justify-self: start; }
   .rows:empty { display: none; }
-  .rows > li { align-items: baseline; }
-  .rows small { color: var(--color-muted); white-space: nowrap; }
+  /* What a note says has a line to itself, and under it where it went, who sent it and how that came out. */
+  .rows > li { align-items: baseline; flex-wrap: wrap; row-gap: var(--space-1); }
+  .rows > li > .grow { flex: 1 1 100%; white-space: pre-wrap; }
+  .rows small { color: var(--color-muted); flex: 1 1 140px; min-width: 0; overflow-wrap: anywhere; }
+  .rows > li[data-pending] { opacity: 0.55; }
 </style>
 </head>
 <body>
@@ -55,6 +58,7 @@
       const { status, topic, text, by, answered } = row.fields;
       const li = document.createElement("li");
       li.dataset.status = status;
+      if (row.pending) li.dataset.pending = "";
       const [kind, word] = WORDS[status] ?? ["ring", status];
       const words = document.createElement("span");
       words.className = "grow";

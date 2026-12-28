@@ -8,13 +8,18 @@
 // size } }` gives an address and its headers, and a `PUT` of the bytes to it makes the file. `GET` on the same
 // path gives the bytes back. A page has the shell do both (`molten.upload`, `molten.file`).
 //
-// For an agent: a small text file (a note, Markdown, CSV, JSON, up to 32,000 bytes) has no `bytes`. Its whole text
+// For an agent: a small text file (a note, Markdown, CSV, JSON, up to 32,000 characters) has no `bytes`. Its whole text
 // is in `text`, so listing File records is reading them. `write` makes such a file, and `rewrite` changes what
 // one says. A file with `bytes` has an empty `text`.
 //
 // Files were once kept in pieces: `begin`, `finish` and the Part records, each a piece of at most 700,000 bytes as
 // base64 text with the id `<file id>.<number>`. Nothing makes those any more. A file that has `parts` above 0 is
 // one of them and is still read.
+//
+// Deleting a file (`trash`) takes it out of sight and keeps all of it: its bytes are there until it is brought
+// back (`restore`) or deleted for good. That is `purge`, by an editor or an admin, or the app's own doing thirty
+// days after the file was deleted (`goes` says when). A file that is `Gone` has no bytes and no text any more: the
+// node has freed them, and nothing brings them back. Its record stays, as a name that was.
 //
 // To another app, a file is `{ app, file }`: the name of this app and the File's id, which never change. A page
 // shows one to the person with `molten.navigate({ app, with: { file } })`.
@@ -39,18 +44,20 @@
 // A participant adds files (`add` with its bytes, `write` for a small text), and what they added is theirs to
 // rename, move, rewrite, delete and bring back.
 @temper.statement("permit role(participant) on File moves [begin, write, add]")
-@temper.statement("permit role(participant) on File moves [finish, rename, move_to, rewrite, picture, trash, restore] when is_owner")
+@temper.statement("permit role(participant) on File moves [finish, rename, move_to, rewrite, picture, trash, restore, age] when is_owner")
 @temper.statement("permit role(participant) on Part moves [put]")
-@temper.statement("permit role(editor) on File moves [begin, write, add, finish, rename, move_to, rewrite, picture, trash, restore]")
-@temper.statement("permit role(admin) on File moves [begin, write, add, finish, rename, move_to, rewrite, picture, trash, restore]")
+@temper.statement("permit role(editor) on File moves [begin, write, add, finish, rename, move_to, rewrite, picture, trash, restore, age, purge]")
+@temper.statement("permit role(admin) on File moves [begin, write, add, finish, rename, move_to, rewrite, picture, trash, restore, age, purge]")
+@temper.statement("permit automaton on File moves [lapse]")
 @temper.statement("permit role(editor) on Part moves [put]")
 @temper.statement("permit role(admin) on Part moves [put]")
 @temper.statement("permit role(editor) on Folder moves [add, rename, move_to, drop, restore]")
 @temper.statement("permit role(admin) on Folder moves [add, rename, move_to, drop, restore]")
 
-pub enum FileStatus { Sending, Kept, Trashed }
+pub enum FileStatus { Sending, Kept, Trashed, Gone }
 
 @derive(temper.Entity)
+@temper.timer(name: "purge", action: "lapse")
 pub struct File {
     pub status: FileStatus,
     pub name: String,
@@ -58,7 +65,8 @@ pub struct File {
     pub folder: String,
     // Its media type, as the browser that sent it said: "image/png", "text/markdown", or "" if it said none.
     pub kind: String,
-    // How many bytes it has. `parts` is 0, but for a file that was kept in Parts.
+    // How many bytes it has, or for a small text file how many characters. `parts` is 0, but for a file that was
+    // kept in Parts.
     pub size: i64,
     pub parts: i64,
     // What a small text file says, whole. Such a file has no `bytes`.
@@ -70,6 +78,9 @@ pub struct File {
     // A small picture of a picture, as a `data:image/` address, or "" if there is none.
     @temper.initial("")
     pub small: String,
+    // When a deleted file goes for good: thirty days after it was deleted. None for a file that is not deleted.
+    @temper.initial(None)
+    pub goes: Option<Time>,
     pub owner: User,
 }
 
@@ -96,7 +107,7 @@ impl File {
         if parts < 0 || parts > 12 || len(folder) > 96 || len(kind) > 120 {
             fail "That is no file."
         }
-        File { status: FileStatus.Sending, name: name, folder: folder, kind: kind, size: size, parts: parts, text: "", bytes: None, small: "", owner: ctx.user() }
+        File { status: FileStatus.Sending, name: name, folder: folder, kind: kind, size: size, parts: parts, text: "", bytes: None, small: "", goes: None, owner: ctx.user() }
     }
 
     // A file whose bytes the node keeps. The bytes come with the move, so a file is there whole or not at all.
@@ -112,7 +123,7 @@ impl File {
         if len(folder) > 96 || len(kind) > 120 {
             fail "That is no file."
         }
-        File { status: FileStatus.Kept, name: name, folder: folder, kind: kind, size: size, parts: 0, text: "", bytes: Some(bytes), small: "", owner: ctx.user() }
+        File { status: FileStatus.Kept, name: name, folder: folder, kind: kind, size: size, parts: 0, text: "", bytes: Some(bytes), small: "", goes: None, owner: ctx.user() }
     }
 
     // Every part is there.
@@ -131,12 +142,12 @@ impl File {
             fail "A file has a name of up to 120 characters."
         }
         if len(text) > 32000 {
-            fail "A text file that is kept whole has at most 32,000 bytes."
+            fail "A text file that is kept whole has at most 32,000 characters."
         }
         if len(folder) > 96 || len(kind) > 120 {
             fail "That is no file."
         }
-        File { status: FileStatus.Kept, name: name, folder: folder, kind: kind, size: len(text), parts: 0, text: text, bytes: None, small: "", owner: ctx.user() }
+        File { status: FileStatus.Kept, name: name, folder: folder, kind: kind, size: len(text), parts: 0, text: text, bytes: None, small: "", goes: None, owner: ctx.user() }
     }
 
     // Change what a small text file says.
@@ -146,7 +157,7 @@ impl File {
             fail "Only a small text file that is kept can be rewritten."
         }
         if len(text) > 32000 {
-            fail "A text file that is kept whole has at most 32,000 bytes."
+            fail "A text file that is kept whole has at most 32,000 characters."
         }
         self.text = text
         self.size = len(text)
@@ -155,6 +166,9 @@ impl File {
     // Give a picture the small one of itself that lists show, or take it away with "".
     @temper.action
     pub fn picture(mut self, small: String) {
+        if self.status == FileStatus.Gone {
+            fail "This file is gone."
+        }
         if len(small) > 12000 {
             fail "A small picture has at most 12,000 characters."
         }
@@ -184,13 +198,16 @@ impl File {
         self.folder = folder
     }
 
-    // Delete it. It is out of sight, and whoever may delete it can bring it back.
+    // Delete it. It is out of sight with all of it kept, and whoever may delete it can bring it back, for thirty
+    // days. Then it goes for good by itself.
     @temper.action
-    pub fn trash(mut self) {
-        if self.status == FileStatus.Trashed {
+    pub fn trash(mut self, ctx: temper.Context) {
+        if self.status == FileStatus.Trashed || self.status == FileStatus.Gone {
             fail "This file is deleted already."
         }
         self.status = FileStatus.Trashed
+        self.goes = Some(ctx.now() + seconds(2592000))
+        temper.arm_timer("purge", seconds(2592000))
     }
 
     @temper.action
@@ -199,6 +216,49 @@ impl File {
             fail "This file is not deleted."
         }
         self.status = FileStatus.Kept
+        self.goes = None
+        temper.cancel_timer("purge")
+    }
+
+    // Start the thirty days of a file that was deleted before deleted files had them.
+    @temper.action
+    pub fn age(mut self, ctx: temper.Context) {
+        if self.status != FileStatus.Trashed || self.goes.is_some() {
+            fail "Only a deleted file that has no day to go on is given one."
+        }
+        self.goes = Some(ctx.now() + seconds(2592000))
+        temper.arm_timer("purge", seconds(2592000))
+    }
+
+    // Delete a deleted file for good: its bytes and its text are freed, and nothing brings them back.
+    @temper.action
+    pub fn purge(mut self) {
+        if self.status != FileStatus.Trashed {
+            fail "Only a deleted file is deleted for good."
+        }
+        self.status = FileStatus.Gone
+        self.bytes = None
+        self.text = ""
+        self.small = ""
+        self.size = 0
+        self.goes = None
+        temper.cancel_timer("purge")
+    }
+
+    // The thirty days are over. A file that was brought back meanwhile stays.
+    @temper.action
+    pub fn lapse(mut self, ctx: temper.Context) {
+        if !ctx.by_timer() {
+            fail "Only its thirty days running out end a deleted file this way."
+        }
+        if self.status == FileStatus.Trashed {
+            self.status = FileStatus.Gone
+            self.bytes = None
+            self.text = ""
+            self.small = ""
+            self.size = 0
+            self.goes = None
+        }
     }
 
     @temper.invariant("A file is at most 8 MiB.")

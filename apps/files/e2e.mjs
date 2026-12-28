@@ -5,7 +5,9 @@
 // file that was kept in pieces still opens; folders, renaming, moving, deleting and bringing back; what each role
 // may do, on the screen and at the node; each kind of preview; a folder picked from the computer comes with its
 // folders and leaves as a zip; several files are chosen and moved or deleted at once, and that is taken back; a
-// folder that went with its files comes back whole; a picture keeps a small one of itself for lists; a
+// folder that went with its files comes back whole; a deleted file keeps its bytes for thirty days and comes back,
+// and an editor or an admin deletes it for good, which frees them; what the shell hands over of a dropped folder
+// lands with its folders; a picture keeps a small one of itself for lists; a
 // note is made and written in the page, and found by what it says; a small text file that an agent writes is read by people and the other
 // way round; another app's page and the widget on the home screen open a file by its
 // reference; a phone in the dark has it all within its width; and the open folder and file are in the address, so
@@ -594,6 +596,167 @@ try {
   await widget.locator('[data-file="summary.md"] button').click();
   await stage(ada).locator("#viewer-name", { hasText: "summary.md" }).waitFor();
   step("another app's page and the widget at home open a file by its reference");
+
+  // ---- Deleted files keep their bytes, and go for good when an editor says so
+  await openFiles(ada);
+  const DAY = 86_400_000;
+  const fields = async (id) => (await up.read(up.person(up.ada), "File", id, up.app)).fields;
+  const same = randomBytes(40_000);
+  const goners = { "goes.bin": same, "twin.bin": same, "spare-1.bin": randomBytes(3000), "spare-2.bin": randomBytes(4000) };
+  await stage(ada).locator("#picker").setInputFiles(Object.entries(goners).map(([name, buffer]) => ({ name, mimeType: "application/octet-stream", buffer })));
+  for (const name of Object.keys(goners)) await row(ada, name).waitFor();
+  const idOf = async (name) => (await named(name))[0].id;
+  const [goes, twin] = [await idOf("goes.bin"), await idOf("twin.bin")];
+  await menu(ada, row(ada, "goes.bin"));
+  await pick(ada, "Delete");
+  await row(ada, "goes.bin").waitFor({ state: "detached" });
+  // Deleted, it is all there, for thirty days from now.
+  assert.equal(sha(await kept(goes)), sha(same), "a deleted file keeps its bytes");
+  const days = ((await fields(goes)).goes - Date.now()) / DAY;
+  assert.ok(days > 29.9 && days <= 30, `a deleted file goes for good thirty days on, and this one in ${days}`);
+  await stage(ada).locator("#trash-link").click();
+  await row(ada, "goes.bin").locator(".open").click();
+  assert.equal(sha((await saved(ada)).bytes), sha(same), "a deleted file opens and downloads from Deleted");
+  await stage(ada).locator("#v-restore").click();
+  await until("the file being kept again", async () => (await fields(goes)).status === "Kept");
+  assert.equal((await fields(goes)).goes, null, "a file that was brought back has no day to go on");
+  assert.equal(sha(await kept(goes)), sha(same), "a file that was brought back has its bytes");
+  await stage(ada).locator("#close").click();
+  await stage(ada).locator("#crumbs button").first().click();
+  // A participant deletes their own and can bring it back, and is not asked to delete anything for good.
+  await openFiles(cy);
+  await menu(cy, row(cy, "shopping.txt"));
+  await pick(cy, "Delete");
+  await stage(cy).locator("#trash-link").click();
+  const shopping = await idOf("shopping.txt");
+  await menu(cy, row(cy, "shopping.txt"));
+  assert.equal(await stage(cy).getByRole("menuitem", { name: "Delete for good" }).count(), 0);
+  assert.ok(await stage(cy).locator("#empty-trash").isHidden(), "only who keeps the folders empties Deleted");
+  await pick(cy, "Bring back");
+  await row(ada, "shopping.txt").waitFor();
+  assert.equal(await tries(cy, "File", shopping, "trash", {}), "made");
+  assert.equal(await tries(cy, "File", shopping, "purge", {}), 403);
+  assert.equal(await tries(cy, "File", shopping, "restore", {}), "made");
+  assert.notEqual(await tries(ada, "File", twin, "purge", {}), "made", "a file that is not deleted is not deleted for good");
+  // An admin deletes it for good, after being asked: the node has its bytes no more, and nothing offers it back.
+  await menu(ada, row(ada, "goes.bin"));
+  await pick(ada, "Delete");
+  await stage(ada).locator("#trash-link").click();
+  await menu(ada, row(ada, "goes.bin"));
+  await pick(ada, "Delete for good");
+  await stage(ada).locator("#ask-cancel").click();
+  assert.equal((await fields(goes)).status, "Trashed", "saying no keeps it");
+  await menu(ada, row(ada, "goes.bin"));
+  await pick(ada, "Delete for good");
+  await stage(ada).locator("#ask-ok").click();
+  await row(ada, "goes.bin").waitFor({ state: "detached" });
+  await until("the file being gone", async () => (await fields(goes)).status === "Gone");
+  assert.equal(await kept(goes), 404, "the bytes of a file that is gone for good are freed");
+  assert.equal((await fields(goes)).bytes, null);
+  assert.equal(sha(await kept(twin)), sha(same), "another file of the same bytes is whole");
+  for (const move of ["restore", "trash", "purge"]) assert.notEqual(await tries(ada, "File", goes, move, {}), "made", `${move} does nothing to a file that is gone`);
+  // A link to it finds Files, and no file.
+  await ada.goto(`${up.home}/${up.app}?at=${encodeURIComponent(`file:${goes}`)}`).catch(() => {});
+  await (await frame(ada)).evaluate((id) => molten.setAt(`file:${id}`), goes);
+  await ada.reload();
+  await row(ada, "twin.bin").waitFor();
+  assert.ok(await stage(ada).locator("#viewer").evaluate((dialog) => !dialog.open), "a file that is gone is not opened");
+  assert.equal(await row(ada, "goes.bin").count(), 0);
+  // Empty Deleted takes everything that is deleted, the notes too.
+  for (const name of ["spare-1.bin", "spare-2.bin"]) { await menu(ada, row(ada, name)); await pick(ada, "Delete"); await row(ada, name).waitFor({ state: "detached" }); }
+  up.fine(await up.move(up.person(up.ada), "File", "said", "write", { name: "said.md", folder: "", kind: "text/markdown", text: "soon gone" }, up.app), "a note to delete");
+  up.fine(await up.move(up.person(up.ada), "File", "said", "trash", {}, up.app), "deleting it");
+  await stage(ada).locator("#trash-link").click();
+  await row(ada, "said.md").waitFor();
+  const binned = (await all("File")).filter((r) => r.fields.status === "Trashed").map((r) => r.id);
+  assert.ok(binned.length >= 3);
+  await shot(ada, "07a-deleted");
+  // One that is chosen goes by itself, and the rest stay until Deleted is emptied.
+  await menu(ada, row(ada, "spare-1.bin"));
+  await pick(ada, "Select");
+  await stage(ada).locator("#picked-purge").click();
+  await stage(ada).locator("#ask-ok").click();
+  await row(ada, "spare-1.bin").waitFor({ state: "detached" });
+  await stage(ada).locator("#picked").waitFor({ state: "hidden" });
+  assert.equal((await fields("said")).status, "Trashed");
+  await stage(ada).locator("#empty-trash").click();
+  await shot(ada, "07b-empty-deleted");
+  await stage(ada).locator("#ask-ok").click();
+  await stage(ada).locator("#empty").waitFor();
+  await until("everything deleted being gone", async () => (await all("File")).every((r) => r.fields.status !== "Trashed"));
+  for (const id of binned) {
+    const f = await fields(id);
+    assert.deepEqual([f.status, f.bytes, f.text], ["Gone", null, ""], "what was in Deleted is gone, bytes and text");
+  }
+  assert.equal(await kept(await idOf("spare-1.bin")), 404);
+  await stage(ada).locator("#crumbs button").first().click();
+  assert.ok(await stage(ada).locator("#trash-link").isHidden(), "with nothing deleted there is no Deleted to go to");
+  step("a deleted file keeps its bytes and comes back, and an admin deletes it for good, one or all");
+
+  // ---- A folder that comes back where one of its name was made meanwhile, and names with a slash
+  await openFiles(dee);
+  for (const [id, input] of [["f-old", { name: "Plans", parent: "" }]]) up.fine(await up.move(up.person(up.ada), "Folder", id, "add", input, up.app), "a folder");
+  up.fine(await up.move(up.person(up.ada), "File", "in-plans", "write", { name: "plan.md", folder: "f-old", kind: "text/markdown", text: "first" }, up.app), "a note in it");
+  up.fine(await up.move(up.person(up.ada), "File", "in-plans", "trash", {}, up.app), "deleting it");
+  up.fine(await up.move(up.person(up.ada), "Folder", "f-old", "drop", {}, up.app), "removing the folder");
+  up.fine(await up.move(up.person(up.ada), "Folder", "f-new", "add", { name: "Plans", parent: "" }, up.app), "another of its name");
+  await folder(dee, "Plans").waitFor();
+  await stage(dee).locator("#trash-link").click();
+  await menu(dee, row(dee, "plan.md"));
+  await pick(dee, "Bring back");
+  await until("the folder being back", async () => (await up.read(up.person(up.ada), "Folder", "f-old", up.app)).fields.status === "Kept");
+  await until("the folder that came back having a name of its own", async () => {
+    const names = (await all("Folder")).filter((r) => r.fields.status === "Kept" && r.fields.parent === "").map((r) => r.fields.name.toLowerCase());
+    return new Set(names).size === names.length;
+  });
+  assert.equal((await fields("in-plans")).folder, "f-old", "the file is in the folder it was in");
+  await stage(dee).locator("#crumbs button").first().click();
+  await menu(dee, row(dee, "twin.bin"));
+  await pick(dee, "Rename");
+  await stage(dee).locator("#ask-name").fill("a/b.bin");
+  await stage(dee).locator("#ask-ok").click();
+  await stage(dee).locator("#ask-error").waitFor();
+  assert.equal((await fields(twin)).name, "twin.bin", "a name with a slash in it is not taken");
+  await stage(dee).locator("#ask-cancel").click();
+  step("a folder that comes back beside a new one of its name takes a name of its own, and a name has no slash");
+
+  // ---- A small text file is counted in characters, as the app counts
+  const accents = "é".repeat(20_000); // 40,000 bytes
+  const long = "a".repeat(32_001);
+  await stage(dee).locator("#picker").setInputFiles([{ name: "accents.txt", mimeType: "text/plain", buffer: Buffer.from(accents) }, { name: "long.txt", mimeType: "text/plain", buffer: Buffer.from(long) }]);
+  await row(dee, "accents.txt").waitFor();
+  await row(dee, "long.txt").waitFor();
+  const accented = (await named("accents.txt"))[0].fields;
+  assert.deepEqual([accented.bytes, sha(Buffer.from(accented.text))], [null, sha(Buffer.from(accents))], "text of fewer characters than the most is its record, whatever its bytes");
+  assert.equal((await named("long.txt"))[0].fields.bytes.hash, sha(Buffer.from(long)), "and one character more is kept as bytes");
+  step("a text file of up to 32,000 characters is kept in its record");
+
+  // ---- What the shell hands over of a drop, where it takes drops: files with the folders they came in
+  const dropper = await browser.newContext({ viewport: { width: 1180, height: 820 } });
+  // The shell's side of `molten.onDrop` stands in here: the page's own handler is what is asked.
+  await dropper.addInitScript(() => {
+    let held;
+    Object.defineProperty(window, "molten", { configurable: true, get: () => held, set: (made) => { held = made; if (!window.parent || window.parent === window) return; made.onDrop = (handler) => { window.dropped = handler; }; } });
+  });
+  const eli = await dropper.newPage();
+  eli.setDefaultTimeout(20_000);
+  await eli.goto(await up.inviteLink("editor"));
+  await eli.getByLabel("Your name").fill("Eli");
+  await eli.getByRole("button", { name: "Join" }).click();
+  await eli.locator(".person", { hasText: "Eli (you)" }).waitFor();
+  await openFiles(eli);
+  const handed = { "Camp/list.txt": "tent\n", "Camp/maps/north.bin": [...randomBytes(5000)], "loose.txt": "by itself\n" };
+  await (await frame(eli)).evaluate((files) => window.dropped(Object.entries(files).map(([path, said]) => ({ file: new File([typeof said === "string" ? said : new Uint8Array(said)], path.split("/").at(-1)), path: path.split("/").slice(0, -1) }))), handed);
+  await row(eli, "loose.txt").waitFor();
+  await folder(eli, "Camp").locator(".open").click();
+  await row(eli, "list.txt").waitFor();
+  await folder(eli, "maps").locator(".open").click();
+  await row(eli, "north.bin").waitFor();
+  const north = (await named("north.bin"))[0];
+  assert.equal(sha(await kept(north.id)), sha(Buffer.from(handed["Camp/maps/north.bin"])), "a file the shell hands over from a dropped folder is kept as it was");
+  assert.deepEqual((await all("Folder")).filter((r) => r.id === north.fields.folder).map((r) => r.fields.name), ["maps"]);
+  await dropper.close();
+  step("files and folders that the shell hands over from a drop land with their folders");
 
   // ---- A phone, in the dark
   const phone = await browserOf(await up.deviceLink(up.ada), { viewport: { width: 390, height: 780 }, colorScheme: "dark", hasTouch: true, isMobile: true });

@@ -8,45 +8,89 @@ place.
 
 - **Add** files with Upload, or by dropping them on the page: several at once, from a phone or a desktop. They
   land in the folder that is open, three on their way at a time, each with how far it is. A file can be up to
-  8 MiB (8,388,608 bytes, which is 8.38 MB as sizes are shown), and the page says so before it sends anything of
-  one that is larger. A file that could not be sent says so and goes at another try. Nothing of it is kept until
-  all of it is, so a try that failed leaves no file behind, seen or unseen.
-- **Look** at a file by pressing it: pictures, text and Markdown, sound and video are shown in the page. A PDF
-  opens in a tab of its own, because a browser shows none inside a sandboxed frame. Anything else offers its
-  download.
-- **Organise**: folders in folders, rename, move, delete. Find a file by its name across every folder. Two files
-  in a folder do not share a name: a file added under a taken name becomes `notes (2).md`, and a rename or move
-  onto a taken name is refused where it is asked. The page sees to this, not the app, so an agent's moves can
-  still make two of a name.
-- **Recent files** is a widget for the home screen. Pressing a file there opens it in Files.
+  8 MB (8,388,608 bytes: the page shows sizes in MB of 1,024 kB, so the most reads 8 MB), and the page says so
+  before it sends anything of one that is larger. A file that could not be sent says so and goes at another try,
+  and several that failed go together with "Try all again". Nothing of a file is kept until all of it is, so a
+  try that failed leaves no file behind, seen or unseen.
+- **A whole folder** comes with its folders: with Upload folder on a desktop, or by being dropped. Where the shell
+  takes drops (`molten.onDrop`) it reads the folder and hands the page each file with the folders it came in. A
+  page in a sandboxed frame is not let read a dropped folder itself in Chromium, and then says to use Upload
+  folder. A phone's browser picks no folders. For somebody who does not keep the folders, the files all land in
+  the folder that is open.
+- **Look** at a file by pressing it: pictures, text and Markdown, sound and video are shown in the page, and a
+  CSV as a table. A PDF opens in a tab of its own, because a browser shows none inside a sandboxed frame.
+  Anything else offers its download. A picture's mark in the list is a small one of it that is kept with the
+  file, so a list of pictures downloads none of them.
+- **Write**: New note makes a small text file and opens it to be written in, and Edit does the same for any small
+  text file that is yours to change. Ctrl+S or Cmd+S saves. A name with no ending gets `.md`. Saving over what
+  somebody else wrote meanwhile asks first. A note has up to 32,000 characters.
+- **Organise**: folders in folders, rename, move, delete. A file is also moved by dragging it onto a folder. Find
+  looks in file names across every folder, and in what notes and small text files say. Two files in a folder do
+  not share a name: a file added under a taken name becomes `notes (2).md`, and a rename or move onto a taken
+  name is refused where it is asked. A name has no slash in it. The page sees to this, not the app, so an agent's
+  moves can still make two of a name.
+- **Several at once**: Select chooses files, to Move, Delete, Bring back or Download them together. Several files
+  download as one zip, and so does a folder ("Download as a zip"), with its folders in it.
+- **Remove a folder**: an empty one just goes. One with things in it asks first. By default what is in it moves up
+  one level, and a checkbox deletes the files in it as well, which puts them in Deleted. Either way Undo puts the
+  same folder back with what was in it.
+- **Recent files** is a widget for the home screen. Pressing a file there opens it in Files. A note that was
+  written in since counts as new again.
 
 | Role | May |
 | --- | --- |
 | viewer | read and download every file |
 | participant | also add files, and rename, move, delete and bring back the ones they added |
-| editor, admin | also do that to anybody's file, and make, rename, move and remove folders |
+| editor, admin | also do that to anybody's file, make, rename, move and remove folders, and delete deleted files for good |
 
-Deleting takes a file out of sight. Whoever deleted it can undo that at once, and whoever may delete a file
-brings it back from "Deleted" later. The folder or file that is open is in the address (`at`: a folder's id, or
-`file:<id>`), so Back closes a file and then goes up a folder, a reload comes back to it, and a link to it can be
-sent. The sort order is kept for the browser tab (`molten.keep`). Nothing frees the space: the
-node keeps what it was given.
+### Deleted
+
+Deleting takes a file out of sight and keeps all of it. Whoever deleted it can undo that at once, and whoever may
+delete a file opens it, downloads it or brings it back from "Deleted" for 30 days; each file there says how many
+days it has left. Bringing a file back puts it in the folder it was in, and puts back the folders that were
+removed since (for an editor or an admin; for a participant it lands at the top). A folder that comes back where
+another of its name was made meanwhile becomes `Trip (2)`.
+
+After its 30 days a deleted file goes for good by itself. An editor or an admin can do that sooner: "Delete for
+good" on one file or on several that are selected, or "Empty Deleted" for all of them. It is asked first, with how
+much it frees, because the node then frees the bytes and nothing brings them back. A link to a file that is gone
+opens Files with no file.
+
+The foot of the page says how much the forge keeps: the files, and beside them what is in Deleted and not gone
+yet. That is the sum of the files' sizes, not what the node's disk holds.
+
+The folder or file that is open is in the address (`at`: a folder's id, or `file:<id>`), so Back closes a file
+and then goes up a folder, a reload comes back to it, and a link to it can be sent. The sort order is kept for the
+browser tab (`molten.keep`).
 
 ## For an agent
 
 Files are records, so an agent with the node's tools reads and writes them as whoever it acts for.
 
 - List `File` records: `name`, `folder` (the id of a `Folder`, or `""` for the top), `kind` (the media type),
-  `size`, `owner`, and `status` (`Kept` is what people see).
-- A small text file (up to 32,000 bytes: notes, Markdown, CSV, JSON) has its whole text in `text`. Listing is
-  reading.
+  `size`, `owner`, and `status`: `Kept` is what people see, `Trashed` is in Deleted with `goes` saying when it
+  goes for good, and `Gone` is a file that was deleted for good, of which only the name is left.
+- A small text file (up to 32,000 characters, which is what `len` counts: notes, Markdown, CSV, JSON) has its
+  whole text in `text`, and `size` is that many characters. Listing is reading. A small file that says no media
+  type and has no ending the page knows is stored this way too when it is valid UTF-8.
 - `File.write { name, folder, kind, text }` makes such a file, under an id of the agent's choosing.
-  `File.rewrite { text }` changes what one says. `rename`, `move_to { folder }` and `trash` are as for people.
+  `File.rewrite { text }` changes what one says. `rename`, `move_to { folder }`, `trash` and `restore` are as for
+  people.
+- `File.purge {}` deletes a deleted file for good (editors and admins): it becomes `Gone`, with no `bytes`, an
+  empty `text` and `small`, and a `size` of 0. The app makes `lapse` itself when a file's 30 days are over, to
+  the same end. `File.age {}` gives a file that was deleted before files had those days its 30 days from now; the
+  page asks for it for whoever may change the file.
 - A larger or binary file has an empty `text` and its bytes in `bytes`, which a record shows as `{ hash, size }`:
   the SHA-256 and the count of what the node keeps. `size` beside it is what whoever sent the file said. A program
   with a token reads the bytes with `GET …/tdata/File('<id>')/$value` and adds a file by asking for an address
   (`POST` on that path with `{ "input": { name, folder, kind, size } }`) and sending the bytes there with `PUT`
-  and the headers it was given. The node's tools for agents send and read no bytes.
+  and the headers it was given. The node's tools for agents send and read no bytes. `bytes` is an optional field,
+  and the tools' `find` can ask for it: the files that have bytes, or that have none.
+- `File.small` is a small picture of a picture: a `data:image/(jpeg|png|webp);base64` address of at most 12,000
+  characters that lists show in place of the picture. `File.picture { small }` sets it, by the owner or an editor,
+  and `""` clears it. The page makes one as a picture is sent and fills it in for pictures that lack one.
+- `Folder.add { name, parent }`, `rename`, `move_to { parent }` and `drop` are for editors and admins, and so is
+  `Folder.restore`, which puts a folder that was dropped back where it was.
 
 ## A reference to a file
 
@@ -64,7 +108,10 @@ That is the place in the address ([shell.md](shell.md), "A place in an app"). Th
 ## How the bytes are kept
 
 `File.bytes` is a `Blob`: a file that the node keeps for the record, up to 8 MiB. The bytes come with the move
-that makes the File (`add`), so a file is there whole or it is not there. The page cannot reach the node from its
+that makes the File (`add`), so a file is there whole or it is not there. No move puts other bytes on a File, and
+the node keeps a record's bytes for as long as `bytes` names them, so a file that is deleted has them until
+`purge` or `lapse` sets `bytes` to none. That is when the node frees them. If the app is rewound to a version
+from before a file went, the file is still gone. The page cannot reach the node from its
 frame, and has the shell send and read them ([shell.md](shell.md), "Files"): `molten.upload("File", id, file,
 { input: { name, folder, kind, size }, onProgress })` and `molten.file("File", id, { type })`, which answers with
 a Blob that the page shows from an address of its own making or hands to `molten.save`. The node keeps no media
@@ -75,4 +122,5 @@ A small text file is not sent that way: `write` keeps it in `text`, where an age
 
 Files were once kept in `Part` records, pieces of base64 text made by `begin`, `Part.put` and `finish`, when the
 gateway passed on no file. The page makes none any more and still reads a file that has `parts` above 0. The
-record type and those moves stay in the app, because a record type cannot be taken out of one.
+record type and those moves stay in the app, because a record type cannot be taken out of one. Deleting such a
+file for good takes its record out of sight and leaves its `Part` records as they are: no move empties one.

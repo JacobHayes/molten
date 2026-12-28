@@ -87,6 +87,8 @@
   #menu button { justify-content: flex-start; border-color: transparent; background: none; }
   #menu button:hover { background: var(--color-hover); }
   #menu button.danger { color: var(--color-error); }
+  button.danger:not(.primary) { color: var(--color-error); }
+  #empty-trash { margin-left: auto; }
   @media (max-width: 560px) { #menu { left: 0 !important; right: 0; top: auto !important; bottom: 0; padding: var(--space-2) var(--space-2) var(--space-4); border-width: var(--border-width) 0 0; box-shadow: var(--shadow-lg); } }
 
   dialog { color: var(--color-text); background: var(--color-surface); border: var(--border-width) solid var(--color-edge); border-radius: var(--radius-sm); box-shadow: var(--shadow-lg); padding: 0; max-width: calc(100vw - 2 * var(--space-3)); }
@@ -171,6 +173,7 @@
       <button id="by-name" aria-pressed="true">Name</button><button id="by-new" aria-pressed="false">Newest</button>
     </div>
     <button id="pick" aria-pressed="false">Select</button>
+    <button class="danger" id="empty-trash" hidden>Empty Deleted</button>
   </div>
   <section class="panel list" id="list-panel">
     <ul class="rows" id="list" aria-label="Files and folders"></ul>
@@ -184,6 +187,7 @@
       <button id="picked-download">Download</button>
       <button id="picked-move">Move</button>
       <button id="picked-delete">Delete</button>
+      <button class="danger" id="picked-purge" hidden>Delete for good</button>
     </div>
     <button class="primary" id="picked-done">Done</button>
   </div>
@@ -217,6 +221,7 @@
   <footer>
     <small class="quiet" id="viewer-about"></small>
     <div class="acts">
+      <button class="danger" id="v-purge" hidden>Delete for good</button>
       <button id="v-restore" hidden>Bring back</button>
       <button id="v-delete" hidden>Delete</button>
       <button id="v-move" hidden>Move</button>
@@ -241,7 +246,10 @@
   const MB = 1_048_576;             // sizes are said as most computers say them: a MB is 1,024 kB
   const MOST_SAID = `${Math.round((MOST / MB) * 10) / 10} MB`;
   const AT_ONCE = 3;                // how many files are on their way at a time
-  const WHOLE = 32_000;             // a text file this small is kept in its record, where an agent reads it
+  const WHOLE = 32_000;             // a text file of this many characters or fewer is kept in its record, where an agent reads it
+  const KEPT_DAYS = 30;             // how long a deleted file is kept, as files.blood has it
+  /** How many characters a text has, as the app counts them: a letter with an accent or a face is one. */
+  const chars = (text) => { let n = 0; for (const _ of text) n++; return n; };
   const TEXTY = /^(text\/|application\/(json|xml|yaml|x-yaml|javascript|x-sh|toml|sql)\b)/;
   const TEXT_ENDS = new Set(["txt", "md", "markdown", "csv", "tsv", "json", "yaml", "yml", "toml", "xml", "html", "htm", "css", "js", "mjs", "ts", "tsx", "jsx", "py", "rb", "rs", "go", "java", "c", "h", "cpp", "sh", "sql", "log", "ini", "conf", "env", "blood", "svg"]);
   const ending = (name) => (/\.([A-Za-z0-9]{1,8})$/.exec(name)?.[1] ?? "").toLowerCase();
@@ -286,7 +294,13 @@
     await Promise.all(Array.from({ length: Math.min(atOnce, left.length) }, async () => { while (left.length > 0) await work(left.shift()); }));
   }
   /** How many bytes a file has: what the node counted, if it keeps them, and else what its record says. */
-  const sizeOf = (f) => f.bytes?.size ?? f.size;
+  const said_sizes = new WeakMap(); // a small text file's fields -> its bytes, which its record does not say
+  function sizeOf(f) {
+    if (f.bytes) return f.bytes.size ?? f.size;
+    if (f.parts !== 0 || typeof f.text !== "string") return f.size;
+    if (!said_sizes.has(f)) said_sizes.set(f, new Blob([f.text]).size);
+    return said_sizes.get(f);
+  }
   const sized = (n) => n < 1000 ? `${n} B` : n < 1000 * 1024 ? `${(n / 1024).toFixed(n < 10_240 ? 1 : 0)} kB` : `${(n / MB).toFixed(n % MB === 0 || n >= 100 * MB ? 0 : 1)} MB`;
   /** What is said of a file that is too large. One that is a little over says so, not the limit's own number. */
   const tooLarge = (size) => `This is ${size - MOST < MB / 20 ? `just over ${MOST_SAID}` : sized(size)}. A file can be up to ${MOST_SAID}.`;
@@ -300,6 +314,8 @@
     return new Date(ms).toLocaleDateString(undefined, { day: "numeric", month: "short", year: ago > 300 * DAY ? "numeric" : undefined });
   }
   const who = (id) => (id === me.viewer.id ? "you" : me.people[id]?.name ?? "somebody");
+  /** A name that is one name: with a slash in it, it would read as a path. */
+  const oneName = (name) => { if (/[\\/]/.test(name)) throw { why: "A name cannot have a slash in it." }; return name; };
   const byName = (a, b) => a.fields.name.localeCompare(b.fields.name, undefined, { numeric: true, sensitivity: "base" });
 
   // ---- What this viewer may do. A refusal for any other reason than their role is about one record.
@@ -414,6 +430,11 @@
   const keepOrder = () => molten.keep({ order }).catch(() => {});
   /** Somebody who may change a file may also bring it back, so what they deleted is theirs to see. */
   const deleted = () => files.filter((r) => r.fields.status === "Trashed" && mayChange(r));
+  /** How long a deleted file is still kept. */
+  function left(goes) {
+    const days = Math.ceil((goes - Date.now()) / DAY);
+    return days <= 1 ? "goes within a day" : `${days} days left`;
+  }
   const same = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
   /** Whether a name is taken in a folder by a file, or by a folder, other than the one with the id `but`. */
   const fileThere = (name, folder, but) => kept().some((r) => r.id !== but && placed(r.fields.folder) === folder && same(r.fields.name, name));
@@ -458,6 +479,8 @@
     // A file that was found, or that is deleted, also says where it is from.
     const find = at === TRASH ? "" : $("find").value.trim().toLowerCase();
     if (find || at === TRASH) about.unshift(at === TRASH ? `was in ${wasIn(f.folder)}` : pathOf(placed(f.folder)));
+    // A deleted file says first how long it is still there to bring back.
+    if (at === TRASH && f.goes) about.unshift(left(f.goes));
     // One that was found by what it says shows the words.
     if (find && !f.name.toLowerCase().includes(find) && saysIt(f, find)) about.unshift(`\u201c${excerpt(f.text, find)}\u201d`);
     const words = el("span", { className: "words" }, el("span", { className: "name", textContent: f.name }), el("small", { textContent: about.join(" · ") }));
@@ -499,9 +522,14 @@
     const nothing = inFolders.length + rows.length === 0 && loaded.files && loaded.folders;
     $("empty").hidden = !nothing;
     $("empty").textContent = find ? "No file has that in its name, and no note says it." : at === TRASH ? "Nothing is deleted." : at !== "" ? (mayAdd ? "This folder is empty. Drop files here, or press Upload." : "This folder is empty.") : mayAdd ? "Nothing here yet. Drop files on this page, or press Upload." : "Nothing here yet.";
+    // How much the forge keeps: the files, and what is deleted and not gone yet, whoever deleted it.
     const all = kept();
-    const inAll = `${count(all.length, "file")}${at !== "" && at !== TRASH && !find ? " in all" : ""} · ${sized(all.reduce((sum, r) => sum + sizeOf(r.fields), 0))}`;
-    $("total").textContent = at !== "" && at !== TRASH && !find ? `${count(rows.length, "file")} here · ${inAll}` : inAll;
+    const sum = (list) => list.reduce((n, r) => n + sizeOf(r.fields), 0);
+    const binned = sum(files.filter((r) => r.fields.status === "Trashed"));
+    const inAll = `${count(all.length, "file")}${at !== "" && at !== TRASH && !find ? " in all" : ""} · ${sized(sum(all))}${binned > 0 ? `, and ${sized(binned)} in Deleted` : ""}`;
+    $("total").textContent = at === TRASH ? `${count(rows.length, "deleted file")} · ${sized(sum(rows))}` : at !== "" && !find ? `${count(rows.length, "file")} here · ${inAll}` : inAll;
+    $("limit").textContent = at === TRASH ? `A deleted file is kept for ${KEPT_DAYS} days, and then goes for good.` : mayAdd ? `A file can be up to ${MOST_SAID}.` : "";
+    $("empty-trash").hidden = at !== TRASH || !mayOrganise || rows.length === 0 || picking;
     const gone = deleted().length;
     $("trash-link").hidden = gone === 0 || at === TRASH;
     $("trash-link").textContent = `Deleted (${gone})`;
@@ -512,6 +540,7 @@
     if ($("viewer").open) redrawViewer();
   }
   $("trash-link").onclick = () => go(TRASH);
+  $("empty-trash").onclick = () => purge(deleted());
   $("find").oninput = () => { $("error").hidden = true; draw(); };
   for (const [id, value] of [["by-name", "name"], ["by-new", "new"]]) {
     $(id).onclick = () => {
@@ -561,6 +590,9 @@
     };
     const mine = chosen.filter(mayChange);
     $("picked-restore").hidden = !gone;
+    $("picked-purge").hidden = !gone || !mayOrganise;
+    $("picked-purge").disabled = chosen.length === 0;
+    $("picked-purge").onclick = () => purge(chosen, stopPicking);
     $("picked-move").hidden = $("picked-delete").hidden = gone || !mayAdd;
     $("picked-download").disabled = chosen.length === 0;
     $("picked-restore").disabled = $("picked-move").disabled = $("picked-delete").disabled = mine.length === 0;
@@ -713,7 +745,7 @@
   addEventListener("scroll", closeMenu, true);
 
   function fileMenu(row) {
-    if (row.fields.status === "Trashed") return [["Open", () => view(row.id)], ["Download", () => download(row)], ...(mayChange(row) ? [["Bring back", () => restore(row)]] : []), ["Select", () => startPicking(row.id)]];
+    if (row.fields.status === "Trashed") return [["Open", () => view(row.id)], ["Download", () => download(row)], ...(mayChange(row) ? [["Bring back", () => restore(row)]] : []), ["Select", () => startPicking(row.id)], ...(mayOrganise ? [["Delete for good", () => purge([row]), true]] : [])];
     const items = [["Open", () => view(row.id)], ["Download", () => download(row)]];
     if (mayChange(row)) items.push(["Rename", () => renameFile(row)], ["Move", () => moveFile(row)]);
     items.push(["Select", () => startPicking(row.id)]);
@@ -791,7 +823,7 @@
   function renameFile(row) {
     ask({ title: "Rename", name: row.fields.name, ok: "Rename", run: async ({ name }) => {
       if (name === row.fields.name) return;
-      if (fileThere(name, placed(row.fields.folder), row.id)) throw taken("file", "here");
+      if (fileThere(oneName(name), placed(row.fields.folder), row.id)) throw taken("file", "here");
       await molten.move("File", row.id, "rename", { name }, { optimistic: (f) => ({ ...f, name }) });
     } });
   }
@@ -828,8 +860,18 @@
       stopPicking();
     } });
   }
-  const bringBack = (row) => molten.move("File", row.id, "restore", {}, { optimistic: (f) => ({ ...f, status: "Kept" }) });
-  const putBack = (folder) => molten.move("Folder", folder.id, "restore", {}, { optimistic: (f) => ({ ...f, status: "Kept" }) });
+  const bringBack = (row) => molten.move("File", row.id, "restore", {}, { optimistic: (f) => ({ ...f, status: "Kept", goes: null }) });
+  /**
+   * Put a folder back where it was. If a folder of its name was made there meanwhile, the one that comes back
+   * takes a name of its own, so that no two are told apart only by what is in them.
+   */
+  async function putBack(folder) {
+    const { name, parent } = folder.fields;
+    let free = name;
+    for (let n = 2; folderThere(free, placed(parent), folder.id); n++) free = `${name.slice(0, 54)} (${n})`;
+    await molten.move("Folder", folder.id, "restore", {}, { optimistic: (f) => ({ ...f, status: "Kept" }) });
+    if (free !== name) await molten.move("Folder", folder.id, "rename", { name: free }, { optimistic: (f) => ({ ...f, name: free }) });
+  }
   /**
    * Bring deleted files back to where they were. A folder that was taken away with them is put back first, by
    * whoever keeps the folders: for anybody else the file shows at the top, as any file does whose folder is gone.
@@ -851,7 +893,28 @@
     await bringBackAll(mine);
     note(`Brought back ${count(mine.length, "file")}`);
   });
-  const bin = (row) => molten.move("File", row.id, "trash", {}, { optimistic: (f) => ({ ...f, status: "Trashed" }) });
+  const bin = (row) => molten.move("File", row.id, "trash", {}, { optimistic: (f) => ({ ...f, status: "Trashed", goes: Date.now() + KEPT_DAYS * DAY }) });
+  /**
+   * Delete deleted files for good, which whoever keeps the folders may: it is asked first, because the node frees
+   * their bytes and nothing brings them back. `then` runs once they are gone.
+   */
+  function purge(rows, then = () => {}) {
+    const going = rows.filter((r) => r.fields.status === "Trashed");
+    if (!mayOrganise || going.length === 0) return;
+    const [one, size] = [going.length === 1, sized(going.reduce((n, r) => n + sizeOf(r.fields), 0))];
+    ask({
+      title: one ? `Delete ${going[0].fields.name} for good?` : `Delete ${count(going.length, "file")} for good?`,
+      text: `${one ? "It" : "They"} cannot be brought back after this. It frees ${size}.`,
+      ok: "Delete for good",
+      run: async () => {
+        let done = 0;
+        // One that somebody brought back or deleted for good meanwhile is not there to delete: the rest still go.
+        await each(going, (row) => molten.move("File", row.id, "purge", {}, { optimistic: (f) => ({ ...f, status: "Gone" }) }).then(() => { done++; }, (error) => { if (error?.code !== "guard" && error?.code !== "wrong_status") throw error; }));
+        note(done === going.length ? `Deleted ${one ? going[0].fields.name : count(done, "file")} for good` : `Deleted ${done} of ${count(going.length, "file")} for good. The rest were brought back or are gone already.`);
+        then();
+      },
+    });
+  }
   /** Delete a file. Whoever did it can take it back for a moment, and finds it under "Deleted" after that. */
   const trash = (row) => act(async () => {
     await bin(row);
@@ -866,14 +929,14 @@
   function newFolder() {
     const parent = at === TRASH ? "" : at;
     ask({ title: "New folder", name: "", ok: "Make folder", most: 60, run: async ({ name }) => {
-      if (folderThere(name, parent)) throw taken("folder", "here");
+      if (folderThere(oneName(name), parent)) throw taken("folder", "here");
       await molten.move("Folder", molten.newId(), "add", { name, parent }, { optimistic: { status: "Kept", name, parent } });
     } });
   }
   function renameFolder(folder) {
     ask({ title: "Rename folder", name: folder.fields.name, ok: "Rename", most: 60, run: async ({ name }) => {
       if (name === folder.fields.name) return;
-      if (folderThere(name, placed(folder.fields.parent), folder.id)) throw taken("folder", "here");
+      if (folderThere(oneName(name), placed(folder.fields.parent), folder.id)) throw taken("folder", "here");
       await molten.move("Folder", folder.id, "rename", { name }, { optimistic: (f) => ({ ...f, name }) });
     } });
   }
@@ -936,7 +999,7 @@
     const folder = at === TRASH ? "" : at;
     ask({ title: "New note", name: "Untitled.md", ok: "Make note", run: async ({ name: said }) => {
       // A note with no ending to its name is Markdown, so that what is written in it shows as it is meant.
-      const name = /\.[A-Za-z0-9]{1,8}$/.test(said) ? said : `${said.slice(0, 117)}.md`;
+      const name = /\.[A-Za-z0-9]{1,8}$/.test(oneName(said)) ? said : `${said.slice(0, 117)}.md`;
       if (fileThere(name, folder)) throw taken("file", "here");
       const id = molten.newId();
       const kind = isMarkdown({ kind: "", name }) ? "text/markdown" : "text/plain";
@@ -1128,7 +1191,7 @@
       const entry = queue.shift();
       going++;
       send(entry).then(() => { added++; entry.li.remove(); }, (error) => {
-        const offline = error?.code === "offline" || !error?.status;
+        const offline = error?.code === "offline";
         // What the node will not take as it is (too large, not this viewer's to add) will not go at another try.
         refuse(entry, offline ? "Could not upload. Check your connection." : why(error), offline || error.status >= 500 || error.status === 409);
       }).finally(() => { going--; sendMore(); });
@@ -1157,13 +1220,14 @@
     if (rowOf(id)) return;
     const kind = file.type || (isMarkdown({ kind: "", name }) ? "text/markdown" : "");
     const there = (error) => { if (error?.code !== "record_exists") throw error; };
-    if (file.size <= WHOLE && (kind === "" || isText({ kind, name, parts: 1, bytes: true }))) {
+    // A character is up to four bytes, so a file of up to four times as many bytes may be few enough characters.
+    if (file.size <= WHOLE * 4 && (kind === "" || isText({ kind, name, parts: 1, bytes: true }))) {
       // A small text file is kept whole in its record, where an agent reads it, if it is text all the way through.
       // One that says nothing of what it is (README, a list with no ending) is looked into, and is one if it reads.
       const bytes = new Uint8Array(await file.arrayBuffer());
       let text = null;
       try { text = new TextDecoder("utf-8", { fatal: true }).decode(bytes); } catch { /* it is sent as bytes like any other */ }
-      if (text !== null && !text.includes("\0") && new TextEncoder().encode(text).length === bytes.length) {
+      if (text !== null && !text.includes("\0") && chars(text) <= WHOLE && new TextEncoder().encode(text).length === bytes.length) {
         await molten.move("File", id, "write", { name, folder, kind, text }).catch(there);
         return;
       }
@@ -1197,11 +1261,14 @@
   // Whoever may not add is still heard, so that the frame does not go to the file that was dropped.
   addEventListener("dragover", (event) => { if (carriesFiles(event)) { event.preventDefault(); if (!takes()) event.dataTransfer.dropEffect = "none"; } });
   addEventListener("dragleave", () => { if (--over <= 0) { over = 0; $("veil").hidden = true; } });
+  let tookAt = 0; // when a drop was last taken: one drop is heard once, by this page or from the shell
+  const once = () => { const first = Date.now() - tookAt > 1000; tookAt = Date.now(); return first; };
   addEventListener("drop", (event) => {
     if (!carriesFiles(event)) return;
     event.preventDefault();
     over = 0;
     $("veil").hidden = true;
+    if (!once()) return;
     const plain = [...event.dataTransfer.files];
     // What is dropped is only there to be asked for now: a folder among it is taken as what it is.
     const entries = [...(event.dataTransfer.items ?? [])].filter((item) => item.kind === "file").map((item) => item.webkitGetAsEntry?.() ?? null);
@@ -1266,23 +1333,39 @@
       enqueue(out.files.map((f) => f.file), (i) => ids.get(out.files[i].path.join("/")) ?? into);
     });
   }
-  // A folder that was picked: each file says the path it came by.
-  $("upload-folder").onclick = () => $("folder-picker").click();
-  $("folder-picker").onchange = () => {
+  /** Files that each say the folders they came in (`{ file, path }`), as what `takeTree` takes. */
+  function treeOf(list) {
     const out = { files: [], dirs: [] };
     const seen = new Set();
-    for (const file of $("folder-picker").files) {
+    for (const { file, path } of list) {
       if (JUNK.has(file.name)) continue;
-      const path = (file.webkitRelativePath || file.name).split("/").slice(0, -1);
       for (let n = 1; n <= path.length; n++) {
         const key = path.slice(0, n).join("/");
         if (!seen.has(key)) { seen.add(key); out.dirs.push(path.slice(0, n)); }
       }
       out.files.push({ file, path });
     }
+    return out;
+  }
+  // A folder that was picked: each file says the path it came by.
+  $("upload-folder").onclick = () => $("folder-picker").click();
+  $("folder-picker").onchange = () => {
+    const out = treeOf([...$("folder-picker").files].map((file) => ({ file, path: (file.webkitRelativePath || file.name).split("/").slice(0, -1) })));
     $("folder-picker").value = "";
     takeTree(out);
   };
+  // What is dropped over this page where the shell takes drops: it reads folders too, which a page in a frame
+  // like this one is not let, and hands over each file with the folders it came in.
+  molten.onDrop?.((items) => {
+    over = 0;
+    $("veil").hidden = true;
+    const list = (Array.isArray(items) ? items : []).filter((item) => item?.file instanceof Blob && typeof item.file.name === "string")
+      .map((item) => ({ file: item.file, path: Array.isArray(item.path) ? item.path.filter((name) => typeof name === "string" && name !== "") : [] }));
+    if (list.length === 0 || !once()) return;
+    const out = treeOf(list);
+    if (out.dirs.length === 0) enqueue(out.files.map((f) => f.file));
+    else takeTree(out);
+  });
 
   // ---- Looking at one file
   let showing = null; // what is drawn of it: "<id>:<position of its bytes>"
@@ -1437,13 +1520,13 @@
   async function saveEdit() {
     const text = $("shown").querySelector("textarea").value;
     const { id } = editing;
-    if (new TextEncoder().encode(text).length > WHOLE) return note(`This is too long to keep as a note: it can be up to ${WHOLE.toLocaleString()} bytes.`);
+    if (chars(text) > WHOLE) return note(`This is too long to keep as a note: it has ${chars(text).toLocaleString()} characters, and a note can have up to ${WHOLE.toLocaleString()}.`);
     // What somebody else wrote meanwhile is not written over without being asked.
     const now = rowOf(id)?.fields.text;
     if (now !== undefined && now !== editing.was && now !== text && !confirm("Somebody else changed this note while you were writing. Save yours in place of theirs?")) return;
     $("v-save").disabled = true;
     try {
-      await molten.move("File", id, "rewrite", { text }, { optimistic: (f) => ({ ...f, text, size: text.length }) });
+      await molten.move("File", id, "rewrite", { text }, { optimistic: (f) => ({ ...f, text, size: chars(text) }) });
       if (editing?.id === id) stopEditing();
     } catch (error) {
       note(why(error));
@@ -1500,6 +1583,8 @@
     $("v-rename").hidden = $("v-move").hidden = $("v-delete").hidden = gone || writing || !mayChange(row);
     $("v-restore").hidden = !gone || !mayChange(row);
     $("v-restore").onclick = () => restore(row);
+    $("v-purge").hidden = !gone || !mayOrganise;
+    $("v-purge").onclick = () => purge([row]);
     $("v-edit").hidden = gone || writing || !isNote(f) || !mayChange(row);
     $("v-edit").onclick = () => edit(row);
     $("v-save").hidden = $("v-cancel").hidden = !writing;
@@ -1543,7 +1628,7 @@
     } catch (error) {
       // With no connection the bytes did not come, and may at another try.
       const again = el("button", { textContent: "Try again", onclick: () => { showing = null; redrawViewer(); } });
-      if (showing === state) shown.replaceChildren(none(error?.code === "offline" || !error?.status ? "This file could not be opened. Check your connection." : "This file could not be read.", again));
+      if (showing === state) shown.replaceChildren(none(error?.code === "offline" ? "This file could not be opened. Check your connection." : error?.status === 404 ? "The bytes of this file are not there any more." : "This file could not be read.", again));
       return;
     }
     if (showing !== state) return;
@@ -1599,6 +1684,7 @@
   if (before?.order === "new") { order = "new"; $("by-name").setAttribute("aria-pressed", "false"); $("by-new").setAttribute("aria-pressed", "true"); }
   /** A place as the address has it, as what is to be shown. */
   const placed_at = (place, quiet) => (place.startsWith("file:") ? { file: place.slice(5), quiet } : { folder: place, quiet });
+  const dated = new Set(); // the deleted files this page asked their days for
   let wanted = me.at ? placed_at(me.at, true) : null; // { file } or { folder }, until the records that say where it is have come
   function arrive() {
     if (!wanted || !loaded.files || !loaded.folders) return;
@@ -1612,7 +1698,7 @@
   }
   function land(file, folder, quiet) {
     const row = typeof file === "string" ? rowOf(file) : null;
-    if (row && row.fields.status !== "Sending") {
+    if (row) {
       go(row.fields.status === "Trashed" ? (mayChange(row) ? TRASH : "") : placed(row.fields.folder));
       return view(row.id);
     }
@@ -1629,8 +1715,15 @@
     arrive();
   });
   molten.watch("File", (rows) => {
-    files = rows.filter((r) => r.fields.status !== "Sending");
+    // A file that is gone for good is a record with nothing to it: it is as if it was never there.
+    files = rows.filter((r) => r.fields.status !== "Sending" && r.fields.status !== "Gone");
     loaded.files = true;
+    // A file that was deleted before deleted files had their days is given them by whoever may, once.
+    for (const row of files) {
+      if (row.fields.status !== "Trashed" || row.fields.goes !== null || row.pending || dated.has(row.id) || !mayChange(row)) continue;
+      dated.add(row.id);
+      molten.move("File", row.id, "age", {}).catch(() => {});
+    }
     draw();
     arrive();
   });

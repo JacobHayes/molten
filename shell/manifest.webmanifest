@@ -1,0 +1,16 @@
+{
+  "name": "Molten",
+  "short_name": "Molten",
+  "description": "Small apps that people and agents build, change and use together.",
+  "start_url": "/apps/molten/ui/",
+  "scope": "/apps/molten/ui/",
+  "display": "standalone",
+  "background_color": "#14110e",
+  "theme_color": "#14110e",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}

@@ -1,0 +1,74 @@
+// Frames: an app's page or widget, shown by the shell and kept apart from it.
+//
+// The shell reads the page from the gateway with the viewer's token for that app, so a private app's page is there
+// for the people of its place alone, and puts it in a frame that is sandboxed without `allow-same-origin`. Such a
+// page has an origin of its own: it cannot read the shell's memory, storage or cookies, cannot reach the gateway
+// with anyone's sign-in, and cannot move the window it sits in. All it can do is send messages up. The shell
+// answers a message only from a window it made itself, for the app it made that window for, and only with the
+// pass it gave that window's first page when it came in. A page that the frame went on to afterwards has the
+// window but not the pass.
+
+const frames = new Map(); // contentWindow -> { transport, pass, entered }
+
+addEventListener("message", async (event) => {
+  const frame = frames.get(event.source);
+  const m = event.data;
+  if (!frame || !m || m.molten !== 1) return;
+  if (m.enter === true) {
+    // A sandboxed frame's origin is opaque, so `*` is the only target there is. The window is the one made here.
+    if (!frame.entered) event.source.postMessage({ molten: 1, pass: frame.pass }, "*");
+    frame.entered = true;
+    return;
+  }
+  if (m.pass !== frame.pass || typeof m.op !== "string") return;
+  const reply = (rest) => event.source.postMessage({ molten: 1, id: m.id, ...rest }, "*");
+  try {
+    reply({ ok: true, value: await frame.transport.call(m.op, m.args) });
+  } catch (error) {
+    const { status = 500, code = "failed", why = String(error?.message ?? error) } = error ?? {};
+    reply({ ok: false, error: { status, code, why } });
+  }
+});
+
+/**
+ * Show a page of `ctx.app` in a sandboxed frame inside `container`: its main page, or the named page `page`.
+ * Answers with a way to take it away again.
+ */
+export function mountFrame(container, host, ctx, { page, title, onResize }) {
+  const iframe = document.createElement("iframe");
+  iframe.setAttribute("sandbox", "allow-scripts allow-forms allow-modals");
+  iframe.setAttribute("referrerpolicy", "no-referrer");
+  iframe.title = title;
+
+  const transport = host.serve({ ...ctx, extra: { resize: ({ height }) => onResize?.(Math.max(60, Math.min(Number(height) || 0, 640))) } });
+  transport.onEvent((event) => iframe.contentWindow?.postMessage({ molten: 1, event }, "*"));
+
+  let window_ = null;
+  let gone = false;
+  const unmount = () => {
+    gone = true;
+    transport.close();
+    if (window_) frames.delete(window_);
+    iframe.remove();
+  };
+  const say = (text) => {
+    unmount();
+    const p = document.createElement("p");
+    p.className = "frame-gone";
+    p.textContent = text;
+    container.append(p);
+  };
+  let loads = 0;
+  // A second load means the page went somewhere else. Whatever is in the frame now is not the app's page, and gets
+  // none of its records.
+  iframe.addEventListener("load", () => { if (++loads > 1) say("This page left Molten. Open it again to carry on."); });
+
+  host.page(ctx.app, page).then((html) => {
+    if (gone) return;
+    iframe.srcdoc = html;
+    container.append(iframe);
+    window_ = iframe.contentWindow;
+    frames.set(window_, { transport, pass: MoltenBridge.randomId(), entered: false });
+  }, () => { if (!gone) say("This page could not be opened."); });
+  return unmount;
+}

@@ -1,0 +1,60 @@
+/* What Molten looks like, for the shell and for any app page that wants to sit well in it:
+   <link rel="stylesheet" href="/apps/molten/ui/page.css">
+   One warm neutral scale and one ember accent, in light and in dark. No shadows: surfaces are told apart by a
+   hairline and a step of the scale. */
+:root {
+  color-scheme: light dark;
+  --bg: #f5f0e8;
+  --surface: #fffdf9;
+  --sunk: #ece5d9;
+  --ink: #1f1a14;
+  --muted: #6f6557;
+  --line: #ddd3c3;
+  --accent: #c2410c;
+  --accent-ink: #fffaf5;
+  --here: #2f7d4f;
+  --bad: #a4262c;
+  --radius: 12px;
+  --gap: clamp(12px, 2.4vw, 20px);
+  font: 15px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #14110e;
+    --surface: #1d1915;
+    --sunk: #100d0b;
+    --ink: #f1e9dd;
+    --muted: #a39684;
+    --line: #332b23;
+    --accent: #ff7a45;
+    --accent-ink: #1d0f07;
+    --here: #6bcb8f;
+    --bad: #ff8f8f;
+  }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; color: var(--ink); -webkit-text-size-adjust: 100%; }
+h1, h2, h3, p { margin: 0; }
+a { color: inherit; }
+.quiet { color: var(--muted); }
+.error { color: var(--bad); font-size: 14px; }
+
+/* Controls */
+button, select, input { font: inherit; color: inherit; }
+button, .button {
+  appearance: none; border: 1px solid var(--line); background: var(--surface); border-radius: 9px;
+  padding: 7px 12px; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: 6px; min-height: 36px;
+}
+button:hover, .button:hover { border-color: var(--muted); }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+button.plain { border-color: transparent; background: none; padding: 7px 8px; }
+button:disabled { opacity: 0.5; cursor: default; }
+input, select {
+  border: 1px solid var(--line); background: var(--surface); border-radius: 9px; padding: 7px 10px; min-height: 36px; min-width: 0;
+}
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+label > input, label > select { font-size: 15px; color: var(--ink); }
+.row { display: flex; gap: 8px; align-items: end; flex-wrap: wrap; }
+.row > .grow { flex: 1 1 160px; }

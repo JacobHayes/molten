@@ -1,0 +1,467 @@
+// The shell: signing in, the home screen of a place, and an app's page in a frame.
+//
+// It reads and changes Molten's own records the way any app's page does: through the bridge (`bridge.js`) and the
+// host behind it, with moves on the `molten` automaton. Nothing here is asked of a server of Molten's own.
+import { mountFrame } from "./frames.js";
+import { Host } from "./host.js";
+import { Session } from "./session.js";
+
+const ROLES = ["viewer", "participant", "editor", "admin"];
+const $app = document.getElementById("app");
+const session = new Session();
+const host = new Host(session);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** The bridge to Molten's own automaton, once signed in. */
+let sys;
+
+const state = {
+  loaded: false,
+  places: [],
+  mayFound: false,
+  /** The pages of each app in the place on screen. */
+  catalog: new Map(),
+  /** Who was heard in the place on screen, and when. */
+  here: new Map(),
+  notice: null,
+  shown: {},
+};
+
+// ---- Small things
+
+function h(tag, props, ...kids) {
+  const el = document.createElement(tag);
+  for (const [name, value] of Object.entries(props ?? {})) {
+    if (value === false || value === null || value === undefined) continue;
+    if (name.startsWith("on")) el.addEventListener(name.slice(2), value);
+    else if (name === "class") el.className = value;
+    else if (name === "value") el.value = value;
+    else el.setAttribute(name, value === true ? "" : value);
+  }
+  el.append(...kids.flat(Infinity).filter((k) => k !== null && k !== undefined && k !== false));
+  return el;
+}
+
+const titled = (name) => name.replace(/[-_]+/g, " ").replace(/^./, (c) => c.toUpperCase());
+const hue = (id) => [...id].reduce((sum, c) => (sum * 31 + c.charCodeAt(0)) % 360, 7);
+const initials = (name) => name.trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() ?? "").join("") || "?";
+const words = (error) => error?.why ?? error?.message ?? "That did not work.";
+
+function mark() {
+  const svg = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2c4.6 5.9 8 9.700 8 14a8 8 0 0 1-16 0c0-4.300 3.400-8.100 8-14z" fill="var(--accent)"/></svg>';
+  const a = h("a", { class: "mark", href: "#/", "aria-label": "Molten, home" });
+  a.innerHTML = svg;
+  a.append(h("span", null, "Molten"));
+  return a;
+}
+
+/** A link to hand to somebody, with a button that copies it. */
+function linkField(url) {
+  const input = h("input", { readonly: true, value: url, "aria-label": "Link", onfocus: (e) => e.target.select() });
+  const copy = h("button", { type: "button", onclick: async () => {
+    input.select();
+    await navigator.clipboard?.writeText(url).catch(() => {});
+    copy.textContent = "Copied";
+  } }, "Copy");
+  return h("div", { class: "link" }, input, copy);
+}
+
+/** Run something a person asked for, and show its refusal in the node's own words. */
+async function attempt(work, button) {
+  if (button) button.disabled = true;
+  try {
+    state.notice = null;
+    await work();
+  } catch (error) {
+    state.notice = words(error);
+  } finally {
+    if (button) button.disabled = false;
+    render();
+  }
+}
+
+const form = (onsubmit, ...kids) => h("form", { onsubmit: (e) => {
+  e.preventDefault();
+  attempt(() => onsubmit(Object.fromEntries(new FormData(e.target))), e.submitter);
+} }, kids);
+
+// ---- Where we are
+
+function route() {
+  const hash = location.hash.slice(1);
+  const [kind, rest] = hash.split("=");
+  if (kind === "claim" && rest) return { screen: "claim", code: rest };
+  if (kind === "join" && rest) return { screen: "join", place: rest.split(".")[0], code: rest.split(".")[1] ?? "" };
+  if (kind === "device" && rest) return { screen: "device", id: rest.split(".")[0], code: rest.split(".")[1] ?? "" };
+  const [, p, place, app, page] = hash.split("/");
+  return p === "p" && place ? { screen: app ? "app" : "home", place, app, page } : { screen: "home" };
+}
+
+const go = (hash) => { location.hash = hash; };
+const me = () => session.subject;
+const placeOf = (id) => state.places.find((p) => p.id === id);
+const isAdmin = (place) => place.fields.members[me()] === "admin";
+
+function currentPlace(r) {
+  const wanted = r.place ?? localStorage.getItem("molten.place");
+  return placeOf(wanted) ?? state.places[0] ?? null;
+}
+
+// ---- Screens for one thing
+
+function single(title, lead, ...kids) {
+  return [
+    h("header", { class: "bar" }, mark()),
+    h("main", { class: "card-screen" }, h("h2", null, title), lead && h("p", { class: "quiet" }, lead), state.notice && h("p", { class: "error", role: "alert" }, state.notice), kids),
+  ];
+}
+
+const nameField = () => h("label", null, "Your name", h("input", { name: "name", required: true, maxlength: 40, autocomplete: "name", autofocus: true }));
+
+/** Make a place. The owner's role is given as the claim commits, so a refusal right after it is asked again. */
+async function found(title, name) {
+  const id = sys.newId().slice(0, 12);
+  for (let tries = 0; ; tries++) {
+    try {
+      const place = await sys.move("Place", id, "found", { title, name });
+      return go(`#/p/${place.id}`);
+    } catch (error) {
+      if (error.status !== 403 || tries >= 20) throw error;
+      await sleep(150);
+    }
+  }
+}
+
+function claimScreen(r) {
+  return single("Set up Molten", "This link makes you the owner of this install. It works once.", form(async ({ name, title }) => {
+    // A link that was used still works for whoever used it: making the place tells the two apart.
+    const refusal = await sys.move("Install", "main", "claim", { setup_code: r.code }).then(() => null, (error) => error);
+    await found(title, name).catch((error) => { throw refusal ?? error; });
+  }, nameField(), h("label", null, "Your first place", h("input", { name: "title", required: true, maxlength: 60, value: "Home" })), h("button", { class: "primary" }, "Set up")));
+}
+
+function joinScreen(r) {
+  return single("You are invited", "Say what the others should call you. No account is needed.", form(async ({ name }) => {
+    await sys.move("Place", r.place, "join", { code: r.code, name });
+    go(`#/p/${r.place}`);
+  }, nameField(), h("button", { class: "primary" }, "Join")));
+}
+
+function nowhereScreen() {
+  if (!state.mayFound) return single("Nothing here yet", "You are not in any place. Ask somebody in one for an invite link.");
+  return single("Make a place", "A place holds apps and the people who use them.", form(({ name, title }) => found(title, name), nameField(), h("label", null, "Its name", h("input", { name: "title", required: true, maxlength: 60, value: "Home" })), h("button", { class: "primary" }, "Make it")));
+}
+
+// ---- The catalog: which pages each app in the place has
+
+async function lookAtApps() {
+  if (document.hidden || !state.loaded) return;
+  const place = currentPlace(route());
+  let changed = false;
+  await Promise.all((place?.fields.apps ?? []).map(async (app) => {
+    // Asked with the viewer's token for the app: a private app is there for the people of its place alone.
+    const said = await host.request(app, "GET", "surfaces").catch((error) => (error.status === 404 ? { missing: true } : null));
+    if (!said) return;
+    const now = { missing: !!said.missing, main: said.surface_version ?? 0, pages: said.pages ?? [] };
+    if (JSON.stringify(state.catalog.get(app)) === JSON.stringify(now)) return;
+    state.catalog.set(app, now);
+    changed = true;
+  }));
+  if (changed) render();
+}
+
+// ---- Who is here
+
+const presence = { place: null, stop: null };
+
+function attend(place) {
+  if (presence.place === place) return;
+  presence.stop?.();
+  presence.place = place;
+  state.here = new Map([[me(), Infinity]]);
+  if (!place) return;
+  const say = (channel) => sys.signal("Place", place, channel, {}).catch(() => {});
+  const stop = sys.onSignal("Place", place, ({ channel, from }) => {
+    // Whoever just came has heard of nobody yet, so they ask and everyone answers.
+    if (channel === "$open") return say("who");
+    if (channel === "gone") state.here.delete(from);
+    if (channel === "who") say("here");
+    if (channel === "who" || channel === "here") state.here.set(from, Date.now());
+    renderPeople();
+  });
+  const beat = setInterval(() => {
+    say("here");
+    for (const [who, seen] of state.here) if (Date.now() - seen > 25_000) state.here.delete(who);
+    renderPeople();
+  }, 10_000);
+  const leave = () => say("gone");
+  addEventListener("pagehide", leave);
+  presence.stop = () => {
+    leave();
+    clearInterval(beat);
+    removeEventListener("pagehide", leave);
+    stop();
+  };
+}
+
+function people(place) {
+  const { members, names } = place.fields;
+  return Object.keys(members).sort((a, b) => names[a].localeCompare(names[b])).map((id) =>
+    h("div", { class: "person", "data-here": state.here.has(id), "data-person": id, title: state.here.has(id) ? "Here now" : "Not here" },
+      h("span", { class: "face", style: `--hue:${hue(id)}` }, initials(names[id])),
+      h("span", null, names[id], id === me() && " (you)"), h("small", null, members[id])));
+}
+
+function renderPeople() {
+  const place = currentPlace(route());
+  const el = document.querySelector("[data-people]");
+  if (el && place) el.replaceChildren(...people(place));
+}
+
+// ---- Frames that stay while the rest is drawn again
+
+const mounted = new Map(); // key -> { el, unmount }
+
+function frameContext(place, app, kind) {
+  return {
+    app,
+    hello: async () => {
+      const mine = await session.role(app);
+      const now = placeOf(place.id) ?? place;
+      const { members, names } = now.fields;
+      return {
+        app, kind,
+        viewer: { id: me(), name: names[me()], role: mine.role },
+        place: { id: now.id, title: now.fields.title },
+        people: Object.fromEntries(Object.keys(members).map((id) => [id, { name: names[id], role: members[id] }])),
+      };
+    },
+  };
+}
+
+/** Have `container` hold exactly these frames, keeping the ones that are there already. */
+function syncFrames(scope, wanted) {
+  for (const [key, frame] of mounted) {
+    if (key.startsWith(`${scope}|`) && !wanted.some((w) => `${scope}|${w.key}` === key)) {
+      frame.unmount();
+      frame.el.remove();
+      mounted.delete(key);
+    }
+  }
+  return wanted.map((w) => {
+    const key = `${scope}|${w.key}`;
+    if (!mounted.has(key)) {
+      const el = w.make();
+      mounted.set(key, { el, unmount: w.mount(el) });
+    }
+    return mounted.get(key).el;
+  });
+}
+
+function dropFrames(keep) {
+  for (const [key, frame] of mounted) {
+    if (keep && key.startsWith(`${keep}|`)) continue;
+    frame.unmount();
+    frame.el.remove();
+    mounted.delete(key);
+  }
+}
+
+// ---- Home
+
+function meMenu(place) {
+  const name = place.fields.names[me()];
+  const link = state.shown.device;
+  return h("details", { class: "menu" },
+    h("summary", { class: "button", "aria-label": "You" }, h("span", { class: "face", style: `--hue:${hue(me())}` }, initials(name)), name),
+    h("div", { class: "sheet" },
+      form(({ name: next }) => sys.move("Place", place.id, "rename", { name: next }),
+        h("div", { class: "row" }, h("label", { class: "grow" }, "Your name here", h("input", { name: "name", required: true, maxlength: 40, value: name })), h("button", null, "Save"))),
+      h("button", { type: "button", onclick: (e) => attempt(async () => {
+        const id = sys.newId();
+        const code = sys.newId();
+        await sys.move("DeviceLink", id, "offer", { code });
+        state.shown.device = `${location.origin}${location.pathname}#device=${id}.${code}`;
+      }, e.target) }, "Sign in another device"),
+      link && [h("p", { class: "quiet" }, "Open this on the other device within ten minutes. It works once."), linkField(link)],
+      h("button", { type: "button", class: "plain", onclick: () => session.leave().then(() => location.reload()) }, "Sign out")));
+}
+
+function placeSwitch(place) {
+  if (state.places.length < 2) return h("h1", null, place.fields.title);
+  return h("select", { "aria-label": "Place", onchange: (e) => go(`#/p/${e.target.value}`) },
+    state.places.map((p) => h("option", { value: p.id, selected: p.id === place.id }, p.fields.title)));
+}
+
+function widgetTiles(place) {
+  const wanted = [];
+  for (const app of place.fields.apps) {
+    for (const page of state.catalog.get(app)?.pages.filter((p) => p.kind === "widget") ?? []) {
+      wanted.push({
+        key: `${app}|${page.name}|${page.version}|${place.fields.members[me()]}`,
+        make: () => h("article", { class: "tile", "data-widget": `${app}/${page.name}` },
+          h("header", null, h("h3", null, page.title || titled(page.name)), h("a", { href: `#/p/${place.id}/${app}` }, titled(app), " →"))),
+        mount: (el) => mountFrame(el, host, frameContext(place, app, "widget"), {
+          page: page.name, title: page.title || page.name,
+          onResize: (height) => { el.querySelector("iframe").style.height = `${height}px`; },
+        }),
+      });
+    }
+  }
+  return syncFrames(`home:${place.id}`, wanted);
+}
+
+function appTiles(place) {
+  return place.fields.apps.map((app) => {
+    const known = state.catalog.get(app);
+    const pages = (known?.pages ?? []).filter((p) => p.kind === "page");
+    return h("article", { class: "tile app", "data-app": app },
+      h("h3", null, titled(app)),
+      known?.missing && h("p", { class: "quiet" }, "This app is not running on the node."),
+      h("div", { class: "pages" },
+        known?.main > 0 && h("a", { class: "button", href: `#/p/${place.id}/${app}` }, "Open"),
+        pages.map((p) => h("a", { class: "button", href: `#/p/${place.id}/${app}/${p.name}` }, p.title || titled(p.name))),
+        known && !known.missing && known.main === 0 && pages.length === 0 && h("span", { class: "quiet" }, "No page yet")));
+  });
+}
+
+function manage(place) {
+  const { members, names, invites = {}, apps, adding, refused } = place.fields;
+  const inviteLink = (code) => `${location.origin}${location.pathname}#join=${place.id}.${code}`;
+  return h("details", { class: "manage", open: state.shown.manage, ontoggle: (e) => { state.shown.manage = e.target.open; } },
+    h("summary", null, "Manage this place"),
+    h("div", { class: "manage-body" },
+      h("section", { "data-manage": "invites" }, h("h3", null, "Invite somebody"),
+        form(async ({ role }) => {
+          const code = sys.newId();
+          await sys.move("Place", place.id, "invite", { code, role });
+          state.shown.invite = code;
+        }, h("div", { class: "row" }, h("label", { class: "grow" }, "They come in as", h("select", { name: "role" }, ROLES.map((r) => h("option", { selected: r === "participant" }, r)))), h("button", null, "Make a link"))),
+        invites[state.shown.invite] && [h("p", { class: "quiet" }, "Send them this. It lets one person in, within a week."), linkField(inviteLink(state.shown.invite))],
+        h("ul", null, Object.entries(invites).map(([code, invite]) => h("li", null, h("span", null, "Open invite, ", invite.role),
+          h("button", { class: "plain", onclick: (e) => attempt(() => sys.move("Place", place.id, "revoke", { code }), e.target) }, "Take back"))))),
+      h("section", { "data-manage": "apps" }, h("h3", null, "Apps"),
+        form(({ app }) => sys.move("Place", place.id, "add_app", { app: app.trim() }),
+          h("div", { class: "row" }, h("label", { class: "grow" }, "The name an agent gave it", h("input", { name: "app", required: true, maxlength: 64, pattern: "[a-z][a-z0-9_-]*", autocapitalize: "none", placeholder: "chores" })), h("button", { disabled: adding !== null }, "Add"))),
+        adding && h("p", { class: "quiet" }, `Adding ${adding}…`),
+        refused && h("p", { class: "error" }, `${refused} belongs to another place.`),
+        h("ul", null, apps.map((app) => h("li", null, h("span", null, titled(app)),
+          h("button", { class: "plain", onclick: (e) => attempt(() => sys.move("Place", place.id, "remove_app", { app }), e.target) }, "Remove"))))),
+      h("section", { "data-manage": "people" }, h("h3", null, "People"),
+        h("ul", null, Object.keys(members).map((id) => h("li", null, h("span", null, names[id]),
+          h("span", { class: "row" },
+            h("select", { "aria-label": `Role of ${names[id]}`, onchange: (e) => attempt(() => sys.move("Place", place.id, "set_role", { who: id, role: e.target.value })) },
+              ROLES.map((r) => h("option", { selected: r === members[id] }, r))),
+            id !== me() && h("button", { class: "plain", onclick: (e) => attempt(() => sys.move("Place", place.id, "remove", { who: id }), e.target) }, "Remove"))))))));
+}
+
+function homeScreen(place) {
+  const widgets = widgetTiles(place);
+  const apps = appTiles(place);
+  return [
+    h("header", { class: "bar" }, mark(), h("div", { class: "grow" }, placeSwitch(place)), meMenu(place)),
+    h("main", { class: "home" },
+      state.notice && h("p", { class: "error", role: "alert" }, state.notice),
+      h("section", null, h("h2", null, "People"), h("div", { class: "people", "data-people": true }, people(place))),
+      widgets.length > 0 && h("section", null, h("h2", null, "At a glance"), h("div", { class: "grid", "data-widgets": true }, widgets)),
+      h("section", null, h("h2", null, "Apps"),
+        apps.length > 0 ? h("div", { class: "grid" }, apps) : h("p", { class: "empty" }, isAdmin(place) ? "No apps yet. Have an agent build one, then add it below." : "No apps in this place yet.")),
+      isAdmin(place) && manage(place)),
+  ];
+}
+
+// ---- An app's own page
+
+function appScreen(place, r) {
+  const known = state.catalog.get(r.app);
+  const pages = (known?.pages ?? []).filter((p) => p.kind === "page");
+  const page = r.page ? pages.find((p) => p.name === r.page) : null;
+  const tabs = [known?.main > 0 && { name: null, title: "Main" }, ...pages.map((p) => ({ name: p.name, title: p.title || titled(p.name) }))].filter(Boolean);
+  const version = r.page ? page?.version : known?.main;
+  const stage = h("main", { class: "stage" });
+  if (!place.fields.apps.includes(r.app)) stage.append(h("p", { class: "frame-gone" }, "This app is not in this place."));
+  else if (!known) stage.append(h("p", { class: "frame-gone" }, "Opening…"));
+  else if (!version) stage.append(h("p", { class: "frame-gone" }, "This app has no such page."));
+  else {
+    stage.append(...syncFrames(`app:${place.id}`, [{
+      key: `${r.app}|${r.page ?? ""}|${version}|${place.fields.members[me()]}`,
+      make: () => h("div", { class: "stage", style: "flex:1;display:flex" }),
+      mount: (el) => mountFrame(el, host, frameContext(place, r.app, "page"), { page: r.page, title: titled(r.app) }),
+    }]));
+  }
+  return [
+    h("header", { class: "bar" }, h("a", { class: "button plain", href: `#/p/${place.id}`, "aria-label": "Home" }, "←"), h("h1", null, titled(r.app)),
+      h("nav", { class: "tabs grow" }, tabs.length > 1 && tabs.map((t) => h("a", { href: `#/p/${place.id}/${r.app}${t.name ? `/${t.name}` : ""}`, "aria-current": (t.name ?? undefined) === r.page ? "page" : null }, t.title)))),
+    stage,
+  ];
+}
+
+// ---- Drawing
+
+function render() {
+  const r = route();
+  if (r.screen === "claim") return show(null, claimScreen(r));
+  if (r.screen === "join" && state.loaded && !placeOf(r.place)) return show(null, joinScreen(r));
+  if (!state.loaded) return;
+  if (r.screen === "join") return go(`#/p/${r.place}`);
+  const place = currentPlace(r);
+  if (!place) return show(null, nowhereScreen());
+  localStorage.setItem("molten.place", place.id);
+  attend(place.id);
+  if (r.screen === "app") return show(`app:${place.id}`, appScreen(place, r));
+  show(`home:${place.id}`, homeScreen(place));
+}
+
+/** Put a screen up. The frames of `scope` stay as they are, and all others go. */
+function show(scope, nodes) {
+  dropFrames(scope);
+  if (!scope) attend(null);
+  // What somebody is typing, and the menu they have open, outlive a redraw that another person's move set off.
+  const typing = document.activeElement?.matches?.("input, select") && document.activeElement;
+  const where = typing && { name: typing.name, section: typing.closest("[data-manage]")?.dataset.manage, value: typing.value, menu: !!typing.closest(".menu") };
+  const menuOpen = document.querySelector(".menu")?.open;
+  $app.replaceChildren(...nodes.flat(Infinity).filter(Boolean));
+  if (menuOpen && document.querySelector(".menu")) document.querySelector(".menu").open = true;
+  if (where?.name) {
+    const again = document.querySelector(`${where.menu ? ".menu" : where.section ? `[data-manage="${where.section}"]` : "main"} [name="${where.name}"]`);
+    if (again) {
+      again.value = where.value;
+      again.focus();
+    }
+  }
+}
+
+async function boot() {
+  await session.start();
+  const first = route();
+  if (first.screen === "device") {
+    const failed = await session.useDeviceLink(first.id, first.code).then(() => null, words);
+    history.replaceState(null, "", location.pathname);
+    if (!failed) return location.reload();
+    state.notice = "This link does not sign anyone in. It may have been used, or have run out.";
+  }
+  sys = MoltenBridge.create(host.serve({ app: "molten", hello: async () => ({ app: "molten", viewer: { id: me() } }) }));
+  sys.watch("Place", (rows) => {
+    // A token for an app carries the role its holder had when it was made. A new role takes a new token.
+    for (const now of rows) {
+      const was = placeOf(now.id);
+      if (was && was.fields.members[me()] !== now.fields.members[me()]) now.fields.apps.forEach((app) => session.forget(app));
+    }
+    state.places = rows.filter((p) => !p.pending).sort((a, b) => a.fields.title.localeCompare(b.fields.title));
+    state.loaded = true;
+    render();
+    lookAtApps();
+  });
+  sys.can([{ record: "Place", move: "found", input: { title: "x", name: "x" } }]).then(([found_]) => {
+    state.mayFound = found_.allowed;
+    render();
+  }).catch(() => {});
+  addEventListener("hashchange", () => { state.notice = null; render(); lookAtApps(); });
+  document.addEventListener("visibilitychange", lookAtApps);
+  setInterval(lookAtApps, 5_000);
+  render();
+}
+
+boot().catch((error) => {
+  $app.replaceChildren(h("p", { class: "center error" }, `Molten could not start: ${words(error)}`));
+});

@@ -1,0 +1,176 @@
+// The Molten page bridge: what an app's page or widget talks to its records through.
+//
+//   <script src="/apps/molten/ui/bridge.js"></script>
+//   const me = await molten.ready;                         // { viewer: { id, name, role }, app, place, people, kind }
+//   const stop = molten.watch("Chore", (rows) => draw(rows)); // every record of a type, and again on each change
+//   await molten.move("Chore", id, "finish", {}, { optimistic: (f) => ({ ...f, status: "Done" }) });
+//   const [add] = await molten.can([{ record: "Chore", move: "add", input: { title: "x" } }]);
+//
+// A page holds no token and reaches no server: it works only in a frame of the Molten shell. Each call is a message
+// to the shell, which makes it for this page's own app, as whoever is looking at it. The shell uses this same
+// file to read and change Molten's own records.
+(function () {
+  "use strict";
+
+  function randomId() {
+    const bytes = crypto.getRandomValues(new Uint8Array(16));
+    return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  }
+
+  /** `transport` is `{ call(op, args) -> Promise, onEvent(fn) }`. */
+  function create(transport) {
+    let count = 0;
+    const handlers = new Map(); // sub -> fn(event)
+    const watchers = new Map(); // record -> Set<watcher>
+    const overlays = new Map(); // record -> Map<key, { id, change }>
+    transport.onEvent((event) => handlers.get(event.sub)?.(event));
+
+    const of = (map, key, make) => map.get(key) ?? map.set(key, make()).get(key);
+
+    /** A watcher's rows with every move that waits for its answer shown as if it were made. */
+    function view(record, watcher) {
+      const waiting = [...(overlays.get(record)?.values() ?? [])];
+      const rows = [...watcher.rows.values()].map((row) => {
+        let fields = row.fields;
+        let pending = false;
+        for (const o of waiting) {
+          if (o.id !== row.id || typeof o.change !== "function") continue;
+          fields = o.change(fields);
+          pending = true;
+        }
+        return pending ? { ...row, fields, pending } : row;
+      });
+      for (const o of waiting) {
+        if (typeof o.change !== "function" && !watcher.rows.has(o.id)) rows.push({ id: o.id, position: -1, fields: o.change, pending: true });
+      }
+      return rows;
+    }
+
+    function redraw(record) {
+      for (const w of watchers.get(record) ?? []) if (w.loaded) w.draw(view(record, w));
+    }
+
+    function take(record, rows) {
+      for (const w of watchers.get(record) ?? []) {
+        for (const row of rows) {
+          const had = w.rows.get(row.id);
+          if (!had || row.position >= had.position) w.rows.set(row.id, row);
+        }
+      }
+    }
+
+    const api = {
+      /** Who is looking, in which app and place, and who else is in the place. */
+      ready: transport.call("hello", {}),
+
+      /** One page of a type's records: `{ filter, orderby, top }` as the node's lists take them. */
+      list: (record, query = {}) => transport.call("list", { record, query }),
+
+      /** Every record of a type as `[{ id, position, fields, pending? }]`, now and after each change. */
+      watch(record, draw) {
+        const sub = `w${++count}`;
+        const watcher = { rows: new Map(), draw, loaded: false };
+        of(watchers, record, () => new Set()).add(watcher);
+        handlers.set(sub, (event) => {
+          for (const row of event.rows) {
+            const had = watcher.rows.get(row.id);
+            if (!had || row.position >= had.position) watcher.rows.set(row.id, row);
+          }
+          watcher.loaded = true;
+          draw(view(record, watcher));
+        });
+        transport.call("watch", { record, sub }).catch((error) => draw([], error));
+        return () => {
+          handlers.delete(sub);
+          watchers.get(record).delete(watcher);
+          transport.call("unwatch", { sub }).catch(() => {});
+        };
+      },
+
+      /**
+       * Make a move, once: the key goes with every retry. A move that makes a record takes the id it is to have,
+       * from `newId()`. `optimistic` is shown until the answer comes: a function from the record's fields to what
+       * they will be, or for a new record its fields. Rejects with `{ status, code, why }` when the node refuses,
+       * and the display goes back.
+       */
+      async move(record, id, name, input = {}, { optimistic } = {}) {
+        const key = randomId();
+        const layer = of(overlays, record, () => new Map());
+        if (optimistic) {
+          layer.set(key, { id, change: optimistic });
+          redraw(record);
+        }
+        try {
+          const row = await transport.call("move", { record, id, name, input, key });
+          take(record, [row]);
+          return row;
+        } finally {
+          layer.delete(key);
+          redraw(record);
+        }
+      },
+
+      /**
+       * Which of these moves the viewer may make now: `[{ record, id?, move, input? }]` to `[{ allowed, code, why }]`.
+       * The code `not_allowed` says the viewer's role does not let them. Any other refusal is about the record.
+       */
+      can: (moves) => transport.call("can", { moves }),
+
+      /** Send something that is not kept to everyone else who has this record's room open. At most 2 KB. */
+      signal: (record, id, channel, data = {}) => transport.call("signal", { record, id, channel, data }),
+
+      /** Hear the signals of a record's room: `fn({ channel, from, data })`. Answers with a way to stop. */
+      onSignal(record, id, fn) {
+        const sub = `s${++count}`;
+        handlers.set(sub, fn);
+        transport.call("room", { record, id, sub }).catch(() => {});
+        return () => {
+          handlers.delete(sub);
+          transport.call("unroom", { sub }).catch(() => {});
+        };
+      },
+
+      /** A widget says how tall it wants to be, in CSS pixels. */
+      resize: (height) => transport.call("resize", { height }).catch(() => {}),
+
+      /** A new id for a record or an invite: 128 random bits in hex. */
+      newId: randomId,
+    };
+    return api;
+  }
+
+  /** The transport of a page in a frame: messages to the window that shows it. */
+  function frameTransport() {
+    let count = 0;
+    const waiting = new Map();
+    const listeners = [];
+    // The shell gives the first page of its frame a pass, once, and answers nothing without it.
+    let enter;
+    const pass = new Promise((resolve) => { enter = resolve; });
+    addEventListener("message", (event) => {
+      const m = event.data;
+      if (event.source !== parent || !m || m.molten !== 1) return;
+      if (typeof m.pass === "string") return enter(m.pass);
+      if (m.event) return listeners.forEach((fn) => fn(m.event));
+      const call = waiting.get(m.id);
+      if (!call) return;
+      waiting.delete(m.id);
+      if (m.ok) call.resolve(m.value);
+      else call.reject(m.error);
+    });
+    // The shell's address is not this page's to know, and nothing secret goes up.
+    parent.postMessage({ molten: 1, enter: true }, "*");
+    return {
+      call: async (op, args) => {
+        const id = ++count;
+        const answer = new Promise((resolve, reject) => waiting.set(id, { resolve, reject }));
+        parent.postMessage({ molten: 1, pass: await pass, id, op, args }, "*");
+        return answer;
+      },
+      onEvent: (fn) => listeners.push(fn),
+    };
+  }
+
+  window.MoltenBridge = { create, randomId };
+  if (window.parent !== window) window.molten = create(frameTransport());
+})();

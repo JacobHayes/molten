@@ -3,8 +3,11 @@
 // the most there may be, as bytes that the node keeps, and come out the same bytes through the gateway and in the
 // page; a file too large is not sent, and one that could not be sent leaves nothing and goes at another try; a
 // file that was kept in pieces still opens; folders, renaming, moving, deleting and bringing back; what each role
-// may do, on the screen and at the node; each kind of preview; a small text file that an agent writes is read by
-// people and the other way round; another app's page and the widget on the home screen open a file by its
+// may do, on the screen and at the node; each kind of preview; a folder picked from the computer comes with its
+// folders and leaves as a zip; several files are chosen and moved or deleted at once, and that is taken back; a
+// folder that went with its files comes back whole; a picture keeps a small one of itself for lists; a
+// note is made and written in the page, and found by what it says; a small text file that an agent writes is read by people and the other
+// way round; another app's page and the widget on the home screen open a file by its
 // reference; a phone in the dark has it all within its width; and the open folder and file are in the address, so
 // the way back closes a file and goes up a folder, and a reload finds both.
 //
@@ -13,7 +16,8 @@
 // Pictures go to MOLTEN_SHOTS if it is set.
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
-import { mkdirSync, readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { deflateSync } from "node:zlib";
 import { chromium } from "playwright";
@@ -112,6 +116,17 @@ async function kept(id, token = up.person(up.ada)) {
   const answer = await fetch(`${up.stack.url.gateway}/api/automatons/${up.app}/tdata/File('${id}')/$value`, { headers: { Authorization: `Bearer ${token}` } });
   return answer.ok ? Buffer.from(await answer.arrayBuffer()) : answer.status;
 }
+/** The files in a zip that keeps them as they are, by their paths. */
+function unzipped(zip) {
+  const files = {};
+  for (let at = 0; zip.readUInt32LE(at) === 0x04034b50;) {
+    const [size, name] = [zip.readUInt32LE(at + 18), zip.readUInt16LE(at + 26)];
+    const from = at + 30 + name + zip.readUInt16LE(at + 28);
+    files[zip.subarray(at + 30, at + 30 + name).toString()] = zip.subarray(from, from + size);
+    at = from + size;
+  }
+  return files;
+}
 const fits = async (page) => (await frame(page)).evaluate(() => document.documentElement.scrollWidth <= innerWidth);
 
 try {
@@ -128,7 +143,7 @@ try {
   // The one that is too large is said to be, and nothing of it was sent.
   await stage(ada).locator('[data-sending="too-big.bin"][data-failed]').waitFor();
   assert.equal(await row(ada, "too-big.bin").count(), 0);
-  const all = async (record, token = up.person(up.ada)) => (await up.ask(token, "GET", `tdata/${record}?$top=500&$select=${record === "Part" ? "file,n" : "name,status,parts,size,kind,folder,owner,bytes"}`, undefined, up.app)).rows;
+  const all = async (record, token = up.person(up.ada)) => (await up.ask(token, "GET", `tdata/${record}?$top=500&$select=${record === "Part" ? "file,n" : record === "Folder" ? "name,status,parent" : "name,status,parts,size,kind,folder,owner,bytes,text"}`, undefined, up.app)).rows;
   const named = async (name) => (await all("File")).filter((r) => r.fields.name === name);
   assert.equal((await named("too-big.bin")).length, 0, "no record was made for a file that is too large");
   await shot(ada, "02-files");
@@ -310,6 +325,13 @@ try {
   await stage(ada).locator("#find").fill("harb");
   await row(ada, "harbour.png").waitFor();
   assert.equal(await stage(ada).locator("#list > li").count(), 1, "finding by name looks in every folder");
+  // A picture has a small one of itself kept with it, which is what a list shows: nobody fetches the picture for it.
+  await until("the picture having its small one", async () => (await up.read(up.person(up.ada), "File", (await named("harbour.png"))[0].id, up.app)).fields.small.startsWith("data:image/"));
+  await row(ada, "harbour.png").locator(".kind.pic").waitFor();
+  // A note is also found by what it says.
+  await stage(ada).locator("#find").fill("boots");
+  await row(ada, "trip-notes.md").waitFor();
+  assert.equal(await row(ada, "harbour.png").count(), 0);
   await stage(ada).locator("#find").fill("");
   await shot(ada, "06-folders");
   step("a file dropped on the page lands in the open folder, and files are moved, renamed and found by name");
@@ -393,12 +415,149 @@ try {
   await stage(bo).locator("#close").click();
   await stage(dee).locator("#crumbs button").first().click();
   // A folder that is taken away takes nothing with it.
+  // A folder that is taken away asks first if things are in it, and by itself takes nothing with it. Taking that
+  // back makes the folder again with what was in it.
   await menu(dee, folder(dee, "Trip"));
   await pick(dee, "Remove folder");
+  await stage(dee).locator("#ask-ok").click();
   await folder(dee, "Trip").waitFor({ state: "detached" });
   await row(dee, "harbour.png").waitFor();
   await row(ada, "packing.csv").waitFor();
+  await stage(dee).locator("#note button").click();
+  await folder(ada, "Trip").waitFor();
+  await row(ada, "packing.csv").waitFor({ state: "detached" });
+  await menu(dee, folder(dee, "Trip"));
+  await pick(dee, "Remove folder");
+  await stage(dee).locator("#ask-ok").click();
+  await folder(dee, "Trip").waitFor({ state: "detached" });
+  await row(ada, "packing.csv").waitFor();
   step("an editor deletes and brings back anybody's file, and removes a folder without losing what was in it");
+
+  // ---- A folder from the computer, several files at once, and a folder as a zip
+  const picked = mkdtempSync(join(tmpdir(), "molten-files-picked-"));
+  mkdirSync(join(picked, "Camp", "Maps"), { recursive: true });
+  const camp = { "Camp/kit.txt": "tent\nstove\n", "Camp/Maps/north.txt": "north\n", "Camp/Maps/blob.dat": randomBytes(70_000), "Camp/README": "read me first\n" };
+  for (const [path, bytes] of Object.entries(camp)) writeFileSync(join(picked, path), bytes);
+  try {
+    await stage(dee).locator("#folder-picker").setInputFiles(join(picked, "Camp"));
+    await folder(ada, "Camp").locator(".open").click();
+    await row(ada, "kit.txt").waitFor();
+    await folder(ada, "Maps").locator(".open").click();
+    await row(ada, "north.txt").waitFor();
+    await row(ada, "blob.dat").waitFor({ timeout: 60_000 });
+  } finally {
+    rmSync(picked, { recursive: true, force: true });
+  }
+  // A small file that says nothing of what it is, is text if it reads as text: people see it and an agent reads it.
+  assert.equal((await named("README"))[0].fields.text, "read me first\n");
+  await stage(ada).locator("#crumbs button", { hasText: "Camp" }).click();
+  await row(ada, "README").locator(".open").click();
+  await stage(ada).locator('#shown[data-as="text"] pre').waitFor();
+  await stage(ada).locator("#close").click();
+  // The folder comes out as a zip with the same paths and bytes in it.
+  await stage(ada).locator("#crumbs button", { hasText: "Files" }).click();
+  await menu(ada, folder(ada, "Camp"));
+  const [zipped] = await Promise.all([ada.waitForEvent("download"), pick(ada, "Download as a zip")]);
+  assert.equal(zipped.suggestedFilename(), "Camp.zip");
+  const inZip = unzipped(readFileSync(await zipped.path()));
+  assert.deepEqual(Object.keys(inZip).sort(), Object.keys(camp).map((path) => path.slice("Camp/".length)).sort());
+  for (const [path, bytes] of Object.entries(camp)) assert.equal(sha(inZip[path.slice("Camp/".length)]), sha(Buffer.from(bytes)), `${path} is in the zip as it went in`);
+  // Several files are chosen and moved in one go, which can be taken back, and deleted in one go, which can too.
+  await stage(ada).locator("#pick").click();
+  for (const name of ["shopping.txt", "ticket.pdf", "archive.bin"]) await row(ada, name).locator(".open").click();
+  await stage(ada).locator("#picked-move").click();
+  await stage(ada).locator("#ask-folder").selectOption({ label: "Files / Camp" });
+  await stage(ada).locator("#ask-ok").click();
+  for (const name of ["shopping.txt", "ticket.pdf", "archive.bin"]) await row(dee, name).waitFor({ state: "detached" });
+  assert.equal((await named("ticket.pdf"))[0].fields.folder, (await all("Folder")).find((f) => f.fields.name === "Camp" && f.fields.status === "Kept").id);
+  await stage(ada).locator("#note button").click();
+  for (const name of ["shopping.txt", "ticket.pdf", "archive.bin"]) await row(dee, name).waitFor();
+  await menu(ada, row(ada, "ticket.pdf"));
+  await pick(ada, "Select");
+  await row(ada, "archive.bin").locator(".open").click();
+  await stage(ada).locator("#picked-delete").click();
+  await row(dee, "ticket.pdf").waitFor({ state: "detached" });
+  await row(dee, "archive.bin").waitFor({ state: "detached" });
+  await row(dee, "shopping.txt").waitFor();
+  await stage(ada).locator("#note button").click();
+  await row(dee, "ticket.pdf").waitFor();
+  await row(dee, "archive.bin").waitFor();
+  // A participant who chooses somebody else's file with their own deletes only their own.
+  await stage(cy).locator("#pick").click();
+  for (const name of ["shopping.txt", "ticket.pdf"]) await row(cy, name).locator(".open").click();
+  await stage(cy).locator("#picked-delete").click();
+  await row(ada, "shopping.txt").waitFor({ state: "detached" });
+  await stage(cy).locator("#note button").click();
+  await row(ada, "shopping.txt").waitFor();
+  assert.equal((await named("ticket.pdf"))[0].fields.status, "Kept");
+  // A folder can go with the files in it: they are deleted, not lost.
+  await menu(dee, folder(dee, "Camp"));
+  await pick(dee, "Remove folder");
+  await stage(dee).locator("#ask-also").check();
+  await stage(dee).locator("#ask-ok").click();
+  await folder(ada, "Camp").waitFor({ state: "detached" });
+  assert.equal(await row(ada, "kit.txt").count(), 0);
+  // Taking that back puts the folder back as it was, with its folders and the files in them.
+  const campWas = (await named("north.txt"))[0].fields.folder;
+  await stage(dee).locator("#note button").click();
+  await folder(ada, "Camp").waitFor();
+  await until("the files being back in their folders", async () => (await all("File")).filter((r) => ["kit.txt", "north.txt", "blob.dat", "README"].includes(r.fields.name)).every((r) => r.fields.status === "Kept"));
+  assert.equal((await named("north.txt"))[0].fields.folder, campWas);
+  assert.equal((await all("Folder")).find((f) => f.id === campWas).fields.status, "Kept", "a folder inside it is back too");
+  // And with the folder gone for good, a file that is brought back from Deleted brings its folders with it.
+  await menu(dee, folder(dee, "Camp"));
+  await pick(dee, "Remove folder");
+  await stage(dee).locator("#ask-also").check();
+  await stage(dee).locator("#ask-ok").click();
+  await folder(ada, "Camp").waitFor({ state: "detached" });
+  await stage(dee).locator("#trash-link").click();
+  await menu(dee, row(dee, "north.txt"));
+  await pick(dee, "Bring back");
+  await folder(ada, "Camp").waitFor();
+  assert.equal((await named("north.txt"))[0].fields.status, "Kept");
+  assert.equal((await all("Folder")).find((f) => f.id === campWas).fields.status, "Kept");
+  await stage(dee).locator("#crumbs button", { hasText: "Files" }).click();
+  await menu(dee, folder(dee, "Camp"));
+  await pick(dee, "Remove folder");
+  await stage(dee).locator("#ask-also").check();
+  await stage(dee).locator("#ask-ok").click();
+  await folder(ada, "Camp").waitFor({ state: "detached" });
+  assert.deepEqual([...new Set((await all("File")).filter((r) => ["kit.txt", "north.txt", "blob.dat", "README"].includes(r.fields.name)).map((r) => r.fields.status))], ["Trashed"]);
+  step("a folder is added with its folders and leaves as a zip, and several files are moved and deleted at once");
+
+  // ---- A note: a small text file that is written in the page
+  await stage(cy).locator("#new-note").click();
+  await stage(cy).locator("#ask-name").fill("plan.md");
+  await stage(cy).locator("#ask-ok").click();
+  await stage(cy).locator("#shown textarea").fill("# Plan\n\nLeave at six.\n");
+  await stage(cy).locator("#shown textarea").press("Control+s");
+  await stage(cy).locator("#shown article h1", { hasText: "Plan" }).waitFor();
+  assert.equal((await named("plan.md"))[0].fields.text, "# Plan\n\nLeave at six.\n", "what is written in the page is in the record, for an agent to read");
+  // What is being written is not lost to a change from elsewhere, and saving it is what stays.
+  await stage(cy).locator("#v-edit").click();
+  await stage(cy).locator("#shown textarea").fill("# Plan\n\nLeave at seven.\n");
+  up.fine(await up.move(up.person(up.ada), "File", (await named("plan.md"))[0].id, "rewrite", { text: "# Plan\n\nLeave at five.\n" }, up.app), "rewriting under the writer");
+  await until("the change from elsewhere being there", async () => (await named("plan.md"))[0].fields.text.includes("five"));
+  assert.equal(await stage(cy).locator("#shown textarea").inputValue(), "# Plan\n\nLeave at seven.\n");
+  // The writer is asked before theirs goes over what somebody else wrote. Saying no keeps both as they are.
+  cy.once("dialog", (asked) => asked.dismiss());
+  await stage(cy).locator("#v-save").click();
+  assert.equal(await stage(cy).locator("#shown textarea").inputValue(), "# Plan\n\nLeave at seven.\n");
+  assert.ok((await named("plan.md"))[0].fields.text.includes("five"));
+  cy.once("dialog", (asked) => asked.accept());
+  await stage(cy).locator("#v-save").click();
+  await stage(cy).locator("#shown article p", { hasText: "seven" }).waitFor();
+  await stage(cy).locator("#close").click();
+  // Somebody else's note is not a participant's to write in, and a file of bytes is nobody's.
+  await row(cy, "trip-notes.md").locator(".open").click();
+  await stage(cy).locator("#shown article").waitFor();
+  assert.ok(await stage(cy).locator("#v-edit").isHidden());
+  await stage(cy).locator("#close").click();
+  await row(ada, "harbour.png").locator(".open").click();
+  await stage(ada).locator("#shown img").waitFor();
+  assert.ok(await stage(ada).locator("#v-edit").isHidden());
+  await stage(ada).locator("#close").click();
+  step("a note is made and written in the page, and is the record an agent reads");
 
   // ---- An agent, which reads and writes small text files as records
   await up.join("p-eve", "Eve", "participant");

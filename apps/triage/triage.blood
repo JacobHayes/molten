@@ -11,9 +11,9 @@
 @temper.statement("permit role(participant) on Note read *")
 @temper.statement("permit role(editor) on Note read *")
 @temper.statement("permit role(admin) on Note read *")
-@temper.statement("permit role(participant) on Note moves [add, judge, call, finish, reopen, drop]")
-@temper.statement("permit role(editor) on Note moves [add, judge, call, finish, reopen, drop]")
-@temper.statement("permit role(admin) on Note moves [add, judge, call, finish, reopen, drop]")
+@temper.statement("permit role(participant) on Note moves [add, judge, call, finish, reopen, drop, restore]")
+@temper.statement("permit role(editor) on Note moves [add, judge, call, finish, reopen, drop, restore]")
+@temper.statement("permit role(admin) on Note moves [add, judge, call, finish, reopen, drop, restore]")
 @temper.statement("permit role(viewer) on Cut read *")
 @temper.statement("permit role(participant) on Cut read *")
 @temper.statement("permit role(editor) on Cut read *")
@@ -54,8 +54,9 @@ pub struct Note {
 impl Note {
     @temper.action
     pub fn add(text: String, ctx: temper.Context) -> Note {
-        if text == "" || len(text) > 2000 {
-            fail "A message has 1 to 2000 characters."
+        // Long enough for an email, and short enough that it and the questions fit in one decide call.
+        if text == "" || len(text) > 6000 {
+            fail "A message has 1 to 6000 characters."
         }
         Note { status: NoteStatus.Open, text: text, by: ctx.user(), judged: false, urgent: "", sure: -1, kind: "", kind_sure: -1, effort: -1, model: "", why_not: "", called: "", called_by: None }
     }
@@ -127,6 +128,15 @@ impl Note {
             fail "This message is gone already."
         }
         self.status = NoteStatus.Dropped
+    }
+
+    // Removing is one press and for everyone, so it can be taken back.
+    @temper.action
+    pub fn restore(mut self) {
+        if self.status != NoteStatus.Dropped {
+            fail "This message was not removed."
+        }
+        self.status = NoteStatus.Open
     }
 
     @temper.invariant("An answer that was not given has no probability.")

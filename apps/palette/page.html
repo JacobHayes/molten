@@ -10,25 +10,60 @@
   body { background: var(--color-ground); }
   main { width: min(720px, 100%); margin: 0 auto; padding: var(--space-5) var(--gap); display: grid; gap: var(--space-5); }
   header { display: grid; gap: var(--space-1); }
-  form { display: grid; gap: var(--space-3); }
-  form button { justify-self: start; }
+  form { display: grid; gap: var(--space-4); }
   textarea { width: 100%; resize: vertical; font-family: var(--font-mono); font-size: var(--type-label-size); }
   .chips { display: inline-flex; border: var(--border-width) solid var(--color-frame); border-radius: var(--radius-md); overflow: hidden; flex: none; }
+  .chips:empty { display: none; }
   .chips i { width: 16px; height: 24px; }
+  .rows:empty { display: none; }
+  .rows > li[data-pending] { opacity: 0.55; }
+  .rows > li[data-editing] .grow { font-weight: 600; }
+
+  /* The colours to pick, each a swatch with its name, and how round the corners are. */
+  .picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: var(--space-3); }
+  .picks input[type="color"] { width: 100%; height: var(--touch-target); padding: 2px; cursor: pointer; }
+  .picks input[type="range"] { width: 100%; height: var(--touch-target); padding: 0; border: 0; background: none; }
+  .ends { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+
+  /* What the theme being written looks like: a piece of a screen drawn from its values, whatever this page wears. */
+  .preview { display: grid; gap: var(--space-3); padding: var(--space-4); background: var(--color-ground); color: var(--color-text);
+    border: var(--border-width) solid var(--color-border); border-radius: var(--radius-sm);
+    --color-hover: color-mix(in srgb, var(--color-text) 7%, transparent); --color-tint: color-mix(in srgb, var(--color-accent) 14%, transparent); }
+  .preview .panel { display: grid; gap: var(--space-3); }
+  .preview .picked { padding: var(--space-1) var(--space-2); background: var(--color-tint); box-shadow: inset 2px 0 0 var(--color-accent); }
 </style>
 </head>
 <body>
 <main>
-  <header><h1>Palette</h1><p class="quiet">Themes this forge wrote for itself. An admin picks one for the forge under Manage this forge, and anyone picks one for themselves behind their name.</p></header>
+  <header><h1>Palette</h1><p class="quiet">Themes this forge wrote for itself. An admin picks one for the forge under Manage this forge, Look, and anyone picks one for themselves in the menu behind their name.</p></header>
   <p class="error" id="error" role="alert" hidden></p>
-  <section class="panel"><h3 class="label">Themes</h3><ul class="rows" id="themes"></ul><p class="quiet" id="none" hidden>None yet.</p></section>
-  <section class="panel" id="write" hidden><h3 class="label">Write one</h3>
+  <section class="panel"><h3 class="label">Themes</h3><ul class="rows" id="themes"></ul><p class="quiet" id="none" hidden></p></section>
+  <section class="panel" id="write" hidden><h3 class="label" id="write-label">Write one</h3>
     <form id="add">
       <label>What it is called<input name="title" maxlength="60" required></label>
-      <label>Its values, as JSON<textarea name="tokens" rows="8" maxlength="8000" required spellcheck="false" placeholder='{ "tokens": { "color-accent": "#0a7a5a", "radius-md": "8px" }, "dark": { "color-accent": "#5fd0a8" } }'></textarea></label>
-      <button class="primary">Keep it</button>
+      <div class="picks" id="picks">
+        <label>Background<input type="color" data-pick="color-ground" value="#e6ecf2"></label>
+        <label>Panels<input type="color" data-pick="color-surface" value="#f8fafd"></label>
+        <label>Text<input type="color" data-pick="color-text" value="#060a0e"></label>
+        <label>Main button<input type="color" data-pick="color-primary" value="#1b2025"></label>
+        <label>Accent<input type="color" data-pick="color-accent" value="#2f6fff"></label>
+        <label>Round corners<input type="range" data-pick="radius-md" min="0" max="16" step="1" value="2"></label>
+      </div>
+      <div class="preview" id="preview" aria-label="What it looks like">
+        <h2>What it looks like</h2>
+        <div class="panel"><h3 class="label">A panel</h3>
+          <p>Something written here, <span class="quiet">and something quieter.</span></p>
+          <p class="picked">What is picked</p>
+          <div class="ends"><button type="button" class="primary" tabindex="-1">Main button</button><button type="button" tabindex="-1">Another</button><span class="badge good">Fine</span></div>
+        </div>
+      </div>
+      <p class="quiet" id="dark-note">The colours are for the light. In the dark a theme keeps Molten's own, with this accent, unless its values say otherwise.</p>
+      <label>Its values, as JSON<textarea name="tokens" rows="6" maxlength="8000" required spellcheck="false" placeholder='{ "tokens": { "color-accent": "#0a7a5a", "radius-md": "8px" }, "dark": { "color-accent": "#5fd0a8" } }'></textarea></label>
+      <p class="quiet">The colours above write these for you. Every name a theme can set, fonts and sizes too, is in Molten's docs/themes.md.</p>
+      <div class="ends"><button class="primary" id="keep">Keep it</button><button type="button" id="cancel" hidden>Cancel</button></div>
     </form>
   </section>
+  <p class="quiet" id="watching" hidden>Writing themes is for editors and admins of the forge.</p>
 </main>
 <script src="/apps/molten/ui/bridge.js"></script>
 <script>
@@ -38,47 +73,152 @@
   const asked = await molten.can([{ record: "Theme", move: "add", input: { title: "x", tokens: "{}" } }, { record: "Theme", move: "drop" }]);
   const [mayAdd, mayDrop] = asked.map((a) => a.allowed || a.code !== "not_allowed");
   $("write").hidden = !mayAdd;
+  $("watching").hidden = mayAdd;
 
   const fail = (error) => { $("error").textContent = error.why ?? "That did not work."; $("error").hidden = false; };
   const act = (work) => { $("error").hidden = true; work().catch(fail); };
 
-  $("add").addEventListener("submit", (event) => {
+  const form = $("add");
+  const HEX = /^#[0-9a-f]{6}$/i;
+  const picks = [...$("picks").querySelectorAll("[data-pick]")];
+  const DEFAULTS = Object.fromEntries(picks.map((pick) => [pick.dataset.pick, pick.value]));
+
+  // ---- Colours, as a theme has them: #rrggbb
+  const parts = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  /** `a` with `share` of `b` mixed in. */
+  const mix = (a, b, share) => { const [x, y] = [parts(a), parts(b)]; return `#${x.map((v, i) => Math.round(v + (y[i] - v) * share).toString(16).padStart(2, "0")).join("")}`; };
+  const light = (hex) => { const [r, g, b] = parts(hex).map((v) => { const c = v / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+
+  /** What is in the box of values, as a theme: `{ tokens, dark, ... }`, or null if it is not one. */
+  function written() {
+    let said;
+    try { said = JSON.parse(form.tokens.value); } catch { return null; }
+    if (!said || typeof said !== "object" || Array.isArray(said)) return null;
+    // The values alone, without `tokens` around them, are a theme all the same.
+    if (said.tokens === undefined && said.dark === undefined && Object.keys(said).some((name) => /^(color|font|type|radius|space|control|border|shadow|motion|focus)-/.test(name))) return { tokens: said };
+    return said;
+  }
+
+  /** The box of values is drawn in the sample, and the colours to pick show what it says. */
+  function shown() {
+    const tokens = written()?.tokens ?? {};
+    for (const pick of picks) {
+      const said = String(tokens[pick.dataset.pick] ?? "");
+      pick.value = pick.type === "range" ? (/^\d+(px)?$/.test(said) ? parseInt(said, 10) : parseInt(DEFAULTS[pick.dataset.pick], 10)) : HEX.test(said) ? said : DEFAULTS[pick.dataset.pick];
+    }
+    const sample = $("preview");
+    sample.removeAttribute("style");
+    for (const [name, said] of Object.entries(tokens)) {
+      // Only plain colours and corners reach the sample. The shell reads a theme far more closely.
+      if (typeof said !== "string") continue;
+      if ((name.startsWith("color-") && HEX.test(said)) || (name.startsWith("radius-") && /^\d{1,2}(px)?$/.test(said))) sample.style.setProperty(`--${name}`, /^\d+$/.test(said) ? `${said}px` : said);
+    }
+  }
+
+  /** A colour or the corners were picked: the values that follow from it are written into the box. */
+  function picked(pick) {
+    const theme = written() ?? {};
+    const tokens = theme.tokens = { ...(theme.tokens ?? {}) };
+    const of = (name) => (HEX.test(tokens[name] ?? "") ? tokens[name] : DEFAULTS[name]);
+    const name = pick.dataset.pick;
+    if (pick.type === "range") {
+      const r = Number(pick.value);
+      Object.assign(tokens, { "radius-sm": `${Math.round(r / 2)}px`, "radius-md": `${r}px`, "radius-lg": `${Math.min(24, r * 2)}px` });
+    } else {
+      tokens[name] = pick.value;
+      if (name === "color-primary") tokens["color-on-primary"] = light(pick.value) > 0.4 ? "#101214" : "#ffffff";
+      if (name === "color-accent") theme.dark = { ...(theme.dark ?? {}), "color-accent": mix(pick.value, "#ffffff", 0.35) };
+      if (["color-ground", "color-surface", "color-text"].includes(name)) {
+        // The greys between the ground and the text follow from the two, so that borders and quiet words fit them.
+        const [ground, surface, text] = [of("color-ground"), of("color-surface"), of("color-text")];
+        Object.assign(tokens, {
+          "color-sunken": mix(surface, ground, 0.5), "color-band": mix(ground, text, 0.06), "color-chrome": mix(ground, text, 0.1),
+          "color-border": mix(ground, text, 0.14), "color-edge": mix(ground, text, 0.38), "color-frame": mix(ground, text, 0.52),
+          "color-muted": mix(text, ground, 0.32),
+        });
+      }
+    }
+    form.tokens.value = JSON.stringify({ contract: 1, ...theme, tokens }, null, 1);
+    shown();
+  }
+  for (const pick of picks) pick.addEventListener("input", () => picked(pick));
+  form.tokens.addEventListener("input", shown);
+
+  // ---- Writing a new one, or one that is kept again
+  let rows = [];
+  let editing = null; // the id of the theme that is in the form
+  function edit(row) {
+    editing = row?.id ?? null;
+    form.reset();
+    if (row) { form.title.value = row.fields.title; form.tokens.value = row.fields.tokens; }
+    $("write-label").textContent = row ? `Change ${row.fields.title}` : "Write one";
+    $("keep").textContent = row ? "Save changes" : "Keep it";
+    $("cancel").hidden = !row;
+    $("error").hidden = true;
+    shown();
+    draw();
+    if (row) { $("write").scrollIntoView({ block: "nearest", behavior: "smooth" }); form.title.focus({ preventScroll: true }); }
+  }
+  $("cancel").onclick = () => edit(null);
+
+  form.addEventListener("submit", (event) => {
     event.preventDefault();
-    const title = event.target.title.value.trim();
-    const tokens = event.target.tokens.value.trim();
-    try { JSON.parse(tokens); } catch { return fail({ why: "The values are not JSON." }); }
-    event.target.reset();
-    act(() => molten.move("Theme", molten.newId(), "add", { title, tokens }, { optimistic: { status: "Kept", title, tokens } }));
+    const title = form.title.value.trim();
+    const theme = written();
+    if (!title) return;
+    if (!theme) return fail({ why: "The values are not JSON. They look like { \"tokens\": { \"color-accent\": \"#0a7a5a\" } }." });
+    const tokens = theme.tokens === undefined || form.tokens.value.includes('"tokens"') ? form.tokens.value.trim() : JSON.stringify(theme, null, 1);
+    if (tokens.length > 8000) return fail({ why: "The values are longer than a theme may be: 8000 characters." });
+    const id = editing;
+    edit(null);
+    act(() => (id
+      ? molten.move("Theme", id, "revise", { title, tokens }, { optimistic: (f) => ({ ...f, title, tokens }) })
+      : molten.move("Theme", molten.newId(), "add", { title, tokens }, { optimistic: { status: "Kept", title, tokens, created: Date.now() } })));
   });
 
   // A few of a theme's colours, shown only if each is a plain colour. The shell reads a theme far more closely.
   function chips(tokens) {
     const span = Object.assign(document.createElement("span"), { className: "chips" });
     let said = {};
-    try { said = JSON.parse(tokens).tokens ?? {}; } catch { /* shown without colours */ }
+    try { const theme = JSON.parse(tokens); said = theme.tokens ?? theme ?? {}; } catch { /* shown without colours */ }
     for (const name of ["color-ground", "color-surface", "color-text", "color-primary", "color-accent"]) {
-      if (!/^#[0-9a-f]{6}$/i.test(said[name] ?? "")) continue;
+      if (!HEX.test(said[name] ?? "")) continue;
       span.append(Object.assign(document.createElement("i"), { style: `background:${said[name]}` }));
     }
     return span;
   }
 
-  molten.watch("Theme", (rows) => {
+  function draw() {
     const kept = rows.filter((r) => r.fields.status === "Kept").sort((a, b) => a.fields.created - b.fields.created);
     $("none").hidden = kept.length > 0;
+    $("none").textContent = mayAdd ? "None yet. Pick a few colours below and keep them." : "None yet.";
     $("themes").replaceChildren(...kept.map((row) => {
       const li = document.createElement("li");
       li.dataset.theme = row.fields.title;
+      if (row.pending) li.dataset.pending = "";
+      if (row.id === editing) li.dataset.editing = "";
       li.append(chips(row.fields.tokens), Object.assign(document.createElement("span"), { className: "grow", textContent: row.fields.title }));
+      if (mayAdd && !row.pending) {
+        const change = Object.assign(document.createElement("button"), { className: "plain", textContent: "Change", onclick: () => edit(row) });
+        change.setAttribute("aria-label", `Change ${row.fields.title}`);
+        li.append(change);
+      }
       if (mayDrop) {
         const drop = Object.assign(document.createElement("button"), { className: "plain", textContent: "Drop" });
         drop.setAttribute("aria-label", `Drop ${row.fields.title}`);
-        drop.onclick = () => act(() => molten.move("Theme", row.id, "drop", {}, { optimistic: (f) => ({ ...f, status: "Dropped" }) }));
+        drop.onclick = () => {
+          if (!confirm(`Drop "${row.fields.title}"? Whoever wears it goes back to the forge's own look.`)) return;
+          if (editing === row.id) edit(null);
+          act(() => molten.move("Theme", row.id, "drop", {}, { optimistic: (f) => ({ ...f, status: "Dropped" }) }));
+        };
         li.append(drop);
       }
       return li;
     }));
-  });
+  }
+
+  shown();
+  molten.watch("Theme", (now) => { rows = now; draw(); });
 })();
 </script>
 </body>

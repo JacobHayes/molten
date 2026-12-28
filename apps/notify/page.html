@@ -12,16 +12,21 @@
   header { display: grid; gap: var(--space-1); }
   form { display: grid; gap: var(--space-3); }
   form button { justify-self: start; }
+  #topic-hint { font-size: var(--type-label-size); margin-top: calc(-1 * var(--space-2)); }
   .rows:empty { display: none; }
-  .rows > li { align-items: baseline; }
-  .rows small { color: var(--color-muted); white-space: nowrap; }
+  /* What a note says has a line to itself, and under it where it went, who sent it and how that came out. */
+  .rows > li { align-items: baseline; flex-wrap: wrap; row-gap: var(--space-1); }
+  .rows > li > .grow { flex: 1 1 100%; white-space: pre-wrap; }
+  .rows small { color: var(--color-muted); flex: 1 1 140px; min-width: 0; overflow-wrap: anywhere; }
+  .rows > li[data-pending] { opacity: 0.55; }
 </style>
 </head>
 <body>
 <main>
   <header><h1>Notify</h1><p class="quiet">A note to every phone that follows a topic on <span class="mono">ntfy.sh</span>. The key that sends them is set by an admin, under Manage, Secrets.</p></header>
   <form id="send" hidden>
-    <label>Topic<input name="topic" maxlength="64" required pattern="[A-Za-z0-9_\-]+" autocapitalize="none" autocomplete="off"></label>
+    <label>Topic<input name="topic" maxlength="64" required pattern="[A-Za-z0-9_\-]+" title="Letters, digits, - and _ only, with no spaces" placeholder="hayes-house" autocapitalize="none" autocomplete="off" aria-describedby="topic-hint"></label>
+    <p class="quiet" id="topic-hint">A topic is one word of letters, digits, <span class="mono">-</span> and <span class="mono">_</span>. Phones follow it by that name in the ntfy app.</p>
     <label>Note<textarea name="text" maxlength="500" required rows="3"></textarea></label>
     <button class="primary">Send</button>
   </form>
@@ -37,6 +42,12 @@
   $("send").hidden = !(maySend.allowed || maySend.code !== "not_allowed");
 
   const fail = (error) => { $("error").textContent = error.why ?? "That did not work."; $("error").hidden = false; };
+  // A space or a mark typed by habit is no reason to be stopped: the topic is made one word as it is typed.
+  $("send").topic.addEventListener("input", (event) => {
+    const box = event.target;
+    const made = box.value.replace(/\s+/g, "-").replace(/[^A-Za-z0-9_-]/g, "");
+    if (made !== box.value) box.value = made;
+  });
   $("send").addEventListener("submit", (event) => {
     event.preventDefault();
     const topic = event.target.topic.value.trim();
@@ -48,6 +59,7 @@
   });
 
   const WORDS = { Sending: ["ring", "Sending"], Sent: ["good", "Sent"], Lost: ["bad", "Not sent"] };
+  let offered = false; // the box is filled once, and is the person's own from then on
   molten.watch("Note", (rows) => {
     const notes = [...rows].sort((a, b) => (b.fields.created ?? 0) - (a.fields.created ?? 0)).slice(0, 50);
     $("none").hidden = notes.length > 0;
@@ -55,6 +67,7 @@
       const { status, topic, text, by, answered } = row.fields;
       const li = document.createElement("li");
       li.dataset.status = status;
+      if (row.pending) li.dataset.pending = "";
       const [kind, word] = WORDS[status] ?? ["ring", status];
       const words = document.createElement("span");
       words.className = "grow";
@@ -69,7 +82,7 @@
       return li;
     }));
     // The topic that was used last is the likeliest next.
-    if (!$("send").topic.value && notes[0]) $("send").topic.value = notes[0].fields.topic;
+    if (!offered && notes[0]) { offered = true; if (!$("send").topic.value) $("send").topic.value = notes[0].fields.topic; }
   });
 })();
 </script>

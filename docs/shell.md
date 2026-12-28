@@ -9,6 +9,12 @@ So the shell keeps only what a page could not be trusted with, and what has to b
 - **Sign-in, invites, device links and the tokens.** A page that held these could act as the person anywhere.
 - **The bar and the menu behind your name**: which forge you are in, the way home, your look, leaving. They have to
   work when every app is broken.
+  With an app open the bar names it, and that name is also the way to the forge's other apps. The menu is on
+  every screen of a forge, an app's included. On a home screen that a page fills, the bar has the way to the apps
+  that the page left no tiles for. A device link and an invite link are also shown as a QR code, drawn in the
+  browser (`js/qr.js`). A form sends once: a second press waits for the first to be answered. The browser's tab
+  is called after the screen, with how many things the forge's apps say wait for the person. What goes wrong is
+  said over the screen, wherever on it the person is, until they put it away.
 - **What waits for a yes.** Saying yes makes a move as you, so no page may draw the question or press the button.
 - **Settings** (`#/f/<forge>/-/settings`, for everyone): your provider connections, which one pays for your next
   run here, lending one to the forge, and keys for agents of your own from outside: for the apps that are here, or
@@ -17,7 +23,7 @@ So the shell keeps only what a page could not be trusted with, and what has to b
 - **Manage** (`#/f/<forge>/-/manage`, for admins): invites, people and roles, the forge's apps and whether each
   one's agent may act forge-wide, the keys for the whole forge that people asked for (approve, decline, take back),
   the apps that can be installed, what fills the slots, the look, and Secrets: the keys that the forge's apps call
-  outside services with. A key is typed there and nowhere else, and always set together
+  outside services with. An open invite keeps its link to copy again until it is used or taken back. A key is typed there and nowhere else, and always set together
   with the address it may be sent to (below).
 - **The frames and the bridge** (`bridge.js`): the shell makes each call a page asks for, for that frame's app and
   as whoever is looking.

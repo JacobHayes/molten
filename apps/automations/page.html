@@ -20,6 +20,7 @@
   .line { color: var(--color-muted); overflow-wrap: anywhere; }
   .line.said { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .line b { color: var(--color-text); font-weight: 500; }
+  .line b.failed { color: var(--color-error); }
   .note { border-left: 3px solid var(--color-warning); background: var(--color-sunken); padding: var(--space-2) var(--space-3); overflow-wrap: anywhere; }
   .note.bad { border-color: var(--color-error); }
   .note.plain { border-color: var(--color-edge); }
@@ -31,6 +32,7 @@
   dt { font: 500 var(--type-label-size) / 1.9 var(--font-label); text-transform: var(--type-label-case); letter-spacing: var(--type-label-spacing); color: var(--color-muted); }
   dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
   .what { white-space: pre-wrap; background: var(--color-sunken); padding: var(--space-2) var(--space-3); border: var(--border-width) solid var(--color-border); overflow-wrap: anywhere; max-height: 14em; overflow: auto; }
+  .move { margin: 0 0 var(--space-2); overflow-wrap: anywhere; }
   .history > li { align-items: start; flex-wrap: wrap; }
   .history time { color: var(--color-muted); white-space: nowrap; }
   .history .said { flex: 1 1 100%; overflow-wrap: anywhere; white-space: pre-wrap; }
@@ -107,6 +109,7 @@
         </div>
         <label id="start-field" hidden><span id="start-label">At</span><input name="start" type="datetime-local"></label>
         <p class="quiet" id="when-says"></p>
+        <p class="quiet" id="zone-says" hidden></p>
         <p class="quiet" id="open-says" hidden>The agent is asked from your own browser, so this runs while you have Molten open. If you are away when it is due, it runs once when you next open Molten.</p>
       </fieldset>
 
@@ -151,9 +154,10 @@
   const clock = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
   const dayClock = new Intl.DateTimeFormat(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" });
   const dateClock = new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+  /** A time as somebody says it: the hour alone for today, with its day for any other, so that yesterday's 5 PM is not read as today's. */
   function when(t) {
-    const away = Math.abs(t - Date.now());
-    return (away < 20 * HOUR ? clock : away < 6 * DAY ? dayClock : dateClock).format(new Date(t));
+    const away = Math.abs(t - Date.now()), today = new Date(t).toDateString() === new Date().toDateString();
+    return (today ? clock : away < 6 * DAY ? dayClock : dateClock).format(new Date(t));
   }
   function span(ms) {
     if (ms < MIN) return "under a minute";
@@ -172,8 +176,8 @@
       const later = t + DAY / 2, then = new Date(later).getTimezoneOffset();
       if (then !== offset) {
         let lo = t, hi = later;
-        while (hi - lo > 1000) { const mid = lo + Math.floor((hi - lo) / 2); if (new Date(mid).getTimezoneOffset() === offset) lo = mid; else hi = mid; }
-        out.push({ at: Math.ceil(hi / 1000) * 1000, by: (offset - then) * MIN });
+        while (hi - lo > 1) { const mid = lo + Math.floor((hi - lo) / 2); if (new Date(mid).getTimezoneOffset() === offset) lo = mid; else hi = mid; }
+        out.push({ at: hi, by: (offset - then) * MIN });
         offset = then;
       }
       t = later;
@@ -182,12 +186,18 @@
     return out;
   }
 
-  /** A plan as the form has it, as what the record counts with: the first instant and the gaps that repeat. */
-  function schedule(plan) {
+  /**
+   * A plan as the form has it, as what the record counts with: the first instant and the gaps that repeat. `beat`
+   * says that "every few hours" goes on from where it started, so that changing its name does not move its times.
+   */
+  function schedule(plan, beat = false) {
     const now = Date.now();
     const at = (days, time) => { const [h, m] = time.split(":").map(Number); const d = new Date(); d.setDate(d.getDate() + days); d.setHours(h, m, 0, 0); return d; };
     if (plan.kind === "once") return { first: plan.start, cycle: [], wall: false };
-    if (plan.kind === "every") return { first: plan.start, cycle: [plan.n * (plan.unit === "minutes" ? MIN : HOUR)], wall: false };
+    if (plan.kind === "every") {
+      const gap = plan.n * (plan.unit === "minutes" ? MIN : HOUR);
+      return { first: beat && plan.start <= now ? plan.start + Math.ceil((now - plan.start) / gap) * gap : plan.start, cycle: [gap], wall: false };
+    }
     const days = plan.kind === "daily" ? [0, 1, 2, 3, 4, 5, 6] : plan.days;
     for (let ahead = 0; ahead <= 7; ahead++) {
       const first = at(ahead, plan.time);
@@ -201,7 +211,7 @@
 
   function says(plan) {
     try {
-      if (plan.kind === "once") return "Once";
+      if (plan.kind === "once") return Number.isFinite(plan.start) ? `Once, ${when(plan.start)}` : "Once";
       if (plan.kind === "every") return plan.n === 1 ? `Every ${plan.unit.slice(0, -1)}` : `Every ${plan.n} ${plan.unit}`;
       const [h, m] = plan.time.split(":").map(Number), t = clock.format(new Date(2000, 0, 1, h, m));
       if (plan.kind === "daily" || plan.days.length === 7) return `Every day at ${t}`;
@@ -217,16 +227,35 @@
   // ---- What is known
 
   let rows = [];
+  let known = false; // whether the automations have been read: until then nothing is drawn, so that no empty list flashes
   let runs = new Map();
   let tender = null; // what the tender said of this forge: { apps, unattended }, or null where none runs
   let open = null;   // the automation that is looked at
-  const fail = (error) => { $("error").textContent = error?.why ?? "That did not work."; $("error").hidden = false; };
+  /** Why something was refused, in words: the node's own for "nothing lets you" say little to a person. */
+  const refusal = (error, otherwise) => (error?.status === 403 || /NoMatchingPermit/.test(`${error?.code} ${error?.why}`) ? "You may not do that in this forge now. Its admins decide who may." : error?.why ?? otherwise);
+  const fail = (error) => { $("error").textContent = refusal(error, "That did not work."); $("error").hidden = false; };
+  /** Whether somebody may still have automations run here: not one who only looks on, nor one who left. */
+  const takesPart = (id) => ["participant", "editor", "admin"].includes(me.people[id]?.role);
+  const admins = () => Object.values(me.people).filter((p) => p.role === "admin").map((p) => p.name);
+  /** One that is on, but whose owner may no longer: the node refuses its next firing, and it stops. */
+  const doomed = (f) => ["Active", "Waiting"].includes(f.status) && !takesPart(f.owner);
   const act = (work) => { $("error").hidden = true; return work().catch(fail); };
   /** Whether a prompt is started from its owner's browser, which it is until something may start one with nobody there. */
   const fromBrowser = (f) => f.does === "prompt" && !tender?.unattended;
   /** One that reaches the whole forge and has no admin's yes: it does not run, by the clock or by hand. */
   const unapproved = (f) => f.apps.length === 0 && !f.approved_by;
   const repeats = (f) => planOf(f).kind !== "once";
+  /** How many of the last runs failed one after another, as the record counts them: at five it stops. */
+  const failedRunning = (f) => f.history.reduce((run, p) => (p.outcome === "failed" ? run + 1 : p.outcome === "ok" ? 0 : run), 0);
+  const stuck = (f) => f.status === "Blocked" && failedRunning(f) >= 5;
+  /** When one that repeats would next run if it were started now: on its own beat, past what it missed. */
+  function nextIfResumed(f) {
+    if (!f.cycle.length) return f.next > Date.now() ? f.next : null;
+    const total = f.cycle.reduce((sum, gap) => sum + gap, 0);
+    let t = f.next + Math.max(0, Math.floor((Date.now() - f.next) / total)) * total;
+    for (let i = f.step; t <= Date.now(); i++) t += f.cycle[i % f.cycle.length];
+    return t;
+  }
   const move = (id, name, input = {}) => molten.move("Automation", id, name, input);
 
   // ---- Doing what is due, where it is this person's and nothing else does it
@@ -267,7 +296,8 @@
       if (!mine(f) || !f.wall || f.zone !== ZONE || tuned.has(row.id) || !["Active", "Waiting"].includes(f.status)) continue;
       tuned.add(row.id);
       const [a, b] = shifts(Date.now());
-      if (f.s1_at !== a.at || f.s2_at !== b.at) move(row.id, "retune", { s1_at: a.at, s1_by: a.by, s2_at: b.at, s2_by: b.by }).catch(() => {});
+      // Nothing to write where the clocks never change, or where a change that is still ahead is known already.
+      if ((f.s1_at !== a.at || f.s2_at !== b.at) && (a.by !== 0 || f.s1_by !== 0 || f.s2_by !== 0)) move(row.id, "retune", { s1_at: a.at, s1_by: a.by, s2_at: b.at, s2_by: b.by }).catch(() => {});
     }
   }
 
@@ -282,6 +312,7 @@
   function nextSays(f) {
     if (f.status !== "Blocked" && f.state === "Due") return `due since ${when(f.firing_due)}`;
     if (f.status !== "Blocked" && f.state === "Running") return "working on it now";
+    if (doomed(f)) return "stops when it is next due";
     if (f.status === "Active") return `next ${until(f.next)}, ${when(f.next)}`;
     if (f.status === "Waiting") return "runs once an admin says yes";
     if (f.status === "Paused") return "paused";
@@ -290,7 +321,16 @@
   }
   function outcomeLine(p) {
     const word = p.outcome === "ok" ? "Done" : p.outcome === "failed" ? "Failed" : "Passed over";
-    return el("p", { className: "line said" }, el("b", { textContent: `${word} ${since(p.at)}` }), `: ${p.said}`);
+    return el("p", { className: "line said" }, el("b", { className: p.outcome === "failed" ? "failed" : "", textContent: `${word} ${since(p.at)}` }), `: ${p.said}`);
+  }
+
+  /**
+   * One that waits for a yes: an admin's own is theirs to give. Anybody else's goes to the admins, through the
+   * Requests app where the shell has it (docs/automations.md), and by the button on this page otherwise.
+   */
+  async function seekYes(id, title, text) {
+    if (admin()) await move(id, "approve").catch(() => {});
+    else await molten.requests?.raise?.({ kind: "perform", title: `Let "${title}" reach the whole forge`, body: `${nameOf(me.viewer.id)} wants this automation to act as them in every app: ${text.slice(0, 300)}`, voters: "admin", about: { record: "Automation", id, move: "approve", input: {} } }).catch(() => {});
   }
 
   function drawList() {
@@ -303,7 +343,8 @@
       const f = row.fields;
       const item = el("button", { className: "item", type: "button" },
         el("span", { className: "top" }, el("span", { className: "name", textContent: f.title }), badge(f)),
-        el("p", { className: "line" }, `${saysFor(f)} · ${nextSays(f)}${mine(f) ? "" : ` · ${nameOf(f.owner)}'s`}`),
+        // The time of something that happens once and is still to come is said as what is next, not twice.
+        el("p", { className: "line" }, `${planOf(f).kind === "once" && f.status === "Active" ? "Once" : saysFor(f)} · ${nextSays(f)}${mine(f) ? "" : ` · ${nameOf(f.owner)}'s`}`),
         f.status === "Blocked" ? el("p", { className: "line said", textContent: f.why }) : last(f) ? outcomeLine(last(f)) : el("p", { className: "line said", textContent: does(f) }));
       Object.assign(item.dataset, { automation: f.title, status: f.status, state: f.state });
       item.dataset.id = row.id;
@@ -320,9 +361,13 @@
     Object.assign(view.dataset, { automation: f.title, status: f.status, state: f.state });
     const button = (label, work, kind = "") => { const b = el("button", { type: "button", className: kind, textContent: label }); b.onclick = async () => { b.disabled = true; await act(work); b.disabled = false; }; return b; };
     const notes = [];
-    if (f.status === "Blocked") notes.push(el("p", { className: "note bad", textContent: `${f.why}${mine(f) ? " It is yours: resume it once you may again." : ""}` }));
-    if (f.status === "Waiting") notes.push(el("p", { className: "note", textContent: admin() ? `${mine(f) ? "This" : `${nameOf(f.owner)}'s automation`} would reach the whole forge, as ${mine(f) ? "you" : nameOf(f.owner)}. It runs once an admin says yes.` : "This reaches the whole forge, so it runs once an admin of the forge says yes." }));
-    if (f.status === "Paused" && f.why) notes.push(el("p", { className: "note", textContent: f.why }));
+    const can = takesPart(f.owner), left = !me.people[f.owner];
+    // One that stopped is its owner's to start again: because they may again, or once what kept failing is put right.
+    const onlyOwner = left ? " Its owner is no longer in this forge, so nobody can start it again: it can only be removed." : ` Only ${nameOf(f.owner)} can start it again.`;
+    if (f.status === "Blocked") notes.push(el("p", { className: "note bad", textContent: `${f.why}${!mine(f) ? onlyOwner : !can ? " Once an admin of this forge lets you take part again, resume it here." : stuck(f) ? " Change what is wrong and it starts again, or resume it to try once more." : " You may again now: resume it to start it."}` }));
+    if (doomed(f)) notes.push(el("p", { className: "note bad", textContent: mine(f) ? "You only look on in this forge now, so this stops when it is next due. An admin can let you take part again." : `${nameOf(f.owner)} ${left ? "is no longer in this forge" : "only looks on in this forge now"}, so this stops when it is next due.` }));
+    if (f.status === "Waiting") notes.push(el("p", { className: "note", textContent: admin() ? `${mine(f) ? "This" : `${nameOf(f.owner)}'s automation`} would reach the whole forge, as ${mine(f) ? "you" : nameOf(f.owner)}. It runs once an admin says yes.` : `This reaches the whole forge, so it runs once an admin says yes${admins().length ? `: ${admins().join(" or ")}` : ""}.` }));
+    if (f.status === "Paused" && (f.why || !mine(f))) notes.push(el("p", { className: "note", textContent: `${f.why}${mine(f) ? "" : onlyOwner}`.trim() }));
     if (f.state === "Due") {
       const waits = fromBrowser(f) ? (mine(f) ? "It starts in a moment, from this browser." : `It starts when ${nameOf(f.owner)} next opens Molten: a prompt is run from its owner's browser.`) : tender ? "It is about to be taken up." : "Nothing takes it up here: the tender, which makes moves for automations, is not running on this install.";
       notes.push(el("p", { className: "note plain", textContent: `Due since ${when(f.firing_due)}. ${waits}` }));
@@ -330,19 +375,20 @@
     if (f.state === "Running") notes.push(el("p", { className: "note plain", textContent: `Working on it since ${when(f.began)}.` }));
 
     const actions = el("div", { className: "actions" });
-    if (mine(f)) {
+    // What only its owner does, and only while they may have automations run here: the node refuses it otherwise.
+    if (mine(f) && can) {
       if (["Active", "Paused", "Ended"].includes(f.status) && f.state === "Idle" && !unapproved(f)) actions.append(button("Run now", () => move(row.id, "run_now"), "primary"));
-      if (["Paused", "Blocked"].includes(f.status)) actions.append(button("Resume", () => move(row.id, "resume")));
+      if (["Paused", "Blocked"].includes(f.status)) actions.append(button("Resume", async () => { if ((await move(row.id, "resume")).fields?.status === "Waiting") await seekYes(row.id, f.title, f.text); }));
     }
     if (f.status === "Waiting" && admin()) actions.append(button("Say yes", () => move(row.id, "approve"), "primary"), button("Say no", () => move(row.id, "decline")));
-    if ((mine(f) || admin()) && ["Active", "Waiting"].includes(f.status)) actions.append(button("Pause", () => move(row.id, "pause")));
-    if (mine(f)) actions.append(button("Change", async () => edit(row)));
+    if ((mine(f) || admin()) && ["Active", "Waiting"].includes(f.status)) actions.append(button("Pause", async () => { if (mine(f) || confirm(`Pause ${nameOf(f.owner)}'s "${f.title}"? Only ${nameOf(f.owner)} can start it again.`)) await move(row.id, "pause"); }));
+    if (mine(f) && can) actions.append(button("Change", async () => edit(row)));
     if (mine(f) || admin()) actions.append(button("Remove", async () => { if (confirm(`Remove "${f.title}"?`)) { await move(row.id, "remove"); look(null); } }));
 
     const reach = f.apps.length ? f.apps.map(appName).join(", ") : `The whole forge${f.approved_by ? `, with ${nameOf(f.approved_by)}'s yes` : ""}`;
     const facts = el("dl", {},
       el("dt", { textContent: "When" }), el("dd", { textContent: saysFor(f) }),
-      el("dt", { textContent: "Next" }), el("dd", { textContent: f.status === "Active" && f.state === "Idle" ? `${when(f.next)}, ${until(f.next)}` : nextSays(f) }),
+      el("dt", { textContent: "Next" }), el("dd", { textContent: f.status === "Active" && f.state === "Idle" && !doomed(f) ? `${when(f.next)}, ${until(f.next)}` : `${nextSays(f)}${["Paused", "Blocked"].includes(f.status) && f.state === "Idle" && mine(f) && can && nextIfResumed(f) ? ` · if resumed now, next ${when(nextIfResumed(f))}` : ""}` }),
       el("dt", { textContent: "As" }), el("dd", { textContent: `${nameOf(f.owner)}${mine(f) ? " (you)" : ""}, with what ${mine(f) ? "you" : "they"} may do at that moment` }),
       el("dt", { textContent: "May touch" }), el("dd", { textContent: reach }));
 
@@ -369,7 +415,10 @@
       el("div", { className: "head" }, el("h2", { textContent: f.title }), badge(f)),
       ...notes, actions, facts,
       footnote ? el("p", { className: "quiet", textContent: footnote }) : null,
-      el("div", {}, el("h3", { textContent: f.does === "prompt" ? "The agent is asked" : `Makes ${f.record}.${f.move_name} in ${appName(f.app)}${f.thing ? `, on ${f.thing}` : ", on a new record each time"}` }), el("p", { className: `what${f.does === "prompt" ? "" : " mono"}`, textContent: f.does === "prompt" ? f.text : f.input || "{}" })),
+      // The names of a record type and a move are told apart by their capitals, so they are not shown as a heading is.
+      el("div", {}, el("h3", { textContent: f.does === "prompt" ? "The agent is asked" : "Makes a move" }),
+        f.does === "prompt" ? null : el("p", { className: "move" }, el("code", { textContent: `${f.record}.${f.move_name}` }), ` in ${appName(f.app)}, on ${f.thing ? "the record " : "a new record each time, with"}`, f.thing ? el("code", { textContent: f.thing }) : null, f.thing ? ", with" : null),
+        el("p", { className: `what${f.does === "prompt" ? "" : " mono"}`, textContent: f.does === "prompt" ? f.text : f.input || "{}" })),
       reply && f.state === "Running" && reply.fields.reply ? el("div", {}, el("h3", { textContent: "So far" }), el("p", { className: "what", textContent: reply.fields.reply })) : null,
       el("div", {}, el("h3", { textContent: "What happened" }), past.length ? el("ul", { className: "rows history" }, ...past) : el("p", { className: "quiet", textContent: "It has not run yet." })),
     ].filter(Boolean));
@@ -388,7 +437,7 @@
   molten.onAt((at) => look(at || null, true));
 
   function draw() {
-    if (!$("form-view").hidden) return;
+    if (!known || !$("form-view").hidden) return;
     const row = open && rows.find((r) => r.id === open && r.fields.status !== "Removed");
     $("list-view").hidden = !!row;
     $("detail-view").hidden = !row;
@@ -400,6 +449,10 @@
 
   const form = $("form"), fld = form.elements;
   let editing = null;
+  let lapsed = "";          // what is being changed happened once and its time is behind it: "Ended" or "Paused"
+  let startTouched = false; // whether the person said a start themselves: until then the form proposes one
+  let held = false;         // what is being changed is paused, and stays so when it is saved
+  let setIn = "";           // the zone the times of what is being changed were meant in, where it is not this one
   let chosenDays = [1, 2, 3, 4, 5];
   const local = (t) => { const d = new Date(t - new Date(t).getTimezoneOffset() * MIN); return d.toISOString().slice(0, 16); };
   $("days").replaceChildren(...[1, 2, 3, 4, 5, 6, 0].map((d) => {
@@ -422,6 +475,11 @@
   /** Show the fields that the choices so far call for, and say when it would first run. */
   function shape() {
     const kind = fld.kind.value, move = doesNow() === "make_move";
+    // A new one that repeats starts one gap from now, and one that happens once in an hour, until they say when.
+    if (!editing && !startTouched) {
+      const gap = Math.min(1000, Math.max(1, Math.floor(Number(fld.n.value)) || 1)) * (fld.unit.value === "minutes" ? MIN : HOUR);
+      fld.start.value = local(Math.ceil((Date.now() + (kind === "every" ? gap : HOUR)) / MIN) * MIN);
+    }
     $("does-prompt").hidden = move;
     $("does-move").hidden = !move;
     $("days").hidden = kind !== "weekly";
@@ -430,10 +488,14 @@
     $("start-field").hidden = kind !== "every" && kind !== "once";
     $("start-label").textContent = kind === "every" ? "Starting" : "At";
     for (const b of $("days").children) b.setAttribute("aria-pressed", String(chosenDays.includes(Number(b.dataset.day))));
-    const plan = readPlan(), s = (kind !== "weekly" || chosenDays.length) && (kind !== "every" || plan.n >= 1) && schedule(plan);
+    const plan = readPlan(), s = (kind !== "weekly" || chosenDays.length) && (kind !== "every" || plan.n >= 1) && schedule(plan, !!editing && !startTouched);
     const first = s && Number.isFinite(s.first) && (s.first <= Date.now() ? "right away" : `${when(s.first)}, ${until(s.first)}`);
-    $("when-says").textContent = !first ? "" : kind === "once" ? (s.first <= Date.now() ? "Once, right away." : `Once, at ${first}.`)
-      : `${says(plan)}. First ${first}.${s.wall ? " It keeps to that time when the clocks change." : ""}`;
+    const past = kind === "once" && first && s.first < Date.now() - (lapsed && !startTouched ? 0 : MIN);
+    $("when-says").textContent = !first ? "" : past ? (!lapsed || startTouched ? "That time has passed." : lapsed === "Ended" ? "It has happened. Give it a time that is still to come to have it run again." : "Its time passed while it was paused. Give it a time that is still to come.")
+      : kind === "once" ? (s.first <= Date.now() ? "Once, right away." : `Once, at ${first}.`)
+      : `${says(plan)}. ${editing ? "Next" : "First"} ${first}.${s.wall ? " It keeps to that time when the clocks change." : ""}${held ? " It stays paused until you resume it." : ""}`;
+    $("zone-says").hidden = !setIn || (kind !== "daily" && kind !== "weekly");
+    $("zone-says").textContent = `This was set in ${setIn.replace(/_/g, " ")} time. Saved from here, it is meant in ${ZONE.replace(/_/g, " ")} time.`;
     $("open-says").hidden = move || !!tender?.unattended;
 
     const apps = forgeApps();
@@ -460,11 +522,15 @@
     for (const b of $("does").children) b.setAttribute("aria-pressed", String(b === picked));
     shape();
   };
-  form.addEventListener("input", () => { $("form-error").hidden = true; shape(); });
+  form.addEventListener("input", (event) => { if (event.target === fld.start) startTouched = true; $("form-error").hidden = true; shape(); });
 
   function show(row) {
     editing = row?.id ?? null;
     const f = row?.fields, plan = f ? planOf(f) : { kind: "daily", time: "09:00" };
+    startTouched = false;
+    lapsed = f && plan.kind === "once" && plan.start <= Date.now() && ["Ended", "Paused"].includes(f.status) ? f.status : "";
+    setIn = f?.zone && f.zone !== ZONE ? f.zone : "";
+    held = f?.status === "Paused" && !unapproved(f);
     form.reset();
     $("form-title").textContent = f ? `Change "${f.title}"` : "New automation";
     fld.title.value = f?.title ?? "";
@@ -480,7 +546,8 @@
     fld.time.value = plan.time ?? "09:00";
     fld.n.value = plan.n ?? 1;
     fld.unit.value = plan.unit ?? "hours";
-    fld.start.value = local(plan.start && plan.start > Date.now() ? plan.start : Date.now() + HOUR);
+    // Where "every few hours" started is kept, so that it goes on from there. So is the time of what happened once.
+    fld.start.value = local(plan.start && (plan.start > Date.now() || plan.kind === "every" || lapsed) ? plan.start : Date.now() + HOUR);
     chosenDays = plan.days ?? [1, 2, 3, 4, 5];
     fld.whole.checked = !!f && f.does === "prompt" && f.apps.length === 0;
     fld.apps_text.value = (f?.apps ?? []).join(", ");
@@ -498,26 +565,27 @@
 
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
-    const say = (why) => { $("form-error").textContent = why; $("form-error").hidden = false; };
+    const say = (why, field) => { $("form-error").textContent = why; $("form-error").hidden = false; field?.focus(); };
     $("form-error").hidden = true;
     const move_ = doesNow() === "make_move";
     const title = fld.title.value.trim();
-    if (!title) return say("Give it a name.");
+    if (!title) return say("Give it a name.", fld.title);
     const plan = readPlan();
     if (plan.kind === "weekly" && !plan.days.length) return say("Pick at least one day.");
     if (plan.kind === "every" && !(plan.n >= 1 && plan.n <= 1000)) return say("Say every how many, from 1 to 1000.");
-    const s = schedule(plan);
-    if (!s || !Number.isFinite(s.first)) return say("Say when.");
-    if (plan.kind === "once" && s.first < Date.now() - MIN) return say("That time has passed.");
+    const s = schedule(plan, !!editing && !startTouched);
+    if (!s || !Number.isFinite(s.first)) return say("Say when.", plan.kind === "daily" || plan.kind === "weekly" ? fld.time : fld.start);
+    // What happened once and is over may be changed without a new time: it then stays as it is.
+    if (plan.kind === "once" && s.first < Date.now() - MIN && (!lapsed || startTouched)) return say("That time has passed.", fld.start);
     const input = { title, does: move_ ? "make_move" : "prompt", text: "", app: "", record: "", thing: "", move_name: "", input: "", apps: [], plan: JSON.stringify(plan), zone: ZONE };
     if (move_) {
       Object.assign(input, { app: (forgeApps() ? fld.app.value : fld.app_text.value).trim(), record: fld.record.value.trim(), move_name: fld.move_name.value.trim(), thing: fld.thing.value.trim(), input: fld.input.value.trim() });
-      if (!input.app || !input.record || !input.move_name) return say("Say which app, which type of record and which move.");
-      if (input.input) { try { JSON.parse(input.input); } catch { return say("What the move is given has to be JSON, like { \"title\": \"Bins\" }."); } }
+      if (!input.app || !input.record || !input.move_name) return say("Say which app, which type of record and which move.", !input.app ? fld.app_text : !input.record ? fld.record : fld.move_name);
+      if (input.input) { try { JSON.parse(input.input); } catch { return say("What the move is given has to be JSON, like { \"title\": \"Bins\" }.", fld.input); } }
       input.apps = [input.app];
     } else {
       input.text = fld.text.value.trim();
-      if (!input.text) return say("Say what the agent is asked.");
+      if (!input.text) return say("Say what the agent is asked.", fld.text);
       if (!fld.whole.checked) {
         input.apps = forgeApps() ? [...form.querySelectorAll('[name="reach"]:checked')].map((box) => box.value) : fld.apps_text.value.split(",").map((a) => a.trim()).filter(Boolean);
         if (!input.apps.length) return say("Pick the apps it may touch, or the whole forge.");
@@ -529,17 +597,12 @@
     $("save").disabled = true;
     try {
       const made = await move(id, editing ? "edit" : "create", input);
-      if (made.fields?.status === "Waiting") {
-        // An admin's own yes is theirs to give. Anybody else's goes to the admins: through the Requests app where
-        // the shell has it (docs/automations.md), and by the button on this page otherwise.
-        if (admin()) await move(id, "approve").catch(() => {});
-        else await molten.requests?.raise?.({ kind: "perform", title: `Let "${title}" reach the whole forge`, body: `${nameOf(me.viewer.id)} wants this automation to act as them in every app: ${input.text.slice(0, 300)}`, voters: "admin", about: { record: "Automation", id, move: "approve", input: {} } }).catch(() => {});
-      }
+      if (made.fields?.status === "Waiting") await seekYes(id, title, input.text);
       tuned.add(id);
       $("form-view").hidden = true;
       look(id);
     } catch (error) {
-      say(error?.why ?? "That was refused.");
+      say(refusal(error, "That was refused."));
     } finally {
       $("save").disabled = false;
     }
@@ -548,7 +611,7 @@
   // ---- What changes
 
   // What a move was refused for is said until the record moves on, not after.
-  molten.watch("Automation", (now) => { rows = now; $("error").hidden = true; draw(); tend(); retune(); });
+  molten.watch("Automation", (now) => { rows = now; known = true; $("error").hidden = true; draw(); tend(); retune(); });
   molten.watch("Tender", (now) => {
     const said = now.find((r) => r.id === "main")?.fields;
     try { tender = said ? { apps: JSON.parse(said.apps), unattended: said.unattended } : null; } catch { tender = null; }
@@ -556,6 +619,8 @@
     draw(); tend();
   });
   molten.agent.watch(null, (now) => { runs = new Map(now.map((r) => [r.id, r])); draw(); tend(); });
+  // Who may do what here changes with the forge's people: somebody who was made to only look on sees it at once.
+  molten.onPeople?.((now) => { me = now; draw(); });
   setInterval(async () => { me = await molten.who().catch(() => me); draw(); }, 30_000);
 })();
 </script>

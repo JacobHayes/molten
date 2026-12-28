@@ -1,0 +1,205 @@
+# Getting started
+
+From a clone to a household or a small team using Molten together: start it, become its owner, put some apps in,
+let the others in, connect a model, and have the agent do and build things. Each step says what you see on the
+screen. The rest of the docs say how the parts work; this one is for using it.
+
+## 1. Start it
+
+You need [mise](https://mise.jdx.dev), git and a C toolchain that Blood can build with. mise brings Node and Blood.
+
+```sh
+git clone https://github.com/JacobHayes/molten.git && cd molten
+mise trust && mise install
+npm ci              # once, and again when package-lock.json changes
+mise run dev
+```
+
+The first start builds the kernel, which takes a minute or so. Later starts build it again only when its branch
+has moved, so a restart is sometimes slow in the same way. When it is up it prints:
+
+```
+Molten is at http://127.0.0.1:18030/   kernel 4cfa151e9d3f
+  agents come to http://127.0.0.1:18032/mcp   the node itself is at http://127.0.0.1:18031
+
+Nobody owns this install yet. Open this once to become its owner:
+  http://127.0.0.1:18030/apps/molten/ui/#claim=…
+```
+
+Leave it running. Ctrl-C stops all of it; starting it again brings everything back as it was, and people stay
+signed in. Everything it keeps is under `.molten/data` (or `$MOLTEN_DATA`): the records, the keys and `logs/`.
+Copy that folder while Molten is stopped and you have a backup.
+
+| If it says | Then |
+| --- | --- |
+| `mermaid is not installed: run npm ci` | `npm ci` was skipped. Run it, then `mise run dev` again |
+| `no kernel is built: run mise run kernel` | `node scripts/dev.mjs` was run by hand before the kernel was built. Use `mise run dev` |
+| `gateway stopped (2). See …/logs/gateway.log`, or `the gateway did not come up` | Something else has the port, most often a Molten that is already running in another terminal (the log then ends with `cannot listen on the address`). The one that was running is unharmed. Use it, or give this one ports of its own with `MOLTEN_PORT=18130 mise run dev` (it takes four in a row) |
+| nothing about an owner link | Somebody has used it already. It is printed at each start until then |
+
+## 2. Become the owner
+
+Open the owner link. It asks for your name and the name of your first forge ("Home" unless you say otherwise). A
+forge is a group of people with the apps they share: a household, a team, a trip. You are its admin.
+
+The menu this guide keeps sending you to is the button with your name, at the top right of the home screen. An
+app's page has no such button: its arrow at the top left goes back to the home screen.
+
+There are no accounts and no passwords. Whoever opens a link is signed in on that browser, and stays so. That has
+three consequences worth knowing on the first day:
+
+- **Add a second device before you need one.** The menu behind your name has "Sign in another device": a link that
+  works once, within ten minutes. Open it on your phone and it is you there too.
+- **A browser that forgets you cannot get back in by itself.** It shows "You are not in any forge". Use a device
+  link from a browser where you are still signed in. If none is left, somebody has to invite you again, and you
+  come back as a new person.
+- **"Sign out" is that, at once.** It asks nothing and forgets you on that browser. Other devices stay signed in.
+  Do not press it on your only one, least of all as the owner: nothing gives the owner link a second time.
+
+## 3. Put some apps in
+
+A new forge has one app, the Agent. The rest come from the catalog: **the menu behind your name → Manage this
+forge → Install an app**, a fair way down that page. Press Install on the ones you want; each is there a moment
+later, with its widget on the home screen.
+
+| App | What it is for | A participant may | An editor or admin also |
+| --- | --- | --- | --- |
+| Tasks | A board: to do, doing, done, and whose each task is | add tasks, take one or let go of it, move it along | reword, give a task to somebody, drop one |
+| Chores | A plain list to tick off, with who did what | tick a chore off and untick it | add and drop chores |
+| Notes | Notes in Markdown, with tables and tick boxes, saved as you type | write and edit any note | delete a note |
+| Files | Files in folders, with previews, up to 8 MiB each ([files.md](files.md)) | add files, and rename, move and delete their own | do that to anybody's, and make folders |
+| Requests | Ask people something and have it settle by a rule ([requests.md](requests.md)) | ask and answer | (an admin takes back anybody's ask) |
+| Polls | A quick question with bars that move as people pick | ask, pick, close their own | close and drop anybody's |
+| Automations | Have something happen at a time or on a schedule ([automations.md](automations.md)) | make and run their own | (an admin approves one that reaches the whole forge) |
+| Lunch | A demo of one app asking through another: where to eat, asked through Requests | start a poll | |
+| Machines | Attach a computer and run commands on it ([machines.md](machines.md)) | | editors and admins only |
+
+The catalog has three more, which are demos to read or build on more than things a household needs: **Notify**
+sends a note to phones through ntfy.sh, and does nothing until an admin sets its key under Manage, Secrets;
+**Palette** keeps themes the forge wrote; **Triage** has a model sort messages by whether they need you today.
+
+A viewer reads everything and changes nothing, and is not among the people Requests offers to ask. Installing
+Requests puts an Inbox button on the bar of every screen, with a count of what waits for you; that is where its
+asks are, and it has no tile under "At a glance". Automations will not install until you tick the box under it,
+because its agent has to reach the forge's other apps to be of use.
+
+Two things that catch people out:
+
+- **Chores looks empty and dead to a participant.** Only editors and admins add chores, and the page does not say
+  so. Add them yourself, have the agent add them, or make the people who should add chores editors.
+- **Tasks or Chores?** Tasks if it matters whose it is and whether it is under way. Chores for a list anyone ticks
+  off.
+
+## 4. Let the others in
+
+**Manage this forge → Invite somebody.** Pick what they come in as, press "Make a link", and send it. A link lets
+one person in, within a week; make one for each person (a second person who tries it is told "This invite is not
+open"). They open it, say what the others should call them, and are in. Their role can be changed under People on the same page at any time, and counts from their next tap.
+
+- **participant** is right for most people: they use every app.
+- **editor** if they should also have the agent build and change apps.
+- **admin** if they should also invite people and manage the forge.
+
+Everybody sees who is here, and the same records as they change: tick a chore on one phone and it is ticked on the
+others.
+
+## 5. Phones
+
+The links Molten makes start with the address it believes people open, which is `http://127.0.0.1:18030` unless
+you say otherwise. That address only works on the machine itself, so for anybody else, say where it is:
+
+```sh
+MOLTEN_LISTEN=0.0.0.0 MOLTEN_URL=http://192.168.1.20:18030 mise run dev     # this machine's own address on your network
+```
+
+Plain `http` on your own network is enough to sign in and use every app. Browsers hold some things back from a
+page that did not come over `https`, though, and Molten needs them here:
+
+- **connecting a model with a key** fails with an error about `importKey`, because the browser will not seal the
+  key;
+- putting Molten on a phone's home screen as an app may not work.
+
+Everything else was tried over plain `http` on a network address and works, the Copy buttons included.
+
+So for anything that lasts, put it behind something that ends TLS (a reverse proxy, or a tunnel such as Tailscale
+Serve) and give `MOLTEN_URL` the `https://` address. [`deploy/molten.service`](../deploy/molten.service) keeps it
+running as a systemd user unit; the README says what the proxy has to pass on. Until then, connect models from a
+browser on the machine itself, where `http://127.0.0.1` counts as safe.
+
+Over `https`, "Add to Home Screen" in the phone's browser menu makes Molten an app of its own.
+
+## 6. Connect a model
+
+Nothing in Molten thinks until somebody connects a model, and the foot of every screen says "No model connected"
+until then. **Menu behind your name → Settings → Connect a model.**
+
+- **A model by API**: pick the provider (OpenAI, Anthropic or OpenRouter fill in the address for you; "Another"
+  is for anything else that speaks one of the three wire APIs), type the model's name as the provider writes it,
+  and paste a key. The key is sealed in your browser for the runner and never shown again.
+- **Claude Code**, offered to the install's owner only: no key, the agent runs as Claude Code on the machine that
+  Molten runs on, with the sign-in of the user who started it. Pick the model once it says "Works".
+
+A connection is yours, and pays for what you ask. To let the rest of the forge use it, tick **"Let this forge use
+it"** on the connection, then pick it under **Shared with this forge** on the same page (an admin's choice).
+From then on, people with no connection of their own are paid for by yours.
+[model-runs.md](model-runs.md) has the rules for who pays.
+
+## 7. Ask the agent
+
+The bar at the foot of every screen is the agent. Type what you want and press Ask; the answer rises over the page
+you are on, and "Open" takes you to the whole conversation. It works in the forge's apps as you, with your role.
+
+Things to try, in the order a first evening goes:
+
+- *"Add chores for this week: hoover the living room, change the sheets, clean the fridge."* It uses the apps
+  that are there. This takes ten seconds or so. (From an editor or an admin: a participant may not add chores, so
+  neither may the agent for them. *"Add a task: book the dentist"* is one anybody may ask.)
+- *"Build us a meal planner: a week, the dinner for each day and who cooks. Add a home screen widget for
+  tonight's dinner."* It writes an app, which is in the forge for everybody a minute or two later, widget and
+  all. The answer says "Working" until then; leave it be.
+- Open that app and ask from there: *"Add a lunch field to each day, and keep what is there."* The page changes in
+  front of everybody who has it open, and nothing they entered is lost.
+
+Who may what: anybody may ask, and the agent does for them what they could do themselves. **Building and changing
+apps takes an editor or an admin.** A participant who asks for a change is told that it could not be made, with
+the words to pass to somebody who can. When the agent wants to make a single move that the asker may not (one
+chore added, say), it is put to the people who may, at the top of their home screen under "Waiting for a yes",
+and "Do it" makes it as them. Several at once are only refused: ask for them one at a time, or ask somebody who
+may.
+
+Each ask at the foot of the screen goes on with the conversation you had last, so the agent remembers what came
+before. For a fresh one, open the Agent app, press the list button at its top left, then "New". A conversation
+is yours alone until you share it ("Share", in the Agent app).
+
+## 8. Ask each other
+
+Open Requests and press "Ask people something": yes or no, one of several, an approval or words; asked of
+everybody or of the people you tick; decided by the first answer, a number, more than half or everyone; waiting an
+hour, a day, a week or until it is decided. What waits for you is behind Inbox on the bar of every screen, which
+carries the count. A yes or no is answered there in one tap, with a few seconds to undo; anything longer opens the
+page. Something you asked of everybody does not wait for you: it is under "Still open" on the page. What was
+decided stays on the Requests page with who said what.
+
+## 9. Have it happen by itself
+
+Open Automations and press "New automation". Say when (every day, some days of the week, every few minutes or
+hours, or once) and what. Times are in the time zone of the browser you set it up in, which the top of the page
+names, and the form says in words when the first run will be before you save.
+
+- **Ask the agent** is the one to reach for: write what you would have typed at the foot of the screen, tick the
+  apps it may touch, and it is done on the beat whether anybody has Molten open or not. *"Every Sunday at 6: read
+  this week's dinners in Meals and add a task 'Shop for:' with them."* It runs as you, and your connection (or the
+  forge's shared one) pays.
+- **Make a move** needs no model and costs nothing, but you have to name the record and the move.
+  [automations.md](automations.md#moves-of-the-apps-that-come-with-molten) lists them for the apps that come with
+  Molten: `Chore`, `add`, `{ "title": "Take out the bins" }` puts the bins back on the list every Monday.
+
+"Run now" on an automation's page tries it at once, and "What happened" below it says how each run went. The home
+screen's "Coming up" shows the next few.
+
+## Where to go from here
+
+- [building-apps.md](building-apps.md): what an app is made of, for writing or reading one.
+- [shell.md](shell.md): what fills the bar, the inbox and the home screen, and how an admin changes it.
+- [themes.md](themes.md): the look, and writing your own.
+- The README's "An agent of your own": a key for an agent that runs somewhere else and works here over MCP.

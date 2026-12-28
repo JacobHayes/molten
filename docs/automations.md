@@ -17,6 +17,24 @@ forge installs a copy under Manage, and an agent may change that copy.
 Everyone in the forge reads every automation. A participant, an editor or an admin makes them. An automation is
 its owner's alone to change, run and resume. Its owner and any admin may pause or remove it.
 
+## Moves of the apps that come with Molten
+
+"Make a move" asks for an app, a type of record, a move and what the move is given, as JSON. These make a new
+record each time, so "Which record" stays empty. The automation runs as its owner, so the move has to be one the
+owner may make: a participant's `Chore.add` is refused, and "What happened" says so.
+
+| App | Type of record | Move | With what |
+| --- | --- | --- | --- |
+| Chores | `Chore` | `add` | `{ "title": "Take out the bins" }` |
+| Tasks | `Task` | `add` | `{ "title": "Put the recycling out" }` |
+| Notes | `Note` | `write` | `{ "title": "Shopping", "body": "- [ ] milk" }` |
+| Polls | `Poll` | `ask` | `{ "question": "Film on Friday?", "options": ["Yes", "No"] }` |
+| Requests | `Request` | `ask` | `{ "kind": "yes_no", "title": "Bins out tonight?", "body": "", "about": "", "choices": [], "rule": "first", "need": 0, "voters": [], "fallback": "", "within": 86400 }` ([requests.md](requests.md) has the fields) |
+
+A move on a record that is already there (`Chore`, `reopen`) takes that record's id under "Which record". For an
+app the agent built, or when the names are not to hand, choose "Ask the agent" and say it in words: the agent
+finds the moves itself.
+
 ## How it works
 
 An `Automation` record keeps its own clock: a timer of the record that fires `fire`, which re-arms itself. The

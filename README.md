@@ -12,8 +12,31 @@ an agent is not allowed waits for somebody who is.
 
 ## Run it
 
-Needs [mise](https://mise.jdx.dev). The kernel is built from the head of the fork's `molten-gateway`
-branch; `.molten/kernel/current` says which commit is running.
+Needs [mise](https://mise.jdx.dev), which brings Node and Blood.
+
+```sh
+git clone https://github.com/JacobHayes/molten.git && cd molten
+mise trust && mise install
+npm ci           # once, and again when package-lock.json changes
+mise run dev     # the first start builds the kernel, which takes a minute or so
+```
+
+`mise run dev` prints a link that makes whoever opens it first the owner, with a first forge. From there:
+
+1. **Apps.** The menu behind your name, Manage this forge, Install an app: Tasks, Notes, Files, Requests,
+   Automations and the rest of the catalog.
+2. **People.** Manage this forge, Invite somebody: a link for each person, who needs no account.
+3. **A model.** The same menu, Settings, Connect a model: a provider and a key, or for the owner the Claude Code
+   that is signed in on the machine. Lend it to the forge there and it pays for everybody.
+4. **The agent.** Ask at the foot of any screen: for something done in an app, for a change to one, or for a new
+   app.
+
+[docs/getting-started.md](docs/getting-started.md) walks through all of it, phones included, with what to do
+when a step fails.
+
+The agent is the Agent app ([`apps/agent`](apps/agent)), which the steward installs into every new forge
+and which fills the forge's ask slot. An admin may put another app's page
+there under Manage, or none.
 
 ```sh
 mise run dev     # gateway, node, MCP connector and runner on 127.0.0.1:18030-18033, with the steward and the tender beside them; data in .molten/data
@@ -23,15 +46,14 @@ mise run page    # a page on what is new and how to try it, with pictures and re
 mise run token   # a token for the install's owner's own agent, to deploy apps from outside any forge
 ```
 
-`mise run dev` prints a link that makes whoever opens it first the owner. Make
-a forge, connect a model under Settings in the menu behind your name, and ask
-the agent at the foot of the screen for an app. The agent is the Agent app
-([`apps/agent`](apps/agent)), which the steward installs into every new forge
-and which fills the forge's ask slot. An admin may put another app's page
-there under Manage, or none.
+The kernel is built from the head of the fork's `molten-gateway` branch at each start, if the branch has moved;
+`.molten/kernel/current` says which commit is running, and `MOLTEN_KERNEL_COMMIT` holds it to one.
 
 To keep an instance running, it is the same command with its own data and
 address: `MOLTEN_DATA=/var/lib/molten MOLTEN_PORT=18030 MOLTEN_URL=https://molten.example mise run dev`.
+`MOLTEN_URL` is what the links Molten makes start with (the owner link, invites, device links), so without it
+they only work on the machine itself. Serve it over `https` to anything but that machine: a browser seals a
+provider key only on a page that came that way.
 `MOLTEN_LISTEN` is the address the gateway listens on (127.0.0.1 if not
 given); the node, the connector and the runner are always local, on the three
 ports after the gateway's. Browsers and agents alike come to the gateway. The owner link is printed at each start until
@@ -226,7 +248,7 @@ back, and pinned to that address, so a later version of the app cannot send it a
 
 **Asking people.** The Requests app is how a person or an app asks the forge's people something: an approval of
 one exact thing, yes or no, one of several, or words, settled by the first answer, a number, more than half or
-all of them, with a deadline if it has one. What waits for you is on the home screen, answered in one tap. An app
+all of them, with a deadline if it has one. What waits for you is behind Inbox on the bar of every screen, answered in one tap. An app
 asks by sending Requests a move and hears the outcome as a move of its own ([docs/requests.md](docs/requests.md)).
 
 **Machines.** An admin installs the Machines app and attaches a computer: the page hands over one command, which

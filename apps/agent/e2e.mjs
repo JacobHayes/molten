@@ -65,6 +65,13 @@ try {
   await openAgent(ada);
   await stage(ada).locator("#no-provider").waitFor();
   await shot(ada, "02-no-provider");
+  // What is asked without one is not spent on a run that could only fail: it stays in the box.
+  await stage(ada).getByRole("textbox", { name: "Ask the agent" }).fill("Who pays?");
+  await stage(ada).getByRole("button", { name: "Ask", exact: true }).click();
+  await ada.waitForTimeout(500);
+  assert.equal(await stage(ada).getByRole("textbox", { name: "Ask the agent" }).inputValue(), "Who pays?", "what was written is kept");
+  assert.equal(await stage(ada).locator(".turn").count(), 0, "and nothing was asked");
+  assert.equal(((await up.ask(up.person(up.ada), "GET", "tdata/Run?$top=500")).rows ?? []).length, 0);
   await stage(ada).locator("#no-provider").getByRole("button").click();
   await ada.locator('main[data-screen="settings"]').waitFor();
   step("without a provider the page and the strip say so, and their button goes to the forge's settings");
@@ -214,7 +221,12 @@ try {
   await ada.locator("main.stage .embed[data-shown]").waitFor({ state: "detached" });
   const ghost = await ask(ada, "Show me ghost");
   await ghost.locator('.ref[data-rich="widget"]').getByRole("button", { name: "Open" }).waitFor();
-  step("it stays inside what the answer scrolls in, and an app that is not in the forge is a card");
+  const guessed = await ask(ada, "Show me index");
+  await guessed.locator('.live[data-live="widget"]').waitFor();
+  await guessed.locator(".live").getByRole("button", { name: "Open" }).click();
+  await ada.waitForURL((url) => url.hash === "#/f/home/chores");
+  await openAgent(ada);
+  step("it stays inside what the answer scrolls in, an app that is not in the forge is a card, and a page that is not in an app is the app");
 
   // ---- What a model says on its way is not the answer
   const told = await ask(ada, 'Think aloud and add "Plants", slowly', { wait: false });
@@ -249,11 +261,17 @@ try {
   assert.ok(fromStrip.brief.includes("chores"), "the model is told which app the person was looking at");
   assert.equal(fromStrip.app, APP);
   const threads = new Set(runs.rows.map((row) => row.fields.thread));
-  assert.equal(threads.size, 1, "the strip asks in the conversation the person was last in");
+  assert.equal(threads.size, 1, "the strip goes on in the conversation the person was just in");
+  // A reload loses nothing: the strip shows the same exchange again, folded or not as it was left.
+  await ada.reload();
+  await strip(ada).locator("#shown-title").waitFor();
+  assert.ok(await strip(ada).locator(".turn", { hasText: "Who pays, slowly?" }).isHidden(), "folded, it comes back folded");
+  await strip(ada).locator("#shown-toggle").click();
+  await strip(ada).locator(".turn", { hasText: "Who pays, slowly?" }).waitFor();
   await strip(ada).locator("#shown-open").click();
-  await ada.waitForURL((url) => url.hash === `#/f/home/${APP}`);
+  await ada.waitForURL((url) => url.hash.split("?")[0] === `#/f/home/${APP}`);
   await stage(ada).locator(".turn", { hasText: "Who pays, slowly?" }).waitFor();
-  step("the strip asks in the latest conversation, says where the person is, folds, and opens the whole of it");
+  step("the strip goes on in the conversation the person was just in, says where they are, folds, comes back after a reload, and opens the whole of it");
 
   // ---- A conversation shared with a second person: its owner pays, and says who reads and who asks
   const session = [...threads][0];
@@ -341,7 +359,7 @@ try {
   const first = stage(bo).locator(".asked .text", { hasText: "Show me mermaid" });
   await stage(bo).locator(`[data-session="${session}"]`).click();
   await first.waitFor();
-  step("the strip asks in the viewer's own latest conversation, never in one that somebody else pays for");
+  step("the strip asks in a conversation of the viewer's own, never in one that somebody else pays for");
 
   // ---- Taken back, a step at a time
   await rights("Bo").getByLabel("Can also ask").uncheck();
@@ -376,6 +394,53 @@ try {
   assert.ok(sheet.x >= 0 && sheet.x + sheet.width <= 390, "the sheet of who is in it fits a phone");
   await shot(phone, "15-phone-sharing-light");
   step("a phone shows the conversation, the list when asked, and who is in it");
+
+  // ---- From the strip, nothing is asked into a conversation that somebody else reads
+  await ada.goto(HOME);
+  await strip(ada).getByRole("textbox", { name: "Ask the agent" }).fill("Who pays, privately?");
+  await strip(ada).getByRole("button", { name: "Ask", exact: true }).click();
+  await strip(ada).locator('.turn[data-status="Done"]', { hasText: "Who pays, privately?" }).waitFor();
+  const apart = (await runsOf(up.ada)).find((row) => row.fields.text === "Who pays, privately?").fields;
+  assert.notEqual(apart.thread, session, "what is asked from the strip starts a conversation of its own when the latest is shared");
+  assert.ok(!(await runsOf(boId)).some((row) => row.fields.text === "Who pays, privately?"), "and whoever reads the shared one does not read this");
+  step("with the latest conversation shared, the strip starts a private one");
+
+  // ---- The answer's Open goes to its own conversation, and a reload stays in the one that was open
+  await openAgent(ada);
+  await stage(ada).locator(`[data-session="${session}"]`).click();
+  await ask(ada, "Who pays, later?");
+  await ada.goto(HOME);
+  await strip(ada).locator(".turn", { hasText: "Who pays, privately?" }).waitFor();
+  await strip(ada).locator("#shown-open").click();
+  await stage(ada).locator(`[data-session="${apart.thread}"][aria-current="true"]`).waitFor();
+  await stage(ada).locator(".turn", { hasText: "Who pays, privately?" }).waitFor();
+  assert.equal(await stage(ada).locator(".turn", { hasText: "Who pays, later?" }).count(), 0, "it is the answer's conversation that opens, not the latest");
+  await ada.reload();
+  await stage(ada).locator(`[data-session="${apart.thread}"][aria-current="true"]`).waitFor();
+  await stage(ada).locator(".turn", { hasText: "Who pays, privately?" }).waitFor();
+  step("the strip's answer opens in its own conversation, and a reload stays in the conversation that was open");
+
+  // ---- What is asked while the agent answers waits its turn
+  const busy = await ask(ada, "Show me everything, slowly", { wait: false });
+  await busy.and(stage(ada).locator('[data-status="Running"]')).waitFor();
+  const box = stage(ada).getByRole("textbox", { name: "Ask the agent" });
+  const send = stage(ada).getByRole("button", { name: "Ask", exact: true });
+  await box.fill("Who pays, afterwards?");
+  await send.click();
+  await box.fill("Never mind this one");
+  await send.click();
+  assert.equal(await stage(ada).locator(".held").count(), 2, "both wait on the page");
+  assert.ok(!(await runsOf(up.ada)).some((row) => /afterwards|Never mind/.test(row.fields.text)), "and neither is a run yet");
+  assert.equal(await busy.getAttribute("data-status"), "Running");
+  await stage(ada).locator(".held", { hasText: "Never mind this one" }).locator('[data-held="drop"]').click();
+  assert.equal(await box.inputValue(), "Never mind this one", "one taken back is in the box again");
+  await box.fill("");
+  const after = stage(ada).locator(".turn", { hasText: "Who pays, afterwards?" });
+  await after.and(stage(ada).locator('[data-status="Done"]')).waitFor();
+  assert.equal(await stage(ada).locator(".held").count(), 0);
+  const order = (await runsOf(up.ada)).filter((row) => row.fields.thread === apart.thread).sort((a, b) => a.fields.created - b.fields.created).map((row) => row.fields.text);
+  assert.deepEqual(order.slice(-2), ["Show me everything, slowly", "Who pays, afterwards?"], "it was asked after the answer before it, and the one taken back never");
+  step("a question asked while the agent answers waits for that answer, and can be taken back");
 
   console.log("\nThe Agent app works end to end.");
 } finally {

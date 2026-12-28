@@ -13,10 +13,20 @@
   .rows:empty { display: none; }
   .rows > li[data-pending] { opacity: 0.5; }
   li[data-status="Done"] .title { text-decoration: line-through; color: var(--color-muted); }
+  /* For whoever may reword a chore, what it says is a button that turns into a box to type in. */
+  button.title { min-height: 0; padding: 0; border: 0; background: none; justify-content: flex-start; text-align: left; white-space: normal; font-weight: 400; cursor: text; }
+  button.title:hover { background: var(--color-hover); }
+  input.title { flex: 1; }
   .tick { width: 24px; height: 24px; min-height: 0; padding: 0; flex: none; }
   small { color: var(--color-muted); white-space: nowrap; }
   form { display: flex; gap: var(--space-2); }
+  #undo { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-3); }
+  #undo[hidden] { display: none; }
+  #undo > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   form input { flex: 1; }
+  /* What was taken off the list, for whoever may put it back. */
+  #off > summary { cursor: pointer; color: var(--color-muted); font-size: var(--type-label-size); padding: var(--space-1) 0; }
+  #off .rows { margin-top: var(--space-2); padding: 0 var(--space-3); }
   /* A finger gets more to hit than is drawn. */
   @media (pointer: coarse) { .tick { position: relative; } .tick::after { content: ""; position: absolute; inset: -10px; } }
 </style>
@@ -25,9 +35,12 @@
 <main>
   <header><h1>Chores</h1><p class="quiet" id="who"></p></header>
   <form id="add" hidden><input name="title" maxlength="80" required placeholder="Something that needs doing" aria-label="A new chore"><button class="primary">Add</button></form>
+  <p class="quiet" id="watching" hidden></p>
   <p class="error" id="error" role="alert" hidden></p>
-  <section class="panel"><h3 class="label">To do</h3><ul class="rows" id="open"></ul><p class="quiet" id="none" hidden>Nothing to do.</p></section>
+  <p class="panel" id="undo" role="status" hidden><span></span><button type="button">Undo</button></p>
+  <section class="panel"><h3 class="label">To do</h3><ul class="rows" id="open"></ul><p class="quiet" id="none" hidden></p></section>
   <section class="panel" id="done-section" hidden><h3 class="label">Done</h3><ul class="rows" id="done"></ul></section>
+  <details id="off" hidden><summary></summary><ul class="rows panel"></ul></details>
 </main>
 <script src="/apps/molten/ui/bridge.js"></script>
 <script>
@@ -37,9 +50,12 @@
   $("who").textContent = `${me.forge.title} · you are ${me.viewer.role === "viewer" ? "watching" : `a${/^[ae]/.test(me.viewer.role) ? "n" : ""} ${me.viewer.role}`}`;
 
   // What this viewer's role lets them do at all. A refusal for any other reason is about one chore's state.
-  const asked = await molten.can(["add", "finish", "drop"].map((move) => ({ record: "Chore", move, input: move === "add" ? { title: "x" } : {} })));
-  const [mayAdd, mayTick, mayDrop] = asked.map((a) => a.allowed || a.code !== "not_allowed");
+  const asked = await molten.can(["add", "finish", "drop", "restore", "reword"].map((move) => ({ record: "Chore", move, input: move === "add" || move === "reword" ? { title: "x" } : {} })));
+  const [mayAdd, mayTick, mayDrop, mayRestore, mayReword] = asked.map((a) => a.allowed || a.code !== "not_allowed");
   $("add").hidden = !mayAdd;
+  // Whoever is offered no box to add a chore in is told whose that is, so that it is not looked for.
+  $("watching").hidden = mayAdd;
+  $("watching").textContent = mayTick ? "Tick a chore off when you have done it. Editors and admins of the forge say what is on the list." : "You are watching: ticking chores off is for participants.";
 
   const fail = (error) => { $("error").textContent = error.why ?? "That did not work."; $("error").hidden = false; };
   const act = (work) => { $("error").hidden = true; work().catch(fail); };
@@ -51,6 +67,25 @@
     event.target.reset();
     act(() => molten.move("Chore", molten.newId(), "add", { title }, { optimistic: { status: "Open", title, done_by: null, created: Date.now() } }));
   });
+
+  // A chore that is taken off is gone for everyone at once, so the way back is offered for a while.
+  let undoing = null;
+  function gone(row) {
+    act(() => molten.move("Chore", row.id, "drop", {}, { optimistic: (f) => ({ ...f, status: "Dropped", done_by: null }) }));
+    if (!mayRestore) return;
+    clearTimeout(undoing);
+    $("undo").firstChild.textContent = `Took "${row.fields.title}" off the list.`;
+    $("undo").lastChild.onclick = () => {
+      $("undo").hidden = true;
+      act(() => molten.move("Chore", row.id, "restore", {}, { optimistic: (f) => ({ ...f, status: "Open" }) }));
+    };
+    $("undo").hidden = false;
+    undoing = setTimeout(() => { $("undo").hidden = true; }, 20_000);
+  }
+
+  let rows = [];
+  let rewording = null; // the chore whose words are being changed
+  let drawing = false;
 
   function item(row) {
     const { status, title, done_by } = row.fields;
@@ -66,27 +101,77 @@
     tick.onclick = () => act(() => status === "Done"
       ? molten.move("Chore", row.id, "reopen", {}, { optimistic: (f) => ({ ...f, status: "Open", done_by: null }) })
       : molten.move("Chore", row.id, "finish", {}, { optimistic: (f) => ({ ...f, status: "Done", done_by: me.viewer.id }) }));
-    const text = document.createElement("span");
-    text.className = "title grow";
-    text.textContent = title;
+    let text;
+    if (rewording === row.id) {
+      // Enter or leaving the box keeps what was typed, and Escape leaves the chore as it was.
+      text = Object.assign(document.createElement("input"), { className: "title grow", value: title, maxLength: 80 });
+      text.setAttribute("aria-label", `What ${title} says`);
+      const done = (keep) => {
+        if (rewording !== row.id) return;
+        rewording = null;
+        const now = text.value.trim();
+        if (keep && now && now !== title) act(() => molten.move("Chore", row.id, "reword", { title: now }, { optimistic: (f) => ({ ...f, title: now }) }));
+        if (!drawing) draw();
+      };
+      text.onkeydown = (event) => { if (event.key === "Enter") done(true); else if (event.key === "Escape") done(false); };
+      text.onblur = () => done(true);
+    } else if (mayReword && !row.pending) {
+      text = Object.assign(document.createElement("button"), { type: "button", className: "title grow", textContent: title, title: "Reword" });
+      text.onclick = () => { rewording = row.id; draw(); document.querySelector("input.title")?.focus(); };
+    } else {
+      text = Object.assign(document.createElement("span"), { className: "title grow", textContent: title });
+    }
     li.append(tick, text);
     if (done_by) li.append(Object.assign(document.createElement("small"), { textContent: me.people[done_by]?.name ?? "Somebody" }));
     if (mayDrop) {
       const drop = Object.assign(document.createElement("button"), { className: "plain", textContent: "✕" });
       drop.setAttribute("aria-label", `Take ${title} off the list`);
-      drop.onclick = () => act(() => molten.move("Chore", row.id, "drop", {}, { optimistic: (f) => ({ ...f, status: "Dropped" }) }));
+      drop.onclick = () => gone(row);
       li.append(drop);
     }
     return li;
   }
 
-  molten.watch("Chore", (rows) => {
+  function draw() {
     const by = (status) => rows.filter((r) => r.fields.status === status).sort((a, b) => a.fields.created - b.fields.created);
-    $("open").replaceChildren(...by("Open").map(item));
-    $("done").replaceChildren(...by("Done").map(item));
+    // The box that is typed in stays as it is while other chores change around it.
+    drawing = true;
+    const typing = document.querySelector("input.title");
+    const keep = (list, items) => {
+      const had = typing?.closest("li");
+      const at = had && had.parentNode === list ? items.findIndex((r) => r.id === rewording) : -1;
+      if (at < 0) return list.replaceChildren(...items.map(item));
+      // Taking the box out of the page, even to put it back, would end the typing: the others are made around it.
+      for (const other of [...list.children]) if (other !== had) other.remove();
+      items.forEach((row, i) => { if (i < at) had.before(item(row)); else if (i > at) list.append(item(row)); });
+    };
+    if (rewording && !rows.some((r) => r.id === rewording && r.fields.status !== "Dropped")) rewording = null;
+    keep($("open"), by("Open"));
+    // What was done last is on top.
+    keep($("done"), by("Done").sort((a, b) => b.fields.updated - a.fields.updated));
     $("none").hidden = by("Open").length > 0;
+    $("none").textContent = by("Done").length > 0 ? "Everything is done." : mayAdd ? "Nothing to do. Add the first chore above." : "Nothing to do.";
     $("done-section").hidden = by("Done").length === 0;
-  });
+    // What is off the list stays findable for whoever may put it back, the latest on top.
+    const off = mayRestore ? by("Dropped").sort((a, b) => b.fields.updated - a.fields.updated) : [];
+    $("off").hidden = off.length === 0;
+    $("off").firstElementChild.textContent = `Off the list (${off.length})`;
+    $("off").lastElementChild.replaceChildren(...off.map((row) => {
+      const li = document.createElement("li");
+      li.dataset.off = row.fields.title;
+      if (row.pending) li.dataset.pending = "";
+      const back = Object.assign(document.createElement("button"), { type: "button", textContent: "Put back" });
+      back.setAttribute("aria-label", `Put ${row.fields.title} back`);
+      back.onclick = () => {
+        $("undo").hidden = true;
+        act(() => molten.move("Chore", row.id, "restore", {}, { optimistic: (f) => ({ ...f, status: "Open" }) }));
+      };
+      li.append(Object.assign(document.createElement("span"), { className: "grow", textContent: row.fields.title }), back);
+      return li;
+    }));
+    drawing = false;
+  }
+  molten.watch("Chore", (now) => { rows = now; draw(); });
 })();
 </script>
 </body>

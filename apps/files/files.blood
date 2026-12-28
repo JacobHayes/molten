@@ -33,17 +33,20 @@
 @temper.statement("permit role(participant) on Folder read *")
 @temper.statement("permit role(editor) on Folder read *")
 @temper.statement("permit role(admin) on Folder read *")
+// A picture has a small one of itself in `small` (a `data:image/...` address of a few thousand characters), which
+// the page that sent it makes and gives with `picture`, so a list of pictures shows without their bytes being
+// fetched. A picture that has none is still a picture: whoever may change it can give it one later.
 // A participant adds files (`add` with its bytes, `write` for a small text), and what they added is theirs to
 // rename, move, rewrite, delete and bring back.
 @temper.statement("permit role(participant) on File moves [begin, write, add]")
-@temper.statement("permit role(participant) on File moves [finish, rename, move_to, rewrite, trash, restore] when is_owner")
+@temper.statement("permit role(participant) on File moves [finish, rename, move_to, rewrite, picture, trash, restore] when is_owner")
 @temper.statement("permit role(participant) on Part moves [put]")
-@temper.statement("permit role(editor) on File moves [begin, write, add, finish, rename, move_to, rewrite, trash, restore]")
-@temper.statement("permit role(admin) on File moves [begin, write, add, finish, rename, move_to, rewrite, trash, restore]")
+@temper.statement("permit role(editor) on File moves [begin, write, add, finish, rename, move_to, rewrite, picture, trash, restore]")
+@temper.statement("permit role(admin) on File moves [begin, write, add, finish, rename, move_to, rewrite, picture, trash, restore]")
 @temper.statement("permit role(editor) on Part moves [put]")
 @temper.statement("permit role(admin) on Part moves [put]")
-@temper.statement("permit role(editor) on Folder moves [add, rename, move_to, drop]")
-@temper.statement("permit role(admin) on Folder moves [add, rename, move_to, drop]")
+@temper.statement("permit role(editor) on Folder moves [add, rename, move_to, drop, restore]")
+@temper.statement("permit role(admin) on Folder moves [add, rename, move_to, drop, restore]")
 
 pub enum FileStatus { Sending, Kept, Trashed }
 
@@ -64,6 +67,9 @@ pub struct File {
     @temper.file_limit(8388608)
     @temper.initial(None)
     pub bytes: Option<Blob>,
+    // A small picture of a picture, as a `data:image/` address, or "" if there is none.
+    @temper.initial("")
+    pub small: String,
     pub owner: User,
 }
 
@@ -90,7 +96,7 @@ impl File {
         if parts < 0 || parts > 12 || len(folder) > 96 || len(kind) > 120 {
             fail "That is no file."
         }
-        File { status: FileStatus.Sending, name: name, folder: folder, kind: kind, size: size, parts: parts, text: "", bytes: None, owner: ctx.user() }
+        File { status: FileStatus.Sending, name: name, folder: folder, kind: kind, size: size, parts: parts, text: "", bytes: None, small: "", owner: ctx.user() }
     }
 
     // A file whose bytes the node keeps. The bytes come with the move, so a file is there whole or not at all.
@@ -106,7 +112,7 @@ impl File {
         if len(folder) > 96 || len(kind) > 120 {
             fail "That is no file."
         }
-        File { status: FileStatus.Kept, name: name, folder: folder, kind: kind, size: size, parts: 0, text: "", bytes: Some(bytes), owner: ctx.user() }
+        File { status: FileStatus.Kept, name: name, folder: folder, kind: kind, size: size, parts: 0, text: "", bytes: Some(bytes), small: "", owner: ctx.user() }
     }
 
     // Every part is there.
@@ -130,7 +136,7 @@ impl File {
         if len(folder) > 96 || len(kind) > 120 {
             fail "That is no file."
         }
-        File { status: FileStatus.Kept, name: name, folder: folder, kind: kind, size: len(text), parts: 0, text: text, bytes: None, owner: ctx.user() }
+        File { status: FileStatus.Kept, name: name, folder: folder, kind: kind, size: len(text), parts: 0, text: text, bytes: None, small: "", owner: ctx.user() }
     }
 
     // Change what a small text file says.
@@ -144,6 +150,15 @@ impl File {
         }
         self.text = text
         self.size = len(text)
+    }
+
+    // Give a picture the small one of itself that lists show, or take it away with "".
+    @temper.action
+    pub fn picture(mut self, small: String) {
+        if len(small) > 12000 {
+            fail "A small picture has at most 12,000 characters."
+        }
+        self.small = small
     }
 
     @temper.action
@@ -269,12 +284,21 @@ impl Folder {
         self.parent = parent
     }
 
-    // Take the folder away. What was in it shows at the top.
+    // Take the folder away. What is still in it shows at the top until the folder is put back.
     @temper.action
     pub fn drop(mut self) {
         if self.status != FolderStatus.Kept {
             fail "This folder is gone already."
         }
         self.status = FolderStatus.Dropped
+    }
+
+    // Put back a folder that was taken away, where it was.
+    @temper.action
+    pub fn restore(mut self) {
+        if self.status != FolderStatus.Dropped {
+            fail "This folder is not gone."
+        }
+        self.status = FolderStatus.Kept
     }
 }

@@ -29,11 +29,19 @@
   .choices > button { flex: 1 1 120px; white-space: normal; padding-block: var(--space-1); min-height: calc(var(--control-h) + var(--space-2)); }
   .choices > button[aria-pressed="true"] { background: var(--color-band); box-shadow: inset 0 -3px 0 var(--color-text); font-weight: 600; }
   .choices > button[aria-pressed="true"]::before { content: "✓"; }
-  .words { display: flex; gap: var(--space-2); }
-  .words input { flex: 1; }
+  .words { display: flex; align-items: end; gap: var(--space-2); }
+  .words textarea { flex: 1; min-width: 0; min-height: var(--control-h); max-height: 14em; resize: none; }
+  /* The choices, for somebody who reads an ask and is not asked it. */
+  .options { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-2); }
+  .options li { padding: var(--space-1) var(--space-3); border: var(--border-width) dashed var(--color-edge); border-radius: var(--radius-md); overflow-wrap: anywhere; }
+  .options li[data-led] { border-style: solid; }
+  .options li .n { color: var(--color-muted); margin-left: var(--space-2); font-variant-numeric: tabular-nums; }
+  .label button.plain, p.quiet button.plain { font: inherit; text-transform: inherit; letter-spacing: inherit; color: inherit; min-height: 0; padding: 0; }
   .foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); color: var(--color-muted); font-size: 0.9em; }
   .foot .grow { flex: 1 1 200px; }
-  .ask .error { margin: 0; }
+  .ask .error, .past .error { margin: 0; }
+  .past li > .error { padding-bottom: var(--space-2); }
+  @media (pointer: coarse) { .words textarea { min-height: var(--touch-target); } }
 
   /* What has ended: a line each, that opens. */
   .past > li { display: block; padding: 0; }
@@ -180,7 +188,16 @@
     const m = Math.ceil(ms / 60000);
     return m < 60 ? `${words(m, "minute", "minutes")} left` : m < 2880 ? `${words(Math.round(m / 60), "hour", "hours")} left` : `${Math.round(m / 1440)} days left`;
   }
-  const when = (ms) => new Date(ms).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  const when = (ms) => new Date(ms).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  /** Who asked: a person's name, or the app, as a way to the very thing in that app that asked. */
+  function fromOf(f) {
+    if (f.asker) return nameOf(f.asker).replace(/^You$/, "you");
+    const there = (me.apps ?? []).some((app) => app.name === f.from_app);
+    if (!there) return appOf(f.from_app);
+    return h("button", { className: "plain", type: "button", textContent: appOf(f.from_app), title: `Open ${appOf(f.from_app)}`, onclick: () => molten.navigate({ app: f.from_app, at: f.on_id || undefined }).catch(() => {}) });
+  }
+  /** Why an ask lapsed: its time ran out, or those asked by name could no longer meet its rule. */
+  const ranOut = (f) => Boolean(f.due) && (f.updated ?? Date.now()) >= new Date(f.due).getTime() - 1500;
 
   // What this viewer's role lets them do at all.
   const [mayAsk, mayAnswer] = (await molten.can([
@@ -189,26 +206,56 @@
   ])).map((a) => a.allowed || a.code !== "not_allowed");
   $("new-open").hidden = !mayAsk;
 
+  // How the page was left is kept for this browser tab: a reload, or coming back from another app, finds the ask
+  // that was half written and the words that were not sent yet.
+  const before = await molten.kept().catch(() => null);
+  let keeping = null;
+  function remember(wait = 300) {
+    clearTimeout(keeping);
+    keeping = setTimeout(async () => {
+      const draft = { open: !$("new").hidden, kind, title: form.title.value, choices: form.choices.value, about: form.about.value, body: form.body.value, voters: ticked(),
+        rule: form.rule.value, need: form.need.value, within: form.within.value, fallback_choice: form.fallback_choice.value, fallback: form.fallback.value };
+      const words = Object.fromEntries(drafts);
+      // 2 KB is kept, so the longest texts are the first to go.
+      for (const what of [{ draft, words }, { draft, words: {} }, { draft: { ...draft, about: "" }, words: {} }, { draft: { ...draft, about: "", body: "" }, words: {} }, {}]) {
+        if (await molten.keep(what).then(() => true, () => false)) return;
+      }
+    }, wait);
+  }
+
   // What went wrong with a move on an ask is said on that ask's own card, until the next move on it.
   const troubles = new Map(); // request id -> why
   const act = (row, work) => {
     troubles.delete(row.id);
-    return work().catch((error) => { troubles.set(row.id, error?.why ?? "That did not work."); draw(); });
+    return work().catch((error) => {
+      const why = error?.why ?? "That did not work.";
+      troubles.set(row.id, why);
+      draw();
+      // It has been read after a while, and does not stay until the page is opened again.
+      setTimeout(() => { if (troubles.get(row.id) === why) { troubles.delete(row.id); draw(); } }, 20_000);
+    });
   };
 
   const asked = (f) => f.voters.length === 0 || f.voters.includes(mine);
   // What waits for the viewer: asked of them and not answered. An ask of nobody by name does not wait for its own asker.
   const waits = (f) => mayAnswer && f.answers[mine] === undefined && (f.voters.includes(mine) || (f.voters.length === 0 && f.asker !== mine));
-  const say = (row, choice) => act(row, () => molten.move("Request", row.id, "answer", { choice }, { optimistic: (f) => ({ ...f, answers: { ...f.answers, [mine]: choice } }) }));
+  // Words that are being written, by the ask they answer: a card is drawn again whenever somebody else answers.
+  const drafts = new Map(Object.entries(before?.words ?? {}));
+  const say = (row, choice) => act(row, () => molten.move("Request", row.id, "answer", { choice }, { optimistic: (f) => ({ ...f, answers: { ...f.answers, [mine]: choice } }) })
+    .then(() => { if (drafts.get(row.id) === choice) { drafts.delete(row.id); remember(); } }));
+  const fit = (area) => { area.style.height = "auto"; area.style.height = `${area.scrollHeight + 2}px`; };
   const list = (names) => names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
   /** Who said what, in the order they are asked or answered. */
   const saidList = (f) => h("ul", { className: "said" }, Object.entries(f.answers).map(([who, what]) => h("li", {}, h("span", { textContent: nameOf(who) }), h("span", { textContent: what }))));
+
+  // Taking back an ask that people have answered loses what they said, so it is asked once more on the card.
+  const taking = new Set(); // request ids
+  const withdraw = (row) => { taking.delete(row.id); return act(row, () => molten.move("Request", row.id, "withdraw", {}, { optimistic: (g) => ({ ...g, status: "Withdrawn" }) })); };
 
   /** One ask that is open, with what the viewer may do about it. */
   function card(row) {
     const f = row.fields;
     const said = f.answers[mine];
-    const from = f.asker ? nameOf(f.asker) : appOf(f.from_app);
     const due = left(f.due);
     const answered = Object.keys(f.answers).length;
     const of = f.voters.length > 0 ? ` of ${f.voters.length}` : "";
@@ -216,14 +263,25 @@
     const may = mayAnswer && asked(f);
     let answer = null;
     if (may && f.kind === "Text") {
-      const input = h("input", { maxLength: 2000, required: true, value: said ?? "", ariaLabel: `Your answer to ${f.title}` });
+      const input = h("textarea", { maxLength: 2000, required: true, rows: 1, value: drafts.get(row.id) ?? said ?? "", ariaLabel: `Your answer to ${f.title}` });
+      input.oninput = () => { drafts.set(row.id, input.value); fit(input); remember(); };
+      // Enter sends where there is a keyboard, and Shift with it is a new line. On a phone Enter is a new line.
+      input.onkeydown = (event) => { if (event.key === "Enter" && !event.shiftKey && !event.isComposing && !matchMedia("(pointer: coarse)").matches) { event.preventDefault(); input.form.requestSubmit(); } };
       answer = h("form", { className: "words", onsubmit: (event) => { event.preventDefault(); if (input.value.trim()) say(row, input.value.trim()); } }, input, h("button", { className: "primary", textContent: said ? "Change" : "Send" }));
     } else if (may) {
       answer = h("div", { className: "choices", role: "group", ariaLabel: `Your answer to ${f.title}` }, f.choices.map((choice, i) =>
         h("button", { type: "button", className: waits(f) && i === 0 && f.kind !== "Pick" ? "primary" : "", ariaPressed: String(said === choice), textContent: choice, onclick: () => said !== choice && say(row, choice) })));
+    } else if (f.kind !== "Text") {
+      // Somebody who is not asked still reads what the choices are, and how many said each.
+      const votes = (choice) => Object.values(f.answers).filter((a) => a === choice).length;
+      answer = h("ul", { className: "options", ariaLabel: `What may be answered to ${f.title}` }, f.choices.map((choice) => {
+        const li = h("li", {}, choice, votes(choice) > 0 && h("span", { className: "n", textContent: votes(choice) }));
+        if (votes(choice) > 0) li.dataset.led = "";
+        return li;
+      }));
     }
     return h("article", { className: "panel ask", data: { request: row.id, title: f.title, kind: f.kind, ...(row.pending ? { pending: "" } : {}) } },
-      h("div", { className: "label" }, h("span", {}, `${KINDS[f.kind]} · from ${from === "You" ? "you" : from}`), due && h("span", { className: "due" }, due)),
+      h("div", { className: "label" }, h("span", {}, `${KINDS[f.kind]} · from `, fromOf(f)), due && h("span", { className: "due", title: new Date(f.due).toLocaleString() }, due)),
       h("p", { className: "question", textContent: f.title }),
       f.body && h("p", { className: "body", textContent: f.body }),
       f.about && h("div", { className: "about" }, h("span", { className: "label", textContent: f.kind === "Approve" ? "Exactly this" : "About" }), h("pre", { textContent: f.about })),
@@ -231,25 +289,42 @@
       troubles.has(row.id) && h("p", { className: "error", role: "alert", textContent: troubles.get(row.id) }),
       answered > 0 && saidList(f),
       h("p", { className: "foot" },
-        h("span", { className: "grow" }, `${ruleOf(f)} · ${answered}${of} answered`, still.length > 0 && answered > 0 ? ` · waiting on ${list(still)}` : still.length > 0 ? ` · asked of ${list(still)}` : ""),
-        (f.asker === mine || me.viewer.role === "admin") && h("button", { className: "plain", type: "button", textContent: "Take back", ariaLabel: `Take back ${f.title}`, onclick: () => act(row, () => molten.move("Request", row.id, "withdraw", {}, { optimistic: (g) => ({ ...g, status: "Withdrawn" }) })) })));
+        h("span", { className: "grow" }, `${ruleOf(f)} · ${answered}${of} answered`, still.length > 0 && answered > 0 ? ` · waiting on ${list(still)}` : still.length > 0 ? ` · asked of ${list(still)}` : "",
+          f.fallback && ` · if ${f.due ? "it is not decided in time" : "they cannot agree"}, it is ${f.kind === "Text" ? `“${f.fallback}”` : f.fallback}`),
+        (f.asker === mine || me.viewer.role === "admin") && !taking.has(row.id) && h("button", { className: "plain", type: "button", textContent: "Take back", ariaLabel: `Take back ${f.title}`,
+          onclick: () => { if (answered === 0) return withdraw(row); taking.add(row.id); draw(); } })),
+      taking.has(row.id) && h("p", { className: "foot sure", role: "group", ariaLabel: `Take back ${f.title}?` },
+        h("span", { className: "grow", textContent: `Take it back? ${answered === 1 ? "One person has" : `${answered} people have`} answered, and it ends undecided.` }),
+        h("button", { type: "button", textContent: "Take it back", onclick: () => withdraw(row) }),
+        h("button", { className: "plain", type: "button", textContent: "Keep it", onclick: () => { taking.delete(row.id); draw(); } })));
   }
 
   /** One that has ended: what came of it, and behind it who said what. */
   function past(row) {
     const f = row.fields;
     const badge = f.status === "Settled"
-      ? h("span", { className: "badge good", textContent: f.kind === "Text" ? (f.rule === "First" ? "Answered" : "All in") : f.outcome })
-      : f.status === "Lapsed" ? h("span", { className: "badge warn", textContent: f.outcome ? `Not decided: ${f.outcome}` : "Not decided" })
+      ? h("span", { className: "badge good", textContent: f.kind === "Text" ? (f.rule === "First" ? "Answered" : "Answers in") : f.outcome })
+      : f.status === "Lapsed" ? h("span", { className: "badge warn", textContent: f.outcome && f.kind !== "Text" ? `${f.outcome}, by default` : ranOut(f) ? "Time ran out" : "No agreement" })
       : h("span", { className: "badge ring", textContent: "Taken back" });
     const answers = Object.keys(f.answers).length;
-    return h("li", { data: { request: row.id, title: f.title, status: f.status, outcome: f.outcome } }, h("details", {},
+    const silent = f.voters.filter((id) => f.answers[id] === undefined).map((id) => (id === mine ? "you" : nameOf(id)));
+    // How it came to end without being decided, and what it then is.
+    const then = f.outcome ? `, so it is what ${f.asker ? (f.asker === mine ? "you" : nameOf(f.asker)) : appOf(f.from_app)} said it would then be: ${f.kind === "Text" ? `“${f.outcome}”` : f.outcome}.` : ".";
+    const why = f.status !== "Lapsed" ? null
+      : ranOut(f) ? `Its time ran out before ${f.kind === "Text" ? "enough answered" : "enough agreed"}${then}`
+      : `Those asked could no longer agree${then}`;
+    return h("li", { data: { request: row.id, title: f.title, status: f.status, outcome: f.outcome } },
+      // An answer that came after the end: said here, since the card it was pressed on is gone.
+      h("details", {},
       h("summary", {}, h("span", { className: "grow", textContent: f.title }), badge),
       h("div", {},
         f.body && h("p", { className: "body", textContent: f.body }),
         f.about && h("div", { className: "about" }, h("span", { className: "label", textContent: f.kind === "Approve" ? "Exactly this" : "About" }), h("pre", { textContent: f.about })),
+        why && h("p", { textContent: why }),
         answers > 0 ? saidList(f) : h("p", { className: "quiet", textContent: "Nobody answered." }),
-        h("p", { className: "quiet", textContent: `${KINDS[f.kind]} from ${f.asker ? nameOf(f.asker).replace(/^You$/, "you") : appOf(f.from_app)} · ${ruleOf(f).toLowerCase()} · ${when(f.updated ?? f.created)}${f.told === "Failed" ? ` · ${appOf(f.from_app)} did not hear of it: ${f.trouble}` : ""}` }))));
+        answers > 0 && silent.length > 0 && h("p", { className: "quiet", textContent: `No answer from ${list(silent)}.` }),
+        h("p", { className: "quiet" }, `${KINDS[f.kind]} from `, fromOf(f), ` · ${ruleOf(f).toLowerCase()} · ${when(f.updated ?? f.created)}${f.told === "Failed" ? ` · ${appOf(f.from_app)} did not hear of it: ${f.trouble}` : ""}`))),
+      troubles.has(row.id) && h("p", { className: "error", role: "alert", textContent: "It had ended before your answer arrived, so yours is not counted." }));
   }
 
   // A card that somebody is writing in stays as it is while others answer.
@@ -257,14 +332,24 @@
   function sync(parent, rows, make) {
     const keep = new Map();
     for (const row of rows) {
-      const key = JSON.stringify([row.fields, row.pending ?? false, left(row.fields.due), troubles.get(row.id), me.people]);
+      const key = JSON.stringify([row.fields, row.pending ?? false, left(row.fields.due), troubles.get(row.id), taking.has(row.id), me.people, (me.apps ?? []).map((app) => app.name)]);
       const had = [...parent.children].find((node) => node.dataset.request === row.id);
       keep.set(row.id, had && drawn.get(had) === key ? had : make(row));
       drawn.set(keep.get(row.id), key);
+      // A line of what ended that somebody opened stays open when it is drawn again.
+      if (had && had !== keep.get(row.id) && had.querySelector("details[open]")) keep.get(row.id).querySelector("details")?.setAttribute("open", "");
     }
+    // Whoever is writing words goes on writing in the card that takes the old one's place.
+    const writing = document.activeElement?.matches?.(".words textarea") && parent.contains(document.activeElement) ? document.activeElement : null;
+    const at = writing && { id: writing.closest("[data-request]").dataset.request, from: writing.selectionStart, to: writing.selectionEnd };
     const wanted = rows.map((row) => keep.get(row.id));
     wanted.forEach((node, i) => { if (parent.children[i] !== node) parent.insertBefore(node, parent.children[i] ?? null); });
     while (parent.children.length > wanted.length) parent.lastChild.remove();
+    for (const area of parent.querySelectorAll(".words textarea")) fit(area);
+    if (at && !writing.isConnected) {
+      const area = keep.get(at.id)?.querySelector(".words textarea");
+      if (area) { area.focus({ preventScroll: true }); area.setSelectionRange(at.from, at.to); }
+    }
   }
 
   // The ask that the address names (`me.at`): another app's page, or a link, sent the person to this one. It is
@@ -284,7 +369,10 @@
   let rows = [];
   function draw() {
     const newest = (a, b) => b.fields.created - a.fields.created;
-    const open = rows.filter((r) => r.fields.status === "Open").sort(newest);
+    // What runs out first is first, and after those the newest.
+    const due = (r) => (r.fields.due ? new Date(r.fields.due).getTime() : Infinity);
+    const open = rows.filter((r) => r.fields.status === "Open").sort((a, b) => (due(a) === due(b) ? newest(a, b) : due(a) - due(b)));
+    for (const id of taking) if (!open.some((r) => r.id === id)) taking.delete(id);
     const waiting = open.filter((r) => waits(r.fields));
     const others = open.filter((r) => !waiting.includes(r));
     const ended = rows.filter((r) => r.fields.status !== "Open").sort((a, b) => (b.fields.updated ?? b.fields.created) - (a.fields.updated ?? a.fields.created));
@@ -364,20 +452,36 @@
     $("new-open").hidden = open || !mayAsk;
     $("new-open").ariaExpanded = String(open);
     if (open) { refresh(); form.title.focus(); }
+    remember(0);
   }
   $("new-open").onclick = () => show(true);
+  const clear = () => { form.reset(); kind = "yes_no"; people(); shape(); right(); show(false); };
   $("new-close").onclick = () => { right(); show(false); };
 
-  $("kind").addEventListener("click", (event) => { if (event.target.dataset.kind) { kind = event.target.dataset.kind; right(); shape(); } });
-  form.addEventListener("input", () => { right(); shape(); });
+  $("kind").addEventListener("click", (event) => { if (event.target.dataset.kind) { kind = event.target.dataset.kind; right(); shape(); remember(); } });
+  form.addEventListener("input", () => { right(); shape(); remember(); });
   // Whoever joins or leaves while the form is open is there to be ticked, or is not, at once.
   molten.onPeople((now) => { me = now; people(); shape(); draw(); });
   people();
   shape();
+  // An ask that was being written when the page was left is there again.
+  const draft = before?.draft;
+  if (draft && mayAsk && (draft.title || draft.choices || draft.about || draft.body)) {
+    kind = KIND_CHOICES[draft.kind] || draft.kind === "pick" || draft.kind === "text" ? draft.kind : "yes_no";
+    for (const name of ["title", "choices", "about", "body", "rule", "need", "within", "fallback"]) if (typeof draft[name] === "string") form[name].value = draft[name];
+    for (const box of form.querySelectorAll("#people input")) box.checked = (draft.voters ?? []).includes(box.value);
+    shape();
+    form.fallback_choice.value = choicesNow().includes(draft.fallback_choice) ? draft.fallback_choice : "";
+    if (draft.open) { $("new").hidden = false; $("new-open").hidden = true; $("new-open").ariaExpanded = "true"; }
+  }
 
+  // A second press of Ask while the first is on its way asks nothing more.
+  let asking = false;
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
-    await refresh();
+    if (asking) return;
+    asking = true;
+    try { await refresh(); } finally { asking = false; }
     const rule = form.rule.value;
     const named = ticked();
     const electorate = named.length || voters().length;
@@ -387,7 +491,8 @@
     if (!title) return wrong("Say what you ask.", form.title.parentElement);
     if (kind === "pick" && choices.length < 2) return wrong(choices.length === 1 ? "One choice is no choice: give at least two, one on each line." : "Give at least two choices, one on each line.", $("choices-field"));
     if (kind === "pick" && choices.length > 8) return wrong(`That is ${choices.length} choices. Eight is the most.`, $("choices-field"));
-    if (kind === "pick" && choices.some((choice) => choice.length > 60)) return wrong("Keep each choice to 60 characters.", $("choices-field"));
+    const long = choices.find((choice) => choice.length > 60);
+    if (kind === "pick" && long) return wrong(`“${long.slice(0, 24)}…” is ${long.length} characters. A choice has 60 at most: say the rest under “More to say”.`, $("choices-field"));
     if (kind === "approve" && !form.about.value.trim()) return wrong("Say exactly what they approve.", $("about-field"));
     if (rule === "count" && !(Number.isInteger(need) && need >= 1)) return wrong("Say how many, at least 1.", $("need-field"));
     if (rule === "count" && need > electorate) return wrong(named.length ? `Only ${words(named.length, "person is", "people are")} ticked, so ${need} cannot agree.` : `Only ${words(electorate, "person", "people")} here may answer, so ${need} cannot agree.`, $("need-field"));
@@ -403,13 +508,8 @@
       rule: rule[0].toUpperCase() + rule.slice(1), need: input.need, voters: asked, answers: {}, fallback: input.fallback, due: input.within ? Date.now() + input.within * 1000 : null,
       asker: mine, from_app: "", told: "Nobody", trouble: "", outcome: "", created: Date.now() };
     right();
-    molten.move("Request", molten.newId(), "ask", input, { optimistic: shown }).then(() => {
-      form.reset();
-      kind = "yes_no";
-      people();
-      shape();
-      show(false);
-    }, (refusal) => wrong(refusal?.why ?? "That did not work."));
+    asking = true;
+    molten.move("Request", molten.newId(), "ask", input, { optimistic: shown }).then(clear, (refusal) => wrong(refusal?.why ?? "That did not work.")).finally(() => { asking = false; });
   });
 })();
 </script>

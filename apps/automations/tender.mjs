@@ -8,7 +8,9 @@
 //     so the node judges it by what the owner holds at that moment;
 //   - a prompt: it asks for a model run as the owner (`Run.ask_for`, see docs/automations.md), where Molten's own
 //     automaton has that move. Where it has not, a prompt waits for its owner's browser, and the page says so;
-//   - a prompt that somebody's browser started and left: it says how the run ended.
+//   - a prompt that somebody's browser started and left: it says how the run ended;
+//   - the clocks of an automation's zone: "every day at 9" is counted by the record from the next two times they
+//     change, which the owner's page writes. For an owner who does not look for a long time, this writes them.
 //
 // It also tells each copy which apps its forge has, for the page to offer when an automation is limited to some.
 //
@@ -42,6 +44,33 @@ export function briefFor(fields) {
     `This is the automation "${fields.title}", which runs on a schedule. Nobody is watching, so ask no questions: do what is asked and say in a few sentences what you did.`,
     apps.length ? `Keep to these apps and touch no other: ${apps.join(", ")}.` : "",
   ].filter(Boolean).join("\n");
+}
+
+const HALF_DAY = 12 * 60 * 60_000;
+/** How many ms a zone's clocks are ahead of UTC at an instant. */
+function aheadAt(zone, t) {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: zone, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric" }).formatToParts(new Date(t)).map((p) => [p.type, Number(p.value)]));
+  return Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second) - Math.floor(t / 1000) * 1000;
+}
+/**
+ * The next two times the clocks of a zone change after `from`, and by how many ms they go forward: what the page
+ * counts for its own zone. A zone whose clocks never change has both at `from`, by nothing.
+ */
+export function shiftsIn(zone, from) {
+  const out = [];
+  let t = from, ahead = aheadAt(zone, t);
+  for (let i = 0; i < 800 && out.length < 2; i++) {
+    const later = t + HALF_DAY, then = aheadAt(zone, later);
+    if (then !== ahead) {
+      let lo = t, hi = later;
+      while (hi - lo > 1) { const mid = lo + Math.floor((hi - lo) / 2); if (aheadAt(zone, mid) === ahead) lo = mid; else hi = mid; }
+      out.push({ at: hi, by: then - ahead });
+      ahead = then;
+    }
+    t = later;
+  }
+  while (out.length < 2) out.push({ at: from, by: 0 });
+  return out;
 }
 
 export function startTender({ gateway, system = "molten_system", tokens, every = 2000, log = () => {} }) {
@@ -96,6 +125,21 @@ export function startTender({ gateway, system = "molten_system", tokens, every =
     if (!done.ok && done.status !== 409 && done.status !== 422) log(`${app}/${row.id}: its run was not settled: ${done.why}`);
   }
 
+  /**
+   * Write the next clock changes of an automation's zone once the ones it has are behind it. Its owner's page does
+   * the same whenever they look, so this is for whoever does not.
+   */
+  const retuned = new Map(); // app/id -> the change that was last written over
+  async function retune(copy, row) {
+    const f = row.fields, key = `${copy.app}/${row.id}`;
+    if (!f.wall || !f.zone || !["Active", "Waiting"].includes(f.status) || f.s1_at > Date.now() || retuned.get(key) === f.s1_at) return;
+    retuned.set(key, f.s1_at);
+    let a, b;
+    try { [a, b] = shiftsIn(f.zone, Date.now()); } catch { return; } // a zone this machine does not know
+    if ((a.at === f.s1_at && b.at === f.s2_at) || (a.by === 0 && f.s1_by === 0 && f.s2_by === 0)) return; // as it is, or a zone without clock changes
+    await own("POST", copy.app, `${at("Automation", row.id)}/App.retune`, { s1_at: a.at, s1_by: a.by, s2_at: b.at, s2_by: b.by });
+  }
+
   /** Make the move an automation names, as its owner's agent. The node says whether the owner may. */
   async function makeMove(copy, row) {
     const f = row.fields;
@@ -116,10 +160,11 @@ export function startTender({ gateway, system = "molten_system", tokens, every =
     const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json", "Idempotency-Key": runId(row.id, f.n) };
     const answer = await fetch(`${gateway}/api/automatons/${f.app}/tdata/${at(f.record, id)}/App.${f.move_name}`, { method: "POST", headers, body: JSON.stringify(input), signal: stopping.signal });
     const said = await answer.json().catch(() => null);
-    if (answer.ok) return settle(copy.app, row, true, `${f.record}.${f.move_name} was made in ${f.app}.`);
+    // The page says which app next to it, by the name people know it by: here only its id is known.
+    if (answer.ok) return settle(copy.app, row, true, `${f.record}.${f.move_name} was made.`);
     const why = said?.why ?? said?.error ?? `the node answered ${answer.status}`;
     // The node's own words for "nothing lets you" say little to a person. Any other refusal is about the record, and says more.
-    return settle(copy.app, row, false, answer.status === 403 ? `Its owner may not make ${f.record}.${f.move_name} in ${f.app}.` : `${f.record}.${f.move_name} was refused: ${why}`);
+    return settle(copy.app, row, false, answer.status === 403 ? `Its owner may not make ${f.record}.${f.move_name} there. The app's own rules say who may.` : `${f.record}.${f.move_name} was refused: ${why}`);
   }
 
   /** Ask for a prompt's model run as its owner. */
@@ -155,6 +200,7 @@ export function startTender({ gateway, system = "molten_system", tokens, every =
         }
         for (const row of await every_(app, "Automation")) {
           const f = row.fields;
+          await retune(copy, row).catch(() => {});
           if (f.state === "Due" && f.does === "make_move") await makeMove(copy, row);
           else if (f.state === "Due" && f.does === "prompt" && unattended) await askRun(copy, row);
           else if (f.state === "Running" && f.run) await followRun(copy, row);

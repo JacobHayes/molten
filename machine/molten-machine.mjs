@@ -105,7 +105,7 @@ class Ended extends Error {}
  * One attached machine at work until `stop()`. `config` is `{ url, app, host, key, folders: [{ path, title }],
  * name?, timeout? }`. `log` hears what happens, a line at a time.
  */
-export function startMachine(config, { log = (line) => console.log(`${stamp()} ${line}`), joined = () => {} } = {}) {
+export function startMachine(config, { log = (line) => console.log(`${stamp()} ${line}`), joined = () => {}, removed = () => {} } = {}) {
   const base = `${config.url.replace(/\/+$/, "")}/api/automatons/${config.app}`;
   const stopping = new AbortController();
   const running = new Map(); // job id -> { child, stopped }
@@ -175,9 +175,12 @@ export function startMachine(config, { log = (line) => console.log(`${stamp()} $
     for (let wait = 1000; !stopping.signal.aborted; wait = Math.min(wait * 2, 60_000)) {
       const said = await call("POST", `tdata/Host('${config.host}')/App.join`, about(config.name)).catch((error) => {
         if (error instanceof Ended) throw error;
-        return { ok: false, why: error.message };
+        // Nothing answered there at all: say where, since a mistyped address is the usual reason.
+        return { ok: false, why: error.message === "fetch failed" ? `nothing answers at ${config.url}` : error.message };
       });
       if (said.ok) return said.body.fields;
+      // A machine that was removed from the forge while this program was not running is not tried for ever.
+      if (said.status < 500 && /was removed/.test(said.why ?? "")) { removed(config); throw new Ended("This machine was removed from the forge. Attach it again from the Machines app."); }
       log(`${config.title}: could not join (${said.why}). Trying again in ${Math.round(wait / 1000)} s.`);
       await sleep(wait);
     }
@@ -213,7 +216,7 @@ export function startMachine(config, { log = (line) => console.log(`${stamp()} $
       const env = { ...process.env, NO_COLOR: "1", TERM: "dumb" };
       delete env.FORCE_COLOR;
       const child = spawn(command, { cwd: folder, env, shell: true, detached: process.platform !== "win32", stdio: ["ignore", "pipe", "pipe"] });
-      const job = { child, late: false };
+      const job = { child, late: false, halted: false };
       running.set(id, job);
       let all = "";
       let cut = false;
@@ -245,7 +248,7 @@ export function startMachine(config, { log = (line) => console.log(`${stamp()} $
         clearTimeout(limit);
         running.delete(id);
         if (job.late) all += `\n[ended by molten-machine after ${config.timeout ?? 600} seconds]`;
-        over({ exit: code ?? 128 + (constants.signals[signal] ?? 0), ...now() });
+        over({ exit: code ?? 128 + (constants.signals[signal] ?? 0), halted: job.halted, ...now() });
       });
     });
   }
@@ -260,11 +263,17 @@ export function startMachine(config, { log = (line) => console.log(`${stamp()} $
       if (!existsSync(folder) || !statSync(folder).isDirectory()) throw new Error("The workspace's folder is not there on the machine.");
       if (kind === "Exec") {
         log(`${config.title}: runs in ${folder}: ${what}`);
-        const ran = await exec(row.id, folder, what);
+        const { halted, ...ran } = await exec(row.id, folder, what);
         log(`${config.title}: ended with ${ran.exit}: ${what}`);
-        await move("Job", row.id, "finish", ran);
+        // What this program ended because it was stopped itself did not end by its own doing, and says so. What it
+        // wrote until then is kept.
+        if (halted) {
+          await move("Job", row.id, "tail", { output: ran.output, cut: ran.cut }).catch(() => {});
+          await move("Job", row.id, "fault", { why: halted });
+        } else await move("Job", row.id, "finish", ran);
       } else if (kind === "Read") {
         const file = within(folder, what);
+        if (existsSync(file) && statSync(file).isDirectory()) throw new Error("That is a folder, not a file. A command such as ls shows what is in it.");
         if (!existsSync(file) || !statSync(file).isFile()) throw new Error("There is no such file in the workspace.");
         const bytes = readFileSync(file);
         if (bytes.subarray(0, 8000).includes(0)) throw new Error("That file is not text.");
@@ -273,6 +282,7 @@ export function startMachine(config, { log = (line) => console.log(`${stamp()} $
         await move("Job", row.id, "finish", { exit: 0, output: kept.text, cut: kept.cut });
       } else {
         const file = within(folder, what);
+        if (existsSync(file) && statSync(file).isDirectory()) throw new Error("That is a folder, not a file. Name a file in it.");
         mkdirSync(dirname(file), { recursive: true });
         writeFileSync(within(folder, what), text);
         log(`${config.title}: wrote ${file}`);
@@ -285,18 +295,37 @@ export function startMachine(config, { log = (line) => console.log(`${stamp()} $
   }
 
   const taken = new Set();
+  let leaving = false;
+  const working = new Set(); // what is being worked on, each a promise
   async function jobs(rows) {
     for (const row of rows) {
       const { status: at, workspace, stopping: asked } = row.fields ?? {};
       if (at === "Running" && asked && running.has(row.id)) end(running.get(row.id));
-      if (at !== "Queued" || !workspaces.has(workspace) || status !== "Live" || taken.has(row.id)) continue;
+      // A job of this machine that is called running and that this program never took was left by a run of the
+      // program that ended without a word. Nobody is at it any more, and whoever watches is told at once.
+      if (at === "Running" && workspaces.has(workspace) && !taken.has(row.id)) {
+        taken.add(row.id);
+        move("Job", row.id, "fault", { why: "The machine's program was restarted while this ran." }).catch(() => {});
+      }
+      if (at !== "Queued" || !workspaces.has(workspace) || status !== "Live" || leaving || taken.has(row.id)) continue;
       taken.add(row.id);
       // Each job runs beside the others, so a long one holds nothing up.
-      work(row).catch((error) => { if (error instanceof Ended) finish(error.message); else log(`${config.title}: ${error.message}`); });
+      const doing = work(row).catch((error) => { if (error instanceof Ended) finish(error.message); else log(`${config.title}: ${error.message}`); }).finally(() => working.delete(doing));
+      working.add(doing);
     }
   }
 
   // ---- The whole of it
+
+  /**
+   * End what runs and say why it did not end by its own doing, before this program goes. Not for longer than a
+   * command gets to end after it was told to.
+   */
+  async function halt(why) {
+    leaving = true;
+    for (const job of running.values()) { job.halted = why; end(job); }
+    await Promise.race([Promise.allSettled([...working]), sleep(5000)]);
+  }
 
   function finish(why) {
     if (stopping.signal.aborted) return;
@@ -322,7 +351,12 @@ export function startMachine(config, { log = (line) => console.log(`${stamp()} $
         if (!mine?.fields) return;
         const was = status;
         status = mine.fields.status;
-        if (status === "Gone") return finish("This machine was removed from the forge.");
+        if (status === "Gone") {
+          // What ran when the machine was removed is said to have been cut short, while the key still says anything.
+          await halt("The machine was removed while this ran.");
+          removed(config);
+          return finish("This machine was removed from the forge.");
+        }
         if (status === "Live" && was === "Joined") log(`${config.title}: admitted. Taking up jobs.`);
         // What was asked while this program was away is taken up now.
         if (status === "Live" && was !== "Live") await jobs(await every("Job")).catch(() => {});
@@ -344,14 +378,24 @@ export function startMachine(config, { log = (line) => console.log(`${stamp()} $
     /** End what runs, say that the machine is going, and stop. */
     async stop() {
       if (stopping.signal.aborted) return;
-      const going = status === "Live" ? move("Host", config.host, "leave").catch(() => null) : null;
-      await going;
+      // What runs is ended and said to have been, before the machine says it is going.
+      await halt("The machine's program was stopped while this ran.");
+      await move("Host", config.host, "leave").catch(() => null);
       finish();
+      log(`${config.title}: stopped.${status === null ? "" : ` Start it again with: node ${here()} run`}`);
     },
   };
 }
 
 // ---- What is kept on this computer
+
+/** This program's own file as somebody would type it: by its name where they are, and from their home otherwise. */
+function here() {
+  const file = fileURLToPath(import.meta.url);
+  if (dirname(file) === process.cwd()) return basename(file);
+  const mine = resolve(homedir());
+  return file.startsWith(`${mine}${sep}`) ? `~/${file.slice(mine.length + 1)}` : file;
+}
 
 const fileOf = (host) => join(home(), `${host}.json`);
 function saved() {
@@ -392,15 +436,19 @@ async function main(args) {
     const [url, code] = said.rest;
     if (!url || !code) throw new Error(USAGE);
     const folders = (said.folders.length > 0 ? said.folders : [process.cwd()]).map((path) => {
-      const full = resolve(path);
+      // A folder that is named from the home folder, where the shell was kept from saying which that is.
+      const full = resolve(path === "~" || path.startsWith("~/") ? join(homedir(), path.slice(1)) : path);
       if (!existsSync(full) || !statSync(full).isDirectory()) throw new Error(`${full} is not a folder.`);
       return { path: realpathSync(full), title: basename(full) || full };
     });
-    const config = { url: new URL(url).origin, ...readCode(code), folders, title: "This machine", ...(said.name ? { name: said.name } : {}), ...(said.timeout > 0 ? { timeout: said.timeout } : {}) };
+    let address;
+    try { address = new URL(url).origin; } catch { throw new Error(`${url} is not an address. It starts with http:// or https://, as in the command from the Machines app.`); }
+    if (!/^https?:/.test(url)) throw new Error(`${url} is not an address. It starts with http:// or https://, as in the command from the Machines app.`);
+    const config = { url: address, ...readCode(code), folders, title: "This machine", ...(said.name ? { name: said.name } : {}), ...(said.timeout > 0 ? { timeout: said.timeout } : {}) };
     // Kept only once Molten has taken it, so that a mistyped address or code is not tried for ever by `run`.
     return serve([config], (joined) => {
       save(joined);
-      console.log(`Kept in ${fileOf(joined.host)}. Next time: node ${basename(fileURLToPath(import.meta.url))} run`);
+      console.log(`Kept in ${fileOf(joined.host)}. Next time: node ${here()} run`);
     });
   }
   if (command === "run") {
@@ -422,7 +470,8 @@ async function main(args) {
 
 async function serve(configs, joined = save) {
   console.log(`Commands run as ${userInfo().username} on ${hostname()} and can reach everything that user can.`);
-  const machines = configs.map((config) => startMachine(config, { joined }));
+  // A machine that was removed from its forge is forgotten here, so that `run` does not come back to it.
+  const machines = configs.map((config) => startMachine(config, { joined, removed: (gone) => rmSync(fileOf(gone.host), { force: true }) }));
   let stopping = null;
   for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => { stopping ??= Promise.all(machines.map((m) => m.stop())).then(() => process.exit(0)); });
   await Promise.all(machines.map((m) => m.done));

@@ -17,6 +17,10 @@
   .rows > li[data-pending] { opacity: 0.5; }
   .place { font: 600 1.15rem / 1.3 var(--font-body); }
   .rows:empty { display: none; }
+  .rows > li > .grow { display: grid; gap: 2px; }
+  .rows > li .by { font-size: 0.9em; }
+  /* The poll that the address names: Requests sent somebody to the thing that asked. */
+  .rows > li[data-at] { outline: var(--focus-width) solid var(--color-accent); outline-offset: var(--focus-offset); }
 </style>
 </head>
 <body>
@@ -58,41 +62,70 @@ Pizza</textarea></label>
   const wrong = (why) => { $("error").textContent = why; $("error").hidden = false; $("error").scrollIntoView({ block: "nearest" }); };
   const fail = (error) => wrong(error?.why ?? "That did not work.");
   form.addEventListener("input", () => { $("error").hidden = true; });
+  // A second press while the first poll is on its way starts no second poll.
+  let starting = false;
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
+    if (starting) return;
     $("error").hidden = true;
     const question = form.question.value.trim();
     const places = [...new Set(form.places.value.split("\n").map((line) => line.trim()).filter(Boolean))];
     if (!question) return wrong("Say what the question is.");
     if (places.length < 2) return wrong("Give at least two places, one on each line.");
     if (places.length > 8) return wrong(`That is ${places.length} places. Eight is the most.`);
+    const long = places.find((place) => place.length > 60);
+    if (long) return wrong(`“${long.slice(0, 24)}…” is ${long.length} characters. A place has 60 at most.`);
     // Everyone who is here now and may answer.
-    const voters = Object.entries((await molten.who()).people).filter(([, p]) => p.role !== "viewer").map(([id]) => id);
+    starting = true;
+    const voters = await molten.who().then((now) => Object.entries(now.people).filter(([, p]) => p.role !== "viewer").map(([id]) => id), () => null);
+    if (!voters) { starting = false; return wrong("That did not work."); }
     molten.move("Poll", molten.newId(), "start", { question, places, voters, within: Number(form.within.value) },
-      { optimistic: { status: "Asking", question, places, by: me.viewer.id, voters, place: "", created: Date.now() } }).catch(fail);
+      { optimistic: { status: "Asking", question, places, by: me.viewer.id, voters, place: "", ended: "", created: Date.now() } }).catch(fail).finally(() => { starting = false; });
   });
 
   // A poll's ask in Requests has the poll's own id, and that is the place in Requests to open.
   const toRequests = (id) => () => molten.navigate({ app: requests, at: id }).catch(fail);
+  const mine = me.viewer.id;
   const STATES = {
     Asking: () => h("span", { className: "badge ring", textContent: "Asking" }),
-    Open: (f, id) => h("button", { type: "button", textContent: "Open in Requests", onclick: toRequests(id) }),
+    // Whoever started it, or an admin, calls it off: its ask is taken back in Requests.
+    Open: (f, id) => [h("button", { type: "button", textContent: "Open in Requests", onclick: toRequests(id) }),
+      (f.by === mine || me.viewer.role === "admin") && h("button", { type: "button", className: "plain", textContent: "Call off", ariaLabel: `Call off ${f.question}`, disabled: calling.has(id),
+        onclick: () => { calling.add(id); draw(); molten.move("Poll", id, "cancel", {}).catch((error) => { calling.delete(id); draw(); fail(error); }); } })],
     Decided: (f, id) => [h("span", { className: "place", textContent: f.place }), h("button", { type: "button", className: "plain", textContent: "Who said what", onclick: toRequests(id) })],
-    Undecided: () => h("span", { className: "badge warn", textContent: "No place had more than half" }),
-    Unasked: () => h("span", { className: "badge bad", textContent: "Not asked: this forge needs the Requests app" }),
+    // An older poll does not say how it ended.
+    Undecided: (f, id) => [h("span", { className: f.ended === "Withdrawn" ? "badge ring" : "badge warn", textContent: f.ended === "Withdrawn" ? "Called off" : "No place had more than half" }),
+      h("button", { type: "button", className: "plain", textContent: "Who said what", onclick: toRequests(id) })],
+    Unasked: () => h("span", { className: "badge bad", textContent: "Not asked: Requests is not in this forge, or would not take it" }),
   };
-  molten.watch("Poll", (rows) => {
-    rows.sort((a, b) => b.fields.created - a.fields.created);
-    $("polls-section").hidden = rows.length === 0;
-    $("polls").replaceChildren(...rows.map((row) => {
+  const when = (ms) => new Date(ms).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  let people = me.people;
+  let polls = [];
+  const calling = new Set(); // polls that are being called off
+  // The poll that the address names is marked, and brought into view once.
+  let named = me.at || "";
+  let pointed = "";
+  function draw() {
+    $("polls-section").hidden = polls.length === 0;
+    $("polls").replaceChildren(...polls.map((row) => {
       const f = row.fields;
-      const li = h("li", {}, h("span", { className: "grow" }, f.question, " ", h("span", { className: "quiet", textContent: f.places.join(" · ") })), STATES[f.status](f, row.id));
+      const by = f.by === mine ? "you" : people[f.by]?.name ?? "somebody who left";
+      const li = h("li", {},
+        h("span", { className: "grow" }, h("span", {}, f.question), h("span", { className: "quiet", textContent: f.places.join(" · ") }),
+          h("span", { className: "quiet by", textContent: `Asked by ${by} of ${f.voters.length === 1 ? "one person" : `${f.voters.length} people`} · ${when(f.created)}` })),
+        STATES[f.status](f, row.id));
       li.dataset.poll = f.question;
       li.dataset.status = f.status;
       if (row.pending) li.dataset.pending = "";
+      if (row.id === named) li.dataset.at = "";
       return li;
     }));
-  });
+    const at = named && named !== pointed && $("polls").querySelector("[data-at]");
+    if (at) { pointed = named; at.scrollIntoView({ block: "center" }); }
+  }
+  molten.onAt((at) => { named = at; pointed = ""; draw(); });
+  molten.onPeople((now) => { people = now.people; draw(); });
+  molten.watch("Poll", (rows) => { polls = rows.sort((a, b) => b.fields.created - a.fields.created); draw(); });
 })();
 </script>
 </body>

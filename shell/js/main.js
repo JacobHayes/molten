@@ -8,6 +8,7 @@
 import { mountFrame, setLook } from "./frames.js";
 import { Host } from "./host.js";
 import { models } from "./models.js";
+import { picture } from "./qr.js";
 import { secrets } from "./secrets.js";
 import { Session } from "./session.js";
 import { apply, BUILT_IN, compile, DEFAULT, message, MODES } from "./theme.js";
@@ -44,6 +45,8 @@ const state = {
   /** How many things each app says wait for this person: "forge/app" -> count (`molten.badge`). */
   badges: new Map(),
   notice: null,
+  /** Whether this person was ever seen in a forge, of which they may be in none now. */
+  wasIn: false,
   shown: {},
 };
 
@@ -55,7 +58,8 @@ function h(tag, props, ...kids) {
     if (value === false || value === null || value === undefined) continue;
     if (name.startsWith("on")) el.addEventListener(name.slice(2), value);
     else if (name === "class") el.className = value;
-    else if (name === "value") el.value = value;
+    // What a field starts with is also what it is when nobody has typed in it (`show` tells the two apart).
+    else if (name === "value") { el.value = value; if ("defaultValue" in el) el.defaultValue = value; }
     else el.setAttribute(name, value === true ? "" : value);
   }
   el.append(...kids.flat(Infinity).filter((k) => k !== null && k !== undefined && k !== false));
@@ -95,6 +99,21 @@ function linkField(url) {
   return h("div", { class: "link" }, input, copy);
 }
 
+/** A button that puts a text on the clipboard, and says that it did. */
+function copyButton(text, label = "Copy") {
+  const copy = h("button", { type: "button", onclick: async () => {
+    await navigator.clipboard?.writeText(text).catch(() => {});
+    copy.textContent = "Copied";
+    setTimeout(() => { copy.textContent = label; }, 2000);
+  } }, label);
+  return copy;
+}
+
+/** What went wrong, over whatever part of a long screen the person is at, until they put it away. */
+const toast = () => state.notice && h("p", { class: "toast", role: "alert", "data-toast": true },
+  h("span", { class: "error grow" }, state.notice),
+  h("button", { type: "button", class: "plain", "aria-label": "Put this away", onclick: () => { state.notice = null; render(); } }, "×"));
+
 /** Run something a person asked for, and show its refusal in the node's own words. */
 async function attempt(work, button) {
   if (button) button.disabled = true;
@@ -109,13 +128,29 @@ async function attempt(work, button) {
   }
 }
 
+// A form that was drawn again while what it sent was on its way: the form that stands where it stood.
+const heirs = new WeakMap();
+
+/** What tells one form of a screen from another: the part it is in, and the fields it has. */
+const formed = (f) => `${f.closest("[data-keep]")?.dataset.keep ?? ""}|${[...f.elements].map((el) => el.name).filter(Boolean).join(",")}`;
+// The forms whose sending is on its way. A second press does nothing until the first is answered, also when the
+// screen was drawn again in between and the button is a new one.
+const sending = new Set();
+
 const form = (onsubmit, ...kids) => h("form", { onsubmit: (e) => {
   e.preventDefault();
-  // Once it is sent, what was typed is no longer waiting.
+  const which = formed(e.target);
+  if (sending.has(which)) return;
+  sending.add(which);
+  // Once it is sent, what was typed is no longer waiting: not in this form, and not in the one that took its
+  // place if the screen was drawn again meanwhile.
   attempt(async () => {
     await onsubmit(Object.fromEntries(new FormData(e.target)), e.target);
-    e.target.reset();
-  }, e.submitter);
+    for (let sent = e.target; sent; sent = heirs.get(sent)) sent.reset();
+  }, e.submitter).finally(() => {
+    sending.delete(which);
+    for (const f of $app.querySelectorAll("form")) if (formed(f) === which) for (const b of f.querySelectorAll("button:not([type=button])")) b.disabled = false;
+  });
 } }, kids);
 
 // ---- Where we are
@@ -144,13 +179,17 @@ const go = (hash) => { location.hash = hash; };
 const me = () => session.subject;
 const forgeOf = (id) => state.forges.find((p) => p.id === id);
 const isAdmin = (forge) => forge.fields.members[me()] === "admin";
+/** A forge keeps an admin. Whoever is its only one is told what to do first, and not only that it was refused. */
+function notTheOnlyAdmin(forge, what) {
+  if (!isAdmin(forge) || Object.values(forge.fields.members).filter((role) => role === "admin").length > 1) return;
+  throw { why: `You are the only admin of ${forge.fields.title}, and a forge keeps one. Make somebody else an admin under Manage, and then ${what}.` };
+}
 const at = (forge, rest = "") => `#/f/${forge.id}${rest}`;
 const SETTINGS = "/-/settings";
 const MANAGE = "/-/manage";
 
 function currentForge(r) {
-  const wanted = r.forge ?? localStorage.getItem("molten.forge");
-  return forgeOf(wanted) ?? state.forges[0] ?? null;
+  return forgeOf(r.forge) ?? forgeOf(localStorage.getItem("molten.forge")) ?? state.forges[0] ?? null;
 }
 
 // ---- Screens for one thing
@@ -181,20 +220,29 @@ async function found(title, name) {
 function claimScreen(r) {
   return single("Set up Molten", "This link makes you the owner of this install. It works once.", form(async ({ name, title }) => {
     // A link that was used still works for whoever used it: making the forge tells the two apart.
-    const refusal = await sys.move("Install", "main", "claim", { setup_code: r.code }).then(() => null, (error) => error);
-    await found(title, name).catch((error) => { throw refusal ?? error; });
+    state.claiming = true;
+    try {
+      const refusal = await sys.move("Install", "main", "claim", { setup_code: r.code }).then(() => null, (error) => error);
+      await found(title, name).catch((error) => { throw refusal ?? error; });
+    } finally {
+      state.claiming = false;
+    }
   }, nameField(), h("label", null, "Your first forge", h("input", { name: "title", required: true, maxlength: 60, value: "Home" })), h("button", { class: "primary" }, "Set up")));
 }
 
 function joinScreen(r) {
   return single("You are invited", "Say what the others should call you. No account is needed.", form(async ({ name }) => {
-    await sys.move("Forge", r.forge, "join", { code: r.code, name });
+    await sys.move("Forge", r.forge, "join", { code: r.code, name }).catch((error) => {
+      // The node says what it found. Whoever holds a link needs to hear what to do about it.
+      if (error?.status === 404) throw { why: "This invite leads to a forge that is not there. Ask whoever sent it for a new link." };
+      throw { why: `${words(error)} It may have been used, taken back, or be older than a week. Ask whoever sent it for a new link.` };
+    });
     go(`#/f/${r.forge}`);
   }, nameField(), h("button", { class: "primary" }, "Join")));
 }
 
 function nowhereScreen() {
-  if (!state.mayFound) return single("Nothing here yet", "You are not in any forge. Ask somebody in one for an invite link.");
+  if (!state.mayFound) return single("Nothing here yet", state.wasIn ? "You left the forge you were in, or were taken out of it. To come back, ask somebody in it for an invite link." : "You are not in any forge. Ask somebody in one for an invite link.");
   return single("Make a forge", "A forge holds apps and the people who use them.", form(({ name, title }) => found(title, name), nameField(), h("label", null, "Its name", h("input", { name: "title", required: true, maxlength: 60, value: "Home" })), h("button", { class: "primary" }, "Make it")));
 }
 
@@ -602,6 +650,9 @@ function forgeLook(forge) {
       h("button", { class: "plain", "aria-label": `Let go of ${c.title}`, onclick: (e) => attempt(() => sys.move("Forge", forge.id, "drop_theme", { id: c.kept.id }), e.target) }, "Let go")))),
     h("details", { class: "more", open: state.shown.theme, ontoggle: (e) => { state.shown.theme = e.target.open; } }, h("summary", null, "Write a theme"),
       form(async ({ title, tokens }) => {
+        try { JSON.parse(tokens); } catch (error) {
+          throw { why: `Those values are not JSON (${String(error.message).slice(0, 120)}). “Start from” fills in a theme to change.` };
+        }
         const read = compile(tokens, title);
         // A value that is not of its kind is said here, before it is kept. Colours that are hard to tell apart are
         // not a reason to refuse it: the picker says so once it is picked.
@@ -610,18 +661,27 @@ function forgeLook(forge) {
       },
       h("label", null, "What it is called", h("input", { name: "title", required: true, maxlength: 60 })),
       h("label", null, "Its values, as JSON", h("textarea", { name: "tokens", class: "snippet", required: true, rows: 6, maxlength: 4000, spellcheck: "false", placeholder: '{ "tokens": { "color-accent": "#0a7a5a", "radius-md": "8px" }, "dark": { "color-accent": "#5fd0a8" } }' })),
-      h("button", null, "Keep it"))));
+      h("div", { class: "row" }, h("button", null, "Keep it"),
+        // Nobody knows the names by heart. The theme that is on is a whole one to change.
+        h("button", { type: "button", class: "plain", "data-theme-start": true, onclick: (e) => {
+          const from = on?.source ?? BUILT_IN[DEFAULT];
+          let values = from;
+          if (typeof from === "string") try { values = JSON.parse(from); } catch { values = BUILT_IN[DEFAULT]; }
+          const field = e.target.form.elements.tokens;
+          field.value = JSON.stringify({ tokens: values.tokens, dark: values.dark }, null, 1);
+          field.focus();
+        } }, `Start from ${on?.title ?? BUILT_IN[DEFAULT].title}`)))));
 }
 
 // ---- The bar, and the menu behind your own name
 
-function meMenu(forge) {
+function meMenu(forge, inApp = false) {
   const name = forge.fields.names[me()];
   const link = state.shown.device;
-  return h("details", { class: "menu" },
-    h("summary", { class: "button", "aria-label": "You" }, h("span", { class: "face" }, initials(name)), name),
+  // Beside an app's own name and tabs there is less room, so on a narrow screen the initials stand for the name.
+  return h("details", { class: inApp ? "menu in-app" : "menu" },
+    h("summary", { class: "button", "aria-label": "You" }, h("span", { class: "face" }, initials(name)), h("span", { class: "me-name" }, name)),
     h("div", { class: "sheet", "data-keep": "menu" },
-      state.notice && h("p", { class: "error", role: "alert" }, state.notice),
       h("nav", { class: "ways" },
         h("a", { class: "button", href: at(forge, SETTINGS) }, "Settings"),
         isAdmin(forge) && h("a", { class: "button", href: at(forge, MANAGE) }, "Manage this forge")),
@@ -634,11 +694,14 @@ function meMenu(forge) {
         await sys.move("DeviceLink", id, "offer", { code });
         state.shown.device = `${location.origin}${location.pathname}#device=${id}.${code}`;
       }, e.target) }, "Sign in another device"),
-      link && [h("p", { class: "quiet" }, "Open this on the other device within ten minutes. It works once."), linkField(link)],
+      link && [h("p", { class: "quiet" }, "Open this on the other device within ten minutes: point its camera here, or send it the link. It works once."), picture(link, "The link to sign in with, as a QR code"), linkField(link)],
       state.mayFound && form(({ title }) => found(title, name),
         h("div", { class: "row" }, h("label", { class: "grow" }, "A new forge", h("input", { name: "title", required: true, maxlength: 60, placeholder: "Its name" })), h("button", null, "Make it"))),
-      h("button", { type: "button", class: "plain", onclick: (e) => confirm(`Leave ${forge.fields.title}? You will need an invite to come back.`) && attempt(() => sys.move("Forge", forge.id, "leave"), e.target) }, `Leave ${forge.fields.title}`),
-      h("button", { type: "button", class: "plain", onclick: () => session.leave().then(() => location.reload()) }, "Sign out")));
+      h("button", { type: "button", class: "plain", onclick: (e) => attempt(() => {
+        notTheOnlyAdmin(forge, "leave");
+        return confirm(`Leave ${forge.fields.title}? You will need an invite to come back.`) ? sys.move("Forge", forge.id, "leave") : null;
+      }, e.target) }, `Leave ${forge.fields.title}`),
+      h("button", { type: "button", class: "plain", onclick: () => confirm("Sign out of this browser? There is no password to come back with. To be you again here you need a link from “Sign in another device”, made in a browser that is still signed in. If this is the only one, make that link first.") && session.leave().then(() => location.reload()) }, "Sign out")));
 }
 
 function forgeSwitch(forge) {
@@ -735,15 +798,15 @@ function homeScreen(forge) {
     ];
   }
   return [
-    h("header", { class: "bar" }, mark(), h("div", { class: "grow" }, forgeSwitch(forge)), inboxButton(forge), meMenu(forge)),
+    h("header", { class: "bar" }, mark(), h("div", { class: "grow where" }, forgeSwitch(forge), filled && appsWay(forge)), inboxButton(forge), meMenu(forge, !!filled)),
     inboxSlot(forge),
     h("main", { class: filled ? "home filled" : "home" },
-      state.notice && h("p", { class: "error", role: "alert" }, state.notice),
       asksSection(forge),
       body,
       // Nothing was put in the ask slot. Whoever could put something there is told where, and nobody else.
       !asking && isAdmin(forge) && h("p", { class: "quiet", "data-ask-hint": true }, "Nothing answers questions here yet. ", h("a", { href: at(forge, MANAGE) }, "Install an agent app under Manage this forge"), ".")),
     askSlot(forge),
+    toast(),
   ];
 }
 
@@ -794,7 +857,7 @@ function connect(forge) {
       if (apps.length === 0) throw new Error("There is no app here yet for a key to be for. A key for the whole forge needs none.");
       await sys.move("AgentKey", id, "make", { name, forge: forge.id });
       try {
-        state.shown.key = { forge: forge.id, id, key: (await session.agentKey(id, forge.id, apps, slugOf(name))).key };
+        state.shown.key = { forge: forge.id, id, name, key: (await session.agentKey(id, forge.id, apps, slugOf(name))).key };
       } catch (error) {
         await sys.move("AgentKey", id, "revoke").catch(() => {});
         throw error;
@@ -803,17 +866,20 @@ function connect(forge) {
     h("label", { class: "check" }, h("input", { type: "checkbox", name: "wide", value: "1" }),
       h("span", { class: "quiet" }, `For the whole forge: this agent can ${wideWords("you", "you are")}. An admin of ${forge.fields.title} approves it first.`))),
     given && [
+      h("h4", { class: "label", "data-key-shown": given.id }, `The key of ${given.name}`),
       h("p", null, given.wide ? "The agent sends the key as its Bearer token with each POST to the address. Among its tools it finds Molten's own guide to building apps here." : "This is shown once. The agent sends the key as its Bearer token with each POST to the address."),
       h("label", null, "Address", linkField(address)),
       h("label", { "data-secret": "" }, "Key", linkField(given.key)),
       h("label", null, "For an MCP client's settings", h("textarea", { class: "snippet", readonly: true, rows: 10, "aria-label": "MCP settings", onfocus: (e) => e.target.select() }, config)),
+      h("div", { class: "row" }, copyButton(config, "Copy the settings"),
+        h("button", { type: "button", class: "plain", onclick: () => { state.shown.key = null; render(); } }, given.wide ? "Hide the key" : "I have it, hide it")),
     ],
     keys.length > 0 && h("ul", null, keys.map((k) => {
       const approved = k.fields.wide && k.fields.approved_by;
       return h("li", { "data-key": k.id, "data-key-state": !k.fields.wide ? "apps" : approved ? "approved" : "waiting" }, h("span", { class: "grow" }, k.fields.name),
         k.fields.wide && h("span", { class: `badge ${approved ? "good" : "ring"}` }, approved ? "For the whole forge" : "Waits for an admin"),
         approved && h("button", { class: "plain", onclick: (e) => attempt(async () => {
-          state.shown.key = { forge: forge.id, id: k.id, wide: true, key: (await session.forgeKey(k.id, forge.id, slugOf(k.fields.name))).key };
+          state.shown.key = { forge: forge.id, id: k.id, name: k.fields.name, wide: true, key: (await session.forgeKey(k.id, forge.id, slugOf(k.fields.name))).key };
         }, e.target) }, "Show the key"),
         h("button", { class: "plain", onclick: (e) => attempt(async () => {
           await takeBack(k);
@@ -826,10 +892,10 @@ function settingsScreen(forge) {
   return [
     barOf(forge, "Settings"),
     h("main", { class: "home", "data-screen": "settings" },
-      state.notice && h("p", { class: "error", role: "alert" }, state.notice),
       h("section", null, h("h2", null, `Models in ${forge.fields.title}`), models(ui, forge)),
       h("section", null, h("h2", null, "Agents from outside"), h("div", { class: "manage-body" }, connect(forge)))),
     askSlot(forge),
+    toast(),
   ];
 }
 
@@ -855,7 +921,7 @@ function appsOf(forge) {
         h("button", { disabled: adding !== null, "aria-label": `Add ${titled(app)}`, onclick: (e) => attempt(() => sys.move("Forge", forge.id, "add_app", { app }), e.target) }, "Add")))),
     // Whoever owns the install may name an app that an agent of their own deployed. Nobody else names one.
     state.mayFound && form(({ app }) => sys.move("Forge", forge.id, "offer", { app: app.trim() }),
-      h("div", { class: "row" }, h("label", { class: "grow" }, "An app deployed from outside, by name", h("input", { name: "app", required: true, maxlength: 64, pattern: "[a-z][a-z0-9_\\-]*", autocapitalize: "none" })), h("button", null, "Offer"))));
+      h("div", { class: "row" }, h("label", { class: "grow" }, "An app deployed from outside, by name", h("input", { name: "app", required: true, maxlength: 64, pattern: "[a-z][a-z0-9_\\-]*", title: "The app's name as it was deployed: small letters, digits, _ and -, with a letter first", autocapitalize: "none", spellcheck: "false" })), h("button", null, "Offer"))));
 }
 
 /** The apps that a forge can have a copy of, and the copies that are on their way. */
@@ -863,7 +929,7 @@ function catalogOf(forge) {
   const { apps, wanted = {} } = forge.fields;
   const templates = state.templates.filter((t) => t.fields.title).sort((a, b) => a.fields.title.localeCompare(b.fields.title));
   const unlisted = Object.keys(wanted).filter((id) => !templates.some((t) => t.id === id));
-  return h("section", { "data-manage": "catalog" }, h("h3", null, "Install an app"),
+  return h("section", { class: "wide", "data-manage": "catalog" }, h("h3", null, "Install an app"),
     templates.length + unlisted.length === 0 && h("p", { class: "quiet" }, "This install has no apps to offer yet."),
     h("ul", null,
       templates.map((t) => {
@@ -923,40 +989,80 @@ function keysOf(forge) {
         h("button", { class: "plain", "aria-label": `${k.approved_by ? "Take back" : "Decline"} ${k.name}`, onclick: (e) => attempt(() => sys.move("Forge", forge.id, "end_key", { key: id }), e.target) }, k.approved_by ? "Take back" : "Decline"))))));
 }
 
+/** A time that a record holds, as a day: "4 Jan". Nothing if it cannot be read. */
+function dayOf(time) {
+  const date = new Date(typeof time === "number" && time < 1e11 ? time * 1000 : time);
+  return Number.isNaN(date.getTime()) ? "" : date.toLocaleDateString(undefined, { day: "numeric", month: "short" });
+}
+
+/** The parts of managing a forge, in the order they are on the screen, for the line that jumps to each. */
+const MANAGING = [["invites", "Invite"], ["people", "People"], ["look", "Look"], ["apps", "Apps"], ["slots", "Shell"], ["keys", "Agent keys"], ["catalog", "Install an app"], ["secrets", "Secrets"]];
+
 function manageScreen(forge) {
   const { members, names, invites = {} } = forge.fields;
   const inviteLink = (code) => `${location.origin}${location.pathname}#join=${forge.id}.${code}`;
+  const open = Object.entries(invites).sort(([, a], [, b]) => String(a.expires).localeCompare(String(b.expires), "en", { numeric: true }));
   return [
     barOf(forge, `Manage ${forge.fields.title}`),
     h("main", { class: "home", "data-screen": "manage" },
-      state.notice && h("p", { class: "error", role: "alert" }, state.notice),
-      h("div", { class: "manage-body" },
+      // The screen is long, most of all on a phone. Each part is one press away.
+      h("nav", { class: "jump", "aria-label": "Parts of this screen" }, MANAGING.map(([part, title]) =>
+        h("button", { type: "button", class: "plain", onclick: () => document.querySelector(`[data-manage="${part}"]`)?.scrollIntoView({ behavior: "smooth", block: "start" }) }, title))),
+      // Three columns that each keep their own parts, so that one part growing moves nothing beside it, and
+      // under them what runs the whole width.
+      h("div", { class: "manage-cols" }, h("div", { class: "manage-body" },
         h("section", { "data-manage": "invites", "data-keep": "invites" }, h("h3", null, "Invite somebody"),
           form(async ({ role }) => {
             const code = sys.newId();
             await sys.move("Forge", forge.id, "invite", { code, role });
             state.shown.invite = code;
           }, h("div", { class: "row" }, h("label", { class: "grow" }, "They come in as", h("select", { name: "role" }, ROLES.map((r) => h("option", { selected: r === "participant" }, r)))), h("button", null, "Make a link"))),
-          invites[state.shown.invite] && [h("p", { class: "quiet" }, "Send them this. It lets one person in, within a week."), linkField(inviteLink(state.shown.invite))],
-          h("ul", null, Object.entries(invites).map(([code, invite]) => h("li", null, h("span", null, "Open invite, ", invite.role),
-            h("button", { class: "plain", onclick: (e) => attempt(() => sys.move("Forge", forge.id, "revoke", { code }), e.target) }, "Take back"))))),
+          invites[state.shown.invite] && [h("p", { class: "quiet" }, `Send them this. It lets one person in as ${invites[state.shown.invite].role}, within a week.`), linkField(inviteLink(state.shown.invite)),
+            h("details", { class: "more" }, h("summary", null, "Show it as a QR code"), picture(inviteLink(state.shown.invite), "The invite link, as a QR code"))],
+          open.length > 0 && h("ul", null, open.map(([code, invite]) => h("li", { class: "stack", "data-invite": invite.role },
+            h("span", null, `Open invite, ${invite.role}`, dayOf(invite.expires) && h("span", { class: "quiet" }, `, until ${dayOf(invite.expires)}`)),
+            h("div", { class: "row wraps" },
+              copyButton(inviteLink(code), "Copy link"),
+              h("button", { class: "plain", onclick: (e) => attempt(() => sys.move("Forge", forge.id, "revoke", { code }), e.target) }, "Take back")))))),
         h("section", { "data-manage": "people", "data-keep": "people" }, h("h3", null, "People"),
-          h("ul", null, Object.keys(members).map((id) => h("li", null, h("span", null, names[id]),
+          h("ul", null, Object.keys(members).sort((a, b) => names[a].localeCompare(names[b])).map((id) => h("li", null, h("span", null, names[id], id === me() && h("span", { class: "quiet" }, " (you)")),
             h("span", { class: "row" },
-              h("select", { "aria-label": `Role of ${names[id]}`, onchange: (e) => attempt(() => sys.move("Forge", forge.id, "set_role", { who: id, role: e.target.value })) },
+              h("select", { "aria-label": `Role of ${names[id]}`, onchange: (e) => attempt(() => { if (id === me() && e.target.value !== "admin") notTheOnlyAdmin(forge, "change your own role"); return sys.move("Forge", forge.id, "set_role", { who: id, role: e.target.value }); }) },
                 ROLES.map((r) => h("option", { selected: r === members[id] }, r))),
-              id !== me() && h("button", { class: "plain", "aria-label": `Remove ${names[id]}`, onclick: (e) => attempt(() => sys.move("Forge", forge.id, "remove", { who: id }), e.target) }, "Remove")))))),
-        appsOf(forge),
-        keysOf(forge),
-        catalogOf(forge),
-        slotsOf(forge),
-        secrets(ui, forge),
-        forgeLook(forge))),
+              id !== me() && h("button", { class: "plain", "aria-label": `Remove ${names[id]}`, onclick: (e) => confirm(`Remove ${names[id]} from ${forge.fields.title}? They will need a new invite to come back.`) && attempt(() => sys.move("Forge", forge.id, "remove", { who: id }), e.target) }, "Remove")))))),
+        forgeLook(forge)),
+      h("div", { class: "manage-body" }, appsOf(forge)),
+      h("div", { class: "manage-body" }, slotsOf(forge), keysOf(forge))),
+      h("div", { class: "manage-body" }, catalogOf(forge), secrets(ui, forge))),
     askSlot(forge),
+    toast(),
   ];
 }
 
 // ---- An app's own page
+
+/** The name of the app that is open. With more apps to open it is also the way to each of them, without going home. */
+const waysTo = (forge, app) => forge.fields.apps.flatMap((name) => {
+  const { known, main, pages } = pagesOf(forge, name);
+  if (name === app) return [{ name, to: at(forge, `/${name}`) }];
+  if (!known || known.missing || known.building || (!main && pages.length === 0)) return [];
+  return [{ name, to: at(forge, `/${name}${main ? "" : `/${pages[0].name}`}`) }];
+}).sort((a, b) => titled(a.name).localeCompare(titled(b.name)));
+
+/** On a home screen that a page fills, which shows no tiles: the way to each app that has something to open. */
+function appsWay(forge) {
+  const ways = waysTo(forge, null);
+  if (ways.length === 0) return null;
+  return h("select", { class: "app-switch", "aria-label": "Open an app", "data-apps-way": true, onchange: (e) => { if (e.target.value) go(e.target.value); } },
+    h("option", { value: "", selected: true }, "Apps"), ways.map((o) => h("option", { value: o.to }, titled(o.name))));
+}
+
+function appSwitch(forge, app) {
+  const others = waysTo(forge, app);
+  if (others.length < 2 || !others.some((o) => o.name === app)) return h("h1", null, titled(app));
+  return h("select", { class: "app-switch", "aria-label": "App", "data-app-switch": app, onchange: (e) => go(e.target.value) },
+    others.map((o) => h("option", { value: o.to, selected: o.name === app }, titled(o.name))));
+}
 
 function appScreen(forge, r) {
   const { known, main, pages } = pagesOf(forge, r.app);
@@ -972,12 +1078,13 @@ function appScreen(forge, r) {
     mount: (el) => mountFrame(el, host, frameContext(forge, r.app, "page", r.page), { page: r.page, title: titled(r.app) }),
   }]));
   return [
-    h("header", { class: "bar" }, h("a", { class: "button plain", href: at(forge), "aria-label": "Home" }, "←"), h("h1", null, titled(r.app)),
+    h("header", { class: "bar" }, h("a", { class: "button plain", href: at(forge), "aria-label": "Home" }, "←"), appSwitch(forge, r.app),
       h("nav", { class: "tabs grow" }, tabs.length > 1 && tabs.map((t) => h("a", { href: at(forge, `/${r.app}${t.name ? `/${t.name}` : ""}`), "aria-current": (t.name ?? undefined) === r.page ? "page" : null }, t.title))),
-      inboxButton(forge)),
+      inboxButton(forge), meMenu(forge, true)),
     inboxSlot(forge),
     stage,
     askSlot(forge),
+    toast(),
   ];
 }
 
@@ -1099,23 +1206,55 @@ function inboxButton(forge) {
 
 // ---- Drawing
 
+/** What the browser's tab and its history call this screen. */
+const entitle = (...parts) => { document.title = [...parts.filter(Boolean), "Molten"].join(" · "); };
+/** How many things the apps of a forge say wait for this person, for a tab that is not being looked at. */
+const waitsIn = (forge) => {
+  const n = forge.fields.apps.reduce((sum, app) => sum + (state.badges.get(`${forge.id}/${app}`) ?? 0), 0);
+  return n > 0 ? `(${n})` : "";
+};
+
+let astray = null;
+
+/**
+ * The address names a forge that this person is not in: a link from somebody else, or a forge they left. The
+ * forge they are shown instead is said to be another one, and the address follows. A forge that was only just
+ * made is given a moment to arrive.
+ */
+function strayed(r) {
+  if (!r.forge || forgeOf(r.forge) || state.forges.length === 0) return clearTimeout(astray), void (astray = null);
+  astray ??= setTimeout(() => {
+    astray = null;
+    const now = route();
+    const shown = currentForge({});
+    if (!now.forge || forgeOf(now.forge) || !shown) return;
+    history.replaceState(history.state, "", at(shown));
+    state.notice = `That address is of a forge you are not in. This is ${shown.fields.title}.`;
+    render();
+  }, 2500);
+}
+
 function render() {
   const r = route();
-  if (r.screen === "claim") return wear(lookOf(null)), show(null, claimScreen(r));
-  if (r.screen === "join" && state.loaded && !forgeOf(r.forge)) return wear(lookOf(null)), show(null, joinScreen(r));
+  // Whoever has a forge already is past setting up, and the link they came by leads home.
+  if (r.screen === "claim" && state.loaded && state.forges.length > 0 && !state.claiming) return go("#/");
+  if (r.screen === "claim") return entitle("Set up"), wear(lookOf(null)), show(null, claimScreen(r));
+  if (r.screen === "join" && state.loaded && !forgeOf(r.forge)) return entitle("You are invited"), wear(lookOf(null)), show(null, joinScreen(r));
   if (!state.loaded) return;
   if (r.screen === "join") return go(`#/f/${r.forge}`);
   const forge = currentForge(r);
-  if (!forge) return wear(lookOf(null)), show(null, nowhereScreen());
+  if (!forge) return entitle(), wear(lookOf(null)), show(null, nowhereScreen());
+  strayed(r);
   localStorage.setItem("molten.forge", forge.id);
   showLook(forge);
   attend(forge.id);
   lookingAt = { app: r.screen === "app" ? r.app : null, page: r.page ?? null };
-  if (r.screen === "app") show(`app:${forge.id}`, appScreen(forge, r));
-  else if (r.screen === "settings") show(`settings:${forge.id}`, settingsScreen(forge));
-  // Managing is an admin's. Anyone else who comes by its address is at home.
-  else if (r.screen === "manage" && isAdmin(forge)) show(`manage:${forge.id}`, manageScreen(forge));
-  else show(`home:${forge.id}`, homeScreen(forge));
+  // Managing is an admin's. Anyone else who comes by its address is at home, and the address says so.
+  if (r.screen === "manage" && !isAdmin(forge)) history.replaceState(history.state, "", at(forge));
+  if (r.screen === "app") entitle(`${waitsIn(forge)} ${titled(r.app)}`.trim(), forge.fields.title), show(`app:${forge.id}`, appScreen(forge, r));
+  else if (r.screen === "settings") entitle("Settings", forge.fields.title), show(`settings:${forge.id}`, settingsScreen(forge));
+  else if (r.screen === "manage" && isAdmin(forge)) entitle("Manage", forge.fields.title), show(`manage:${forge.id}`, manageScreen(forge));
+  else entitle(`${waitsIn(forge)} ${forge.fields.title}`.trim()), show(`home:${forge.id}`, homeScreen(forge));
   tellFrames();
 }
 
@@ -1127,19 +1266,30 @@ function show(scope, nodes) {
   // another person's move set off.
   const part = (el) => el.closest("[data-keep]")?.dataset.keep ?? "";
   const untouched = (el) => (el.tagName === "SELECT" ? [...el.options].every((o) => o.selected === o.defaultSelected) : el.type === "checkbox" ? el.checked === el.defaultChecked : el.value === el.defaultValue);
-  const typed = [...$app.querySelectorAll("form [name]")].filter((el) => !untouched(el)).map((el) => ({ part: part(el), name: el.name, value: el.value, checked: el.checked }));
+  // A field that is sent as it is changed has no form and no name, and is told by what it is labelled.
+  const FIELDS = "form [name], input[aria-label]:not([type=checkbox]):not([readonly])";
+  const called = (el) => el.name || el.getAttribute("aria-label");
+  const typed = [...$app.querySelectorAll(FIELDS)].filter((el) => !untouched(el)).map((el) => ({ part: part(el), name: called(el), value: el.value, checked: el.checked }));
+  // What was folded open stays open.
+  const fold = (d) => `${part(d)}|${d.dataset.decide ?? ""}|${d.querySelector("summary")?.textContent}`;
+  const unfolded = new Set([...$app.querySelectorAll("details.more[open]")].map(fold));
   const selected = (el) => { try { return [el.selectionStart, el.selectionEnd]; } catch { return null; } };
-  const focused = document.activeElement?.matches?.("form [name]") && { part: part(document.activeElement), name: document.activeElement.name, selected: selected(document.activeElement) };
+  const focused = document.activeElement?.matches?.(FIELDS) && { part: part(document.activeElement), name: called(document.activeElement), selected: selected(document.activeElement) };
   const menuOpen = document.querySelector(".menu")?.open;
+  const before = [...$app.querySelectorAll("form")].map((f) => [f, formed(f)]);
   patch($app, nodes.flat(Infinity).filter(Boolean));
+  const after = new Map([...$app.querySelectorAll("form")].map((f) => [formed(f), f]));
+  for (const [f, was] of before) if (!f.isConnected && after.has(was)) heirs.set(f, after.get(was));
   if (menuOpen && document.querySelector(".menu")) document.querySelector(".menu").open = true;
-  const again = (was) => [...$app.querySelectorAll("form [name]")].find((el) => el.name === was.name && part(el) === was.part);
+  for (const d of $app.querySelectorAll("details.more")) if (unfolded.has(fold(d))) d.open = true;
+  for (const f of $app.querySelectorAll("form")) if (sending.has(formed(f))) for (const b of f.querySelectorAll("button:not([type=button])")) b.disabled = true;
+  const again = (was) => [...$app.querySelectorAll(FIELDS)].find((el) => called(el) === was.name && part(el) === was.part);
   for (const was of typed) {
     const el = again(was);
     if (el?.type === "checkbox") el.checked = was.checked;
     else if (el) el.value = was.value;
   }
-  if (focused && document.activeElement?.name !== focused.name) {
+  if (focused && (!document.activeElement || called(document.activeElement) !== focused.name)) {
     const el = again(focused);
     el?.focus();
     // What was selected stays selected, so that what is typed next lands where it would have.
@@ -1181,6 +1331,8 @@ async function boot() {
       }
     }
     state.forges = rows.filter((p) => !p.pending && p.fields.members?.[me()]).sort((a, b) => a.fields.title.localeCompare(b.fields.title));
+    // Whoever was in a forge and is in none now did not just arrive.
+    state.wasIn = state.wasIn || rows.length > 0;
     state.loaded = true;
     render();
     lookAtApps();
@@ -1208,6 +1360,8 @@ async function boot() {
   // before it (`molten.setAt`) is taken back there and makes no step.
   history.replaceState({ molten: true, from: history.state?.from ?? null }, "");
   addEventListener("hashchange", (event) => {
+    // A link that signs this browser in, opened in a tab that is already here, is used as it is on arriving.
+    if (route().screen === "device") return location.reload();
     if (!history.state?.molten) history.replaceState({ molten: true, from: new URL(event.oldURL).hash }, "");
     state.notice = null;
     // Going somewhere closes the menu that led there, and the inbox.
@@ -1220,11 +1374,18 @@ async function boot() {
     lookAtThemes(route().screen === "manage");
   });
   document.addEventListener("visibilitychange", lookAtApps);
+  const shutMenu = () => document.querySelector(".menu[open]")?.removeAttribute("open");
   addEventListener("keydown", (event) => {
-    if (event.key !== "Escape" || !state.shown.inbox) return;
+    if (event.key !== "Escape") return;
+    if (document.querySelector(".menu[open]")) return shutMenu(), document.querySelector(".menu > summary")?.focus();
+    if (!state.shown.inbox) return;
     state.shown.inbox = false;
     render();
   });
+  // A press anywhere else closes the menu behind your name. A press in a page's frame is not the shell's to
+  // hear, but it takes the focus there, which is.
+  document.addEventListener("pointerdown", (event) => { if (!event.target.closest?.(".menu")) shutMenu(); });
+  addEventListener("blur", () => setTimeout(() => { if (document.activeElement?.tagName === "IFRAME") shutMenu(); }));
   setInterval(lookAtApps, 5_000);
   render();
 }

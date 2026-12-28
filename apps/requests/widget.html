@@ -41,7 +41,7 @@
 
   // How it is decided and how long it waits, short: a tap here may be the one that decides it.
   function terms(f) {
-    const rule = f.rule === "First" ? "the first answer decides" : f.rule === "Count" ? `${f.need} decide` : f.rule === "Majority" ? "more than half decide" : f.kind === "Text" ? "everyone has to answer" : "everyone has to agree";
+    const rule = f.rule === "First" ? "the first answer decides" : f.rule === "Count" ? (f.kind === "Text" ? `waits for ${f.need} ${f.need === 1 ? "answer" : "answers"}` : `${f.need} have to agree`) : f.rule === "Majority" ? (f.kind === "Text" ? "more than half have to answer" : "more than half have to agree") : f.kind === "Text" ? "everyone has to answer" : "everyone has to agree";
     const m = f.due ? Math.ceil((new Date(f.due).getTime() - Date.now()) / 60000) : null;
     const left = m === null ? "" : m <= 0 ? " · time is up" : m < 60 ? ` · ${m} min left` : m < 2880 ? ` · ${Math.round(m / 60)} h left` : ` · ${Math.round(m / 1440)} days left`;
     return rule + left;
@@ -63,11 +63,13 @@
   window.addEventListener("pagehide", () => { for (const id of [...held.keys()]) send(id); });
 
   let rows = [];
+  const due = (r) => (r.fields.due ? new Date(r.fields.due).getTime() : Infinity);
   function draw() {
     // An ask of nobody by name does not wait for its own asker.
     const mineToAnswer = rows.filter((r) => mayAnswer && r.fields.status === "Open" && r.fields.answers[mine] === undefined
       && (r.fields.voters.includes(mine) || (r.fields.voters.length === 0 && r.fields.asker !== mine)))
-      .sort((a, b) => b.fields.created - a.fields.created);
+      // What runs out first is first, and after those the newest: as the app's own page has them.
+      .sort((a, b) => (due(a) === due(b) ? b.fields.created - a.fields.created : due(a) - due(b)));
     for (const id of [...held.keys()]) if (!mineToAnswer.some((r) => r.id === id)) undo(id);
     const waiting = mineToAnswer.filter((r) => !held.has(r.id));
     $("count").textContent = waiting.length;

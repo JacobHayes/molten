@@ -20,8 +20,8 @@
   #crumbs button[aria-current] { color: var(--color-text); font-weight: 600; }
   #crumbs span { color: var(--color-muted); }
 
-  .bar { display: flex; gap: var(--space-2); align-items: center; }
-  .bar input[type="search"] { flex: 1; }
+  .bar { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+  .bar input[type="search"] { flex: 1 1 220px; min-width: 0; }
 
   .list { padding: 0; }
   .list .rows > li { padding: 0 var(--space-2) 0 var(--space-3); gap: var(--space-3); min-height: 52px; }
@@ -35,15 +35,34 @@
   /* What kind of thing a row is: a folder, or the ending of a file's name. */
   .kind { flex: none; width: 44px; height: 32px; display: grid; place-items: center; border: var(--border-width) solid var(--color-border); background: var(--color-sunken); color: var(--color-muted); font: 500 11px / 1 var(--font-label); letter-spacing: 0.04em; text-transform: uppercase; border-radius: var(--radius-sm); }
   .kind.folder { background: var(--color-band); color: var(--color-text); border-color: var(--color-edge); }
+  /* A picture is known by what it shows. */
+  .kind.pic { background-size: cover; background-position: center; color: transparent; }
+  /* Choosing several: the mark of a row says whether it is one of them. */
+  .list.picking .kind:not(.folder) { width: 24px; height: 24px; margin: 4px 10px; font-size: 15px; background: var(--color-surface); background-image: none !important; color: transparent; border-color: var(--color-edge); }
+  .list.picking li[data-picked] .kind { background: var(--color-text); border-color: var(--color-text); color: var(--color-surface); }
+  .list.picking li[data-picked] { background: var(--color-hover); }
+  .list.picking .more { visibility: hidden; }
+  .list .rows > li[data-over] { outline: 2px dashed var(--color-accent); outline-offset: -2px; }
+  #crumbs button[data-over] { outline: 2px dashed var(--color-accent); }
+  #picked { position: sticky; z-index: 4; bottom: var(--space-2); display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4); background: var(--color-surface); border: var(--border-width) solid var(--color-edge); box-shadow: var(--shadow-lg); border-radius: var(--radius-sm); }
+  #picked[hidden] { display: none; }
+  #picked .count { flex: 1; min-width: max-content; font-weight: 600; }
+  #picked .acts { display: flex; flex-wrap: wrap; gap: var(--space-2); }
   .more { width: var(--control-h); padding: 0; border-color: transparent; background: none; flex: none; -webkit-tap-highlight-color: transparent; }
   @media (pointer: coarse) { .more { width: var(--touch-target); } }
   #empty { margin: var(--space-3); text-align: center; }
   /* What was just done, with a way to take it back. */
   #note { position: fixed; z-index: 20; left: 50%; bottom: var(--space-4); transform: translateX(-50%); width: max-content; max-width: calc(100vw - 2 * var(--space-3)); display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4); background: var(--color-surface); border: var(--border-width) solid var(--color-edge); box-shadow: var(--shadow-lg); border-radius: var(--radius-sm); }
   #note[hidden] { display: none; }
+  /* It stays clear of the bar for what is chosen. */
+  body:has(#picked:not([hidden])) > #note { bottom: 84px; }
+  @media (max-width: 560px) { body:has(#picked:not([hidden])) > #note { bottom: 140px; } }
   #note:has(#note-undo[hidden]) { padding-right: var(--space-4); }
   #note span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #note button { flex: none; }
+  /* Over a file that is open, it is above the buttons at the foot. */
+  #viewer > #note { bottom: 76px; }
+  #viewer > #note span { white-space: normal; }
   .foot { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); justify-content: space-between; font-size: 0.9em; }
 
   /* Files on their way. */
@@ -55,6 +74,10 @@
   #sending progress::-moz-progress-bar { background: var(--color-text); }
   #sending .error { grid-column: 1 / -1; }
   #sending .acts { display: flex; gap: var(--space-3); }
+  #sending h3 { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
+  #sending h3 button { text-transform: none; letter-spacing: 0; font: 500 0.9rem var(--font-body); }
+  /* Many files on their way do not push the list off the screen. */
+  #queue { max-height: min(40vh, 300px); overflow-y: auto; }
 
   /* Where files that are dragged over the page will land. */
   #veil { position: fixed; inset: var(--space-2); z-index: 5; display: grid; place-items: center; pointer-events: none; border: 2px dashed var(--color-accent); background: color-mix(in srgb, var(--color-ground) 86%, transparent); font: 600 1.1rem var(--font-heading); text-transform: var(--type-heading-case); letter-spacing: var(--type-heading-spacing); }
@@ -71,6 +94,9 @@
   #ask { width: 420px; }
   #ask form { display: grid; gap: var(--space-3); padding: var(--space-4); }
   #ask .row { justify-content: flex-end; }
+  #ask .check { display: flex; align-items: center; gap: var(--space-2); }
+  #ask .check input { flex: none; width: auto; }
+  #ask .check span { font: 400 1rem / 1.4 var(--font-body); text-transform: none; letter-spacing: 0; color: var(--color-text); }
 
   #viewer { width: min(980px, 100vw - 2 * var(--space-4)); height: min(820px, 100dvh - 2 * var(--space-4)); max-height: none; }
   #viewer[open] { display: grid; grid-template-rows: auto 1fr auto; }
@@ -84,6 +110,13 @@
   #shown > object { width: 100%; height: 100%; border: 0; display: grid; place-items: center; }
   #shown > pre, #shown > article { place-self: stretch; margin: 0; padding: var(--space-4); overflow: auto; background: var(--color-surface); }
   #shown > pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.87rem; }
+  #shown > textarea { place-self: stretch; margin: 0; padding: var(--space-4); border: 0; border-radius: 0; resize: none; background: var(--color-surface); color: var(--color-text); font: 0.87rem / 1.5 var(--font-mono, ui-monospace, monospace); }
+  @media (pointer: coarse) { #shown > textarea { font-size: 16px; } }
+  #shown > .sheet { place-self: stretch; overflow: auto; background: var(--color-surface); }
+  #shown > .sheet table { border-collapse: collapse; font-size: 0.9rem; }
+  #shown > .sheet :is(th, td) { padding: var(--space-1) var(--space-3); border: var(--border-width) solid var(--color-border); text-align: left; vertical-align: top; white-space: pre-wrap; max-width: 40ch; overflow-wrap: anywhere; }
+  #shown > .sheet th { position: sticky; top: 0; background: var(--color-band); font-weight: 600; }
+  #shown > .sheet caption { caption-side: bottom; padding: var(--space-3); color: var(--color-muted); text-align: left; }
   #shown > article { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); align-content: start; overflow-wrap: anywhere; }
   #shown > article .wide { overflow-x: auto; }
   #shown > article table { border-collapse: collapse; overflow-wrap: normal; }
@@ -93,6 +126,7 @@
   #shown > article :is(h1, h2, h3, h4) { font: 600 1.15rem / 1.3 var(--font-body); text-transform: none; letter-spacing: 0; color: var(--color-text); }
   #shown > article h1 { font-size: 1.4rem; }
   #shown > article :is(ul, ol) { margin: 0; padding-left: 1.4em; }
+  #shown > article li > :is(ul, ol) { margin-top: var(--space-1); }
   #shown > article pre { margin: 0; padding: var(--space-3); background: var(--color-sunken); border: var(--border-width) solid var(--color-border); overflow: auto; }
   #shown > article blockquote { margin: 0; padding-left: var(--space-3); border-left: 2px solid var(--color-edge); color: var(--color-muted); }
   #shown > .none { display: grid; gap: var(--space-3); justify-items: center; padding: var(--space-5); text-align: center; color: var(--color-muted); }
@@ -102,6 +136,13 @@
     main { padding-top: var(--space-4); }
     .top .tools { width: 100%; }
     .top .tools > button { flex: 1; }
+    .bar input[type="search"] { flex-basis: 100%; }
+    .bar .segments { flex: 1; }
+    .bar .segments button { flex: 1; }
+    #picked { padding: var(--space-2); }
+    #picked .acts { width: 100%; order: 3; }
+    #picked .count { padding-left: var(--space-2); }
+    #picked .acts > button { flex: 1; }
     #viewer { width: 100vw; height: 100dvh; max-width: 100vw; border: 0; margin: 0; }
     #viewer footer { padding: var(--space-2) var(--space-3) var(--space-3); }
     #viewer footer .acts { width: 100%; }
@@ -114,23 +155,38 @@
   <div class="top" id="top">
     <nav id="crumbs" aria-label="Folder"></nav>
     <div class="tools" id="tools">
+      <button id="new-note" hidden>New note</button>
       <button id="new-folder" hidden>New folder</button>
+      <button id="upload-folder" hidden>Upload folder</button>
       <button class="primary" id="upload" hidden><svg viewBox="0 0 18 18" aria-hidden="true"><path d="M9 13V3M5 7l4-4 4 4M3 15h12"/></svg>Upload</button>
       <input type="file" id="picker" multiple hidden aria-label="Files to upload">
+      <input type="file" id="folder-picker" webkitdirectory multiple hidden aria-label="A folder to upload">
     </div>
   </div>
   <p class="error" id="error" role="alert" hidden></p>
-  <section class="panel" id="sending" hidden><h3 class="label" id="sending-title">Uploading</h3><ul class="rows" id="queue"></ul></section>
+  <section class="panel" id="sending" hidden><h3 class="label"><span id="sending-title">Uploading</span><span class="acts"><button class="plain" id="sending-again" hidden>Try all again</button><button class="plain" id="sending-clear" hidden>Dismiss all</button></span></h3><ul class="rows" id="queue"></ul></section>
   <div class="bar" id="bar">
-    <input type="search" id="find" placeholder="Find a file by name" aria-label="Find a file by name">
-    <div class="segments" role="group" aria-label="Order">
+    <input type="search" id="find" placeholder="Find a file" aria-label="Find a file by its name or by what a note says">
+    <div class="segments" id="order" role="group" aria-label="Order">
       <button id="by-name" aria-pressed="true">Name</button><button id="by-new" aria-pressed="false">Newest</button>
     </div>
+    <button id="pick" aria-pressed="false">Select</button>
   </div>
-  <section class="panel list">
+  <section class="panel list" id="list-panel">
     <ul class="rows" id="list" aria-label="Files and folders"></ul>
     <p class="empty" id="empty" hidden></p>
   </section>
+  <div id="picked" role="toolbar" aria-label="The selected files" hidden>
+    <span class="count" id="picked-count"></span>
+    <div class="acts">
+      <button id="picked-all">All</button>
+      <button id="picked-restore" hidden>Bring back</button>
+      <button id="picked-download">Download</button>
+      <button id="picked-move">Move</button>
+      <button id="picked-delete">Delete</button>
+    </div>
+    <button class="primary" id="picked-done">Done</button>
+  </div>
   <p class="foot quiet"><span id="total"></span><span id="limit"></span><button class="plain" id="trash-link" hidden></button></p>
 </main>
 
@@ -141,8 +197,10 @@
 <dialog id="ask" aria-labelledby="ask-title">
   <form method="dialog">
     <h2 id="ask-title"></h2>
+    <p id="ask-text" hidden></p>
     <label id="ask-name-field"><span id="ask-label"></span><input id="ask-name" maxlength="120" autocomplete="off"></label>
     <label id="ask-folder-field"><span>Folder</span><select id="ask-folder"></select></label>
+    <label class="check" id="ask-also-field" hidden><input type="checkbox" id="ask-also"><span id="ask-also-label"></span></label>
     <p class="error" id="ask-error" role="alert" hidden></p>
     <div class="row"><button type="button" id="ask-cancel">Cancel</button><button class="primary" id="ask-ok" value="ok"></button></div>
   </form>
@@ -163,6 +221,9 @@
       <button id="v-delete" hidden>Delete</button>
       <button id="v-move" hidden>Move</button>
       <button id="v-rename" hidden>Rename</button>
+      <button id="v-edit" hidden>Edit</button>
+      <button id="v-cancel" hidden>Cancel</button>
+      <button class="primary" id="v-save" hidden>Save</button>
       <button class="primary" id="v-download">Download</button>
     </div>
   </footer>
@@ -177,14 +238,20 @@
 
   // ---- What a file may be
   const MOST = molten.fileLimit;    // a file: 8 MiB, which the node keeps and files.blood says too
-  const MOST_SAID = `${(Math.floor(MOST / 10_000) / 100).toFixed(2)} MB (8 MiB)`;
+  const MB = 1_048_576;             // sizes are said as most computers say them: a MB is 1,024 kB
+  const MOST_SAID = `${Math.round((MOST / MB) * 10) / 10} MB`;
   const AT_ONCE = 3;                // how many files are on their way at a time
   const WHOLE = 32_000;             // a text file this small is kept in its record, where an agent reads it
   const TEXTY = /^(text\/|application\/(json|xml|yaml|x-yaml|javascript|x-sh|toml|sql)\b)/;
   const TEXT_ENDS = new Set(["txt", "md", "markdown", "csv", "tsv", "json", "yaml", "yml", "toml", "xml", "html", "htm", "css", "js", "mjs", "ts", "tsx", "jsx", "py", "rb", "rs", "go", "java", "c", "h", "cpp", "sh", "sql", "log", "ini", "conf", "env", "blood", "svg"]);
   const ending = (name) => (/\.([A-Za-z0-9]{1,8})$/.exec(name)?.[1] ?? "").toLowerCase();
   const isMarkdown = (f) => f.kind === "text/markdown" || ["md", "markdown"].includes(ending(f.name));
-  const isText = (f) => (TEXTY.test(f.kind) && f.kind !== "image/svg+xml") || (TEXT_ENDS.has(ending(f.name)) && !f.kind.startsWith("image/")) || (f.parts === 0 && !f.bytes && f.size > 0);
+  /** A file whose words are in its record: the kind an agent reads and writes, and a person edits here. */
+  const isNote = (f) => f.parts === 0 && !f.bytes;
+  const isText = (f) => (TEXTY.test(f.kind) && f.kind !== "image/svg+xml") || (TEXT_ENDS.has(ending(f.name)) && !f.kind.startsWith("image/")) || isNote(f);
+  const isTable = (f) => f.kind === "text/csv" || f.kind === "text/tab-separated-values" || ["csv", "tsv"].includes(ending(f.name));
+  /** A file that says nothing of what it is, and is small enough to look into: it may be text all the same. */
+  const mayBeText = (f) => (f.kind === "" || f.kind === "application/octet-stream") && sizeOf(f) <= 600_000;
   /** How a file can be looked at here: the page is in a frame of its own, so nothing it shows can reach Molten. */
   function showsAs(f) {
     if (f.kind.startsWith("image/")) return "image";
@@ -192,12 +259,37 @@
     if (f.kind.startsWith("audio/")) return "audio";
     if (f.kind === "application/pdf" || ending(f.name) === "pdf") return "pdf";
     if (isMarkdown(f)) return "markdown";
+    if (isTable(f)) return "table";
     if (isText(f)) return "text";
-    return "none";
+    return mayBeText(f) ? "maybe" : "none";
+  }
+  /** What a file is, in a word or two. The media type is for programs. */
+  const KINDS = { pdf: "PDF", doc: "Word document", docx: "Word document", odt: "Document", xls: "Spreadsheet", xlsx: "Spreadsheet", ods: "Spreadsheet", ppt: "Presentation", pptx: "Presentation", key: "Presentation", zip: "Zip archive", md: "Markdown", markdown: "Markdown", csv: "CSV table", tsv: "TSV table", json: "JSON", txt: "Text", html: "Web page", htm: "Web page" };
+  function kindSaid(f) {
+    const end = ending(f.name);
+    if (KINDS[end]) return KINDS[end];
+    const named = { image: "picture", video: "video", audio: "sound", text: "text" }[f.kind.split("/")[0]] ?? (isNote(f) ? "text" : null);
+    if (named) return end ? `${end.toUpperCase()} ${named}` : named[0].toUpperCase() + named.slice(1);
+    return end ? `${end.toUpperCase()} file` : "File";
+  }
+  /** A name that is short enough to keep, with its ending still on it. */
+  function fitName(name, most = 120) {
+    if (name.length <= most) return name || "file";
+    const dot = name.lastIndexOf(".");
+    const end = dot > 0 && name.length - dot <= 12 ? name.slice(dot) : "";
+    return name.slice(0, most - end.length) + end;
+  }
+  const count = (n, one, many = `${one}s`) => (n === 1 ? `1 ${one}` : `${n} ${many}`);
+  /** Do `work` to each of `rows`, a few at a time. */
+  async function each(rows, work, atOnce = 4) {
+    const left = [...rows];
+    await Promise.all(Array.from({ length: Math.min(atOnce, left.length) }, async () => { while (left.length > 0) await work(left.shift()); }));
   }
   /** How many bytes a file has: what the node counted, if it keeps them, and else what its record says. */
   const sizeOf = (f) => f.bytes?.size ?? f.size;
-  const sized = (n) => n < 1000 ? `${n} B` : n < 1_000_000 ? `${(n / 1000).toFixed(n < 10_000 ? 1 : 0)} kB` : `${(n / 1_000_000).toFixed(1)} MB`;
+  const sized = (n) => n < 1000 ? `${n} B` : n < 1000 * 1024 ? `${(n / 1024).toFixed(n < 10_240 ? 1 : 0)} kB` : `${(n / MB).toFixed(n % MB === 0 || n >= 100 * MB ? 0 : 1)} MB`;
+  /** What is said of a file that is too large. One that is a little over says so, not the limit's own number. */
+  const tooLarge = (size) => `This is ${size - MOST < MB / 20 ? `just over ${MOST_SAID}` : sized(size)}. A file can be up to ${MOST_SAID}.`;
   const DAY = 86_400_000;
   function when(ms) {
     const ago = Date.now() - ms;
@@ -217,31 +309,45 @@
   ]);
   const [mayAdd, mayOrganise] = asked.map((a) => a.allowed || a.code !== "not_allowed");
   const mayChange = (row) => mayOrganise || (mayAdd && row.fields.owner === me.viewer.id);
-  $("upload").hidden = !mayAdd;
+  $("upload").hidden = $("new-note").hidden = !mayAdd;
+  // A whole folder is picked where the browser can: a phone's cannot.
+  $("upload-folder").hidden = !mayAdd || !("webkitdirectory" in $("folder-picker")) || matchMedia("(pointer: coarse)").matches;
   $("new-folder").hidden = !mayOrganise;
   $("limit").textContent = mayAdd ? `A file can be up to ${MOST_SAID}.` : "";
 
   /** What went wrong, for a person: with no connection the node said nothing, and the shell's own words are no help. */
   const why = (error) => (error?.code === "offline" ? "That did not go through. Check your connection and try again." : error?.why ?? String(error?.message ?? "That did not work."));
-  const fail = (error) => { $("error").textContent = why(error); $("error").hidden = false; };
+  // A file that is open covers the page, so what goes wrong while one is open is said over it.
+  const fail = (error) => {
+    if ($("viewer").open) return note(why(error));
+    $("error").textContent = why(error);
+    $("error").hidden = false;
+  };
   /** A line at the foot of the page for a few seconds, with a way to take back what it says if `undo` is given. */
   let noteEnds = 0;
   function note(text, undo) {
     clearTimeout(noteEnds);
+    const over = $("viewer").open ? $("viewer") : document.body;
+    if ($("note").parentNode !== over) over.append($("note"));
     $("note-text").textContent = text;
     $("note-undo").hidden = !undo;
     $("note-undo").onclick = () => { $("note").hidden = true; undo(); };
     $("note").hidden = false;
     noteEnds = setTimeout(() => { $("note").hidden = true; }, 8000);
   }
+  const unnote = () => { clearTimeout(noteEnds); $("note").hidden = true; };
   const act = (work) => { $("error").hidden = true; return Promise.resolve().then(work).catch(fail); };
 
   // ---- Where the viewer is
   let files = [];      // every File the viewer may read
   let folders = [];    // every Folder that is kept
+  let dropped = [];    // the Folders that were taken away: one can be put back, with the files deleted with it
   let at = "";         // the folder that is open: an id, "" for the top, or "trash"
   let order = "name";
   let loaded = { files: false, folders: false };
+  let picking = false;       // whether rows are being chosen, to do one thing to several
+  const picked = new Set();  // the ids of the files that are chosen
+  let pickedLast = null;     // the one chosen last: a press with Shift chooses from it to the next
   const TRASH = "trash";
   // Where the viewer is, is a place in the forge's address (`me.at`): a folder's id, "trash", or `file:<id>` for a
   // file that is open. So Back closes the viewer or goes to the folder before, and a reload or a link finds it.
@@ -265,22 +371,42 @@
     return out;
   }
   const pathOf = (id) => ["Files", ...trail(id).map((f) => f.fields.name)].join(" / ");
+  /** The folders a deleted file was in, from the top down, with the ones that were taken away since. */
+  function wasTrail(id) {
+    const out = [];
+    const any = (one) => folderOf(one) ?? dropped.find((f) => f.id === one);
+    for (let f = any(id); f && !out.includes(f); f = any(f.fields.parent)) out.unshift(f);
+    return out;
+  }
+  const wasIn = (id) => ["Files", ...wasTrail(id).map((f) => f.fields.name)].join(" / ");
   const kept = () => files.filter((r) => r.fields.status === "Kept");
+  /** Whether a note has `find` (in small letters) in what it says. */
+  const saysIt = (f, find) => isNote(f) && f.text.toLowerCase().includes(find);
+  /** The words around where a note says `find`, for a row that was found by them. */
+  function excerpt(text, find) {
+    const i = text.toLowerCase().indexOf(find);
+    const from = Math.max(0, i - 24);
+    const cut = text.slice(from, i + find.length + 40).replace(/\s+/g, " ").trim();
+    return `${from > 0 ? "…" : ""}${cut}${i + find.length + 40 < text.length ? "…" : ""}`;
+  }
   /** The files that are listed now, in the order they are listed: also what the viewer steps through. */
   function listed() {
     const find = $("find").value.trim().toLowerCase();
     const rows = at === TRASH ? deleted()
-      : find ? kept().filter((r) => r.fields.name.toLowerCase().includes(find))
+      : find ? kept().filter((r) => r.fields.name.toLowerCase().includes(find) || saysIt(r.fields, find))
       : kept().filter((r) => placed(r.fields.folder) === at);
     return rows.sort(order === "new" && at !== TRASH ? (a, b) => b.fields.created - a.fields.created : byName);
   }
 
   function go(to) {
     at = to;
+    picking = false;
+    picked.clear();
     $("find").value = "";
     $("error").hidden = true;
     closeMenu();
     draw();
+    scrollTo(0, 0);
     remember();
   }
   /** The address has where the viewer is. How the list is ordered is kept for this browser tab. */
@@ -304,6 +430,7 @@
       if (i > 0) nodes.push(el("span", { textContent: "/" }));
       const button = el("button", { textContent: part.name, onclick: () => go(part.id) });
       if (i === parts.length - 1) button.setAttribute("aria-current", "page");
+      else if (part.id !== TRASH) takesRows(button, part.id);
       nodes.push(button);
     });
     $("crumbs").replaceChildren(...nodes);
@@ -311,47 +438,76 @@
     $("crumbs").hidden = parts.length === 1;
   }
 
+  /** How many things are right inside a folder. */
+  const insideOf = (id) => kept().filter((r) => placed(r.fields.folder) === id).length + folders.filter((f) => placed(f.fields.parent) === id).length;
   function folderRow(folder) {
-    const inside = kept().filter((r) => placed(r.fields.folder) === folder.id).length + folders.filter((f) => placed(f.fields.parent) === folder.id).length;
+    const inside = insideOf(folder.id);
     const kind = el("span", { className: "kind folder", innerHTML: FOLDER });
-    const words = el("span", { className: "words" }, el("span", { className: "name", textContent: folder.fields.name }), el("small", { textContent: inside === 0 ? "Empty" : inside === 1 ? "1 thing" : `${inside} things` }));
+    const words = el("span", { className: "words" }, el("span", { className: "name", textContent: folder.fields.name }), el("small", { textContent: inside === 0 ? "Empty" : count(inside, "thing") }));
     const li = el("li", {}, el("button", { className: "open", onclick: () => go(folder.id) }, kind, words));
     li.dataset.folder = folder.fields.name;
     if (folder.pending) li.dataset.pending = "";
-    if (mayOrganise) li.append(moreButton(`What to do with the folder ${folder.fields.name}`, () => folderMenu(folder)));
+    li.append(moreButton(`What to do with the folder ${folder.fields.name}`, () => folderMenu(folder)));
+    takesRows(li, folder.id);
     return li;
   }
 
   function fileRow(row) {
     const f = row.fields;
     const about = [sized(sizeOf(f)), who(f.owner), when(f.created)];
-    if ($("find").value.trim() && at !== TRASH) about.unshift(pathOf(placed(f.folder)));
+    // A file that was found, or that is deleted, also says where it is from.
+    const find = at === TRASH ? "" : $("find").value.trim().toLowerCase();
+    if (find || at === TRASH) about.unshift(at === TRASH ? `was in ${wasIn(f.folder)}` : pathOf(placed(f.folder)));
+    // One that was found by what it says shows the words.
+    if (find && !f.name.toLowerCase().includes(find) && saysIt(f, find)) about.unshift(`\u201c${excerpt(f.text, find)}\u201d`);
     const words = el("span", { className: "words" }, el("span", { className: "name", textContent: f.name }), el("small", { textContent: about.join(" · ") }));
-    const li = el("li", {}, el("button", { className: "open", onclick: () => view(row.id) }, el("span", { className: "kind", textContent: ending(f.name).slice(0, 4) || "file" }), words));
+    const kind = el("span", { className: "kind", textContent: picking ? "\u2713" : ending(f.name).slice(0, 4) || "file" });
+    if (!picking) pictured(kind, row);
+    const open = el("button", { className: "open", onclick: (event) => {
+      if (picking) return pick(row.id, event.shiftKey);
+      if (event.ctrlKey || event.metaKey || event.shiftKey) return startPicking(row.id);
+      view(row.id);
+    } }, kind, words);
+    const li = el("li", {}, open);
     li.dataset.file = f.name;
     li.dataset.id = row.id;
     if (row.pending) li.dataset.pending = "";
+    if (picking) {
+      open.setAttribute("role", "checkbox");
+      open.setAttribute("aria-checked", String(picked.has(row.id)));
+      if (picked.has(row.id)) li.dataset.picked = "";
+    } else if (f.status === "Kept" && mayChange(row) && folders.length > 0) carries(li, row);
     li.append(moreButton(`What to do with ${f.name}`, () => fileMenu(row)));
     return li;
   }
 
   function draw() {
-    if (at !== "" && at !== TRASH && !folderOf(at) && loaded.folders) at = "";
+    if (at !== "" && at !== TRASH && !folderOf(at) && loaded.folders) {
+      // The folder that was open is gone: somebody removed it.
+      at = "";
+      note("That folder was removed. This is Files.");
+      tell(true);
+    }
     crumbs();
     const find = $("find").value.trim();
     const inFolders = at === TRASH || find ? [] : folders.filter((f) => placed(f.fields.parent) === at && f.id !== at).sort(byName);
     const rows = listed();
+    for (const id of [...picked]) if (!rows.some((r) => r.id === id)) picked.delete(id);
+    $("list-panel").classList.toggle("picking", picking);
     $("list").replaceChildren(...inFolders.map(folderRow), ...rows.map(fileRow));
+    drawPicked(rows);
     const nothing = inFolders.length + rows.length === 0 && loaded.files && loaded.folders;
     $("empty").hidden = !nothing;
-    $("empty").textContent = find ? "No file has that in its name." : at === TRASH ? "Nothing is deleted." : at !== "" ? (mayAdd ? "This folder is empty. Drop files here, or press Upload." : "This folder is empty.") : mayAdd ? "Nothing here yet. Drop files on this page, or press Upload." : "Nothing here yet.";
+    $("empty").textContent = find ? "No file has that in its name, and no note says it." : at === TRASH ? "Nothing is deleted." : at !== "" ? (mayAdd ? "This folder is empty. Drop files here, or press Upload." : "This folder is empty.") : mayAdd ? "Nothing here yet. Drop files on this page, or press Upload." : "Nothing here yet.";
     const all = kept();
-    $("total").textContent = `${all.length === 1 ? "1 file" : `${all.length} files`} · ${sized(all.reduce((sum, r) => sum + sizeOf(r.fields), 0))}`;
+    const inAll = `${count(all.length, "file")}${at !== "" && at !== TRASH && !find ? " in all" : ""} · ${sized(all.reduce((sum, r) => sum + sizeOf(r.fields), 0))}`;
+    $("total").textContent = at !== "" && at !== TRASH && !find ? `${count(rows.length, "file")} here · ${inAll}` : inAll;
     const gone = deleted().length;
     $("trash-link").hidden = gone === 0 || at === TRASH;
     $("trash-link").textContent = `Deleted (${gone})`;
     // Among the deleted files there is nothing to add, find or put in order: the way back is "Files" above.
-    $("bar").hidden = $("tools").hidden = at === TRASH;
+    $("find").hidden = $("order").hidden = $("tools").hidden = at === TRASH;
+    $("bar").hidden = at === TRASH && rows.length === 0;
     $("top").hidden = $("crumbs").hidden && (!mayAdd || at === TRASH);
     if ($("viewer").open) redrawViewer();
   }
@@ -365,6 +521,160 @@
       draw();
       keepOrder();
     };
+  }
+
+  // ---- Several files at once
+  function startPicking(first) {
+    picking = true;
+    picked.clear();
+    if (first) picked.add(first);
+    pickedLast = first ?? null;
+    closeMenu();
+    draw();
+  }
+  function stopPicking() {
+    picking = false;
+    picked.clear();
+    draw();
+  }
+  function pick(id, range) {
+    const rows = listed();
+    const [from, to] = [rows.findIndex((r) => r.id === pickedLast), rows.findIndex((r) => r.id === id)];
+    if (range && from >= 0 && to >= 0) for (let i = Math.min(from, to); i <= Math.max(from, to); i++) picked.add(rows[i].id);
+    else if (picked.has(id)) picked.delete(id);
+    else picked.add(id);
+    pickedLast = id;
+    draw();
+  }
+  function drawPicked(rows) {
+    const chosen = rows.filter((r) => picked.has(r.id));
+    const gone = at === TRASH;
+    $("pick").hidden = rows.length === 0 && !picking;
+    $("pick").setAttribute("aria-pressed", String(picking));
+    $("picked").hidden = !picking;
+    $("picked-count").textContent = chosen.length === 0 ? "Choose files" : `${chosen.length} selected`;
+    $("picked-all").textContent = chosen.length === rows.length && rows.length > 0 ? "None" : "All";
+    $("picked-all").onclick = () => {
+      if (chosen.length === rows.length) picked.clear();
+      else for (const r of rows) picked.add(r.id);
+      draw();
+    };
+    const mine = chosen.filter(mayChange);
+    $("picked-restore").hidden = !gone;
+    $("picked-move").hidden = $("picked-delete").hidden = gone || !mayAdd;
+    $("picked-download").disabled = chosen.length === 0;
+    $("picked-restore").disabled = $("picked-move").disabled = $("picked-delete").disabled = mine.length === 0;
+    $("picked-download").onclick = () => downloadMany(chosen.map((row) => ({ row, path: row.fields.name.replace(/[\\/]/g, "_") })), at === TRASH || !folderOf(at) ? "Files" : folderOf(at).fields.name);
+    $("picked-move").onclick = () => moveMany(chosen);
+    $("picked-delete").onclick = () => trashMany(chosen).then(stopPicking);
+    $("picked-restore").onclick = () => restoreMany(chosen).then(stopPicking);
+  }
+  $("pick").onclick = () => (picking ? stopPicking() : startPicking());
+  $("picked-done").onclick = stopPicking;
+
+  // A file is put in a folder by being dragged onto it, or onto a folder in the path above. With several chosen,
+  // they all go.
+  const ROWS = "application/x-molten-files";
+  let carried = []; // the ids that are being dragged
+  function carries(li, row) {
+    li.draggable = true;
+    li.addEventListener("dragstart", (event) => {
+      carried = [row.id];
+      event.dataTransfer.setData(ROWS, row.id);
+      event.dataTransfer.effectAllowed = "move";
+    });
+    li.addEventListener("dragend", () => { carried = []; });
+  }
+  function takesRows(node, folder) {
+    const mine = (event) => carried.length > 0 && [...event.dataTransfer.types].includes(ROWS);
+    node.addEventListener("dragover", (event) => {
+      if (!mine(event)) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = "move";
+      node.dataset.over = "";
+    });
+    node.addEventListener("dragleave", () => { delete node.dataset.over; });
+    node.addEventListener("drop", (event) => {
+      if (!mine(event)) return;
+      event.preventDefault();
+      delete node.dataset.over;
+      const rows = carried.map(rowOf).filter(Boolean);
+      carried = [];
+      moveTo(rows, folder);
+    });
+  }
+
+  // ---- Pictures in the list: a picture is known by what it shows, so its mark is a small one of it. The small
+  // one is kept with the file (`small`), made from the picture as it is sent, so a list of pictures fetches none
+  // of them. A picture that has none yet (an agent added it, or it is from before) is fetched once as its row
+  // comes into view, two at a time, and whoever may change it keeps the small one for everybody after. Where the
+  // browser is asked to save data, none is fetched.
+  const smalls = new Map(); // the hash of a picture's bytes -> a small one as a data address, or null if none can be made
+  const wanted_small = [];  // the marks that wait for theirs
+  let drawing = 0;
+  const [SMALL_W, SMALL_H] = [88, 64];
+  const frugal = navigator.connection?.saveData === true;
+  const inView = new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      if (!entry.isIntersecting) continue;
+      inView.unobserve(entry.target);
+      wanted_small.push(entry.target);
+    }
+    drawMore();
+  }, { rootMargin: "300px" });
+  const isSmall = (text) => typeof text === "string" && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(text);
+  const putSmall = (kind, url) => { kind.classList.add("pic"); kind.style.backgroundImage = `url("${url}")`; };
+  function pictured(kind, row) {
+    const f = row.fields;
+    if (!f.kind.startsWith("image/")) return;
+    if (isSmall(f.small)) return putSmall(kind, f.small);
+    if (frugal || !f.bytes?.hash) return;
+    const url = smalls.get(f.bytes.hash);
+    if (url) return putSmall(kind, url);
+    if (url === null) return;
+    kind.dataset.wants = row.id;
+    inView.observe(kind);
+  }
+  /** A small one of a picture, as a data address of a few thousand characters, or null if it cannot be drawn. */
+  async function smallOf(blob) {
+    const from = URL.createObjectURL(blob);
+    try {
+      const img = new Image();
+      img.src = from;
+      await img.decode();
+      const [w, h] = [img.naturalWidth || SMALL_W, img.naturalHeight || SMALL_H];
+      const scale = Math.max(SMALL_W / w, SMALL_H / h);
+      const canvas = el("canvas", { width: SMALL_W, height: SMALL_H });
+      const pen = canvas.getContext("2d");
+      // A picture that is see-through in places is on white, as it would be on paper.
+      pen.fillStyle = "#fff";
+      pen.fillRect(0, 0, SMALL_W, SMALL_H);
+      pen.drawImage(img, (SMALL_W - w * scale) / 2, (SMALL_H - h * scale) / 2, w * scale, h * scale);
+      const made = canvas.toDataURL("image/jpeg", 0.72);
+      return isSmall(made) && made.length <= 12_000 ? made : null;
+    } catch {
+      return null;
+    } finally {
+      URL.revokeObjectURL(from);
+    }
+  }
+  /** Keep a picture's small one with it, for everybody. It is no loss if that does not go. */
+  const keepSmall = (id, small) => molten.move("File", id, "picture", { small }).catch(() => {});
+  function drawMore() {
+    while (drawing < 2 && wanted_small.length > 0) {
+      const row = rowOf(wanted_small.shift().dataset.wants);
+      const key = row?.fields.bytes?.hash;
+      if (!key || smalls.has(key)) continue;
+      drawing++;
+      smalls.set(key, null);
+      molten.file("File", row.id, { type: row.fields.kind }).then(smallOf).then((url) => {
+        smalls.set(key, url);
+        // The list may have been drawn again since: the mark is whichever one is there for the file now.
+        const kind = document.querySelector(`.kind[data-wants="${CSS.escape(row.id)}"]`);
+        if (url && kind) putSmall(kind, url);
+        if (url && mayChange(row) && rowOf(row.id)?.fields.status === "Kept") keepSmall(row.id, url);
+      }, () => {}).finally(() => { drawing--; drawMore(); });
+    }
   }
 
   // ---- The menu of a row
@@ -403,12 +713,18 @@
   addEventListener("scroll", closeMenu, true);
 
   function fileMenu(row) {
-    if (row.fields.status === "Trashed") return [["Open", () => view(row.id)], ["Download", () => download(row)], ...(mayChange(row) ? [["Bring back", () => restore(row)]] : [])];
+    if (row.fields.status === "Trashed") return [["Open", () => view(row.id)], ["Download", () => download(row)], ...(mayChange(row) ? [["Bring back", () => restore(row)]] : []), ["Select", () => startPicking(row.id)]];
     const items = [["Open", () => view(row.id)], ["Download", () => download(row)]];
-    if (mayChange(row)) items.push(["Rename", () => renameFile(row)], ["Move", () => moveFile(row)], ["Delete", () => trash(row), true]);
+    if (mayChange(row)) items.push(["Rename", () => renameFile(row)], ["Move", () => moveFile(row)]);
+    items.push(["Select", () => startPicking(row.id)]);
+    if (mayChange(row)) items.push(["Delete", () => trash(row), true]);
     return items;
   }
-  const folderMenu = (folder) => [["Open", () => go(folder.id)], ["Rename", () => renameFolder(folder)], ["Move", () => moveFolder(folder)], ["Remove folder", () => dropFolder(folder), true]];
+  function folderMenu(folder) {
+    const items = [["Open", () => go(folder.id)], ["Download as a zip", () => downloadFolder(folder)]];
+    if (mayOrganise) items.push(["Rename", () => renameFolder(folder)], ["Move", () => moveFolder(folder)], ["Remove folder", () => dropFolder(folder), true]);
+    return items;
+  }
 
   // ---- One small question: a name, a folder, or both
   let answering = null;
@@ -416,8 +732,13 @@
    * Ask for a name and, with `places`, a folder, and `run({ name, folder })` with what was said. What `run` throws
    * is said in the dialog, which stays open with what was typed, and closes once `run` is through.
    */
-  function ask({ title, label, name, ok, places, place, most = 120, run }) {
+  function ask({ title, text, label, name, ok, places, place, also, most = 120, run }) {
     answering = run;
+    $("ask-text").hidden = !text;
+    $("ask-text").textContent = text ?? "";
+    $("ask-also-field").hidden = !also;
+    $("ask-also-label").textContent = also ?? "";
+    $("ask-also").checked = false;
     $("ask-name").maxLength = most;
     $("ask-ok").disabled = false;
     $("ask-title").textContent = title;
@@ -446,7 +767,7 @@
     $("ask-error").hidden = true;
     $("ask-ok").disabled = true;
     try {
-      await run({ name: $("ask-name").value.trim(), folder: $("ask-folder").value });
+      await run({ name: $("ask-name").value.trim(), folder: $("ask-folder").value, also: $("ask-also").checked });
       if (answering === run) $("ask").close();
     } catch (error) {
       $("ask-error").textContent = why(error);
@@ -474,18 +795,73 @@
       await molten.move("File", row.id, "rename", { name }, { optimistic: (f) => ({ ...f, name }) });
     } });
   }
+  const putIn = (row, folder) => molten.move("File", row.id, "move_to", { folder }, { optimistic: (f) => ({ ...f, folder }) });
+  /**
+   * Put files in a folder: the ones that may be moved, are not there already, and whose names are free there.
+   * What was done is said, with the way to take it back, and so is what stayed.
+   */
+  async function moveTo(rows, folder) {
+    const moving = [];
+    let stayed = 0;
+    for (const row of rows) {
+      if (!mayChange(row) || row.fields.status !== "Kept") stayed++;
+      else if (placed(row.fields.folder) === folder) continue;
+      else if (fileThere(row.fields.name, folder, row.id) || moving.some((g) => same(g.fields.name, row.fields.name))) stayed++;
+      else moving.push(row);
+    }
+    const from = new Map(moving.map((row) => [row.id, row.fields.folder]));
+    await each(moving, (row) => putIn(row, folder));
+    const said = moving.length === 0 ? "Nothing was moved" : `Moved ${moving.length === 1 ? moving[0].fields.name : count(moving.length, "file")} to ${pathOf(folder)}`;
+    note(stayed > 0 ? `${said}. ${stayed === 1 ? "1 stayed: its name is taken there, or it is not yours to move" : `${stayed} stayed: their names are taken there, or they are not yours to move`}.` : said,
+      moving.length > 0 ? () => act(() => each(moving, (row) => putIn(row, from.get(row.id)))) : undefined);
+  }
   function moveFile(row) {
-    ask({ title: `Move ${row.fields.name}`, ok: "Move here", places: places(), place: placed(row.fields.folder), run: async ({ folder }) => {
+    ask({ title: `Move ${row.fields.name}`, ok: "Move", places: places(), place: placed(row.fields.folder), run: async ({ folder }) => {
       if (folder === placed(row.fields.folder)) return;
       if (fileThere(row.fields.name, folder, row.id)) throw taken("file", "in that folder");
-      await molten.move("File", row.id, "move_to", { folder }, { optimistic: (f) => ({ ...f, folder }) });
+      await moveTo([row], folder);
     } });
   }
-  const restore = (row) => act(() => molten.move("File", row.id, "restore", {}, { optimistic: (f) => ({ ...f, status: "Kept" }) }));
+  function moveMany(rows) {
+    ask({ title: `Move ${count(rows.length, "file")}`, ok: "Move", places: places(), place: at === TRASH ? "" : at, run: async ({ folder }) => {
+      await moveTo(rows, folder);
+      stopPicking();
+    } });
+  }
+  const bringBack = (row) => molten.move("File", row.id, "restore", {}, { optimistic: (f) => ({ ...f, status: "Kept" }) });
+  const putBack = (folder) => molten.move("Folder", folder.id, "restore", {}, { optimistic: (f) => ({ ...f, status: "Kept" }) });
+  /**
+   * Bring deleted files back to where they were. A folder that was taken away with them is put back first, by
+   * whoever keeps the folders: for anybody else the file shows at the top, as any file does whose folder is gone.
+   */
+  async function bringBackAll(rows) {
+    if (mayOrganise) {
+      const lost = new Set(rows.flatMap((row) => wasTrail(row.fields.folder)).filter((f) => f.fields.status === "Dropped"));
+      // Outermost first. One that somebody else put back meanwhile is there, which is all that was wanted.
+      for (const folder of [...lost].sort((a, b) => wasTrail(a.id).length - wasTrail(b.id).length)) await putBack(folder).catch((error) => { if (error?.code === "offline") throw error; });
+    }
+    await each(rows, bringBack);
+  }
+  const restore = (row) => act(async () => {
+    await bringBackAll([row]);
+    note(`Brought back ${row.fields.name} to ${mayOrganise ? wasIn(row.fields.folder) : pathOf(placed(row.fields.folder))}`);
+  });
+  const restoreMany = (rows) => act(async () => {
+    const mine = rows.filter(mayChange);
+    await bringBackAll(mine);
+    note(`Brought back ${count(mine.length, "file")}`);
+  });
+  const bin = (row) => molten.move("File", row.id, "trash", {}, { optimistic: (f) => ({ ...f, status: "Trashed" }) });
   /** Delete a file. Whoever did it can take it back for a moment, and finds it under "Deleted" after that. */
   const trash = (row) => act(async () => {
-    await molten.move("File", row.id, "trash", {}, { optimistic: (f) => ({ ...f, status: "Trashed" }) });
-    note(`Deleted ${row.fields.name}`, () => restore(row));
+    await bin(row);
+    note(`Deleted ${row.fields.name}`, () => act(() => bringBack(row)));
+  });
+  const trashMany = (rows) => act(async () => {
+    const mine = rows.filter(mayChange);
+    await each(mine, bin);
+    const kept_ = rows.length - mine.length;
+    note(`Deleted ${mine.length === 1 ? mine[0].fields.name : count(mine.length, "file")}${kept_ > 0 ? `. ${kept_ === 1 ? "1 is" : `${kept_} are`} not yours to delete` : ""}`, () => act(() => each(mine, bringBack)));
   });
   function newFolder() {
     const parent = at === TRASH ? "" : at;
@@ -508,16 +884,70 @@
       await molten.move("Folder", folder.id, "move_to", { parent }, { optimistic: (f) => ({ ...f, parent }) });
     } });
   }
-  /** A folder that goes takes nothing with it: what was in it moves up to where the folder was. */
-  async function dropFolder(folder) {
+  /** Every folder inside a folder, at any depth, with itself first. */
+  function within(folder) {
+    const all = [folder];
+    for (const one of all) for (const inner of folders) if (inner.fields.parent === one.id && !all.includes(inner)) all.push(inner);
+    return all;
+  }
+  const gone = (folder) => molten.move("Folder", folder.id, "drop", {}, { optimistic: (f) => ({ ...f, status: "Dropped" }) });
+  /**
+   * Take a folder away. An empty one just goes. One with things in it asks first, and says what becomes of them:
+   * they move up to where the folder was, which can be taken back, or the files in it are deleted with it.
+   */
+  function dropFolder(folder) {
     const up = placed(folder.fields.parent);
-    await act(async () => {
-      for (const row of kept().filter((r) => r.fields.folder === folder.id)) await molten.move("File", row.id, "move_to", { folder: up });
-      for (const inner of folders.filter((f) => f.fields.parent === folder.id)) await molten.move("Folder", inner.id, "move_to", { parent: up });
-      await molten.move("Folder", folder.id, "drop", {}, { optimistic: (f) => ({ ...f, status: "Dropped" }) });
+    const name = folder.fields.name;
+    const mine = kept().filter((r) => r.fields.folder === folder.id);
+    const inner = folders.filter((f) => f.fields.parent === folder.id);
+    if (mine.length + inner.length === 0) return act(async () => { await gone(folder); note(`Removed ${name}`, () => act(() => putBack(folder))); });
+    const all = within(folder);
+    const every = kept().filter((r) => all.some((f) => f.id === r.fields.folder));
+    ask({
+      title: `Remove ${name}?`,
+      text: `The ${count(mine.length + inner.length, "thing")} in it ${mine.length + inner.length === 1 ? "moves" : "move"} up to ${pathOf(up)}. Nothing is deleted.`,
+      also: every.length > 0 ? `Delete the ${count(every.length, "file")} in it as well` : undefined,
+      ok: "Remove folder",
+      run: async ({ also }) => {
+        if (also) {
+          await each(every, bin);
+          for (const one of [...all].reverse()) await gone(one);
+          // Taking it back puts the folders back, outermost first, and then the files that were in them.
+          return note(`Removed ${name} and deleted ${count(every.length, "file")}`, () => act(async () => {
+            for (const one of all) await putBack(one);
+            await each(every, bringBack);
+          }));
+        }
+        await each(mine, (row) => putIn(row, up));
+        for (const one of inner) await molten.move("Folder", one.id, "move_to", { parent: up });
+        await gone(folder);
+        // Taking it back puts the same folder back, and what was in it.
+        note(`Removed ${name}. What was in it is in ${pathOf(up)}.`, () => act(async () => {
+          await putBack(folder);
+          await each(mine, (row) => putIn(row, folder.id));
+          for (const one of inner) await molten.move("Folder", one.id, "move_to", { parent: folder.id });
+        }));
+      },
     });
   }
   $("new-folder").onclick = newFolder;
+  /** A note is a small text file that is written here: it is made empty and opened to be written in. */
+  function newNote() {
+    const folder = at === TRASH ? "" : at;
+    ask({ title: "New note", name: "Untitled.md", ok: "Make note", run: async ({ name: said }) => {
+      // A note with no ending to its name is Markdown, so that what is written in it shows as it is meant.
+      const name = /\.[A-Za-z0-9]{1,8}$/.test(said) ? said : `${said.slice(0, 117)}.md`;
+      if (fileThere(name, folder)) throw taken("file", "here");
+      const id = molten.newId();
+      const kind = isMarkdown({ kind: "", name }) ? "text/markdown" : "text/plain";
+      await molten.move("File", id, "write", { name, folder, kind, text: "" });
+      for (let i = 0; i < 60 && !rowOf(id); i++) await new Promise((r) => setTimeout(r, 50));
+      if (!rowOf(id)) return;
+      view(id);
+      edit(rowOf(id));
+    } });
+  }
+  $("new-note").onclick = newNote;
 
   // ---- Bytes, in and out
   function fromBase64(text) {
@@ -556,43 +986,139 @@
       const blob = await bytesOf(row);
       // The shell saves it, since a frame may not. Without that, it opens in a tab of its own to be saved from.
       return molten.save({ name: row.fields.name, data: blob });
-      window.open(URL.createObjectURL(blob), "_blank");
     });
+  }
+
+  // Several files leave as one: a zip, which every computer and phone opens. Nothing is made smaller in it.
+  const CRC = Uint32Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c; });
+  function crc32(bytes) {
+    let c = ~0;
+    for (let i = 0; i < bytes.length; i++) c = CRC[(c ^ bytes[i]) & 255] ^ (c >>> 8);
+    return ~c >>> 0;
+  }
+  /** A zip of `entries`, each `{ path, bytes, at }`: a path with "/" between folders, a Uint8Array, and a time. */
+  function zipOf(entries) {
+    const files = [];
+    const index = [];
+    let offset = 0;
+    for (const entry of entries) {
+      const name = new TextEncoder().encode(entry.path);
+      const d = new Date(entry.at);
+      const time = (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1);
+      const date = (Math.max(0, d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate();
+      const [crc, size] = [crc32(entry.bytes), entry.bytes.length];
+      const local = new DataView(new ArrayBuffer(30));
+      const head = new DataView(new ArrayBuffer(46));
+      // The same things are said before each file and again in the index at the end. 0x0800: names are UTF-8.
+      [[0, 0x04034b50, 4], [4, 20], [6, 0x0800], [10, time], [12, date], [14, crc, 4], [18, size, 4], [22, size, 4], [26, name.length]].forEach(([at, v, wide]) => (wide ? local.setUint32(at, v, true) : local.setUint16(at, v, true)));
+      [[0, 0x02014b50, 4], [4, 20], [6, 20], [8, 0x0800], [12, time], [14, date], [16, crc, 4], [20, size, 4], [24, size, 4], [28, name.length], [42, offset, 4]].forEach(([at, v, wide]) => (wide ? head.setUint32(at, v, true) : head.setUint16(at, v, true)));
+      files.push(local, name, entry.bytes);
+      index.push(head, name);
+      offset += 30 + name.length + size;
+    }
+    const end = new DataView(new ArrayBuffer(22));
+    end.setUint32(0, 0x06054b50, true);
+    end.setUint16(8, entries.length, true);
+    end.setUint16(10, entries.length, true);
+    end.setUint32(12, index.reduce((sum, part) => sum + part.byteLength, 0), true);
+    end.setUint32(16, offset, true);
+    return new Blob([...files, ...index, end], { type: "application/zip" });
+  }
+  const ZIP_MOST = 400 * 1_048_576; // what a browser can be asked to hold at once
+  /** Download `items`, each `{ row, path }`: one file as itself, several as `<name>.zip` with the paths in it. */
+  const downloadMany = (items, name) => (items.length === 1 ? download(items[0].row) : downloadZip(items, name));
+  async function downloadZip(items, name) {
+    await act(async () => {
+      if (items.reduce((sum, item) => sum + sizeOf(item.row.fields), 0) > ZIP_MOST) throw { why: `That is more than ${sized(ZIP_MOST)} at once. Download fewer files at a time.` };
+      const entries = [];
+      const used = new Set();
+      for (const [i, { row, path }] of items.entries()) {
+        note(`Getting ${i + 1} of ${items.length} for ${name}.zip…`);
+        // Two files of a name, as when files were found in several folders, each get a path of their own.
+        const dot = path.lastIndexOf(".");
+        const [stem, tail] = dot > path.lastIndexOf("/") + 1 ? [path.slice(0, dot), path.slice(dot)] : [path, ""];
+        let free = path;
+        for (let n = 2; used.has(free.toLowerCase()); n++) free = `${stem} (${n})${tail}`;
+        used.add(free.toLowerCase());
+        entries.push({ path: free, bytes: new Uint8Array(await (await bytesOf(row)).arrayBuffer()), at: row.fields.created });
+      }
+      await molten.save({ name: `${name}.zip`, data: zipOf(entries) });
+      note(`${name}.zip has ${count(entries.length, "file")}`);
+    });
+  }
+  /** A folder leaves as a zip of everything in it, in its folders. */
+  function downloadFolder(folder) {
+    const clean = (name) => name.replace(/[\\/]/g, "_");
+    const items = [];
+    const add = (one, path, seen) => {
+      if (seen.includes(one.id)) return;
+      for (const row of kept().filter((r) => r.fields.folder === one.id).sort(byName)) items.push({ row, path: path + clean(row.fields.name) });
+      for (const inner of folders.filter((f) => f.fields.parent === one.id).sort(byName)) add(inner, `${path}${clean(inner.fields.name)}/`, [...seen, one.id]);
+    };
+    add(folder, "", []);
+    if (items.length === 0) return note(`${folder.fields.name} has no files in it.`);
+    return downloadZip(items, clean(folder.fields.name));
   }
 
   const queue = []; // { file, folder, li }: the files that wait their turn
   let going = 0;    // how many are on their way
-  function enqueue(list) {
-    if (!mayAdd) return note("You can look at and download files here, not add them.");
-    if (at === TRASH) return note("Go back to Files to add files.");
-    for (const file of list) {
+  let added = 0;    // how many have arrived since files were last on their way
+  /** Whether files can be added where the viewer is, saying why not if they cannot. */
+  function addsHere() {
+    if (!mayAdd) note("You can look at and download files here, not add them.");
+    else if (at === TRASH) note("Go back to Files to add files.");
+    return mayAdd && at !== TRASH;
+  }
+  /** Put files in line for the folder that is open, or each for the folder that `where(i)` says. */
+  function enqueue(list, where = () => at) {
+    if (!addsHere()) return;
+    for (const [i, file] of [...list].entries()) {
       const li = el("li");
       li.dataset.sending = file.name;
       $("queue").append(li);
-      const entry = { file, folder: at, li };
-      if (file.size > MOST) refuse(entry, `${file.name} is ${(Math.ceil(file.size / 10_000) / 100).toFixed(2)} MB. A file can be up to ${MOST_SAID}.`);
+      const entry = { file, folder: where(i), li };
+      if (file.size > MOST) refuse(entry, tooLarge(file.size));
       else wait(entry);
     }
     sendMore();
   }
-  /** The panel says what is in it: files on their way, or only ones that did not go. */
+  /** The panel says what is in it: files on their way and how many, or only ones that did not go. */
   function titled() {
+    const left = going + queue.length;
+    const failed = $("queue").querySelectorAll("[data-failed]").length;
     $("sending").hidden = $("queue").children.length === 0;
-    $("sending-title").textContent = going + queue.length > 0 ? "Uploading" : "Not uploaded";
+    $("sending-title").textContent = left > 1 ? `Uploading, ${left} to go` : left === 1 ? "Uploading" : "Not uploaded";
+    $("sending-clear").hidden = failed < 2;
+    $("sending-again").hidden = $("queue").querySelectorAll("[data-failed] [data-again]").length < 2;
+    if (left === 0) {
+      if (added > 1) note(`Added ${added} files`);
+      added = 0;
+    }
   }
+  $("sending-again").onclick = () => { for (const button of $("queue").querySelectorAll("[data-failed] [data-again]")) button.click(); };
+  $("sending-clear").onclick = () => { for (const li of $("queue").querySelectorAll("[data-failed]")) li.remove(); titled(); };
+  // Leaving while files are on their way, or while what was written is not saved, loses them: the browser asks.
+  addEventListener("beforeunload", (event) => { if (going + queue.length > 0 || unsaved()) event.preventDefault(); });
   /** Put a file in line, with a bar for how far it is. */
   function wait(entry) {
     entry.bar = el("progress", { max: 1, value: 0 });
     entry.far = el("small", { className: "quiet", textContent: sized(entry.file.size) });
     delete entry.li.dataset.failed;
+    // Files on their way are above the ones that did not go.
+    $("queue").insertBefore(entry.li, $("queue").querySelector("[data-failed]"));
     entry.li.replaceChildren(el("span", { className: "name", textContent: entry.file.name }), entry.far, entry.bar);
     queue.push(entry);
   }
   /** Say why a file did not go. One that may go another time, as when the connection was lost, can be tried again. */
   function refuse(entry, reason, again = false) {
     entry.li.dataset.failed = "";
+    $("queue").append(entry.li);
     const acts = el("span", { className: "acts" });
-    if (again) acts.append(el("button", { className: "plain", textContent: "Try again", onclick: () => { wait(entry); sendMore(); } }));
+    if (again) {
+      const button = el("button", { className: "plain", textContent: "Try again", onclick: () => { wait(entry); sendMore(); } });
+      button.dataset.again = "";
+      acts.append(button);
+    }
     acts.append(el("button", { className: "plain", textContent: "Dismiss", onclick: () => { entry.li.remove(); titled(); } }));
     entry.li.replaceChildren(el("span", { className: "name", textContent: entry.file.name }), acts, el("span", { className: "error", textContent: reason }));
   }
@@ -601,7 +1127,7 @@
     while (going < AT_ONCE && queue.length > 0) {
       const entry = queue.shift();
       going++;
-      send(entry).then(() => entry.li.remove(), (error) => {
+      send(entry).then(() => { added++; entry.li.remove(); }, (error) => {
         const offline = error?.code === "offline" || !error?.status;
         // What the node will not take as it is (too large, not this viewer's to add) will not go at another try.
         refuse(entry, offline ? "Could not upload. Check your connection." : why(error), offline || error.status >= 500 || error.status === 409);
@@ -615,7 +1141,7 @@
     const dot = name.lastIndexOf(".");
     const [stem, end] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ""];
     let made = name;
-    for (let n = 2; fileThere(made, folder) || claimed.has(`${folder}/${made.toLowerCase()}`); n++) made = `${stem.slice(0, 120 - end.length - 6)} (${n})${end}`;
+    for (let n = 2; fileThere(made, folder) || claimed.has(`${folder}/${made.toLowerCase()}`); n++) made = `${stem.slice(0, 120 - end.length - 8)} (${n})${end}`;
     claimed.add(`${folder}/${made.toLowerCase()}`);
     return made;
   }
@@ -626,21 +1152,24 @@
    */
   async function send(entry) {
     const { file, folder, bar, far } = entry;
-    const name = (entry.name ??= free(file.name.slice(0, 120) || "file", folder));
+    const name = (entry.name ??= free(fitName(file.name), folder));
     const id = (entry.id ??= molten.newId());
     if (rowOf(id)) return;
     const kind = file.type || (isMarkdown({ kind: "", name }) ? "text/markdown" : "");
     const there = (error) => { if (error?.code !== "record_exists") throw error; };
-    if (file.size <= WHOLE && isText({ kind, name, parts: 1, size: file.size })) {
+    if (file.size <= WHOLE && (kind === "" || isText({ kind, name, parts: 1, bytes: true }))) {
       // A small text file is kept whole in its record, where an agent reads it, if it is text all the way through.
+      // One that says nothing of what it is (README, a list with no ending) is looked into, and is one if it reads.
       const bytes = new Uint8Array(await file.arrayBuffer());
       let text = null;
       try { text = new TextDecoder("utf-8", { fatal: true }).decode(bytes); } catch { /* it is sent as bytes like any other */ }
-      if (text !== null && new TextEncoder().encode(text).length === bytes.length) {
+      if (text !== null && !text.includes("\0") && new TextEncoder().encode(text).length === bytes.length) {
         await molten.move("File", id, "write", { name, folder, kind, text }).catch(there);
         return;
       }
     }
+    // A picture's small one is made from the file as it is here, and goes after it.
+    const small = kind.startsWith("image/") ? smallOf(file) : null;
     await molten.upload("File", id, file, {
       input: { name, folder, kind, size: file.size },
       onProgress: (sent, of) => {
@@ -648,6 +1177,7 @@
         far.textContent = sent < of ? `${sized(sent)} of ${sized(of)}` : sized(of);
       },
     }).catch(there);
+    small?.then((made) => { if (made) keepSmall(id, made); });
   }
   $("upload").onclick = () => $("picker").click();
   $("picker").onchange = () => { enqueue([...$("picker").files]); $("picker").value = ""; };
@@ -672,8 +1202,87 @@
     event.preventDefault();
     over = 0;
     $("veil").hidden = true;
-    enqueue([...event.dataTransfer.files]);
+    const plain = [...event.dataTransfer.files];
+    // What is dropped is only there to be asked for now: a folder among it is taken as what it is.
+    const entries = [...(event.dataTransfer.items ?? [])].filter((item) => item.kind === "file").map((item) => item.webkitGetAsEntry?.() ?? null);
+    if (entries.some((entry) => entry?.isDirectory)) takeDropped(entries, plain);
+    else enqueue(plain);
   });
+  const JUNK = new Set([".DS_Store", "Thumbs.db", "desktop.ini"]);
+  /** Everything under a dropped folder: `out.files` as `{ file, path }` and `out.dirs`, each a path of names. */
+  async function walk(entry, path, out) {
+    if (entry.isFile) {
+      const file = await new Promise((done, lost) => entry.file(done, lost));
+      if (!JUNK.has(file.name)) out.files.push({ file, path });
+      return;
+    }
+    const here = [...path, entry.name];
+    out.dirs.push(here);
+    const reader = entry.createReader();
+    for (;;) {
+      const some = await new Promise((done, lost) => reader.readEntries(done, lost));
+      if (some.length === 0) break;
+      for (const inner of some) await walk(inner, here, out);
+    }
+  }
+  /** What was dropped, with folders among it. A browser that will not let this page read a folder is said so. */
+  async function takeDropped(entries, plain) {
+    if (!addsHere()) return;
+    const out = { files: [], dirs: [] };
+    const kept_out = [];
+    for (const [i, entry] of entries.entries()) {
+      if (!entry?.isDirectory) { if (plain[i]) out.files.push({ file: plain[i], path: [] }); continue; }
+      const inner = { files: [], dirs: [] };
+      try {
+        await walk(entry, [], inner);
+        out.files.push(...inner.files);
+        out.dirs.push(...inner.dirs);
+      } catch { kept_out.push(entry.name); }
+    }
+    if (out.files.length + out.dirs.length > 0) await takeTree(out);
+    if (kept_out.length > 0) fail({ why: `${kept_out.length === 1 ? `${kept_out[0]} is a folder` : `${kept_out.join(", ")} are folders`}, and this browser does not hand over a folder that is dropped here. ${$("upload-folder").hidden ? "Open it and drop the files that are in it." : "Press Upload folder to add it."}` });
+  }
+  /**
+   * Files with the folders they came in. Whoever keeps folders gets the same folders here, an existing one of the
+   * same name taking what is in the new one. For anybody else the files all land in the folder that is open.
+   */
+  async function takeTree(out) {
+    if (!addsHere()) return;
+    const into = at;
+    await act(async () => {
+      const ids = new Map([["", into]]);
+      if (mayOrganise) {
+        for (const dir of out.dirs) {
+          const parent = ids.get(dir.slice(0, -1).join("/"));
+          const name = dir.at(-1).slice(0, 60);
+          const there = folders.find((f) => placed(f.fields.parent) === parent && same(f.fields.name, name));
+          const id = there?.id ?? molten.newId();
+          if (!there) await molten.move("Folder", id, "add", { name, parent }, { optimistic: { status: "Kept", name, parent } });
+          ids.set(dir.join("/"), id);
+        }
+      }
+      if (out.files.length === 0) return note(out.dirs.length > 0 && mayOrganise ? `Made ${count(out.dirs.length, "folder")}. There were no files in ${out.dirs.length === 1 ? "it" : "them"}.` : "There were no files in that folder.");
+      if (!mayOrganise && out.dirs.length > 0) note(`Adding ${count(out.files.length, "file")} here. Folders are for an editor to make.`);
+      enqueue(out.files.map((f) => f.file), (i) => ids.get(out.files[i].path.join("/")) ?? into);
+    });
+  }
+  // A folder that was picked: each file says the path it came by.
+  $("upload-folder").onclick = () => $("folder-picker").click();
+  $("folder-picker").onchange = () => {
+    const out = { files: [], dirs: [] };
+    const seen = new Set();
+    for (const file of $("folder-picker").files) {
+      if (JUNK.has(file.name)) continue;
+      const path = (file.webkitRelativePath || file.name).split("/").slice(0, -1);
+      for (let n = 1; n <= path.length; n++) {
+        const key = path.slice(0, n).join("/");
+        if (!seen.has(key)) { seen.add(key); out.dirs.push(path.slice(0, n)); }
+      }
+      out.files.push({ file, path });
+    }
+    $("folder-picker").value = "";
+    takeTree(out);
+  };
 
   // ---- Looking at one file
   let showing = null; // what is drawn of it: "<id>:<position of its bytes>"
@@ -683,28 +1292,37 @@
   /** Markdown as plain elements. Everything is escaped first, and only these few marks become anything. */
   function markdown(source) {
     const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+    const link = (href, text) => `<a href="${href}" target="_blank" rel="noopener noreferrer">${text}</a>`;
     const inline = (s) => esc(s)
       .replace(/`([^`]+)`/g, "<code>$1</code>")
       .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+      .replace(/(^|[\s(])__([^_]+)__(?=$|[\s).,;:!?])/g, "$1<strong>$2</strong>")
       .replace(/~~([^~]+)~~/g, "<del>$1</del>")
       .replace(/(^|[\s(])\*([^*\s][^*]*)\*/g, "$1<em>$2</em>")
-      .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+      .replace(/(^|[\s(])_([^_\s][^_]*)_(?=$|[\s).,;:!?])/g, "$1<em>$2</em>")
+      .replace(/(^|\s)(https?:\/\/[^\s<]+[^\s<.,;:!?)])/g, (all, lead, href) => lead + link(href, href))
+      // A picture in Markdown is somewhere else, and nothing is fetched from there: it is a link to it.
+      .replace(/!\[([^\]]*)\]\((https?:\/\/[^\s)]+)\)/g, (all, text, href) => link(href, text || "picture"))
+      .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (all, text, href) => link(href, text));
     const out = [];
-    let list = null;
+    const lists = []; // the lists that are open, outermost first: { kind, indent }
     let para = [];
+    let quote = [];
+    const shut = (to = 0) => { while (lists.length > to) out.push(`</li></${lists.pop().kind}>`); };
     const flush = () => {
       if (para.length) out.push(`<p>${para.map(inline).join("<br>")}</p>`);
       para = [];
-      if (list) out.push(`</${list}>`);
-      list = null;
+      if (quote.length) out.push(`<blockquote>${quote.map(inline).join("<br>")}</blockquote>`);
+      quote = [];
+      shut();
     };
     const lines = source.replace(/\r\n?/g, "\n").split("\n");
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];
-      if (/^```/.test(line)) {
+      if (/^\s*```/.test(line)) {
         flush();
         const code = [];
-        for (i++; i < lines.length && !/^```/.test(lines[i]); i++) code.push(lines[i]);
+        for (i++; i < lines.length && !/^\s*```/.test(lines[i]); i++) code.push(lines[i]);
         out.push(`<pre><code>${esc(code.join("\n"))}</code></pre>`);
         continue;
       }
@@ -719,25 +1337,125 @@
         continue;
       }
       const head = /^(#{1,4})\s+(.*)$/.exec(line);
-      const item = /^\s*(?:([-*+])|(\d+)[.)])\s+(.*)$/.exec(line);
-      if (head) { flush(); out.push(`<h${head[1].length}>${inline(head[2])}</h${head[1].length}>`); }
-      else if (item) {
-        const kind = item[1] ? "ul" : "ol";
-        if (para.length || (list && list !== kind)) flush();
-        if (!list) { out.push(`<${kind}>`); list = kind; }
-        const box = /^\[([ xX])\]\s+(.*)$/.exec(item[3]);
-        out.push(box ? `<li class="check">${box[1] === " " ? "\u2610" : "\u2611"} ${inline(box[2])}</li>` : `<li>${inline(item[3])}</li>`);
-      }
-      else if (/^>\s?/.test(line)) { flush(); out.push(`<blockquote>${inline(line.replace(/^>\s?/, ""))}</blockquote>`); }
+      const item = /^(\s*)(?:([-*+])|(\d+)[.)])\s+(.*)$/.exec(line);
+      // A heading can also be a line with a rule of = or - under it.
+      const under = para.length === 0 && quote.length === 0 && line.trim() !== "" && !item && !head && /^(=+|-{2,})\s*$/.exec(lines[i + 1] ?? "");
+      if (under) { flush(); const h = under[1][0] === "=" ? 1 : 2; out.push(`<h${h}>${inline(line.trim())}</h${h}>`); i++; }
+      else if (head) { flush(); out.push(`<h${head[1].length}>${inline(head[2])}</h${head[1].length}>`); }
       else if (/^\s*([-*_])\s*\1\s*\1[\s\-*_]*$/.test(line)) { flush(); out.push("<hr>"); }
+      else if (item) {
+        const kind = item[2] ? "ul" : "ol";
+        const indent = item[1].replace(/\t/g, "    ").length;
+        if (para.length || quote.length) flush();
+        // An item further in is a list inside the item before it. One further out ends the lists inside.
+        while (lists.length > 0 && indent < lists.at(-1).indent - 1) shut(lists.length - 1);
+        const top = lists.at(-1);
+        if (top && indent > top.indent + 1) { out.push(`<${kind}>`); lists.push({ kind, indent }); }
+        else if (top && top.kind === kind) out.push("</li>");
+        else { if (top) shut(lists.length - 1); out.push(`<${kind}>`); lists.push({ kind, indent }); }
+        const box = /^\[([ xX])\]\s+(.*)$/.exec(item[4]);
+        out.push(box ? `<li class="check">${box[1] === " " ? "\u2610" : "\u2611"} ${inline(box[2])}` : `<li>${inline(item[4])}`);
+      }
+      else if (/^>\s?/.test(line)) { if (para.length || lists.length) flush(); quote.push(line.replace(/^>\s?/, "")); }
       else if (line.trim() === "") flush();
-      else { if (list) flush(); para.push(line); }
+      else { if (lists.length || quote.length) flush(); para.push(line); }
     }
     flush();
     return out.join("");
   }
 
+  /** A table of what a CSV or TSV file says: rows of cells, with quotes around a cell that has the mark in it. */
+  function cellsOf(text, mark) {
+    const rows = [];
+    let row = [];
+    let cell = "";
+    let quoted = false;
+    for (let i = 0; i < text.length; i++) {
+      const c = text[i];
+      if (quoted) {
+        if (c === '"' && text[i + 1] === '"') { cell += '"'; i++; }
+        else if (c === '"') quoted = false;
+        else cell += c;
+      } else if (c === '"' && cell === "") quoted = true;
+      else if (c === mark) { row.push(cell); cell = ""; }
+      else if (c === "\n" || c === "\r") {
+        if (c === "\r" && text[i + 1] === "\n") i++;
+        row.push(cell);
+        cell = "";
+        rows.push(row);
+        row = [];
+      } else cell += c;
+    }
+    if (cell !== "" || row.length > 0) { row.push(cell); rows.push(row); }
+    return rows.filter((r) => r.length > 1 || r[0] !== "");
+  }
+  const SHEET_MOST = 500;
+  function sheet(text, f) {
+    const first = text.slice(0, text.search(/[\r\n]|$/));
+    const mark = ending(f.name) === "tsv" || f.kind === "text/tab-separated-values" || (first.includes("\t") && !first.includes(",")) ? "\t" : first.split(";").length > first.split(",").length ? ";" : ",";
+    const rows = cellsOf(text, mark);
+    const wide = Math.max(0, ...rows.map((r) => r.length));
+    if (rows.length === 0 || wide < 2) return null; // not a table after all
+    const line = (cells, tag) => el("tr", {}, ...Array.from({ length: wide }, (_, i) => el(tag, { textContent: cells[i] ?? "" })));
+    const table = el("table", {}, el("thead", {}, line(rows[0], "th")), el("tbody", {}, ...rows.slice(1, SHEET_MOST + 1).map((r) => line(r, "td"))));
+    if (rows.length > SHEET_MOST + 1) table.append(el("caption", { textContent: `The first ${SHEET_MOST} of ${rows.length - 1} rows. All of them are in the download.` }));
+    return el("div", { className: "sheet" }, table);
+  }
+  /** What bytes say as text. Text that is not UTF-8 is most often from an older Windows program. */
+  function worded(bytes) {
+    try { return new TextDecoder("utf-8", { fatal: true }).decode(bytes); } catch { /* not UTF-8, or cut inside a letter */ }
+    const loose = new TextDecoder("utf-8").decode(bytes);
+    return loose.slice(0, -3).includes("\ufffd") ? new TextDecoder("windows-1252").decode(bytes) : loose;
+  }
+  /** Whether bytes that say nothing of what they are read as text. */
+  function readsAsText(bytes) {
+    if (bytes.subarray(0, 8000).some((b) => b === 0)) return false;
+    try { new TextDecoder("utf-8", { fatal: true }).decode(bytes); return true; } catch { return false; }
+  }
+
+  // ---- Writing in a small text file
+  let editing = null; // { id, was, position }: the file that is being written in, what it said, and where it was
+  const unsaved = () => editing !== null && $("shown").querySelector("textarea")?.value !== editing.was;
+  /** Whether what is being written may be left: it is if nothing was changed, or the person says so. */
+  const mayLeave = () => !unsaved() || confirm("Leave without saving what you wrote?");
+  function edit(row) {
+    if (!row || !isNote(row.fields) || !mayChange(row)) return;
+    editing = { id: row.id, was: row.fields.text, position: row.position };
+    const area = el("textarea", { value: row.fields.text, spellcheck: true });
+    area.setAttribute("aria-label", `What ${row.fields.name} says`);
+    $("shown").dataset.as = "edit";
+    $("shown").replaceChildren(area);
+    showing = null;
+    redrawViewer();
+    area.focus();
+  }
+  function stopEditing() {
+    editing = null;
+    showing = null;
+    redrawViewer();
+  }
+  async function saveEdit() {
+    const text = $("shown").querySelector("textarea").value;
+    const { id } = editing;
+    if (new TextEncoder().encode(text).length > WHOLE) return note(`This is too long to keep as a note: it can be up to ${WHOLE.toLocaleString()} bytes.`);
+    // What somebody else wrote meanwhile is not written over without being asked.
+    const now = rowOf(id)?.fields.text;
+    if (now !== undefined && now !== editing.was && now !== text && !confirm("Somebody else changed this note while you were writing. Save yours in place of theirs?")) return;
+    $("v-save").disabled = true;
+    try {
+      await molten.move("File", id, "rewrite", { text }, { optimistic: (f) => ({ ...f, text, size: text.length }) });
+      if (editing?.id === id) stopEditing();
+    } catch (error) {
+      note(why(error));
+    }
+    $("v-save").disabled = false;
+  }
+  $("v-save").onclick = saveEdit;
+  $("v-cancel").onclick = () => { if (mayLeave()) stopEditing(); };
+
   function view(id) {
+    if (id !== viewing && !mayLeave()) return;
+    editing = null;
     const stepped = viewing !== null;
     viewing = id;
     showing = null;
@@ -746,11 +1464,16 @@
     tell(stepped);
   }
   function closeViewer() {
+    if ($("viewer").open && !mayLeave()) return;
+    editing = null;
     viewing = null;
     if ($("viewer").open) $("viewer").close();
     tell();
   }
+  $("viewer").addEventListener("cancel", (event) => { if (!mayLeave()) event.preventDefault(); });
   $("viewer").addEventListener("close", () => {
+    editing = null;
+    document.body.append($("note"));
     viewing = null;
     tell();
     showing = null;
@@ -765,18 +1488,28 @@
     if (!row || row.fields.status === "Sending") return closeViewer();
     const f = row.fields;
     $("viewer-name").textContent = f.name;
-    $("viewer-about").textContent = [f.kind || "file", sized(sizeOf(f)), `added by ${who(f.owner)}`, when(f.created), f.status === "Trashed" ? "deleted" : pathOf(placed(f.folder))].join(" · ");
+    const about = [kindSaid(f), sized(sizeOf(f)), `added by ${who(f.owner)}`, when(f.created)];
+    if (f.updated - f.created > 60_000) about.push(`changed ${when(f.updated)}`);
+    about.push(f.status === "Trashed" ? "deleted" : pathOf(placed(f.folder)));
+    $("viewer-about").textContent = about.join(" · ");
+    $("viewer-about").title = f.kind;
     const gone = f.status === "Trashed";
-    $("v-rename").hidden = $("v-move").hidden = $("v-delete").hidden = gone || !mayChange(row);
+    // While a file is written in, there is only saving it or not.
+    const writing = editing?.id === row.id && !gone && mayChange(row);
+    if (editing && !writing) editing = null;
+    $("v-rename").hidden = $("v-move").hidden = $("v-delete").hidden = gone || writing || !mayChange(row);
     $("v-restore").hidden = !gone || !mayChange(row);
     $("v-restore").onclick = () => restore(row);
+    $("v-edit").hidden = gone || writing || !isNote(f) || !mayChange(row);
+    $("v-edit").onclick = () => edit(row);
+    $("v-save").hidden = $("v-cancel").hidden = !writing;
     // A file that somebody deleted while it was open here is said to be gone, to those who cannot have it back.
     const lost = gone && !mayChange(row);
-    $("v-download").hidden = lost;
+    $("v-download").hidden = lost || writing;
     const around = listed();
     const i = around.findIndex((r) => r.id === row.id);
-    $("prev").disabled = i <= 0;
-    $("next").disabled = i < 0 || i >= around.length - 1;
+    $("prev").disabled = writing || i <= 0;
+    $("next").disabled = writing || i < 0 || i >= around.length - 1;
     $("prev").onclick = () => view(around[i - 1].id);
     $("next").onclick = () => view(around[i + 1].id);
     $("v-download").onclick = () => download(row);
@@ -784,22 +1517,33 @@
     $("v-move").onclick = () => moveFile(row);
     $("v-delete").onclick = async () => { await trash(row); closeViewer(); };
 
+    if (writing) {
+      // What is being written stays as it is. If the file was changed meanwhile, as by an agent, that is said.
+      if (row.position !== editing.position && !row.pending && f.text !== editing.was && f.text !== $("shown").querySelector("textarea")?.value) {
+        editing.position = row.position;
+        note("This file was changed by somebody else while you were writing. Saving puts what you wrote in its place.");
+      }
+      return;
+    }
     // The bytes are drawn once for each state of them: a new name or folder draws nothing again.
     const state = lost ? `${row.id}:gone` : `${row.id}:${f.size}:${f.bytes?.hash ?? (f.parts === 0 ? row.position : 0)}`;
     if (showing === state) return;
     showing = state;
-    const as = lost ? "gone" : showsAs(f);
+    let as = lost ? "gone" : showsAs(f);
     const shown = $("shown");
     shown.dataset.as = as;
+    const noPreview = () => { shown.dataset.as = "none"; shown.replaceChildren(none("There is no preview for this kind of file.", el("button", { textContent: "Download", onclick: () => download(row) }))); };
     if (lost) return shown.replaceChildren(none("This file was deleted."));
-    if (as === "none") return shown.replaceChildren(none("There is no preview for this kind of file.", el("button", { textContent: "Download", onclick: () => download(row) })));
+    if (as === "none") return noPreview();
     const waiting = none("Opening…");
     shown.replaceChildren(waiting);
     let blob;
     try {
       blob = await bytesOf(row, (done, of) => { if (showing === state && of > 1) waiting.firstChild.textContent = `Opening… ${Math.round((done / of) * 100)}%`; });
     } catch (error) {
-      if (showing === state) shown.replaceChildren(none(error?.why ?? "This file could not be read."));
+      // With no connection the bytes did not come, and may at another try.
+      const again = el("button", { textContent: "Try again", onclick: () => { showing = null; redrawViewer(); } });
+      if (showing === state) shown.replaceChildren(none(error?.code === "offline" || !error?.status ? "This file could not be opened. Check your connection." : "This file could not be read.", again));
       return;
     }
     if (showing !== state) return;
@@ -824,20 +1568,31 @@
       const tab = el("button", { className: "primary", textContent: "Open in a new tab", onclick: () => window.open(address, "_blank") });
       shown.replaceChildren(el("object", { type: "application/pdf", data: address }, none("A PDF opens in a tab of its own.", el("div", { className: "row" }, save, tab))));
     } else {
-      const text = (await blob.slice(0, 600_000).text()) + (blob.size > 600_000 ? "\n\n… the rest is in the download." : "");
+      const bytes = new Uint8Array(await blob.slice(0, 600_000).arrayBuffer());
       if (showing !== state) return;
-      if (text === "") return shown.replaceChildren(none("This file is empty."));
-      shown.replaceChildren(as === "markdown" ? el("article", { innerHTML: markdown(text) }) : el("pre", { textContent: text }));
+      if (as === "maybe") {
+        if (bytes.length > 0 && !readsAsText(bytes)) return noPreview();
+        as = shown.dataset.as = "text";
+      }
+      const text = worded(bytes) + (blob.size > 600_000 ? "\n\n… the rest is in the download." : "");
+      if (text === "") return shown.replaceChildren(none(isNote(f) && mayChange(row) ? "This note is empty. Press Edit to write in it." : "This file is empty."));
+      const table = as === "table" ? sheet(text, f) : null;
+      shown.replaceChildren(table ?? (as === "markdown" ? el("article", { innerHTML: markdown(text) }) : el("pre", { textContent: text })));
     }
   }
   $("close").onclick = closeViewer;
   $("viewer").addEventListener("keydown", (event) => {
-    if ($("ask").open || event.target.closest("video, audio, input")) return;
+    // Ctrl or Cmd with S saves what is being written, as it does everywhere else.
+    if (editing && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") { event.preventDefault(); if (!$("v-save").disabled) saveEdit(); return; }
+    if ($("ask").open || event.target.closest("video, audio, input, textarea")) return;
     if (event.key === "ArrowLeft" && !$("prev").disabled) $("prev").click();
     if (event.key === "ArrowRight" && !$("next").disabled) $("next").click();
   });
   // A press beside the dialog puts it away.
-  for (const dialog of [$("viewer"), $("ask")]) dialog.addEventListener("click", (event) => { if (event.target === dialog) dialog.close(""); });
+  $("ask").addEventListener("click", (event) => { if (event.target === $("ask")) $("ask").close(""); });
+  $("viewer").addEventListener("click", (event) => { if (event.target === $("viewer")) closeViewer(); });
+  // Esc leaves the choosing of several files.
+  addEventListener("keydown", (event) => { if (event.key === "Escape" && picking && $("menu").hidden && !$("viewer").open && !$("ask").open) stopPicking(); });
 
   // ---- The records, and where the address or another page says to be
   const before = await molten.kept().catch(() => null);
@@ -868,6 +1623,7 @@
   }
   molten.watch("Folder", (rows) => {
     folders = rows.filter((r) => r.fields.status === "Kept");
+    dropped = rows.filter((r) => r.fields.status === "Dropped");
     loaded.folders = true;
     draw();
     arrive();

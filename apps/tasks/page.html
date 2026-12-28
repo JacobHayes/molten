@@ -55,6 +55,10 @@
   #undo { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-3); }
   #undo[hidden] { display: none; }
   #undo > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  /* What was taken off the board, for whoever may put it back. */
+  #off > summary { cursor: pointer; color: var(--color-muted); font-size: var(--type-label-size); padding: var(--space-1) 0; }
+  #off .rows { margin-top: var(--space-2); padding: 0 var(--space-3); }
+  #off .rows > li[data-pending] { opacity: 0.55; }
 </style>
 </head>
 <body>
@@ -71,6 +75,7 @@
   <p class="panel" id="undo" role="status" hidden><span></span><button type="button">Undo</button></p>
   <div class="segments tabs" id="tabs" role="group" aria-label="Column to show"></div>
   <div class="board" id="board" data-show="Todo"></div>
+  <details id="off" hidden><summary></summary><ul class="rows panel"></ul></details>
 </main>
 <script src="/apps/molten/ui/bridge.js"></script>
 <script>
@@ -263,6 +268,22 @@
       for (const count of counts.get(column.status)) count.textContent = here.length;
     }
     for (const id of built.keys()) if (!on.some((r) => r.id === id)) built.delete(id);
+    // What is off the board stays findable for whoever may put it back, the latest on top.
+    const off = mayDrop ? rows.filter((r) => r.fields.off).sort((a, b) => b.fields.updated - a.fields.updated) : [];
+    $("off").hidden = off.length === 0;
+    $("off").firstElementChild.textContent = `Off the board (${off.length})`;
+    $("off").lastElementChild.replaceChildren(...off.map((row) => {
+      const back = el("button", { type: "button", onclick: () => {
+        $("undo").hidden = true;
+        show(row.fields.status);
+        act(() => molten.move("Task", row.id, "restore", {}, { optimistic: (f) => ({ ...f, off: false }) }));
+      } }, "Put back");
+      back.setAttribute("aria-label", `Put ${row.fields.title} back`);
+      const li = el("li", {}, el("span", { className: "grow" }, row.fields.title), back);
+      li.dataset.off = row.fields.title;
+      if (row.pending) li.dataset.pending = "";
+      return li;
+    }));
     const left = on.filter((r) => r.fields.status !== "Done").length;
     const mine = on.filter((r) => r.fields.status !== "Done" && r.fields.assignee === me.viewer.id).length;
     $("summary").textContent = `${me.forge.title} · ${left} open${mine > 0 ? `, ${mine} of them yours` : ""}`;

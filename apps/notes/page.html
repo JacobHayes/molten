@@ -22,6 +22,11 @@
 
   #list { background: var(--color-surface); border: var(--border-width) solid var(--color-edge); border-radius: var(--radius-sm); }
   #list:empty { display: none; }
+  /* What was deleted, for whoever may put it back. */
+  #off > summary { cursor: pointer; color: var(--color-muted); font-size: var(--type-label-size); padding: var(--space-1) 0; }
+  #off .rows { margin-top: var(--space-2); }
+  #off .rows > li { padding-left: 0; padding-right: 0; }
+  #off .rows .grow { min-width: 0; overflow-wrap: anywhere; }
   #list > li { padding: 0; }
   #list > li[data-pending] { opacity: 0.55; }
   .pick { width: 100%; min-height: var(--touch-target); padding: var(--space-2) var(--space-3); border: 0; background: none;
@@ -50,7 +55,10 @@
   .prose h5 { font-size: 0.95rem; }
   .prose > :first-child { margin-top: 0; }
   .prose ul, .prose ol { padding-left: var(--space-5); }
-  .prose li.todo { list-style: none; margin-left: calc(-1 * var(--space-5)); display: flex; gap: var(--space-2); align-items: baseline; }
+  .prose li.todo { list-style: none; margin-left: calc(-1 * var(--space-5)); display: flex; flex-wrap: wrap; column-gap: var(--space-2); align-items: baseline; }
+  .prose li.todo > span { flex: 1; min-width: 0; }
+  .prose li > ul, .prose li > ol { margin: var(--space-1) 0 0; }
+  .prose li.todo > ul, .prose li.todo > ol { flex: 1 1 100%; padding-left: calc(2 * var(--space-5)); }
   .prose blockquote { padding-left: var(--space-3); border-left: 2px solid var(--color-edge); color: var(--color-muted); }
   .prose pre { padding: var(--space-3); overflow-x: auto; background: var(--color-sunken); border: var(--border-width) solid var(--color-border); border-radius: var(--radius-sm); }
   .prose :not(pre) > code { padding: 0 var(--space-1); background: var(--color-sunken); border: var(--border-width) solid var(--color-border); border-radius: var(--radius-sm); }
@@ -66,8 +74,11 @@
   <section class="index">
     <header><h1>Notes</h1><button class="primary" id="new" hidden>New note</button></header>
     <p class="error" id="error" role="alert" hidden></p>
+    <input type="search" id="find" placeholder="Find a note" aria-label="Find a note" hidden>
     <ul class="rows" id="list"></ul>
     <p class="empty" id="none" hidden></p>
+    <p class="quiet" id="unfound" hidden>No note says that.</p>
+    <details id="off" hidden><summary></summary><ul class="rows"></ul></details>
   </section>
   <section class="pane">
     <article class="panel note" id="note" hidden>
@@ -117,6 +128,7 @@
   }
   const TODO = /^\[([ xX])\]\s+(.*)$/;
   const BLOCK = { item: /^\s*[-*]\s+(.*)$/, numbered: /^\s*\d+[.)]\s+(.*)$/, quote: /^>\s?(.*)$/, heading: /^(#{1,3})\s+(.*)$/, rule: /^\s*(-{3,}|\*{3,})\s*$/, fence: /^```/, table: /^\s*\|(.*)\|\s*$/ };
+  const LIST = /^(\s*)(?:[-*]|(\d+[.)]))\s+(.*)$/;
   const cells = (inside) => inside.split("|").map((cell) => cell.trim());
   /** The elements a Markdown text becomes. With `tick`, a thing to tick can be ticked: it is called with the line. */
   function markdown(text, tick = null) {
@@ -139,17 +151,38 @@
         const [, marks, said] = line.match(BLOCK.heading);
         out.push(el(`h${marks.length + 2}`, {}, ...inline(said)));
         i++;
-      } else if (BLOCK.item.test(line) || BLOCK.numbered.test(line)) {
-        const numbered = !BLOCK.item.test(line);
-        const items = run(i, numbered ? BLOCK.numbered : BLOCK.item);
-        out.push(el(numbered ? "ol" : "ul", {}, ...items.map((said, n) => {
+      } else if (LIST.test(line)) {
+        // A list, with the lists inside it: an item that starts two or more places further in than the one
+        // before it belongs to that one. Bullets and numbers do not mix in one list.
+        const entries = [];
+        while (i < lines.length && LIST.test(lines[i]) && !BLOCK.rule.test(lines[i])) {
+          const [, pad, number, said] = lines[i].match(LIST);
+          entries.push({ depth: pad.replace(/\t/g, "    ").length, numbered: !!number, said, at: i++ });
+        }
+        const item = ({ said, at }) => {
           // "- [ ] buy milk" is a thing to tick, shown ticked or not. Ticking it changes that line of the note.
           const todo = said.match(TODO);
           if (!todo) return el("li", {}, ...inline(said));
-          const at = i + n;
           return el("li", { className: "todo" }, el("input", { type: "checkbox", checked: todo[1] !== " ", disabled: !tick, onchange: () => tick(at) }), el("span", {}, ...inline(todo[2])));
-        })));
-        i += items.length;
+        };
+        let k = 0;
+        const lists = (floor) => {
+          const made = [];
+          while (k < entries.length && entries[k].depth >= floor) {
+            const { depth: here, numbered } = entries[k];
+            const list = el(numbered ? "ol" : "ul");
+            let last = null;
+            while (k < entries.length && entries[k].depth >= here) {
+              if (last && entries[k].depth > here + 1) { last.append(...lists(here + 2)); continue; }
+              if (entries[k].numbered !== numbered) break;
+              last = item(entries[k++]);
+              list.append(last);
+            }
+            made.push(list);
+          }
+          return made;
+        };
+        out.push(...lists(0));
       } else if (BLOCK.table.test(line) && /^[\s|:-]+$/.test(lines[i + 1] ?? "") && lines[i + 1].includes("-")) {
         // A table: a line of headings, a line of dashes, and a line for each row.
         const said = run(i, BLOCK.table);
@@ -179,12 +212,78 @@
     return new Date(time).toLocaleDateString(undefined, { month: "short", day: "numeric" });
   }
 
+  // ---- Two people writing in one note. What each of them changed since the text they both started from is
+  // put together line by line, so that neither loses what they wrote. Where both changed the same lines, both
+  // versions stay, one under the other.
+  /** The lines that `a` and `b` share, in order, as pairs of places `[i, j]`. */
+  function common(a, b) {
+    const n = a.length, m = b.length;
+    // Texts too long to compare line by line share only what they start and end with.
+    if (n * m > 4_000_000) {
+      const pairs = [];
+      let head = 0;
+      while (head < n && head < m && a[head] === b[head]) { pairs.push([head, head]); head++; }
+      let tail = 0;
+      while (tail < n - head && tail < m - head && a[n - 1 - tail] === b[m - 1 - tail]) tail++;
+      for (let k = tail; k > 0; k--) pairs.push([n - k, m - k]);
+      return pairs;
+    }
+    const width = m + 1;
+    const long = new Uint32Array((n + 1) * width);
+    for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) {
+      long[i * width + j] = a[i] === b[j] ? long[(i + 1) * width + j + 1] + 1 : Math.max(long[(i + 1) * width + j], long[i * width + j + 1]);
+    }
+    const pairs = [];
+    for (let i = 0, j = 0; i < n && j < m;) {
+      if (a[i] === b[j]) pairs.push([i++, j++]);
+      else if (long[(i + 1) * width + j] >= long[i * width + j + 1]) i++;
+      else j++;
+    }
+    return pairs;
+  }
+  /**
+   * `mine` and `theirs`, both written from `base`, as one text: `{ text, at }`, where `at(offset)` says where a
+   * place in `mine` is in the text that came out.
+   */
+  function merge(base, mine, theirs) {
+    const [o, a, b] = [base, mine, theirs].map((text) => text.split("\n"));
+    const inA = new Map(common(o, a)), inB = new Map(common(o, b));
+    const out = [];
+    const where = new Array(a.length + 1).fill(0);   // for each line of mine, its line in what comes out
+    let i = 0, ia = 0, ib = 0;
+    const emit = (lines, fromMine) => { for (const [k, line] of lines.entries()) { if (fromMine !== null) where[fromMine + k] = out.length; out.push(line); } };
+    while (i <= o.length) {
+      // The next line of the base that all three still have, at a place that keeps the order in both.
+      let next = i;
+      while (next < o.length && !(inA.has(next) && inB.has(next) && inA.get(next) >= ia && inB.get(next) >= ib)) next++;
+      const ja = next < o.length ? inA.get(next) : a.length, jb = next < o.length ? inB.get(next) : b.length;
+      const was = o.slice(i, next), ours = a.slice(ia, ja), other = b.slice(ib, jb);
+      const same = (x, y) => x.length === y.length && x.every((line, k) => line === y[k]);
+      if (same(ours, was)) { for (let k = ia; k < ja; k++) where[k] = out.length; emit(other, null); }
+      else if (same(other, was) || same(ours, other)) emit(ours, ia);
+      else { emit(ours, ia); emit(other, null); }
+      if (next < o.length) { where[ja] = out.length; out.push(o[next]); }
+      i = next + 1; ia = ja + 1; ib = jb + 1;
+    }
+    where[a.length] = out.length;
+    const starts = (lines) => { const at = [0]; for (const line of lines) at.push(at.at(-1) + line.length + 1); return at; };
+    const from = starts(a), to = starts(out);
+    const text = out.join("\n");
+    return { text, at: (offset) => {
+      let line = 0;
+      while (line + 1 < a.length && from[line + 1] <= offset) line++;
+      const column = offset - from[line];
+      const landed = Math.min(where[line], out.length - 1);
+      return Math.min(to[landed] + Math.min(column, (out[landed] ?? "").length), text.length);
+    } };
+  }
+
   let me = await molten.ready;
   const nameOf = (id) => (id === me.viewer.id ? "you" : me.people[id]?.name ?? "somebody");
 
   // What this viewer's role lets them do at all.
-  const asked = await molten.can([{ record: "Note", move: "write", input: { title: "x", body: "" } }, { record: "Note", move: "drop" }]);
-  const [mayWrite, mayDrop] = asked.map((a) => a.allowed || a.code !== "not_allowed");
+  const asked = await molten.can([{ record: "Note", move: "write", input: { title: "x", body: "" } }, { record: "Note", move: "drop" }, { record: "Note", move: "restore" }]);
+  const [mayWrite, mayDrop, mayRestore] = asked.map((a) => a.allowed || a.code !== "not_allowed");
   $("new").hidden = !mayWrite;
 
   const fail = (error) => { $("error").textContent = error.why ?? "That did not work."; $("error").hidden = false; };
@@ -206,6 +305,10 @@
   let editing = false;
   let dirty = false;    // what is typed is not saved yet
   let seen = null;      // the position of the open note that the form was last filled from, once it was
+  let base = "";        // the text of the open note that what is typed here was written from
+  let baseTitle = "";   // and its title then
+  let known = null;     // and how many changes the note had seen then (`rev`)
+  let saving = 0;       // saves of this page that the node has not answered yet
   let draft = null;     // a new note that nothing was typed into yet: { id, written }. Nobody else sees it.
   let timer = null;
   const form = $("write");
@@ -229,21 +332,69 @@
     if (!dirty || !note) return last;
     dirty = false;
     // A note has a title. With none typed it keeps the one it had, so that the text is never lost for want of one.
-    const title = form.title.value.trim() || note.fields.title || "Untitled note";
+    // A new note with no title is called by what it starts with.
     const body = form.body.value;
+    const title = form.title.value.trim() || note.fields.title || headline(body) || "Untitled note";
     $("state").textContent = "Saving…";
     const stamp = { title, body, edited_by: me.viewer.id, updated: Date.now() };
     // A new note is written with the first thing typed into it, and revised from then on.
     const fresh = draft?.id === note.id && !draft.written;
     if (fresh) draft.written = true;
-    return act(() => (fresh
-      ? molten.move("Note", note.id, "write", { title, body }, { optimistic: { status: "Kept", ...stamp, created: stamp.updated } })
-      : molten.move("Note", note.id, "revise", { title, body }, { optimistic: (f) => ({ ...f, ...stamp }) })))
-      .then(() => { if (!dirty && editing) $("state").textContent = "Saved"; });
+    const id = note.id;
+    // The change says which text it was written from, as that is when its turn comes. If somebody else saved
+    // since, the node refuses it: their text is put together with this one (`join`) and the two are saved.
+    return act(() => { saving++; return (fresh
+      ? molten.move("Note", id, "write", { title, body }, { optimistic: { status: "Kept", ...stamp, rev: 1, created: stamp.updated } })
+      : molten.move("Note", id, "revise", { title, body, rev: current === id ? known : null }, { optimistic: (f) => ({ ...f, ...stamp }) }))
+      .then((saved) => {
+        saving--;
+        if (current !== id) return;
+        base = body;
+        baseTitle = title;
+        known = saved.fields.rev;
+        seen = saved.position;
+        if (!dirty) { unsaved(null); if (editing) $("state").textContent = "Saved"; }
+        draw();
+      }, (error) => {
+        saving--;
+        if (fresh && draft?.id === id) draft.written = false;
+        if (current !== id) throw error;
+        // What was typed is still in the form and still unsaved.
+        dirty = true;
+        const now = rows.find((r) => r.id === id);
+        if (fresh || !now || now.fields.rev === known) { $("state").textContent = "Not saved"; throw error; }
+        draw();
+        clearTimeout(timer);
+        timer = setTimeout(save, 300);
+      }); });
+  }
+  /** What a note starts with, for a title: its first line that says something, without its Markdown marks. */
+  function headline(body) {
+    const line = body.split("\n").map((l) => l.replace(/^\s*(#{1,6}|[-*>]|\d+[.)])\s+/, "").replace(/^\[[ xX]\]\s+/, "").replace(/[*_`]/g, "").trim()).find(Boolean) ?? "";
+    return line.length > 80 ? `${line.slice(0, 79).trimEnd()}…` : line;
+  }
+  // What is typed and not saved yet is also kept in this browser tab, so that a reload in the middle of a word
+  // loses nothing: the page that opens next finds it and saves it. Only a short text fits there. Of a longer
+  // one, what is kept is what was typed since it was last saved: where that starts, where it ends, and the words.
+  const fits = (what) => JSON.stringify(what).length < 1900;
+  function unsaved(note) {
+    const fresh = !!note && draft?.id === note.id && !draft.written;
+    let what = note && { draft: { id: note.id, fresh, title: form.title.value, body: form.body.value, base } };
+    if (what && !fits(what)) {
+      const body = form.body.value;
+      let from = 0;
+      while (from < base.length && from < body.length && base[from] === body[from]) from++;
+      let tail = 0;
+      while (tail < base.length - from && tail < body.length - from && base[base.length - 1 - tail] === body[body.length - 1 - tail]) tail++;
+      what = { draft: { id: note.id, title: form.title.value, rev: known, size: base.length, from, tail, typed: body.slice(from, body.length - tail) } };
+      if (fresh || !fits(what)) what = null;
+    }
+    molten.keep(what ?? {}).catch(() => {});
   }
   form.addEventListener("input", () => {
     dirty = true;
     $("state").textContent = "";
+    unsaved(row());
     clearTimeout(timer);
     timer = setTimeout(save, 700);
   });
@@ -256,6 +407,29 @@
     form.body.value = note.fields.body;
     if (document.activeElement === form.body) form.body.setSelectionRange(selectionStart, selectionEnd);
     seen = note.position;
+    base = note.fields.body;
+    baseTitle = note.fields.title;
+    known = note.fields.rev;
+  }
+  /**
+   * Somebody else saved while this note is being written here: their changes are put into what is typed, and the
+   * cursor stays in the words it was in. With something unsaved here, the two together are saved next.
+   */
+  function join(note) {
+    const { selectionStart, selectionEnd } = form.body;
+    const merged = merge(base, form.body.value, note.fields.body);
+    form.body.value = merged.text;
+    if (document.activeElement === form.body) form.body.setSelectionRange(merged.at(selectionStart), merged.at(selectionEnd));
+    // A title that was not touched here follows theirs. One that was stays as it is typed.
+    if (form.title.value.trim() === baseTitle || form.title.value.trim() === "") form.title.value = note.fields.title;
+    base = note.fields.body;
+    baseTitle = note.fields.title;
+    known = note.fields.rev;
+    seen = note.position;
+    if (!dirty) return;
+    unsaved(note);
+    clearTimeout(timer);
+    timer = setTimeout(save, 700);
   }
 
   function show(id, { edit = false, told = false } = {}) {
@@ -293,18 +467,25 @@
   $("back").onclick = () => show(null);
   $("drop").onclick = () => {
     const note = row();
-    if (!note || !confirm(`Delete "${note.fields.title}"? It is gone for everyone.`)) return;
+    if (!note || !confirm(`Delete "${note.fields.title}"? It goes from everyone's list. An editor or admin can put it back from Deleted notes.`)) return;
     dirty = false;
+    unsaved(null);
     act(() => molten.move("Note", note.id, "drop", {}, { optimistic: (f) => ({ ...f, status: "Dropped" }) }));
     show(null);
   };
 
   /** Tick or untick the thing to tick on one line of a note, from where the note is read. */
-  function tick(note, line) {
+  function tick(note, line, retry = false) {
     const lines = note.fields.body.split("\n");
     lines[line] = lines[line].replace(/\[([ xX])\]/, (_, mark) => (mark === " " ? "[x]" : "[ ]"));
     const body = lines.join("\n");
-    act(() => molten.move("Note", note.id, "revise", { title: note.fields.title, body }, { optimistic: (f) => ({ ...f, body, edited_by: me.viewer.id, updated: Date.now() }) }));
+    act(() => molten.move("Note", note.id, "revise", { title: note.fields.title, body, rev: note.fields.rev }, { optimistic: (f) => ({ ...f, body, edited_by: me.viewer.id, updated: Date.now() }) })
+      .catch((error) => {
+        // Somebody changed the note at that moment: the same line is ticked in what they left, if it is still there.
+        const now = rows.find((r) => r.id === note.id);
+        if (retry || !now || now.fields.rev === note.fields.rev || now.fields.body.split("\n")[line] !== note.fields.body.split("\n")[line]) throw error;
+        tick(now, line, true);
+      }));
   }
 
   let met = 0;          // the position of the open note that was last looked at for somebody else's writing
@@ -318,12 +499,29 @@
     if (draft?.id !== current && !kept.some((r) => r.id === current)) { current = wide.matches && kept.length > 0 ? kept[0].id : null; editing = false; dirty = false; seen = null; met = 0; }
     document.querySelector("main").dataset.view = current ? "note" : "list";
 
-    $("list").replaceChildren(...kept.map((note) => {
+    // A long list can be searched: by what a note is called and by what it says.
+    $("find").hidden = kept.length < 8 && !$("find").value;
+    const sought = $("find").hidden ? "" : $("find").value.trim().toLowerCase();
+    const found = sought ? kept.filter((r) => `${r.fields.title}\n${r.fields.body}`.toLowerCase().includes(sought)) : kept;
+    $("unfound").hidden = found.length > 0 || kept.length === 0;
+    $("list").replaceChildren(...found.map((note) => {
       const pick = el("button", { type: "button", className: "pick", onclick: () => show(note.id) },
         el("span", { className: "title" }, note.fields.title), el("small", {}, `${nameOf(note.fields.edited_by)} · ${ago(note.fields.updated)}`));
       const li = el("li", {}, pick);
       li.dataset.note = note.fields.title;
       li.setAttribute("aria-selected", String(note.id === current));
+      if (note.pending) li.dataset.pending = "";
+      return li;
+    }));
+    // What was deleted stays findable for whoever may put it back, the latest on top.
+    const off = mayRestore ? rows.filter((r) => r.fields.status === "Dropped").sort((a, b) => b.fields.updated - a.fields.updated) : [];
+    $("off").hidden = off.length === 0;
+    $("off").firstElementChild.textContent = `Deleted notes (${off.length})`;
+    $("off").lastElementChild.replaceChildren(...off.map((note) => {
+      const back = el("button", { type: "button", onclick: () => act(() => molten.move("Note", note.id, "restore", {}, { optimistic: (f) => ({ ...f, status: "Kept" }) })) }, "Put back");
+      back.setAttribute("aria-label", `Put ${note.fields.title} back`);
+      const li = el("li", {}, el("span", { className: "grow" }, note.fields.title), back);
+      li.dataset.off = note.fields.title;
       if (note.pending) li.dataset.pending = "";
       return li;
     }));
@@ -347,19 +545,55 @@
       const theirs = !first && !note.pending && note.position > met && note.fields.edited_by !== me.viewer.id;
       if (theirs) meet(note);
       met = Math.max(met, note.position);
-      if (first || (!dirty && !note.pending && note.position !== seen)) fill(note);
+      // The form follows the note: filled when it is opened, and from then on whatever anybody else saved is put
+      // into what is typed here.
+      if (first) fill(note);
+      else if (saving === 0 && !note.pending && note.position !== seen) join(note);
     }
     const other = editing && also?.note === note.id ? me.people[also.who]?.name ?? "Somebody" : null;
     $("also").hidden = !other;
-    $("also").textContent = other ? `${other} is writing in this note too. Whoever saves last replaces what the other wrote.` : "";
+    $("also").textContent = other ? `${other} is writing in this note too. What you both write is put together.` : "";
     if (!editing) {
       $("title").textContent = note.fields.title;
       $("by").textContent = `Last edited by ${nameOf(note.fields.edited_by)}, ${ago(note.fields.updated)}`;
-      $("body").replaceChildren(...(note.fields.body.trim() ? markdown(note.fields.body, mayWrite && !note.pending ? (line) => tick(note, line) : null) : [el("p", { className: "quiet" }, "Nothing is written here yet.")]));
+      // A note that is called after its first line would say that line twice: under its title it is left out.
+      // The line is emptied, not taken away, so that every other line keeps its number for what is ticked.
+      const said = note.fields.body.split("\n");
+      const top = said.findIndex((line) => line.trim() !== "");
+      if (top >= 0 && headline(said[top]) === note.fields.title && said.slice(top + 1).some((line) => line.trim() !== "")) said[top] = "";
+      $("body").replaceChildren(...(note.fields.body.trim() ? markdown(said.join("\n"), mayWrite && !note.pending ? (line) => tick(note, line) : null) : [el("p", { className: "quiet" }, "Nothing is written here yet.")]));
     }
   }
 
-  molten.watch("Note", (now) => { rows = now; loaded = true; draw(); });
+  /** What was typed before a reload and never saved: the note is opened to write in again, and it is saved. */
+  async function recover() {
+    const left = (await molten.kept().catch(() => null))?.draft;
+    if (!left || typeof left.id !== "string" || !mayWrite) return;
+    const note = rows.find((r) => r.id === left.id);
+    if (typeof left.typed === "string") {
+      // Of a long note only what was typed was kept. It goes back where it was, if the note is still the text it
+      // was typed into.
+      const was = note?.fields.body;
+      if (!note || note.fields.rev !== left.rev || was.length !== left.size || !(left.from + left.tail <= was.length)) return unsaved(null);
+      left.base = was;
+      left.body = was.slice(0, left.from) + left.typed + was.slice(was.length - left.tail);
+    }
+    if (note ? note.fields.status !== "Kept" : !left.fresh) return unsaved(null);
+    if (note && note.fields.body === left.body && (left.title.trim() === "" || note.fields.title === left.title.trim())) return unsaved(null);
+    if (!note) draft = { id: left.id, written: false };
+    show(left.id, { edit: true });
+    form.title.value = left.title;
+    form.body.value = note ? merge(left.base ?? "", left.body, note.fields.body).text : left.body;
+    dirty = true;
+    save();
+  }
+  molten.watch("Note", (now) => {
+    rows = now;
+    const first = !loaded;
+    loaded = true;
+    draw();
+    if (first) recover();
+  });
   // Somebody who joined the forge after this page was opened is called by their name.
   molten.onPeople((now) => { me = now; draw(); });
   // Back, or a row of the widget pressed while this page is open: another note, or the list.
@@ -369,6 +603,7 @@
     show(at || null, { told: true });
   });
   wide.addEventListener("change", draw);
+  $("find").addEventListener("input", draw);
   // "3 min ago" goes on counting.
   setInterval(() => { if (!editing) draw(); }, 60_000);
   // What is typed and not saved yet is saved when the page is left.

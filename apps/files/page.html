@@ -176,14 +176,15 @@
   let me = await molten.ready;
 
   // ---- What a file may be
-  const MOST = 8 * 1024 * 1024;     // a file, as files.blood has it
-  const PIECE = 700_000;            // the bytes of one Part
+  const MOST = molten.fileLimit;    // a file: 8 MiB, which the node keeps and files.blood says too
+  const MOST_SAID = `${(Math.floor(MOST / 10_000) / 100).toFixed(2)} MB (8 MiB)`;
+  const AT_ONCE = 3;                // how many files are on their way at a time
   const WHOLE = 32_000;             // a text file this small is kept in its record, where an agent reads it
   const TEXTY = /^(text\/|application\/(json|xml|yaml|x-yaml|javascript|x-sh|toml|sql)\b)/;
   const TEXT_ENDS = new Set(["txt", "md", "markdown", "csv", "tsv", "json", "yaml", "yml", "toml", "xml", "html", "htm", "css", "js", "mjs", "ts", "tsx", "jsx", "py", "rb", "rs", "go", "java", "c", "h", "cpp", "sh", "sql", "log", "ini", "conf", "env", "blood", "svg"]);
   const ending = (name) => (/\.([A-Za-z0-9]{1,8})$/.exec(name)?.[1] ?? "").toLowerCase();
   const isMarkdown = (f) => f.kind === "text/markdown" || ["md", "markdown"].includes(ending(f.name));
-  const isText = (f) => (TEXTY.test(f.kind) && f.kind !== "image/svg+xml") || (TEXT_ENDS.has(ending(f.name)) && !f.kind.startsWith("image/")) || (f.parts === 0 && f.size > 0);
+  const isText = (f) => (TEXTY.test(f.kind) && f.kind !== "image/svg+xml") || (TEXT_ENDS.has(ending(f.name)) && !f.kind.startsWith("image/")) || (f.parts === 0 && !f.bytes && f.size > 0);
   /** How a file can be looked at here: the page is in a frame of its own, so nothing it shows can reach Molten. */
   function showsAs(f) {
     if (f.kind.startsWith("image/")) return "image";
@@ -194,6 +195,8 @@
     if (isText(f)) return "text";
     return "none";
   }
+  /** How many bytes a file has: what the node counted, if it keeps them, and else what its record says. */
+  const sizeOf = (f) => f.bytes?.size ?? f.size;
   const sized = (n) => n < 1000 ? `${n} B` : n < 1_000_000 ? `${(n / 1000).toFixed(n < 10_000 ? 1 : 0)} kB` : `${(n / 1_000_000).toFixed(1)} MB`;
   const DAY = 86_400_000;
   function when(ms) {
@@ -216,7 +219,7 @@
   const mayChange = (row) => mayOrganise || (mayAdd && row.fields.owner === me.viewer.id);
   $("upload").hidden = !mayAdd;
   $("new-folder").hidden = !mayOrganise;
-  $("limit").textContent = mayAdd ? "A file can be up to 8 MB." : "";
+  $("limit").textContent = mayAdd ? `A file can be up to ${MOST_SAID}.` : "";
 
   /** What went wrong, for a person: with no connection the node said nothing, and the shell's own words are no help. */
   const why = (error) => (error?.code === "offline" ? "That did not go through. Check your connection and try again." : error?.why ?? String(error?.message ?? "That did not work."));
@@ -321,7 +324,7 @@
 
   function fileRow(row) {
     const f = row.fields;
-    const about = [sized(f.size), who(f.owner), when(f.created)];
+    const about = [sized(sizeOf(f)), who(f.owner), when(f.created)];
     if ($("find").value.trim() && at !== TRASH) about.unshift(pathOf(placed(f.folder)));
     const words = el("span", { className: "words" }, el("span", { className: "name", textContent: f.name }), el("small", { textContent: about.join(" · ") }));
     const li = el("li", {}, el("button", { className: "open", onclick: () => view(row.id) }, el("span", { className: "kind", textContent: ending(f.name).slice(0, 4) || "file" }), words));
@@ -343,7 +346,7 @@
     $("empty").hidden = !nothing;
     $("empty").textContent = find ? "No file has that in its name." : at === TRASH ? "Nothing is deleted." : at !== "" ? (mayAdd ? "This folder is empty. Drop files here, or press Upload." : "This folder is empty.") : mayAdd ? "Nothing here yet. Drop files on this page, or press Upload." : "Nothing here yet.";
     const all = kept();
-    $("total").textContent = `${all.length === 1 ? "1 file" : `${all.length} files`} · ${sized(all.reduce((sum, r) => sum + r.fields.size, 0))}`;
+    $("total").textContent = `${all.length === 1 ? "1 file" : `${all.length} files`} · ${sized(all.reduce((sum, r) => sum + sizeOf(r.fields), 0))}`;
     const gone = deleted().length;
     $("trash-link").hidden = gone === 0 || at === TRASH;
     $("trash-link").textContent = `Deleted (${gone})`;
@@ -517,11 +520,6 @@
   $("new-folder").onclick = newFolder;
 
   // ---- Bytes, in and out
-  function toBase64(bytes) {
-    let binary = "";
-    for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
-    return btoa(binary);
-  }
   function fromBase64(text) {
     const binary = atob(text);
     const bytes = new Uint8Array(binary.length);
@@ -529,13 +527,16 @@
     return bytes;
   }
   const blobs = new Map(); // file id -> Promise<Blob>, for the files that were looked at last
-  /** A file's bytes as a Blob of its type. `said(done, of)` hears how many parts have come. */
+  /** A file's bytes as a Blob of its type. `said(done, of)` hears how much of it has come. */
   function bytesOf(row, said = () => {}) {
-    const key = `${row.id}:${row.fields.size}:${row.fields.parts}:${row.fields.parts === 0 ? row.position : 0}`;
+    const key = `${row.id}:${row.fields.size}:${row.fields.parts}:${row.fields.bytes?.hash ?? (row.fields.parts === 0 ? row.position : 0)}`;
     if (blobs.has(key)) return blobs.get(key);
     const reading = (async () => {
       const f = row.fields;
+      // The node keeps the bytes, and the shell fetches them: this page reaches no server.
+      if (f.bytes) return molten.file("File", row.id, { type: f.kind || "application/octet-stream", onProgress: said });
       if (f.parts === 0) return new Blob([f.text], { type: f.kind || "text/plain" });
+      // A file from when bytes were kept in pieces.
       const pieces = [];
       for (let n = 0; n < f.parts; n++) {
         said(n, f.parts);
@@ -559,8 +560,8 @@
     });
   }
 
-  const queue = []; // { file, folder, li }
-  let sendingNow = false;
+  const queue = []; // { file, folder, li }: the files that wait their turn
+  let going = 0;    // how many are on their way
   function enqueue(list) {
     if (!mayAdd) return note("You can look at and download files here, not add them.");
     if (at === TRASH) return note("Go back to Files to add files.");
@@ -569,46 +570,43 @@
       li.dataset.sending = file.name;
       $("queue").append(li);
       const entry = { file, folder: at, li };
-      if (file.size > MOST) refuse(entry, `${file.name} is ${sized(file.size)}. A file can be up to 8 MB.`);
+      if (file.size > MOST) refuse(entry, `${file.name} is ${(Math.ceil(file.size / 10_000) / 100).toFixed(2)} MB. A file can be up to ${MOST_SAID}.`);
       else wait(entry);
     }
-    if (!sendingNow) sendAll();
-    else titled();
+    sendMore();
   }
   /** The panel says what is in it: files on their way, or only ones that did not go. */
   function titled() {
     $("sending").hidden = $("queue").children.length === 0;
-    $("sending-title").textContent = sendingNow || queue.length > 0 ? "Uploading" : "Not uploaded";
+    $("sending-title").textContent = going + queue.length > 0 ? "Uploading" : "Not uploaded";
   }
   /** Put a file in line, with a bar for how far it is. */
   function wait(entry) {
     entry.bar = el("progress", { max: 1, value: 0 });
+    entry.far = el("small", { className: "quiet", textContent: sized(entry.file.size) });
     delete entry.li.dataset.failed;
-    entry.li.replaceChildren(el("span", { className: "name", textContent: entry.file.name }), el("small", { className: "quiet", textContent: sized(entry.file.size) }), entry.bar);
+    entry.li.replaceChildren(el("span", { className: "name", textContent: entry.file.name }), entry.far, entry.bar);
     queue.push(entry);
   }
   /** Say why a file did not go. One that may go another time, as when the connection was lost, can be tried again. */
   function refuse(entry, reason, again = false) {
     entry.li.dataset.failed = "";
     const acts = el("span", { className: "acts" });
-    if (again) acts.append(el("button", { className: "plain", textContent: "Try again", onclick: () => { wait(entry); if (!sendingNow) sendAll(); else titled(); } }));
+    if (again) acts.append(el("button", { className: "plain", textContent: "Try again", onclick: () => { wait(entry); sendMore(); } }));
     acts.append(el("button", { className: "plain", textContent: "Dismiss", onclick: () => { entry.li.remove(); titled(); } }));
     entry.li.replaceChildren(el("span", { className: "name", textContent: entry.file.name }), acts, el("span", { className: "error", textContent: reason }));
   }
-  async function sendAll() {
-    sendingNow = true;
-    titled();
-    while (queue.length > 0) {
+  /** Start on the files that wait, a few at a time. */
+  function sendMore() {
+    while (going < AT_ONCE && queue.length > 0) {
       const entry = queue.shift();
-      try {
-        await send(entry);
-        entry.li.remove();
-      } catch (error) {
+      going++;
+      send(entry).then(() => entry.li.remove(), (error) => {
         const offline = error?.code === "offline" || !error?.status;
-        refuse(entry, offline ? "Could not upload. Check your connection." : why(error), true);
-      }
+        // What the node will not take as it is (too large, not this viewer's to add) will not go at another try.
+        refuse(entry, offline ? "Could not upload. Check your connection." : why(error), offline || error.status >= 500 || error.status === 409);
+      }).finally(() => { going--; sendMore(); });
     }
-    sendingNow = false;
     titled();
   }
   /** A name for a new file that no file in its folder has: "notes.md", then "notes (2).md". */
@@ -621,30 +619,35 @@
     claimed.add(`${folder}/${made.toLowerCase()}`);
     return made;
   }
+  /**
+   * Send one file. It is one move, bytes and all, so a file is there whole or not at all. The id and the name are
+   * found once: another try is the same file and not one more, and if the first try did arrive, that is said by
+   * its record being there (`record_exists`).
+   */
   async function send(entry) {
-    const { file, folder, bar } = entry;
-    // The name is found once, so that another try is the same file and not one more.
+    const { file, folder, bar, far } = entry;
     const name = (entry.name ??= free(file.name.slice(0, 120) || "file", folder));
-    const bytes = new Uint8Array(await file.arrayBuffer());
+    const id = (entry.id ??= molten.newId());
+    if (rowOf(id)) return;
     const kind = file.type || (isMarkdown({ kind: "", name }) ? "text/markdown" : "");
-    const about = { kind, name, parts: 1, size: bytes.length };
-    if (bytes.length <= WHOLE && isText({ ...about, parts: 1 })) {
-      // A small text file is kept whole in its record, if it is text all the way through.
+    const there = (error) => { if (error?.code !== "record_exists") throw error; };
+    if (file.size <= WHOLE && isText({ kind, name, parts: 1, size: file.size })) {
+      // A small text file is kept whole in its record, where an agent reads it, if it is text all the way through.
+      const bytes = new Uint8Array(await file.arrayBuffer());
       let text = null;
-      try { text = new TextDecoder("utf-8", { fatal: true }).decode(bytes); } catch { /* it has parts like any other */ }
+      try { text = new TextDecoder("utf-8", { fatal: true }).decode(bytes); } catch { /* it is sent as bytes like any other */ }
       if (text !== null && new TextEncoder().encode(text).length === bytes.length) {
-        await molten.move("File", molten.newId(), "write", { name, folder, kind, text });
+        await molten.move("File", id, "write", { name, folder, kind, text }).catch(there);
         return;
       }
     }
-    const id = molten.newId();
-    const parts = Math.ceil(bytes.length / PIECE);
-    await molten.move("File", id, "begin", { name, folder, kind, size: bytes.length, parts });
-    for (let n = 0; n < parts; n++) {
-      await molten.move("Part", `${id}.${n}`, "put", { file: id, n, data: toBase64(bytes.subarray(n * PIECE, (n + 1) * PIECE)) });
-      bar.value = (n + 1) / parts;
-    }
-    await molten.move("File", id, "finish", {});
+    await molten.upload("File", id, file, {
+      input: { name, folder, kind, size: file.size },
+      onProgress: (sent, of) => {
+        bar.value = of > 0 ? sent / of : 1;
+        far.textContent = sent < of ? `${sized(sent)} of ${sized(of)}` : sized(of);
+      },
+    }).catch(there);
   }
   $("upload").onclick = () => $("picker").click();
   $("picker").onchange = () => { enqueue([...$("picker").files]); $("picker").value = ""; };
@@ -762,7 +765,7 @@
     if (!row || row.fields.status === "Sending") return closeViewer();
     const f = row.fields;
     $("viewer-name").textContent = f.name;
-    $("viewer-about").textContent = [f.kind || "file", sized(f.size), `added by ${who(f.owner)}`, when(f.created), f.status === "Trashed" ? "deleted" : pathOf(placed(f.folder))].join(" · ");
+    $("viewer-about").textContent = [f.kind || "file", sized(sizeOf(f)), `added by ${who(f.owner)}`, when(f.created), f.status === "Trashed" ? "deleted" : pathOf(placed(f.folder))].join(" · ");
     const gone = f.status === "Trashed";
     $("v-rename").hidden = $("v-move").hidden = $("v-delete").hidden = gone || !mayChange(row);
     $("v-restore").hidden = !gone || !mayChange(row);
@@ -782,7 +785,7 @@
     $("v-delete").onclick = async () => { await trash(row); closeViewer(); };
 
     // The bytes are drawn once for each state of them: a new name or folder draws nothing again.
-    const state = lost ? `${row.id}:gone` : `${row.id}:${f.size}:${f.parts === 0 ? row.position : 0}`;
+    const state = lost ? `${row.id}:gone` : `${row.id}:${f.size}:${f.bytes?.hash ?? (f.parts === 0 ? row.position : 0)}`;
     if (showing === state) return;
     showing = state;
     const as = lost ? "gone" : showsAs(f);

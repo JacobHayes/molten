@@ -15,6 +15,8 @@ const APP = /^[a-z][a-z0-9_-]{0,63}$/;
 const ID = /^[A-Za-z0-9_.~-]{1,96}$/;
 /** A place in an app, which a page says and the address holds: a short text on one line. */
 const AT = /^[^\u0000-\u001f\u007f]{0,200}$/;
+/** The most bytes of one file: what the node keeps for a record, and what the gateway passes on. */
+export const FILE_MOST = 8 * 1024 * 1024;
 /** Molten's own automaton, where forges, runs and connections are kept. */
 export const SYSTEM = "molten_system";
 
@@ -138,6 +140,11 @@ export class Host {
       return {};
     };
     ops.save = (file) => save(file ?? {});
+    // A record's file: a page in a frame reaches no server, so the shell sends and fetches the bytes for it, for
+    // this app alone and as the viewer. `sub` hears how far it is: `{ sent, of }`.
+    const far = (sub) => (sub === undefined || sub === null ? null : (sent, of) => emit({ sub, sent, of }));
+    ops.upload = ({ record, id, data, input, sub }) => this.#upload(app, { record, id, data, input }, far(sub));
+    ops.file = ({ record, id, sub }) => this.#file(app, check("the record", RECORD, record), check("the id", ID, id), far(sub));
     // What the shell says of the frame itself, as it changes: `ctx.follow` names what there is to hear.
     const follow = { ...ctx.follow };
     ops.follow = ({ what, sub }) => {
@@ -332,6 +339,90 @@ export class Host {
         const lost = error instanceof TypeError || error.status === 502 || error.status === 503;
         if (!lost || attempt === 3) throw error instanceof TypeError ? { status: 0, code: "offline", why: "the move could not be sent" } : error;
         await sleep(400 * 2 ** attempt);
+      }
+    }
+  }
+
+  /**
+   * Send the bytes of a record's file, which makes the record's one move that takes a file, with `input` as what
+   * else that move takes. The node gives an address for this one file under one key (docs/shell.md, "Files"), so
+   * sending it again after no answer came is the same move, made at most once.
+   */
+  async #upload(app, { record, id, data, input }, said) {
+    const path = `${at(check("the record", RECORD, record), check("the id", ID, id))}/$value`;
+    const body = data instanceof Blob ? data : data instanceof ArrayBuffer || ArrayBuffer.isView(data) || typeof data === "string" ? new Blob([data]) : null;
+    if (body === null) throw { status: 400, code: "bad_input", why: "there is no file to send" };
+    const count = (n) => n.toLocaleString("en-US");
+    const tooLarge = (most) => ({ status: 413, code: "too_large", why: `A file has ${count(most)} bytes at most${most === FILE_MOST ? " (8 MiB)" : ""}, and this one has ${count(body.size)}.` });
+    if (body.size > FILE_MOST) throw tooLarge(FILE_MOST);
+    const pass = await this.request(app, "POST", path, { body: { input: input ?? {} }, key: MoltenBridge.randomId() }).catch((error) => {
+      throw error instanceof TypeError ? { status: 0, code: "offline", why: "the file could not be sent" } : error;
+    });
+    // The record's own limit, where its app set one below the node's.
+    if (body.size > Number(pass.most_bytes ?? FILE_MOST)) throw tooLarge(Number(pass.most_bytes));
+    // With what the bytes come to, the node takes nothing that changed on the way. Only a secure page can say it.
+    const sum = crypto.subtle ? btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest("SHA-256", await body.arrayBuffer())))) : null;
+    const put = () => new Promise((resolve, reject) => {
+      // A request of this kind says how much of it has gone, which `fetch` does not.
+      const xhr = new XMLHttpRequest();
+      xhr.open("PUT", `/api/automatons/${app}/${path}`);
+      xhr.setRequestHeader("Authorization", pass.headers.authorization);
+      xhr.setRequestHeader("Idempotency-Key", pass.headers["idempotency-key"]);
+      xhr.setRequestHeader("Content-Type", "application/octet-stream");
+      if (sum) xhr.setRequestHeader("Repr-Digest", `sha-256=:${sum}:`);
+      if (said) xhr.upload.onprogress = (event) => said(Math.min(event.loaded, body.size), body.size);
+      xhr.onerror = xhr.onabort = xhr.ontimeout = () => reject(new TypeError("no answer"));
+      xhr.onload = () => {
+        let answer = null;
+        try { answer = JSON.parse(xhr.responseText); } catch { /* it said nothing that reads */ }
+        if (xhr.status >= 200 && xhr.status < 300 && answer) resolve(answer);
+        else reject({ status: xhr.status, code: answer?.code ?? "refused", why: answer?.why ?? answer?.error ?? `the node answered ${xhr.status}` });
+      };
+      xhr.send(body);
+    });
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const made = row(await put());
+        said?.(body.size, body.size);
+        const feed = this.#feeds.get(`${app}/${record}`);
+        if (made.fields) feed?.take([made]);
+        return made;
+      } catch (error) {
+        const lost = error instanceof TypeError || error.status === 502 || error.status === 503;
+        if (!lost || attempt === 2) throw error instanceof TypeError ? { status: 0, code: "offline", why: "the file could not be sent" } : error;
+        await sleep(500 * 2 ** attempt);
+      }
+    }
+  }
+
+  /** The bytes of a record's file as a Blob, as the viewer may read them. The node says no type for them. */
+  async #file(app, record, id, said) {
+    for (let attempt = 0; ; attempt++) {
+      let answer;
+      try {
+        answer = await fetch(`/api/automatons/${app}/${at(record, id)}/$value`, { headers: { Authorization: `Bearer ${await this.#session.tokenFor(app)}` } });
+        if (answer.status === 401 && attempt === 0) {
+          this.#session.forget(app);
+          continue;
+        }
+        if (!answer.ok) {
+          const no = await answer.json().catch(() => null);
+          throw { status: answer.status, code: no?.code ?? "refused", why: no?.why ?? no?.error ?? `the node answered ${answer.status}` };
+        }
+        if (!said || !answer.body) return await answer.blob();
+        const of = Number(answer.headers.get("Content-Length")) || 0;
+        const pieces = [];
+        let got = 0;
+        for (const reader = answer.body.getReader(); ;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          pieces.push(value);
+          got += value.length;
+          said(got, Math.max(of, got));
+        }
+        return new Blob(pieces, { type: "application/octet-stream" });
+      } catch (error) {
+        throw error instanceof TypeError ? { status: 0, code: "offline", why: "the file could not be read" } : error;
       }
     }
   }

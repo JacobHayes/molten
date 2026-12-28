@@ -1,6 +1,8 @@
 // The Files app end to end, in real browsers without a head, on a stack of its own where a forge installed Files
-// from the catalog: files go in by the picker and by being dropped, in one part and in several, and come out the
-// same bytes; a file too large is not sent; folders, renaming, moving, deleting and bringing back; what each role
+// from the catalog: files go in by the picker and by being dropped, a picture and files of several megabytes up to
+// the most there may be, as bytes that the node keeps, and come out the same bytes through the gateway and in the
+// page; a file too large is not sent, and one that could not be sent leaves nothing and goes at another try; a
+// file that was kept in pieces still opens; folders, renaming, moving, deleting and bringing back; what each role
 // may do, on the screen and at the node; each kind of preview; a small text file that an agent writes is read by
 // people and the other way round; another app's page and the widget on the home screen open a file by its
 // reference; a phone in the dark has it all within its width; and the open folder and file are in the address, so
@@ -17,6 +19,7 @@ import { deflateSync } from "node:zlib";
 import { chromium } from "playwright";
 import { raise, until } from "./dev.mjs";
 
+const MOST = 8 * 1024 * 1024;
 const shots = process.env.MOLTEN_SHOTS;
 if (shots) mkdirSync(shots, { recursive: true });
 const up = await raise({ port: Number(process.env.MOLTEN_E2E_PORT ?? 18050), templates: ["chores"] });
@@ -65,8 +68,10 @@ const NOTES = "# Trip notes\n\nBring **boots** and a map.\n\n- tent\n- stove\n\n
 const sent = {
   "notes.md": { name: "notes.md", mimeType: "text/markdown", buffer: Buffer.from(NOTES) },
   "harbour.png": { name: "harbour.png", mimeType: "image/png", buffer: png(640, 420) },
-  // Larger than one part, and than what the gateway takes in one request.
+  // Megabytes each, and the last is as large as a file may be.
   "big-photo.png": { name: "big-photo.png", mimeType: "image/png", buffer: png(1000, 800, true) },
+  "survey.bin": { name: "survey.bin", mimeType: "application/octet-stream", buffer: randomBytes(5_300_000) },
+  "full.bin": { name: "full.bin", mimeType: "", buffer: randomBytes(MOST) },
   "ticket.pdf": { name: "ticket.pdf", mimeType: "application/pdf", buffer: PDF },
   "voice.wav": { name: "voice.wav", mimeType: "audio/wav", buffer: wav() },
   "archive.bin": { name: "archive.bin", mimeType: "application/octet-stream", buffer: randomBytes(3000) },
@@ -102,6 +107,11 @@ async function saved(page) {
   const [download] = await Promise.all([page.waitForEvent("download"), stage(page).locator("#v-download").click()]);
   return { name: download.suggestedFilename(), bytes: readFileSync(await download.path()) };
 }
+/** A file's bytes as the gateway gives them to somebody, or the status it refused them with. */
+async function kept(id, token = up.person(up.ada)) {
+  const answer = await fetch(`${up.stack.url.gateway}/api/automatons/${up.app}/tdata/File('${id}')/$value`, { headers: { Authorization: `Bearer ${token}` } });
+  return answer.ok ? Buffer.from(await answer.arrayBuffer()) : answer.status;
+}
 const fits = async (page) => (await frame(page)).evaluate(() => document.documentElement.scrollWidth <= innerWidth);
 
 try {
@@ -113,18 +123,67 @@ try {
   await openFiles(ada);
   await stage(ada).locator("#empty").waitFor();
   await shot(ada, "01-empty");
-  await stage(ada).locator("#picker").setInputFiles([...Object.values(sent), { name: "too-big.bin", mimeType: "application/octet-stream", buffer: randomBytes(8 * 1024 * 1024 + 1) }]);
-  for (const name of Object.keys(sent)) await row(ada, name).waitFor({ timeout: 60_000 });
+  await stage(ada).locator("#picker").setInputFiles([...Object.values(sent), { name: "too-big.bin", mimeType: "application/octet-stream", buffer: randomBytes(MOST + 1) }]);
+  for (const name of Object.keys(sent)) await row(ada, name).waitFor({ timeout: 90_000 });
   // The one that is too large is said to be, and nothing of it was sent.
   await stage(ada).locator('[data-sending="too-big.bin"][data-failed]').waitFor();
   assert.equal(await row(ada, "too-big.bin").count(), 0);
-  const all = async (record, token = up.person(up.ada)) => (await up.ask(token, "GET", `tdata/${record}?$top=500&$select=${record === "Part" ? "file,n" : "name,status,parts,size,kind,folder,owner"}`, undefined, up.app)).rows;
-  assert.ok(!(await all("File")).some((r) => r.fields.name === "too-big.bin"), "no record was made for a file that is too large");
+  const all = async (record, token = up.person(up.ada)) => (await up.ask(token, "GET", `tdata/${record}?$top=500&$select=${record === "Part" ? "file,n" : "name,status,parts,size,kind,folder,owner,bytes"}`, undefined, up.app)).rows;
+  const named = async (name) => (await all("File")).filter((r) => r.fields.name === name);
+  assert.equal((await named("too-big.bin")).length, 0, "no record was made for a file that is too large");
   await shot(ada, "02-files");
-  const big = (await all("File")).find((r) => r.fields.name === "big-photo.png");
-  assert.ok(big.fields.parts > 1, "a file larger than one part is in several");
-  assert.equal(big.fields.size, sent["big-photo.png"].buffer.length);
-  step("files go in by the picker, small and in several parts, and one that is too large is not sent");
+  // The browser sent the bytes themselves, and the node keeps them: what the gateway gives back is what went in.
+  for (const name of ["harbour.png", "big-photo.png", "survey.bin", "full.bin"]) {
+    const [file] = await named(name);
+    assert.equal(file.fields.status, "Kept");
+    assert.equal(file.fields.bytes.size, sent[name].buffer.length, `${name} is kept with every byte`);
+    assert.equal(file.fields.bytes.hash, sha(sent[name].buffer));
+    assert.equal(sha(await kept(file.id)), sha(sent[name].buffer), `${name} comes back through the gateway as it went in`);
+  }
+  assert.equal((await all("Part")).length, 0, "and nothing is kept in pieces");
+  // A small text file is still its record, for an agent to read.
+  assert.equal((await named("notes.md"))[0].fields.bytes, null);
+  step("a picture and files of megabytes go in by the picker as bytes the node keeps, and one that is too large is not sent");
+
+  // ---- What a page asks the shell for: how far a file is, and what is refused
+  const asked = await (await frame(ada)).evaluate(async (most) => {
+    const said = [];
+    const bytes = crypto.getRandomValues(new Uint8Array(60_000));
+    const made = await molten.upload("File", molten.newId(), new Blob([bytes]), { input: { name: "asked.bin", folder: "", kind: "", size: bytes.length }, onProgress: (sent, of) => said.push([sent, of]) });
+    const back = new Uint8Array(await (await molten.file("File", made.id, { type: "x/y" })).arrayBuffer());
+    const refused = (work) => work.then(() => "made", (error) => error.code);
+    return {
+      size: made.fields.bytes.size, last: said.at(-1), rising: said.every(([sent], i) => i === 0 || sent >= said[i - 1][0]),
+      same: back.length === bytes.length && back.every((b, i) => b === bytes[i]),
+      large: await refused(molten.upload("File", molten.newId(), new Blob([new Uint8Array(most + 1)]), { input: { name: "large.bin", folder: "", kind: "", size: 0 } })),
+      unnamed: await refused(molten.upload("File", molten.newId(), "x", { input: { name: "", folder: "", kind: "", size: 1 } })),
+      missing: await molten.file("File", molten.newId()).then(() => 200, (error) => error.status),
+      other: await refused(molten.upload("Folder", molten.newId(), "x")),
+    };
+  }, MOST);
+  assert.equal(asked.size, 60_000);
+  assert.deepEqual(asked.last, [60_000, 60_000], "the page hears how far a file is, to its end");
+  assert.ok(asked.rising && asked.same, "and reads back what it sent");
+  assert.equal(asked.large, "too_large", "the shell sends nothing of a file over the limit");
+  assert.notEqual(asked.unnamed, "made", "the app's own move decides what a file may be");
+  assert.equal(asked.missing, 404);
+  assert.notEqual(asked.other, "made", "and a record type without a file takes none");
+  assert.equal((await named("large.bin")).length + (await named("")).length, 0);
+  step("a page sends and reads a file through the shell, hears how far it is, and is refused what is too large");
+
+  // ---- A file from when bytes were kept in pieces
+  const pieces = [randomBytes(900), randomBytes(700)];
+  up.fine(await up.move(up.person(up.ada), "File", "in-pieces", "begin", { name: "old-way.bin", folder: "", kind: "", size: 1600, parts: 2 }, up.app), "beginning a file in pieces");
+  for (const [n, piece] of pieces.entries()) up.fine(await up.move(up.person(up.ada), "Part", `in-pieces.${n}`, "put", { file: "in-pieces", n, data: piece.toString("base64") }, up.app), "putting a piece");
+  up.fine(await up.move(up.person(up.ada), "File", "in-pieces", "finish", {}, up.app), "finishing it");
+  await row(ada, "old-way.bin").locator(".open").click();
+  assert.equal(sha((await saved(ada)).bytes), sha(Buffer.concat(pieces)), "a file that was kept in pieces is still read");
+  await stage(ada).locator("#close").click();
+  await menu(ada, row(ada, "old-way.bin"));
+  await pick(ada, "Delete");
+  await menu(ada, row(ada, "asked.bin"));
+  await pick(ada, "Delete");
+  step("a file that was kept in pieces still opens");
 
   await row(ada, "big-photo.png").locator(".open").click();
   await until("the large picture being drawn", () => stage(ada).locator("#shown img").evaluate((img) => img.naturalWidth === 1000).catch(() => false));
@@ -139,7 +198,7 @@ try {
   assert.equal(back.name, "big-photo.png");
   assert.equal(sha(back.bytes), sha(sent["big-photo.png"].buffer), "what comes out is what went in");
   await stage(ada).locator("#close").click();
-  step("a file of several parts is shown and downloads as the same bytes");
+  step("a large picture is shown and downloads as the same bytes");
 
   // ---- Each kind of preview
   await row(ada, "harbour.png").locator(".open").click();
@@ -169,6 +228,11 @@ try {
   await stage(ada).locator("#next").click();
   await stage(ada).locator("#viewer-name", { hasText: "big-photo.png" }).waitFor();
   await stage(ada).locator("#close").click();
+  for (const name of ["survey.bin", "full.bin"]) {
+    await row(ada, name).locator(".open").click();
+    assert.equal(sha((await saved(ada)).bytes), sha(sent[name].buffer), `${name} downloads as it went in`);
+    await stage(ada).locator("#close").click();
+  }
   step("pictures, Markdown, sound and PDFs are shown in the page, and a file with no preview offers its download");
 
   // ---- Dropped files, folders, renaming and moving
@@ -230,6 +294,19 @@ try {
   await row(ada, "empty.txt").locator(".open").click();
   await stage(ada).locator('#shown[data-as="text"] .none').waitFor();
   await stage(ada).locator("#close").click();
+  // The bytes of a file do not arrive: nothing of it is kept, seen or not, and another try makes it once.
+  const lose = (route) => (route.request().method() === "PUT" ? route.abort() : route.continue());
+  await ada.route("**/api/automatons/**", lose);
+  const chart = { name: "chart.bin", mimeType: "application/octet-stream", buffer: randomBytes(1_200_000) };
+  await stage(ada).locator("#picker").setInputFiles(chart);
+  await stage(ada).locator('[data-sending="chart.bin"][data-failed]').waitFor({ timeout: 60_000 });
+  assert.equal((await named("chart.bin")).length, 0, "a file that did not arrive left no record");
+  await ada.unroute("**/api/automatons/**", lose);
+  await stage(ada).locator('[data-sending="chart.bin"]').getByRole("button").first().click();
+  await row(ada, "chart.bin").waitFor({ timeout: 60_000 });
+  const charts = await named("chart.bin");
+  assert.equal(charts.length, 1);
+  assert.equal(sha(await kept(charts[0].id)), sha(chart.buffer));
   await stage(ada).locator("#find").fill("harb");
   await row(ada, "harbour.png").waitFor();
   assert.equal(await stage(ada).locator("#list > li").count(), 1, "finding by name looks in every folder");
@@ -254,6 +331,8 @@ try {
   const notes = (await all("File")).find((r) => r.fields.name === "trip-notes.md");
   assert.equal(await tries(bo, "File", null, "write", { name: "x.txt", folder: "", kind: "text/plain", text: "x" }), 403, "and the node refuses a viewer what the page does not offer");
   assert.equal(await tries(bo, "File", notes.id, "trash", {}), 403);
+  assert.equal(await (await frame(bo)).evaluate(() => molten.upload("File", molten.newId(), "x", { input: { name: "bo.bin", folder: "", kind: "", size: 1 } }).then(() => "made", (error) => error.status)), 403, "nor does it take a file from a viewer");
+  assert.equal((await named("bo.bin")).length, 0);
 
   const cy = await joins("participant", "Cy");
   await openFiles(cy);

@@ -21,6 +21,8 @@
 // What every page may ask of the shell, since a page in a frame cannot do it itself:
 //   molten.copy(text);                                     // onto the clipboard, from a press
 //   molten.save({ name: "notes.csv", data: text });        // a download
+//   await molten.upload("Photo", id, file, { input: { title }, onProgress: (sent, of) => {} });  // a record's file, up
+//   const blob = await molten.file("Photo", id, { type: "image/png" });   // to 8 MiB (molten.fileLimit), and back
 //   molten.badge(3);                                       // how many things of this app wait for whoever is looking
 //   molten.onPeople((me) => { ... });                      // the forge's people or apps changed: `ready`, as it is now
 //
@@ -468,6 +470,48 @@
        * saves the bytes as a file and never opens them.
        */
       save: (file) => transport.call("save", file),
+
+      /**
+       * Send the bytes of a record's file: `data` is a File, a Blob, an ArrayBuffer or a text, of `fileLimit` bytes
+       * at most. A record type has a file if it has a `Blob` field, and the bytes come with its one move that takes
+       * a `Blob`: sending them makes that move, as whoever is looking, with `input` as what else the move takes (a
+       * few kB at most). If that move makes the record, `id` is a new one from `newId()`, and the record is there
+       * whole or not at all. `onProgress(sent, of)` hears the bytes as they go. Resolves with the record as the move
+       * left it, where its file reads `{ hash, size }`. Rejects with `{ status, code, why }`: `too_large` for more
+       * bytes than may be kept (nothing was sent), `offline` when it could not be sent after a few tries, or the
+       * node's own refusal.
+       */
+      async upload(record, id, data, { input = {}, onProgress } = {}) {
+        const sub = onProgress ? `u${++count}` : null;
+        if (sub) handlers.set(sub, (event) => onProgress(event.sent, event.of));
+        try {
+          const row = await transport.call("upload", { record, id, data, input, sub });
+          take(record, [row]);
+          return row;
+        } finally {
+          if (sub) handlers.delete(sub);
+        }
+      },
+
+      /**
+       * The bytes of a record's file as a Blob, if the viewer may read that field. The node keeps no type for them:
+       * `type` is what the Blob is to say it is, as the page knows it. `onProgress(got, of)` hears the bytes as they
+       * come. A Blob is shown with `URL.createObjectURL(blob)` and handed to the person with `save`. Rejects with
+       * `{ status: 404 }` for a record that has no file yet.
+       */
+      async file(record, id, { type, onProgress } = {}) {
+        const sub = onProgress ? `u${++count}` : null;
+        if (sub) handlers.set(sub, (event) => onProgress(event.sent, event.of));
+        try {
+          const blob = await transport.call("file", { record, id, sub });
+          return type ? new Blob([blob], { type: String(type) }) : blob;
+        } finally {
+          if (sub) handlers.delete(sub);
+        }
+      },
+
+      /** The most bytes a record's file may have: 8 MiB. An app may set less for its own with `@temper.file_limit`. */
+      fileLimit: 8 * 1024 * 1024,
 
       /**
        * Keep up to 2 KB of JSON about how the person left this page (a tab, an order, a draft's place), and have it

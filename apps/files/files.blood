@@ -3,13 +3,18 @@
 // folders. The roles are the four a Molten forge gives.
 //
 // A File says what a file is: its name, its folder (the id of a Folder, or "" for the top), its type and its size.
-// The bytes of a file go in Parts, each a piece of at most 700,000 bytes as base64 text, with the id
-// `<file id>.<number>` from 0 up. Somebody who adds a file begins it, puts its parts and then finishes it, and
-// only a finished file is shown. A file is at most 8 MiB.
+// Its bytes are a file that the node keeps (`bytes`, at most 8 MiB, which is 8,388,608 bytes). They are sent with
+// the move that makes the File, `add`: `POST .../tdata/File('<id>')/$value` with `{ "input": { name, folder, kind,
+// size } }` gives an address and its headers, and a `PUT` of the bytes to it makes the file. `GET` on the same
+// path gives the bytes back. A page has the shell do both (`molten.upload`, `molten.file`).
 //
-// For an agent: a small text file (a note, Markdown, CSV, JSON, up to 32,000 bytes) has no parts. Its whole text
+// For an agent: a small text file (a note, Markdown, CSV, JSON, up to 32,000 bytes) has no `bytes`. Its whole text
 // is in `text`, so listing File records is reading them. `write` makes such a file, and `rewrite` changes what
-// one says. A file with parts has an empty `text`, and its bytes are not for reading through tools.
+// one says. A file with `bytes` has an empty `text`.
+//
+// Files were once kept in pieces: `begin`, `finish` and the Part records, each a piece of at most 700,000 bytes as
+// base64 text with the id `<file id>.<number>`. Nothing makes those any more. A file that has `parts` above 0 is
+// one of them and is still read.
 //
 // To another app, a file is `{ app, file }`: the name of this app and the File's id, which never change. A page
 // shows one to the person with `molten.navigate({ app, with: { file } })`.
@@ -28,12 +33,13 @@
 @temper.statement("permit role(participant) on Folder read *")
 @temper.statement("permit role(editor) on Folder read *")
 @temper.statement("permit role(admin) on Folder read *")
-// A participant adds files, and what they added is theirs to finish, rename, move, rewrite, delete and bring back.
-@temper.statement("permit role(participant) on File moves [begin, write]")
+// A participant adds files (`add` with its bytes, `write` for a small text), and what they added is theirs to
+// rename, move, rewrite, delete and bring back.
+@temper.statement("permit role(participant) on File moves [begin, write, add]")
 @temper.statement("permit role(participant) on File moves [finish, rename, move_to, rewrite, trash, restore] when is_owner")
 @temper.statement("permit role(participant) on Part moves [put]")
-@temper.statement("permit role(editor) on File moves [begin, write, finish, rename, move_to, rewrite, trash, restore]")
-@temper.statement("permit role(admin) on File moves [begin, write, finish, rename, move_to, rewrite, trash, restore]")
+@temper.statement("permit role(editor) on File moves [begin, write, add, finish, rename, move_to, rewrite, trash, restore]")
+@temper.statement("permit role(admin) on File moves [begin, write, add, finish, rename, move_to, rewrite, trash, restore]")
 @temper.statement("permit role(editor) on Part moves [put]")
 @temper.statement("permit role(admin) on Part moves [put]")
 @temper.statement("permit role(editor) on Folder moves [add, rename, move_to, drop]")
@@ -49,10 +55,14 @@ pub struct File {
     pub folder: String,
     // Its media type, as the browser that sent it said: "image/png", "text/markdown", or "" if it said none.
     pub kind: String,
-    // How many bytes it has, and in how many Parts they are. A small text file has none: it is all in `text`.
+    // How many bytes it has. `parts` is 0, but for a file that was kept in Parts.
     pub size: i64,
     pub parts: i64,
+    // What a small text file says, whole. Such a file has no `bytes`.
     pub text: String,
+    // The bytes, as the node keeps them: a record shows `{ hash, size }`, and `$value` gives the bytes.
+    @temper.file_limit(8388608)
+    pub bytes: Option<Blob>,
     pub owner: User,
 }
 
@@ -67,7 +77,7 @@ impl File {
         name != "" && len(name) <= 120
     }
 
-    // Begin a file whose bytes come in parts. It is not shown until it is finished.
+    // As files were once added: begin a file whose bytes come in parts. It is not shown until it is finished.
     @temper.action
     pub fn begin(name: String, folder: String, kind: String, size: i64, parts: i64, ctx: temper.Context) -> File {
         if !self.good_name(name) {
@@ -79,7 +89,23 @@ impl File {
         if parts < 0 || parts > 12 || len(folder) > 96 || len(kind) > 120 {
             fail "That is no file."
         }
-        File { status: FileStatus.Sending, name: name, folder: folder, kind: kind, size: size, parts: parts, text: "", owner: ctx.user() }
+        File { status: FileStatus.Sending, name: name, folder: folder, kind: kind, size: size, parts: parts, text: "", bytes: None, owner: ctx.user() }
+    }
+
+    // A file whose bytes the node keeps. The bytes come with the move, so a file is there whole or not at all.
+    // `size` is how many bytes whoever sent it said it has; `bytes.size` in the record is what the node counted.
+    @temper.action
+    pub fn add(bytes: Blob, name: String, folder: String, kind: String, size: i64, ctx: temper.Context) -> File {
+        if !self.good_name(name) {
+            fail "A file has a name of up to 120 characters."
+        }
+        if size < 0 || size > 8388608 {
+            fail "A file is at most 8 MiB."
+        }
+        if len(folder) > 96 || len(kind) > 120 {
+            fail "That is no file."
+        }
+        File { status: FileStatus.Kept, name: name, folder: folder, kind: kind, size: size, parts: 0, text: "", bytes: Some(bytes), owner: ctx.user() }
     }
 
     // Every part is there.
@@ -103,13 +129,13 @@ impl File {
         if len(folder) > 96 || len(kind) > 120 {
             fail "That is no file."
         }
-        File { status: FileStatus.Kept, name: name, folder: folder, kind: kind, size: len(text), parts: 0, text: text, owner: ctx.user() }
+        File { status: FileStatus.Kept, name: name, folder: folder, kind: kind, size: len(text), parts: 0, text: text, bytes: None, owner: ctx.user() }
     }
 
     // Change what a small text file says.
     @temper.action
     pub fn rewrite(mut self, text: String) {
-        if self.status != FileStatus.Kept || self.parts != 0 {
+        if self.status != FileStatus.Kept || self.parts != 0 || self.bytes.is_some() {
             fail "Only a small text file that is kept can be rewritten."
         }
         if len(text) > 32000 {

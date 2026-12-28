@@ -152,6 +152,8 @@ A page in a sandboxed frame has no clipboard, no downloads and no storage of its
   characters). It rejects with
   `not_copied` only when neither the frame nor the shell could do it.
 - `molten.save({ name, data, type })`: a download of text or bytes under that name.
+- `molten.upload(record, id, fileOrBlob, { input, onProgress })` and `molten.file(record, id, { type,
+  onProgress })`: a record's file, sent and read back. See "Files" below.
 - `molten.badge(count)`: how many things of this app wait for whoever is looking, 0 for none. The count is on the
   app's tile on the home screen, and on the inbox button when a page of the app fills the inbox. The shell
   holds the last count said in this browser tab, so the page that fills the inbox, or a widget, which are open
@@ -159,3 +161,29 @@ A page in a sandboxed frame has no clipboard, no downloads and no storage of its
 - `molten.ready` lists the forge's apps that the viewer can open: `apps: [{ name, title, pages: [{ name, title,
   kind }] }]`, beside `people`. `molten.onPeople((me) => ...)` is called with all of `ready` as it is now when
   somebody joins, leaves or changes role, or an app is installed, removed or renamed.
+
+## Files
+
+A record type with a `Blob` field has a file: bytes that the node keeps, up to 8 MiB (8,388,608 bytes,
+`molten.fileLimit`; an app sets less for its own with `@temper.file_limit(n)` on the field). A page reaches no
+server, so the shell sends and reads the bytes for it, for the page's own app and as the viewer. Who may send a
+file is who may make the move that takes it, and who may read it is who may read the field.
+
+```js
+// The bytes come with the record's one move that takes a Blob, and `input` is what else that move takes.
+const row = await molten.upload("Photo", molten.newId(), file, { input: { title }, onProgress: (sent, of) => bar(sent / of) });
+row.fields.picture;                                   // { hash, size }
+const blob = await molten.file("Photo", row.id, { type: file.type });   // the node keeps no type: the record should
+img.src = URL.createObjectURL(blob);                  // shown in the page, or molten.save({ name, data: blob })
+```
+
+- `upload` rejects with `{ code: "too_large", why }` before it sends anything of a file over the limit, with
+  `offline` when the bytes could not be sent after three tries, and with the node's refusal otherwise. If the move
+  makes the record, nothing is there until all of it is: a failed upload leaves no record, and trying again under
+  the same id makes it once (`record_exists` says an earlier try did arrive).
+- What goes in `input` is sealed into the address the node gives for the file, which holds a few kB. A long text
+  belongs in a move of its own.
+- The shell asks the node for an address for the one file (`POST …/tdata/<Record>('<id>')/$value` with `{ input }`),
+  which holds for five minutes under one key, and sends the bytes there with `PUT` and their SHA-256. Reading is
+  `GET` on the same path. A program with a token does the same.
+- `file` hands the page a Blob, never an address: nothing in a frame can fetch from Molten.

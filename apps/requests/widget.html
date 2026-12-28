@@ -63,11 +63,13 @@
   window.addEventListener("pagehide", () => { for (const id of [...held.keys()]) send(id); });
 
   let rows = [];
+  const due = (r) => (r.fields.due ? new Date(r.fields.due).getTime() : Infinity);
   function draw() {
     // An ask of nobody by name does not wait for its own asker.
     const mineToAnswer = rows.filter((r) => mayAnswer && r.fields.status === "Open" && r.fields.answers[mine] === undefined
       && (r.fields.voters.includes(mine) || (r.fields.voters.length === 0 && r.fields.asker !== mine)))
-      .sort((a, b) => b.fields.created - a.fields.created);
+      // What runs out first is first, and after those the newest: as the app's own page has them.
+      .sort((a, b) => (due(a) === due(b) ? b.fields.created - a.fields.created : due(a) - due(b)));
     for (const id of [...held.keys()]) if (!mineToAnswer.some((r) => r.id === id)) undo(id);
     const waiting = mineToAnswer.filter((r) => !held.has(r.id));
     $("count").textContent = waiting.length;

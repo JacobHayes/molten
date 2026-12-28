@@ -6,6 +6,8 @@
 //   temper.send_app(requests, Request, id, "raise", { kind: "pick", title: ..., ..., on_record: "Poll", on_id: id, on_move: "decided" },
 //                   applied: "asked", failed: "not_asked")
 //
+// and takes its own ask back by sending `recall` to the same request.
+//
 // The request notes which app that was, as the node says it. When it ends, Molten's courier makes the move the app
 // named, on the app that asked and on no other: `decided(request, status, outcome, about)`. docs/requests.md.
 //
@@ -29,8 +31,8 @@
 @temper.statement("permit role(editor) on Request moves [ask, answer]")
 @temper.statement("permit role(admin) on Request moves [ask, answer, withdraw]")
 @temper.statement("permit person on Request moves [withdraw] when is_asker")
-// Any app of the install may ask. Only the forge's people read or answer what it asked.
-@temper.statement("permit automaton on Request moves [raise, expire]")
+// Any app of the install may ask, and take back what it asked itself. Only the forge's people read or answer it.
+@temper.statement("permit automaton on Request moves [raise, expire, recall]")
 @temper.statement("permit role(courier) on Request moves [told]")
 
 pub enum RequestStatus { Open, Settled, Lapsed, Withdrawn }
@@ -237,6 +239,21 @@ impl Request {
 
     @temper.action
     pub fn withdraw(mut self) {
+        if self.status != RequestStatus.Open {
+            fail "This is not open any more."
+        }
+        self.status = RequestStatus.Withdrawn
+        self.told = if self.on_move != "" { Told.Waiting } else { Told.Nobody }
+        temper.cancel_timer("deadline")
+    }
+
+    // The app that asked takes its own ask back: `temper.send_app(requests, Request, id, "recall", {}, ...)`. Its
+    // hearing move then hears `Withdrawn`, as it does when an admin takes it back.
+    @temper.action
+    pub fn recall(mut self, ctx: temper.Context) {
+        if !ctx.by_message() || self.from_app == "" || ctx.sender_automaton() != self.from_app {
+            fail "Only the app that asked takes its ask back this way."
+        }
         if self.status != RequestStatus.Open {
             fail "This is not open any more."
         }

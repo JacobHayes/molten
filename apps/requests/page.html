@@ -227,7 +227,13 @@
   const troubles = new Map(); // request id -> why
   const act = (row, work) => {
     troubles.delete(row.id);
-    return work().catch((error) => { troubles.set(row.id, error?.why ?? "That did not work."); draw(); });
+    return work().catch((error) => {
+      const why = error?.why ?? "That did not work.";
+      troubles.set(row.id, why);
+      draw();
+      // It has been read after a while, and does not stay until the page is opened again.
+      setTimeout(() => { if (troubles.get(row.id) === why) { troubles.delete(row.id); draw(); } }, 20_000);
+    });
   };
 
   const asked = (f) => f.voters.length === 0 || f.voters.includes(mine);
@@ -241,6 +247,10 @@
   const list = (names) => names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
   /** Who said what, in the order they are asked or answered. */
   const saidList = (f) => h("ul", { className: "said" }, Object.entries(f.answers).map(([who, what]) => h("li", {}, h("span", { textContent: nameOf(who) }), h("span", { textContent: what }))));
+
+  // Taking back an ask that people have answered loses what they said, so it is asked once more on the card.
+  const taking = new Set(); // request ids
+  const withdraw = (row) => { taking.delete(row.id); return act(row, () => molten.move("Request", row.id, "withdraw", {}, { optimistic: (g) => ({ ...g, status: "Withdrawn" }) })); };
 
   /** One ask that is open, with what the viewer may do about it. */
   function card(row) {
@@ -281,7 +291,12 @@
       h("p", { className: "foot" },
         h("span", { className: "grow" }, `${ruleOf(f)} · ${answered}${of} answered`, still.length > 0 && answered > 0 ? ` · waiting on ${list(still)}` : still.length > 0 ? ` · asked of ${list(still)}` : "",
           f.fallback && ` · if ${f.due ? "it is not decided in time" : "they cannot agree"}, it is ${f.kind === "Text" ? `“${f.fallback}”` : f.fallback}`),
-        (f.asker === mine || me.viewer.role === "admin") && h("button", { className: "plain", type: "button", textContent: "Take back", ariaLabel: `Take back ${f.title}`, onclick: () => act(row, () => molten.move("Request", row.id, "withdraw", {}, { optimistic: (g) => ({ ...g, status: "Withdrawn" }) })) })));
+        (f.asker === mine || me.viewer.role === "admin") && !taking.has(row.id) && h("button", { className: "plain", type: "button", textContent: "Take back", ariaLabel: `Take back ${f.title}`,
+          onclick: () => { if (answered === 0) return withdraw(row); taking.add(row.id); draw(); } })),
+      taking.has(row.id) && h("p", { className: "foot sure", role: "group", ariaLabel: `Take back ${f.title}?` },
+        h("span", { className: "grow", textContent: `Take it back? ${answered === 1 ? "One person has" : `${answered} people have`} answered, and it ends undecided.` }),
+        h("button", { type: "button", textContent: "Take it back", onclick: () => withdraw(row) }),
+        h("button", { className: "plain", type: "button", textContent: "Keep it", onclick: () => { taking.delete(row.id); draw(); } })));
   }
 
   /** One that has ended: what came of it, and behind it who said what. */
@@ -317,7 +332,7 @@
   function sync(parent, rows, make) {
     const keep = new Map();
     for (const row of rows) {
-      const key = JSON.stringify([row.fields, row.pending ?? false, left(row.fields.due), troubles.get(row.id), me.people, (me.apps ?? []).map((app) => app.name)]);
+      const key = JSON.stringify([row.fields, row.pending ?? false, left(row.fields.due), troubles.get(row.id), taking.has(row.id), me.people, (me.apps ?? []).map((app) => app.name)]);
       const had = [...parent.children].find((node) => node.dataset.request === row.id);
       keep.set(row.id, had && drawn.get(had) === key ? had : make(row));
       drawn.set(keep.get(row.id), key);
@@ -354,7 +369,10 @@
   let rows = [];
   function draw() {
     const newest = (a, b) => b.fields.created - a.fields.created;
-    const open = rows.filter((r) => r.fields.status === "Open").sort(newest);
+    // What runs out first is first, and after those the newest.
+    const due = (r) => (r.fields.due ? new Date(r.fields.due).getTime() : Infinity);
+    const open = rows.filter((r) => r.fields.status === "Open").sort((a, b) => (due(a) === due(b) ? newest(a, b) : due(a) - due(b)));
+    for (const id of taking) if (!open.some((r) => r.id === id)) taking.delete(id);
     const waiting = open.filter((r) => waits(r.fields));
     const others = open.filter((r) => !waiting.includes(r));
     const ended = rows.filter((r) => r.fields.status !== "Open").sort((a, b) => (b.fields.updated ?? b.fields.created) - (a.fields.updated ?? a.fields.created));
@@ -457,9 +475,13 @@
     if (draft.open) { $("new").hidden = false; $("new-open").hidden = true; $("new-open").ariaExpanded = "true"; }
   }
 
+  // A second press of Ask while the first is on its way asks nothing more.
+  let asking = false;
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
-    await refresh();
+    if (asking) return;
+    asking = true;
+    try { await refresh(); } finally { asking = false; }
     const rule = form.rule.value;
     const named = ticked();
     const electorate = named.length || voters().length;
@@ -486,7 +508,8 @@
       rule: rule[0].toUpperCase() + rule.slice(1), need: input.need, voters: asked, answers: {}, fallback: input.fallback, due: input.within ? Date.now() + input.within * 1000 : null,
       asker: mine, from_app: "", told: "Nobody", trouble: "", outcome: "", created: Date.now() };
     right();
-    molten.move("Request", molten.newId(), "ask", input, { optimistic: shown }).then(clear, (refusal) => wrong(refusal?.why ?? "That did not work."));
+    asking = true;
+    molten.move("Request", molten.newId(), "ask", input, { optimistic: shown }).then(clear, (refusal) => wrong(refusal?.why ?? "That did not work.")).finally(() => { asking = false; });
   });
 })();
 </script>

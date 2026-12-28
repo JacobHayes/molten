@@ -62,8 +62,11 @@ Pizza</textarea></label>
   const wrong = (why) => { $("error").textContent = why; $("error").hidden = false; $("error").scrollIntoView({ block: "nearest" }); };
   const fail = (error) => wrong(error?.why ?? "That did not work.");
   form.addEventListener("input", () => { $("error").hidden = true; });
+  // A second press while the first poll is on its way starts no second poll.
+  let starting = false;
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
+    if (starting) return;
     $("error").hidden = true;
     const question = form.question.value.trim();
     const places = [...new Set(form.places.value.split("\n").map((line) => line.trim()).filter(Boolean))];
@@ -73,9 +76,11 @@ Pizza</textarea></label>
     const long = places.find((place) => place.length > 60);
     if (long) return wrong(`“${long.slice(0, 24)}…” is ${long.length} characters. A place has 60 at most.`);
     // Everyone who is here now and may answer.
-    const voters = Object.entries((await molten.who()).people).filter(([, p]) => p.role !== "viewer").map(([id]) => id);
+    starting = true;
+    const voters = await molten.who().then((now) => Object.entries(now.people).filter(([, p]) => p.role !== "viewer").map(([id]) => id), () => null);
+    if (!voters) { starting = false; return wrong("That did not work."); }
     molten.move("Poll", molten.newId(), "start", { question, places, voters, within: Number(form.within.value) },
-      { optimistic: { status: "Asking", question, places, by: me.viewer.id, voters, place: "", created: Date.now() } }).catch(fail);
+      { optimistic: { status: "Asking", question, places, by: me.viewer.id, voters, place: "", ended: "", created: Date.now() } }).catch(fail).finally(() => { starting = false; });
   });
 
   // A poll's ask in Requests has the poll's own id, and that is the place in Requests to open.
@@ -83,16 +88,20 @@ Pizza</textarea></label>
   const mine = me.viewer.id;
   const STATES = {
     Asking: () => h("span", { className: "badge ring", textContent: "Asking" }),
-    Open: (f, id) => h("button", { type: "button", textContent: "Open in Requests", onclick: toRequests(id) }),
+    // Whoever started it, or an admin, calls it off: its ask is taken back in Requests.
+    Open: (f, id) => [h("button", { type: "button", textContent: "Open in Requests", onclick: toRequests(id) }),
+      (f.by === mine || me.viewer.role === "admin") && h("button", { type: "button", className: "plain", textContent: "Call off", ariaLabel: `Call off ${f.question}`, disabled: calling.has(id),
+        onclick: () => { calling.add(id); draw(); molten.move("Poll", id, "cancel", {}).catch((error) => { calling.delete(id); draw(); fail(error); }); } })],
     Decided: (f, id) => [h("span", { className: "place", textContent: f.place }), h("button", { type: "button", className: "plain", textContent: "Who said what", onclick: toRequests(id) })],
     // An older poll does not say how it ended.
-    Undecided: (f, id) => [h("span", { className: f.ended === "Withdrawn" ? "badge ring" : "badge warn", textContent: f.ended === "Withdrawn" ? "Taken back" : "No place had more than half" }),
+    Undecided: (f, id) => [h("span", { className: f.ended === "Withdrawn" ? "badge ring" : "badge warn", textContent: f.ended === "Withdrawn" ? "Called off" : "No place had more than half" }),
       h("button", { type: "button", className: "plain", textContent: "Who said what", onclick: toRequests(id) })],
     Unasked: () => h("span", { className: "badge bad", textContent: "Not asked: Requests is not in this forge, or would not take it" }),
   };
   const when = (ms) => new Date(ms).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
   let people = me.people;
   let polls = [];
+  const calling = new Set(); // polls that are being called off
   // The poll that the address names is marked, and brought into view once.
   let named = me.at || "";
   let pointed = "";

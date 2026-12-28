@@ -242,6 +242,24 @@ try {
   await stage(cy).locator('[data-poll="Where to today?"][data-at]').waitFor();
   step("a poll in another app asks through Requests, waits in people's inboxes as coming from that app, leads to its own ask, and shows where lunch is once they agreed");
 
+  // ---- Whoever started a poll calls it off, and two presses start one poll
+  await bo.goto(`${HOME}/${up.lunch}`);
+  await stage(bo).getByLabel("The question").fill("And tomorrow?");
+  await stage(bo).getByRole("button", { name: "Ask everyone" }).dblclick();
+  const second = stage(bo).locator('[data-poll="And tomorrow?"]');
+  await second.and(stage(bo).locator('[data-status="Open"]')).waitFor();
+  assert.equal(await second.count(), 1, "pressed twice, it is asked once");
+  await ada.goto(`${HOME}/${up.lunch}`);
+  await stage(ada).locator('[data-poll="And tomorrow?"][data-status="Open"]').getByRole("button", { name: "Call off And tomorrow?" }).waitFor();
+  await cy.goto(`${HOME}/${up.lunch}`);
+  await stage(cy).locator('[data-poll="And tomorrow?"][data-status="Open"]').waitFor();
+  assert.equal(await stage(cy).getByRole("button", { name: "Call off And tomorrow?" }).count(), 0, "somebody who did not start it has no way to call it off");
+  await second.getByRole("button", { name: "Call off And tomorrow?" }).click();
+  await second.and(stage(bo).locator('[data-status="Undecided"]')).waitFor();
+  await inbox(cy);
+  await ended(cy, "And tomorrow?").and(stage(cy).locator('[data-status="Withdrawn"]')).waitFor();
+  step("a poll pressed twice is one poll, and whoever started it calls it off, which takes its ask out of everyone's inbox");
+
   // ---- Somebody who joins while the form is open is there to be asked, at once
   const asking = await inbox(ada);
   await asking.getByRole("button", { name: "Ask people something" }).click();

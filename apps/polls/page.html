@@ -69,8 +69,8 @@
   const nameOf = (id) => (id === me.viewer.id ? "you" : me.people[id]?.name ?? "somebody");
 
   // What this viewer's role lets them do at all. Closing is also for whoever asked, which the record says.
-  const asked = await molten.can([{ record: "Poll", move: "ask", input: { question: "x", options: ["a", "b"] } }, { record: "Poll", move: "vote", input: { choice: 0 } }, { record: "Poll", move: "close" }, { record: "Poll", move: "drop" }]);
-  const [mayAsk, mayVote, mayCloseAny, mayDrop] = asked.map((a) => a.allowed || a.code !== "not_allowed");
+  const asked = await molten.can([{ record: "Poll", move: "ask", input: { question: "x", options: ["a", "b"] } }, { record: "Poll", move: "vote", input: { choice: 0 } }, { record: "Poll", move: "close" }, { record: "Poll", move: "drop" }, { record: "Poll", move: "reopen" }]);
+  const [mayAsk, mayVote, mayCloseAny, mayDrop, mayReopenAny] = asked.map((a) => a.allowed || a.code !== "not_allowed");
   $("new").hidden = !mayAsk;
 
   const fail = (error) => { $("error").textContent = error.why ?? "That did not work."; $("error").hidden = false; };
@@ -127,12 +127,13 @@
     });
     const hint = el("span", { className: "quiet grow" });
     const close = el("button", { type: "button", onclick: () => act(() => molten.move("Poll", row.id, "close", {}, { optimistic: (f) => ({ ...f, status: "Closed" }) })) }, "Close");
+    const reopen = el("button", { type: "button", onclick: () => act(() => molten.move("Poll", row.id, "reopen", {}, { optimistic: (f) => ({ ...f, status: "Open" }) })) }, "Open again");
     const drop = el("button", { type: "button", className: "plain", onclick: () => confirm(`Delete "${row.fields.question}"? It is gone for everyone.`) && act(() => molten.move("Poll", row.id, "drop", {}, { optimistic: (f) => ({ ...f, status: "Dropped" }) })) }, "Delete");
     const node = el("article", { className: "panel poll" },
       el("h3", { className: "label" }, by, picks),
       el("h2", { className: "question" }, first.fields.question),
       el("ul", { className: "options" }, ...buttons.map((button) => el("li", {}, button))),
-      el("div", { className: "row" }, hint, close, drop));
+      el("div", { className: "row" }, hint, close, reopen, drop));
     node.dataset.poll = first.fields.question;
 
     function update(now) {
@@ -155,8 +156,10 @@
         button.toggleAttribute("data-ahead", most > 0 && counts[choice] === most);
         button.disabled = !open || !mayVote || !!row.pending;
       });
-      hint.textContent = !open ? "" : !mayVote ? "You are watching: picking is for participants." : votes[me.viewer.id] === undefined ? "Tap an answer to pick it." : "Tap another to change your pick, or yours to take it back.";
+      const ahead = buttons.filter((_, choice) => most > 0 && counts[choice] === most).map((button) => button.dataset.option);
+      hint.textContent = !open ? (total === 0 ? "Closed with no picks." : ahead.length === 1 ? `Closed: ${ahead[0]} has it.` : `Closed: a tie between ${ahead.slice(0, -1).join(", ")} and ${ahead.at(-1)}.`) : !mayVote ? "You are watching: picking is for participants." : votes[me.viewer.id] === undefined ? "Tap an answer to pick it." : "Tap another to change your pick, or yours to take it back.";
       close.hidden = !open || !(mayCloseAny || (mayVote && asked_by === me.viewer.id));
+      reopen.hidden = status !== "Closed" || !(mayReopenAny || (mayVote && asked_by === me.viewer.id));
       drop.hidden = !mayDrop;
     }
     return { node, update };

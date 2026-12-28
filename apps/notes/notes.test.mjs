@@ -89,3 +89,16 @@ test("a change that names no count replaces whatever is there", async () => {
   assert.equal(blind.http, 200, JSON.stringify(blind));
   assert.equal((await read(bob, id)).body, "c");
 });
+
+test("a note that was taken away is put back as it was, by whoever may take one away", async () => {
+  const id = code();
+  await move(ada, id, "write", { title: "Recipe", body: "flour" });
+  assert.equal((await move(ada, id, "drop")).http, 200);
+  assert.notEqual((await move(bob, id, "restore")).http, 200, "a participant takes no note away and puts none back");
+  const back = await move(ada, id, "restore");
+  assert.equal(back.http, 200, JSON.stringify(back));
+  assert.equal((await read(bob, id)).body, "flour");
+  // It is written in again like any other.
+  assert.equal((await move(bob, id, "revise", { title: "Recipe", body: "flour\neggs", rev: back.fields.rev })).http, 200);
+  assert.notEqual((await move(ada, id, "restore")).http, 200, "a note that is there is not put back");
+});

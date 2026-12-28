@@ -1,5 +1,5 @@
 // A starter app: a forge's shared notes. A note is a title and a text in Markdown. Everyone in the forge reads
-// them, participants write and change them, and editors take them away. Each note says who changed it last; the
+// them, participants write and change them, and editors take them away and put them back. Each note says who changed it last; the
 // node keeps when. A note counts its changes in `rev`, so that two people who write in it at once find out: a
 // change says which count it was written from, and one written from an older count is refused, for its page to
 // put the two texts together and try again.
@@ -11,8 +11,8 @@
 @temper.statement("permit role(editor) on Note read *")
 @temper.statement("permit role(admin) on Note read *")
 @temper.statement("permit role(participant) on Note moves [write, revise]")
-@temper.statement("permit role(editor) on Note moves [write, revise, drop]")
-@temper.statement("permit role(admin) on Note moves [write, revise, drop]")
+@temper.statement("permit role(editor) on Note moves [write, revise, drop, restore]")
+@temper.statement("permit role(admin) on Note moves [write, revise, drop, restore]")
 
 pub enum NoteStatus { Kept, Dropped }
 
@@ -64,5 +64,14 @@ impl Note {
             fail "This note was taken away already."
         }
         self.status = NoteStatus.Dropped
+    }
+
+    // The way back, for a note that was deleted by mistake. It is as it was.
+    @temper.action
+    pub fn restore(mut self) {
+        if self.status != NoteStatus.Dropped {
+            fail "This note was not taken away."
+        }
+        self.status = NoteStatus.Kept
     }
 }

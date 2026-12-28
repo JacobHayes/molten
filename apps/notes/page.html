@@ -22,6 +22,11 @@
 
   #list { background: var(--color-surface); border: var(--border-width) solid var(--color-edge); border-radius: var(--radius-sm); }
   #list:empty { display: none; }
+  /* What was deleted, for whoever may put it back. */
+  #off > summary { cursor: pointer; color: var(--color-muted); font-size: var(--type-label-size); padding: var(--space-1) 0; }
+  #off .rows { margin-top: var(--space-2); }
+  #off .rows > li { padding-left: 0; padding-right: 0; }
+  #off .rows .grow { min-width: 0; overflow-wrap: anywhere; }
   #list > li { padding: 0; }
   #list > li[data-pending] { opacity: 0.55; }
   .pick { width: 100%; min-height: var(--touch-target); padding: var(--space-2) var(--space-3); border: 0; background: none;
@@ -50,7 +55,10 @@
   .prose h5 { font-size: 0.95rem; }
   .prose > :first-child { margin-top: 0; }
   .prose ul, .prose ol { padding-left: var(--space-5); }
-  .prose li.todo { list-style: none; margin-left: calc(-1 * var(--space-5)); display: flex; gap: var(--space-2); align-items: baseline; }
+  .prose li.todo { list-style: none; margin-left: calc(-1 * var(--space-5)); display: flex; flex-wrap: wrap; column-gap: var(--space-2); align-items: baseline; }
+  .prose li.todo > span { flex: 1; min-width: 0; }
+  .prose li > ul, .prose li > ol { margin: var(--space-1) 0 0; }
+  .prose li.todo > ul, .prose li.todo > ol { flex: 1 1 100%; padding-left: calc(2 * var(--space-5)); }
   .prose blockquote { padding-left: var(--space-3); border-left: 2px solid var(--color-edge); color: var(--color-muted); }
   .prose pre { padding: var(--space-3); overflow-x: auto; background: var(--color-sunken); border: var(--border-width) solid var(--color-border); border-radius: var(--radius-sm); }
   .prose :not(pre) > code { padding: 0 var(--space-1); background: var(--color-sunken); border: var(--border-width) solid var(--color-border); border-radius: var(--radius-sm); }
@@ -70,6 +78,7 @@
     <ul class="rows" id="list"></ul>
     <p class="empty" id="none" hidden></p>
     <p class="quiet" id="unfound" hidden>No note says that.</p>
+    <details id="off" hidden><summary></summary><ul class="rows"></ul></details>
   </section>
   <section class="pane">
     <article class="panel note" id="note" hidden>
@@ -119,6 +128,7 @@
   }
   const TODO = /^\[([ xX])\]\s+(.*)$/;
   const BLOCK = { item: /^\s*[-*]\s+(.*)$/, numbered: /^\s*\d+[.)]\s+(.*)$/, quote: /^>\s?(.*)$/, heading: /^(#{1,3})\s+(.*)$/, rule: /^\s*(-{3,}|\*{3,})\s*$/, fence: /^```/, table: /^\s*\|(.*)\|\s*$/ };
+  const LIST = /^(\s*)(?:[-*]|(\d+[.)]))\s+(.*)$/;
   const cells = (inside) => inside.split("|").map((cell) => cell.trim());
   /** The elements a Markdown text becomes. With `tick`, a thing to tick can be ticked: it is called with the line. */
   function markdown(text, tick = null) {
@@ -141,17 +151,38 @@
         const [, marks, said] = line.match(BLOCK.heading);
         out.push(el(`h${marks.length + 2}`, {}, ...inline(said)));
         i++;
-      } else if (BLOCK.item.test(line) || BLOCK.numbered.test(line)) {
-        const numbered = !BLOCK.item.test(line);
-        const items = run(i, numbered ? BLOCK.numbered : BLOCK.item);
-        out.push(el(numbered ? "ol" : "ul", {}, ...items.map((said, n) => {
+      } else if (LIST.test(line)) {
+        // A list, with the lists inside it: an item that starts two or more places further in than the one
+        // before it belongs to that one. Bullets and numbers do not mix in one list.
+        const entries = [];
+        while (i < lines.length && LIST.test(lines[i]) && !BLOCK.rule.test(lines[i])) {
+          const [, pad, number, said] = lines[i].match(LIST);
+          entries.push({ depth: pad.replace(/\t/g, "    ").length, numbered: !!number, said, at: i++ });
+        }
+        const item = ({ said, at }) => {
           // "- [ ] buy milk" is a thing to tick, shown ticked or not. Ticking it changes that line of the note.
           const todo = said.match(TODO);
           if (!todo) return el("li", {}, ...inline(said));
-          const at = i + n;
           return el("li", { className: "todo" }, el("input", { type: "checkbox", checked: todo[1] !== " ", disabled: !tick, onchange: () => tick(at) }), el("span", {}, ...inline(todo[2])));
-        })));
-        i += items.length;
+        };
+        let k = 0;
+        const lists = (floor) => {
+          const made = [];
+          while (k < entries.length && entries[k].depth >= floor) {
+            const { depth: here, numbered } = entries[k];
+            const list = el(numbered ? "ol" : "ul");
+            let last = null;
+            while (k < entries.length && entries[k].depth >= here) {
+              if (last && entries[k].depth > here + 1) { last.append(...lists(here + 2)); continue; }
+              if (entries[k].numbered !== numbered) break;
+              last = item(entries[k++]);
+              list.append(last);
+            }
+            made.push(list);
+          }
+          return made;
+        };
+        out.push(...lists(0));
       } else if (BLOCK.table.test(line) && /^[\s|:-]+$/.test(lines[i + 1] ?? "") && lines[i + 1].includes("-")) {
         // A table: a line of headings, a line of dashes, and a line for each row.
         const said = run(i, BLOCK.table);
@@ -251,8 +282,8 @@
   const nameOf = (id) => (id === me.viewer.id ? "you" : me.people[id]?.name ?? "somebody");
 
   // What this viewer's role lets them do at all.
-  const asked = await molten.can([{ record: "Note", move: "write", input: { title: "x", body: "" } }, { record: "Note", move: "drop" }]);
-  const [mayWrite, mayDrop] = asked.map((a) => a.allowed || a.code !== "not_allowed");
+  const asked = await molten.can([{ record: "Note", move: "write", input: { title: "x", body: "" } }, { record: "Note", move: "drop" }, { record: "Note", move: "restore" }]);
+  const [mayWrite, mayDrop, mayRestore] = asked.map((a) => a.allowed || a.code !== "not_allowed");
   $("new").hidden = !mayWrite;
 
   const fail = (error) => { $("error").textContent = error.why ?? "That did not work."; $("error").hidden = false; };
@@ -343,10 +374,22 @@
     return line.length > 80 ? `${line.slice(0, 79).trimEnd()}…` : line;
   }
   // What is typed and not saved yet is also kept in this browser tab, so that a reload in the middle of a word
-  // loses nothing: the page that opens next finds it and saves it. Only a short text fits there.
+  // loses nothing: the page that opens next finds it and saves it. Only a short text fits there. Of a longer
+  // one, what is kept is what was typed since it was last saved: where that starts, where it ends, and the words.
+  const fits = (what) => JSON.stringify(what).length < 1900;
   function unsaved(note) {
-    const what = note && { draft: { id: note.id, fresh: draft?.id === note.id && !draft.written, title: form.title.value, body: form.body.value, base } };
-    molten.keep(what && JSON.stringify(what).length < 1900 ? what : {}).catch(() => {});
+    const fresh = !!note && draft?.id === note.id && !draft.written;
+    let what = note && { draft: { id: note.id, fresh, title: form.title.value, body: form.body.value, base } };
+    if (what && !fits(what)) {
+      const body = form.body.value;
+      let from = 0;
+      while (from < base.length && from < body.length && base[from] === body[from]) from++;
+      let tail = 0;
+      while (tail < base.length - from && tail < body.length - from && base[base.length - 1 - tail] === body[body.length - 1 - tail]) tail++;
+      what = { draft: { id: note.id, title: form.title.value, rev: known, size: base.length, from, tail, typed: body.slice(from, body.length - tail) } };
+      if (fresh || !fits(what)) what = null;
+    }
+    molten.keep(what ?? {}).catch(() => {});
   }
   form.addEventListener("input", () => {
     dirty = true;
@@ -424,7 +467,7 @@
   $("back").onclick = () => show(null);
   $("drop").onclick = () => {
     const note = row();
-    if (!note || !confirm(`Delete "${note.fields.title}"? It is gone for everyone.`)) return;
+    if (!note || !confirm(`Delete "${note.fields.title}"? It goes from everyone's list. An editor or admin can put it back from Deleted notes.`)) return;
     dirty = false;
     unsaved(null);
     act(() => molten.move("Note", note.id, "drop", {}, { optimistic: (f) => ({ ...f, status: "Dropped" }) }));
@@ -470,6 +513,18 @@
       if (note.pending) li.dataset.pending = "";
       return li;
     }));
+    // What was deleted stays findable for whoever may put it back, the latest on top.
+    const off = mayRestore ? rows.filter((r) => r.fields.status === "Dropped").sort((a, b) => b.fields.updated - a.fields.updated) : [];
+    $("off").hidden = off.length === 0;
+    $("off").firstElementChild.textContent = `Deleted notes (${off.length})`;
+    $("off").lastElementChild.replaceChildren(...off.map((note) => {
+      const back = el("button", { type: "button", onclick: () => act(() => molten.move("Note", note.id, "restore", {}, { optimistic: (f) => ({ ...f, status: "Kept" }) })) }, "Put back");
+      back.setAttribute("aria-label", `Put ${note.fields.title} back`);
+      const li = el("li", {}, el("span", { className: "grow" }, note.fields.title), back);
+      li.dataset.off = note.fields.title;
+      if (note.pending) li.dataset.pending = "";
+      return li;
+    }));
     $("none").hidden = kept.length > 0;
     $("none").textContent = mayWrite ? "No notes yet. Write the first one." : "No notes yet.";
 
@@ -501,7 +556,12 @@
     if (!editing) {
       $("title").textContent = note.fields.title;
       $("by").textContent = `Last edited by ${nameOf(note.fields.edited_by)}, ${ago(note.fields.updated)}`;
-      $("body").replaceChildren(...(note.fields.body.trim() ? markdown(note.fields.body, mayWrite && !note.pending ? (line) => tick(note, line) : null) : [el("p", { className: "quiet" }, "Nothing is written here yet.")]));
+      // A note that is called after its first line would say that line twice: under its title it is left out.
+      // The line is emptied, not taken away, so that every other line keeps its number for what is ticked.
+      const said = note.fields.body.split("\n");
+      const top = said.findIndex((line) => line.trim() !== "");
+      if (top >= 0 && headline(said[top]) === note.fields.title && said.slice(top + 1).some((line) => line.trim() !== "")) said[top] = "";
+      $("body").replaceChildren(...(note.fields.body.trim() ? markdown(said.join("\n"), mayWrite && !note.pending ? (line) => tick(note, line) : null) : [el("p", { className: "quiet" }, "Nothing is written here yet.")]));
     }
   }
 
@@ -510,6 +570,14 @@
     const left = (await molten.kept().catch(() => null))?.draft;
     if (!left || typeof left.id !== "string" || !mayWrite) return;
     const note = rows.find((r) => r.id === left.id);
+    if (typeof left.typed === "string") {
+      // Of a long note only what was typed was kept. It goes back where it was, if the note is still the text it
+      // was typed into.
+      const was = note?.fields.body;
+      if (!note || note.fields.rev !== left.rev || was.length !== left.size || !(left.from + left.tail <= was.length)) return unsaved(null);
+      left.base = was;
+      left.body = was.slice(0, left.from) + left.typed + was.slice(was.length - left.tail);
+    }
     if (note ? note.fields.status !== "Kept" : !left.fresh) return unsaved(null);
     if (note && note.fields.body === left.body && (left.title.trim() === "" || note.fields.title === left.title.trim())) return unsaved(null);
     if (!note) draft = { id: left.id, written: false };

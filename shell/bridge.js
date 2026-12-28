@@ -315,6 +315,40 @@
       },
 
       /**
+       * Decide (docs/decide.md): some state and a few typed questions in, an answer to each out, with how likely
+       * the provider holds it to be if it says. A question is `{ type: "yes_no", ask }`,
+       * `{ type: "choice", ask, options: { <name>: "<what it means>" } }` or `{ type: "score", ask, levels: [...] }`.
+       * Resolves with `{ answers: { <question>: { answer, probability?, probabilities? } | { not_answered } },
+       * provider, model, asked }` (`model` is what the provider says answered, `asked` the name to ask it by), and rejects with `{ code, why }` when the call as a whole fails. What to do with an
+       * answer, and with one that was not given, is the page's own: not answered is never a no. `provider` and
+       * `model` ask for another than the connection's own. It is asked and paid for as a model run is.
+       */
+      decide({ state, questions, provider, model } = {}) {
+        const text = JSON.stringify({ "molten.decide": 1, state, questions, ...(provider ? { provider } : {}), ...(model ? { model } : {}) });
+        if (text.length > 8000) return Promise.reject({ status: 400, code: "too_long", why: "The state and the questions come to more than 8000 characters." });
+        const id = randomId();
+        return new Promise((resolve, reject) => {
+          let stop = () => {};
+          const end = (settle, value) => { stop(); settle(value); };
+          stop = api.agent.watch("molten.decide", (runs, error) => {
+            if (error) return end(reject, error);
+            const run = runs.find((r) => r.id === id)?.fields;
+            if (run?.status === "Failed") return end(reject, { status: 502, code: "not_decided", why: run.reply });
+            if (run?.status !== "Done") return;
+            try {
+              const said = JSON.parse(run.reply);
+              if (!said || typeof said.answers !== "object") throw new Error("no answers");
+              end(resolve, { answers: said.answers, provider: said.provider, model: said.model, asked: said.asked ?? said.model });
+            } catch {
+              // Whatever takes up runs here does not answer decide calls.
+              end(reject, { status: 502, code: "not_decided", why: "This Molten does not answer decide calls yet." });
+            }
+          });
+          transport.call("agent.run", { id, text, thread: "molten.decide", wide: false, brief: "" }).catch((error) => end(reject, error));
+        });
+      },
+
+      /**
        * Go to a page of this forge: `{ app, page }`, `{ settings: true }` or `{}` for its home. `with` is up to 2 KB
        * of JSON for the page that is gone to, which says what it should show: `{ app, with: { file: "<id>" } }`.
        */

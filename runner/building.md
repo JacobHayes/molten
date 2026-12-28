@@ -45,6 +45,8 @@ Writing a page:
   molten.resize(document.body.offsetHeight);   // a widget says how tall it is, after each draw
   ```
 
+  A page can also have a model judge something, without a conversation: `const { answers } = await molten.decide({ state: "<text or JSON>", questions: { urgent: { type: "yes_no", ask: "..." }, kind: { type: "choice", ask: "...", options: { a: "what a means", b: "..." } }, level: { type: "score", ask: "...", levels: ["lowest", "...", "highest"] } } })`. Each answer is `{ answer, probability? }` (`"yes"`/`"no"`, an option's name, or a level's number from 0; the probability only from providers that give one) or `{ not_answered }`, which is never a no: leave that to the person. Where to cut off is the page's own to say, and better the person's.
+
   `fields` has the record's fields and `created` and `updated` in milliseconds. A field that holds a person holds their id: show `me.people[id]?.name`. A refused move rejects with `{ status, code, why }`: show `why`. Hide or disable what the viewer's role does not let them do, asking `molten.can` once at the start.
 
 One app building on another:

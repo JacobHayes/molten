@@ -41,9 +41,10 @@ export async function open(row, { unseal, allowed, local }) {
   try { said = JSON.parse(settings || "{}"); } catch { throw new Error("the connection's settings are not JSON"); }
   if (kind === "native") {
     // A person says where the provider is and which model, and nothing about this machine.
-    const { api, baseUrl, model, maxTokens, maxTurns } = said;
+    // `decide` and `decideModel` say who answers decide calls with this connection (`decide/index.mjs`).
+    const { api, baseUrl, model, maxTokens, maxTurns, decide, decideModel } = said;
     await reachable(baseUrl, { local });
-    return { kind, api, baseUrl, model, maxTokens, maxTurns, secret: unseal(sealed, row.id) || undefined };
+    return { kind, api, baseUrl, model, maxTokens, maxTurns, decide, decideModel, secret: unseal(sealed, row.id) || undefined };
   }
   return { ...said, kind };
 }

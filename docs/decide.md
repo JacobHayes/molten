@@ -1,0 +1,149 @@
+# Decide
+
+Decide is one small call beside [model runs](model-runs.md): some state and a few typed questions go in, and an
+answer to each comes back, with how likely the provider holds it to be if it says.
+
+```js
+const { answers, provider, model, asked } = await molten.decide({
+  state: "From the landlord: the water is off tomorrow 9 to 11. Rent is due on the 1st as usual.",
+  questions: {
+    urgent: { type: "yes_no", ask: "Does the reader have to do something about this today or tomorrow?" },
+    kind:   { type: "choice", ask: "What is this about?", options: { money: "A bill or a payment", home: "The house, repairs, utilities" } },
+    effort: { type: "score", ask: "How much work does it ask for?", levels: ["None", "A few minutes", "An hour or more"] },
+  },
+});
+
+answers.urgent   // { answer: "yes", probability: 0.88, probabilities: { yes: 0.88, no: 0.12 } }
+answers.kind     // { answer: "home", probability: 0.89, probabilities: { money: 0.1, home: 0.89 } }
+answers.effort   // { answer: 0, probability: 0.92, probabilities: { 0: 0.92, 1: 0.08, 2: 0 } }
+```
+
+That is the whole primitive. It has no thresholds, no "not sure" band, no fallback, no voting and no opinion on
+which model is right for you. Those are the caller's, and the [Triage app](../apps/triage) shows one way: each
+person has a cut-off of their own, an answer that is sure enough sorts a message, and anything else is that
+person's call.
+
+## The call
+
+| | |
+|---|---|
+| `state` | What is judged: text, or anything that is JSON. |
+| `questions` | 1 to 20 of them by name. A name is letters, digits and `_`. |
+| `provider`, `model` | Optional: ask another provider or model than the connection's own. |
+
+A question is one of three types, each with `ask`, the question in words:
+
+| type | also takes | `answer` |
+|---|---|---|
+| `yes_no` | `yes` and `no`: what each means, if that needs saying | `"yes"` or `"no"` |
+| `choice` | `options`: a list of names, or `{ name: "what it means" }`, 2 to 20 | one of the names |
+| `score` | `levels`: 2 to 10 descriptions, lowest first | the level's place in the list, from 0 |
+
+Each question gets one of two things back:
+
+- `{ answer, probability?, probabilities? }`. `probability` is how likely the provider holds the answer it gave to
+  be, from 0 to 1. `probabilities` has every answer it could have given. Both are there only when the provider
+  gives them: a chat model does not.
+- `{ not_answered: "<why>" }`: the provider refused, said nothing, or said something that was not one of the
+  answers asked for.
+
+Beside `answers` come `provider`, `model` and `asked`. `model` is what the provider says answered, which is often
+a dated name (`liquid/d1.3-20261210`). `asked` is the name it was asked by (`liquid/d1.3`): show that one, and
+pass it as `model` to ask the same one again.
+
+**Not answered is never a no.** Neither is a call that fails. If the answer gates something, treat both as "ask a
+person".
+
+The call rejects with `{ code, why }` when it fails as a whole: no provider is connected, the provider is down,
+the model does not exist, the questions are not well formed. State and questions together may come to 8000
+characters.
+
+Questions in one call do not see each other's answers. A `choice` always picks one of its options, so if "none of
+these" is possible, make it an option. Decision models are good at reading and judging and poor at sums, counting
+and dates.
+
+## Who answers
+
+A decide call is asked with a provider connection, the same ones model runs use, picked the same way and paid for
+by the same person. A provider of decide calls is what turns the call into requests with that connection. Two come
+with Molten:
+
+- **`openrouter`**: [OpenRouter's Decisions API](https://openrouter.ai/docs/guides/features/decisions), which has
+  some fifty decision models behind one shape and gives a probability with each answer. It answers for a
+  connection to OpenRouter without anything being set. It asks `liquid/d1.3` unless told otherwise.
+- **`chat`**: any chat model, asked once for one of the allowed answers. No probability. It answers for every
+  other connection, so decide works with whatever is connected.
+
+A connection may say otherwise, under "More settings" when it is made or under "Questions from apps" on the
+connection afterwards:
+
+- **Questions from apps are answered by** (`decide`): a provider by name.
+- **Model for questions from apps** (`decideModel`): the model that provider asks.
+
+So a person who wants Jev, or Luna, or a chat model with no probabilities, says so once on their connection. A
+call may still name a `provider` or a `model` of its own, as Triage does for whoever types one in.
+
+Measured for Molten in December 2026, on about a hundred made-up items and thirteen set-ups of models: on plain
+sorting and gating every one of them, chat models included, was right 97 to 100 times in a hundred, and on the
+hard items 77 to 98. What a decision model adds is a probability that can be used (its mistakes sit where it says
+it is not sure), the same answer each time, about half the wait, and many questions for the price of one. A chat
+model's own word for how sure it is was of no use as a cut-off, which is why the `chat` provider gives none.
+
+## Adding a provider
+
+A provider is a name and one function:
+
+```js
+// my-decider.mjs
+export default {
+  name: "mine",
+  // Optional: whether this provider is the one for a connection that names none.
+  handles: (connection) => false,
+  async decide({ connection, state, questions, model, signal, chat }) {
+    // connection: { kind, baseUrl, model, secret, ... } as the harness takes it
+    // questions: checked, each { type, ask, options | levels }
+    // chat(system, prompt): the connection's own chat model, answering in text, if that helps
+    return {
+      answers: { urgent: { answer: "yes", probability: 0.9 }, kind: { not_answered: "refused" } },
+      model: "what answered",
+      asked: "the name to ask it by again, if that is another",
+      usage: { inputTokens: 120, outputTokens: 0 },
+    };
+  },
+};
+```
+
+Start Molten with `MOLTEN_DECIDE_PROVIDERS=/path/to/my-decider.mjs` (several with commas between). The provider
+is then offered under "Who answers decide calls". Throw when the whole call fails. Whatever comes back is held to
+the questions: an answer that is not one of those asked for becomes `not_answered`, and a probability outside 0
+to 1 is dropped.
+
+Anything that speaks OpenRouter's shape at `<base address>/decisions` needs no code: connect it as a model by API
+and pick `openrouter` as who answers.
+
+`runner/decide/` has the two that come with Molten, each about fifty lines.
+
+## How it travels
+
+Today a decide call is a model run. `molten.decide` asks for a run in the thread `molten.decide` whose text is
+`{"molten.decide":1,"state":…,"questions":…}`, the runner picks the asker's connection as for any run, and
+`withDecide` (`runner/decide/index.mjs`), which wraps the harness, answers it without a model loop and writes
+`{"molten.decide":1,"answers":…,"provider":…,"model":…}` as the run's reply. So a decide call is refused, paid for,
+counted on the forge and readable by its asker exactly as a run is, and there is nothing new in Molten's own
+automaton or in the shell.
+
+Without a page it is the same run: `Run.ask` with that text, then read `reply`
+([model-runs.md](model-runs.md#without-a-page)).
+
+What that costs: a decide call waits its turn among runs (three at a time), each is a `Run` record that stays, and
+8000 characters is a run's limit and not a provider's. A record or a kind of run of its own would lift all three
+without changing the call.
+
+From a move, a timer or another app there is no decide yet: a page asks, and writes down what came back with a
+move of its own, as the asker. That keeps what a model said advisory: it can sort, suggest and prefill, and what
+changes is still what the person's role lets them change.
+
+## Checks
+
+`node --test runner/decide/` asks a stand-in provider. `node e2e/decide.mjs` runs Triage in a browser against the
+same stand-in, and with `MOLTEN_DECIDE_LIVE=1` against OpenRouter itself.

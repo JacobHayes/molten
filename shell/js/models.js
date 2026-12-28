@@ -16,7 +16,9 @@ const PRESETS = [
   { id: "anthropic", title: "Anthropic", api: "anthropic-messages", baseUrl: "https://api.anthropic.com/v1" },
   { id: "openrouter", title: "OpenRouter", api: "openai-completions", baseUrl: "https://openrouter.ai/api/v1" },
 ];
-const LABELS = { api: "Wire API", baseUrl: "Base address", model: "Model", auth: "What the key is", maxTokens: "Most tokens of an answer", maxTurns: "Most requests in a run" };
+const LABELS = { api: "Wire API", baseUrl: "Base address", model: "Model", auth: "What the key is", maxTokens: "Most tokens of an answer", maxTurns: "Most requests in a run", decide: "Questions from apps are answered by", decideModel: "Model for questions from apps" };
+/** What a field's values are called, where the value itself says little. A value that is not here is shown as it is. */
+const VALUES = { decide: { "": "Automatic", openrouter: "A decision model, which says how sure it is", chat: "This chat model, which does not" } };
 
 const read = (text, otherwise) => {
   try { return JSON.parse(text) ?? otherwise; } catch { return otherwise; }
@@ -46,7 +48,7 @@ function field(ui, f, { required = f.required === true } = {}) {
   const { h } = ui;
   const values = Array.isArray(f.values) ? f.values.map(String) : null;
   const control = values
-    ? h("select", { name: f.name, required }, !required && h("option", { value: "" }, "As the runner has it"), values.map((v) => h("option", { value: v }, v)))
+    ? h("select", { name: f.name, required }, !required && h("option", { value: "" }, VALUES[f.name]?.[""] ?? "As the runner has it"), values.map((v) => h("option", { value: v }, VALUES[f.name]?.[v] ?? v)))
     : h("input", { name: f.name, required, maxlength: 600, autocapitalize: "none", autocomplete: "off", spellcheck: "false", placeholder: f.name === "baseUrl" ? "https://…/v1" : null });
   // What a field is for is said under it, and is not part of its name.
   return h("div", { class: "field" }, h("label", null, label(f.name), control), f.description && h("p", { class: "hint" }, String(f.description)));
@@ -110,6 +112,9 @@ function connectionRow(ui, c, kinds, running) {
   const model = String(settings.model ?? checked?.model ?? "");
   const found = !checked ? "wait" : checked.ok ? "ok" : "no";
   const title = c.fields.title;
+  // Who answers the short typed questions that apps ask (docs/decide.md), where this kind of connection lets one say.
+  const decides = kinds.find((k) => k.kind === c.fields.kind)?.fields.find((f) => f.name === "decide" && Array.isArray(f.values));
+  const change = (said) => attempt(() => sys.move("Connection", c.id, "set", { title, settings: JSON.stringify(Object.fromEntries(Object.entries({ ...settings, ...said }).filter(([, v]) => v !== ""))) }));
   return h("li", { class: "stack", "data-connection": c.id, "data-checked": found, "data-lent": c.fields.lent },
     h("div", { class: "row" },
       h("strong", { class: "grow" }, title),
@@ -123,6 +128,15 @@ function connectionRow(ui, c, kinds, running) {
           offered.map((m) => h("option", { value: m.id, selected: m.id === model }, String(m.name ?? m.id)))))
         : h("span", { class: "grow quiet" }, model ? `Model ${model}` : "No model picked"),
       h("button", { class: "plain", "aria-label": `Remove ${title}`, onclick: (e) => confirm(`Remove ${title}? Runs that it paid for will need another connection.`) && attempt(() => sys.move("Connection", c.id, "remove"), e.target) }, "Remove")),
+    decides && h("details", { class: "more", "data-decide": c.id }, h("summary", null, "Questions from apps"),
+      h("div", { class: "fields" },
+        h("div", { class: "field" }, h("label", null, label("decide"),
+          h("select", { "aria-label": `${label("decide")} with ${title}`, onchange: (e) => change({ decide: e.target.value }) },
+            h("option", { value: "", selected: !settings.decide }, VALUES.decide[""]),
+            decides.values.map(String).map((v) => h("option", { value: v, selected: v === settings.decide }, VALUES.decide[v] ?? v)))),
+          decides.description && h("p", { class: "hint" }, String(decides.description))),
+        h("div", { class: "field" }, h("label", null, label("decideModel"),
+          h("input", { "aria-label": `${label("decideModel")} with ${title}`, value: String(settings.decideModel ?? ""), maxlength: 120, autocapitalize: "none", autocomplete: "off", spellcheck: "false", placeholder: "liquid/d1.3", onchange: (e) => change({ decideModel: e.target.value.trim() }) }))))),
     h("label", { class: "check" },
       h("input", { type: "checkbox", checked: c.fields.lent, "aria-label": `Let this forge use ${title}`, onchange: (e) => attempt(() => sys.move("Connection", c.id, "lend", { lent: e.target.checked })) }),
       h("span", null, "Let this forge use it. ", h("span", { class: "quiet" }, "Once an admin picks it for the forge, the runs of people here who have no connection of their own are paid by you."))));

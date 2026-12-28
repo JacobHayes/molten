@@ -12,16 +12,21 @@
 @temper.statement("permit person on Place moves [rename, leave] when is_member")
 @temper.statement("permit person on Place moves [invite, revoke, set_role, remove, add_app, remove_app] when is_admin")
 @temper.statement("permit role(owner) on Place moves [offer] when is_admin")
-@temper.statement("permit automaton on Place moves [app_bound, app_refused]")
-@temper.statement("permit role(runner) on Place moves [built, unbuilt, refer]")
+@temper.statement("permit automaton on Place moves [app_bound, app_refused, app_gone, app_stays]")
+@temper.statement("permit role(runner) on Place moves [built, unbuilt, settled, refer]")
 @temper.statement("permit person on Place moves [answer] when is_member")
-@temper.statement("permit role(runner) on Place read [title, members, names, apps, adding]")
+@temper.statement("permit role(runner) on Place read [title, members, names, apps, adding, dropping]")
 @temper.statement("permit person on Place read [status, title, members, names, apps, offered, adding, refused, asks] when is_member")
 @temper.statement("permit person on Place read [invites] when is_admin")
 @temper.statement("permit person on Place read [status] when was_member")
 @temper.statement("permit role(system) on Place read [members]")
-@temper.statement("permit automaton on App moves [adopt, begin, release, vacate]")
+@temper.statement("permit automaton on App moves [adopt, begin, settle, release, vacate]")
 @temper.statement("permit role(system) on App read *")
+@temper.statement("permit role(runner) on App read [status, place, building]")
+@temper.statement("permit person on AgentKey moves [make]")
+@temper.statement("permit person on AgentKey moves [revoke] when is_owner")
+@temper.statement("permit person on AgentKey read * when is_owner")
+@temper.statement("permit role(system) on AgentKey read [who]")
 @temper.statement("permit person on DeviceLink moves [offer]")
 @temper.statement("permit role(system) on DeviceLink moves [redeem]")
 @temper.statement("permit role(system) on DeviceLink read *")
@@ -120,6 +125,9 @@ pub struct Place {
     pub left: Set<User>,
     @temper.initial(Map())
     pub asks: Map<String, Ask>,
+    // The name that the place is letting go of, until its App record has answered.
+    @temper.initial(None)
+    pub dropping: Option<temper.Id<App>>,
 }
 
 @derive(temper.Transitions)
@@ -178,6 +186,7 @@ impl Place {
             apps: Set(),
             offered: Set(),
             adding: None,
+            dropping: None,
             refused: None,
             left: Set(),
             asks: Map(),
@@ -320,14 +329,41 @@ impl Place {
         temper.send(App, app, "begin", {}, applied: ["app_bound"], failed: ["app_refused"])
     }
 
+    // The agent built it. Until this is said, the gateway gives nobody a role in an app of that name.
+    @temper.action
+    pub fn settled(mut self, app: temper.Id<App>) {
+        if !self.apps.contains(app) {
+            fail "This app is not in the place."
+        }
+        temper.send(App, app, "settle", {})
+    }
+
     // The agent did not build it after all, and the name is free again.
     @temper.action
     pub fn unbuilt(mut self, app: temper.Id<App>) {
         if !self.apps.contains(app) {
             fail "This app is not in the place."
         }
-        self.apps = self.apps.exclude(Set(app))
-        temper.send(App, app, "vacate", {})
+        if self.dropping != None {
+            fail "Another name is being let go."
+        }
+        self.dropping = Some(app)
+        temper.send(App, app, "vacate", {}, applied: ["app_gone"], failed: ["app_stays"])
+    }
+
+    @temper.action
+    pub fn app_gone(mut self) {
+        if self.dropping == None {
+            fail "No name is being let go."
+        }
+        self.apps = self.apps.exclude(Set(self.dropping.unwrap()))
+        self.dropping = None
+    }
+
+    // It was built after all, and stays.
+    @temper.action
+    pub fn app_stays(mut self) {
+        self.dropping = None
     }
 
     @temper.action
@@ -420,6 +456,9 @@ pub struct App {
     // No place has had this name yet. Only such a name is taken for an app that an agent is about to build.
     @temper.initial(true)
     pub vacant: bool,
+    // A place has taken this name for an app that an agent is building, and it is not built yet.
+    @temper.initial(false)
+    pub building: bool,
 }
 
 @derive(temper.Transitions)
@@ -445,6 +484,15 @@ impl App {
         self.place = as_text(ctx.sender())
         self.status = AppStatus.Bound
         self.vacant = false
+        self.building = true
+    }
+
+    @temper.action
+    pub fn settle(mut self, ctx: temper.Context) {
+        if self.status != AppStatus.Bound || !ctx.by_message() || as_text(ctx.sender()) != self.place {
+            fail "Only its own place says that an app is built."
+        }
+        self.building = false
     }
 
     @temper.action
@@ -455,9 +503,13 @@ impl App {
         if !ctx.by_message() || as_text(ctx.sender()) != self.place {
             fail "Only its own place lets an app go."
         }
+        if !self.building {
+            fail "Only a name whose app was never built is let go this way."
+        }
         self.place = ""
         self.status = AppStatus.Free
         self.vacant = true
+        self.building = false
     }
 
     @temper.action
@@ -475,6 +527,43 @@ impl App {
     @temper.invariant("An app that is bound says which place it is in.")
     pub fn bound_has_place(self) -> bool {
         (self.status == AppStatus.Bound) == (self.place != "")
+    }
+}
+
+pub enum AgentKeyStatus { Live, Revoked }
+
+// A key that a person gave an agent of their own. The key itself is the gateway's: this says whose it is, for as
+// long as it is to be good.
+@derive(temper.Entity)
+pub struct AgentKey {
+    pub status: AgentKeyStatus,
+    pub who: Option<User>,
+    pub name: String,
+    pub place: String,
+}
+
+@derive(temper.Transitions)
+impl AgentKey {
+    @temper.predicate
+    pub fn is_owner(self, ctx: temper.Context) -> bool {
+        self.who != None && self.who == ctx.acting_for()
+    }
+
+    @temper.action
+    pub fn make(name: String, place: String, ctx: temper.Context) -> AgentKey {
+        if name == "" || len(name) > 60 || len(place) > 96 {
+            fail "Say what the agent is called, in 60 characters or fewer."
+        }
+        AgentKey { status: AgentKeyStatus.Live, who: Some(ctx.user()), name: name, place: place }
+    }
+
+    @temper.action
+    pub fn revoke(mut self) {
+        if self.status != AgentKeyStatus.Live {
+            fail "This key was taken back already."
+        }
+        self.who = None
+        self.status = AgentKeyStatus.Revoked
     }
 }
 

@@ -45,7 +45,7 @@ async function refused(answer, reader, record, id) {
 async function settled(token, place) {
   for (let i = 0; i < 100; i++) {
     const now = await read(token, "Place", place);
-    if (now.fields.adding === null) return now.fields;
+    if (now.fields.adding === null && !(await read(runner(), "Place", place)).fields.dropping) return now.fields;
     await new Promise((r) => setTimeout(r, 20));
   }
   throw new Error("the place never heard back about its app");
@@ -163,12 +163,33 @@ test("the runner takes for an agent only a name that no place has had, and lets 
 
   await move(runner(), "Place", "home", "built", { app: "notes" });
   assert.ok((await settled(ada, "home")).apps.includes("notes"));
+  assert.equal((await read(system(), "App", "notes")).fields.building, true, "the gateway is told that there is no app of this name yet");
   await refused(move(bob, "Place", "home", "unbuilt", { app: "notes" }), ada, "Place", "home");
   assert.equal((await move(runner(), "Place", "home", "unbuilt", { app: "notes" })).http, 200);
   assert.ok(!(await settled(ada, "home")).apps.includes("notes"));
   // The name is as free as it was, for this place or another.
   await move(runner(), "Place", "second", "built", { app: "notes" });
   assert.ok((await settled(ada, "second")).apps.includes("notes"));
+
+  // Once the app is built, the place says so, and from then on the name is not let go of this way.
+  await refused(move(bob, "Place", "second", "settled", { app: "notes" }), ada, "Place", "second");
+  assert.equal((await move(runner(), "Place", "second", "settled", { app: "notes" })).http, 200);
+  for (let i = 0; i < 100 && (await read(system(), "App", "notes")).fields.building; i++) await new Promise((r) => setTimeout(r, 20));
+  assert.equal((await read(system(), "App", "notes")).fields.building, false);
+  await move(runner(), "Place", "second", "unbuilt", { app: "notes" });
+  assert.ok((await settled(ada, "second")).apps.includes("notes"), "an app that was built stays in its place");
+  assert.equal((await read(system(), "App", "notes")).fields.place, "second");
+});
+
+test("a key for an agent is its maker's to read and to take back, and the gateway reads whose it is", async () => {
+  assert.equal((await move(bob, "AgentKey", "k1", "make", { name: "Bob's laptop", place: "home" })).http, 200);
+  assert.equal((await read(system(), "AgentKey", "k1")).fields.who, "p-bob");
+  assert.equal((await read(ada, "AgentKey", "k1")).http, 403);
+  assert.equal((await ask(ada, "GET", "AgentKey")).rows.length, 0);
+  await refused(move(ada, "AgentKey", "k1", "revoke"), bob, "AgentKey", "k1");
+  assert.equal((await move(bob, "AgentKey", "k1", "revoke")).http, 200);
+  assert.equal((await read(system(), "AgentKey", "k1")).fields.who, null, "a key that was taken back is nobody's");
+  assert.notEqual((await move(bob, "AgentKey", "k1", "revoke")).http, 200);
 });
 
 test("a move that an agent was refused waits for one answer, from somebody in the place", async () => {

@@ -47,3 +47,16 @@ Writing a page:
   ```
 
   `fields` has the record's fields and `created` and `updated` in milliseconds. A field that holds a person holds their id: show `me.people[id]?.name`. A refused move rejects with `{ status, code, why }`: show `why`. Hide or disable what the viewer's role does not let them do, asking `molten.can` once at the start.
+
+One app building on another:
+
+- An app can make a move of its own whenever a record of another app of this place moves. Put this above the automaton's records, once for each thing it listens to:
+
+  ```blood
+  @temper.subscribe(automaton: "chores", record: "Chore", moves: ["finish"], to: "Board.count", id: "all")
+  ```
+
+  Without `moves` it hears every move of that record type. With `id` it is always that record of yours that hears, and without it the record with the same id as the one that moved. If the hearing move is declared with `opening`, it makes the record when there is none yet.
+- The hearing move takes what it wants by the names of its inputs: `from_id: String`, `from_move: String`, `from_status: String`, and any other input is the field of that name on the record that moved.
+- Both policies have to say yes. The app that is listened to needs `permit automaton on Chore read [status, title]` for the fields that are heard, so evolve it first if it lacks that. The listening app needs `permit automaton on Board moves [count]`.
+- This works among the apps of this place alone. An app that names one outside it is refused.

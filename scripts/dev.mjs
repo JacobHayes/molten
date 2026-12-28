@@ -112,7 +112,10 @@ export async function startStack({
       "--pubkey-out", pubkeyFile,
       "--dynamic", "--sandbox-pages", "--ui", `molten=${join(root, "shell")}`,
       "--sessions", "--own-role", "system",
-      "--roles-from", "molten/App=place,Place,members",
+      "--roles-from", "molten/App=place,Place,members", "--building-field", "building",
+      "--agent-key", "molten/AgentKey=who",
+      // Agents come to the gateway too, which looks at their person's role each time. The connector stays local.
+      "--mcp", url.mcp,
       "--device-link", "molten/DeviceLink=redeem,who",
       "--runner", RUNNER,
     ], { TEMPER_GATEWAY_KEY_HEX: key });
@@ -155,7 +158,7 @@ export async function startStack({
       const stopStack = stop;
       stop = async () => { clearInterval(renewing); await stopStack(); };
       run("runner", ["node", join(root, "runner/main.mjs")], {
-        MOLTEN_GATEWAY: url.gateway, MOLTEN_MCP: url.mcp, MOLTEN_RUNNER_PORT: String(port + 3),
+        MOLTEN_GATEWAY: url.gateway, MOLTEN_MCP: `${url.gateway}/mcp`, MOLTEN_RUNNER_PORT: String(port + 3),
         MOLTEN_RUNNER_TOKENS: held, MOLTEN_BACKEND: resolve(backend),
       });
       await until("the runner", async () => (await fetch(`http://127.0.0.1:${port + 3}/`)).status === 404);
@@ -209,7 +212,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   } else {
     const stack = await startStack();
     console.log(`Molten is at ${process.env.MOLTEN_URL ?? stack.url.gateway}/   kernel ${kernel().commit.slice(0, 12)}`);
-    console.log(`  node ${stack.url.node}   MCP ${stack.url.mcp}`);
+    console.log(`  agents come to ${process.env.MOLTEN_URL ?? stack.url.gateway}/mcp   the node itself is at ${stack.url.node}`);
     if (stack.ownerLink) console.log(`\nNobody owns this install yet. Open this once to become its owner:\n  ${stack.ownerLink}\n`);
     for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => stack.stop().then(() => process.exit(0)));
   }

@@ -1,0 +1,98 @@
+// The harness's own loop: a model is called over one of the wire APIs, the tools it asks for are called at the
+// MCP endpoint, and it goes on until the model has no more to ask.
+//
+// A provider is a wire API, a way to sign requests and a model. A wire adapter is a module with one function,
+// `stream`, and may be added with `registerWire`.
+import { callTool, listTools } from "./mcp.mjs";
+import { failure } from "./sse.mjs";
+import * as anthropicMessages from "./wire/anthropic-messages.mjs";
+import * as openaiCompletions from "./wire/openai-completions.mjs";
+import * as openaiResponses from "./wire/openai-responses.mjs";
+
+const wires = new Map([
+  ["anthropic-messages", anthropicMessages],
+  ["openai-responses", openaiResponses],
+  ["openai-completions", openaiCompletions],
+]);
+const MAX_TURNS = 40;
+
+/**
+ * Add a wire API. `stream({ baseUrl, headers, model, system, messages, tools, signal, onEvent, ...options })`
+ * makes one request, calls `onEvent` with `{ type: "text" | "thought", text }` as the answer comes, and gives
+ * `{ text, toolCalls: [{ id, name, input }], stopReason, usage: { inputTokens, outputTokens }, raw }`. It throws
+ * when the provider fails. `messages` are `{ role: "user", text }`, `{ role: "assistant", text, raw }` (`raw`
+ * is what this adapter gave before) and `{ role: "tool", id, name, text, isError }`. `defaults` may hold
+ * `baseUrl` and `headers(secret)`.
+ */
+export function registerWire(name, { stream, defaults = {} }) {
+  if (typeof stream !== "function") throw new Error("a wire adapter needs a stream function");
+  wires.set(name, { stream, defaults });
+}
+
+export const wireNames = () => [...wires.keys()];
+
+/** What a native connection comes to: where to send, how to sign, and what to send with. `secret` is the key or token to sign with. */
+export function providerOf(connection, secret = connection.secret) {
+  const wire = wires.get(connection.api);
+  if (!wire) throw new Error(`there is no wire API \`${connection.api}\``);
+  const baseUrl = String(connection.baseUrl ?? wire.defaults?.baseUrl ?? "").replace(/\/+$/, "");
+  if (!baseUrl) throw new Error("a native connection needs a base URL");
+  const sign = wire.defaults?.headers ?? ((key) => (key ? { Authorization: `Bearer ${key}` } : {}));
+  return {
+    stream: wire.stream,
+    baseUrl,
+    headers: { ...sign(secret ?? ""), ...connection.headers },
+    model: connection.model,
+    maxTurns: connection.maxTurns ?? MAX_TURNS,
+    options: { ...(connection.maxTokens ? { maxTokens: connection.maxTokens } : {}), ...(connection.auth === "openai-chatgpt" ? { namespace: "molten" } : {}) },
+  };
+}
+
+/** The models a provider lists, as `[{ id, name }]`. */
+export async function listModels(provider, signal) {
+  const response = await fetch(`${provider.baseUrl}/models`, { headers: provider.headers, signal });
+  if (!response.ok) throw await failure(response);
+  const said = await response.json();
+  // The ChatGPT plan route lists `models` by `slug`, and marks those that are meant to be shown.
+  if (Array.isArray(said.models)) return said.models.filter((m) => m.visibility === undefined || m.visibility === "list").map((m) => ({ id: m.slug ?? m.id, name: m.display_name ?? m.slug ?? m.id }));
+  return (said.data ?? []).map((m) => ({ id: m.id, name: m.display_name ?? m.id }));
+}
+
+/** Run one prompt. Never throws for what the provider, the model or a tool does. */
+export async function runNative(provider, { system = "", prompt, history = [], mcpUrl, model, signal, onEvent = () => {} }) {
+  let text = "";
+  const usage = { inputTokens: 0, outputTokens: 0 };
+  const emit = (event) => { try { onEvent(event); } catch { /* A listener's fault is not the run's. */ } };
+  const end = (stopReason, error) => {
+    emit({ type: "stop", stopReason, ...(error ? { error } : {}) });
+    return { stopReason, text, usage, ...(error ? { error } : {}) };
+  };
+  try {
+    signal?.throwIfAborted();
+    const tools = mcpUrl ? await listTools(mcpUrl, signal) : [];
+    const messages = [...history.map((h) => ({ role: h.role, text: h.text })), { role: "user", text: prompt }];
+    for (let turn = 0; turn < provider.maxTurns; turn++) {
+      const said = await provider.stream({
+        baseUrl: provider.baseUrl, headers: provider.headers, model: model ?? provider.model, system, messages, tools, signal, ...provider.options,
+        onEvent: (event) => { if (event.type === "text") text += event.text; emit(event); },
+      });
+      usage.inputTokens += said.usage?.inputTokens ?? 0;
+      usage.outputTokens += said.usage?.outputTokens ?? 0;
+      emit({ type: "usage", ...usage });
+      if (said.toolCalls.length === 0 || said.stopReason !== "end_turn") return end(said.stopReason);
+      messages.push({ role: "assistant", text: said.text, raw: said.raw });
+      // What the model says between tools is part of its answer, on lines of its own.
+      if (said.text && !text.endsWith("\n")) { text += "\n\n"; emit({ type: "text", text: "\n\n" }); }
+      for (const call of said.toolCalls) {
+        emit({ type: "tool_call", id: call.id, title: call.name, status: "in_progress", input: call.input });
+        const result = await callTool(mcpUrl, call.name, call.input, signal);
+        emit({ type: "tool_call_update", id: call.id, status: result.isError ? "failed" : "completed", output: result.text });
+        messages.push({ role: "tool", id: call.id, name: call.name, text: result.text, isError: result.isError });
+      }
+    }
+    return end("max_turn_requests");
+  } catch (error) {
+    if (signal?.aborted) return end("cancelled");
+    return end("error", String(error.message ?? error));
+  }
+}

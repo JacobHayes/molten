@@ -1,0 +1,59 @@
+# The harness
+
+One way to have a model answer a prompt with Molten's tools, whichever model or agent it is.
+
+```js
+import { checkConnection, createBackend, describeKinds } from "./harness/index.mjs";
+
+const backend = createBackend({ kind: "native", api: "openai-completions", baseUrl: "http://127.0.0.1:11434/v1", model: "some-model" });
+const { stopReason, text, usage, error } = await backend.run({ system, prompt, history, mcpUrl, signal, onEvent });
+```
+
+`run` does not throw for what a model, provider or agent does: it resolves with `stopReason: "error"` and `error`.
+`onEvent` gets `text`, `thought`, `tool_call`, `tool_call_update`, `usage` and a last `stop`, in the words of ACP's
+`session/update`. The model has no tools but those at `mcpUrl`.
+
+## Kinds of connection
+
+| kind | what it is | signs in with |
+| --- | --- | --- |
+| `native` | Our own loop over a wire API: `anthropic-messages`, `openai-responses`, `openai-completions` | `secret`: an API key, or with `auth: "openai-chatgpt"` the credentials of a ChatGPT sign-in |
+| `claude-code` | Claude Code behind `claude-agent-acp` | the Claude sign-in of the OS user, or of `home` (`CLAUDE_CONFIG_DIR`) |
+| `codex` | Codex behind `codex-acp` | the Codex sign-in of the OS user, or of `home` (`CODEX_HOME`) |
+| `acp` | Any command that speaks ACP: `{ command, args, env }` | whatever that command uses |
+
+`describeKinds()` says what each needs. `checkConnection(connection)` says whether one works and lists its models,
+without sending a prompt.
+
+A custom provider is a `native` connection with its own `baseUrl`. A custom wire API is one function, added with
+`registerWire(name, { stream, defaults })`; `native.mjs` says what it takes and gives.
+
+## How a wrapped agent is held to Molten's tools
+
+The ACP client (`acp.mjs`) offers no file system and no terminal, starts each run in an empty folder of its own, and
+answers a permission request with yes only for Molten's tools. Each agent's own tools are switched off in
+`agents.mjs`:
+
+- **Claude Code**: `tools: []`, `settingSources: []`, `strictMcpConfig`, `persistSession: false`, auto memory off, and
+  the system prompt replaced. Its only tools are Molten's.
+- **Codex**: shell, web search, image, plan, sub-agent, app, plugin and hook features off, the user's own MCP servers
+  disabled, a read-only sandbox, no transcript, and the base instructions replaced. Codex still gives the model a
+  bare JavaScript `exec` (no files, network or processes), a clock, MCP resource listing, and `apply_patch`. A patch
+  cannot write: it asks leave, which is refused. But a patch that does not match fails before it asks, so the model
+  can find out whether a file on the host holds a given line. For that reason `codex` is not enabled by default.
+- **Any ACP agent**: nothing can be switched off from here, so it is not enabled by default.
+
+The adapters are pinned in `package.json`. Each brings its agent's own binary, which `executable` overrides.
+
+## Sign in with ChatGPT
+
+`openaiChatGPT` holds the steps of OpenAI's sign-in for open-source and locally hosted apps: `beginSignIn`,
+`awaitCallback`, `finishSignIn`, `refresh`. Nothing is kept here; the caller stores the credentials as the
+connection's `secret` (JSON), and `createBackend(connection, { onSecret })` renews them when due. OpenAI sends the
+browser back to `http://127.0.0.1:<port>/auth/callback` only, so the sign-in finishes on the machine the browser
+runs on. There is no Anthropic sign-in here and there will not be one: Anthropic is by API key, or Claude Code.
+
+## Tests
+
+`node --test runner/harness/`. They use `fake-agent.mjs` (an ACP agent) and `testing.mjs` (an MCP endpoint) and
+no real model.

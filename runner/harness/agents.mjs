@@ -1,0 +1,111 @@
+// The agents this harness wraps over ACP, and how each is held to Molten's tools alone.
+//
+// A wrapped agent runs as the OS user of the runner and uses that user's own login of the agent, or the login in
+// `home` when a connection names one. Its own shell, file and web tools are switched off here.
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { homedir, tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { MCP_NAME } from "./acp.mjs";
+
+const require = createRequire(import.meta.url);
+
+/** The script an installed adapter package starts with. */
+function binOf(pkg, bin) {
+  const manifest = require.resolve(`${pkg}/package.json`);
+  return join(dirname(manifest), require(manifest).bin[bin]);
+}
+
+
+function claudeCode({ home, executable }) {
+  return {
+    command: process.execPath,
+    args: [binOf("@agentclientprotocol/claude-agent-acp", "claude-agent-acp")],
+    env: { ...(home ? { CLAUDE_CONFIG_DIR: home } : {}), ...(executable ? { CLAUDE_CODE_EXECUTABLE: executable } : {}) },
+    signIn: "run `claude` as this host's user and sign in (`/login`)",
+    signedIn: (status) => status.state !== "unauthenticated",
+    sessionParams: ({ caps }) => ({
+      // Ask before any tool that is not allowed below, whatever the user's own settings say.
+      ...(caps.sessionCapabilities?.options ? { configOptions: [{ configId: "mode", value: "default" }] } : {}),
+      _meta: {
+        claudeCode: {
+          options: {
+            tools: [], // None of Claude Code's own tools.
+            settingSources: [], // No user, project or local settings, so no CLAUDE.md, hooks, skills or plugins.
+            strictMcpConfig: true, // No MCP servers but the one handed over.
+            persistSession: false,
+            allowedTools: [`mcp__${MCP_NAME}`],
+            env: { CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" },
+          },
+        },
+      },
+    }),
+    // Molten's tools are allowed above and are not asked about. Anything that is asked about is not one of them.
+    allowTool: (call) => String(call._meta?.claudeCode?.toolName ?? "").startsWith(`mcp__${MCP_NAME}__`),
+  };
+}
+
+/** The MCP servers that the Codex config in `home` sets up, by the headings of its tables. */
+function codexServers(home) {
+  let text = "";
+  try { text = readFileSync(join(home, "config.toml"), "utf8"); } catch { return []; }
+  return [...new Set([...text.matchAll(/^\s*\[mcp_servers\.(?:"([^"]+)"|([A-Za-z0-9_-]+))/gm)].map((m) => m[1] ?? m[2]))];
+}
+
+function codex({ home, executable }) {
+  const codexHome = home ?? process.env.CODEX_HOME ?? join(homedir(), ".codex");
+  return {
+    command: process.execPath,
+    args: [binOf("@agentclientprotocol/codex-acp", "codex-acp")],
+    signIn: "run `codex login` as this host's user",
+    prepare: ({ system }) => {
+      // Codex takes its base instructions from a file, which replaces its own.
+      const dir = mkdtempSync(join(tmpdir(), "molten-codex-"));
+      const config = {
+        sandbox_mode: "read-only",
+        approval_policy: "on-request",
+        web_search: "disabled",
+        project_doc_max_bytes: 0,
+        history: { persistence: "none" },
+        include_environment_context: false,
+        include_apps_instructions: false,
+        skills: { bundled: { enabled: false }, include_instructions: false },
+        tools: { update_plan: { enabled: false }, experimental_request_user_input: { enabled: false } },
+        features: {
+          shell_tool: false, unified_exec: false, view_image: false, image_generation: false, apps: false, plugins: false,
+          multi_agent: false, multi_agent_v2: { enabled: false, disable_native_tools: true }, goals: false, sleep_tool: false, tool_suggest: false, hooks: false, memories: false,
+        },
+        // The user's own MCP servers are not for this agent.
+        mcp_servers: Object.fromEntries(codexServers(codexHome).filter((name) => name !== MCP_NAME).map((name) => [name, { enabled: false }])),
+      };
+      if (system) {
+        writeFileSync(join(dir, "instructions.md"), system);
+        config.model_instructions_file = join(dir, "instructions.md");
+      }
+      return {
+        systemDone: true,
+        env: {
+          ...(home ? { CODEX_HOME: home } : {}),
+          ...(executable ? { CODEX_PATH: executable } : {}),
+          CODEX_CONFIG: JSON.stringify(config),
+          INITIAL_AGENT_MODE: "read-only",
+          NO_BROWSER: "1",
+        },
+        cleanup: () => rmSync(dir, { recursive: true, force: true }),
+      };
+    },
+    // No transcript of the session is kept.
+    sessionParams: () => ({ _meta: { codex: { ephemeral: true } } }),
+    allowTool: (call) => call.rawInput?.server === MCP_NAME && typeof call.rawInput?.tool === "string",
+  };
+}
+
+/** Any command that speaks ACP. What tools of its own it has is up to that command. */
+function anyAcp({ command, args = [], env = {}, mcp }) {
+  if (!command) throw new Error("an acp connection needs a command");
+  // Agents name an MCP tool as `mcp__<server>__<tool>`, `<server>: <tool>` or `<server>/<tool>`.
+  const named = new RegExp(`^(mcp__${MCP_NAME}__|${MCP_NAME}(: |[./]))`);
+  return { command, args, env, mcp, signIn: "sign in to the agent on this host", allowTool: (call) => named.test(String(call.title ?? "")) };
+}
+
+export const profiles = { "claude-code": claudeCode, codex, acp: anyAcp };

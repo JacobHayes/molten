@@ -36,13 +36,14 @@ const free = (port) => new Promise((done) => {
 
 /**
  * A stack with a forge `home` that has the copies `requests_home` and, unless `lunch` is false, `lunch_home`.
+ * No runner of models is started unless `harness` names the module that runs them (MOLTEN_HARNESS in scripts/dev.mjs).
  * Answers with the stack, ways to act as a person over the node's API, links for a browser, and `stop`, which
  * also takes the data away.
  */
-export async function raise({ port = Number(process.env.MOLTEN_PORT ?? 18068), lunch = true } = {}) {
+export async function raise({ port = Number(process.env.MOLTEN_PORT ?? 18068), lunch = true, harness = "none" } = {}) {
   for (let p = port; p < port + 4; p++) if (!(await free(p))) throw new Error(`port ${p} is in use`);
   const dir = mkdtempSync(join(tmpdir(), "molten-requests-"));
-  const stack = await startStack({ dataDir: dir, port, harness: "none" });
+  const stack = await startStack({ dataDir: dir, port, harness });
   const stop = async () => {
     await stack.stop();
     rmSync(dir, { recursive: true, force: true });

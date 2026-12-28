@@ -168,12 +168,19 @@ test("an app hears of an ask that lapsed or was taken back, too", async () => {
   await until("the poll being asked", async () => (await pollNow("l2")).status === "Open");
   await said(ada, "l2", "Tacos");
   await said(bo, "l2", "Ramen");
-  await until("the poll hearing that nothing was decided", async () => (await pollNow("l2")).status === "Undecided");
+  const split = await until("the poll hearing that nothing was decided", async () => { const now = await pollNow("l2"); return now.status === "Undecided" && now; });
 
   await poll(bo, "l3", "start", { question: "Friday?", places: ["Tacos", "Ramen"], voters: ["p-ada"], within: 0 });
   await until("the poll being asked", async () => (await pollNow("l3")).status === "Open");
   assert.equal((await move(ada, "l3", "withdraw")).http, 200, "an admin takes back what an app asked");
-  await until("the poll hearing that it was taken back", async () => (await pollNow("l3")).status === "Undecided");
+  const back = await until("the poll hearing that it was taken back", async () => { const now = await pollNow("l3"); return now.status === "Undecided" && now; });
+  assert.notEqual(back.ended, split.ended, "and it keeps which of the two it was");
+});
+
+test("a poll that Requests would not take is refused where it is started", async () => {
+  const long = "x".repeat(61);
+  await refused(poll(ada, "l4", "start", { question: "Where to?", places: ["Tacos", long], voters: ["p-ada"], within: 0 }), "a place longer than a choice may be");
+  assert.equal((await up.read(ada(), "Poll", "l4", up.lunch)).http, 404, "and no poll is left behind that was never asked");
 });
 
 test("the outcome is carried by a role of its own, which the steward has not and which does nothing else", async () => {

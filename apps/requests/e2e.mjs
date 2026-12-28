@@ -63,7 +63,8 @@ async function expectInView(page, locator) {
 /** Fill in the form that asks, as a person does, and send it. */
 async function ask(page, { title, kind, choices, about, who = [], rule, need, within, fallback }) {
   const app = await inbox(page);
-  await app.getByRole("button", { name: "Ask people something" }).click();
+  // The form may be open already: it stays as it was left.
+  if (await app.locator("#new").isHidden()) await app.getByRole("button", { name: "Ask people something" }).click();
   await app.getByLabel("What do you ask?").fill(title);
   if (kind) await app.locator("#kind").getByRole("button", { name: kind }).click();
   if (choices) await app.getByLabel("The choices, one on each line").fill(choices.join("\n"));
@@ -125,6 +126,7 @@ try {
   await ask(ada, { title: "Pay the roofer?", kind: "An approval", about: thing, who: ["Bo", "Cy"], rule: "Everyone agreeing" });
   await open(ada, "Pay the roofer?").waitFor();
   assert.equal(await open(ada, "Pay the roofer?").getByRole("button", { name: "Approve" }).count(), 0, "whoever was not asked is offered no answer");
+  await open(ada, "Pay the roofer?").locator(".options li", { hasText: "Decline" }).waitFor();
   await inbox(bo);
   assert.equal(await waiting(bo, "Pay the roofer?").locator(".about pre").textContent(), thing, "the exact thing is beside the buttons");
   await shot(bo, "04-approval");
@@ -175,6 +177,25 @@ try {
   await ended(ada, "Pizza on Friday?").and(stage(ada).locator('[data-status="Withdrawn"]')).waitFor();
   step("a viewer reads what is asked and can neither ask nor answer, and an asker takes an ask back");
 
+  // ---- Words that are being written stay while somebody else answers, and over a reload
+  await ask(ada, { title: "What do we bring?", kind: "Words", who: ["Ada", "Bo"], rule: "Everyone answering" });
+  await inbox(bo);
+  const writing = waiting(bo, "What do we bring?").locator("textarea");
+  await writing.click();
+  await bo.keyboard.type("Bread");
+  await waiting(ada, "What do we bring?").locator("textarea").fill("Cheese");
+  await waiting(ada, "What do we bring?").getByRole("button", { name: "Send" }).click();
+  await waiting(bo, "What do we bring?").locator(".said li", { hasText: "Cheese" }).waitFor();
+  await bo.keyboard.type(" and a knife");
+  assert.equal(await writing.inputValue(), "Bread and a knife", "he goes on writing where he was");
+  await bo.waitForTimeout(500); // what is kept is kept a moment after the last key
+  await bo.reload();
+  await stage(bo).locator("#waiting-section").waitFor();
+  assert.equal(await waiting(bo, "What do we bring?").locator("textarea").inputValue(), "Bread and a knife", "and finds it again after a reload");
+  await waiting(bo, "What do we bring?").locator("textarea").press("Enter");
+  await ended(bo, "What do we bring?").and(stage(bo).locator('[data-status="Settled"]')).waitFor();
+  step("words that somebody is writing stay while another answers and over a reload, and Enter sends them");
+
   // ---- A deadline
   await up.move(up.person("p-bo"), "Request", "soon", "ask", { kind: "pick", title: "Which film?", body: "", about: "", choices: ["Alien", "Heat"], rule: "majority", need: 0, voters: ["p-ada", "p-bo", "p-cy"], fallback: "Heat", within: 2 }, up.requests);
   await waiting(ada, "Which film?").getByRole("button", { name: "Alien" }).click();
@@ -215,6 +236,10 @@ try {
   await inbox(cy);
   await ended(cy, "Where to today?").and(stage(cy).locator('[data-outcome="Ramen"]')).waitFor();
   assert.equal(await stage(cy).locator("#waiting [data-request]").count(), 0, "what was decided without her waits for her no more");
+  // The ended ask leads back to the poll that asked it.
+  await ended(cy, "Where to today?").locator("summary").tap();
+  await ended(cy, "Where to today?").getByRole("button", { name: "Lunch" }).tap();
+  await stage(cy).locator('[data-poll="Where to today?"][data-at]').waitFor();
   step("a poll in another app asks through Requests, waits in people's inboxes as coming from that app, leads to its own ask, and shows where lunch is once they agreed");
 
   // ---- Somebody who joins while the form is open is there to be asked, at once

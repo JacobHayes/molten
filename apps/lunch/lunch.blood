@@ -29,6 +29,9 @@ pub struct Poll {
     pub voters: Set<User>,
     // Where lunch is, once enough of them agreed.
     pub place: String,
+    // How its request ended when no place was agreed on: "Lapsed" or "Withdrawn". "" otherwise.
+    @temper.initial("")
+    pub ended: String,
 }
 
 @derive(temper.Transitions)
@@ -38,12 +41,19 @@ impl Poll {
         if question == "" || len(question) > 120 || places.size() < 2 || places.size() > 8 || voters.size() < 1 || voters.size() > 64 {
             fail "A poll has a question, 2 to 8 places and somebody to ask."
         }
+        // What Requests would not take is said here, where the person still is.
+        if !places.all({ p => p != "" && len(p) <= 60 }) {
+            fail "Say each place in 1 to 60 characters."
+        }
+        if within < 0 || within > 2592000 {
+            fail "A poll waits 30 days at most."
+        }
         // The request has the poll's own id, and more than half of those asked have to agree.
         temper.send_app(requests, Request, temper.id(Request, as_text(ctx.own_id())), "raise", {
             kind: "pick", title: question, body: "", about: "", choices: places, rule: "majority", need: 0, voters: voters,
             fallback: "", within: within, on_record: "Poll", on_id: as_text(ctx.own_id()), on_move: "decided",
         }, applied: "asked", failed: "not_asked")
-        Poll { status: PollStatus.Asking, question: question, places: places, by: ctx.user(), voters: voters, place: "" }
+        Poll { status: PollStatus.Asking, question: question, places: places, by: ctx.user(), voters: voters, place: "", ended: "" }
     }
 
     @temper.action
@@ -76,6 +86,7 @@ impl Poll {
             self.place = outcome
             self.status = PollStatus.Decided
         } else {
+            self.ended = if status == "Withdrawn" { "Withdrawn" } else { "Lapsed" }
             self.status = PollStatus.Undecided
         }
     }

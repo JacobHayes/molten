@@ -13,6 +13,7 @@
 //                   runs no runner
 //   MOLTEN_ALLOW_KINDS            kinds of connection besides the ones that are on by default, as in `codex,acp`
 //   MOLTEN_ALLOW_LOCAL_PROVIDERS  `1` lets a connection name a provider on this machine or its network
+//   MOLTEN_NODE_FLAGS  more flags for the node, with spaces between
 //   MOLTEN_LOGS     `inherit` sends what the four say to this process's own output, for a journal. If not given it
 //                   goes to files under the data's `logs`
 //
@@ -86,6 +87,8 @@ export async function startStack({
   listen = process.env.MOLTEN_LISTEN ?? "127.0.0.1",
   harness = process.env.MOLTEN_HARNESS ?? join(root, "runner/harness/index.mjs"),
   templates = join(root, "apps"),
+  // More flags for the node, as in `--egress-override <egress>=http://127.0.0.1:<port>` for a test.
+  nodeFlags = (process.env.MOLTEN_NODE_FLAGS ?? "").split(" ").filter(Boolean),
 } = {}) {
   const bin = kernelBin();
   vendor();
@@ -148,6 +151,7 @@ export async function startStack({
       // Who deploys a new app: an agent of your own with `mise run token`, the runner's agent when it works for an
       // editor or an admin of a forge, and the steward, which copies templates in.
       "--creators", "role(system),agent_kind(builder),role(steward)",
+      ...nodeFlags,
     ], {
       TEMPER_JWT_ES256_PUBLIC_KEY: readFileSync(pubkeyFile, "utf8").trim(),
       TEMPER_JWT_AUDIENCE: AUDIENCE,
@@ -193,7 +197,7 @@ export async function startStack({
     });
     if (harness !== "none") {
       run("runner", ["node", join(root, "runner/main.mjs")], {
-        MOLTEN_GATEWAY: url.gateway, MOLTEN_MCP: url.mcp, MOLTEN_RUNNER_PORT: String(port + 3), MOLTEN_SYSTEM: SYSTEM,
+        MOLTEN_GATEWAY: url.gateway, MOLTEN_NODE: url.node, MOLTEN_MCP: url.mcp, MOLTEN_RUNNER_PORT: String(port + 3), MOLTEN_SYSTEM: SYSTEM,
         MOLTEN_RUNNER_TOKENS: runner.dir, MOLTEN_RUNNER_KEY: join(runner.dir, "sealing.key"), MOLTEN_HARNESS: resolve(harness),
       });
       await until("the runner", async () => (await fetch(`http://127.0.0.1:${port + 3}/`)).status === 404);

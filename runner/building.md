@@ -59,3 +59,33 @@ One app building on another:
 - The hearing move takes what it wants by the names of its inputs: `from_id: String`, `from_move: String`, `from_status: String`, and any other input is the field of that name on the record that moved.
 - Both policies have to say yes. The app that is listened to needs `permit automaton on Chore read [status, title]` for the fields that are heard, so evolve it first if it lacks that. The listening app needs `permit automaton on Board moves [count]`.
 - This works among the apps of this forge alone. An app that names one outside it is refused.
+
+An app that calls an outside service:
+
+- A page cannot call the network, and no key is ever written in a source, a page, a record or this conversation. If somebody gives you a key here, do not use it: tell them to set it under Manage, Secrets. The app names its key and where it goes, and an admin sets it there, where it is sealed and nothing reads it back.
+- Name the key, declare the one address it goes to, and let admins set it. Put these above the automaton's statements:
+
+  ```blood
+  @temper.secret("weather_key")
+  @temper.egress(
+      name: "weather",
+      scheme: "https",
+      host: "api.example.com",
+      port: 443,
+      path_prefix: "/v1",
+      deadline_ms: 10000,
+      secrets: ["weather_key"],
+      params: [header_weather_key: "Authorization", prefix_weather_key: "Bearer "],
+  )
+  @temper.statement("permit role(admin) on automaton write_vault_key")
+  ```
+
+  `params` says which header the key goes in and what stands before it. Without the `write_vault_key` line nobody can set the key from the screen.
+- A move makes the call, and the service's answer comes back later as another move of the same record:
+
+  ```blood
+  temper.call_egress("weather", { method: "GET", path: format("/now/{}", city), body: "" }, extract: { summary: "current.summary" }, applied: ["got"], failed: ["lost"], unknown: ["lost"], refused: ["lost"])
+  ```
+
+  `got(mut self, summary: String, ctx: temper.Context)` takes what `extract` names from the JSON of the answer, and `lost(mut self, http_status: Option<i64>, ctx: temper.Context)` hears a refusal. Both start with `if !ctx.by_effect_answer() { fail "..." }`, and the policy lets the app itself make them: `permit automaton on <Record> moves [got, lost]`. Give the record a status for "waiting", so the page can show it.
+- The key is pinned to the address in the source when it is set. A call made before the key is set, or after you change `host`, fails (`lost`, with no status): tell the person to set the key under Manage, Secrets, and to set it again after a change of address. A version that would send a pinned key to another address is refused.

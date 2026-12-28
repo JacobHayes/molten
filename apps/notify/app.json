@@ -1,0 +1,11 @@
+{
+  "template": true,
+  "title": "Notify",
+  "summary": "Notes sent to phones through ntfy. Needs a key, which an admin sets under Secrets.",
+  "wide": false,
+  "fills": null,
+  "source": "notify.blood",
+  "pages": [
+    { "name": null, "file": "page.html" }
+  ]
+}

@@ -16,9 +16,29 @@ So the shell keeps only what a page could not be trusted with, and what has to b
   and nowhere else. It is sealed in the browser to the runner's public key, and only the sealed text is sent.
 - **Manage** (`#/f/<forge>/-/manage`, for admins): invites, people and roles, the forge's apps and whether each
   one's agent may act forge-wide, the keys for the whole forge that people asked for (approve, decline, take back),
-  the apps that can be installed, what fills the slots, and the look.
+  the apps that can be installed, what fills the slots, the look, and Secrets: the keys that the forge's apps call
+  outside services with. A key is typed there and nowhere else, sealed in the browser, and always set together
+  with the address it may be sent to (below).
 - **The frames and the bridge** (`bridge.js`): the shell makes each call a page asks for, for that frame's app and
   as whoever is looking.
+
+## Secrets
+
+An app names its keys in its source (`@temper.secret`, and the `@temper.egress` each one goes out through) and
+never holds them: they are in the node's vault. Under Manage, an admin sees for each app the keys it names, whether
+each is set and where it may be sent, and sets, replaces or deletes one. [`apps/notify`](../apps/notify) is a small
+app that needs one.
+
+- **A key always has a pin.** Setting one takes the address it may go to (`https://host`, filled in from the app's
+  source), and there is no way to set one without. The node puts a pinned key on the app's calls to that address
+  and on nothing else, in every version of the app, and refuses a new version that would send it elsewhere. So
+  whoever may change an app cannot send its keys somewhere of their own.
+- **How it is written.** The gateway does not pass the pin (`x-temper-vault-for`) on to the node, so the browser
+  does not write the key itself. It seals it to the runner's key and asks with a `SecretWrite` record, which
+  refuses an empty pin. The runner writes it at the node as the agent of whoever asked, always with the pin, checks
+  that the node holds it pinned as asked, and clears what was sealed ([`runner/secrets.mjs`](../runner/secrets.mjs)).
+  Listing keys and deleting one need no pin and go through the gateway as the person.
+- **Who may.** The app's own policy: its source has to say `permit role(admin) on automaton write_vault_key`.
 
 The shell has no agent, no conversation and no list of chores of its own. What it shows of a record is put on the
 screen as text.

@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Notify</title>
+<link rel="stylesheet" href="/apps/molten/ui/page.css">
+<style>
+  body { background: var(--color-ground); }
+  main { width: min(620px, 100%); margin: 0 auto; padding: var(--space-5) var(--gap); display: grid; gap: var(--space-5); }
+  header { display: grid; gap: var(--space-1); }
+  form { display: grid; gap: var(--space-3); }
+  form button { justify-self: start; }
+  .rows:empty { display: none; }
+  .rows > li { align-items: baseline; }
+  .rows small { color: var(--color-muted); white-space: nowrap; }
+</style>
+</head>
+<body>
+<main>
+  <header><h1>Notify</h1><p class="quiet">A note to every phone that follows a topic on <span class="mono">ntfy.sh</span>. The key that sends them is set by an admin, under Manage, Secrets.</p></header>
+  <form id="send" hidden>
+    <label>Topic<input name="topic" maxlength="64" required pattern="[A-Za-z0-9_\-]+" autocapitalize="none" autocomplete="off"></label>
+    <label>Note<textarea name="text" maxlength="500" required rows="3"></textarea></label>
+    <button class="primary">Send</button>
+  </form>
+  <p class="error" id="error" role="alert" hidden></p>
+  <section class="panel"><h3 class="label">Notes</h3><ul class="rows" id="notes"></ul><p class="quiet" id="none" hidden>Nothing was sent yet.</p></section>
+</main>
+<script src="/apps/molten/ui/bridge.js"></script>
+<script>
+(async () => {
+  const $ = (id) => document.getElementById(id);
+  const me = await molten.ready;
+  const [maySend] = await molten.can([{ record: "Note", move: "send", input: { topic: "x", text: "x" } }]);
+  $("send").hidden = !(maySend.allowed || maySend.code !== "not_allowed");
+
+  const fail = (error) => { $("error").textContent = error.why ?? "That did not work."; $("error").hidden = false; };
+  $("send").addEventListener("submit", (event) => {
+    event.preventDefault();
+    const topic = event.target.topic.value.trim();
+    const text = event.target.text.value.trim();
+    if (!topic || !text) return;
+    event.target.text.value = "";
+    $("error").hidden = true;
+    molten.move("Note", molten.newId(), "send", { topic, text }, { optimistic: { status: "Sending", topic, text, by: me.viewer.id, answered: 0, created: Date.now() } }).catch(fail);
+  });
+
+  const WORDS = { Sending: ["ring", "Sending"], Sent: ["good", "Sent"], Lost: ["bad", "Not sent"] };
+  molten.watch("Note", (rows) => {
+    const notes = [...rows].sort((a, b) => (b.fields.created ?? 0) - (a.fields.created ?? 0)).slice(0, 50);
+    $("none").hidden = notes.length > 0;
+    $("notes").replaceChildren(...notes.map((row) => {
+      const { status, topic, text, by, answered } = row.fields;
+      const li = document.createElement("li");
+      li.dataset.status = status;
+      const [kind, word] = WORDS[status] ?? ["ring", status];
+      const words = document.createElement("span");
+      words.className = "grow";
+      words.textContent = text;
+      const badge = document.createElement("span");
+      badge.className = `badge ${kind}`;
+      // A note that never reached the service was most likely sent with no key, or with one that is for elsewhere.
+      badge.textContent = status === "Lost" ? (answered ? `Not sent (${answered})` : "Not sent: no key for ntfy.sh") : word;
+      const small = document.createElement("small");
+      small.textContent = `${topic} · ${me.people[by]?.name ?? "somebody"}`;
+      li.append(words, small, badge);
+      return li;
+    }));
+    // The topic that was used last is the likeliest next.
+    if (!$("send").topic.value && notes[0]) $("send").topic.value = notes[0].fields.topic;
+  });
+})();
+</script>
+</body>
+</html>

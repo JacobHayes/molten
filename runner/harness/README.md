@@ -22,6 +22,9 @@ const { stopReason, text, usage, error } = await backend.run({ system, prompt, h
 | `codex` | Codex behind `codex-acp` | the Codex sign-in of the OS user, or of `home` (`CODEX_HOME`) |
 | `acp` | Any command that speaks ACP: `{ command, args, env }` | whatever that command uses |
 
+An `acp` connection was tried with OpenCode (`{ "command": "opencode", "args": ["acp"] }`, its model and key in
+`env`), and `openai-responses` and `anthropic-messages` with OpenRouter as well as their own providers.
+
 `describeKinds()` says what each needs. `checkConnection(connection)` says whether one works and lists its models,
 without sending a prompt.
 

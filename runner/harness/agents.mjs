@@ -22,7 +22,7 @@ function claudeCode({ home, executable }) {
     command: process.execPath,
     args: [binOf("@agentclientprotocol/claude-agent-acp", "claude-agent-acp")],
     env: { ...(home ? { CLAUDE_CONFIG_DIR: home } : {}), ...(executable ? { CLAUDE_CODE_EXECUTABLE: executable } : {}) },
-    signIn: "run `claude` as this host's user and sign in (`/login`)",
+    signIn: home ? `run \`CLAUDE_CONFIG_DIR=${home} claude\` as this host's user and sign in (\`/login\`)` : "run `claude` as this host's user and sign in (`/login`)",
     signedIn: (status) => status.state !== "unauthenticated",
     sessionParams: ({ caps }) => ({
       // Ask before any tool that is not allowed below, whatever the user's own settings say.
@@ -57,7 +57,7 @@ function codex({ home, executable }) {
   return {
     command: process.execPath,
     args: [binOf("@agentclientprotocol/codex-acp", "codex-acp")],
-    signIn: "run `codex login` as this host's user",
+    signIn: home ? `run \`CODEX_HOME=${home} codex login\` as this host's user` : "run `codex login` as this host's user",
     prepare: ({ system }) => {
       // Codex takes its base instructions from a file, which replaces its own.
       const dir = mkdtempSync(join(tmpdir(), "molten-codex-"));

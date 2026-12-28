@@ -1,0 +1,102 @@
+// The Secrets screen end to end, in a real browser without a head: an admin installs an app that names a key, sees
+// that it is needed, sets it with where it may go, sends a note that reaches the service with it, replaces it and
+// takes it away. The service is a server of this check's own, which the node is told to send the app's calls to.
+//
+//   node apps/notify/e2e.mjs
+//
+// Pictures go to MOLTEN_SHOTS if it is set.
+import assert from "node:assert/strict";
+import { mkdirSync } from "node:fs";
+import { createServer } from "node:http";
+import { join } from "node:path";
+import { open, start } from "../../e2e/lib.mjs";
+
+const port = Number(process.env.MOLTEN_E2E_PORT ?? 18050);
+const SERVICE_PORT = Number(process.env.MOLTEN_E2E_SERVICE_PORT ?? port + 4);
+const shots = process.env.MOLTEN_SHOTS;
+if (shots) mkdirSync(shots, { recursive: true });
+const step = (text) => console.log(`ok  ${text}`);
+const KEY = "tk_a-key-that-is-typed-once";
+
+const heard = [];
+const service = createServer((request, response) => { heard.push(request.headers.authorization ?? ""); response.end("{}"); });
+await new Promise((done, failed) => service.once("error", failed).listen(SERVICE_PORT, "127.0.0.1", done));
+process.env.MOLTEN_NODE_FLAGS = `--egress-override ntfy=http://127.0.0.1:${SERVICE_PORT}`;
+const up = await start(port).catch(async (error) => { service.close(); throw error; });
+
+try {
+  const ada = await up.person();
+  const shot = async (name) => { if (shots) await ada.locator('[data-manage="secrets"]').screenshot({ path: join(shots, `${name}.png`) }); };
+  await ada.goto(up.stack.ownerLink);
+  await ada.getByLabel("Your name").fill("Ada");
+  await ada.getByRole("button", { name: "Set up" }).click();
+  await ada.locator("main.home").waitFor();
+
+  await open(ada, "manage");
+  await ada.getByRole("button", { name: "Install Notify" }).click();
+  await ada.locator('[data-template="notify"][data-state="installed"]').waitFor();
+  const section = ada.locator('[data-manage="secrets"]');
+  const row = section.locator('[data-secret="ntfy_token"]');
+  await row.and(ada.locator('[data-secret-state="needed"]')).waitFor({ timeout: 30_000 });
+  const where = row.getByLabel("Where it may be sent");
+  assert.equal(await where.inputValue(), "https://ntfy.sh", "where the app's source sends the key is filled in");
+  await shot("secrets-1-needed");
+  step("an app that names a key shows it as needed, with where its source sends it");
+
+  // There is no way to set a key that may go anywhere.
+  await row.getByLabel("Key", { exact: true }).fill(KEY);
+  await where.fill("");
+  await row.getByRole("button", { name: "Set ntfy_token" }).click();
+  await where.fill("somewhere");
+  await row.getByRole("button", { name: "Set ntfy_token" }).click();
+  await ada.getByRole("alert").waitFor();
+  assert.equal(await row.getAttribute("data-secret-state"), "needed");
+  step("a key is not set without an address it may go to");
+
+  await row.getByLabel("Key", { exact: true }).fill(KEY);
+  await where.fill("https://ntfy.sh");
+  await row.getByRole("button", { name: "Set ntfy_token" }).click();
+  await row.and(ada.locator('[data-secret-state="set"]')).waitFor();
+  assert.equal(await row.locator("[data-secret-for]").getAttribute("data-secret-for"), "https://ntfy.sh");
+  assert.equal(await row.locator('input[type="password"]').count(), 0, "the form is gone once the key is set");
+  assert.ok(!(await ada.content()).includes(KEY), "nothing on the screen holds the key");
+  await shot("secrets-2-set");
+  step("the key is set, and the screen says where it goes and nothing of what it is");
+
+  // The app's own page sends a note, and the service hears the key.
+  const app = await row.locator("xpath=ancestor::*[@data-secrets-app]").getAttribute("data-secrets-app");
+  await ada.goto(`${up.stack.url.gateway}/apps/molten/ui/#/f/${new URL(ada.url()).hash.split("/")[2]}/${app}`);
+  const page = ada.frameLocator("main.stage iframe");
+  await page.getByLabel("Topic").fill("kitchen");
+  await page.getByLabel("Note").fill("The kettle is on");
+  await page.getByRole("button", { name: "Send" }).click();
+  await page.locator('li[data-status="Sent"]').waitFor();
+  assert.deepEqual(heard, [`Bearer ${KEY}`]);
+  step("the app's call reaches the service with the key");
+
+  await ada.goBack();
+  await open(ada, "manage");
+  await row.and(ada.locator('[data-secret-state="set"]')).waitFor();
+  await row.getByRole("button", { name: "Replace ntfy_token" }).click();
+  assert.equal(await row.getByLabel("Where it may be sent").inputValue(), "https://ntfy.sh");
+  await ada.emulateMedia({ colorScheme: "dark" });
+  await ada.setViewportSize({ width: 390, height: 844 });
+  await section.scrollIntoViewIfNeeded();
+  assert.ok(await ada.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "nothing is wider than a phone");
+  await shot("secrets-3-replace-phone-dark");
+  await row.getByLabel("The new key").fill("tk_the-next-one");
+  await row.getByRole("button", { name: "Set ntfy_token" }).click();
+  await row.locator('input[type="password"]').waitFor({ state: "detached" });
+  step("the key is replaced, on a phone and in the dark");
+
+  await row.getByRole("button", { name: "Delete ntfy_token" }).click();
+  await row.and(ada.locator('[data-secret-state="needed"]')).waitFor();
+  step("the key is taken away, and is needed again");
+  assert.deepEqual(ada.failures, [], "no page threw");
+} catch (error) {
+  if (shots) console.error(`see ${await up.record(shots, error)}`);
+  throw error;
+} finally {
+  await up.stop();
+  await new Promise((done) => service.close(done));
+}

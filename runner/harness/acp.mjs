@@ -187,9 +187,19 @@ async function open(profile, { system = "", mcpUrl, model, cwd: given, onEvent =
 export async function runAcp(profile, { system, prompt, history = [], mcpUrl, model, cwd, signal, onEvent = () => {} }) {
   let text = "";
   let usage;
-  const emit = (event) => {
+  const tell = (event) => {
     if (event.type === "text") text += event.text;
     try { onEvent(event); } catch { /* A listener's fault is not the run's. */ }
+  };
+  // What the agent says between tools is part of its answer, on lines of its own.
+  let afterTool = false;
+  const emit = (event) => {
+    if (event.type === "tool_call") afterTool = true;
+    if (event.type === "text" && event.text) {
+      if (afterTool && text && !text.endsWith("\n")) tell({ type: "text", text: "\n\n" });
+      afterTool = false;
+    }
+    tell(event);
   };
   const end = (stopReason, error, code) => {
     const why = { ...(error ? { error } : {}), ...(code === AUTH_REQUIRED ? { errorCode: "not_signed_in" } : {}) };
@@ -223,7 +233,9 @@ export async function runAcp(profile, { system, prompt, history = [], mcpUrl, mo
     const before = history.length ? `Earlier in this conversation:\n\n${history.map((h) => `${h.role === "user" ? "They asked" : "You answered"}: ${h.text}`).join("\n\n")}\n\nNow they ask:\n\n` : "";
     const said = await agent.request("session/prompt", { sessionId: session.sessionId, prompt: [{ type: "text", text: `${promptPrefix}${before}${prompt}` }] });
     if (said.usage) {
-      usage = said.usage;
+      // An agent counts what it read from and wrote to a cache apart from the rest of what went in. Here, as with
+      // the wire APIs, what went in is all of it.
+      usage = { ...said.usage, inputTokens: (said.usage.inputTokens ?? 0) + (said.usage.cachedReadTokens ?? 0) + (said.usage.cachedWriteTokens ?? 0) };
       emit({ type: "usage", ...usage });
     }
     if (signal?.aborted) return end("cancelled");

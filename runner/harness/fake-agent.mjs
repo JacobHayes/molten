@@ -3,6 +3,7 @@
 //   http: say that it takes MCP servers over HTTP      signedOut: refuse sessions as not signed in
 //   systemPrompt: "override" | "append" | absent       hang: never answer a prompt until cancelled
 //   die: exit in the middle of a prompt
+//   chatty: say something before its tools and after them, and count what it read from a cache apart
 // On a prompt it calls the tool `leave_note` of the MCP server it was handed, asks leave for a shell command of
 // its own, asks the client to read a file, and says in its answer how each went.
 import { spawn } from "node:child_process";
@@ -34,6 +35,7 @@ async function prompt(params) {
   if (how.die) process.exit(3);
   if (how.hang) return new Promise((done) => { cancelled = () => done({ stopReason: "cancelled" }); });
   update({ sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "thinking" } });
+  if (how.chatty) update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Looking." } });
   const report = { prompt: said, system: session.systemPrompt ?? null, cwd: session.cwd, cwdFiles: readdirSync(session.cwd), model: session.model ?? "small", transport: session.mcpServers[0]?.type ?? "stdio" };
 
   update({ sessionUpdate: "tool_call", toolCallId: "t1", title: "molten: leave_note", kind: "other", status: "pending", rawInput: { note: "hi" } });
@@ -53,8 +55,9 @@ async function prompt(params) {
   report.readFile = (await ask("fs/read_text_file", { sessionId: "s1", path: "/etc/hostname" })).error ? "refused" : "read";
   report.terminal = (await ask("terminal/create", { sessionId: "s1", command: "id" })).error ? "refused" : "made";
 
-  update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: JSON.stringify(report) } });
+  update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: how.chatty ? "Done." : JSON.stringify(report) } });
   update({ sessionUpdate: "usage_update", used: 10, size: 100 });
+  if (how.chatty) return { stopReason: "end_turn", usage: { inputTokens: 7, outputTokens: 3, cachedReadTokens: 100, cachedWriteTokens: 20, totalTokens: 130 } };
   return { stopReason: how.giveUp ? "cancelled" : "end_turn", usage: { inputTokens: 7, outputTokens: 3, totalTokens: 10 } };
 }
 

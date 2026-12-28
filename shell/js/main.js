@@ -8,6 +8,7 @@
 import { mountFrame, setLook } from "./frames.js";
 import { Host } from "./host.js";
 import { models } from "./models.js";
+import { secrets } from "./secrets.js";
 import { Session } from "./session.js";
 import { apply, BUILT_IN, compile, DEFAULT, message, MODES } from "./theme.js";
 
@@ -661,7 +662,7 @@ function homeScreen(forge) {
 // ---- Your own settings in a forge: provider connections, and agents of your own
 
 /** What `models.js` draws with. */
-const ui = { h, form, attempt, state, me, isAdmin, render: () => render(), get sys() { return sys; } };
+const ui = { h, form, attempt, state, me, isAdmin, titled, tokenFor: (app) => session.tokenFor(app), render: () => render(), get sys() { return sys; } };
 
 /**
  * Where an agent that runs somewhere else reaches Molten, and what it is told to send. This is the one place that
@@ -861,6 +862,7 @@ function manageScreen(forge) {
         keysOf(forge),
         catalogOf(forge),
         slotsOf(forge),
+        secrets(ui, forge),
         forgeLook(forge))),
     askSlot(forge),
   ];

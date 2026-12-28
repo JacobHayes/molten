@@ -35,6 +35,18 @@ test("an agent that takes MCP over HTTP gets the tools' address and may use them
   assert.equal(events.find((e) => e.type === "tool_call_update" && e.id === "t1").status, "completed");
 });
 
+test("what an agent says before and after its tools is told apart, and what it read from a cache counts as what went in", async () => {
+  const mcp = await fakeMcp();
+  try {
+    const result = await createBackend(connection({ chatty: true })).run({ prompt: "hello", mcpUrl: mcp.url });
+    assert.deepEqual(result.text.split(/\n+/), ["Looking.", "Done."]);
+    assert.equal(result.usage.inputTokens, 127);
+    assert.equal(result.usage.outputTokens, 3);
+  } finally {
+    await mcp.close();
+  }
+});
+
 test("an agent that takes MCP servers only as commands reaches the same tools through the shim", async () => {
   const { report, mcp } = await run({});
   assert.equal(report.transport, "stdio");

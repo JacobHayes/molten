@@ -69,6 +69,11 @@
 @temper.statement("permit person on Connection read [status, owner, forge, kind, title, lent, checked] when is_lent")
 @temper.statement("permit role(runner) on Connection read *")
 @temper.statement("permit role(runner) on Connection moves [checked]")
+@temper.statement("permit person on SecretWrite moves [ask]")
+@temper.statement("permit person on SecretWrite moves [withdraw] when is_asker")
+@temper.statement("permit person on SecretWrite read [status, asker, forge, app, key, uses, why] when is_asker")
+@temper.statement("permit role(runner) on SecretWrite read *")
+@temper.statement("permit role(runner) on SecretWrite moves [written, refused]")
 @temper.statement("permit role(runner) on Service moves [announce]")
 @temper.statement("permit person on Service read *")
 @temper.statement("permit role(steward) on Template moves [list]")
@@ -1305,6 +1310,84 @@ impl Connection {
     @temper.step_rule("A connection stays its owner's, for its forge.")
     pub fn owner_stays(before: Connection, after: Connection) -> bool {
         after.owner == before.owner && after.forge == before.forge && after.kind == before.kind
+    }
+}
+
+pub enum SecretWriteStatus { Asked, Written, Refused }
+
+// Somebody sets a key of an app: which key, what it may be used for, and the key itself sealed in their browser to
+// the runner's key. The runner writes it to the app's vault as that person's agent, pinned to those uses, so the
+// app's own policy says whether they may. A key is never set without saying what it is for. Whatever comes of it,
+// nothing of the key is kept here afterwards.
+@derive(temper.Entity)
+pub struct SecretWrite {
+    pub status: SecretWriteStatus,
+    pub asker: User,
+    pub forge: String,
+    pub app: String,
+    pub key: String,
+    // What the key is pinned to, with commas between: `https://host`, `ingress:<name>#<hash>` or `webhooks`.
+    pub uses: String,
+    pub sealed: String,
+    pub why: String,
+}
+
+@derive(temper.Transitions)
+impl SecretWrite {
+    @temper.predicate
+    pub fn is_asker(self, ctx: temper.Context) -> bool {
+        Some(self.asker) == ctx.acting_for()
+    }
+
+    @temper.action
+    pub fn ask(forge: String, app: String, key: String, uses: String, sealed: String, ctx: temper.Context) -> SecretWrite {
+        if forge == "" || len(forge) > 96 || app == "" || len(app) > 96 || key == "" || len(key) > 128 || sealed == "" || len(sealed) > 16000 {
+            fail "A key is set for one app of one forge, by its name."
+        }
+        if uses == "" || len(uses) > 512 {
+            fail "Say where the key may be sent."
+        }
+        SecretWrite { status: SecretWriteStatus.Asked, asker: ctx.user(), forge: forge, app: app, key: key, uses: uses, sealed: sealed, why: "" }
+    }
+
+    @temper.action
+    pub fn written(mut self) {
+        if self.status != SecretWriteStatus.Asked {
+            fail "This was answered."
+        }
+        self.sealed = ""
+        self.status = SecretWriteStatus.Written
+    }
+
+    @temper.action
+    pub fn refused(mut self, why: String) {
+        if self.status != SecretWriteStatus.Asked || len(why) > 400 {
+            fail "This was answered."
+        }
+        self.sealed = ""
+        self.why = why
+        self.status = SecretWriteStatus.Refused
+    }
+
+    // Whoever asked takes it back when nothing took it up.
+    @temper.action
+    pub fn withdraw(mut self) {
+        if self.status != SecretWriteStatus.Asked {
+            fail "This was answered."
+        }
+        self.sealed = ""
+        self.why = "Withdrawn."
+        self.status = SecretWriteStatus.Refused
+    }
+
+    @temper.invariant("Once it is answered, nothing of the key is kept.")
+    pub fn answered_keeps_nothing(self) -> bool {
+        self.status == SecretWriteStatus.Asked || self.sealed == ""
+    }
+
+    @temper.step_rule("Who asked, for which key of which app and for what use, stays as it was.")
+    pub fn asked_stays(before: SecretWrite, after: SecretWrite) -> bool {
+        after.asker == before.asker && after.forge == before.forge && after.app == before.app && after.key == before.key && after.uses == before.uses
     }
 }
 

@@ -1,0 +1,68 @@
+// A demo app that calls an outside service with a key: notes sent to phones through ntfy (https://ntfy.sh).
+//
+// The key is named here (`ntfy_token`) and never held here. An admin of the forge sets it under Manage, Secrets,
+// pinned to `https://ntfy.sh`, and the node puts it on the calls that go there and on nothing else.
+@temper.automaton(name: "notify", visibility: "private", summary: "Notes sent to phones through ntfy.", roles: ["viewer", "participant", "editor", "admin"])
+@temper.secret("ntfy_token")
+@temper.egress(
+    name: "ntfy",
+    scheme: "https",
+    host: "ntfy.sh",
+    port: 443,
+    path_prefix: "/",
+    deadline_ms: 10000,
+    secrets: ["ntfy_token"],
+    params: [header_ntfy_token: "Authorization", prefix_ntfy_token: "Bearer "],
+)
+@temper.statement("permit role(admin) on automaton propose")
+@temper.statement("permit role(admin) on automaton deploy")
+@temper.statement("permit role(admin) on automaton write_vault_key")
+@temper.statement("permit role(viewer) on Note read *")
+@temper.statement("permit role(participant) on Note read *")
+@temper.statement("permit role(editor) on Note read *")
+@temper.statement("permit role(admin) on Note read *")
+@temper.statement("permit role(participant) on Note moves [send]")
+@temper.statement("permit role(editor) on Note moves [send]")
+@temper.statement("permit role(admin) on Note moves [send]")
+@temper.statement("permit automaton on Note moves [sent, lost]")
+
+pub enum NoteStatus { Sending, Sent, Lost }
+
+@derive(temper.Entity)
+pub struct Note {
+    pub status: NoteStatus,
+    pub topic: String,
+    pub text: String,
+    pub by: User,
+    // What the service answered when it did not take the note, and 0 when it was never reached.
+    pub answered: i64,
+}
+
+@derive(temper.Transitions)
+impl Note {
+    @temper.action
+    pub fn send(topic: String, text: String, ctx: temper.Context) -> Note {
+        if topic == "" || len(topic) > 64 || text == "" || len(text) > 500 {
+            fail "A note has a topic of up to 64 characters and up to 500 characters of text."
+        }
+        temper.call_egress("ntfy", { method: "POST", path: format("/{}", topic), body: text }, applied: ["sent"], failed: ["lost"], unknown: ["lost"], refused: ["lost"])
+        Note { status: NoteStatus.Sending, topic: topic, text: text, by: ctx.user(), answered: 0 }
+    }
+
+    @temper.action
+    pub fn sent(mut self, ctx: temper.Context) {
+        if self.status != NoteStatus.Sending || !ctx.by_effect_answer() {
+            fail "Only the service's answer says that a note was sent."
+        }
+        self.status = NoteStatus.Sent
+    }
+
+    @temper.action
+    pub fn lost(mut self, http_status: Option<i64>, ctx: temper.Context) {
+        if self.status != NoteStatus.Sending || !ctx.by_effect_answer() {
+            fail "Only the service's answer says that a note was lost."
+        }
+        self.answered = http_status ?? 0
+        self.status = NoteStatus.Lost
+    }
+}

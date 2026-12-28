@@ -10,18 +10,20 @@
 //   MOLTEN_URL      the address people open, if it is not http://127.0.0.1:<port>. It is what the owner link has
 //   MOLTEN_BACKEND  the module that answers for the agent, `runner/claude.mjs` if not given. `none` runs no agent
 //   MOLTEN_MODEL    the model that `runner/claude.mjs` asks for
+//   MOLTEN_LOGS     `inherit` sends what the four say to this process's own output, for a journal. If not given it
+//                   goes to files under the data's `logs`
 //
 // The tests and the end-to-end check start the same stack through `startStack`, on a directory of their own.
 import { execFileSync, spawn } from "node:child_process";
 import { generateKeyPairSync, randomBytes } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
-import { startRunner } from "../runner/runner.mjs";
+import { fileURLToPath } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const ISSUER = "molten";
 const AUDIENCE = "records";
+const RUNNER = "molten-runner";
 
 /** The kernel that `scripts/kernel.sh` built last: its commit and where its binaries are. */
 function kernel() {
@@ -81,19 +83,20 @@ export async function startStack({
     })));
   };
   const run = (name, args, env = {}) => {
-    const log = openSync(join(dataDir, "logs", `${name}.log`), "a");
-    const child = spawn(join(bin, args[0]), args.slice(1), { env: { ...process.env, ...env }, stdio: ["ignore", log, log] });
+    const log = process.env.MOLTEN_LOGS === "inherit" ? "inherit" : openSync(join(dataDir, "logs", `${name}.log`), "a");
+    const command = args[0] === "node" ? process.execPath : join(bin, args[0]);
+    const child = spawn(command, args.slice(1), { env: { ...process.env, ...env }, stdio: ["ignore", log, log] });
     child.on("exit", (code) => {
       if (stopping) return;
-      console.error(`molten: ${name} stopped (${code}). See ${join(dataDir, "logs", `${name}.log`)}`);
+      console.error(`molten: ${name} stopped (${code}).${log === "inherit" ? "" : ` See ${join(dataDir, "logs", `${name}.log`)}`}`);
       stop().then(() => process.exit(1));
     });
     children.push(child);
   };
 
   /** A token signed with the gateway's key. Whoever holds the key may say anything, so this stays on this machine. */
-  const token = ({ subject, roles = [], agent, agentKind, ttl = 300 }) => {
-    const args = ["token", "--issuer", ISSUER, "--audience", AUDIENCE, "--subject", subject, "--ttl-secs", String(ttl)];
+  const token = ({ subject, roles = [], agent, agentKind, audience = AUDIENCE, ttl = 300 }) => {
+    const args = ["token", "--issuer", ISSUER, "--audience", audience, "--subject", subject, "--ttl-secs", String(ttl)];
     for (const role of roles) args.push("--role", role);
     if (agent) args.push("--agent", agent);
     if (agentKind) args.push("--agent-kind", agentKind);
@@ -111,6 +114,7 @@ export async function startStack({
       "--sessions", "--own-role", "system",
       "--roles-from", "molten/App=place,Place,members",
       "--device-link", "molten/DeviceLink=redeem,who",
+      "--runner", RUNNER,
     ], { TEMPER_GATEWAY_KEY_HEX: key });
     await until("the gateway", async () => readFileSync(pubkeyFile, "utf8").trim().length === 130);
 
@@ -134,13 +138,27 @@ export async function startStack({
     const code = await setupCode(url.node, system);
     const ownerLink = code ? `${process.env.MOLTEN_URL ?? url.gateway}/apps/molten/ui/#claim=${code}` : null;
     if (backend !== "none") {
-      const runner = await startRunner({
-        gateway: url.gateway, mcp: url.mcp, port: port + 3, mint: token,
-        backend: await import(pathToFileURL(resolve(backend)).href),
-        log: (line) => console.error(`molten: ${line}`),
-      });
+      // The runner holds no key. It has a token for its role in Molten's own records, and one that the gateway
+      // takes at /auth/agent and the node for nothing. Both last ten minutes and are written anew every three.
+      const held = join(dataDir, "runner");
+      mkdirSync(held, { recursive: true, mode: 0o700 });
+      const write = (name, made) => {
+        writeFileSync(join(held, `${name}.new`), made, { mode: 0o600 });
+        renameSync(join(held, `${name}.new`), join(held, name));
+      };
+      const renew = () => {
+        write("own.token", token({ subject: RUNNER, roles: ["runner"], ttl: 600 }));
+        write("agents.token", token({ subject: RUNNER, audience: `${AUDIENCE}/runner`, ttl: 600 }));
+      };
+      renew();
+      const renewing = setInterval(renew, 180_000);
       const stopStack = stop;
-      stop = async () => { await runner.stop(); await stopStack(); };
+      stop = async () => { clearInterval(renewing); await stopStack(); };
+      run("runner", ["node", join(root, "runner/main.mjs")], {
+        MOLTEN_GATEWAY: url.gateway, MOLTEN_MCP: url.mcp, MOLTEN_RUNNER_PORT: String(port + 3),
+        MOLTEN_RUNNER_TOKENS: held, MOLTEN_BACKEND: resolve(backend),
+      });
+      await until("the runner", async () => (await fetch(`http://127.0.0.1:${port + 3}/`)).status === 404);
     }
     return { url, ownerLink, token, stop: () => stop(), builderToken: () => token({ subject: "builder", agent: "builder", agentKind: "builder", roles: ["admin"], ttl: 3600 }) };
   } catch (error) {

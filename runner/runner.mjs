@@ -2,12 +2,15 @@
 // what it does and what it answers back as moves of the turn.
 //
 // A turn is a record of Molten's own automaton. The runner follows them as the role `runner`, which may do no more
-// than take turns up, note steps, end them, and bind an app that an agent built to the place it was built in.
-// The agent itself works as the person who asked: its token has their role in the turn's place and no other, so
-// the node's policy decides what it may do, and a move it refuses is noted as refused.
+// than take turns up, note steps, end them, take a name for an app that an agent is about to build, and put a
+// refused move to the people of a place.
 //
-// The model never has that token. It reaches the node's MCP connector through `toolGate`, which adds the token and
-// lets a call through only if it is about an app of the turn's place.
+// The runner holds no key. It has two tokens that whoever starts it keeps fresh in files: one for that role, and
+// one that the gateway takes at `/auth/agent`. There it asks for the agent's token for each call: the person who
+// asked as its subject, their role in the turn's place as it is at that moment, good for the one app the call is
+// about and for two minutes. So the node decides what the agent may do, and a move it refuses is noted as refused.
+//
+// The model never has that token. It reaches the node's MCP connector through `toolGate`, which adds it.
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -21,16 +24,20 @@ const AT_ONCE = 3;
 const QUIET = new Set(["whoami", "find_app", "inspect_app", "construction_manual", "app_history"]);
 /** The tools that are about one app, and the argument that names it. */
 const ABOUT = { inspect_app: "app", use_app: "app", evolve_app: "app", set_app_interface: "app", app_history: "app", delete_app: "app", set_app_hook: "app", replicate_app: "from" };
-const MAKES = { construct_app: "app", replicate_app: "name" };
+const MAKES = new Set(["construct_app", "replicate_app"]);
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const short = (text, most) => (text.length > most ? `${text.slice(0, most - 1)}…` : text);
 
+/** What a new app is to be called, as its source says. */
+const nameIn = (source) => String(source ?? "").match(/@temper\.automaton\(\s*(?:[^)]*?\bname:\s*)?"([a-z][a-z0-9_-]{0,63})"/)?.[1] ?? "";
+
 /**
- * `mint({ subject, roles, agent, agentKind, ttl })` signs a token the node takes. `backend.run({ system,
- * prompt, mcpUrl, signal })` has a model answer `prompt` with the tools at `mcpUrl`, and gives its last words.
+ * `tokens.own()` is the runner's token for Molten's own records, and `tokens.agents()` the one it asks the gateway
+ * for agents' tokens with. `backend.run({ system, prompt, mcpUrl, signal })` has a model answer `prompt` with the
+ * tools at `mcpUrl`, and gives its last words.
  */
-export async function startRunner({ gateway, mcp, port, mint, backend, log = () => {} }) {
+export async function startRunner({ gateway, mcp, port, tokens, backend, log = () => {} }) {
   const stopping = new AbortController();
   const gates = new Map(); // secret -> turn context
   const chats = new Map(); // chat -> Map<turn id, row>
@@ -38,15 +45,9 @@ export async function startRunner({ gateway, mcp, port, mint, backend, log = () 
   let running = 0;
   const waiting = [];
 
-  let own = { token: null, until: 0 };
-  const ownToken = () => {
-    if (Date.now() > own.until) own = { token: mint({ subject: "molten-runner", roles: ["runner"], ttl: 300 }), until: Date.now() + 240_000 };
-    return own.token;
-  };
-
   /** One request about Molten's own records, as the runner. */
   async function molten(method, path, body) {
-    const headers = { Authorization: `Bearer ${ownToken()}` };
+    const headers = { Authorization: `Bearer ${tokens.own()}` };
     if (method === "POST") Object.assign(headers, { "Content-Type": "application/json", "Idempotency-Key": randomBytes(12).toString("hex") });
     const answer = await fetch(`${gateway}/api/automatons/molten/tdata/${path}`, { method, headers, body: body && JSON.stringify(body), signal: method === "GET" ? stopping.signal : undefined });
     const said = await answer.json().catch(() => null);
@@ -59,35 +60,71 @@ export async function startRunner({ gateway, mcp, port, mint, backend, log = () 
 
   const text = (id, words, isError = false) => ({ jsonrpc: "2.0", id, result: { content: [{ type: "text", text: words }], isError } });
 
-  /** Answer one MCP message of a turn's model: let it through to the connector as the asker's agent, or refuse it. */
+  /** The agent's token for these apps of the turn's place, as the gateway gives it now. It lasts two minutes. */
+  async function agentToken(ctx, apps) {
+    const key = apps.join(",");
+    const held = ctx.tokens.get(key);
+    if (held && held.expiresAt - Date.now() > 20_000) return held.token;
+    const answer = await fetch(`${gateway}/auth/agent`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${tokens.agents()}` },
+      body: JSON.stringify({ person: ctx.asker, place: ctx.place.id, apps, agent: "molten-agent", agent_kind: "assistant" }),
+    });
+    const said = await answer.json().catch(() => ({}));
+    if (!answer.ok) throw new Error(said.error ?? `the gateway gave the agent no token (${answer.status})`);
+    ctx.tokens.set(key, said);
+    return said.token;
+  }
+
+  /** Answer one MCP message of a turn's model: pass it on to the connector as the asker's agent, or say why not. */
   async function toolGate(ctx, message) {
-    const forward = async () => {
-      const answer = await fetch(mcp, { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json", Authorization: `Bearer ${ctx.token}` }, body: JSON.stringify(message) });
+    const pass = async (token) => {
+      const answer = await fetch(mcp, { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify(message) });
       return answer.status === 202 || answer.status === 204 ? null : answer.json();
     };
-    if (message.method !== "tools/call") return forward();
+    const forward = async (apps) => pass(await agentToken(ctx, apps));
+    // What says which tools there are and how apps are written is the same for everyone, and is asked as the runner.
+    if (message.method !== "tools/call" || message.params?.name === "construction_manual") return pass(tokens.own());
     const { name, arguments: args = {} } = message.params ?? {};
     const about = ABOUT[name] ? String(args[ABOUT[name]] ?? "") : "";
-    const note = (outcome, said) => { if (outcome !== "ok" || !QUIET.has(name)) ctx.note({ tool: String(name), app: about || String(args[MAKES[name]] ?? ""), outcome, said: short(said, 400) }); };
+    const makes = name === "construct_app" ? nameIn(args.temper) : name === "replicate_app" ? String(args.name ?? "") : "";
+    const note = (outcome, said, ask = "") => { if (outcome !== "ok" || !QUIET.has(name)) ctx.note({ tool: String(name), app: makes || about, outcome, said: short(said, 400), ask }); };
+    const refuse = (why) => { note("refused", why); return text(message.id, why, true); };
 
     if (name === "find_app") return text(message.id, JSON.stringify({ place: ctx.place.title, apps: [...ctx.apps] }));
-    if (ABOUT[name] && !ctx.apps.has(about)) {
-      const why = `There is no app \`${about}\` in ${ctx.place.title}. Its apps are: ${[...ctx.apps].join(", ") || "none yet"}.`;
-      note("refused", why);
-      return text(message.id, why, true);
+    if (!ABOUT[name] && !MAKES.has(name)) {
+      // Who the agent is, as the node sees it. A token is for some apps, and in a place with none there is none.
+      if (ctx.apps.size === 0) return text(message.id, JSON.stringify({ subject: ctx.asker, place: ctx.place.title, apps: [] }));
+      return forward([...ctx.apps].slice(0, 16));
     }
-    const said = await forward();
+    // The node would say that there is no such app. This says which there are.
+    if (ABOUT[name] && !ctx.apps.has(about)) return refuse(`There is no app \`${about}\` in ${ctx.place.title}. Its apps are: ${[...ctx.apps].join(", ") || "none yet"}.`);
+    if (MAKES.has(name)) {
+      if (!makes) return refuse("Say what the app is called: its source starts with @temper.automaton(name: \"<name>\", ...).");
+      // The place takes the name before there is an app of it, so that the agent's token can name it. Until the
+      // node has made the app, no other call of this turn is about that name.
+      if (!ctx.apps.has(makes) && !(await ctx.begin(makes))) return refuse(`The name \`${makes}\` is taken. Pick another.`);
+    }
+    const said = await forward([about, makes].filter(Boolean)).catch(async (error) => { if (makes) await ctx.unbegin(makes); throw error; });
     const result = said?.result;
     const words = result?.content?.map((c) => c.text ?? "").join("\n") ?? said?.error?.message ?? "";
     if (!result || result.isError) {
+      if (makes) await ctx.unbegin(makes);
       // The node says in its own words why not. A caller whom the policy does not let is one thing, anything else another.
-      note(/not_allowed|NoMatchingPermit|forbid/i.test(words) ? "refused" : "failed", words);
+      if (!/not_allowed|NoMatchingPermit|forbid/i.test(words)) {
+        note("failed", words);
+        return said;
+      }
+      const input = JSON.stringify(args.input ?? {});
+      const askable = name === "use_app" && !args.many && input.length <= 2000;
+      const ask = askable ? await ctx.refer({ app: about, thing: String(args.thing ?? ""), move_name: String(args.move ?? ""), record: String(args.id ?? ""), input }) : "";
+      note("refused", `${args.thing ?? ""} ${args.move ?? ""}`.trim() || words, ask);
+      if (ask && result) result.content.push({ type: "text", text: "This was put to the people of the place. One of them who may do it can approve it, and it is then done as them. Tell the person that it waits for that." });
       return said;
     }
-    const made = MAKES[name] && (result.structuredContent?.app ?? result.structuredContent?.name ?? args[MAKES[name]]);
-    if (made) {
-      ctx.apps.add(String(made));
-      await ctx.built(String(made));
+    if (makes) {
+      ctx.begun.delete(makes);
+      ctx.apps.add(makes);
     }
     note("ok", String(args.why ?? (name === "use_app" ? `${args.thing} ${args.move}` : "")));
     return said;
@@ -127,23 +164,46 @@ export async function startRunner({ gateway, mcp, port, mint, backend, log = () 
     const beat = setInterval(() => move(id, "still").catch(() => {}), 45_000);
     // Steps are noted one after another, in the order they were made.
     let notes = Promise.resolve();
+    let ctx = null;
     try {
       const place = await molten("GET", `Place('${encodeURIComponent(placeId)}')`).catch(() => null);
       const role = place?.fields.members[asker];
       if (!role) throw new Error("You are not in this place.");
-      const ctx = {
+      const at = `Place('${encodeURIComponent(placeId)}')`;
+      ctx = {
+        asker,
         place: { id: placeId, title: place.fields.title },
         apps: new Set(place.fields.apps),
-        token: mint({ subject: asker, roles: [role], agent: "molten-agent", agentKind: "assistant", ttl: TURN_MS / 1000 + 60 }),
+        /** The names this turn took for apps that are not built yet. */
+        begun: new Set(),
+        tokens: new Map(),
         note: (step) => { notes = notes.then(() => move(id, "note", step)).catch((error) => log(`turn ${id}: a step was not noted: ${error.message}`)); },
-        built: async (name) => {
+        begin: async (name) => {
           // The place takes one app in at a time, and says so until the last one has settled.
-          for (let tries = 0; tries < 40; tries++) {
-            const done = await molten("POST", `Place('${encodeURIComponent(placeId)}')/App.built`, { app: name }).then(() => true, () => false);
-            if (done) return;
+          let asked = false;
+          for (let tries = 0; tries < 80; tries++) {
+            const now = (await molten("GET", at)).fields;
+            if (now.apps.includes(name)) {
+              // One that was in the place before this turn asked is an app already, and not this turn's to let go.
+              if (asked) ctx.begun.add(name);
+              else ctx.apps.add(name);
+              return true;
+            }
+            // The place has answered, and the name was somebody's already.
+            if (asked && now.adding === null) return false;
+            if (now.adding === null) asked = await molten("POST", `${at}/App.built`, { app: name }).then(() => true, () => false);
             await sleep(50);
           }
-          log(`turn ${id}: ${name} was built and is in no place`);
+          return false;
+        },
+        // The agent did not build it after all, and the name is free again.
+        unbegin: async (name) => {
+          if (!ctx.begun.delete(name)) return;
+          await molten("POST", `${at}/App.unbuilt`, { app: name }).catch((error) => log(`turn ${id}: ${name} was not let go: ${error.message}`));
+        },
+        refer: async (ask) => {
+          const askId = randomBytes(12).toString("hex");
+          return molten("POST", `${at}/App.refer`, { id: askId, turn: id, by: asker, ...ask }).then(() => askId, (error) => { log(`turn ${id}: an ask was not put: ${error.message}`); return ""; });
         },
       };
       gates.set(secret, ctx);
@@ -167,6 +227,8 @@ export async function startRunner({ gateway, mcp, port, mint, backend, log = () 
       log(`turn ${id} failed: ${why}`);
       await move(id, "abandon", { why: short(why || "The agent failed.", 400) }).catch(() => {});
     } finally {
+      // A name that was taken for an app that never came is free again.
+      for (const name of [...(ctx?.begun ?? [])]) await ctx.unbegin(name);
       gates.delete(secret);
       clearTimeout(timer);
       clearInterval(beat);

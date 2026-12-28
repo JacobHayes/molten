@@ -27,6 +27,8 @@
 
   .rows:empty { display: none; }
   .rows > li { display: grid; grid-template-columns: auto 1fr; gap: var(--space-1) var(--space-3); align-items: start; padding: var(--space-3) 0; }
+  .rows > li:first-child { padding-top: var(--space-1); }
+  .rows > li:last-child { padding-bottom: var(--space-1); }
   .rows > li[data-pending] { opacity: 0.5; }
   .tick { width: 24px; height: 24px; min-height: 0; padding: 0; flex: none; margin-top: 2px; }
   .body { display: grid; gap: var(--space-2); min-width: 0; }
@@ -36,8 +38,20 @@
   li[data-status="Done"] .text { text-decoration: line-through; color: var(--color-muted); }
   .said { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); align-items: center; }
   .said .quiet { font-size: var(--type-label-size); overflow-wrap: anywhere; }
+  .said .mono { margin-left: auto; }
+  /* What a person does about a message on the left, and what is done to the message itself on the right. */
   .acts { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
-  .acts .plain { margin-left: auto; }
+  .acts .aside { display: flex; gap: var(--space-1); align-items: center; margin-left: auto; }
+  /* A message that is done is its text and a way to remove it, on one line. */
+  li[data-status="Done"] .body { grid-template-columns: 1fr auto; column-gap: var(--space-3); align-items: start; }
+  li[data-status="Done"] .more, li[data-status="Done"] .said { grid-column: 1 / -1; }
+  li[data-status="Done"] .said:empty { display: none; }
+  li[data-status="Done"] .text { -webkit-line-clamp: 2; }
+  .badge.asking::before { animation: asking 0.7s ease-in-out infinite alternate; }
+  @keyframes asking { to { background: var(--color-muted); } }
+  @media (prefers-reduced-motion: reduce) { .badge.asking::before { animation: none; } }
+  #undo { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; }
+  #undo > span { overflow-wrap: anywhere; min-width: 0; }
 
   /* Where the answer sits between "can wait" on the left and "needs you" on the right. The band in the middle is
      this person's cut-off: an answer that lands in it is their call. */
@@ -63,10 +77,12 @@
   </section>
 
   <form id="add" hidden>
-    <textarea name="text" maxlength="2000" required placeholder="Paste an email, a text, a note from the fridge…" aria-label="A new message"></textarea>
+    <textarea name="text" maxlength="6000" required placeholder="Paste an email, a text, a note from the fridge…" aria-label="A new message"></textarea>
+    <p class="quiet" id="full" hidden>That is as long as a message can be here, so anything past it was left off.</p>
     <div class="row"><button type="button" class="plain" id="examples">Try some examples</button><button class="primary">Add</button></div>
   </form>
   <p class="error" id="error" role="alert" hidden></p>
+  <p class="quiet" id="undo" aria-live="polite" hidden><span id="undo-what"></span><button type="button" class="plain" id="undo-it">Put it back</button></p>
 
   <section class="panel" id="cut">
     <h3 class="label">Your cut-off</h3>
@@ -124,11 +140,26 @@
   ];
   const parts = (p) => (typeof p === "number" ? Math.round(p * 10000) : -1);
 
-  /** Ask about one message and write down what came back, as it came. A call that failed is written as not answered. */
+  /** Why a call failed, in words for whoever reads the message. A model that the person named themselves is said, since a slip in its name is the likeliest reason. */
+  const whyNot = (error) => {
+    let why = String(error?.why ?? "The question could not be asked.").replace(/^Nothing was decided: /, "");
+    why = why.charAt(0).toUpperCase() + why.slice(1);
+    if (!/[.!?]$/.test(why)) why += ".";
+    if (mine.model) why += why.includes(mine.model) ? " That is the model you named under “Which model answers”." : ` The model asked for was “${mine.model}”, which you named under “Which model answers”.`;
+    return why.slice(0, 400);
+  };
+
+  /**
+   * Ask about one message and write down what came back, as it came. A call that failed is written as not
+   * answered, unless the message has an answer from before: that one stands, and the page says that asking again
+   * did not work.
+   */
   const asking = new Set();
+  const notAgain = new Map();
   async function ask(row) {
     if (asking.has(row.id)) return;
     asking.add(row.id);
+    notAgain.delete(row.id);
     draw();
     let said;
     try {
@@ -142,10 +173,12 @@
         why_not: urgent.answer ? "" : `The model gave no answer: ${urgent.not_answered}.`.slice(0, 400),
       };
     } catch (error) {
-      said = { urgent: "", sure: -1, kind: "", kind_sure: -1, effort: -1, model: "", why_not: String(error?.why ?? "The question could not be asked.").slice(0, 400) };
+      const now = notes.find((r) => r.id === row.id)?.fields ?? row.fields;
+      if (now.judged && now.urgent) notAgain.set(row.id, whyNot(error));
+      else said = { urgent: "", sure: -1, kind: "", kind_sure: -1, effort: -1, model: "", why_not: whyNot(error) };
     }
     try {
-      await molten.move("Note", row.id, "judge", said);
+      if (said) await molten.move("Note", row.id, "judge", said);
     } catch (error) {
       fail(error);
     } finally {
@@ -155,15 +188,17 @@
   }
 
   // A message that nothing was asked about yet is asked about, once: one just added, or one from before this page
-  // was closed or a model was connected. One's own at once. Somebody else's after a moment, and only if it is
-  // still not asked about, since their own page asks first if it can.
+  // was closed or a model was connected. One that was added on this page at once. Any other after a moment, and
+  // only if it is still not asked about: the page it was added on asks first if it can, be that somebody else's
+  // or this person's own on another screen.
   const tried = new Set();
+  const addedHere = new Set();
   function askNew() {
     if (!connected || !mayAct) return;
     for (const row of notes) {
       if (row.fields.status !== "Open" || row.fields.judged || row.pending || tried.has(row.id)) continue;
       tried.add(row.id);
-      if (row.fields.by === me.viewer.id) { ask(row); continue; }
+      if (addedHere.has(row.id)) { ask(row); continue; }
       setTimeout(() => {
         const now = notes.find((r) => r.id === row.id);
         if (now && now.fields.status === "Open" && !now.fields.judged && connected) ask(now);
@@ -180,7 +215,11 @@
 
   const fail = (error) => { $("error").textContent = error?.why ?? "That did not work."; $("error").hidden = false; };
   const act = (work) => { $("error").hidden = true; return work().catch(fail); };
-  const add = (text) => act(() => molten.move("Note", molten.newId(), "add", { text }, { optimistic: { status: "Open", text, by: me.viewer.id, judged: false, urgent: "", sure: -1, kind: "", kind_sure: -1, effort: -1, model: "", why_not: "", called: "", called_by: null, created: Date.now() } }));
+  const add = (text) => act(() => {
+    const id = molten.newId();
+    addedHere.add(id);
+    return molten.move("Note", id, "add", { text }, { optimistic: { status: "Open", text, by: me.viewer.id, judged: false, urgent: "", sure: -1, kind: "", kind_sure: -1, effort: -1, model: "", why_not: "", called: "", called_by: null, created: Date.now() } });
+  });
 
   $("add").addEventListener("submit", (event) => {
     event.preventDefault();
@@ -189,6 +228,28 @@
     event.target.reset();
     add(text);
   });
+  const box = $("add").elements.text;
+  box.addEventListener("input", () => { $("full").hidden = box.value.length < box.maxLength; });
+  $("add").addEventListener("reset", () => { $("full").hidden = true; });
+
+  // Removing is one press and for everyone, so the last one can be taken back for a while.
+  let undo = null;
+  const removed = (row) => {
+    clearTimeout(undo?.timer);
+    undo = { id: row.id, timer: setTimeout(() => { undo = null; $("undo").hidden = true; }, 12000) };
+    const text = row.fields.text.replace(/\s+/g, " ");
+    $("undo-what").textContent = `Removed “${text.length > 60 ? `${text.slice(0, 60)}…` : text}” for everyone.`;
+    $("undo").hidden = false;
+  };
+  $("undo-it").onclick = () => {
+    if (!undo) return;
+    const { id, timer } = undo;
+    clearTimeout(timer);
+    undo = null;
+    $("undo").hidden = true;
+    act(() => molten.move("Note", id, "restore", {}, { optimistic: (was) => ({ ...was, status: "Open" }) }));
+  };
+
   // The examples that are not on the list already.
   const missing = () => EXAMPLES.filter((text) => !notes.some((r) => r.fields.status !== "Dropped" && r.fields.text === text));
   $("examples").onclick = () => missing().forEach((text) => add(text));
@@ -247,20 +308,33 @@
     const busy = asking.has(row.id) || (!f.judged && f.by === me.viewer.id && connected && mayAct && !row.pending);
     const said = h("div", { className: "said" });
     if (open) {
-      if (asking.has(row.id) || (!f.judged && busy)) said.append(h("span", { className: "badge ring" }, "Asking…"));
+      const WORDS = { yes: "needs you", no: "can wait" };
+      // What a person said comes first and in colour, since it is what sorted the message.
+      if (f.called) said.append(h("span", { className: `badge ${f.called === "yes" ? "bad" : "good"}`, data: { calledBy: f.called_by ?? "" } }, `${nameOf(f.called_by)} said: ${WORDS[f.called]}`));
+      if (asking.has(row.id) || (!f.judged && busy)) said.append(h("span", { className: "badge ring asking" }, "Asking…"));
       else if (!f.judged) said.append(h("span", { className: "badge ring" }, "Not asked yet"));
-      else if (!f.urgent) said.append(h("span", { className: "badge warn" }, "Not answered"));
-      else said.append(h("span", { className: `badge ${f.urgent === "yes" ? "bad" : "good"}`, data: { answer: f.urgent } }, f.urgent === "yes" ? "Needs you" : "Can wait", f.sure >= 0 ? ` · ${pct(f.sure)} sure` : " · no probability"));
+      // A model that would not say is one thing, and a call that never reached one is another.
+      if (f.judged && !f.urgent) said.append(h("span", { className: "badge warn" }, f.model ? "Not answered" : "Could not ask"));
+      if (f.judged && f.urgent) {
+        // The model's answer is in colour where it sorted the message. Under the cut-off it is only a leaning,
+        // and beside a person's own word it is only what the model thought.
+        const how = f.sure >= 0 ? ` · ${pct(f.sure)} sure` : " · no probability";
+        const [look, words] = f.called ? ["badge", `Model: ${WORDS[f.urgent]}`] : where === "unsure" ? ["badge ring", `Maybe ${WORDS[f.urgent]}`] : [`badge ${f.urgent === "yes" ? "bad" : "good"}`, f.urgent === "yes" ? "Needs you" : "Can wait"];
+        said.append(h("span", { className: look, data: { answer: f.urgent } }, words, how));
+      }
       if (f.kind) said.append(h("span", { className: "badge" }, f.kind, f.kind_sure >= 0 ? ` · ${pct(f.kind_sure)}` : ""));
       if (f.effort >= 0) said.append(h("span", { className: "badge" }, EFFORT[f.effort] ?? ""));
-      if (f.called) said.append(h("span", { className: "badge ring", data: { calledBy: f.called_by ?? "" } }, `${nameOf(f.called_by)} said: ${f.called === "yes" ? "needs you" : "can wait"}`));
     }
     if (f.by !== me.viewer.id) said.append(h("span", { className: "quiet", data: { from: f.by } }, `from ${nameOf(f.by)}`));
+    if (open && f.model) said.append(h("span", { className: "quiet mono", title: "The model that answered", data: { model: f.model } }, f.model));
     const full = expanded.has(row.id);
     const more = h("button", { className: "plain more", hidden: true, onclick: () => { if (full) expanded.delete(row.id); else expanded.add(row.id); draw(); } }, full ? "Show less" : "Show all of it");
     more.setAttribute("aria-expanded", String(full));
-    const body = h("div", { className: "body" }, h("div", { className: "text" }, f.text), more, said);
-    if (open && f.judged && f.urgent && f.sure >= 0) {
+    const remove = () => h("button", { className: "plain", label: `Remove: ${f.text.slice(0, 40)}`, onclick: () => act(() => molten.move("Note", row.id, "drop", {}, { optimistic: (was) => ({ ...was, status: "Dropped" }) }).then(() => removed(row))) }, "Remove");
+    // A message that is done has its way out beside its text, and an open one below everything said about it.
+    const body = h("div", { className: "body" }, h("div", { className: "text" }, f.text), !open && mayAct ? remove() : null, more, said);
+    // The meter is how the cut-off sorted it, so a message that a person sorted themselves has none.
+    if (open && f.judged && f.urgent && f.sure >= 0 && !f.called) {
       const yes = f.urgent === "yes" ? f.sure : 10000 - f.sure;
       const cut = shown() / 100;
       body.append(
@@ -270,16 +344,18 @@
         h("div", { className: "scale" }, h("span", {}, "can wait"), h("span", {}, "your call"), h("span", {}, "needs you")));
     }
     if (open && f.why_not) body.append(h("p", { className: "quiet" }, f.why_not));
-    const remove = () => h("button", { className: "plain", label: `Remove: ${f.text.slice(0, 40)}`, onclick: () => act(() => molten.move("Note", row.id, "drop", {}, { optimistic: (was) => ({ ...was, status: "Dropped" }) })) }, "Remove");
-    if (!open && mayAct) body.append(h("div", { className: "acts" }, remove()));
+    if (open && notAgain.has(row.id)) body.append(h("p", { className: "quiet", data: { notAgain: "" } }, `Asking again did not work, so the answer from before stands. ${notAgain.get(row.id)}`));
     if (open && mayAct) {
       const acts = h("div", { className: "acts" });
       const call = (urgent) => () => act(() => molten.move("Note", row.id, "call", { urgent }, { optimistic: (was) => ({ ...was, called: urgent, called_by: urgent ? me.viewer.id : null }) }));
-      if (where === "unsure" && !asking.has(row.id)) acts.append(h("button", { onclick: call("yes") }, "Needs me"), h("button", { onclick: call("no") }, "Can wait"));
+      // A person need not wait for a model to say it themselves.
+      if (where === "unsure") acts.append(h("button", { onclick: call("yes") }, "Needs me"), h("button", { onclick: call("no") }, "Can wait"));
       if (f.called) acts.append(h("button", { className: "plain", onclick: call("") }, "Let the model say"));
-      if (!asking.has(row.id)) acts.append(h("button", { className: "plain", disabled: !connected, onclick: () => ask(row) }, f.judged ? "Ask again" : "Ask"));
-      acts.append(remove());
-      if (f.model) acts.append(h("span", { className: "quiet mono", data: { model: f.model } }, f.model));
+      const aside = h("span", { className: "aside" });
+      // Asking is offered to whoever has a model to ask. Anybody else is told above why nothing is asked.
+      if (connected && !asking.has(row.id)) aside.append(h("button", { className: "plain", onclick: () => ask(row) }, f.judged ? "Ask again" : "Ask"));
+      aside.append(remove());
+      acts.append(aside);
       body.append(acts);
     }
     const tick = h("button", { className: "tick", label: open ? `Done with: ${f.text.slice(0, 40)}` : `Reopen: ${f.text.slice(0, 40)}`, disabled: !mayAct }, open ? "" : "✓");

@@ -103,6 +103,7 @@
     const options = answers().map((input) => input.value.trim()).filter(Boolean);
     if (!question) return;
     if (options.length < 2) return fail({ why: "A poll has at least two answers to pick from." });
+    if (new Set(options.map((what) => what.toLowerCase())).size < options.length) return fail({ why: "Two of the answers are the same." });
     asking(false);
     act(() => molten.move("Poll", molten.newId(), "ask", { question, options }, { optimistic: { status: "Open", question, options, votes: {}, asked_by: me.viewer.id, created: Date.now() } }));
   });

@@ -46,13 +46,14 @@ way a record changes, and each move is a button for a person and a tool for an a
 does.
 
 ```blood
-pub enum TaskStatus { Todo, Doing, Done, Dropped }
+pub enum TaskStatus { Todo, Doing, Done }
 
 @derive(temper.Entity)
 pub struct Task {
     pub status: TaskStatus,
     pub title: String,
     pub assignee: Option<User>,
+    pub off: bool,                                     // taken off the board
 }
 
 @derive(temper.Transitions)
@@ -62,7 +63,7 @@ impl Task {
 
     @temper.action
     pub fn finish(mut self) {                          // a move on `mut self` changes one
-        if self.status != TaskStatus.Todo && self.status != TaskStatus.Doing {
+        if self.off || self.status == TaskStatus.Done {
             fail "This task is done already, or is off the board."
         }
         self.status = TaskStatus.Done
@@ -80,8 +81,9 @@ Things that worked well in the three apps:
 - **The status is what the screen is sorted by.** The board's columns are the statuses, and there is one move
   into each column (`reopen`, `start`, `finish`), so that dragging a card is one move, and so is an agent's
   "finish the fence task".
-- **Nothing is deleted.** A task that is taken off the board has the status `Dropped`, and the pages leave
-  those out. Every record keeps its history that way.
+- **Nothing is deleted, and what is taken away can come back.** A task that is taken off the board is marked
+  `off` and the pages leave it out; it keeps its column and whose it is, so the `restore` move behind the
+  page's Undo puts it back exactly as it was. Every record keeps its history that way.
 - **A move says no in words.** `fail "..."` is what the page shows the person, so write it for them.
 - **Who did it comes from the node.** `ctx.user()` cannot be made up by a page. A note's `edited_by` and a
   poll's `votes: Map<User, i64>` are filled from it, which is also what makes a pick one for each person.
@@ -97,8 +99,8 @@ Roles are the four a forge gives, and the policy at the top of the source says w
 @temper.statement("permit role(viewer) on Task read *")
 ...
 @temper.statement("permit role(participant) on Task moves [add, start, finish, reopen, take, release]")
-@temper.statement("permit role(editor) on Task moves [add, start, finish, reopen, take, release, assign, reword, drop]")
-@temper.statement("permit role(admin) on Task moves [add, start, finish, reopen, take, release, assign, reword, drop]")
+@temper.statement("permit role(editor) on Task moves [add, start, finish, reopen, take, release, assign, reword, drop, restore]")
+@temper.statement("permit role(admin) on Task moves [add, start, finish, reopen, take, release, assign, reword, drop, restore]")
 ```
 
 A role holds only what is written for it, so each line is spelled out: an editor does not get what a participant

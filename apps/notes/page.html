@@ -30,10 +30,12 @@
   .pick .title { font-weight: 500; overflow-wrap: anywhere; }
   .pick small, #by { color: var(--color-muted); font-size: var(--type-label-size); }
 
-  .note { display: grid; gap: var(--space-3); padding: var(--space-4); }
+  /* Every track may shrink below what is in it, so that a long line of code scrolls in its own box. */
+  .note { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); padding: var(--space-4); }
   .note > .bar { display: flex; align-items: center; gap: var(--space-2); }
   .note > .bar .grow { flex: 1; min-width: 0; font-size: var(--type-label-size); }
-  #read, #write { display: grid; gap: var(--space-3); }
+  #read, #write { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
+  #also { font-size: var(--type-label-size); color: var(--color-text); padding: var(--space-2) var(--space-3); background: var(--color-tint); border-radius: var(--radius-sm); }
   #read > hgroup { display: grid; gap: var(--space-1); }
   #title { overflow-wrap: anywhere; }
   textarea { width: 100%; min-height: 45vh; resize: vertical; font-family: var(--font-mono); }
@@ -52,6 +54,10 @@
   .prose blockquote { padding-left: var(--space-3); border-left: 2px solid var(--color-edge); color: var(--color-muted); }
   .prose pre { padding: var(--space-3); overflow-x: auto; background: var(--color-sunken); border: var(--border-width) solid var(--color-border); border-radius: var(--radius-sm); }
   .prose :not(pre) > code { padding: 0 var(--space-1); background: var(--color-sunken); border: var(--border-width) solid var(--color-border); border-radius: var(--radius-sm); }
+  .prose .table { overflow-x: auto; }
+  .prose table { border-collapse: collapse; }
+  .prose th, .prose td { padding: var(--space-1) var(--space-3); border: var(--border-width) solid var(--color-border); text-align: left; overflow-wrap: normal; }
+  .prose th { background: var(--color-sunken); font-weight: 600; }
   .prose hr { border: 0; border-top: var(--border-width) solid var(--color-border); }
 </style>
 </head>
@@ -71,9 +77,10 @@
         <button type="button" id="edit" hidden>Edit</button>
         <button type="button" class="plain" id="drop" hidden>Delete</button>
       </div>
+      <p id="also" role="status" hidden></p>
       <div id="read"><hgroup><h2 id="title"></h2><p id="by"></p></hgroup><div class="prose" id="body"></div></div>
       <form id="write" hidden>
-        <label>Title<input name="title" maxlength="120" required></label>
+        <label>Title<input name="title" maxlength="120" placeholder="Untitled note"></label>
         <label>Text, in Markdown<textarea name="body" maxlength="20000"></textarea></label>
       </form>
     </article>
@@ -108,8 +115,11 @@
     if (at < text.length) out.push(text.slice(at));
     return out;
   }
-  const BLOCK = { item: /^\s*[-*]\s+(.*)$/, numbered: /^\s*\d+[.)]\s+(.*)$/, quote: /^>\s?(.*)$/, heading: /^(#{1,3})\s+(.*)$/, rule: /^\s*(-{3,}|\*{3,})\s*$/, fence: /^```/ };
-  function markdown(text) {
+  const TODO = /^\[([ xX])\]\s+(.*)$/;
+  const BLOCK = { item: /^\s*[-*]\s+(.*)$/, numbered: /^\s*\d+[.)]\s+(.*)$/, quote: /^>\s?(.*)$/, heading: /^(#{1,3})\s+(.*)$/, rule: /^\s*(-{3,}|\*{3,})\s*$/, fence: /^```/, table: /^\s*\|(.*)\|\s*$/ };
+  const cells = (inside) => inside.split("|").map((cell) => cell.trim());
+  /** The elements a Markdown text becomes. With `tick`, a thing to tick can be ticked: it is called with the line. */
+  function markdown(text, tick = null) {
     const out = [];
     const lines = text.split("\n");
     /** The lines from `i` on that fit `pattern`, each as what it says after its mark. */
@@ -132,19 +142,27 @@
       } else if (BLOCK.item.test(line) || BLOCK.numbered.test(line)) {
         const numbered = !BLOCK.item.test(line);
         const items = run(i, numbered ? BLOCK.numbered : BLOCK.item);
-        out.push(el(numbered ? "ol" : "ul", {}, ...items.map((said) => {
-          // "- [ ] buy milk" is a thing to tick, shown ticked or not. It is ticked by changing the note.
-          const todo = said.match(/^\[([ xX])\]\s+(.*)$/);
-          return todo ? el("li", { className: "todo" }, el("input", { type: "checkbox", checked: todo[1] !== " ", disabled: true }), el("span", {}, ...inline(todo[2]))) : el("li", {}, ...inline(said));
+        out.push(el(numbered ? "ol" : "ul", {}, ...items.map((said, n) => {
+          // "- [ ] buy milk" is a thing to tick, shown ticked or not. Ticking it changes that line of the note.
+          const todo = said.match(TODO);
+          if (!todo) return el("li", {}, ...inline(said));
+          const at = i + n;
+          return el("li", { className: "todo" }, el("input", { type: "checkbox", checked: todo[1] !== " ", disabled: !tick, onchange: () => tick(at) }), el("span", {}, ...inline(todo[2])));
         })));
         i += items.length;
+      } else if (BLOCK.table.test(line) && /^[\s|:-]+$/.test(lines[i + 1] ?? "") && lines[i + 1].includes("-")) {
+        // A table: a line of headings, a line of dashes, and a line for each row.
+        const said = run(i, BLOCK.table);
+        const tr = (tag, inside) => el("tr", {}, ...cells(inside).map((cell) => el(tag, {}, ...inline(cell))));
+        out.push(el("div", { className: "table" }, el("table", {}, el("thead", {}, tr("th", said[0])), el("tbody", {}, ...said.slice(2).map((inside) => tr("td", inside))))));
+        i += said.length;
       } else if (BLOCK.quote.test(line)) {
         const said = run(i, BLOCK.quote);
         out.push(el("blockquote", {}, ...markdown(said.join("\n"))));
         i += said.length;
       } else {
         // A paragraph, up to the next empty line or the next thing that is none. A new line stays a new line.
-        const said = [];
+        const said = [lines[i++]];
         while (i < lines.length && lines[i].trim() !== "" && !Object.values(BLOCK).some((pattern) => pattern.test(lines[i]))) said.push(lines[i++]);
         out.push(el("p", {}, ...said.flatMap((part, n) => (n > 0 ? [el("br"), ...inline(part)] : inline(part)))));
       }
@@ -183,27 +201,44 @@
   let editing = false;
   let dirty = false;    // what is typed is not saved yet
   let seen = null;      // the position of the open note that the form was last filled from, once it was
+  let draft = null;     // a new note that nothing was typed into yet: { id, written }. Nobody else sees it.
   let timer = null;
   const form = $("write");
   const wide = matchMedia("(min-width: 721px)");
-  const row = () => rows.find((r) => r.id === current) ?? null;
+  const blank = (id) => ({ id, position: 0, fields: { status: "Kept", title: "", body: "", edited_by: me.viewer.id, updated: Date.now() } });
+  const row = () => rows.find((r) => r.id === current) ?? (draft?.id === current ? blank(current) : null);
+
+  // ---- Somebody else writing in the note that is being written here. The later save replaces the earlier one,
+  // so both are told for as long as the other goes on saving, whatever else the status line says.
+  let also = null;      // { note, who, timer }
+  function meet(note) {
+    clearTimeout(also?.timer);
+    also = { note: note.id, who: note.fields.edited_by, timer: setTimeout(() => { also = null; draw(); }, 30_000) };
+  }
 
   // ---- Writing. What is typed is saved a moment after the typing stops, and everybody who has the note open
   // sees it then.
   function save() {
     clearTimeout(timer);
     const note = row();
-    const title = form.title.value.trim();
-    if (!dirty || !note || !title) return last;
+    if (!dirty || !note) return last;
     dirty = false;
+    // A note has a title. With none typed it keeps the one it had, so that the text is never lost for want of one.
+    const title = form.title.value.trim() || note.fields.title || "Untitled note";
     const body = form.body.value;
     $("state").textContent = "Saving…";
-    return act(() => molten.move("Note", note.id, "revise", { title, body }, { optimistic: (f) => ({ ...f, title, body, edited_by: me.viewer.id, updated: Date.now() }) }))
+    const stamp = { title, body, edited_by: me.viewer.id, updated: Date.now() };
+    // A new note is written with the first thing typed into it, and revised from then on.
+    const fresh = draft?.id === note.id && !draft.written;
+    if (fresh) draft.written = true;
+    return act(() => (fresh
+      ? molten.move("Note", note.id, "write", { title, body }, { optimistic: { status: "Kept", ...stamp, created: stamp.updated } })
+      : molten.move("Note", note.id, "revise", { title, body }, { optimistic: (f) => ({ ...f, ...stamp }) })))
       .then(() => { if (!dirty && editing) $("state").textContent = "Saved"; });
   }
   form.addEventListener("input", () => {
     dirty = true;
-    $("state").textContent = form.title.value.trim() ? "" : "A note needs a title.";
+    $("state").textContent = "";
     clearTimeout(timer);
     timer = setTimeout(save, 700);
   });
@@ -220,27 +255,28 @@
 
   function show(id, { edit = false } = {}) {
     save();
+    if (draft && draft.id !== id) draft = null;
     current = id;
     editing = edit;
     dirty = false;
     seen = null;
+    met = 0;
     $("state").textContent = "";
     $("error").hidden = true;
     draw();
   }
 
   $("new").onclick = () => {
-    const id = molten.newId();
-    const fields = { title: "Untitled note", body: "" };
-    // The move is made here and now, so that the note is on the list, as if written, before it is opened.
-    const written = molten.move("Note", id, "write", fields, { optimistic: { status: "Kept", ...fields, edited_by: me.viewer.id, created: Date.now(), updated: Date.now() } });
-    act(() => written);
-    show(id, { edit: true });
+    // Nothing is written yet: the note is there for everyone with the first thing typed into it, and a press
+    // by mistake leaves nothing behind.
+    save();
+    draft = { id: molten.newId(), written: false };
+    show(draft.id, { edit: true });
     form.title.focus();
-    form.title.select();
   };
   $("edit").onclick = () => {
-    if (editing) return show(current);
+    // Done with a new note that nothing was typed into: there is no note.
+    if (editing) return show(draft && !draft.written && !dirty ? null : current);
     show(current, { edit: true });
     form.body.focus();
   };
@@ -253,10 +289,19 @@
     show(null);
   };
 
+  /** Tick or untick the thing to tick on one line of a note, from where the note is read. */
+  function tick(note, line) {
+    const lines = note.fields.body.split("\n");
+    lines[line] = lines[line].replace(/\[([ xX])\]/, (_, mark) => (mark === " " ? "[x]" : "[ ]"));
+    const body = lines.join("\n");
+    act(() => molten.move("Note", note.id, "revise", { title: note.fields.title, body }, { optimistic: (f) => ({ ...f, body, edited_by: me.viewer.id, updated: Date.now() }) }));
+  }
+
+  let met = 0;          // the position of the open note that was last looked at for somebody else's writing
   function draw() {
     const kept = rows.filter((r) => r.fields.status === "Kept").sort((a, b) => b.fields.updated - a.fields.updated);
     // Beside the list there is always a note, if there is one. On a narrow screen the list comes first.
-    if (!kept.some((r) => r.id === current)) { current = wide.matches && kept.length > 0 ? kept[0].id : null; editing = false; dirty = false; seen = null; }
+    if (draft?.id !== current && !kept.some((r) => r.id === current)) { current = wide.matches && kept.length > 0 ? kept[0].id : null; editing = false; dirty = false; seen = null; met = 0; }
     document.querySelector("main").dataset.view = current ? "note" : "list";
 
     $("list").replaceChildren(...kept.map((note) => {
@@ -284,12 +329,19 @@
     if (editing) {
       // What somebody else wrote goes into the form while nothing unsaved is in it. Otherwise what is typed here
       // stays and is what is saved next, and a line says so.
-      if (seen === null || (!dirty && !note.pending && note.position !== seen)) fill(note);
-      else if (dirty && note.position > seen && note.fields.edited_by !== me.viewer.id) $("state").textContent = `${me.people[note.fields.edited_by]?.name ?? "Somebody"} changed this too. Yours is kept when it is saved.`;
-    } else {
+      const first = seen === null;
+      const theirs = !first && !note.pending && note.position > met && note.fields.edited_by !== me.viewer.id;
+      if (theirs) meet(note);
+      met = Math.max(met, note.position);
+      if (first || (!dirty && !note.pending && note.position !== seen)) fill(note);
+    }
+    const other = editing && also?.note === note.id ? me.people[also.who]?.name ?? "Somebody" : null;
+    $("also").hidden = !other;
+    $("also").textContent = other ? `${other} is writing in this note too. Whoever saves last replaces what the other wrote.` : "";
+    if (!editing) {
       $("title").textContent = note.fields.title;
       $("by").textContent = `Last edited by ${nameOf(note.fields.edited_by)}, ${ago(note.fields.updated)}`;
-      $("body").replaceChildren(...(note.fields.body.trim() ? markdown(note.fields.body) : [el("p", { className: "quiet" }, "Nothing is written here yet.")]));
+      $("body").replaceChildren(...(note.fields.body.trim() ? markdown(note.fields.body, mayWrite && !note.pending ? (line) => tick(note, line) : null) : [el("p", { className: "quiet" }, "Nothing is written here yet.")]));
     }
   }
 

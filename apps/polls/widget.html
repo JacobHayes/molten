@@ -4,12 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>Open poll</title>
+<title>Latest poll</title>
 <link rel="stylesheet" href="/apps/molten/ui/page.css">
 <style>
-  body { background: transparent; padding: var(--space-2) var(--space-3) var(--space-3); display: grid; gap: var(--space-2); }
+  body { background: transparent; padding: var(--space-2) var(--space-3) var(--space-3); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
   #question { font-weight: 600; overflow-wrap: anywhere; }
-  .options { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-1); }
+  .options { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1); }
+  .option .what { min-width: 0; overflow-wrap: anywhere; }
   .options:empty { display: none; }
   .option { position: relative; width: 100%; justify-content: space-between; text-align: left; white-space: normal; font-weight: 400;
     overflow: hidden; background: var(--color-surface); border-color: var(--color-border); }

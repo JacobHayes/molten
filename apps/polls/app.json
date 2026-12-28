@@ -7,6 +7,6 @@
   "source": "polls.blood",
   "pages": [
     { "name": null, "file": "page.html" },
-    { "name": "open", "title": "Open poll", "kind": "widget", "file": "widget.html" }
+    { "name": "open", "title": "Latest poll", "kind": "widget", "file": "widget.html" }
   ]
 }

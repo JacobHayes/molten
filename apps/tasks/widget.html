@@ -29,7 +29,7 @@
   const mayFinish = finish.allowed || finish.code !== "not_allowed";
 
   molten.watch("Task", (rows) => {
-    const open = rows.filter((r) => r.fields.status === "Todo" || r.fields.status === "Doing");
+    const open = rows.filter((r) => !r.fields.off && r.fields.status !== "Done");
     // What is being done comes first, then what waits, each in the order it was added.
     const mine = open.filter((r) => r.fields.assignee === me.viewer.id)
       .sort((a, b) => (a.fields.status === "Doing" ? 0 : 1) - (b.fields.status === "Doing" ? 0 : 1) || a.fields.created - b.fields.created);

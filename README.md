@@ -128,10 +128,8 @@ make (`can`), and signals that are not kept (`signal`, `onSignal`).
 A page sends the person to another page of the forge and says what it should show there (`navigate` with `with`,
 heard by `onArrive`), hands them a download (`save`), and keeps where they were in it for after a reload
 (`keep`, `kept`).
-A page sends the person to another page of the forge and says what it should show there (`navigate` with `with`,
-heard by `onArrive`), hands them a download (`save`), and keeps where they were in it for after a reload
-(`keep`, `kept`).
-A page asks for model runs with `molten.agent` ([docs/model-runs.md](docs/model-runs.md)).
+A page asks for model runs with `molten.agent` ([docs/model-runs.md](docs/model-runs.md)), and for typed answers
+to questions about some state with `molten.decide` ([docs/decide.md](docs/decide.md)).
 `/apps/molten/ui/page.css` has the names and classes that the shell itself is drawn with.
 
 ### Themes

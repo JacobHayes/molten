@@ -1,0 +1,12 @@
+{
+  "template": true,
+  "title": "Automations",
+  "summary": "Have the agent do something, or make a move, at a time or on a schedule.",
+  "wide": true,
+  "fills": null,
+  "source": "automations.blood",
+  "pages": [
+    { "name": null, "file": "page.html" },
+    { "name": "upcoming", "title": "Coming up", "kind": "widget", "file": "widget.html" }
+  ]
+}

@@ -27,7 +27,10 @@ const here = dirname(fileURLToPath(import.meta.url));
 const RUN_MS = 10 * 60_000;
 /** How often what the model has written so far is written to the run. */
 const STREAM_MS = 800;
-const AT_ONCE = 3;
+/** How many runs go on at once, how many of them for one forge, and how many more one person may have waiting. */
+const AT_ONCE = 4;
+const AT_ONCE_IN_FORGE = 2;
+const WAITING_EACH = 5;
 /** The tools that read and change nothing, which are not worth a line in the run unless they are refused. */
 const QUIET = new Set(["whoami", "find_app", "inspect_app", "construction_manual", "app_history"]);
 /** The tools that are about one app, and the argument that names it. */
@@ -113,6 +116,7 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
       return agentToken(ctx, more).catch((again) => { throw again.status === 403 && more.length === 0 ? ctx.end(new Error(`This was stopped: ${again.message}.`)) : again; });
     }));
     // What says which tools there are and how apps are written is the same for everyone, and is asked as the runner.
+    if (message.params?.name === "construction_manual") ctx.read = true;
     if (message.method !== "tools/call" || message.params?.name === "construction_manual") return pass(tokens.own());
     const { name, arguments: args = {} } = message.params ?? {};
     const about = ABOUT[name] ? String(args[ABOUT[name]] ?? "") : "";
@@ -128,6 +132,8 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
     }
     // The node would say that there is no such app. This says which there are.
     if (ABOUT[name] && !ctx.apps.has(about)) return refuse(ctx.wide ? `There is no app \`${about}\` in ${ctx.forge.title}. Its apps are: ${[...ctx.apps].join(", ") || "none yet"}.` : `This agent works in \`${[...ctx.apps][0]}\` and nowhere else.`);
+    // A copy of an app comes into a forge from the catalog, where an admin says yes to it.
+    if (name === "replicate_app") return refuse("An agent does not copy apps. Build what was asked for with construct_app, or tell the person that an admin can install an app from the catalog under Manage.");
     if (MAKES.has(name)) {
       if (!ctx.wide) return refuse("This agent works in one app and builds none.");
       if (!ctx.builds) return refuse(`${ctx.name} is ${ctx.role} in ${ctx.forge.title}. Building an app takes an editor or an admin.`);
@@ -159,6 +165,8 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
       }
       if (!/not_allowed|NoMatchingPermit|forbid/i.test(words)) {
         note("failed", words);
+        // A model that writes source before it has read how gets nowhere by trying again.
+        if (!ctx.read && result && (name === "construct_app" || name === "evolve_app")) result.content.push({ type: "text", text: "Call construction_manual now and read it before you try again: it shows what an app's source has to look like, with an example." });
         return said;
       }
       const input = JSON.stringify(args.input ?? {});
@@ -237,7 +245,9 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
       if (!connection) throw new Error(payer === asker ? "No provider connected. Connect one of your own in Settings, or ask an admin to share one with this forge." : `No provider connected: ${forge.fields.names[payer]} keeps this conversation and has none.`);
       const opened = await open(connection, { unseal: sealing.unseal, allowed, local: localProviders });
       try {
-        await move(id, "start", { connection: connection.id, model: String(opened.model ?? ""), payer });
+        // A connection that names no model runs the one that the runner found when it tried it.
+        const model = opened.model ?? (() => { try { return JSON.parse(connection.fields.checked).model; } catch { return ""; } })();
+        await move(id, "start", { connection: connection.id, model: String(model ?? ""), payer });
         started = true;
         if (thread) await move(id, "show", { readers: readersOf(thread, asker) });
       } catch {
@@ -384,21 +394,39 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
     }
   }
 
+  /** The forges that have runs going, and how many each. */
+  const going = new Map();
+
+  /** Take up what waits: the oldest first, but no forge has more than its share going while another waits. */
   function pump() {
-    while (running < AT_ONCE && waiting.length > 0) {
-      const row = waiting.shift();
+    while (running < AT_ONCE) {
+      const next = waiting.findIndex((row) => (going.get(row.fields.forge) ?? 0) < AT_ONCE_IN_FORGE);
+      if (next < 0) return;
+      const [row] = waiting.splice(next, 1);
+      const forge = row.fields.forge;
       running++;
-      run(row).finally(() => { running--; pump(); });
+      going.set(forge, (going.get(forge) ?? 0) + 1);
+      run(row).finally(() => {
+        running--;
+        going.set(forge, going.get(forge) - 1);
+        pump();
+      });
     }
   }
 
   function take(rows) {
     for (const row of rows) {
       const thread = threads.get(threadOf(row)) ?? threads.set(threadOf(row), new Map()).get(threadOf(row));
-      // What `reshare` wrote and kept is newer than news of the run from before it.
-      if (!(thread.get(row.id)?.position > row.position)) thread.set(row.id, row);
+      // What the runner wrote itself may be newer than what comes round.
+      if ((thread.get(row.id)?.position ?? -1) > (row.position ?? 0)) continue;
+      thread.set(row.id, row);
       if (row.fields.status !== "Asked" || taken.has(row.id)) continue;
       taken.add(row.id);
+      // Somebody who asks faster than they are answered waits with a few, and is told so for the rest.
+      if (waiting.filter((w) => w.fields.asker === row.fields.asker).length >= WAITING_EACH) {
+        move(row.id, "start", { connection: "", model: "", payer: "" }).then(() => move(row.id, "abandon", { why: "You have several questions waiting already. Ask again when some are answered." })).catch(() => {});
+        continue;
+      }
       waiting.push(row);
     }
     pump();

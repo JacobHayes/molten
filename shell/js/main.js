@@ -980,8 +980,12 @@ async function boot() {
   await session.start();
   const first = route();
   if (first.screen === "device") {
-    const failed = await session.useDeviceLink(first.id, first.code).then(() => null, words);
+    // A browser that somebody uses already is not made somebody else's by one click on a link.
+    const here = await host.request("molten_system", "GET", "tdata/Forge?$top=1").then((said) => said.rows.length > 0, () => false);
+    const go_on = !here || confirm("This browser is signed in already. Opening this link signs it in as whoever made the link instead, and what this browser was signed in as is gone from it. Go on?");
+    const failed = go_on ? await session.useDeviceLink(first.id, first.code).then(() => null, words) : null;
     history.replaceState(null, "", location.pathname);
+    if (!go_on) return location.reload();
     if (!failed) return location.reload();
     state.notice = "This link does not sign anyone in. It may have been used, or have run out.";
   }

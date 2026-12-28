@@ -1,0 +1,399 @@
+// The Automations app: what a forge does by itself, at a time or again and again. An automation is one person's:
+// "at this time, have the agent do this", or "at this time, make this move". Its clock is a timer of its own record,
+// which the node fires as the owner with whatever the owner holds then. So an owner who may no longer do this here
+// has the firing refused, and a second timer, which goes on whoever armed it, then says so on the record.
+//
+// A firing does nothing by itself: it says that the thing is due. Whoever takes it up (`began`) does it as the
+// owner and says how it went (`settled`): the owner's own browser, or the tender (`tender.mjs`), which is the
+// runner's. One firing is open at a time, so what came due while nobody could take it up is done once.
+//
+// When it is next due is counted here from what the page worked out in the person's own time zone: the first
+// instant, the gaps from each run to the next (`cycle`, which repeats), and the next two times the zone's clocks
+// change (`s1`, `s2`), so that "every day at 9" stays at 9. The node knows no zone but UTC.
+@temper.automaton(name: "automations", visibility: "private", summary: "What a forge does by itself: prompts and moves at a time, or on a schedule.", roles: ["viewer", "participant", "editor", "admin", "runner"])
+@temper.statement("permit role(admin) on automaton propose")
+@temper.statement("permit role(admin) on automaton deploy")
+@temper.statement("permit role(viewer) on Automation read *")
+@temper.statement("permit role(participant) on Automation read *")
+@temper.statement("permit role(editor) on Automation read *")
+@temper.statement("permit role(admin) on Automation read *")
+@temper.statement("permit role(runner) on Automation read *")
+@temper.statement("permit role(participant) on Automation moves [create]")
+@temper.statement("permit role(editor) on Automation moves [create]")
+@temper.statement("permit role(admin) on Automation moves [create]")
+// An automation is its owner's to change and to run, for as long as they may make one here at all.
+@temper.statement("permit role(participant) on Automation moves [fire, run_now, edit, resume, retune, began, settled] when is_owner")
+@temper.statement("permit role(editor) on Automation moves [fire, run_now, edit, resume, retune, began, settled] when is_owner")
+@temper.statement("permit role(admin) on Automation moves [fire, run_now, edit, resume, retune, began, settled] when is_owner")
+// Stopping one is always its owner's, and an admin's.
+@temper.statement("permit role(viewer) on Automation moves [pause, remove] when is_owner")
+@temper.statement("permit role(participant) on Automation moves [pause, remove] when is_owner")
+@temper.statement("permit role(editor) on Automation moves [pause, remove] when is_owner")
+@temper.statement("permit role(admin) on Automation moves [pause, remove, approve, decline]")
+// The watch goes on whoever armed it, so that an owner who lost the right is told of on the record.
+@temper.statement("permit automaton on Automation moves [check]")
+@temper.statement("permit role(runner) on Automation moves [began, settled]")
+@temper.statement("permit role(runner) on Tender moves [report]")
+@temper.statement("permit role(runner) on Tender read *")
+@temper.statement("permit role(viewer) on Tender read *")
+@temper.statement("permit role(participant) on Tender read *")
+@temper.statement("permit role(editor) on Tender read *")
+@temper.statement("permit role(admin) on Tender read *")
+
+// Waiting: for an admin's yes, which one that reaches the whole forge needs. Blocked: its owner may no longer.
+pub enum AutomationStatus { Waiting, Active, Paused, Blocked, Ended, Removed }
+
+pub enum Does { prompt, make_move }
+
+pub enum FiringState { Idle, Due, Running }
+
+pub enum Outcome { ok, failed, skipped }
+
+pub struct Past {
+    pub n: i64,
+    pub due: Time,
+    pub at: Time,
+    pub outcome: Outcome,
+    pub said: String,
+    pub run: String,
+    pub by_hand: bool,
+}
+
+@derive(temper.Entity)
+@temper.timer(name: "due", action: "fire", wait_from_record: "self.wait")
+@temper.timer(name: "watch", action: "check", wait_from_record: "self.watch_wait")
+pub struct Automation {
+    pub status: AutomationStatus,
+    pub owner: User,
+    pub title: String,
+    pub does: Does,
+    // A prompt: what the agent is asked.
+    pub text: String,
+    // A move: in which app, on which type of record and which one (a new one each time if `thing` is empty), and
+    // with what, as JSON.
+    pub app: String,
+    pub record: String,
+    pub thing: String,
+    pub move_name: String,
+    pub input: String,
+    // The apps it is limited to. With none it reaches the whole forge, which an admin has to say yes to.
+    pub apps: Set<String>,
+    pub approved_by: Option<User>,
+    // The schedule as the page wrote it, to show and to edit: the page's own JSON. And the zone it was meant in.
+    pub plan: String,
+    pub zone: String,
+    // When it is next due. The gaps in ms from one run to the next, which repeat: none for
+    // something that happens once. `wall` says the gaps are meant by the clock on the wall.
+    pub next: Time,
+    pub cycle: Vec<i64>,
+    pub step: i64,
+    pub wall: bool,
+    // The next two times the zone's clocks change, and by how many ms they go forward.
+    pub s1_at: Time,
+    pub s1_by: i64,
+    pub s2_at: Time,
+    pub s2_by: i64,
+    // What was due up to here is not done again: it is where the last run or the last resume was.
+    pub skip_until: Time,
+    pub wait: Millis,
+    pub watch_wait: Millis,
+    pub strikes: i64,
+    pub why: String,
+    // The firing that is open, if one is: which, since when it was due, whether somebody asked for it by hand,
+    // and once it was taken up, when and as which model run.
+    pub n: i64,
+    pub state: FiringState,
+    pub firing_due: Time,
+    pub by_hand: bool,
+    pub began: Time,
+    pub run: String,
+    // The last firings, oldest first.
+    pub history: Vec<Past>,
+}
+
+@derive(temper.Transitions)
+impl Automation {
+    @temper.predicate
+    pub fn is_owner(self, ctx: temper.Context) -> bool {
+        Some(self.owner) == ctx.acting_for()
+    }
+
+    pub fn kept(history: Vec<Past>, past: Past) -> Vec<Past> {
+        if history.length() >= 20 { history.tail().append(past) } else { history.append(past) }
+    }
+
+    pub fn well_said(title: String, does: Does, text: String, app: String, record: String, thing: String, move_name: String, input: String, apps: Set<String>, plan: String, zone: String, cycle: Vec<i64>) -> bool {
+        title != "" && len(title) <= 80 && len(text) <= 4000 && len(app) <= 96 && len(record) <= 64 && len(thing) <= 96 && len(move_name) <= 64 && len(input) <= 4000 && apps.size() <= 16 && len(plan) <= 1000 && len(zone) <= 64 && cycle.length() <= 14 && cycle.all({ g => g >= 60000 }) && (does == Does.prompt && text != "" || does == Does.make_move && app != "" && record != "" && move_name != "")
+    }
+
+    @temper.action
+    pub fn create(title: String, does: Does, text: String, app: String, record: String, thing: String, move_name: String, input: String, apps: Set<String>, plan: String, zone: String, first: Time, cycle: Vec<i64>, wall: bool, s1_at: Time, s1_by: i64, s2_at: Time, s2_by: i64, ctx: temper.Context) -> Automation {
+        if !well_said(title, does, text, app, record, thing, move_name, input, apps, plan, zone, cycle) {
+            fail "An automation has a title, something to do and a time, each said in short. It runs at most once a minute."
+        }
+        let wait = if first > ctx.now() { first - ctx.now() } else { 0 }
+        temper.arm_timer("due")
+        temper.arm_timer("watch")
+        Automation {
+            status: if apps.size() == 0 { AutomationStatus.Waiting } else { AutomationStatus.Active },
+            owner: ctx.user(), title: title, does: does, text: text, app: app, record: record, thing: thing, move_name: move_name, input: input,
+            apps: apps, approved_by: None, plan: plan, zone: zone,
+            next: first, cycle: cycle, step: 0, wall: wall, s1_at: s1_at, s1_by: s1_by, s2_at: s2_at, s2_by: s2_by,
+            skip_until: first - seconds(1), wait: wait, watch_wait: wait + seconds(15), strikes: 0, why: "",
+            n: 0, state: FiringState.Idle, firing_due: ctx.now(), by_hand: false, began: ctx.now(), run: "", history: [],
+        }
+    }
+
+    // The owner says anew what it does and when. One that reaches the whole forge waits for an admin again.
+    @temper.action
+    pub fn edit(mut self, title: String, does: Does, text: String, app: String, record: String, thing: String, move_name: String, input: String, apps: Set<String>, plan: String, zone: String, first: Time, cycle: Vec<i64>, wall: bool, s1_at: Time, s1_by: i64, s2_at: Time, s2_by: i64, ctx: temper.Context) {
+        if self.status == AutomationStatus.Removed {
+            fail "This automation is gone."
+        }
+        if !well_said(title, does, text, app, record, thing, move_name, input, apps, plan, zone, cycle) {
+            fail "An automation has a title, something to do and a time, each said in short. It runs at most once a minute."
+        }
+        let wait = if first > ctx.now() { first - ctx.now() } else { 0 }
+        self.title = title
+        self.does = does
+        self.text = text
+        self.app = app
+        self.record = record
+        self.thing = thing
+        self.move_name = move_name
+        self.input = input
+        self.apps = apps
+        self.approved_by = None
+        self.plan = plan
+        self.zone = zone
+        self.next = first
+        self.cycle = cycle
+        self.step = 0
+        self.wall = wall
+        self.s1_at = s1_at
+        self.s1_by = s1_by
+        self.s2_at = s2_at
+        self.s2_by = s2_by
+        self.skip_until = first - seconds(1)
+        self.wait = wait
+        self.watch_wait = wait + seconds(15)
+        self.strikes = 0
+        self.why = ""
+        self.status = if apps.size() == 0 { AutomationStatus.Waiting } else { AutomationStatus.Active }
+        temper.arm_timer("due")
+        temper.arm_timer("watch")
+    }
+
+    // The page keeps the clock changes of the zone current, whenever the owner looks.
+    @temper.action
+    pub fn retune(mut self, s1_at: Time, s1_by: i64, s2_at: Time, s2_by: i64) {
+        self.s1_at = s1_at
+        self.s1_by = s1_by
+        self.s2_at = s2_at
+        self.s2_by = s2_by
+    }
+
+    @temper.action
+    pub fn approve(mut self, ctx: temper.Context) {
+        if self.status != AutomationStatus.Waiting {
+            fail "This automation does not wait for a yes."
+        }
+        self.approved_by = Some(ctx.user())
+        self.status = AutomationStatus.Active
+    }
+
+    @temper.action
+    pub fn decline(mut self, ctx: temper.Context) {
+        if self.status != AutomationStatus.Waiting {
+            fail "This automation does not wait for a yes."
+        }
+        self.status = AutomationStatus.Paused
+        self.why = "An admin said no to this reaching the whole forge. Limit it to some apps, or ask again."
+        temper.cancel_timer("due")
+        temper.cancel_timer("watch")
+    }
+
+    // Its own clock. What was due is done once, however late: what else came due meanwhile is passed over.
+    @temper.action
+    pub fn fire(mut self, ctx: temper.Context) {
+        if !ctx.by_timer() {
+            fail "Only its own clock fires an automation."
+        }
+        if self.status != AutomationStatus.Active && self.status != AutomationStatus.Waiting {
+            fail "This automation is not running."
+        }
+        let now = ctx.now()
+        let due = self.next
+        let passed = due <= self.skip_until
+        let once = self.cycle.length() == 0
+        let stale = self.state == FiringState.Running && now - self.began > minutes(20)
+        let busy = self.state != FiringState.Idle && !stale
+        let waiting = self.status == AutomationStatus.Waiting
+        let starts = !passed && !waiting && !busy
+        let ended = if stale { kept(self.history, Past { n: self.n, due: self.firing_due, at: now, outcome: Outcome.failed, said: "It did not finish in 20 minutes.", run: self.run, by_hand: self.by_hand }) } else { self.history }
+        let noted = if passed && once { kept(ended, Past { n: 0, due: due, at: now, outcome: Outcome.skipped, said: "Its time passed while it was not running.", run: "", by_hand: false }) } else if passed || starts { ended } else if waiting { kept(ended, Past { n: 0, due: due, at: now, outcome: Outcome.skipped, said: "It waits for an admin's yes.", run: "", by_hand: false }) } else { kept(ended, Past { n: 0, due: due, at: now, outcome: Outcome.skipped, said: "The run before it was still going.", run: "", by_hand: false }) }
+        let total = self.cycle.fold(0, { sum, gap => sum + gap })
+        let behind = if once || now <= due { 0 } else { (now - due) / total }
+        let raw = if once { due } else { due + behind * total + self.cycle.nth(self.step % self.cycle.length()) }
+        let first = if !once && self.wall && self.s1_at > due && self.s1_at <= raw { raw - self.s1_by } else { raw }
+        let after = if !once && self.wall && self.s2_at > due && self.s2_at <= raw { first - self.s2_by } else { first }
+        let wait = if after > now { after - now } else { 0 }
+        self.history = noted
+        self.n = if starts { self.n + 1 } else { self.n }
+        self.firing_due = if starts { due } else { self.firing_due }
+        self.by_hand = if starts { false } else { self.by_hand }
+        self.run = if starts { "" } else { self.run }
+        self.state = if starts { FiringState.Due } else if stale { FiringState.Idle } else { self.state }
+        self.skip_until = if starts { now } else { self.skip_until }
+        self.next = after
+        self.step = self.step + 1
+        self.wait = wait
+        self.watch_wait = wait + seconds(15)
+        self.strikes = 0
+        self.status = if once { AutomationStatus.Ended } else { self.status }
+        if !once {
+            temper.arm_timer("due")
+            temper.arm_timer("watch")
+        }
+    }
+
+    // The watch comes a while after each time it is due. If the clock did not fire by then, twice over, the node
+    // refused it: its owner may no longer make automations run here.
+    @temper.action
+    pub fn check(mut self, ctx: temper.Context) {
+        if !ctx.by_timer() {
+            fail "Only its own clock checks an automation."
+        }
+        let live = self.status == AutomationStatus.Active || self.status == AutomationStatus.Waiting
+        let overdue = live && ctx.now() > self.next + seconds(10)
+        let lost = overdue && self.strikes >= 1
+        self.strikes = if overdue && !lost { self.strikes + 1 } else { 0 }
+        self.watch_wait = seconds(15)
+        self.status = if lost { AutomationStatus.Blocked } else { self.status }
+        self.why = if lost { "Its owner may no longer run automations in this forge, so it stopped." } else { self.why }
+        if overdue && !lost {
+            temper.arm_timer("watch")
+        }
+    }
+
+    @temper.action
+    pub fn run_now(mut self, ctx: temper.Context) {
+        if self.status == AutomationStatus.Removed || self.status == AutomationStatus.Blocked {
+            fail "This automation is stopped."
+        }
+        if self.status == AutomationStatus.Waiting {
+            fail "This automation waits for an admin's yes."
+        }
+        if self.state != FiringState.Idle {
+            fail "Its last run is still going."
+        }
+        self.n = self.n + 1
+        self.state = FiringState.Due
+        self.firing_due = ctx.now()
+        self.by_hand = true
+        self.run = ""
+    }
+
+    // Whoever does what is due says so first, so that nobody else does it too.
+    @temper.action
+    pub fn began(mut self, n: i64, run: String, ctx: temper.Context) {
+        if self.state != FiringState.Due || n != self.n {
+            fail "This run was taken up already."
+        }
+        if len(run) > 96 {
+            fail "A run's id is short."
+        }
+        self.state = FiringState.Running
+        self.began = ctx.now()
+        self.run = run
+    }
+
+    // How it went. `lost` says the owner may no longer do this, which stops the automation until they resume it.
+    @temper.action
+    pub fn settled(mut self, n: i64, ok: bool, said: String, lost: bool, ctx: temper.Context) {
+        if self.state == FiringState.Idle || n != self.n {
+            fail "This run has ended."
+        }
+        if said == "" || len(said) > 600 {
+            fail "Say how it went in 1 to 600 characters."
+        }
+        self.history = kept(self.history, Past { n: self.n, due: self.firing_due, at: ctx.now(), outcome: if ok { Outcome.ok } else { Outcome.failed }, said: said, run: self.run, by_hand: self.by_hand })
+        self.state = FiringState.Idle
+        self.status = if lost && (self.status == AutomationStatus.Active || self.status == AutomationStatus.Waiting) { AutomationStatus.Blocked } else { self.status }
+        self.why = if lost { said } else { self.why }
+    }
+
+    @temper.action
+    pub fn pause(mut self) {
+        if self.status != AutomationStatus.Active && self.status != AutomationStatus.Waiting {
+            fail "This automation is not running."
+        }
+        self.status = AutomationStatus.Paused
+        self.why = ""
+        temper.cancel_timer("due")
+        temper.cancel_timer("watch")
+    }
+
+    // The owner starts it again, which arms its clock as them. What came due meanwhile is passed over.
+    @temper.action
+    pub fn resume(mut self, ctx: temper.Context) {
+        if self.status != AutomationStatus.Paused && self.status != AutomationStatus.Blocked {
+            fail "This automation is not paused."
+        }
+        let wait = if self.next > ctx.now() { self.next - ctx.now() } else { 0 }
+        self.status = if self.apps.size() == 0 && self.approved_by == None { AutomationStatus.Waiting } else { AutomationStatus.Active }
+        self.skip_until = ctx.now()
+        self.wait = wait
+        self.watch_wait = wait + seconds(15)
+        self.strikes = 0
+        self.why = ""
+        temper.arm_timer("due")
+        temper.arm_timer("watch")
+    }
+
+    @temper.action
+    pub fn remove(mut self) {
+        if self.status == AutomationStatus.Removed {
+            fail "This automation is gone."
+        }
+        self.status = AutomationStatus.Removed
+        temper.cancel_timer("due")
+        temper.cancel_timer("watch")
+    }
+
+    @temper.invariant("An automation that reaches the whole forge runs only once an admin said yes.")
+    pub fn wide_is_approved(self) -> bool {
+        implies(self.status == AutomationStatus.Active && self.apps.size() == 0, self.approved_by != None)
+    }
+
+    @temper.step_rule("An automation stays its owner's, and one that is gone stays gone.")
+    pub fn owner_stays(before: Automation, after: Automation) -> bool {
+        after.owner == before.owner && (before.status != AutomationStatus.Removed || after.status == AutomationStatus.Removed)
+    }
+}
+
+// What the tender says of the forge this copy is in: which apps it has, for the page to offer, and whether a prompt
+// can be started with nobody there.
+pub enum TenderStatus { Free }
+
+@derive(temper.Entity)
+@temper.initial_status(Free)
+pub struct Tender {
+    pub status: TenderStatus,
+    @temper.initial("[]")
+    pub apps: String,
+    @temper.initial(false)
+    pub unattended: bool,
+}
+
+@derive(temper.Transitions)
+impl Tender {
+    @temper.action(opening: ["Free"])
+    pub fn report(mut self, apps: String, unattended: bool) {
+        if len(apps) > 8000 {
+            fail "That is too long."
+        }
+        self.apps = apps
+        self.unattended = unattended
+    }
+}

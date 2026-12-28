@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Coming up</title>
+<link rel="stylesheet" href="/apps/molten/ui/page.css">
+<style>
+  body { background: transparent; padding: var(--space-2) var(--space-3) var(--space-3); }
+  .rows > li { padding: var(--space-1) 0; align-items: baseline; }
+  .rows time { font-family: var(--font-mono); font-size: 0.87em; white-space: nowrap; flex: none; min-width: 5.5ch; }
+  .rows .grow { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rows small { color: var(--color-muted); white-space: nowrap; }
+  #look { color: var(--color-error); }
+  #look::before { content: "■ "; font-size: 0.7em; vertical-align: 0.15em; }
+  button.plain { padding: 0; min-height: 0; }
+</style>
+</head>
+<body>
+<p id="look" hidden></p>
+<ul class="rows" id="next"></ul>
+<p class="quiet" id="none" hidden>Nothing is coming up.</p>
+<p><button class="plain" id="all">All automations</button></p>
+<script src="/apps/molten/ui/bridge.js"></script>
+<script>
+(async () => {
+  const $ = (id) => document.getElementById(id);
+  const me = await molten.ready;
+  const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
+  const clock = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
+  const dayClock = new Intl.DateTimeFormat(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit" });
+  const when = (t) => (t - Date.now() < 20 * HOUR ? clock : dayClock).format(new Date(t));
+  function until(t) {
+    const ms = t - Date.now();
+    if (ms <= 0) return "now";
+    if (ms < HOUR) return `in ${Math.max(1, Math.round(ms / MIN))} min`;
+    if (ms < 2 * DAY) return `in ${Math.round(ms / HOUR)} h`;
+    return `in ${Math.round(ms / DAY)} d`;
+  }
+  let rows = [], runs = new Map(), unattended = false;
+  $("all").onclick = () => molten.navigate({ app: me.app });
+
+  // A prompt that is this person's and due is run from here, as it is from the app's own page: with nobody's
+  // browser open a prompt waits, unless the tender starts them (docs/automations.md).
+  const mine = (f) => f.owner === me.viewer.id;
+  const move = (id, name, input) => molten.move("Automation", id, name, input);
+  const taking = new Set();
+  async function tend() {
+    for (const row of rows) {
+      const f = row.fields;
+      if (!mine(f) || f.does !== "prompt") continue;
+      const key = `${row.id}:${f.n}`;
+      if (f.state === "Due" && !unattended && !taking.has(key)) {
+        taking.add(key);
+        const run = `auto-${row.id}-${f.n}`.slice(0, 96);
+        if (!(await move(row.id, "began", { n: f.n, run }).then(() => true, () => false))) continue;
+        const brief = [`This is the automation "${f.title}", which runs on a schedule. Nobody is watching, so ask no questions: do what is asked and say in a few sentences what you did.`, f.apps.length ? `Keep to these apps and touch no other: ${f.apps.join(", ")}.` : ""].filter(Boolean).join("\n");
+        molten.agent.run({ id: run, text: f.text, thread: `auto-${row.id}`.slice(0, 96), wide: true, brief })
+          .catch((error) => move(row.id, "settled", { n: f.n, ok: false, said: `The run was not started: ${error?.why ?? "it was refused"}`, lost: false }).catch(() => {}));
+      }
+      const run = f.state === "Running" && runs.get(f.run)?.fields;
+      if (run && (run.status === "Done" || run.status === "Failed") && !taking.has(`${key}:end`)) {
+        taking.add(`${key}:end`);
+        move(row.id, "settled", { n: f.n, ok: run.status === "Done", said: (run.reply || "It ended.").slice(0, 600), lost: false }).catch(() => {});
+      }
+    }
+  }
+
+  function draw() {
+    const live = rows.filter((r) => r.fields.status !== "Removed");
+    // What somebody should look at: one that stopped or whose last run failed, if it is theirs, and for an admin
+    // one that waits for a yes.
+    const look = live.filter((r) => { const f = r.fields; return (mine(f) && (f.status === "Blocked" || (f.status === "Active" && f.history.at(-1)?.outcome === "failed"))) || (f.status === "Waiting" && me.viewer.role === "admin"); });
+    $("look").hidden = look.length === 0;
+    $("look").textContent = look.length === 1 ? `"${look[0].fields.title}" ${look[0].fields.status === "Waiting" ? "waits for your yes" : look[0].fields.status === "Blocked" ? "has stopped" : "failed last time"}` : `${look.length} automations need a look`;
+    $("look").dataset.look = look.length;
+    const coming = live.filter((r) => r.fields.status === "Active").sort((a, b) => a.fields.next - b.fields.next);
+    $("next").replaceChildren(...coming.slice(0, 4).map((row) => {
+      const f = row.fields, li = document.createElement("li");
+      li.dataset.automation = f.title;
+      li.append(Object.assign(document.createElement("time"), { textContent: f.state !== "Idle" ? "now" : when(f.next) }),
+        Object.assign(document.createElement("span"), { className: "grow", textContent: f.title }),
+        Object.assign(document.createElement("small"), { textContent: f.state !== "Idle" ? "working" : until(f.next) }));
+      return li;
+    }));
+    $("none").hidden = coming.length > 0;
+    $("none").textContent = live.length ? "Nothing is coming up." : "Nothing runs by itself here yet.";
+    $("all").parentNode.hidden = coming.length <= 4 && live.length > 0;
+    $("all").textContent = live.length ? `and ${coming.length - 4} more` : "Set one up";
+    molten.resize(document.body.offsetHeight);
+  }
+
+  molten.watch("Automation", (now) => { rows = now; draw(); tend(); });
+  molten.watch("Tender", (now) => { unattended = now.find((r) => r.id === "main")?.fields.unattended === true; tend(); });
+  molten.agent.watch(null, (now) => { runs = new Map(now.map((r) => [r.id, r])); tend(); });
+  setInterval(draw, 30_000);
+})();
+</script>
+</body>
+</html>

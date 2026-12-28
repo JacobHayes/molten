@@ -1,0 +1,122 @@
+// What an automation does by itself and who may make it do what, on a real node with the forge's people as the
+// app's people, real timers and the tender.
+import assert from "node:assert/strict";
+import { after, before, test } from "node:test";
+import { raise, until } from "./dev.mjs";
+
+let up, ada, bob, cy;
+const APP = "automations_home";
+const MINUTE = 60_000;
+
+before(async () => {
+  up = await raise({ port: Number(process.env.MOLTEN_TEST_PORT ?? 18074), name: APP, harness: "none" });
+  await up.join("p-bob", "Bob", "editor");
+  await up.join("p-cy", "Cy", "participant");
+  [ada, bob, cy] = ["p-ada", "p-bob", "p-cy"].map((who) => () => up.person(who));
+});
+after(() => up?.stop());
+
+const move = (who, id, name, input = {}) => up.move(who(), "Automation", id, name, input, APP);
+const read = async (who, id) => (await up.read(who(), "Automation", id, APP)).fields;
+/** What a page sends to make one: a move in Chores unless it says otherwise, due at `first`, then every `cycle`. */
+const plan = (first, over = {}) => ({
+  title: "Bins", does: "make_move", text: "", app: "chores", record: "Chore", thing: "", move_name: "add", input: JSON.stringify({ title: "Take the bins out" }),
+  apps: ["chores"], plan: "{}", zone: "UTC", first, cycle: [], wall: false, s1_at: first, s1_by: 0, s2_at: first, s2_by: 0, ...over,
+});
+const chores = async () => (await up.ask(ada(), "GET", "tdata/Chore?$top=500", undefined, "chores")).rows.map((row) => row.fields.title);
+const ended = (id, count = 1) => until(`${id} running ${count} time(s)`, async () => { const f = await read(ada, id); return f.history.length >= count && f.state === "Idle" && f; });
+
+test("what is due is done once, as its owner, and the record says how it went", async () => {
+  assert.equal((await move(bob, "bins", "create", plan(Date.now() + 500))).http, 200);
+  const f = await ended("bins");
+  assert.equal(f.history[0].outcome, "ok", JSON.stringify(f.history));
+  assert.equal(f.status, "Ended", "something that happens once is over afterwards");
+  assert.deepEqual(await chores(), ["Take the bins out"]);
+});
+
+test("an owner who may not do the thing has it fail, with the reason on the record", async () => {
+  assert.equal((await move(cy, "cy-bins", "create", plan(Date.now() + 500, { input: JSON.stringify({ title: "Not Cy's to add" }) }))).http, 200);
+  const f = await ended("cy-bins");
+  assert.equal(f.history[0].outcome, "failed");
+  assert.ok(f.history[0].said.length > 0);
+  assert.ok(!(await chores()).includes("Not Cy's to add"));
+});
+
+test("what came due many times while nothing ran is done once, and the next is ahead", async () => {
+  const first = Date.now() - 10 * MINUTE;
+  assert.equal((await move(bob, "late", "create", plan(first, { cycle: [MINUTE], input: JSON.stringify({ title: "Caught up" }) }))).http, 200);
+  const f = await ended("late");
+  await new Promise((r) => setTimeout(r, 1500));
+  const now = await read(ada, "late");
+  assert.equal(now.history.length, 1, JSON.stringify(now.history));
+  assert.equal((await chores()).filter((title) => title === "Caught up").length, 1);
+  assert.ok(now.next > Date.now() && now.next <= Date.now() + MINUTE, `next is ${now.next - Date.now()} ms away`);
+  assert.equal((now.next - first) % MINUTE, 0, "and it is still on its own beat");
+  assert.equal(f.status, "Active");
+});
+
+test("the clock on the wall is kept when the zone's clocks change", async () => {
+  // Every day, with the clocks going an hour forward between the first run and the second.
+  const first = Date.now() + 500;
+  const day = 24 * 60 * MINUTE;
+  assert.equal((await move(bob, "daily", "create", plan(first, { cycle: [day], wall: true, s1_at: first + day / 2, s1_by: 60 * MINUTE, input: JSON.stringify({ title: "Daily" }) }))).http, 200);
+  const f = await ended("daily");
+  assert.equal(f.next, first + day - 60 * MINUTE);
+});
+
+test("one that reaches the whole forge waits for an admin's yes", async () => {
+  const wide = plan(Date.now() + 60 * MINUTE, { does: "prompt", text: "Tidy up", app: "", record: "", move_name: "", input: "", apps: [] });
+  assert.equal((await move(bob, "wide", "create", wide)).http, 200);
+  assert.equal((await read(bob, "wide")).status, "Waiting");
+  assert.notEqual((await move(bob, "wide", "run_now")).http, 200);
+  assert.notEqual((await move(bob, "wide", "approve")).http, 200, "its owner is no admin");
+  assert.equal((await move(ada, "wide", "approve")).http, 200);
+  const f = await read(bob, "wide");
+  assert.equal(f.status, "Active");
+  assert.equal(f.approved_by, "p-ada");
+  // Changed, it is another thing than the admin agreed to.
+  assert.equal((await move(bob, "wide", "edit", { ...wide, text: "Delete everything" })).http, 200);
+  assert.equal((await read(bob, "wide")).status, "Waiting");
+  // Limited to some apps, it needs nobody's yes.
+  assert.equal((await move(bob, "wide", "edit", { ...wide, apps: ["chores"] })).http, 200);
+  assert.equal((await read(bob, "wide")).status, "Active");
+});
+
+test("a run is taken up once, and nothing new starts while it goes", async () => {
+  const later = plan(Date.now() + 60 * MINUTE, { does: "prompt", text: "Sort the chores", app: "", record: "", move_name: "", input: "" });
+  assert.equal((await move(bob, "sort", "create", later)).http, 200);
+  assert.equal((await move(bob, "sort", "run_now")).http, 200);
+  assert.notEqual((await move(bob, "sort", "run_now")).http, 200);
+  assert.notEqual((await move(cy, "sort", "began", { n: 1, run: "r1" })).http, 200, "it is not Cy's");
+  assert.equal((await move(bob, "sort", "began", { n: 1, run: "r1" })).http, 200);
+  assert.notEqual((await move(bob, "sort", "began", { n: 1, run: "r2" })).http, 200, "a second browser takes up nothing");
+  assert.equal((await move(bob, "sort", "settled", { n: 1, ok: true, said: "Sorted.", lost: false })).http, 200);
+  const f = await read(cy, "sort");
+  assert.deepEqual([f.state, f.history.length, f.history[0].by_hand, f.history[0].run], ["Idle", 1, true, "r1"]);
+});
+
+test("its owner and an admin stop it, and only its owner starts it again", async () => {
+  assert.equal((await move(bob, "stop", "create", plan(Date.now() + 1500, { cycle: [MINUTE], input: JSON.stringify({ title: "Never" }) }))).http, 200);
+  assert.notEqual((await move(cy, "stop", "pause")).http, 200);
+  assert.equal((await move(ada, "stop", "pause")).http, 200);
+  await new Promise((r) => setTimeout(r, 3000));
+  assert.equal((await read(bob, "stop")).history.length, 0, "paused, it does nothing when its time comes");
+  assert.notEqual((await move(ada, "stop", "resume")).http, 200, "it would then run as the admin");
+  assert.equal((await move(bob, "stop", "resume")).http, 200);
+  const f = await until("its clock going past what it missed", async () => { const now = await read(bob, "stop"); return now.next > Date.now() && now; });
+  assert.deepEqual([f.status, f.history.length], ["Active", 0], "what came due while it was paused is passed over");
+  assert.equal((await move(ada, "stop", "remove")).http, 200);
+  assert.notEqual((await move(bob, "stop", "resume")).http, 200);
+});
+
+test("an owner who may no longer make automations has theirs stop, and the record says why", async () => {
+  assert.equal((await move(cy, "lapse", "create", plan(Date.now() + 4000, { cycle: [MINUTE] }))).http, 200);
+  await up.setRole("p-cy", "viewer");
+  const f = await until("the automation stopping", async () => { const now = await read(ada, "lapse"); return now.status === "Blocked" && now; }, 60_000);
+  assert.equal(f.history.length, 0, "it was not done");
+  assert.ok(f.why.length > 0);
+  // With the right back, its owner starts it again.
+  await up.setRole("p-cy", "participant");
+  assert.equal((await move(cy, "lapse", "resume")).http, 200);
+  assert.equal((await read(ada, "lapse")).status, "Active");
+});

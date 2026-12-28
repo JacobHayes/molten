@@ -1,0 +1,521 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Automations</title>
+<link rel="stylesheet" href="/apps/molten/ui/page.css">
+<style>
+  body { background: var(--color-ground); }
+  main { width: min(680px, 100%); margin: 0 auto; padding: var(--space-5) var(--gap) var(--space-7); display: grid; gap: var(--space-4); }
+  header { display: flex; align-items: end; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; }
+  header > div { display: grid; gap: var(--space-1); min-width: 0; }
+  .list { display: grid; gap: var(--space-3); }
+  .item { display: grid; gap: var(--space-1); width: 100%; text-align: left; white-space: normal; padding: var(--space-3) var(--space-4); min-height: 0; align-items: start; justify-content: stretch; font-weight: 400; border-color: var(--color-edge); border-radius: var(--radius-sm); box-shadow: var(--shadow-sm); }
+  .item .top { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2); }
+  .item .name, .detail h2 { overflow-wrap: anywhere; }
+  .item .name { font: var(--type-heading-weight) var(--type-base-size) / 1.3 var(--font-heading); }
+  .item[data-status="Paused"] .name, .item[data-status="Ended"] .name { color: var(--color-muted); }
+  .line { color: var(--color-muted); overflow-wrap: anywhere; }
+  .line.said { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .line b { color: var(--color-text); font-weight: 500; }
+  .note { border-left: 3px solid var(--color-warning); background: var(--color-sunken); padding: var(--space-2) var(--space-3); overflow-wrap: anywhere; }
+  .note.bad { border-color: var(--color-error); }
+  .note.plain { border-color: var(--color-edge); }
+  .detail { display: grid; gap: var(--space-3); }
+  .detail .back { margin: calc(-1 * var(--space-1)) 0 0 calc(-1 * var(--space-2)); }
+  .detail .head { display: flex; align-items: start; justify-content: space-between; gap: var(--space-2); }
+  .actions { display: flex; gap: var(--space-2); flex-wrap: wrap; }
+  dl { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: var(--space-1) var(--space-4); }
+  dt { font: 500 var(--type-label-size) / 1.9 var(--font-label); text-transform: var(--type-label-case); letter-spacing: var(--type-label-spacing); color: var(--color-muted); }
+  dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+  .what { white-space: pre-wrap; background: var(--color-sunken); padding: var(--space-2) var(--space-3); border: var(--border-width) solid var(--color-border); overflow-wrap: anywhere; max-height: 14em; overflow: auto; }
+  .history > li { align-items: start; flex-wrap: wrap; }
+  .history time { color: var(--color-muted); white-space: nowrap; }
+  .history .said { flex: 1 1 100%; overflow-wrap: anywhere; white-space: pre-wrap; }
+  form { display: grid; gap: var(--space-3); }
+  form textarea { min-height: 6.5em; resize: vertical; width: 100%; }
+  form .pair { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); }
+  fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: var(--space-2); min-width: 0; }
+  legend { padding: 0; margin-bottom: var(--space-1); font: 500 var(--type-label-size) / 1.4 var(--font-label); text-transform: var(--type-label-case); letter-spacing: var(--type-label-spacing); color: var(--color-muted); }
+  .segments { display: flex; }
+  .segments > button { flex: 1; }
+  .days { display: grid; grid-template-columns: repeat(7, 1fr); }
+  .days > button { padding: 0; }
+  .check { display: flex; align-items: center; gap: var(--space-2); font: 400 var(--type-text-size) / 1.4 var(--font-body); text-transform: none; letter-spacing: var(--type-letter-spacing); color: var(--color-text); min-height: var(--control-h); }
+  .check input { width: 18px; height: 18px; flex: none; }
+  @media (pointer: coarse) { .check { min-height: var(--touch-target); } }
+  @media (max-width: 420px) { form .pair { grid-template-columns: 1fr; } dl { grid-template-columns: 1fr; gap: 0; } dd { margin-bottom: var(--space-2); } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div><h1>Automations</h1><p class="quiet" id="where"></p></div>
+    <button class="primary" id="new" hidden>New automation</button>
+  </header>
+  <p class="error" id="error" role="alert" hidden></p>
+
+  <section id="list-view">
+    <div class="list" id="list"></div>
+    <p class="empty" id="none" hidden>Nothing runs by itself here yet. An automation has the agent do something, or makes a move in an app, at a time or again and again.</p>
+  </section>
+
+  <section class="panel detail" id="detail-view" hidden></section>
+
+  <section class="panel" id="form-view" hidden>
+    <h3 class="label" id="form-title">New automation</h3>
+    <form id="form" novalidate>
+      <label>What to call it<input name="title" maxlength="80" required placeholder="Monday tidy-up"></label>
+
+      <fieldset>
+        <legend>What it does</legend>
+        <div class="segments" id="does">
+          <button type="button" data-does="prompt" aria-pressed="true">Ask the agent</button>
+          <button type="button" data-does="make_move" aria-pressed="false">Make a move</button>
+        </div>
+      </fieldset>
+      <div id="does-prompt">
+        <label>What the agent is asked<textarea name="text" maxlength="4000" placeholder="Look over the open chores and add what is missing for the week."></textarea></label>
+      </div>
+      <div id="does-move" hidden style="display: grid; gap: var(--space-3);">
+        <label>In which app<select name="app"></select><input name="app_text" maxlength="96" placeholder="chores" hidden aria-label="In which app"></label>
+        <div class="pair">
+          <label>Type of record<input name="record" maxlength="64" placeholder="Chore"></label>
+          <label>Move<input name="move_name" maxlength="64" placeholder="add"></label>
+        </div>
+        <label>Which record (empty for a new one each time)<input name="thing" maxlength="96"></label>
+        <label>With what, as JSON<textarea name="input" maxlength="4000" class="mono" placeholder='{ "title": "Take the bins out" }'></textarea></label>
+      </div>
+
+      <fieldset>
+        <legend>When</legend>
+        <select name="kind" aria-label="How often">
+          <option value="daily">Every day</option>
+          <option value="weekly">On some days of the week</option>
+          <option value="every">Every few minutes or hours</option>
+          <option value="once">Once</option>
+        </select>
+        <div class="days segments" id="days" hidden></div>
+        <label id="time-field">At<input name="time" type="time" value="09:00"></label>
+        <div class="pair" id="every-field" hidden>
+          <label>Every<input name="n" type="number" min="1" max="1000" value="1" inputmode="numeric"></label>
+          <label>Unit<select name="unit"><option value="hours">hours</option><option value="minutes">minutes</option></select></label>
+        </div>
+        <label id="start-field" hidden><span id="start-label">At</span><input name="start" type="datetime-local"></label>
+        <p class="quiet" id="when-says"></p>
+      </fieldset>
+
+      <fieldset id="reach">
+        <legend>What it may touch</legend>
+        <div id="reach-apps"></div>
+        <label class="check"><input type="checkbox" name="whole"> The whole forge, and building new apps</label>
+        <label id="reach-text" hidden>Apps, by name, with commas between<input name="apps_text" placeholder="chores, shopping"></label>
+        <p class="quiet" id="reach-says"></p>
+      </fieldset>
+
+      <p class="error" id="form-error" role="alert" hidden></p>
+      <div class="actions"><button class="primary" id="save">Save</button><button type="button" id="cancel">Cancel</button></div>
+    </form>
+  </section>
+</main>
+<script src="/apps/molten/ui/bridge.js"></script>
+<script>
+(async () => {
+  const $ = (id) => document.getElementById(id);
+  const el = (tag, props = {}, ...kids) => { const node = Object.assign(document.createElement(tag), props); node.append(...kids.filter((k) => k !== null && k !== undefined && k !== false)); return node; };
+  const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
+  const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  const ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+
+  let me = await molten.ready;
+  const mine = (f) => f.owner === me.viewer.id;
+  const admin = () => me.viewer.role === "admin";
+  const nameOf = (id) => me.people[id]?.name ?? "Somebody who left";
+  // A copy of an app is named `<app>_<forge>`. People know it by the first part.
+  const appName = (app) => app.replace(new RegExp(`_${me.forge.id.replace(/[^A-Za-z0-9_]/g, "_")}$`), "");
+  $("where").textContent = `${me.forge.title} · times are in ${ZONE.replace(/_/g, " ")}`;
+
+  // ---- Time
+
+  const clock = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
+  const dayClock = new Intl.DateTimeFormat(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit" });
+  const dateClock = new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  function when(t) {
+    const away = Math.abs(t - Date.now());
+    return (away < 20 * HOUR ? clock : away < 6 * DAY ? dayClock : dateClock).format(new Date(t));
+  }
+  function span(ms) {
+    if (ms < MIN) return "under a minute";
+    if (ms < HOUR) { const n = Math.round(ms / MIN); return `${n} minute${n === 1 ? "" : "s"}`; }
+    if (ms < 2 * DAY) { const n = Math.round(ms / HOUR); return `${n} hour${n === 1 ? "" : "s"}`; }
+    return `${Math.round(ms / DAY)} days`;
+  }
+  const until = (t) => (t <= Date.now() ? "now" : `in ${span(t - Date.now())}`);
+  const since = (t) => `${span(Date.now() - t)} ago`;
+
+  /** The next two times the clocks of this zone change after `from`, and by how many ms they go forward. */
+  function shifts(from) {
+    const out = [];
+    let t = from, offset = new Date(t).getTimezoneOffset();
+    for (let i = 0; i < 800 && out.length < 2; i++) {
+      const later = t + DAY / 2, then = new Date(later).getTimezoneOffset();
+      if (then !== offset) {
+        let lo = t, hi = later;
+        while (hi - lo > 1000) { const mid = lo + Math.floor((hi - lo) / 2); if (new Date(mid).getTimezoneOffset() === offset) lo = mid; else hi = mid; }
+        out.push({ at: Math.ceil(hi / 1000) * 1000, by: (offset - then) * MIN });
+        offset = then;
+      }
+      t = later;
+    }
+    while (out.length < 2) out.push({ at: from, by: 0 });
+    return out;
+  }
+
+  /** A plan as the form has it, as what the record counts with: the first instant and the gaps that repeat. */
+  function schedule(plan) {
+    const now = Date.now();
+    const at = (days, time) => { const [h, m] = time.split(":").map(Number); const d = new Date(); d.setDate(d.getDate() + days); d.setHours(h, m, 0, 0); return d; };
+    if (plan.kind === "once") return { first: plan.start, cycle: [], wall: false };
+    if (plan.kind === "every") return { first: plan.start, cycle: [plan.n * (plan.unit === "minutes" ? MIN : HOUR)], wall: false };
+    const days = plan.kind === "daily" ? [0, 1, 2, 3, 4, 5, 6] : plan.days;
+    for (let ahead = 0; ahead <= 7; ahead++) {
+      const first = at(ahead, plan.time);
+      if (first.getTime() <= now || !days.includes(first.getDay())) continue;
+      const cycle = [];
+      for (let k = 1, last = 0; k <= 7; k++) if (days.includes((first.getDay() + k) % 7)) { cycle.push((k - last) * DAY); last = k; }
+      return { first: first.getTime(), cycle, wall: true };
+    }
+    return null;
+  }
+
+  function says(plan) {
+    try {
+      if (plan.kind === "once") return "Once";
+      if (plan.kind === "every") return plan.n === 1 ? `Every ${plan.unit.slice(0, -1)}` : `Every ${plan.n} ${plan.unit}`;
+      const [h, m] = plan.time.split(":").map(Number), t = clock.format(new Date(2000, 0, 1, h, m));
+      if (plan.kind === "daily" || plan.days.length === 7) return `Every day at ${t}`;
+      const sorted = [...plan.days].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7));
+      if (sorted.join() === "1,2,3,4,5") return `Every weekday at ${t}`;
+      return `Every ${sorted.map((d) => DAYS[d]).join(", ")} at ${t}`;
+    } catch { return "On a schedule"; }
+  }
+  const planOf = (f) => { try { return JSON.parse(f.plan); } catch { return {}; } };
+  /** How a schedule reads to whoever is looking: with its zone, where that is not theirs. */
+  const saysFor = (f) => `${says(planOf(f))}${f.zone && f.zone !== ZONE && planOf(f).time ? ` (${f.zone.replace(/_/g, " ")} time)` : ""}`;
+
+  // ---- What is known
+
+  let rows = [];
+  let runs = new Map();
+  let tender = null; // what the tender said of this forge: { apps, unattended }, or null where none runs
+  let open = null;   // the automation that is looked at
+  const fail = (error) => { $("error").textContent = error?.why ?? "That did not work."; $("error").hidden = false; };
+  const act = (work) => { $("error").hidden = true; return work().catch(fail); };
+  const move = (id, name, input = {}) => molten.move("Automation", id, name, input);
+
+  // ---- Doing what is due, where it is this person's and nothing else does it
+
+  const runId = (id, n) => `auto-${id}-${n}`.slice(0, 96);
+  const threadOf = (id) => `auto-${id}`.slice(0, 96);
+  const briefFor = (f) => [
+    `This is the automation "${f.title}", which runs on a schedule. Nobody is watching, so ask no questions: do what is asked and say in a few sentences what you did.`,
+    f.apps.length ? `Keep to these apps and touch no other: ${f.apps.join(", ")}.` : "",
+  ].filter(Boolean).join("\n");
+  const taking = new Set();
+  async function tend() {
+    for (const row of rows) {
+      const f = row.fields;
+      if (!mine(f) || f.does !== "prompt") continue;
+      const key = `${row.id}:${f.n}`;
+      if (f.state === "Due" && !tender?.unattended && !taking.has(key)) {
+        taking.add(key);
+        const run = runId(row.id, f.n);
+        // Whoever says so first does it: another tab of this person's is refused here.
+        if (!(await move(row.id, "began", { n: f.n, run }).then(() => true, () => false))) continue;
+        molten.agent.run({ id: run, text: f.text, thread: threadOf(row.id), wide: true, brief: briefFor(f) })
+          .catch((error) => move(row.id, "settled", { n: f.n, ok: false, said: `The run was not started: ${error?.why ?? "it was refused"}`, lost: false }).catch(() => {}));
+      }
+      const run = f.state === "Running" && runs.get(f.run)?.fields;
+      if (run && (run.status === "Done" || run.status === "Failed") && !taking.has(`${key}:end`)) {
+        taking.add(`${key}:end`);
+        move(row.id, "settled", { n: f.n, ok: run.status === "Done", said: (run.reply || "It ended.").slice(0, 600), lost: false }).catch(() => {});
+      }
+    }
+  }
+
+  /** Keep the clock changes current for what is this person's, so that the record can count on its own for long. */
+  const tuned = new Set();
+  function retune() {
+    for (const row of rows) {
+      const f = row.fields;
+      if (!mine(f) || !f.wall || f.zone !== ZONE || tuned.has(row.id) || !["Active", "Waiting"].includes(f.status)) continue;
+      tuned.add(row.id);
+      const [a, b] = shifts(Date.now());
+      if (f.s1_at !== a.at || f.s2_at !== b.at) move(row.id, "retune", { s1_at: a.at, s1_by: a.by, s2_at: b.at, s2_by: b.by }).catch(() => {});
+    }
+  }
+
+  // ---- The list
+
+  const STATUS = {
+    Active: ["On", "good"], Waiting: ["Needs a yes", "warn"], Paused: ["Paused", "ring"], Blocked: ["Stopped", "bad"], Ended: ["Finished", "ring"],
+  };
+  const badge = (f) => { const [word, kind] = f.state !== "Idle" && f.status !== "Blocked" ? [f.state === "Due" ? "Due" : "Working", "warn"] : STATUS[f.status]; return el("span", { className: `badge ${kind}`, textContent: word }); };
+  const last = (f) => f.history.at(-1);
+  const does = (f) => (f.does === "prompt" ? `Asks the agent: ${f.text}` : `Makes ${f.record}.${f.move_name} in ${appName(f.app)}`);
+  function nextSays(f) {
+    if (f.status === "Active") return `next ${until(f.next)}, ${when(f.next)}`;
+    if (f.status === "Waiting") return "runs once an admin says yes";
+    if (f.status === "Paused") return "paused";
+    if (f.status === "Blocked") return "stopped";
+    return "nothing more to do";
+  }
+  function outcomeLine(p) {
+    const word = p.outcome === "ok" ? "Done" : p.outcome === "failed" ? "Failed" : "Passed over";
+    return el("p", { className: "line said" }, el("b", { textContent: `${word} ${since(p.at)}` }), `: ${p.said}`);
+  }
+
+  function drawList() {
+    const shown = rows.filter((r) => r.fields.status !== "Removed").sort((a, b) => {
+      const rank = (f) => (f.status === "Blocked" ? 0 : f.status === "Waiting" ? 1 : f.status === "Active" ? 2 : 3);
+      return rank(a.fields) - rank(b.fields) || a.fields.next - b.fields.next;
+    });
+    $("none").hidden = shown.length > 0;
+    $("list").replaceChildren(...shown.map((row) => {
+      const f = row.fields;
+      const item = el("button", { className: "item", type: "button" },
+        el("span", { className: "top" }, el("span", { className: "name", textContent: f.title }), badge(f)),
+        el("p", { className: "line" }, `${saysFor(f)} · ${nextSays(f)}${mine(f) ? "" : ` · ${nameOf(f.owner)}'s`}`),
+        f.status === "Blocked" ? el("p", { className: "line said", textContent: f.why }) : last(f) ? outcomeLine(last(f)) : el("p", { className: "line said", textContent: does(f) }));
+      Object.assign(item.dataset, { automation: f.title, status: f.status, state: f.state });
+      item.onclick = () => { open = row.id; draw(); };
+      return item;
+    }));
+  }
+
+  // ---- One automation
+
+  function drawDetail(row) {
+    const f = row.fields;
+    const view = $("detail-view");
+    Object.assign(view.dataset, { automation: f.title, status: f.status, state: f.state });
+    const button = (label, work, kind = "") => { const b = el("button", { type: "button", className: kind, textContent: label }); b.onclick = () => act(work); return b; };
+    const notes = [];
+    if (f.status === "Blocked") notes.push(el("p", { className: "note bad", textContent: `${f.why}${mine(f) ? " Resume it once you may again." : ""}` }));
+    if (f.status === "Waiting") notes.push(el("p", { className: "note", textContent: admin() ? `${mine(f) ? "This" : `${nameOf(f.owner)}'s automation`} would reach the whole forge, as ${mine(f) ? "you" : nameOf(f.owner)}. It runs once an admin says yes.` : "This reaches the whole forge, so it runs once an admin of the forge says yes." }));
+    if (f.status === "Paused" && f.why) notes.push(el("p", { className: "note", textContent: f.why }));
+    if (f.state === "Due") {
+      const waits = f.does === "prompt" && !tender?.unattended ? (mine(f) ? "It starts in a moment, from this browser." : `It starts when ${nameOf(f.owner)} next opens Molten: a prompt is run from its owner's browser.`) : tender ? "It is about to be taken up." : "Nothing takes it up here: the tender, which makes moves for automations, is not running on this install.";
+      notes.push(el("p", { className: "note plain", textContent: `Due since ${when(f.firing_due)}. ${waits}` }));
+    }
+    if (f.state === "Running") notes.push(el("p", { className: "note plain", textContent: `Working on it since ${when(f.began)}.` }));
+
+    const actions = el("div", { className: "actions" });
+    if (mine(f)) {
+      if (["Active", "Paused", "Ended"].includes(f.status) && f.state === "Idle") actions.append(button("Run now", () => move(row.id, "run_now"), "primary"));
+      if (["Paused", "Blocked"].includes(f.status)) actions.append(button("Resume", () => move(row.id, "resume")));
+    }
+    if (f.status === "Waiting" && admin()) actions.append(button("Say yes", () => move(row.id, "approve"), "primary"), button("Say no", () => move(row.id, "decline")));
+    if ((mine(f) || admin()) && ["Active", "Waiting"].includes(f.status)) actions.append(button("Pause", () => move(row.id, "pause")));
+    if (mine(f)) actions.append(button("Change", async () => edit(row)));
+    if (mine(f) || admin()) actions.append(button("Remove", async () => { if (confirm(`Remove "${f.title}"?`)) { await move(row.id, "remove"); open = null; draw(); } }));
+
+    const reach = f.apps.length ? f.apps.map(appName).join(", ") : `The whole forge${f.approved_by ? `, with ${nameOf(f.approved_by)}'s yes` : ""}`;
+    const facts = el("dl", {},
+      el("dt", { textContent: "When" }), el("dd", { textContent: saysFor(f) }),
+      el("dt", { textContent: "Next" }), el("dd", { textContent: f.status === "Active" ? `${when(f.next)}, ${until(f.next)}` : nextSays(f) }),
+      el("dt", { textContent: "As" }), el("dd", { textContent: `${nameOf(f.owner)}${mine(f) ? " (you)" : ""}, with what ${mine(f) ? "you" : "they"} may do at that moment` }),
+      el("dt", { textContent: "May touch" }), el("dd", { textContent: reach }));
+
+    const reply = f.does === "prompt" && mine(f) ? [...runs.values()].filter((r) => r.fields.thread === threadOf(row.id)).at(-1) : null;
+    const past = [...f.history].reverse().map((p) => {
+      const kind = p.outcome === "ok" ? "good" : p.outcome === "failed" ? "bad" : "ring";
+      const full = p.run && runs.get(p.run)?.fields.reply;
+      const li = el("li", {}, el("span", { className: `badge ${kind}`, textContent: p.outcome === "ok" ? "Done" : p.outcome === "failed" ? "Failed" : "Passed over" }),
+        el("time", { textContent: `${when(p.at)}${p.by_hand ? " · by hand" : Date.now() - p.due > 0 && p.at - p.due > 5 * MIN && p.outcome !== "skipped" ? ` · due ${when(p.due)}` : ""}` }),
+        el("p", { className: "said", textContent: full || p.said }));
+      li.dataset.outcome = p.outcome;
+      return li;
+    });
+
+    view.replaceChildren(...[
+      el("div", { className: "back" }, button("← All automations", async () => { open = null; draw(); }, "plain")),
+      el("div", { className: "head" }, el("h2", { textContent: f.title }), badge(f)),
+      ...notes, actions, facts,
+      el("div", {}, el("h3", { textContent: f.does === "prompt" ? "The agent is asked" : `Makes ${f.record}.${f.move_name} in ${appName(f.app)}${f.thing ? `, on ${f.thing}` : ", on a new record each time"}` }), el("p", { className: `what${f.does === "prompt" ? "" : " mono"}`, textContent: f.does === "prompt" ? f.text : f.input || "{}" })),
+      reply && f.state === "Running" && reply.fields.reply ? el("div", {}, el("h3", { textContent: "So far" }), el("p", { className: "what", textContent: reply.fields.reply })) : null,
+      el("div", {}, el("h3", { textContent: "What happened" }), past.length ? el("ul", { className: "rows history" }, ...past) : el("p", { className: "quiet", textContent: "It has not run yet." })),
+      el("p", { className: "quiet", textContent: "If Molten was down or nobody could take it up when it was due, it runs once when that is over, not once for each time it missed." }),
+    ].filter(Boolean));
+  }
+
+  function draw() {
+    if (!$("form-view").hidden) return;
+    const row = open && rows.find((r) => r.id === open && r.fields.status !== "Removed");
+    $("list-view").hidden = !!row;
+    $("detail-view").hidden = !row;
+    $("new").hidden = !!row || me.viewer.role === "viewer";
+    if (row) drawDetail(row); else drawList();
+  }
+
+  // ---- Making and changing one
+
+  const form = $("form"), fld = form.elements;
+  let editing = null;
+  let chosenDays = [1, 2, 3, 4, 5];
+  const local = (t) => { const d = new Date(t - new Date(t).getTimezoneOffset() * MIN); return d.toISOString().slice(0, 16); };
+  $("days").replaceChildren(...[1, 2, 3, 4, 5, 6, 0].map((d) => {
+    const b = el("button", { type: "button", textContent: DAYS[d] });
+    b.dataset.day = d;
+    b.onclick = () => { chosenDays = chosenDays.includes(d) ? chosenDays.filter((x) => x !== d) : [...chosenDays, d]; shape(); };
+    return b;
+  }));
+  const forgeApps = () => (Array.isArray(me.forge.apps) ? me.forge.apps.map((a) => a.id ?? a).filter((a) => a !== me.app) : tender?.apps ?? null);
+  const doesNow = () => $("does").querySelector('[aria-pressed="true"]').dataset.does;
+
+  function readPlan() {
+    const kind = fld.kind.value;
+    if (kind === "once") return { kind, start: new Date(fld.start.value).getTime() };
+    if (kind === "every") return { kind, n: Math.max(1, Math.floor(Number(fld.n.value) || 1)), unit: fld.unit.value, start: new Date(fld.start.value).getTime() };
+    if (kind === "daily") return { kind, time: fld.time.value || "09:00" };
+    return { kind, time: fld.time.value || "09:00", days: chosenDays };
+  }
+
+  /** Show the fields that the choices so far call for, and say when it would first run. */
+  function shape() {
+    const kind = fld.kind.value, move = doesNow() === "make_move";
+    $("does-prompt").hidden = move;
+    $("does-move").hidden = !move;
+    $("days").hidden = kind !== "weekly";
+    $("time-field").hidden = kind !== "daily" && kind !== "weekly";
+    $("every-field").hidden = kind !== "every";
+    $("start-field").hidden = kind !== "every" && kind !== "once";
+    $("start-label").textContent = kind === "every" ? "Starting" : "At";
+    for (const b of $("days").children) b.setAttribute("aria-pressed", String(chosenDays.includes(Number(b.dataset.day))));
+    const plan = readPlan(), s = (kind !== "weekly" || chosenDays.length) && schedule(plan);
+    $("when-says").textContent = s && Number.isFinite(s.first) ? `${says(plan)}. First ${s.first <= Date.now() ? "right away" : `${when(s.first)}, ${until(s.first)}`}.${s.wall ? " It keeps to that time when the clocks change." : ""}` : "";
+
+    const apps = forgeApps();
+    $("reach").hidden = move;
+    $("reach-text").hidden = apps !== null || fld.whole.checked;
+    $("reach-apps").hidden = fld.whole.checked;
+    $("reach-says").textContent = fld.whole.checked
+      ? (admin() ? "It acts as you in every app of the forge. You are an admin, so your yes is given as you save." : "It acts as you in every app of the forge. An admin has to say yes before it runs.")
+      : "It acts as you, and the agent is told to keep to these apps.";
+  }
+  function offerApps(picked = []) {
+    const apps = forgeApps();
+    const select = fld.app, was = select.value;
+    select.hidden = apps === null;
+    fld.app_text.hidden = apps !== null;
+    if (apps) select.replaceChildren(...apps.map((a) => el("option", { value: a, textContent: appName(a) })));
+    if (was) select.value = was;
+    $("reach-apps").replaceChildren(...(apps ?? []).map((a) => el("label", { className: "check" }, el("input", { type: "checkbox", name: "reach", value: a, checked: picked.includes(a) }), appName(a))));
+  }
+
+  $("does").onclick = (event) => {
+    const picked = event.target.closest("button");
+    if (!picked) return;
+    for (const b of $("does").children) b.setAttribute("aria-pressed", String(b === picked));
+    shape();
+  };
+  form.addEventListener("input", shape);
+
+  function show(row) {
+    editing = row?.id ?? null;
+    const f = row?.fields, plan = f ? planOf(f) : { kind: "daily", time: "09:00" };
+    form.reset();
+    $("form-title").textContent = f ? `Change "${f.title}"` : "New automation";
+    fld.title.value = f?.title ?? "";
+    for (const b of $("does").children) b.setAttribute("aria-pressed", String(b.dataset.does === (f?.does ?? "prompt")));
+    fld.text.value = f?.text ?? "";
+    offerApps(f?.apps ?? []);
+    if (f?.app) { fld.app.value = f.app; fld.app_text.value = f.app; }
+    fld.record.value = f?.record ?? "";
+    fld.move_name.value = f?.move_name ?? "";
+    fld.thing.value = f?.thing ?? "";
+    fld.input.value = f?.input ?? "";
+    fld.kind.value = plan.kind ?? "daily";
+    fld.time.value = plan.time ?? "09:00";
+    fld.n.value = plan.n ?? 1;
+    fld.unit.value = plan.unit ?? "hours";
+    fld.start.value = local(plan.start && plan.start > Date.now() ? plan.start : Date.now() + HOUR);
+    chosenDays = plan.days ?? [1, 2, 3, 4, 5];
+    fld.whole.checked = !!f && f.does === "prompt" && f.apps.length === 0;
+    fld.apps_text.value = (f?.apps ?? []).join(", ");
+    $("form-error").hidden = true;
+    $("form-view").hidden = false;
+    $("list-view").hidden = $("detail-view").hidden = $("new").hidden = true;
+    shape();
+    fld.title.focus();
+  }
+  const edit = (row) => show(row);
+  const hide = () => { $("form-view").hidden = true; draw(); };
+  $("new").onclick = () => show(null);
+  $("cancel").onclick = hide;
+
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const say = (why) => { $("form-error").textContent = why; $("form-error").hidden = false; };
+    $("form-error").hidden = true;
+    const move_ = doesNow() === "make_move";
+    const title = fld.title.value.trim();
+    if (!title) return say("Give it a name.");
+    const plan = readPlan();
+    if (plan.kind === "weekly" && !plan.days.length) return say("Pick at least one day.");
+    const s = schedule(plan);
+    if (!s || !Number.isFinite(s.first)) return say("Say when.");
+    if (plan.kind === "once" && s.first < Date.now() - MIN) return say("That time has passed.");
+    const input = { title, does: move_ ? "make_move" : "prompt", text: "", app: "", record: "", thing: "", move_name: "", input: "", apps: [], plan: JSON.stringify(plan), zone: ZONE };
+    if (move_) {
+      Object.assign(input, { app: (forgeApps() ? fld.app.value : fld.app_text.value).trim(), record: fld.record.value.trim(), move_name: fld.move_name.value.trim(), thing: fld.thing.value.trim(), input: fld.input.value.trim() });
+      if (!input.app || !input.record || !input.move_name) return say("Say which app, which type of record and which move.");
+      if (input.input) { try { JSON.parse(input.input); } catch { return say("What the move is given has to be JSON, like { \"title\": \"Bins\" }."); } }
+      input.apps = [input.app];
+    } else {
+      input.text = fld.text.value.trim();
+      if (!input.text) return say("Say what the agent is asked.");
+      if (!fld.whole.checked) {
+        input.apps = forgeApps() ? [...form.querySelectorAll('[name="reach"]:checked')].map((box) => box.value) : fld.apps_text.value.split(",").map((a) => a.trim()).filter(Boolean);
+        if (!input.apps.length) return say("Pick the apps it may touch, or the whole forge.");
+      }
+    }
+    const [a, b] = shifts(Math.min(s.first, Date.now()));
+    Object.assign(input, { first: s.first, cycle: s.cycle, wall: s.wall, s1_at: a.at, s1_by: a.by, s2_at: b.at, s2_by: b.by });
+    const id = editing ?? molten.newId();
+    $("save").disabled = true;
+    try {
+      const made = await move(id, editing ? "edit" : "create", input);
+      if (made.fields?.status === "Waiting") {
+        // An admin's own yes is theirs to give. Anybody else's goes to the admins: through the Requests app where
+        // the shell has it (docs/automations.md), and by the button on this page otherwise.
+        if (admin()) await move(id, "approve").catch(() => {});
+        else await molten.requests?.raise?.({ kind: "perform", title: `Let "${title}" reach the whole forge`, body: `${nameOf(me.viewer.id)} wants this automation to act as them in every app: ${input.text.slice(0, 300)}`, voters: "admin", about: { record: "Automation", id, move: "approve", input: {} } }).catch(() => {});
+      }
+      open = id;
+      tuned.add(id);
+      hide();
+    } catch (error) {
+      say(error?.why ?? "That was refused.");
+    } finally {
+      $("save").disabled = false;
+    }
+  });
+
+  // ---- What changes
+
+  molten.watch("Automation", (now) => { rows = now; draw(); tend(); retune(); });
+  molten.watch("Tender", (now) => {
+    const said = now.find((r) => r.id === "main")?.fields;
+    try { tender = said ? { apps: JSON.parse(said.apps), unattended: said.unattended } : null; } catch { tender = null; }
+    if (!$("form-view").hidden) { offerApps([...form.querySelectorAll('[name="reach"]:checked')].map((box) => box.value)); shape(); }
+    draw(); tend();
+  });
+  molten.agent.watch(null, (now) => { runs = new Map(now.map((r) => [r.id, r])); draw(); tend(); });
+  setInterval(async () => { me = await molten.who().catch(() => me); draw(); }, 30_000);
+})();
+</script>
+</body>
+</html>

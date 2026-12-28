@@ -54,4 +54,4 @@ if [ "$(cat "$kernel/current" 2>/dev/null || true)" != "$commit" ]; then
   echo "$commit" > "$kernel/current"
 fi
 # Keep this build and the one before it, to go back to.
-ls -1t "$kernel" | grep -E '^[0-9a-f]{40}$' | grep -v "^$commit$" | tail -n +2 | while read -r old; do rm -rf "${kernel:?}/$old"; done
+ls -1t "$kernel" | { grep -E '^[0-9a-f]{40}$' || true; } | { grep -v "^$commit$" || true; } | tail -n +2 | while read -r old; do rm -rf "${kernel:?}/$old"; done

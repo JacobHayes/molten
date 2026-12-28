@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Ask</title>
+<link rel="stylesheet" href="/apps/molten/ui/page.css">
+<style>
+  body { background: transparent; padding: var(--space-2) var(--gap); }
+  #runs { max-width: 1120px; margin: 0 auto; max-height: 220px; overflow-y: auto; }
+  #runs > li { display: grid; gap: var(--space-1); }
+  #runs:empty { display: none; }
+  .asked { font-weight: 600; }
+  .reply { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .steps { list-style: none; margin: 0; padding: 0 0 0 var(--space-3); border-left: var(--border-width) solid var(--color-edge); color: var(--color-muted); }
+  .steps li[data-outcome="refused"], .steps li[data-outcome="failed"], li[data-status="Failed"] .reply { color: var(--color-error); }
+  form, #none { max-width: 1120px; margin: var(--space-1) auto 0; }
+  form label { flex: 1; }
+</style>
+</head>
+<body>
+<ol class="rows" id="runs"></ol>
+<p class="quiet" id="none" hidden>No provider is connected for you here. <button type="button" class="plain" id="settings">Connect one</button></p>
+<form class="row" id="ask">
+  <label>Ask the agent <input id="text" required maxlength="8000" autocomplete="off"></label>
+  <button class="primary">Ask</button>
+</form>
+<script src="/apps/molten/ui/bridge.js"></script>
+<script>
+(async () => {
+  const $ = (id) => document.getElementById(id);
+  const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+  await molten.ready;
+  let status = await molten.agent.status();
+  const say = () => {
+    document.body.dataset.connected = String(status.connected);
+    document.body.dataset.wide = String(status.wide);
+    $("none").hidden = status.connected;
+    molten.resize(document.body.offsetHeight);
+  };
+  say();
+  $("settings").onclick = () => molten.navigate({ settings: true });
+  molten.agent.watch("main", (runs) => {
+    $("runs").replaceChildren(...runs.slice(-3).map((run) => {
+      const { status: state, text, reply, steps } = run.fields;
+      const li = el("li", {}, el("p", { className: "asked", textContent: text }));
+      li.dataset.run = run.id;
+      li.dataset.status = state;
+      if (steps.length > 0) li.append(el("ul", { className: "steps" }, ...steps.map((s) => {
+        const step = el("li", { textContent: `${s.tool} ${s.app}: ${s.said}` });
+        step.dataset.outcome = s.outcome;
+        if (s.ask) step.dataset.ask = s.ask;
+        return step;
+      })));
+      li.append(el("p", { className: "reply", textContent: reply }));
+      return li;
+    }));
+    $("runs").scrollTop = $("runs").scrollHeight;
+    molten.resize(document.body.offsetHeight);
+  });
+  $("ask").onsubmit = async (e) => {
+    e.preventDefault();
+    const text = $("text").value;
+    $("text").value = "";
+    // The agent may work in the forge's other apps only if an admin let this app's agent. The shell says whether.
+    status = await molten.agent.status();
+    say();
+    document.body.dataset.looking = JSON.stringify(await molten.looking());
+    await molten.agent.run({ text, thread: "main", wide: status.wide }).catch((error) => { document.body.dataset.refused = error.why ?? "refused"; });
+  };
+})();
+</script>
+</body>
+</html>

@@ -3,6 +3,11 @@
 //
 // Records are read over HTTP and followed over the gateway's WebSocket, which says each change of a type of
 // record that this viewer may read, as the viewer. Signals go over a socket too.
+//
+// A token says who the viewer is and which app it is for, and nothing of their role: the node reads that from the
+// forge's list of people at every request. So somebody whose role changed or who is out of the forge is not told
+// by their token. The node refuses them (403, or 404 for an app that is not there for them), and a socket is told
+// ERROR when the node next lists them nothing.
 
 const RECORD = /^[A-Z][A-Za-z0-9_]{0,63}$/;
 const MOVE = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
@@ -39,7 +44,10 @@ export class Host {
     this.#session = session;
   }
 
-  /** One request about an app, with the viewer's token for it. A token that has ended is asked for again, once. */
+  /**
+   * One request about an app, with the viewer's token for it. A token that has ended (401) is asked for again,
+   * once. Whatever else the node refuses is the caller's to hear, as `{ status, code, why }`.
+   */
   async request(app, method, path, { body, key, signal } = {}) {
     for (let attempt = 0; ; attempt++) {
       const headers = { Authorization: `Bearer ${await this.#session.tokenFor(app)}` };
@@ -183,6 +191,11 @@ export class Host {
     return said.answers.map((a) => ({ allowed: a.allowed, code: a.refusal?.code ?? null, why: a.refusal?.why ?? null }));
   }
 
+  /** What the viewer may read in these apps may have changed, so everything that is followed there is read again. */
+  refresh(apps) {
+    for (const [name, feed] of this.#feeds) if (apps.includes(name.slice(0, name.indexOf("/")))) feed.again();
+  }
+
   #feed(app, record) {
     const name = `${app}/${record}`;
     if (!this.#feeds.has(name)) this.#feeds.set(name, new Feed(this, this.#session, app, record, () => this.#feeds.delete(name)));
@@ -204,6 +217,8 @@ class Feed {
   #loaded = false;
   #stop = new AbortController();
   #socket = null;
+  #poked = false;
+  #wake = null;
 
   constructor(host, session, app, record, done) {
     this.#host = host; this.#session = session; this.#app = app; this.#record = record; this.#done = done;
@@ -218,6 +233,7 @@ class Feed {
       if (this.#subs.size === 0) {
         this.#stop.abort();
         this.#socket?.close();
+        this.#wake?.();
         this.#done();
       }
     };
@@ -258,7 +274,7 @@ class Feed {
     }
   }
 
-  /** The viewer is no longer let in, so there is nothing of this type for them. */
+  /** The viewer is let read nothing of this type, or no longer, so there is nothing of it for them. */
   #out() {
     this.drop([...this.#rows.keys()]);
     if (!this.#loaded) {
@@ -267,33 +283,70 @@ class Feed {
     }
   }
 
+  /** Read again now, and do not wait if a socket was just refused: the viewer's role may have changed. */
+  again() {
+    this.#poked = true;
+    if (this.#wake) this.#wake();
+    else this.#socket?.close();
+  }
+
+  #pause(ms) {
+    return new Promise((done) => {
+      const timer = setTimeout(done, ms);
+      this.#wake = () => { clearTimeout(timer); done(); };
+    }).then(() => { this.#wake = null; });
+  }
+
   /**
-   * One socket, from when it opens to when it closes. The gateway says where the type's changes stand first, and
-   * then every change that this viewer may read. All the records are read once that first word has come, so
-   * nothing that changes in between is missed. Answers with the code the socket was closed with.
+   * One socket, from when it opens to when it closes. The gateway first shows a socket the record its path
+   * names, of which there is none here, and the type is asked for once that is answered: a refusal that comes
+   * after is then about the type. The gateway says where the type's changes stand, and then every change that
+   * this viewer may read. All the records are read once that first word has come, so nothing that changes in
+   * between is missed. Answers `{ code, refused }`: the code the socket closed with, and whether the node let the
+   * viewer read nothing here.
    */
   #follow(token, after) {
     return new Promise((closed) => {
       const base = location.origin.replace(/^http/, "ws");
       const socket = new WebSocket(`${base}/apps/${this.#app}/ws/${this.#record}/-?token=${token}`);
       this.#socket = socket;
+      let asked = false;
       let first = true;
+      let refused = false;
       let reading = Promise.resolve();
-      socket.onopen = () => socket.send(JSON.stringify({ type: "SUBSCRIBE", set: this.#record, ...(after.at === null ? {} : { after: after.at }) }));
+      const ask = () => {
+        if (asked || socket.readyState !== WebSocket.OPEN) return;
+        asked = true;
+        socket.send(JSON.stringify({ type: "SUBSCRIBE", set: this.#record, ...(after.at === null ? {} : { after: after.at }) }));
+      };
+      const failed = (error) => {
+        refused ||= error?.status === 401 || error?.status === 403 || error?.status === 404;
+        socket.close();
+      };
+      const late = setTimeout(ask, 3000);
       socket.onmessage = ({ data }) => {
         const m = JSON.parse(data);
-        // The gateway says so when the viewer may read something no more. Which records, a new reading tells.
-        if (m.type === "ERROR" && m.status === 403 && !first) reading = reading.then(() => this.#all()).catch(() => socket.close());
+        const no = m.type === "ERROR" && (m.commandId ?? null) === null && m.status >= 400 && m.status < 500;
+        if (!asked) {
+          if (m.type === "SNAPSHOT" || no) ask();
+          return;
+        }
+        // The node lists this viewer nothing of the type, or no longer: they left the forge, or their role reads
+        // none of it. The gateway has stopped following it for this socket.
+        if (no) return failed({ status: 403 });
         if (m.type !== "CHANGES" || m.set !== this.#record) return;
         after.at = m.after;
         const rows = m.rows.map(row);
-        // A record that the viewer may read no more says nothing of it here. Reading them all after each time
-        // the socket came again finds those, and a socket ends with its token, so that is every few minutes.
-        if (first) reading = this.#all().then(() => this.take(rows)).catch(() => socket.close());
+        // A record that the viewer may read no more says nothing of it here. Reading them all each time a socket
+        // opens finds those: a socket ends with its token, every few minutes, and when `again` is asked.
+        if (first) reading = this.#all().then(() => this.take(rows)).catch(failed);
         else reading = reading.then(() => this.take(rows));
         first = false;
       };
-      socket.onclose = ({ code }) => closed(code);
+      socket.onclose = ({ code }) => {
+        clearTimeout(late);
+        closed({ code, refused });
+      };
     });
   }
 
@@ -302,29 +355,29 @@ class Feed {
     const after = { at: null };
     let wait = 500;
     while (!signal.aborted) {
-      let token;
+      this.#poked = false;
+      let ended;
+      let lived = false;
       try {
-        token = await this.#session.tokenFor(this.#app);
+        const token = await this.#session.tokenFor(this.#app);
+        if (signal.aborted) return;
+        const began = Date.now();
+        ended = await this.#follow(token, after);
+        lived = Date.now() - began > 5000;
       } catch (error) {
-        if (error.status === 401 || error.status === 403) this.#out();
-        await sleep(wait);
-        wait = Math.min(wait * 2, 15_000);
-        continue;
+        // The gateway gives no token for an app to somebody who is not in its forge.
+        ended = { code: 0, refused: error.status === 401 || error.status === 403 };
       }
       if (signal.aborted) return;
-      const began = Date.now();
-      const code = await this.#follow(token, after);
-      if (signal.aborted) return;
-      // 1008 is the gateway's word for a token that has ended or a role that is no longer the viewer's, and a
-      // socket that it does not open at all may be one whose token it no longer takes. One that ends at once is
-      // for somebody who may read nothing here, and is not asked about in a tight loop.
-      const lived = Date.now() - began > 5000;
-      if (code === 1008 || !lived) this.#session.forget(this.#app);
+      if (ended.refused) this.#out();
+      // 1008 is the gateway's word for a token that has ended, and a socket that it does not open at all may be
+      // one whose token it no longer takes.
+      if (ended.code === 1008 || !lived) this.#session.forget(this.#app);
       if (lived) wait = 500;
-      if (code !== 1008 || !lived) {
-        await sleep(wait);
-        wait = Math.min(wait * 2, 15_000);
-      }
+      if (this.#poked || (ended.code === 1008 && lived)) continue;
+      // Somebody who may read nothing here is not asked about in a tight loop. `again` ends the wait.
+      await this.#pause(ended.refused ? Math.max(wait, 4000) : wait);
+      wait = Math.min(wait * 2, ended.refused ? 60_000 : 15_000);
     }
   }
 }
@@ -386,6 +439,9 @@ class Room {
         for (const fn of this.#subs) fn({ channel: "$open", from: null, data: {} });
       }
       if (m.type === "EPHEMERAL") for (const fn of this.#subs) fn({ channel: m.channel, from: m.from, data: m.data });
+      // The record is not the viewer's to read, or no longer, and the gateway passes this socket nothing more.
+      // It is asked for again, each time after a longer while.
+      if (m.type === "ERROR" && (m.commandId ?? null) === null && (m.status === 401 || m.status === 403 || m.status === 404)) socket.close();
     };
     socket.onclose = ({ code }) => {
       if (code === 1008 || !this.#open) this.#session.forget(this.#app);

@@ -4,26 +4,29 @@ Liquid software on [Temper](https://github.com/nerdsane/temper): small apps that
 people and agents build, change and use together, while they run.
 
 **Status: early, and it runs.** Sign-in, forges, roles, invites, the home
-screen, an app's page and widgets, who is here, and an agent that builds and
-changes apps from a box on any screen, and what an agent is not allowed waits
-for somebody who is.
+screen, an app's page and widgets, who is here, model runs that any app's page
+can ask for and that each person's own provider connection pays for, and an
+agent app at the foot of every screen that builds and changes apps. What an
+agent is not allowed waits for somebody who is.
 
 ## Run it
 
-Needs [mise](https://mise.jdx.dev), and for the agent the `claude` command,
-signed in. The kernel is built from the head of the fork's `molten-gateway`
+Needs [mise](https://mise.jdx.dev). The kernel is built from the head of the fork's `molten-gateway`
 branch; `.molten/kernel/current` says which commit is running.
 
 ```sh
-mise run dev     # gateway, node, MCP connector and agent runner on 127.0.0.1:18030-18033, data in .molten/data
+mise run dev     # gateway, node, MCP connector and runner on 127.0.0.1:18030-18033, data in .molten/data
 mise run test    # what the system automaton allows and refuses, against a real node
 mise run e2e     # everything in headless browsers, with a stand-in for the model; screenshots land in .molten/e2e
-mise run shots   # pictures of every screen in both schemes, desktop and phone, into docs/screenshots/theme
+mise run shots   # pictures of every screen of the shell in both schemes, desktop and phone, into docs/screenshots/theme
 mise run token   # a token for the install's owner's own agent, to deploy apps from outside any forge
 ```
 
 `mise run dev` prints a link that makes whoever opens it first the owner. Make
-a forge, then ask the agent at the foot of the screen for an app.
+a forge, connect a model under Settings in the menu behind your name, and ask
+the agent at the foot of the screen for an app. The agent is whichever app's
+page fills the forge's ask slot; with none there, an admin is pointed to
+Manage, where one is installed.
 
 To keep an instance running, it is the same command with its own data and
 address: `MOLTEN_DATA=/var/lib/molten MOLTEN_PORT=18030 MOLTEN_URL=https://molten.example mise run dev`.
@@ -64,9 +67,10 @@ permission system.
 | --- | --- |
 | Node | `temper-blood serve`, from the [`molten` branch](https://github.com/JacobHayes/temper-blood/tree/molten) of a fork of [temper-blood](https://github.com/nerdsane/temper-blood). Keeps every app's records, checks each app before it is deployed, runs moves, timers, webhooks and messages between apps |
 | Gateway | `temper-blood-gateway`, from the fork's `molten-gateway` branch. The one address browsers and agents reach. Signs people in, mints their short-lived tokens from Molten's own records, serves the shell's files and passes everything else to the node |
-| System automaton | `system/molten.blood`. The install's owner, forges, who is in each with which role, invites, which forge each app is in, device links, and what people ask the agent. Its rules are checked by the node like any app's |
-| Shell | `shell/`. Static files: the installable home screen. It reads and changes the system automaton through the same bridge that app pages use |
-| Runner | `runner/`. Takes up what people ask the agent, has a model work on it with the node's own tools as the person who asked, and writes each step and the answer back as moves |
+| System automaton | `system/molten.blood`. The install's owner, forges, who is in each with which role, invites, which forge each app is in and what fills the shell's slots there, device links, provider connections, model runs and the apps that can be installed. Its rules are checked by the node like any app's |
+| Shell | `shell/`. Static files: sign-in, the bar, settings, what waits for a yes, and the frames that pages are shown in. The rest of a screen is a page of an app. It reads and changes the system automaton through the same bridge that app pages use. [docs/shell.md](docs/shell.md) |
+| Runner | `runner/`. Takes up model runs, has a model work on each with the node's own tools as the person who asked, and writes each step and the answer back as moves. It alone opens the provider keys that browsers seal to it. [docs/model-runs.md](docs/model-runs.md) |
+| Steward | `steward/`. Makes a forge's people the people of each of its apps, and makes a forge's copy of an app that an admin asked to have installed |
 
 ### An app
 
@@ -92,12 +96,13 @@ a message another app relies on.
 
 A forge holds apps and people (a household, a project, a trip). Each person has a
 role in a forge: viewer, participant, editor or admin. For each app the gateway
-mints a five-minute token carrying the person's role in the app's forge, and
-the app honours it through its own policy. The token names that one app, and
-the node takes it for no other, whichever way it is reached: another public
-app is refused it and a private one is not there. The gateway reads the forge
-again each time the token is used: a role that is taken away is gone with the
-next request, and an open socket is closed. An app is in one forge at a time, and
+mints a five-minute token that says who the person is and names that one app.
+It carries no role: the node reads the person's role from the forge's list of
+its people with every request, and the app honours it through its own policy.
+So a role that changes or is taken away counts from the next request, with the
+same token, and what an open socket follows is refused there and then. The
+node takes a token for no app but the one it names, whichever way it is
+reached. An app is in one forge at a time, and
 a forge takes in only apps that were built for it, taken out of it, or named by
 the install's owner. Agents are callers of their own, never a person in
 disguise.
@@ -107,8 +112,8 @@ Others join by an invite link. A second device joins by a one-time link.
 ### Using it
 
 One address, installable as a web app on a phone or a desktop. It opens on a home
-screen of widgets, with a switcher between apps and a box to talk to an agent
-from anywhere. Agents also reach it from outside over MCP, and scripts over HTTP.
+screen of widgets, with a switcher between apps and, at the foot of every
+screen, the page that fills the forge's ask slot: the agent. Agents also reach it from outside over MCP, and scripts over HTTP.
 
 ### Pages and the bridge
 
@@ -117,16 +122,17 @@ and their role (`ready`), records now and as they change (`watch`, `list`;
 changes come over the gateway's socket, as the viewer may read them),
 moves made once with an optimistic display (`move`), which moves the viewer may
 make (`can`), and signals that are not kept (`signal`, `onSignal`).
+A page asks for model runs with `molten.agent` ([docs/model-runs.md](docs/model-runs.md)).
 `/apps/molten/ui/page.css` has the names and classes that the shell itself is drawn with.
 
 ### Themes
 
 What Molten looks like is data: a named set of values for colour, type, spacing, shape, motion and focus that the
 shell and every page are drawn from. The default is Graticule, from [Cairn](https://github.com/JacobHayes/cairn).
-An admin picks the forge's theme, each person may pick their own and light or dark, and an app offers themes by
-keeping records called `Theme`. A theme holds plain values only, and the shell reads each one before it shows
+An admin picks the forge's theme and may write up to eight that the forge keeps, each person may pick their own and
+light or dark, and an app offers themes by keeping records called `Theme`. A theme holds plain values only, and the shell reads each one before it shows
 any. [docs/themes.md](docs/themes.md) has the names and the rules, and
-[docs/screenshots/theme](docs/screenshots/theme) the pictures.
+[docs/screenshots/theme](docs/screenshots/theme) pictures, which were taken before the agent became an app.
 
 The shell reads a page with the viewer's token and shows it in a sandboxed frame
 with an origin of its own. The page holds no token: every call is a message to
@@ -140,44 +146,39 @@ outside the forge.
 
 ### The agent
 
-The agent is not an app of its own. What people ask it are `Turn` records of
-the system automaton, each its asker's alone to read, and the runner is a
-process beside the node, because a model call is long work from outside that an
-automaton cannot do itself.
+The shell has no agent of its own. A forge has slots that a page of one of its
+apps fills ([docs/shell.md](docs/shell.md)), and "the agent" is whatever fills
+the `ask` slot at the foot of every screen. A new forge asks for a copy of
+the agent app from the catalog under Manage, and an admin may put another page
+there or none.
 
-A turn goes like this. Somebody asks from the box at the foot of a screen. The
-runner takes the turn up and gives the model the node's MCP tools through a
-gate of its own. For each call the gate asks the gateway (`POST /auth/agent`)
-for a token that says the asker, their role in the turn's forge as it is at
-that moment, that an agent is acting for them, and the one app the call is
-about. It lasts two minutes. So the node's policy decides what the agent may
-do, and the node itself takes the token for no other app. Each change the agent
-makes, and each one that is refused, is noted on the turn as it happens and
-shows under the question. A turn that nobody takes up, or whose runner goes
-quiet, fails by a timer of the record's own.
+Such a page asks for model runs like any other
+([docs/model-runs.md](docs/model-runs.md)). A run is a `Run` record of the
+system automaton, its asker's to read and whoever they share it with. The
+runner is a process beside the node, because a model call is long work from
+outside that an automaton cannot do itself. It gives the model the node's MCP
+tools as the person who asked, with the role they have at that moment, so the
+node's policy decides what the agent may do. A run reaches the app that asked
+for it and nothing else, unless an admin let that app's agent act forge-wide;
+then it uses every app of the forge and builds new ones. Each change the agent
+makes, and each one that is refused, is noted on the run as it happens.
 
-The gate reaches the tools through the gateway's `/mcp`, which reads the
-asker's role again with each call. A turn whose asker has lost it is stopped
-there.
+**Who pays.** Each person connects a model under Settings: a provider and a
+key, which the browser seals to the runner's public key before it is sent, so
+that neither the page afterwards nor the node ever holds it in the clear. A
+run is paid for by its asker's own connection. Somebody may lend a connection
+to a forge, and once an admin picks it, it pays for the runs of people there
+who have none of their own. With nothing connected a run fails and says so.
+Kinds of connection that use a sign-in of the machine Molten runs on are for
+the install's owner alone to set up.
 
-For a new app the forge takes the name first, so that a token can name it: only
-a name that no forge has had, and not for long if the node then refuses the
-app. While the name is taken and the app not built, the gateway gives nobody a
-role in it, and gives the agent a token only once the node has said that there
-is no app of that name. When the app is built the runner says so, and it is the
-forge's. A runner that fell in between sorts out what it left when it starts
-again. An agent's token names every app of its forge, so one app can be built
-on another of the same forge and on none outside it.
-
-**An agent of your own.** "Connect an agent of your own" on the home screen
-gives an agent that runs somewhere else a key: a record of Molten's that says
-whose it is, and a token of the gateway's that only its `/mcp` and `/api` take.
-With each call the gateway reads the record, the forge and the person's role,
-and passes the call on as that person's agent with the role they have then, for
-the apps the key names. Take the key back, or leave the forge, and its next
-call is refused. The screen shows the address, the key once, and settings to
-paste into an MCP client. `/mcp` takes POST with a Bearer token; it has no
-OAuth discovery.
+**An agent of your own.** Settings also gives an agent that runs somewhere
+else a key: a record of Molten's that says whose it is, and a token of the
+gateway's that only its `/mcp` and `/api` take. Each call is passed on as that
+person's agent, with the role they have then, for the apps the key names.
+Take the key back, or leave the forge, and its next call is refused. The
+screen shows the address, the key once, and settings to paste into an MCP
+client. `/mcp` takes POST with a Bearer token; it has no OAuth discovery.
 
 **Approvals.** When the node refuses the agent a move for lack of rights, the
 runner puts that one move to the forge: which app, record and move, and with
@@ -185,48 +186,20 @@ what input. Everyone in the forge whom the node would let make it sees it on
 the home screen. Saying yes makes the move from that person's own browser with
 their own token, and then marks the ask as answered by them, so the node's log
 has them as the one who did it. The agent's token is never widened. Saying no
-marks it too. The turn shows which of these happened. This covers single moves
+marks it too. The run shows which of these happened. This covers single moves
 of an app's records; a refused change to the app itself is only shown.
 
-**The runner holds no signing key.** It is a process of its own
-(`runner/main.mjs`) that is handed two tokens in files, each good for ten
-minutes: one for its role in Molten's records (take turns up, note steps, take
-a name for a new app, put a refused move to the forge), and one that only the
-gateway's `/auth/agent` takes. Nothing at the gateway renews them, so whoever
-starts the stack does: `scripts/dev.mjs`, which has the key anyway to start
-the gateway, writes both anew every three minutes, and the runner reads the
-file at each use. A runner on another machine or under another user needs
-those two files and nothing else. (As `mise run dev` starts it, the runner is
-the same user as the key file, so this bounds what the process is given, not
-what that user can read.)
-
-The model is behind one function, `run({ system, prompt, mcpUrl, signal })`.
-`runner/claude.mjs` is the one in use: the `claude` command with no tools but
-the gate, no settings or memory of the machine's user, and no session kept.
-`MOLTEN_BACKEND` names another module.
-
-What is not there yet: standing prompts, and more than one conversation on
-screen at a time.
+What is not there yet: standing prompts.
 
 Known limits:
 
 - A key is for the apps that were in the forge when it was made. An agent with
-  a key uses and changes those, and builds no new one: taking a name for a new
-  app is the runner's alone.
-- Only the gateway holds a role to what it is now. Whoever reaches the node or
-  the connector itself with a token keeps its role until the token ends, two
-  minutes for an agent's and five for a person's. Both listen on the machine
-  alone.
+  a key uses and changes those, and builds no new one.
 - A change that takes a record out of a viewer's sight is not told to their
-  socket as a change. The page reads again when the gateway says that something
-  is refused, and when its socket comes again, at the latest every five minutes.
-- If the runner falls between the node building an app and the step that says
-  so being written, a matter of milliseconds, it lets the name go when it
-  starts again. The app is then in no forge, and the owner offers it by name.
+  socket as a change. The page reads again when something is refused, and when
+  its socket comes again.
 - An app that was deployed from outside is offered to a forge by typing its
-  name. The gateway lists a private app only to its callers, and the owner
-  holds no role in an app that is in no forge yet.
-- The runner reads every turn there ever was when it starts.
+  name, by the install's owner.
 
 ## What the fork adds to temper-blood
 
@@ -251,7 +224,7 @@ Each is its own branch. All but the last are meant to be offered upstream:
 1. Shell: sign-in, invites, forges and roles, home screen, an app's pages, who is
    here. (done)
 2. Widgets and the page bridge. (done)
-3. Runner: agent turns as records, and a box to talk to it from any page. (done)
+3. Runner: model runs as records, provider connections, and the agent as an app in a slot. (done)
 4. Wiring between apps from the screen, and standing prompts.
 
 ## License

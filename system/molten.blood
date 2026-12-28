@@ -1,6 +1,6 @@
 // Molten's own automaton: who owns the install, the forges, who is in each with which role, the invites into
 // them, which forge each app belongs to, and what people ask the agent.
-@temper.automaton(name: "molten_system", visibility: "private", summary: "Places, the people in them and the apps they hold.", roles: ["system", "owner", "runner", "steward"])
+@temper.automaton(name: "molten_system", visibility: "private", summary: "Forges, the people in them and the apps they hold.", roles: ["system", "owner", "runner", "steward"])
 @temper.statement("permit role(system) on automaton propose")
 @temper.statement("permit role(system) on automaton deploy")
 @temper.statement("permit role(system) on Install moves [prepare]")
@@ -10,13 +10,13 @@
 @temper.statement("permit role(owner) on Forge moves [found]")
 @temper.statement("permit person on Forge moves [join]")
 @temper.statement("permit person on Forge moves [rename, leave, look] when is_member")
-@temper.statement("permit person on Forge moves [invite, revoke, set_role, remove, add_app, remove_app, set_theme] when is_admin")
+@temper.statement("permit person on Forge moves [invite, revoke, set_role, remove, add_app, remove_app, set_theme, keep_theme, drop_theme] when is_admin")
 @temper.statement("permit role(owner) on Forge moves [offer] when is_admin")
 @temper.statement("permit automaton on Forge moves [app_bound, app_refused, app_gone, app_stays]")
 @temper.statement("permit role(runner) on Forge moves [built, unbuilt, settled, refer, tally]")
 @temper.statement("permit person on Forge moves [answer] when is_member")
 @temper.statement("permit role(runner) on Forge read [title, members, names, apps, adding, dropping, wide, connection, prefers]")
-@temper.statement("permit person on Forge read [status, title, members, names, apps, offered, adding, refused, asks, wide, connection, prefers, slots, wanted, used, theme, looks] when is_member")
+@temper.statement("permit person on Forge read [status, title, members, names, apps, offered, adding, refused, asks, wide, connection, prefers, slots, wanted, used, theme, themes, looks] when is_member")
 @temper.statement("permit person on Forge read [invites] when is_admin")
 @temper.statement("permit person on Forge read [status] when was_member")
 @temper.statement("permit role(system) on Forge read [members]")
@@ -35,9 +35,6 @@
 @temper.statement("permit person on AgentKey moves [revoke] when is_owner")
 @temper.statement("permit person on AgentKey read * when is_owner")
 @temper.statement("permit role(system) on AgentKey read [who]")
-@temper.statement("permit person on Theme moves [keep]")
-@temper.statement("permit person on Theme moves [revise, retire] when is_author")
-@temper.statement("permit person on Theme read *")
 @temper.statement("permit person on DeviceLink moves [offer]")
 @temper.statement("permit role(system) on DeviceLink moves [redeem]")
 @temper.statement("permit role(system) on DeviceLink read *")
@@ -130,6 +127,14 @@ pub struct Look {
     pub mode: Mode,
 }
 
+// A theme that a forge keeps for itself: a title, and in `tokens` the JSON of its values (docs/themes.md). Nothing
+// here reads the values: the shell does, each by its kind, before any of them is put on a screen.
+pub struct KeptTheme {
+    pub title: String,
+    pub tokens: String,
+    pub by: User,
+}
+
 pub enum AskState { Waiting, Approved, Declined }
 
 // A move that the node refused the agent because the person it worked for may not make it. Somebody in the forge
@@ -181,10 +186,13 @@ pub struct Forge {
     pub wanted: Map<String, bool>,
     // The tokens that model runs have used here, by the app that asked.
     pub used: Map<String, i64>,
-    // The theme of the forge: "" for Molten's default, the name of one that comes with Molten, or "<app>/<id>"
-    // for a Theme record of Molten's own or of an app of this forge. It is only a name. The shell reads the theme
-    // and every value in it, and shows the default when the name leads nowhere or its app has left the forge.
+    // The theme of the forge: "" for Molten's default, the name of one that comes with Molten, "molten_system/<id>"
+    // for one of `themes`, or "<app>/<id>" for a Theme record of an app of this forge. It is only a name. The shell
+    // reads the theme and every value in it, and shows the default when the name leads nowhere or its app has left.
     pub theme: String,
+    // The themes that the forge's admins wrote for it, by an id of their choosing. Only its people read them.
+    @temper.initial(Map())
+    pub themes: Map<String, KeptTheme>,
     pub looks: Map<User, Look>,
 }
 
@@ -255,6 +263,7 @@ impl Forge {
             wanted: Map("agent" -> true),
             used: Map(),
             theme: "",
+            themes: Map(),
             looks: Map(),
         }
     }
@@ -265,7 +274,7 @@ impl Forge {
         if title == "" || len(title) > 60 || self.admins(members) < 1 {
             fail "A forge has a title and an admin."
         }
-        Forge { status: ForgeStatus.Open, title: title, members: members, names: names, invites: Map(), apps: Set(), offered: offered, adding: None, dropping: None, refused: None, left: Set(), asks: Map(), wide: Set(), connection: "", prefers: Map(), slots: Map(), wanted: Map("agent" -> true), used: Map(), theme: "", looks: Map() }
+        Forge { status: ForgeStatus.Open, title: title, members: members, names: names, invites: Map(), apps: Set(), offered: offered, adding: None, dropping: None, refused: None, left: Set(), asks: Map(), wide: Set(), connection: "", prefers: Map(), slots: Map(), wanted: Map("agent" -> true), used: Map(), theme: "", themes: Map(), looks: Map() }
     }
 
     // Let an app's agent act in every app of the forge as whoever asks it, or no longer.
@@ -403,6 +412,26 @@ impl Forge {
             fail "A theme is named in 162 characters or fewer."
         }
         self.theme = theme
+    }
+
+    // An admin keeps a theme for the forge, or writes one that it keeps anew.
+    @temper.action
+    pub fn keep_theme(mut self, id: String, title: String, tokens: String, ctx: temper.Context) {
+        if id == "" || len(id) > 40 || title == "" || len(title) > 60 || tokens == "" || len(tokens) > 4000 {
+            fail "A theme has a title of up to 60 characters and values of up to 4000."
+        }
+        if self.themes.size() >= 8 && !self.themes.has(id) {
+            fail "A forge keeps 8 themes at most."
+        }
+        self.themes = self.themes.put(id, KeptTheme { title: title, tokens: tokens, by: ctx.user() })
+    }
+
+    @temper.action
+    pub fn drop_theme(mut self, id: String) {
+        if !self.themes.has(id) {
+            fail "This forge keeps no such theme."
+        }
+        self.themes = self.themes.remove(id)
     }
 
     // Anyone in the forge says what it looks like for them alone.
@@ -741,65 +770,6 @@ impl AgentKey {
         }
         self.who = None
         self.status = AgentKeyStatus.Revoked
-    }
-}
-
-pub enum ThemeStatus { Kept, Retired }
-
-// A theme that somebody wrote: a title, and in `tokens` the JSON of its values (docs/themes.md). Nothing here
-// reads the values: the shell does, each by its kind, before any of them is put on a screen. A theme is anyone's
-// to read, and a forge has it only if an admin of that forge picks it.
-@derive(temper.Entity)
-pub struct Theme {
-    pub status: ThemeStatus,
-    pub by: User,
-    pub forge: String,
-    pub title: String,
-    pub tokens: String,
-}
-
-@derive(temper.Transitions)
-impl Theme {
-    @temper.predicate
-    pub fn is_author(self, ctx: temper.Context) -> bool {
-        Some(self.by) == ctx.acting_for()
-    }
-
-    pub fn fits(title: String, tokens: String) -> bool {
-        title != "" && len(title) <= 60 && tokens != "" && len(tokens) <= 8000
-    }
-
-    @temper.action
-    pub fn keep(forge: String, title: String, tokens: String, ctx: temper.Context) -> Theme {
-        if len(forge) > 96 || !self.fits(title, tokens) {
-            fail "A theme has a title of up to 60 characters and values of up to 8000."
-        }
-        Theme { status: ThemeStatus.Kept, by: ctx.user(), forge: forge, title: title, tokens: tokens }
-    }
-
-    @temper.action
-    pub fn revise(mut self, title: String, tokens: String) {
-        if self.status != ThemeStatus.Kept {
-            fail "This theme was let go."
-        }
-        if !self.fits(title, tokens) {
-            fail "A theme has a title of up to 60 characters and values of up to 8000."
-        }
-        self.title = title
-        self.tokens = tokens
-    }
-
-    @temper.action
-    pub fn retire(mut self) {
-        if self.status != ThemeStatus.Kept {
-            fail "This theme was let go already."
-        }
-        self.status = ThemeStatus.Retired
-    }
-
-    @temper.step_rule("A theme stays its author's, in its forge.")
-    pub fn author_stays(before: Theme, after: Theme) -> bool {
-        after.by == before.by && after.forge == before.forge
     }
 }
 

@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Front</title>
+<link rel="stylesheet" href="/apps/molten/ui/page.css">
+<style>
+  body { background: transparent; padding: var(--space-5) var(--gap); }
+  main { max-width: 1120px; margin: 0 auto; display: grid; gap: var(--space-4); }
+</style>
+</head>
+<body>
+<main>
+  <h1 id="title"></h1>
+  <section class="panel"><h3 class="label">Who is in this forge</h3><ul class="rows" id="people"></ul></section>
+</main>
+<script src="/apps/molten/ui/bridge.js"></script>
+<script>
+(async () => {
+  const me = await molten.ready;
+  document.body.dataset.kind = me.kind;
+  document.getElementById("title").textContent = me.forge.title;
+  document.getElementById("people").replaceChildren(...Object.values(me.people).map((p) => {
+    const li = document.createElement("li");
+    li.append(Object.assign(document.createElement("span"), { className: "grow", textContent: p.name }), Object.assign(document.createElement("span"), { className: "badge", textContent: p.role }));
+    return li;
+  }));
+})();
+</script>
+</body>
+</html>

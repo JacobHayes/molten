@@ -176,7 +176,7 @@
         },
         /** Say anew who else may read a run that the viewer asked. */
         share: (id, readers) => transport.call("agent.share", { id, readers }),
-        /** Whether a run would find a provider now: `{ connected, title, mine, wide, kinds }`. */
+        /** Whether a run would find a provider now: `{ connected, title, mine, wide, running }`. */
         status: () => transport.call("agent.status", {}),
       },
 

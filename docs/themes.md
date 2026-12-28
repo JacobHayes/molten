@@ -84,14 +84,18 @@ and a theme written for another version is shown with a note.
 A forge's theme and a person's are names:
 
 - `graticule`, `ember`: the ones that come with Molten (`BUILT_IN` in `shell/js/theme.js`).
-- `molten_system/<id>`: a `Theme` record of Molten's own automaton, written under Manage this forge, Look, Write a theme.
+- `molten_system/<id>`: a theme that the forge itself keeps, in the `themes` of its `Forge` record, written
+  under Manage, Look, Write a theme. An admin keeps one with `Forge.keep_theme { id, title, tokens }` and lets it
+  go with `Forge.drop_theme { id }`; everyone in the forge reads them with the forge. A forge keeps up to eight,
+  each with its JSON in up to 4000 characters, and they go when the forge does.
 - `<app>/<id>`: a `Theme` record of an app of the forge. **An app offers themes by keeping records called `Theme`
   with a `title`, the JSON above as a string in `tokens`, and the status `Kept`**, readable by the forge's roles.
   [`apps/palette`](../apps/palette) is such an app, in 50 lines. Nothing else is needed: the shell lists them
   in the picker, and when the app leaves the forge its themes leave with it.
 
 An admin picks the forge's with the move `Forge.set_theme`, and anyone in the forge picks their own theme and
-light, dark or as their device has it with `Forge.look`. Both are in the menus of the home screen.
+light, dark or as their device has it with `Forge.look`. The forge's is under Manage, and a person's own in the
+menu behind their name.
 
 ## A theme is not trusted
 
@@ -118,4 +122,5 @@ shell, so the shell hands it the bytes of the families that come with Molten. Th
 Sans and IBM Plex Mono, each under the SIL Open Font License 1.1 (`shell/fonts/LICENSE-*.txt`).
 
 After changing the default theme or the names, run `node scripts/theme-css.mjs`, which writes the defaults into
-`shell/page.css`. `mise run shots` takes the pictures again.
+`shell/page.css`. `mise run shots` takes pictures of every screen of the shell, in both schemes, on a desktop and
+on a phone.

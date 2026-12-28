@@ -308,19 +308,24 @@ test("a device link is used once, by the gateway alone, with its code", async ()
   assert.notEqual((await move(system(), "DeviceLink", "d1", "redeem", { code: secret })).http, 200);
 });
 
-test("an admin says what a forge looks like, anyone in it says so for themselves, and a theme is its author's to change", async () => {
+test("an admin says what a forge looks like and keeps themes for it, which only its people read, and anyone in it says how it looks for themselves", async () => {
   const invite = code();
   const dan = person("p-dan");
   await move(ada, "Forge", "home", "invite", { code: invite, role: "viewer" });
   assert.equal((await move(cat, "Forge", "home", "join", { code: invite, name: "Cat" })).http, 200);
 
-  const kept = await move(cat, "Theme", "t1", "keep", { forge: "home", title: "Dusk", tokens: JSON.stringify({ tokens: { "color-accent": "#aa3300" } }) });
-  assert.equal(kept.http, 200);
-  assert.equal(kept.fields.by, "p-cat");
-  assert.equal((await read(dan, "Theme", "t1")).fields.title, "Dusk", "a theme is anyone's to read");
-  await refused(move(ada, "Theme", "t1", "revise", { title: "Mine", tokens: "{}" }), ada, "Theme", "t1");
-  await refused(move(cat, "Theme", "t1", "revise", { title: "Dusk", tokens: "x".repeat(8001) }), ada, "Theme", "t1");
-  assert.equal((await move(cat, "Theme", "t1", "revise", { title: "Dusk", tokens: "{}" })).fields.tokens, "{}");
+  const dusk = JSON.stringify({ tokens: { "color-accent": "#aa3300" } });
+  await refused(move(cat, "Forge", "home", "keep_theme", { id: "t1", title: "Dusk", tokens: dusk }), ada, "Forge", "home");
+  await refused(move(dan, "Forge", "home", "keep_theme", { id: "t1", title: "Dusk", tokens: dusk }), ada, "Forge", "home");
+  await refused(move(ada, "Forge", "home", "keep_theme", { id: "t1", title: "Dusk", tokens: "x".repeat(4001) }), ada, "Forge", "home");
+  const kept = await move(ada, "Forge", "home", "keep_theme", { id: "t1", title: "Dusk", tokens: dusk });
+  assert.deepEqual(kept.fields.themes, { t1: { title: "Dusk", tokens: dusk, by: "p-ada" } });
+  assert.equal((await read(cat, "Forge", "home")).fields.themes.t1.title, "Dusk", "whoever is in the forge reads its themes");
+  assert.equal((await read(dan, "Forge", "home")).http, 403, "and nobody outside it does");
+  assert.notEqual((await move(dan, "Theme", "t2", "keep", { forge: "home", title: "Stray", tokens: dusk })).http, 200, "nobody keeps a theme anywhere else in Molten's own records");
+  assert.equal((await move(ada, "Forge", "home", "keep_theme", { id: "t1", title: "Dusk", tokens: "{}" })).fields.themes.t1.tokens, "{}", "keeping one again writes it anew");
+  for (let i = 2; i <= 8; i++) assert.equal((await move(ada, "Forge", "home", "keep_theme", { id: `t${i}`, title: "More", tokens: "{}" })).http, 200);
+  await refused(move(ada, "Forge", "home", "keep_theme", { id: "t9", title: "One too many", tokens: "{}" }), ada, "Forge", "home");
 
   await refused(move(cat, "Forge", "home", "set_theme", { theme: "molten_system/t1" }), ada, "Forge", "home");
   assert.equal((await move(ada, "Forge", "home", "set_theme", { theme: "molten_system/t1" })).fields.theme, "molten_system/t1");
@@ -330,7 +335,8 @@ test("an admin says what a forge looks like, anyone in it says so for themselves
   assert.deepEqual(looked.fields.looks, { "p-cat": { theme: "ember", mode: "dark" } });
   assert.equal(looked.fields.theme, "molten_system/t1", "their own look leaves the forge's as it was");
 
-  assert.equal((await move(cat, "Theme", "t1", "retire")).fields.status, "Retired");
-  await refused(move(cat, "Theme", "t1", "revise", { title: "Back", tokens: "{}" }), ada, "Theme", "t1");
+  await refused(move(cat, "Forge", "home", "drop_theme", { id: "t1" }), ada, "Forge", "home");
+  assert.equal((await move(ada, "Forge", "home", "drop_theme", { id: "t1" })).fields.themes.t1, undefined);
+  await refused(move(ada, "Forge", "home", "drop_theme", { id: "t1" }), ada, "Forge", "home");
   assert.deepEqual((await move(ada, "Forge", "home", "remove", { who: "p-cat" })).fields.looks, {}, "whoever is out leaves no look behind");
 });

@@ -12,7 +12,7 @@ const code = () => randomBytes(12).toString("hex");
 
 before(async () => {
   dir = mkdtempSync(join(tmpdir(), "molten-test-"));
-  stack = await startStack({ dataDir: dir, port: Number(process.env.MOLTEN_TEST_PORT ?? 18033) });
+  stack = await startStack({ dataDir: dir, port: Number(process.env.MOLTEN_TEST_PORT ?? 18033), backend: "none" });
   setupCode = new URL(stack.ownerLink).hash.split("=")[1];
 });
 
@@ -23,6 +23,7 @@ after(async () => {
 
 const person = (subject) => stack.token({ subject });
 const system = () => stack.token({ subject: "temper-gateway", roles: ["system"] });
+const runner = () => stack.token({ subject: "molten-runner", roles: ["runner"] });
 
 async function ask(token, method, path, body) {
   const headers = { Authorization: `Bearer ${token}` };
@@ -110,14 +111,18 @@ test("a place keeps an admin, and whoever is removed is out", async () => {
   const gone = await move(ada, "Place", "home", "remove", { who: "p-bob" });
   assert.deepEqual(gone.fields.members, { "p-ada": "admin" });
   assert.deepEqual(gone.fields.names, { "p-ada": "Ada" });
-  assert.equal((await read(bob, "Place", "home")).http, 403);
-  assert.equal((await ask(bob, "GET", "Place")).rows.length, 0, "and it is no longer among their places");
+  assert.deepEqual(Object.keys((await read(bob, "Place", "home")).fields).filter((f) => !["created", "updated"].includes(f)), ["status"], "whoever is out sees that the place is there and nothing in it");
+  assert.equal((await read(cat, "Place", "home")).http, 403, "and whoever was never in it sees nothing");
 });
 
-test("an app is in one place at a time", async () => {
+test("an app is in one place at a time, and only one that was offered is added", async () => {
   assert.equal((await move(ada, "Place", "second", "found", { title: "Second", name: "Ada" })).http, 200);
+  await refused(move(ada, "Place", "home", "add_app", { app: "lists" }), ada, "Place", "home");
+  assert.equal((await move(ada, "Place", "home", "offer", { app: "lists" })).http, 200);
+  assert.equal((await move(ada, "Place", "second", "offer", { app: "lists" })).http, 200);
   await move(ada, "Place", "home", "add_app", { app: "lists" });
   assert.deepEqual((await settled(ada, "home")).apps, ["lists"]);
+  assert.deepEqual((await settled(ada, "home")).offered, [], "an app that is in the place is no longer on offer");
   assert.equal((await read(system(), "App", "lists")).fields.place, "home");
   assert.equal((await read(ada, "App", "lists")).http, 403, "people read where an app is from their place, not from the app");
 
@@ -128,9 +133,48 @@ test("an app is in one place at a time", async () => {
   assert.equal((await read(system(), "App", "lists")).fields.place, "home");
 
   assert.equal((await move(ada, "Place", "home", "remove_app", { app: "lists" })).http, 200);
+  assert.deepEqual((await settled(ada, "home")).offered, ["lists"], "an app that was taken out can be added again");
   await move(ada, "Place", "second", "add_app", { app: "lists" });
   assert.deepEqual((await settled(ada, "second")).apps, ["lists"]);
   assert.equal((await read(system(), "App", "lists")).fields.place, "second");
+});
+
+test("an admin who does not own the install offers nothing, and the runner puts what an agent built in its place", async () => {
+  const invite = code();
+  await move(ada, "Place", "home", "invite", { code: invite, role: "admin" });
+  assert.equal((await move(bob, "Place", "home", "join", { code: invite, name: "Bob" })).http, 200);
+  await refused(move(bob, "Place", "home", "offer", { app: "ledger" }), ada, "Place", "home");
+  await refused(move(bob, "Place", "home", "add_app", { app: "ledger" }), ada, "Place", "home");
+  await refused(move(bob, "Place", "home", "built", { app: "ledger" }), ada, "Place", "home");
+
+  assert.equal((await move(runner(), "Place", "home", "built", { app: "ledger" })).http, 200);
+  assert.deepEqual((await settled(ada, "home")).apps, ["ledger"]);
+  assert.equal((await read(runner(), "Place", "home")).fields.invites, undefined, "the runner reads no invites");
+  assert.notEqual((await move(runner(), "Place", "home", "invite", { code: code(), role: "admin" })).http, 200);
+});
+
+test("a turn is its asker's to read and the runner's to answer, and ends once", async () => {
+  const asked = await move(bob, "Turn", "t1", "ask", { place: "home", chat: "c1", app: "", text: "What needs doing?" });
+  assert.equal(asked.http, 200);
+  assert.equal(asked.fields.asker, "p-bob");
+  assert.equal((await read(ada, "Turn", "t1")).http, 403, "nobody else reads what somebody asked");
+  assert.equal((await ask(ada, "GET", "Turn")).rows.length, 0);
+
+  await refused(move(bob, "Turn", "t1", "start"), bob, "Turn", "t1");
+  await refused(move(runner(), "Turn", "t1", "finish", { reply: "Too soon." }), bob, "Turn", "t1");
+  assert.equal((await move(runner(), "Turn", "t1", "start")).http, 200);
+  await refused(move(runner(), "Turn", "t1", "start"), bob, "Turn", "t1");
+  assert.equal((await move(runner(), "Turn", "t1", "note", { tool: "use_app", app: "chores", outcome: "refused", said: "Not for a viewer." })).http, 200);
+  await refused(move(bob, "Turn", "t1", "finish", { reply: "I answer myself." }), bob, "Turn", "t1");
+  await refused(move(bob, "Turn", "t1", "stall"), bob, "Turn", "t1");
+
+  const done = await move(runner(), "Turn", "t1", "finish", { reply: "The bins." });
+  assert.equal(done.fields.status, "Done");
+  const mine = (await read(bob, "Turn", "t1")).fields;
+  assert.deepEqual(mine.steps, [{ tool: "use_app", app: "chores", outcome: "refused", said: "Not for a viewer." }]);
+  assert.equal(mine.reply, "The bins.");
+  await refused(move(runner(), "Turn", "t1", "abandon", { why: "Changed my mind." }), bob, "Turn", "t1");
+  await refused(move(runner(), "Turn", "t1", "note", { tool: "x", app: "", outcome: "ok", said: "" }), bob, "Turn", "t1");
 });
 
 test("a device link is used once, by the gateway alone, with its code", async () => {

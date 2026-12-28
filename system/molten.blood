@@ -1,6 +1,6 @@
 // Molten's own automaton: who owns the install, the places, who is in each with which role, the invites into
-// them, and which place each app belongs to.
-@temper.automaton(name: "molten", visibility: "private", summary: "Places, the people in them and the apps they hold.", roles: ["system", "owner"])
+// them, which place each app belongs to, and what people ask the agent.
+@temper.automaton(name: "molten", visibility: "private", summary: "Places, the people in them and the apps they hold.", roles: ["system", "owner", "runner"])
 @temper.statement("permit role(system) on automaton propose")
 @temper.statement("permit role(system) on automaton deploy")
 @temper.statement("permit role(system) on Install moves [prepare]")
@@ -11,15 +11,24 @@
 @temper.statement("permit person on Place moves [join]")
 @temper.statement("permit person on Place moves [rename, leave] when is_member")
 @temper.statement("permit person on Place moves [invite, revoke, set_role, remove, add_app, remove_app] when is_admin")
+@temper.statement("permit role(owner) on Place moves [offer] when is_admin")
 @temper.statement("permit automaton on Place moves [app_bound, app_refused]")
-@temper.statement("permit person on Place read [status, title, members, names, apps, adding, refused] when is_member")
+@temper.statement("permit role(runner) on Place moves [built]")
+@temper.statement("permit role(runner) on Place read [title, members, names, apps]")
+@temper.statement("permit person on Place read [status, title, members, names, apps, offered, adding, refused] when is_member")
 @temper.statement("permit person on Place read [invites] when is_admin")
+@temper.statement("permit person on Place read [status] when was_member")
 @temper.statement("permit role(system) on Place read [members]")
 @temper.statement("permit automaton on App moves [adopt, release]")
 @temper.statement("permit role(system) on App read *")
 @temper.statement("permit person on DeviceLink moves [offer]")
 @temper.statement("permit role(system) on DeviceLink moves [redeem]")
 @temper.statement("permit role(system) on DeviceLink read *")
+@temper.statement("permit person on Turn moves [ask]")
+@temper.statement("permit person on Turn read * when is_asker")
+@temper.statement("permit role(runner) on Turn moves [start, still, note, finish, abandon]")
+@temper.statement("permit role(runner) on Turn read *")
+@temper.statement("permit automaton on Turn moves [stall]")
 
 pub enum InstallStatus { Unclaimed, Claimed }
 
@@ -82,8 +91,16 @@ pub struct Place {
     pub names: Map<User, String>,
     pub invites: Map<String, Invite>,
     pub apps: Set<temper.Id<App>>,
+    // The apps that an admin may add: those that were built for this place or taken out of it, and those that the
+    // install's owner names. So nobody takes a name before its app is there.
+    @temper.initial(Set())
+    pub offered: Set<temper.Id<App>>,
     pub adding: Option<temper.Id<App>>,
     pub refused: Option<temper.Id<App>>,
+    // Who left or was removed. They are let see that the place changed and nothing else, which is how their own
+    // screen learns that they are out.
+    @temper.initial(Set())
+    pub left: Set<User>,
 }
 
 @derive(temper.Transitions)
@@ -94,6 +111,19 @@ impl Place {
             Some(u) => self.members.has(u),
             None => false,
         }
+    }
+
+    @temper.predicate
+    pub fn was_member(self, ctx: temper.Context) -> bool {
+        match ctx.acting_for() {
+            Some(u) => self.left.contains(u),
+            None => false,
+        }
+    }
+
+    // The set is only there to tell them, so when it is full it starts again.
+    pub fn with_one_more(left: Set<User>, who: User) -> Set<User> {
+        if left.size() >= 256 { Set(who) } else { left.add(who) }
     }
 
     @temper.predicate
@@ -127,8 +157,10 @@ impl Place {
             names: Map(ctx.user() -> name),
             invites: Map(),
             apps: Set(),
+            offered: Set(),
             adding: None,
             refused: None,
+            left: Set(),
         }
     }
 
@@ -172,6 +204,7 @@ impl Place {
         self.members = self.members.put(ctx.user(), invite.role)
         self.names = self.names.put(ctx.user(), name)
         self.invites = self.invites.remove(code)
+        self.left = self.left.exclude(Set(ctx.user()))
     }
 
     @temper.action
@@ -208,6 +241,7 @@ impl Place {
         }
         self.members = next
         self.names = self.names.remove(who)
+        self.left = self.with_one_more(self.left, who)
     }
 
     @temper.action
@@ -221,10 +255,36 @@ impl Place {
         }
         self.members = next
         self.names = self.names.remove(ctx.user())
+        self.left = self.with_one_more(self.left, ctx.user())
+    }
+
+    @temper.action
+    pub fn offer(mut self, app: temper.Id<App>) {
+        if self.apps.contains(app) {
+            fail "This app is in the place already."
+        }
+        if self.offered.size() >= 64 {
+            fail "A place is offered 64 apps at most."
+        }
+        self.offered = self.offered.add(app)
     }
 
     @temper.action
     pub fn add_app(mut self, app: temper.Id<App>) {
+        if !self.offered.contains(app) {
+            fail "This app is not offered to this place."
+        }
+        if self.adding != None {
+            fail "Another app is being added."
+        }
+        self.adding = Some(app)
+        self.refused = None
+        temper.send(App, app, "adopt", {}, applied: ["app_bound"], failed: ["app_refused"])
+    }
+
+    // An agent built this app for somebody in this place just now.
+    @temper.action
+    pub fn built(mut self, app: temper.Id<App>) {
         if self.apps.contains(app) {
             fail "This app is in the place already."
         }
@@ -242,6 +302,7 @@ impl Place {
             fail "No app is being added."
         }
         self.apps = self.apps.add(self.adding.unwrap())
+        self.offered = self.offered.exclude(Set(self.adding.unwrap()))
         self.adding = None
     }
 
@@ -260,6 +321,7 @@ impl Place {
             fail "This app is not in the place."
         }
         self.apps = self.apps.exclude(Set(app))
+        self.offered = self.offered.add(app)
         temper.send(App, app, "release", {})
     }
 
@@ -356,5 +418,132 @@ impl DeviceLink {
     @temper.step_rule("A link stays one person's.")
     pub fn who_stays(before: DeviceLink, after: DeviceLink) -> bool {
         after.who == before.who
+    }
+}
+
+pub enum TurnStatus { Asked, Running, Done, Failed }
+
+pub enum Outcome { ok, refused, failed }
+
+// One thing the agent did for a turn: the tool it used, on which app, and how that ended.
+pub struct Step {
+    pub tool: String,
+    pub app: String,
+    pub outcome: Outcome,
+    pub said: String,
+}
+
+// Something a person asked the agent, and what came of it. The runner takes it up, says what the agent does as it
+// does it, and ends it. A turn that nobody takes up, or whose runner goes quiet, fails by itself.
+@derive(temper.Entity)
+@temper.timer(name: "patience", action: "stall")
+pub struct Turn {
+    pub status: TurnStatus,
+    pub asker: User,
+    pub place: String,
+    pub chat: String,
+    pub app: String,
+    pub text: String,
+    pub steps: Vec<Step>,
+    pub reply: String,
+}
+
+@derive(temper.Transitions)
+impl Turn {
+    @temper.predicate
+    pub fn is_asker(self, ctx: temper.Context) -> bool {
+        Some(self.asker) == ctx.acting_for()
+    }
+
+    @temper.action
+    pub fn ask(place: String, chat: String, app: String, text: String, ctx: temper.Context) -> Turn {
+        if text == "" || len(text) > 4000 {
+            fail "Ask in 1 to 4000 characters."
+        }
+        if place == "" || len(place) > 96 || chat == "" || len(chat) > 96 || len(app) > 96 {
+            fail "A turn says which place and which chat it is in."
+        }
+        temper.arm_timer("patience", seconds(60))
+        Turn { status: TurnStatus.Asked, asker: ctx.user(), place: place, chat: chat, app: app, text: text, steps: [], reply: "" }
+    }
+
+    @temper.action
+    pub fn start(mut self) {
+        if self.status != TurnStatus.Asked {
+            fail "This turn was taken up already."
+        }
+        self.status = TurnStatus.Running
+        temper.arm_timer("patience", seconds(120))
+    }
+
+    @temper.action
+    pub fn still(mut self) {
+        if self.status != TurnStatus.Running {
+            fail "This turn is not running."
+        }
+        temper.arm_timer("patience", seconds(120))
+    }
+
+    @temper.action
+    pub fn note(mut self, tool: String, app: String, outcome: Outcome, said: String) {
+        if self.status != TurnStatus.Running {
+            fail "This turn is not running."
+        }
+        if self.steps.length() >= 100 {
+            fail "A turn has 100 steps at most."
+        }
+        if len(tool) > 64 || len(app) > 96 || len(said) > 400 {
+            fail "A step is said in short."
+        }
+        self.steps = self.steps.append(Step { tool: tool, app: app, outcome: outcome, said: said })
+        temper.arm_timer("patience", seconds(120))
+    }
+
+    @temper.action
+    pub fn finish(mut self, reply: String) {
+        if self.status != TurnStatus.Running {
+            fail "This turn is not running."
+        }
+        if reply == "" || len(reply) > 16000 {
+            fail "A reply has 1 to 16000 characters."
+        }
+        self.reply = reply
+        self.status = TurnStatus.Done
+        temper.cancel_timer("patience")
+    }
+
+    @temper.action
+    pub fn abandon(mut self, why: String) {
+        if self.status != TurnStatus.Asked && self.status != TurnStatus.Running {
+            fail "This turn has ended."
+        }
+        if why == "" || len(why) > 400 {
+            fail "Say why in 1 to 400 characters."
+        }
+        self.reply = why
+        self.status = TurnStatus.Failed
+        temper.cancel_timer("patience")
+    }
+
+    @temper.action
+    pub fn stall(mut self, ctx: temper.Context) {
+        if self.status != TurnStatus.Asked && self.status != TurnStatus.Running {
+            fail "This turn has ended."
+        }
+        if !ctx.by_timer() {
+            fail "Only time running out stalls a turn."
+        }
+        self.reply = "The agent did not answer in time."
+        self.status = TurnStatus.Failed
+    }
+
+    @temper.invariant("A turn that has ended says how.")
+    pub fn ended_says_how(self) -> bool {
+        implies(self.status == TurnStatus.Done || self.status == TurnStatus.Failed, self.reply != "")
+    }
+
+    @temper.step_rule("What was asked, by whom and where, stays as it was, and a turn that has ended stays ended.")
+    pub fn asked_stays(before: Turn, after: Turn) -> bool {
+        after.asker == before.asker && after.text == before.text && after.place == before.place && (before.status != TurnStatus.Done && before.status != TurnStatus.Failed || after.status == before.status)
     }
 }

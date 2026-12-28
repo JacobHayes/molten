@@ -98,12 +98,12 @@ export async function raise({ port = 18040, name = "agent", harness = join(here,
       await setPage("chores", join(root, "apps/chores/widget.html"), { name: "glance", title: "Chores to do", kind: "widget" });
     }
 
-    /** A provider connection of somebody's own, with its secret sealed as a browser seals it. */
-    async function connect(subject, id = `k-${code()}`) {
+    /** A provider connection of somebody's own, with its secret sealed as a browser seals it. The stand-in model says the secret when it is asked who pays. */
+    async function connect(subject, { id = `k-${code()}`, secret = "a-secret", title = "Stub One" } = {}) {
       const who = person(subject);
       const service = await until("the runner saying what it offers", async () => (await read(who, "Service", "runner")).fields?.sealing_key && (await read(who, "Service", "runner")).fields);
-      const sealed = await seal(JSON.parse(service.sealing_key), "a-secret", id);
-      fine(await move(who, "Connection", id, "add", { forge: "home", title: "Stub One", settings: JSON.stringify({ api: "openai-completions", baseUrl: "https://example.com/v1", model: "stub-1" }), sealed }), "the connection");
+      const sealed = await seal(JSON.parse(service.sealing_key), secret, id);
+      fine(await move(who, "Connection", id, "add", { forge: "home", title, settings: JSON.stringify({ api: "openai-completions", baseUrl: "https://example.com/v1", model: "stub-1" }), sealed }), "the connection");
       return id;
     }
     if (connected && harness !== "none") await connect(ada);

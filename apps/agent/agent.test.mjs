@@ -46,33 +46,46 @@ test("a conversation is its owner's alone until they share it", async () => {
 });
 
 test("somebody on the list reads it, and off the list reads nothing again", async () => {
-  assert.equal((await move(ada, "a1", "share", { people: ["p-bob"] })).http, 200);
+  assert.equal((await move(ada, "a1", "share", { people: ["p-bob"], askers: [] })).http, 200);
   assert.equal((await read(bob, "a1")).fields.title, "Plans");
   assert.deepEqual((await read(bob, "a1")).fields.shared_with, ["p-bob"]);
   assert.deepEqual((await listed(bob)).sort(), ["a1", "b1"]);
   assert.ok(!(await reads(cy, "a1")), "sharing with one person shares with nobody else");
   assert.ok(!(await listed(cy)).includes("a1"));
 
-  assert.equal((await move(ada, "a1", "share", { people: ["p-cy"] })).http, 200);
+  assert.equal((await move(ada, "a1", "share", { people: ["p-cy"], askers: [] })).http, 200);
   assert.ok(!(await reads(bob, "a1")));
   assert.deepEqual(await listed(bob), ["b1"]);
   assert.ok(await reads(cy, "a1"));
-  assert.equal((await move(ada, "a1", "share", { people: ["p-bob", "p-cy"] })).http, 200);
+  assert.equal((await move(ada, "a1", "share", { people: ["p-bob", "p-cy"], askers: [] })).http, 200);
+});
+
+test("the owner says who of the readers may also ask, and each of them is shown whether they may", async () => {
+  assert.deepEqual((await read(bob, "a1")).fields.askers, [], "reading is not asking");
+  assert.equal((await move(ada, "a1", "share", { people: ["p-bob", "p-cy"], askers: ["p-bob"] })).http, 200);
+  for (const who of [ada, bob, cy]) assert.deepEqual((await read(who, "a1")).fields.askers, ["p-bob"]);
+  assert.notEqual((await move(ada, "a1", "share", { people: ["p-cy"], askers: ["p-bob"] })).http, 200, "nobody asks in what they do not read");
+  assert.notEqual((await move(ada, "a1", "share", { people: ["p-ada", "p-cy"], askers: ["p-ada"] })).http, 200, "the owner is not let into their own");
+  assert.deepEqual((await read(ada, "a1")).fields.askers, ["p-bob"], "a share that is refused changes nothing");
+  assert.notEqual((await move(bob, "a1", "share", { people: ["p-bob", "p-cy"], askers: ["p-bob", "p-cy"] })).http, 200, "somebody who may ask lets nobody else");
+  assert.equal((await move(ada, "a1", "share", { people: ["p-cy"], askers: [] })).http, 200);
+  assert.ok(!(await reads(bob, "a1")), "taken off the list, they read nothing, having been let ask or not");
+  assert.equal((await move(ada, "a1", "share", { people: ["p-bob", "p-cy"], askers: ["p-bob"] })).http, 200);
 });
 
 test("nobody but the owner shares, renames or closes", async () => {
   for (const other of [bob, cy]) {
-    assert.notEqual((await move(other, "a1", "share", { people: ["p-bob", "p-cy", "p-eve"] })).http, 200);
+    assert.notEqual((await move(other, "a1", "share", { people: ["p-bob", "p-cy", "p-eve"], askers: [] })).http, 200);
     assert.notEqual((await move(other, "a1", "rename", { title: "Mine now" })).http, 200);
     assert.notEqual((await move(other, "a1", "close")).http, 200);
   }
   const now = (await read(ada, "a1")).fields;
-  assert.deepEqual([now.title, now.status, [...now.shared_with].sort()], ["Plans", "Open", ["p-bob", "p-cy"]]);
+  assert.deepEqual([now.title, now.status, [...now.shared_with].sort(), now.askers], ["Plans", "Open", ["p-bob", "p-cy"], ["p-bob"]]);
   assert.notEqual((await move(ada, "b1", "close")).http, 200, "an admin closes nobody else's");
 
-  assert.equal((await move(ada, "a1", "share", { people: ["p-ada", "p-bob"] })).http, 200);
+  assert.equal((await move(ada, "a1", "share", { people: ["p-ada", "p-bob"], askers: ["p-bob"] })).http, 200);
   assert.deepEqual((await read(ada, "a1")).fields.shared_with, ["p-bob"], "the owner is in it without being on the list");
   assert.equal((await move(ada, "a1", "close")).http, 200);
   assert.equal((await read(bob, "a1")).fields.status, "Closed");
-  assert.notEqual((await move(ada, "a1", "share", { people: [] })).http, 200, "a closed conversation is shared with nobody new");
+  assert.notEqual((await move(ada, "a1", "share", { people: [], askers: [] })).http, 200, "a closed conversation is shared with nobody new");
 });

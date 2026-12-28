@@ -395,7 +395,8 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
   function take(rows) {
     for (const row of rows) {
       const thread = threads.get(threadOf(row)) ?? threads.set(threadOf(row), new Map()).get(threadOf(row));
-      thread.set(row.id, row);
+      // What `reshare` wrote and kept is newer than news of the run from before it.
+      if (!(thread.get(row.id)?.position > row.position)) thread.set(row.id, row);
       if (row.fields.status !== "Asked" || taken.has(row.id)) continue;
       taken.add(row.id);
       waiting.push(row);
@@ -408,6 +409,11 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
   /** Who reads a run of a thread besides whoever asked it. */
   const readersOf = (thread, asker) => [...new Set([thread.fields.owner, ...thread.fields.readers, ...thread.fields.askers])].filter((who) => who !== asker).sort();
 
+  // One change of a thread at a time, in the order they were made, and each run is kept as it was written:
+  // otherwise a change that is overtaken by the next leaves a run shown to somebody who was taken off.
+  let sharing = Promise.resolve();
+  const reshareInTurn = (rows) => (sharing = sharing.then(() => reshare(rows)).catch((error) => log(`threads were not looked at: ${error.message}`)));
+
   /** A thread was shared anew, so the runs that are shown in it are shown to those people now. */
   async function reshare(rows) {
     for (const thread of rows) {
@@ -417,7 +423,8 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
         if (one.fields.payer !== thread.fields.owner) continue;
         const now = thread.fields.status === "Open" ? readersOf(thread, one.fields.asker) : [];
         if (JSON.stringify([...one.fields.readers].sort()) === JSON.stringify(now)) continue;
-        await move(one.id, "show", { readers: now }).catch((error) => log(`run ${one.id}: who reads it was not written: ${error.message}`));
+        const shown = await move(one.id, "show", { readers: now }).catch((error) => log(`run ${one.id}: who reads it was not written: ${error.message}`));
+        if (shown?.fields) take([shown]);
       }
     }
   }
@@ -501,7 +508,7 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
     take(runs);
   }, take);
   follow("Connection", check, check);
-  follow("Thread", reshare, (rows) => reshare(rows).catch((error) => log(`threads were not looked at: ${error.message}`)));
+  follow("Thread", reshareInTurn, reshareInTurn);
 
   return {
     stop: async () => {

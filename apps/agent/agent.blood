@@ -1,7 +1,9 @@
 // The Agent app: the conversations people of a forge have with an agent. A session is one conversation. It is
-// private to whoever made it until they share it with people of the forge by name, and then those people read
-// it and ask in it as themselves. What is asked and answered is not kept here: each exchange is a model run
-// (docs/model-runs.md) whose thread is the session's id, read by its asker and the readers the page names.
+// its maker's, and private to them until they share it with people of the forge by name. Those people read it,
+// and the ones the owner also lets ask do so as themselves, on the owner's provider. What is asked and answered
+// is not kept here: each exchange is a model run (docs/model-runs.md) in a kept thread that has the session's id,
+// which the page shares with the same people. The thread is what the runner goes by; this record is what the
+// page lists and what says to each person whether they may ask.
 @temper.automaton(name: "agent", visibility: "private", summary: "Conversations with the forge's agent, private or shared by name.", roles: ["viewer", "participant", "editor", "admin"])
 @temper.statement("permit role(admin) on automaton propose")
 @temper.statement("permit role(admin) on automaton deploy")
@@ -32,8 +34,10 @@ pub struct Session {
     pub status: SessionStatus,
     pub owner: User,
     pub title: String,
-    // Who else reads this conversation and asks in it.
+    // Who else reads this conversation.
     pub shared_with: Set<User>,
+    // Who of them may also ask in it. What they ask is paid for by the owner.
+    pub askers: Set<User>,
 }
 
 @derive(temper.Transitions)
@@ -57,7 +61,7 @@ impl Session {
         if len(title) > 80 {
             fail "A conversation's title has up to 80 characters."
         }
-        Session { status: SessionStatus.Open, owner: ctx.user(), title: title, shared_with: Set() }
+        Session { status: SessionStatus.Open, owner: ctx.user(), title: title, shared_with: Set(), askers: Set() }
     }
 
     @temper.action
@@ -68,16 +72,21 @@ impl Session {
         self.title = title
     }
 
-    // Say anew who else is in the conversation. The owner is in it anyway.
+    // Say anew who else reads the conversation, and who of them may also ask in it. The owner is in it anyway.
     @temper.action
-    pub fn share(mut self, people: Set<User>) {
+    pub fn share(mut self, people: Set<User>, askers: Set<User>) {
         if self.status != SessionStatus.Open {
             fail "This conversation is closed."
         }
         if people.size() > 64 {
             fail "A conversation is shared with 64 people at most."
         }
-        self.shared_with = people.exclude(Set(self.owner))
+        let readers = people.exclude(Set(self.owner))
+        if askers.exclude(readers).size() > 0 {
+            fail "Whoever may ask in a conversation also reads it."
+        }
+        self.shared_with = readers
+        self.askers = askers
     }
 
     @temper.action
@@ -91,5 +100,10 @@ impl Session {
     @temper.invariant("The owner is not on their own list.")
     pub fn owner_not_listed(self) -> bool {
         !self.shared_with.contains(self.owner)
+    }
+
+    @temper.invariant("Whoever may ask also reads.")
+    pub fn askers_read(self) -> bool {
+        self.askers.exclude(self.shared_with).size() == 0
     }
 }

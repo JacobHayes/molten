@@ -1,12 +1,14 @@
 // The Agent app end to end, in real browsers without a head, with a stand-in for the model that uses the agent's
 // real tools: no provider and then one, an answer that grows as it is written, each kind of rich reply with
-// something hostile in it that does nothing, a conversation shared with a second person who asks in it as
-// themselves, and the strip in the ask slot on the home screen and on another app's.
+// something hostile in it that does nothing, a conversation shared with a second person who first only reads it
+// and then asks in it as themselves while its owner pays, and the strip in the ask slot on the home screen and on
+// another app's, which is nothing on the Agent app's own.
 //
 //   node apps/agent/e2e.mjs
 //
 // Pictures go to MOLTEN_SHOTS if it is set.
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { chromium } from "playwright";
@@ -61,14 +63,22 @@ try {
   await stage(ada).locator("#no-provider").waitFor();
   await shot(ada, "02-no-provider");
   await stage(ada).locator("#no-provider").getByRole("button").click();
-  await ada.waitForURL((url) => url.hash === "#/f/home");
-  await ada.locator("details.manage[open]").first().waitFor();
+  await ada.locator('main[data-screen="settings"]').waitFor();
   step("without a provider the page and the strip say so, and their button goes to the forge's settings");
 
-  await up.connect(up.ada);
+  await up.connect(up.ada, { secret: "adas-key" });
+  await ada.goto(HOME);
+  await strip(ada).locator("#strip-form input").waitFor();
+  const slot = ada.locator("[data-slot-ask] iframe");
+  const atHome = (await slot.boundingBox()).height;
   await openAgent(ada);
   await stage(ada).locator("#no-provider").waitFor({ state: "hidden" });
-  await strip(ada).locator("#strip-form input").waitFor();
+  // The app's own page has a box to ask in, so the strip under it is empty and asks for no height.
+  await strip(ada).locator("#strip").waitFor({ state: "hidden" });
+  assert.ok(await stage(ada).locator("#compose textarea").isVisible());
+  await until("the strip having no height of its own", () => strip(ada).locator("html").evaluate((root) => root.getBoundingClientRect().height === 0));
+  assert.ok(((await slot.boundingBox())?.height ?? 0) <= atHome, "and its frame is no taller than the shell's least");
+  step("on the Agent app's own screen the strip is empty, and only the page's box asks");
   const inPage = await frameOf(ada, "main.stage iframe");
   await inPage.evaluate(() => { window.heard = []; addEventListener("message", (event) => { try { window.heard.push(JSON.stringify(event.data)); } catch { window.heard.push("?"); } }); });
   assert.ok(await stage(ada).locator("#wide").isChecked(), "an app that the forge trusts acts across it unless the person says no");
@@ -176,10 +186,10 @@ try {
   step("the hostile content in each did nothing");
 
   // ---- The strip, on another app's screen and on the home screen
+  await strip(ada).locator("#strip-form input").waitFor();
   await strip(ada).getByRole("textbox", { name: "Ask the agent" }).fill("Who pays, slowly?");
   await strip(ada).getByRole("button", { name: "Ask", exact: true }).click();
   await strip(ada).locator('.turn[data-status="Done"]').waitFor();
-  const slot = ada.locator("[data-slot-ask] iframe");
   const tall = (await slot.boundingBox()).height;
   assert.ok(tall > 100, "the strip grows to show the answer");
   await shot(ada, "08-strip-on-chores");
@@ -196,62 +206,127 @@ try {
   await stage(ada).locator(".turn", { hasText: "Who pays, slowly?" }).waitFor();
   step("the strip asks in the latest conversation, says where the person is, folds, and opens the whole of it");
 
-  // ---- A conversation shared with a second person
-  const bo = await browserOf(await up.inviteLink("participant"), { colorScheme: "dark" });
+  // ---- A conversation shared with a second person: its owner pays, and says who reads and who asks
+  const session = [...threads][0];
+  const runsOf = async (who) => (await up.ask(up.person(who), "GET", "tdata/Run?$top=500")).rows.filter((row) => row.fields?.text);
+  const bo = await browserOf(await up.inviteLink("viewer"), { colorScheme: "dark" });
   await bo.getByLabel("Your name").fill("Bo");
   await bo.getByRole("button", { name: "Join" }).click();
   await strip(bo).locator("#strip").waitFor();
   const forge = await up.read(up.person(up.ada), "Forge", "home");
   const boId = Object.keys(forge.fields.names).find((id) => forge.fields.names[id] === "Bo");
+  // Bo has a provider of his own, with another key. It pays for what he asks in his own conversations only.
+  await up.connect(boId, { secret: "bos-key", title: "Bo's" });
   await openAgent(bo);
   assert.equal(await stage(bo).locator("[data-session]").count(), 0, "somebody new to the forge sees nobody's conversations");
+  assert.equal((await runsOf(boId)).length, 0, "nor a run of them");
 
+  const rights = (who) => stage(ada).locator("#sharing").getByRole("group", { name: who });
   await stage(ada).locator("#people").click();
-  await stage(ada).locator("#sharing").getByLabel("Bo").check();
-  await shot(ada, "09-sharing");
-  await stage(bo).locator("[data-session]").waitFor();
+  await rights("Bo").getByLabel("Can read").check();
+  await stage(bo).locator(`[data-session="${session}"]`).waitFor();
   await stage(bo).locator(".turn", { hasText: "Show me mermaid" }).waitFor();
   await until("Ada's runs reaching Bo", async () => (await stage(bo).locator(".turn").count()) === (await stage(ada).locator(".turn").count()));
   assert.equal(await stage(bo).locator(".turn .who").first().textContent(), "Ada");
-  await stage(bo).locator("#no-provider").waitFor();
-  const unpaid = await ask(bo, "Who pays?");
-  assert.equal(await unpaid.getAttribute("data-status"), "Failed", "nobody's provider pays for somebody else");
-  assert.ok((await unpaid.locator(".error").textContent()).trim().length > 0, "a run that failed says why");
-  await up.connect(boId);
-  await stage(bo).locator("#no-provider").waitFor({ state: "hidden" });
-  const bos = await ask(bo, "What did they ask?");
-  assert.ok((await bos.locator(".md").textContent()).includes("Show me mermaid"), "the model is told what went before, of what Bo may read");
-  await stage(ada).locator(".turn", { hasText: "Who pays?" }).and(stage(ada).locator('[data-status="Failed"]')).waitFor();
-  assert.equal(await bos.locator(".who").textContent(), "You");
-  const seenByAda = stage(ada).locator(".turn", { hasText: "What did they ask?" });
-  await seenByAda.and(stage(ada).locator('[data-status="Done"]')).waitFor();
-  assert.equal(await seenByAda.locator(".who").textContent(), "Bo", "each person asks as themselves");
-  const boRun = (await up.ask(up.person(boId), "GET", "tdata/Run?$top=500")).rows.find((row) => row.fields.text === "What did they ask?").fields;
-  assert.deepEqual([boRun.asker, boRun.readers], [boId, [up.ada]]);
-  await bos.scrollIntoViewIfNeeded();
-  await shot(bo, "10-shared-dark");
-  assert.ok(await stage(bo).locator("#owner-acts").isHidden());
-  step("a conversation shared with Bo is in his list with what was said, and he asks in it as himself");
+  assert.ok(await stage(bo).locator("#compose").isHidden(), "somebody who only reads has no box to ask in");
+  assert.ok(await stage(bo).locator("#read-only").isVisible(), "and is told why");
+  assert.ok(await stage(bo).locator("#no-provider").isHidden(), "nothing is said of a provider that is not theirs to have");
+  const before = await stage(ada).locator(".turn").count();
+  await strip(bo).locator("#strip").waitFor({ state: "hidden" });
+  await shot(bo, "09-read-only-dark");
+  // Asking anyway, past the page, is refused by the runner and shown to nobody but him.
+  const sneaked = randomBytes(16).toString("hex");
+  assert.equal((await up.move(up.person(boId), "Run", sneaked, "ask", { forge: "home", app: APP, thread: session, wide: false, text: "Who pays, uninvited?", brief: "" })).http, 200);
+  const refused = stage(bo).locator(".turn", { hasText: "Who pays, uninvited?" });
+  await refused.and(stage(bo).locator('[data-status="Failed"]')).waitFor();
+  assert.ok((await refused.locator(".error").textContent()).trim().length > 0, "a run that failed says why");
+  assert.ok(!(await runsOf(up.ada)).some((row) => row.id === sneaked), "the owner is not shown a run that was never in their conversation");
+  assert.equal(await stage(ada).locator(".turn").count(), before);
+  step("shared to read, Bo sees what was said, has no box to ask in, and is refused when he asks anyway");
 
-  await stage(ada).locator("#sharing").getByLabel("Bo").uncheck();
-  await stage(bo).locator("[data-session]").waitFor({ state: "detached" });
-  assert.equal(await stage(bo).locator(".turn").count(), 0);
-  step("taken off the list, he sees it no more");
+  await rights("Bo").getByLabel("Can also ask").check();
+  await shot(ada, "10-sharing");
+  await stage(bo).locator("#compose").waitFor();
+  assert.ok(await stage(bo).locator("#read-only").isHidden());
+  await until("Bo being told who pays", async () => (await stage(bo).locator("#via").getAttribute("data-payer")) === up.ada);
+  assert.ok(await stage(bo).locator("#no-provider").isHidden());
+  const paid = await ask(bo, "Who pays?");
+  assert.equal(await paid.getAttribute("data-status"), "Done");
+  const answer = await paid.locator(".md").textContent();
+  assert.ok(answer.includes("adas-key") && !answer.includes("bos-key"), `the owner's provider pays, though the asker has one of their own: ${answer}`);
+  assert.equal(await paid.locator(".who").textContent(), "You");
+  const seenByAda = stage(ada).locator(".turn", { hasText: "Who pays?" }).and(stage(ada).locator('[data-status="Done"]')).last();
+  await seenByAda.waitFor();
+  assert.equal(await seenByAda.locator(".who").textContent(), "Bo", "each turn says who asked, and the owner sees it");
+  const boRun = (await runsOf(up.ada)).find((row) => row.fields.text === "Who pays?").fields;
+  assert.deepEqual([boRun.asker, boRun.payer, boRun.thread, boRun.readers], [boId, up.ada, session, [up.ada]]);
+  const bos = await ask(bo, "What did they ask?");
+  assert.ok((await bos.locator(".md").textContent()).includes("Show me mermaid"), "the model is told what went before in the conversation");
+
+  // Bo is a viewer of the forge. Ada, who pays, is its admin and added a chore above. His agent may not.
+  assert.ok(await stage(bo).locator("#wide").isChecked());
+  const tried = await ask(bo, 'Add "Windows"');
+  assert.equal(await tried.locator('.steps li[data-outcome="refused"]').count(), 1, "the asker's agent is refused what the asker is refused");
+  const chores2 = await up.ask(up.person(up.ada), "GET", "tdata/Chore?$top=500", undefined, "chores");
+  assert.deepEqual(chores2.rows.map((row) => row.fields.title), ["Dishes"]);
+  await tried.scrollIntoViewIfNeeded();
+  await shot(bo, "11-shared-dark");
+  assert.ok(await stage(bo).locator("#owner-acts").isHidden());
+  await stage(bo).locator("#people").click();
+  assert.equal(await stage(bo).locator("#sharing input").count(), 0, "somebody let in changes nothing of who is");
+  await stage(bo).locator("#people").click();
+  step("let ask, Bo asks as himself: Ada's provider pays, and his agent is held to what a viewer may do");
+
+  // ---- From the strip Bo asks in a conversation of his own, which he pays for
+  await bo.goto(HOME);
+  await strip(bo).getByRole("textbox", { name: "Ask the agent" }).fill("Who pays?");
+  await strip(bo).getByRole("button", { name: "Ask", exact: true }).click();
+  const own = strip(bo).locator('.turn[data-status="Done"]');
+  await own.waitFor();
+  assert.ok((await own.locator(".md").textContent()).includes("bos-key"), "what he asks from the strip is his own to pay for");
+  const fromBo = (await runsOf(boId)).filter((row) => row.fields.asker === boId && row.fields.payer === boId);
+  assert.equal(fromBo.length, 1);
+  assert.notEqual(fromBo[0].fields.thread, session, "the strip never asks in somebody else's conversation");
+  assert.ok(!(await runsOf(up.ada)).some((row) => row.id === fromBo[0].id), "and a conversation of his own is his alone");
+  await openAgent(bo);
+  const first = stage(bo).locator(".asked .text", { hasText: "Show me mermaid" });
+  await stage(bo).locator(`[data-session="${session}"]`).click();
+  await first.waitFor();
+  step("the strip asks in the viewer's own latest conversation, never in one that somebody else pays for");
+
+  // ---- Taken back, a step at a time
+  await rights("Bo").getByLabel("Can also ask").uncheck();
+  await stage(bo).locator("#read-only").waitFor();
+  assert.ok(await stage(bo).locator("#compose").isHidden());
+  assert.ok((await stage(bo).locator(".turn").count()) > 0, "he still reads it");
+  await rights("Bo").getByLabel("Can read").uncheck();
+  await stage(bo).locator(`[data-session="${session}"]`).waitFor({ state: "detached" });
+  await first.waitFor({ state: "detached" });
+  await until("Ada's runs being taken from Bo", async () => { await bo.waitForTimeout(250); return !(await runsOf(boId)).some((row) => row.fields.asker === up.ada); }, 40_000);
+  assert.equal(await stage(bo).locator("[data-session]").count(), 1, "what is left is his own");
+  step("no longer let ask, he only reads; taken off the list, the conversation and its runs are gone from his screen");
 
   // ---- A phone, in the dark
   const phone = await browserOf(await up.deviceLink(up.ada), { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, colorScheme: "dark" });
   await strip(phone).locator("#strip").waitFor();
-  await shot(phone, "11-phone-home-dark");
+  await shot(phone, "12-phone-home-dark");
   await openAgent(phone);
-  await stage(phone).locator(".turn", { hasText: "Show me everything" }).waitFor();
+  await stage(phone).locator(".asked .text", { hasText: "Show me everything" }).waitFor();
   assert.ok(await stage(phone).locator(".side").isHidden(), "on a phone the conversation has the screen");
-  await stage(phone).locator(".turn", { hasText: "Show me mermaid" }).locator('[data-rich="mermaid"] iframe').contentFrame().locator("#out svg").waitFor();
-  await stage(phone).locator(".turn", { hasText: "Show me mermaid" }).scrollIntoViewIfNeeded();
-  await shot(phone, "12-phone-dark");
+  await stage(phone).locator(".turn", { has: stage(phone).locator(".asked .text", { hasText: "Show me mermaid" }) }).locator('[data-rich="mermaid"] iframe').contentFrame().locator("#out svg").waitFor();
+  await stage(phone).locator(".turn", { has: stage(phone).locator(".asked .text", { hasText: "Show me mermaid" }) }).scrollIntoViewIfNeeded();
+  await shot(phone, "13-phone-dark");
   await stage(phone).locator("#show-side").click();
   await stage(phone).locator("[data-session]").first().waitFor();
-  await shot(phone, "13-phone-list-dark");
-  step("a phone shows the conversation, and the list when asked");
+  await shot(phone, "14-phone-list-dark");
+  await stage(phone).locator("[data-session]").first().click();
+  await phone.emulateMedia({ colorScheme: "light" });
+  await stage(phone).locator("#people").click();
+  await stage(phone).locator("#sharing").getByRole("group", { name: "Bo" }).getByLabel("Can read").check();
+  const sheet = await stage(phone).locator("#sheet").boundingBox();
+  assert.ok(sheet.x >= 0 && sheet.x + sheet.width <= 390, "the sheet of who is in it fits a phone");
+  await shot(phone, "15-phone-sharing-light");
+  step("a phone shows the conversation, the list when asked, and who is in it");
 
   console.log("\nThe Agent app works end to end.");
 } finally {

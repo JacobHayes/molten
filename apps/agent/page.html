@@ -43,10 +43,13 @@
   #show-side { display: none; }
   .tray { position: relative; }
   .sheet {
-    position: absolute; right: 0; top: calc(100% + var(--space-1)); z-index: 5; width: min(300px, 80vw); display: grid; gap: var(--space-2);
+    position: absolute; right: 0; top: calc(100% + var(--space-1)); z-index: 5; width: min(340px, 86vw); display: grid; gap: var(--space-2);
     padding: var(--space-3); background: var(--color-surface); border: var(--border-width) solid var(--color-edge); border-radius: var(--radius-sm); box-shadow: var(--shadow-md);
   }
-  .sheet ul { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-1); max-height: 40vh; overflow-y: auto; }
+  .sheet ul { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2); max-height: 40vh; overflow-y: auto; }
+  .sheet li { display: grid; gap: 2px; }
+  .sheet .who { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sheet .rights { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); }
   .sheet label { display: flex; align-items: center; gap: var(--space-2); font: inherit; text-transform: none; letter-spacing: inherit; color: var(--color-text); }
   .sheet .stack { display: grid; gap: var(--space-1); justify-items: start; }
 
@@ -63,6 +66,7 @@
   .under label { display: flex; align-items: center; gap: var(--space-2); font: inherit; text-transform: none; letter-spacing: inherit; color: inherit; }
   .notice { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; padding: var(--space-2) var(--space-3); margin-bottom: var(--space-2); border: var(--border-width) solid var(--color-warning); border-radius: var(--radius-sm); background: var(--color-sunken); }
   .notice > span { flex: 1 1 200px; }
+  .foot .reading { color: var(--color-muted); }
 
   @media (max-width: 720px) {
     .app { grid-template-columns: minmax(0, 1fr); }
@@ -120,6 +124,8 @@
   .shown-head button { min-height: 28px; }
   .shown-body { padding: var(--space-3); border-top: var(--border-width) solid var(--color-border); overflow-y: auto; }
   body[data-kind="ask"] .strip-row { margin-top: calc(-1 * var(--space-2)); }
+  /* Above the strip is this app's own page, which has its own box to ask in: the strip is nothing there. */
+  body[data-away] { margin: 0; padding: 0; height: 0; min-height: 0; overflow: hidden; }
   @media (pointer: coarse) { .shown-head button { min-height: var(--touch-target); } }
 </style>
 </head>
@@ -156,11 +162,12 @@
     <footer class="foot">
       <div class="notice" id="no-provider" role="status" hidden><span><strong>No provider connected.</strong> The agent needs a model provider of yours, or one lent to this forge.</span><button id="connect">Connect a provider</button></div>
       <p class="error" id="error" role="alert" hidden></p>
+      <p class="reading" id="read-only" role="status" hidden></p>
       <form class="compose" id="compose">
         <textarea name="text" rows="1" maxlength="8000" required placeholder="Ask the agent" aria-label="Ask the agent"></textarea>
         <button class="primary">Ask</button>
       </form>
-      <div class="under">
+      <div class="under" id="under">
         <label id="wide-label"><input type="checkbox" id="wide"> Act across this forge's apps</label>
         <span id="via"></span>
       </div>
@@ -521,44 +528,84 @@ const Rich = (() => {
 
   let sessions = []; // open conversations the viewer may read: [{ id, fields }]
   let runs = []; // this app's runs the viewer may read, oldest first
+  // Whether a run of the viewer's own would find a provider. In somebody else's conversation they pay: see `payOf`.
   let status = { connected: true, wide: false, title: null };
   const drawers = [];
   const redraw = () => drawers.forEach((draw) => draw());
 
+  const mine = (session) => session?.fields.owner === me.viewer.id;
   const peopleOf = (session) => [session.fields.owner, ...(session.fields.shared_with ?? [])];
-  const runsOf = (session) => {
-    const people = new Set(peopleOf(session));
-    // A run in this thread by somebody who is not in the conversation is not part of it.
-    return runs.filter((run) => run.fields.thread === session.id && people.has(run.fields.asker));
-  };
+  /** Whether the viewer may ask in a conversation: its owner, and whoever the owner let. */
+  const mayAsk = (session) => !session || mine(session) || (session.fields.askers ?? []).includes(me.viewer.id);
+  // A conversation's runs are those of the kept thread that has its id. The viewer is given the ones they asked
+  // and the ones the runner shows them because the thread is shared with them. A run by somebody the owner has
+  // not let ask fails, and is shown to nobody but whoever tried.
+  const runsOf = (session) => runs.filter((run) => run.fields.thread === session.id);
   const lastOf = (session) => Math.max(session.fields.created ?? 0, ...runsOf(session).map((run) => run.fields.created ?? 0));
   const recent = () => [...sessions].sort((a, b) => lastOf(b) - lastOf(a));
 
-  // Each run is read by its asker and the readers the asker names. So everybody's page keeps the runs they asked
-  // themselves in step with who is in the conversation now.
-  const shared = new Map(); // run id -> the readers last said
-  function keepReaders() {
-    for (const session of sessions) {
-      const readers = peopleOf(session).filter((id) => id !== me.viewer.id).sort();
-      for (const run of runsOf(session)) {
-        if (run.fields.asker !== me.viewer.id || run.pending) continue;
-        const said = readers.join(",");
-        if ([...(run.fields.readers ?? [])].sort().join(",") === said || shared.get(run.id) === said) continue;
-        shared.set(run.id, said);
-        molten.agent.share(run.id, readers).catch(() => {});
-      }
-    }
+  // ---- The thread behind each conversation
+  //
+  // A session lists who reads and who may ask, for this page and for each of those people. What the runner goes
+  // by is the kept thread of the same id (docs/model-runs.md): who it shows the runs to, who it lets ask, and
+  // that its owner pays. Whoever changes the one says it to the other at once (`tell`, and closing). Besides, the
+  // owner's page says the session's lists to the thread whenever the two have differed for a moment, so a
+  // change that only half happened is put right the next time the owner has the app open. The session is what
+  // counts, and it is always changed first, so every page of the owner's moves the thread the same way.
+  const threads = new Map(); // thread id -> row, of the threads the viewer keeps or was let into
+  let threadsLoaded = false;
+  const telling = new Set(); // sessions whose sharing is being changed from here just now
+  const lists = (fields, readers, askers) => JSON.stringify([[...(fields[readers] ?? [])].sort(), [...(fields[askers] ?? [])].sort()]);
+  const keep = (row) => { if (row?.fields) threads.set(row.id, row); };
+  async function openThread(id) {
+    if (!threads.has(id)) keep(await molten.agent.thread.open(id));
   }
+  /** What a session's thread has yet to be told, or null. */
+  function owed(session) {
+    const thread = threads.get(session.id);
+    const open = session.fields.status === "Open";
+    // A conversation from before threads were kept gets its thread now.
+    if (!thread) return open ? "open" : null;
+    if (thread.fields.status !== "Open") return null;
+    if (!open) return "close";
+    return lists(session.fields, "shared_with", "askers") === lists(thread.fields, "readers", "askers") ? null : "share";
+  }
+  const settling = (session) => mine(session) && !session.pending && !telling.has(session.id) && owed(session);
+  // The news of a session and of its thread come one after the other, so the two differ for a moment whenever
+  // either changes. Only a difference that is still there a little later is one to put right.
+  let due = null;
+  function keepThreads() {
+    // The strip leaves this to the app's page: one of them is enough.
+    if (asking || due !== null || !threadsLoaded || !watched.some(settling)) return;
+    due = setTimeout(() => {
+      due = null;
+      for (const session of watched) {
+        const want = settling(session);
+        if (!want) continue;
+        const said = want === "open" ? openThread(session.id)
+          : want === "close" ? molten.agent.thread.close(session.id).then(keep)
+          : molten.agent.thread.share(session.id, { readers: [...(session.fields.shared_with ?? [])], askers: [...(session.fields.askers ?? [])] }).then(keep);
+        said.then(keepThreads, () => {});
+      }
+    }, 1500);
+  }
+  molten.agent.thread.watch((rows) => {
+    threads.clear();
+    for (const row of rows) threads.set(row.id, row);
+    threadsLoaded = true;
+    keepThreads();
+  });
 
   // The watch says when a conversation changes, but not when the viewer is taken off its list: a record that
   // somebody may read no more says nothing to them. So while there are conversations of other people's here,
-  // a list is read now and then, and what is not in it is gone until it changes again.
+  // a list is read now and then, and what is not in it is gone until it changes again. Its runs go with it: the
+  // runner stops showing them to whoever was taken off, and nothing here draws a run without its conversation.
   let watched = [];
   const lost = new Map(); // id -> the position at which a list no longer had it
   function taken() {
     sessions = watched.filter((row) => row.fields.status === "Open" && lost.get(row.id) !== row.position);
     strangers();
-    keepReaders();
+    keepThreads();
     redraw();
   }
   async function stillThere() {
@@ -579,7 +626,6 @@ const Rich = (() => {
   });
   molten.agent.watch(null, (rows) => {
     runs = rows;
-    keepReaders();
     redraw();
   });
 
@@ -594,18 +640,37 @@ const Rich = (() => {
   document.addEventListener("visibilitychange", () => { if (!document.hidden) readStatus(); });
   setInterval(() => { if (!status.connected && !document.hidden) readStatus(); }, 4000);
 
+  // In a conversation that somebody else keeps, they pay for every run, and whether they have a provider is
+  // theirs to know. What the shell says of each such thread is kept here.
+  const paying = new Map(); // session id -> { connected, payer, ... } as `molten.agent.status(thread)` said
+  /** Who pays for a run asked in this conversation, as far as the viewer is told, or null before that is known. */
+  function payOf(session) {
+    if (!session || mine(session)) return status;
+    if (!paying.has(session.id)) {
+      paying.set(session.id, null);
+      const { id, fields: { owner } } = session;
+      const again = () => setTimeout(() => { if (paying.get(id) === null) { paying.delete(id); redraw(); } }, 1500);
+      // An answer that names anybody but the owner was given before the shell could read the thread. It is asked again.
+      molten.agent.status(id).then((said) => { if (said?.payer !== owner) return again(); paying.set(id, said); redraw(); }, again);
+    }
+    return paying.get(session.id);
+  }
+
   /** Ask in a conversation, or in a new one. Answers with the conversation's id once the run is asked. */
   async function ask(text, session, { wide, brief = "" }) {
     let id = session?.id;
-    let readers = session ? peopleOf(session).filter((who) => who !== me.viewer.id) : [];
     const title = text.replace(/\s+/g, " ").trim().slice(0, 60);
     if (!session) {
+      // The thread and the conversation have one id. The thread comes first: a run asked in a name that is no
+      // kept thread would be a private one that could never be shared.
       id = molten.newId();
-      await molten.move("Session", id, "open", { title }, { optimistic: { status: "Open", owner: me.viewer.id, title, shared_with: [], created: Date.now() } });
-    } else if (!session.fields.title && session.fields.owner === me.viewer.id) {
-      molten.move("Session", id, "rename", { title }).catch(() => {});
+      await openThread(id);
+      await molten.move("Session", id, "open", { title }, { optimistic: { status: "Open", owner: me.viewer.id, title, shared_with: [], askers: [], created: Date.now() } });
+    } else if (mine(session)) {
+      await openThread(id).catch(() => {});
+      if (!session.fields.title) molten.move("Session", id, "rename", { title }).catch(() => {});
     }
-    const run = await molten.agent.run({ text, thread: id, wide, readers, brief: [BRIEF, brief].filter(Boolean).join("\n\n") });
+    const run = await molten.agent.run({ text, thread: id, wide, brief: [BRIEF, brief].filter(Boolean).join("\n\n") });
     // The watch says it too, a moment later. Until then the page shows what was asked.
     if (run?.fields && !runs.some((r) => r.id === run.id)) runs = [...runs, run];
     readStatus();
@@ -669,7 +734,24 @@ const Rich = (() => {
 
   // ---- The strip in the ask slot
   if (asking) {
-    $("strip").hidden = false;
+    // On this app's own screen the page above has a box to ask in, so the strip is nothing there: no height and
+    // nothing in it. Where the person is can only be asked, so it is asked again and again.
+    let away = false;
+    const size = () => molten.resize(away ? 0 : Math.ceil(document.documentElement.getBoundingClientRect().height));
+    async function look() {
+      const at = await molten.looking().catch(() => null);
+      const now = !!at && at.app === me.app;
+      if (now === away) return;
+      away = now;
+      document.body.toggleAttribute("data-away", away);
+      $("strip").hidden = away;
+      size();
+    }
+    await look();
+    setInterval(() => { if (!document.hidden) look(); }, 250);
+    addEventListener("focus", look);
+    document.addEventListener("visibilitychange", look);
+    $("strip").hidden = away;
     document.body.hidden = false;
     let shownRun = null; // the id of the run that was asked from here
     let open = true;
@@ -701,7 +783,8 @@ const Rich = (() => {
     }
     drawers.push(draw);
     draw();
-    new ResizeObserver(() => molten.resize(Math.ceil(document.documentElement.getBoundingClientRect().height))).observe(document.documentElement);
+    new ResizeObserver(size).observe(document.documentElement);
+    size();
 
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
@@ -713,7 +796,8 @@ const Rich = (() => {
         // Where the person is when they ask is what "this" and "here" mean to them.
         const at = await molten.looking().catch(() => null);
         const where = at?.app ? `The person is looking at the app \`${at.app}\`${at.page ? `, its page \`${at.page}\`` : ""}. "This" and "here" mean that app unless they say otherwise.` : "The person is on the forge's home screen, which lists its apps and their widgets.";
-        const asked = await ask(text, recent()[0] ?? null, { wide: status.wide, brief: where });
+        // From here a person asks in the latest conversation of their own, never in one that somebody else pays for.
+        const asked = await ask(text, recent().find(mine) ?? null, { wide: status.wide, brief: where });
         shownRun = asked.run;
         open = true;
         draw();
@@ -733,8 +817,12 @@ const Rich = (() => {
   let sheetOpen = false;
   let renaming = false;
   let wideSet = false;
+  // Who the owner wants in a conversation, from the moment they say so until the thread and the session have it.
+  const wanted = new Map(); // session id -> { people, askers }
+  function sharingOf(s) {
+    return wanted.get(s.id) ?? { people: [...(s.fields.shared_with ?? [])], askers: [...(s.fields.askers ?? [])] };
+  }
   const session = () => sessions.find((s) => s.id === current) ?? null;
-  const mine = (s) => s?.fields.owner === me.viewer.id;
   const when = (ms) => {
     const d = new Date(ms);
     return Date.now() - ms < 86_400_000 && d.getDate() === new Date().getDate() ? d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : d.toLocaleDateString([], { month: "short", day: "numeric" });
@@ -760,7 +848,7 @@ const Rich = (() => {
 
     $("sessions").replaceChildren(...recent().map((s) => el("li", null, el("button", { "aria-current": s.id === current ? "true" : null, "data-session": s.id, onclick: () => pick(s.id) },
       el("span", { class: "name" }, s.fields.title || "New conversation"),
-      el("span", { class: "sub" }, [mine(s) ? (s.fields.shared_with?.length ? `Shared with ${s.fields.shared_with.length}` : "Private") : `From ${nameOf(s.fields.owner)}`, when(lastOf(s))].join(" · "))))));
+      el("span", { class: "sub" }, [mine(s) ? (s.fields.shared_with?.length ? `Shared with ${s.fields.shared_with.length}` : "Private") : `From ${nameOf(s.fields.owner)}`, !mayAsk(s) && "read only", when(lastOf(s))].filter(Boolean).join(" · "))))));
     if (sessions.length === 0) $("sessions").append(el("li", { class: "quiet", style: "padding: var(--space-2)" }, "None yet."));
 
     $("title").textContent = now ? now.fields.title || "New conversation" : "New conversation";
@@ -768,19 +856,23 @@ const Rich = (() => {
     $("rename").hidden = !renaming;
     $("tray").hidden = !now || renaming;
     if (now) {
-      const others = now.fields.shared_with ?? [];
+      const { people: others, askers } = sharingOf(now);
       $("people").textContent = mine(now) ? (others.length ? `Shared with ${others.length}` : "Share") : `From ${nameOf(now.fields.owner)}`;
       $("people").setAttribute("aria-expanded", String(sheetOpen));
       $("sheet").hidden = !sheetOpen;
       $("sheet-label").textContent = mine(now) ? "Who else is in this conversation" : "In this conversation";
       $("owner-acts").hidden = !mine(now);
       const candidates = mine(now) ? Object.keys(me.people).filter((id) => id !== me.viewer.id) : peopleOf(now);
-      $("sharing").replaceChildren(...candidates.map((id) => el("li", null, mine(now)
-        ? el("label", null, el("input", { type: "checkbox", value: id, checked: others.includes(id), onchange: share }), me.people[id]?.name ?? "Somebody")
-        : el("span", null, nameOf(id), id === now.fields.owner ? " (started it)" : ""))));
+      const right = (id, which, on, text) => el("label", null, el("input", { type: "checkbox", value: id, "data-right": which, checked: on, onchange: share }), text);
+      $("sharing").replaceChildren(...candidates.map((id) => (mine(now)
+        ? el("li", { role: "group", "aria-label": me.people[id]?.name ?? "Somebody", "data-person": id },
+          el("span", { class: "who" }, me.people[id]?.name ?? "Somebody"),
+          el("span", { class: "rights" }, right(id, "read", others.includes(id), "Can read"), right(id, "ask", askers.includes(id), "Can also ask")))
+        : el("li", { "data-person": id }, el("span", { class: "who" }, nameOf(id)),
+          el("span", { class: "quiet" }, id === now.fields.owner ? "Started it, and pays for what is asked" : askers.includes(id) ? "Reads and asks" : "Reads")))));
       $("sheet-note").textContent = mine(now)
-        ? (candidates.length === 0 ? "Nobody else is in this forge yet." : "They read it and ask in it as themselves, each with their own provider.")
-        : "Each person asks as themselves, with their own provider.";
+        ? (candidates.length === 0 ? "Nobody else is in this forge yet." : "What they ask runs on your provider, so you pay for it. Their agent can do only what they may do themselves.")
+        : `Everything asked here runs on ${nameOf(now.fields.owner)}'s provider. Each person's agent can do only what that person may.`;
     }
 
     const shown = now ? runsOf(now) : [];
@@ -793,29 +885,70 @@ const Rich = (() => {
       el("p", null, now && !mine(now) ? `${nameOf(now.fields.owner)} shared this conversation with you.` : "A conversation is yours alone until you share it.")));
     if (pinned) scroll.scrollTop = scroll.scrollHeight;
 
-    $("no-provider").hidden = status.connected;
+    // Who pays: the viewer in a conversation of their own, and its owner in anybody else's. Only the viewer's
+    // own provider is theirs to be told about, so only that is ever said to be missing.
+    const pay = payOf(now);
+    const guest = !!now && !mine(now);
+    const asks = mayAsk(now);
+    $("no-provider").hidden = guest || status.connected !== false;
+    $("compose").hidden = !asks;
+    $("under").hidden = !asks;
+    $("read-only").hidden = asks;
+    $("read-only").textContent = asks ? "" : `${nameOf(now.fields.owner)} lets you read this conversation, not ask in it.`;
     if (!wideSet) $("wide").checked = !!status.wide;
     $("wide").disabled = !status.wide;
     $("wide-label").title = status.wide ? "" : "An admin of this forge has not let this app act in its other apps.";
-    $("via").textContent = status.connected && status.title ? `Paid with ${status.title}${status.mine ? "" : ", lent to this forge"}` : "";
+    const lets = now && mine(now) ? sharingOf(now).askers.length : 0;
+    $("via").textContent = guest
+      ? (pay?.payer ? `Runs here are paid for by ${me.people[pay.payer]?.name ?? "whoever keeps this conversation"}` : "")
+      : status.connected && status.title ? `Paid with ${status.title}${status.mine ? "" : ", lent to this forge"}${lets ? `, also for what ${lets === 1 ? nameOf(sharingOf(now).askers[0]) : `${lets} others`} ask${lets === 1 ? "s" : ""}` : ""}` : "";
+    if (guest && pay?.payer) $("via").dataset.payer = pay.payer;
+    else delete $("via").dataset.payer;
   }
   drawers.push(draw);
   draw();
   // A frame in a reply that grows as it loads keeps the end in view, if that is where the person is.
   new ResizeObserver(() => { const s = $("scroll"); if (s.scrollHeight - s.scrollTop - s.clientHeight < 200) s.scrollTop = s.scrollHeight; }).observe($("turns"));
 
-  async function share(event) {
-    const now = session();
-    if (!now) return;
-    $("sheet-error").hidden = true;
-    const people = [...$("sharing").querySelectorAll("input:checked")].map((box) => box.value);
+  // A change of who is in a conversation goes to the session, which may refuse it, and then to its thread, which
+  // is what has the runner show the runs to those people, take them from view, and let them ask.
+  async function tell(id) {
+    if (telling.has(id)) return;
+    telling.add(id);
     try {
-      // The runs follow: `keepReaders` says each of the viewer's own anew once the list has changed.
-      await molten.move("Session", now.id, "share", { people }, { optimistic: (f) => ({ ...f, shared_with: people }) });
+      for (let sent = null; wanted.has(id) && wanted.get(id) !== sent;) {
+        sent = wanted.get(id);
+        const { people, askers } = sent;
+        await molten.move("Session", id, "share", { people, askers }, { optimistic: (f) => ({ ...f, shared_with: people, askers }) });
+        await openThread(id).catch(() => {});
+        keep(await molten.agent.thread.share(id, { readers: people, askers }));
+      }
     } catch (error) {
-      event.target.checked = !event.target.checked;
       say($("sheet-error"), error);
+    } finally {
+      wanted.delete(id);
+      telling.delete(id);
+      keepThreads();
+      draw();
     }
+  }
+  function share(event) {
+    const now = session();
+    if (!now || !mine(now)) return;
+    $("sheet-error").hidden = true;
+    const { value: who, checked } = event.target;
+    const had = sharingOf(now);
+    const people = new Set(had.people);
+    const askers = new Set(had.askers);
+    if (event.target.dataset.right === "read") {
+      // Whoever does not read does not ask either.
+      if (checked) people.add(who);
+      else { people.delete(who); askers.delete(who); }
+    } else if (checked) { people.add(who); askers.add(who); }
+    else askers.delete(who);
+    wanted.set(now.id, { people: [...people], askers: [...askers] });
+    draw();
+    tell(now.id);
   }
 
   $("new").onclick = () => { pick(null); };
@@ -845,7 +978,9 @@ const Rich = (() => {
     const now = session();
     if (!now) return;
     sheetOpen = false;
-    molten.move("Session", now.id, "close", {}, { optimistic: (f) => ({ ...f, status: "Closed" }) }).catch((error) => say($("error"), error));
+    // Its thread closes after it, which takes its runs from everybody else's view.
+    molten.move("Session", now.id, "close", {}, { optimistic: (f) => ({ ...f, status: "Closed" }) })
+      .then(() => molten.agent.thread.close(now.id).then(keep, keepThreads), (error) => say($("error"), error));
   };
 
   const box = $("compose").text;
@@ -864,6 +999,7 @@ const Rich = (() => {
     $("error").hidden = true;
     box.value = "";
     fit();
+    if (!mayAsk(session())) return;
     try {
       const asked = await ask(text, session(), { wide: $("wide").checked && !!status.wide });
       current = asked.id;

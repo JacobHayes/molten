@@ -19,6 +19,8 @@ const state = {
   loaded: false,
   places: [],
   mayFound: false,
+  /** What this person asked the agent, in every place. */
+  turns: [],
   /** The pages of each app in the place on screen. */
   catalog: new Map(),
   /** Who was heard in the place on screen, and when. */
@@ -239,7 +241,10 @@ function frameContext(place, app, kind) {
   };
 }
 
-/** Have `container` hold exactly these frames, keeping the ones that are there already. */
+/**
+ * Have exactly these frames, keeping the ones that are there already. What comes back are slots: a frame that is
+ * taken out of the page and put back loads again, so a frame stays where it is and `patch` draws around it.
+ */
 function syncFrames(scope, wanted) {
   for (const [key, frame] of mounted) {
     if (key.startsWith(`${scope}|`) && !wanted.some((w) => `${scope}|${w.key}` === key)) {
@@ -252,10 +257,50 @@ function syncFrames(scope, wanted) {
     const key = `${scope}|${w.key}`;
     if (!mounted.has(key)) {
       const el = w.make();
+      el.dataset.kept = key;
       mounted.set(key, { el, unmount: w.mount(el) });
     }
-    return mounted.get(key).el;
+    return h("div", { "data-slot": key });
   });
+}
+
+/** Put each frame where its slot is, in something that is about to go into the page whole. */
+function fill(node) {
+  if (node.nodeType !== 1) return node;
+  for (const slot of node.querySelectorAll("[data-slot]")) slot.replaceWith(mounted.get(slot.dataset.slot).el);
+  return node;
+}
+
+const holdsFrame = (node) => node?.nodeType === 1 && (node.dataset.kept !== undefined || node.querySelector("[data-kept]") !== null);
+
+/** Make `parent` hold what `wanted` says, without moving a frame that is already where it should be. */
+function patch(parent, wanted) {
+  let cur = parent.firstChild;
+  for (const w of wanted) {
+    if (w.nodeType === 1 && w.dataset.slot) {
+      const kept = mounted.get(w.dataset.slot).el;
+      while (cur && cur !== kept && !holdsFrame(cur)) {
+        const next = cur.nextSibling;
+        cur.remove();
+        cur = next;
+      }
+      if (cur === kept) cur = cur.nextSibling;
+      else parent.insertBefore(kept, cur);
+    } else if (w.nodeType === 1 && w.querySelector("[data-slot]") && cur?.nodeType === 1 && cur.tagName === w.tagName && cur.className === w.className && cur.dataset.kept === undefined) {
+      patch(cur, [...w.childNodes]);
+      cur = cur.nextSibling;
+    } else if (cur && !holdsFrame(cur)) {
+      parent.replaceChild(fill(w), cur);
+      cur = w.nextSibling;
+    } else {
+      parent.insertBefore(fill(w), cur);
+    }
+  }
+  while (cur) {
+    const next = cur.nextSibling;
+    cur.remove();
+    cur = next;
+  }
 }
 
 function dropFrames(keep) {
@@ -274,7 +319,8 @@ function meMenu(place) {
   const link = state.shown.device;
   return h("details", { class: "menu" },
     h("summary", { class: "button", "aria-label": "You" }, h("span", { class: "face", style: `--hue:${hue(me())}` }, initials(name)), name),
-    h("div", { class: "sheet" },
+    h("div", { class: "sheet", "data-keep": "menu" },
+      state.notice && h("p", { class: "error", role: "alert" }, state.notice),
       form(({ name: next }) => sys.move("Place", place.id, "rename", { name: next }),
         h("div", { class: "row" }, h("label", { class: "grow" }, "Your name here", h("input", { name: "name", required: true, maxlength: 40, value: name })), h("button", null, "Save"))),
       h("button", { type: "button", onclick: (e) => attempt(async () => {
@@ -284,6 +330,9 @@ function meMenu(place) {
         state.shown.device = `${location.origin}${location.pathname}#device=${id}.${code}`;
       }, e.target) }, "Sign in another device"),
       link && [h("p", { class: "quiet" }, "Open this on the other device within ten minutes. It works once."), linkField(link)],
+      state.mayFound && form(({ title }) => found(title, name),
+        h("div", { class: "row" }, h("label", { class: "grow" }, "A new place", h("input", { name: "title", required: true, maxlength: 60, placeholder: "Its name" })), h("button", null, "Make it"))),
+      h("button", { type: "button", class: "plain", onclick: (e) => confirm(`Leave ${place.fields.title}? You will need an invite to come back.`) && attempt(() => sys.move("Place", place.id, "leave"), e.target) }, `Leave ${place.fields.title}`),
       h("button", { type: "button", class: "plain", onclick: () => session.leave().then(() => location.reload()) }, "Sign out")));
 }
 
@@ -326,12 +375,12 @@ function appTiles(place) {
 }
 
 function manage(place) {
-  const { members, names, invites = {}, apps, adding, refused } = place.fields;
+  const { members, names, invites = {}, apps, offered, adding, refused } = place.fields;
   const inviteLink = (code) => `${location.origin}${location.pathname}#join=${place.id}.${code}`;
   return h("details", { class: "manage", open: state.shown.manage, ontoggle: (e) => { state.shown.manage = e.target.open; } },
     h("summary", null, "Manage this place"),
     h("div", { class: "manage-body" },
-      h("section", { "data-manage": "invites" }, h("h3", null, "Invite somebody"),
+      h("section", { "data-manage": "invites", "data-keep": "invites" }, h("h3", null, "Invite somebody"),
         form(async ({ role }) => {
           const code = sys.newId();
           await sys.move("Place", place.id, "invite", { code, role });
@@ -340,14 +389,19 @@ function manage(place) {
         invites[state.shown.invite] && [h("p", { class: "quiet" }, "Send them this. It lets one person in, within a week."), linkField(inviteLink(state.shown.invite))],
         h("ul", null, Object.entries(invites).map(([code, invite]) => h("li", null, h("span", null, "Open invite, ", invite.role),
           h("button", { class: "plain", onclick: (e) => attempt(() => sys.move("Place", place.id, "revoke", { code }), e.target) }, "Take back"))))),
-      h("section", { "data-manage": "apps" }, h("h3", null, "Apps"),
-        form(({ app }) => sys.move("Place", place.id, "add_app", { app: app.trim() }),
-          h("div", { class: "row" }, h("label", { class: "grow" }, "The name an agent gave it", h("input", { name: "app", required: true, maxlength: 64, pattern: "[a-z][a-z0-9_-]*", autocapitalize: "none", placeholder: "chores" })), h("button", { disabled: adding !== null }, "Add"))),
+      h("section", { "data-manage": "apps", "data-keep": "apps" }, h("h3", null, "Apps"),
+        apps.length + offered.length === 0 && h("p", { class: "quiet" }, "Ask the agent to build one. It lands here by itself."),
         adding && h("p", { class: "quiet" }, `Adding ${adding}…`),
         refused && h("p", { class: "error" }, `${refused} belongs to another place.`),
-        h("ul", null, apps.map((app) => h("li", null, h("span", null, titled(app)),
-          h("button", { class: "plain", onclick: (e) => attempt(() => sys.move("Place", place.id, "remove_app", { app }), e.target) }, "Remove"))))),
-      h("section", { "data-manage": "people" }, h("h3", null, "People"),
+        h("ul", null,
+          apps.map((app) => h("li", null, h("span", null, titled(app)),
+            h("button", { class: "plain", onclick: (e) => attempt(() => sys.move("Place", place.id, "remove_app", { app }), e.target) }, "Remove"))),
+          offered.map((app) => h("li", { "data-offered": app }, h("span", { class: "quiet" }, titled(app), ", not in this place"),
+            h("button", { disabled: adding !== null, onclick: (e) => attempt(() => sys.move("Place", place.id, "add_app", { app }), e.target) }, "Add")))),
+        // Whoever owns the install may name an app that an agent of their own deployed. Nobody else names one.
+        state.mayFound && form(({ app }) => sys.move("Place", place.id, "offer", { app: app.trim() }),
+          h("div", { class: "row" }, h("label", { class: "grow" }, "An app deployed from outside, by name", h("input", { name: "app", required: true, maxlength: 64, pattern: "[a-z][a-z0-9_-]*", autocapitalize: "none" })), h("button", null, "Offer")))),
+      h("section", { "data-manage": "people", "data-keep": "people" }, h("h3", null, "People"),
         h("ul", null, Object.keys(members).map((id) => h("li", null, h("span", null, names[id]),
           h("span", { class: "row" },
             h("select", { "aria-label": `Role of ${names[id]}`, onchange: (e) => attempt(() => sys.move("Place", place.id, "set_role", { who: id, role: e.target.value })) },
@@ -365,8 +419,9 @@ function homeScreen(place) {
       h("section", null, h("h2", null, "People"), h("div", { class: "people", "data-people": true }, people(place))),
       widgets.length > 0 && h("section", null, h("h2", null, "At a glance"), h("div", { class: "grid", "data-widgets": true }, widgets)),
       h("section", null, h("h2", null, "Apps"),
-        apps.length > 0 ? h("div", { class: "grid" }, apps) : h("p", { class: "empty" }, isAdmin(place) ? "No apps yet. Have an agent build one, then add it below." : "No apps in this place yet.")),
+        apps.length > 0 ? h("div", { class: "grid" }, apps) : h("p", { class: "empty" }, "No apps yet. Ask the agent below to build one.")),
       isAdmin(place) && manage(place)),
+    agentBar(place, null),
   ];
 }
 
@@ -393,7 +448,54 @@ function appScreen(place, r) {
     h("header", { class: "bar" }, h("a", { class: "button plain", href: `#/p/${place.id}`, "aria-label": "Home" }, "←"), h("h1", null, titled(r.app)),
       h("nav", { class: "tabs grow" }, tabs.length > 1 && tabs.map((t) => h("a", { href: `#/p/${place.id}/${r.app}${t.name ? `/${t.name}` : ""}`, "aria-current": (t.name ?? undefined) === r.page ? "page" : null }, t.title)))),
     stage,
+    agentBar(place, r.app),
   ];
+}
+
+// ---- The agent
+
+/** The conversation that goes on in a place: the one this browser started last, or else the person's latest. */
+function chatOf(place) {
+  const here = state.turns.filter((t) => t.fields.place === place.id).sort((a, b) => b.fields.created - a.fields.created);
+  return localStorage.getItem(`molten.chat.${place.id}`) ?? here[0]?.fields.chat ?? sys.newId();
+}
+
+function turnView(turn) {
+  const { status, text, steps = [], reply } = turn.fields;
+  const said = (step) => [step.tool.replace(/_/g, " "), step.app && ` ${step.app}`, step.said && `: ${step.said}`].filter(Boolean).join("");
+  return h("article", { class: "turn", "data-turn": status },
+    h("p", { class: "asked" }, text),
+    steps.length > 0 && h("ul", { class: "steps" }, steps.map((step) =>
+      h("li", { "data-outcome": step.outcome }, step.outcome === "refused" ? "Not allowed: " : step.outcome === "failed" ? "Did not work: " : "", said(step)))),
+    status === "Asked" && h("p", { class: "quiet" }, "Waiting for the agent…"),
+    status === "Running" && h("p", { class: "quiet" }, "Working…"),
+    status === "Done" && h("p", { class: "reply" }, reply),
+    status === "Failed" && h("p", { class: "error" }, reply));
+}
+
+/** The box to talk to the agent from, on every screen of a place, and above it what was said. */
+function agentBar(place, app) {
+  const chat = chatOf(place);
+  const turns = state.turns.filter((t) => t.fields.place === place.id && t.fields.chat === chat).sort((a, b) => a.fields.created - b.fields.created);
+  const busy = turns.some((t) => t.fields.status === "Asked" || t.fields.status === "Running");
+  const log = state.shown.agent && turns.length > 0 && h("div", { class: "turns", "data-turns": true }, turns.map(turnView));
+  return h("footer", { class: "agent", "data-keep": "agent" },
+    log,
+    h("form", { onsubmit: (e) => {
+      e.preventDefault();
+      const text = e.target.ask.value.trim();
+      if (!text) return;
+      e.target.reset();
+      localStorage.setItem(`molten.chat.${place.id}`, chat);
+      state.shown.agent = true;
+      const fields = { place: place.id, chat, app: app ?? "", text };
+      sys.move("Turn", sys.newId(), "ask", fields, { optimistic: { ...fields, status: "Asked", steps: [], reply: "", created: Date.now() } })
+        .catch((error) => { state.notice = words(error); render(); });
+    } },
+      h("input", { name: "ask", maxlength: 4000, autocomplete: "off", placeholder: app ? `Ask the agent about ${titled(app)}, or to change it` : "Ask the agent to build or change something", "aria-label": "Ask the agent" }),
+      h("button", { class: "primary", disabled: busy }, "Ask"),
+      turns.length > 0 && h("button", { type: "button", class: "plain", "aria-expanded": String(!!state.shown.agent), onclick: () => { state.shown.agent = !state.shown.agent; render(); } }, state.shown.agent ? "Hide" : `Show (${turns.length})`),
+      turns.length > 0 && !busy && h("button", { type: "button", class: "plain", onclick: () => { localStorage.setItem(`molten.chat.${place.id}`, sys.newId()); render(); } }, "New")));
 }
 
 // ---- Drawing
@@ -418,17 +520,19 @@ function show(scope, nodes) {
   if (!scope) attend(null);
   // What somebody is typing, and the menu they have open, outlive a redraw that another person's move set off.
   const typing = document.activeElement?.matches?.("input, select") && document.activeElement;
-  const where = typing && { name: typing.name, section: typing.closest("[data-manage]")?.dataset.manage, value: typing.value, menu: !!typing.closest(".menu") };
+  const where = typing && { name: typing.name, keep: typing.closest("[data-keep]")?.dataset.keep, value: typing.value };
   const menuOpen = document.querySelector(".menu")?.open;
-  $app.replaceChildren(...nodes.flat(Infinity).filter(Boolean));
+  patch($app, nodes.flat(Infinity).filter(Boolean));
   if (menuOpen && document.querySelector(".menu")) document.querySelector(".menu").open = true;
-  if (where?.name) {
-    const again = document.querySelector(`${where.menu ? ".menu" : where.section ? `[data-manage="${where.section}"]` : "main"} [name="${where.name}"]`);
+  if (where?.name && where.keep) {
+    const again = document.querySelector(`[data-keep="${where.keep}"] [name="${where.name}"]`);
     if (again) {
       again.value = where.value;
       again.focus();
     }
   }
+  const turns = document.querySelector("[data-turns]");
+  if (turns) turns.scrollTop = turns.scrollHeight;
 }
 
 async function boot() {
@@ -441,21 +545,31 @@ async function boot() {
     state.notice = "This link does not sign anyone in. It may have been used, or have run out.";
   }
   sys = MoltenBridge.create(host.serve({ app: "molten", hello: async () => ({ app: "molten", viewer: { id: me() } }) }));
+  // Whether this person owns the install, which is what lets them make places. It is asked again when their
+  // places change, since claiming the install is what makes the first one.
+  const askOwner = () => sys.can([{ record: "Place", move: "found", input: { title: "x", name: "x" } }]).then(([found_]) => {
+    if (state.mayFound === found_.allowed) return;
+    state.mayFound = found_.allowed;
+    render();
+  }).catch(() => {});
   sys.watch("Place", (rows) => {
+    askOwner();
     // A token for an app carries the role its holder had when it was made. A new role takes a new token.
     for (const now of rows) {
       const was = placeOf(now.id);
-      if (was && was.fields.members[me()] !== now.fields.members[me()]) now.fields.apps.forEach((app) => session.forget(app));
+      if (was && was.fields.members[me()] !== now.fields.members?.[me()]) was.fields.apps.forEach((app) => session.forget(app));
     }
-    state.places = rows.filter((p) => !p.pending).sort((a, b) => a.fields.title.localeCompare(b.fields.title));
+    state.places = rows.filter((p) => !p.pending && p.fields.members?.[me()]).sort((a, b) => a.fields.title.localeCompare(b.fields.title));
     state.loaded = true;
     render();
     lookAtApps();
   });
-  sys.can([{ record: "Place", move: "found", input: { title: "x", name: "x" } }]).then(([found_]) => {
-    state.mayFound = found_.allowed;
+  sys.watch("Turn", (rows) => {
+    state.turns = rows;
     render();
-  }).catch(() => {});
+    // An app that the agent built or changed is in the place before its turn says so.
+    lookAtApps();
+  });
   addEventListener("hashchange", () => { state.notice = null; render(); lookAtApps(); });
   document.addEventListener("visibilitychange", lookAtApps);
   setInterval(lookAtApps, 5_000);

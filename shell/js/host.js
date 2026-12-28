@@ -15,7 +15,9 @@ function check(what, pattern, value) {
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const row = (r) => ({ id: r.id, position: r.position ?? 0, fields: r.fields });
+// A record of which the viewer may read nothing comes without fields that are its own.
+const readable = (fields) => fields && Object.keys(fields).some((name) => name !== "created" && name !== "updated");
+const row = (r) => ({ id: r.id, position: r.position ?? 0, fields: readable(r.fields) ? r.fields : null });
 const at = (record, id) => `tdata/${record}('${encodeURIComponent(id)}')`;
 
 export class Host {
@@ -74,7 +76,7 @@ export class Host {
       list: ({ record, query }) => this.#list(app, check("the record", RECORD, record), query ?? {}),
       watch: ({ record, sub }) => {
         const feed = this.#feed(app, check("the record", RECORD, record));
-        subs.set(sub, feed.subscribe((rows) => emit({ sub, rows })));
+        subs.set(sub, feed.subscribe((rows, gone = []) => emit({ sub, rows, gone })));
       },
       unwatch: ({ sub }) => subs.get(sub)?.(),
       move: (args) => this.#move(app, args),
@@ -119,7 +121,9 @@ export class Host {
       try {
         const made = row(await this.request(app, "POST", path, { body: input ?? {}, key: check("the key", ID, key) }));
         // Everything in this browser that watches the type sees it now, not when the feed comes round.
-        this.#feeds.get(`${app}/${record}`)?.take([made]);
+        const feed = this.#feeds.get(`${app}/${record}`);
+        if (made.fields) feed?.take([made]);
+        else feed?.drop([made.id]);
         return made;
       } catch (error) {
         // No answer, or the node could not reach its database: the same key makes the move at most once.
@@ -180,9 +184,28 @@ class Feed {
     };
   }
 
+  /** Records that are no longer there for the viewer. */
+  drop(ids) {
+    const gone = ids.filter((id) => this.#rows.delete(id));
+    if (this.#loaded && gone.length > 0) for (const fn of this.#subs) fn([], gone);
+  }
+
+  /** Every record there is for the viewer now. */
+  async #all(get) {
+    const all = [];
+    let page = `tdata/${this.#record}?$top=500`;
+    while (page) {
+      const said = await get(page);
+      all.push(...said.rows.map(row).filter((r) => r.fields));
+      page = said.next ? `tdata/${this.#record}${said.next}&$top=500` : null;
+    }
+    return all;
+  }
+
   /** Take records as they were read. Those that are news go to everyone who watches, once the type is loaded. */
   take(rows) {
-    const changed = rows.filter((r) => !this.#rows.has(r.id) || r.position > this.#rows.get(r.id).position);
+    this.drop(rows.filter((r) => !r.fields).map((r) => r.id));
+    const changed = rows.filter((r) => r.fields && (!this.#rows.has(r.id) || r.position > this.#rows.get(r.id).position));
     for (const r of changed) this.#rows.set(r.id, r);
     if (this.#loaded && changed.length > 0) for (const fn of this.#subs) fn(changed);
   }
@@ -197,13 +220,7 @@ class Feed {
         if (after === null) {
           // The place in the feed first, then the records: what changes in between comes with the feed.
           const start = await get(`tdata/$events?set=${this.#record}&timeout_ms=0`);
-          let page = `tdata/${this.#record}?$top=500`;
-          const all = [];
-          while (page) {
-            const said = await get(page);
-            all.push(...said.rows.map(row));
-            page = said.next ? `tdata/${this.#record}${said.next}&$top=500` : null;
-          }
+          const all = await this.#all(get);
           after = start.after;
           this.take(all);
           this.#loaded = true;
@@ -214,8 +231,14 @@ class Feed {
         const said = await get(`tdata/$events?set=${this.#record}&after=${after}`);
         after = said.after;
         if (said.rows.length > 0) this.take(said.rows.map(row));
-        // A gateway with no room to hold the request answers at once. Do not ask it in a tight loop.
-        else if (Date.now() - asked < 1000) await sleep(1000);
+        else {
+          // Nothing the viewer may read has changed. A record that they may no longer read says nothing of it
+          // here, so look at which are still there.
+          const there = new Set((await this.#all(get)).map((r) => r.id));
+          this.drop([...this.#rows.keys()].filter((id) => !there.has(id)));
+          // A gateway with no room to hold the request answers at once. Do not ask it in a tight loop.
+          if (Date.now() - asked < 1000) await sleep(1000);
+        }
         wait = 500;
       } catch (error) {
         if (signal.aborted) return;

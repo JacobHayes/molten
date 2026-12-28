@@ -8,10 +8,12 @@
 // pass it gave that window's first page when it came in. A page that the frame went on to afterwards has the
 // window but not the pass.
 
-const frames = new Map(); // contentWindow -> { transport, pass, entered }
+const frames = new Set(); // { iframe, transport, pass, entered }
 
 addEventListener("message", async (event) => {
-  const frame = frames.get(event.source);
+  // A frame has its window only while it is in the page, so the window is looked up when a message comes.
+  let frame = null;
+  for (const one of frames) if (one.iframe.contentWindow === event.source) frame = one;
   const m = event.data;
   if (!frame || !m || m.molten !== 1) return;
   if (m.enter === true) {
@@ -43,12 +45,12 @@ export function mountFrame(container, host, ctx, { page, title, onResize }) {
   const transport = host.serve({ ...ctx, extra: { resize: ({ height }) => onResize?.(Math.max(60, Math.min(Number(height) || 0, 640))) } });
   transport.onEvent((event) => iframe.contentWindow?.postMessage({ molten: 1, event }, "*"));
 
-  let window_ = null;
+  const frame = { iframe, transport, pass: MoltenBridge.randomId(), entered: false };
   let gone = false;
   const unmount = () => {
     gone = true;
     transport.close();
-    if (window_) frames.delete(window_);
+    frames.delete(frame);
     iframe.remove();
   };
   const say = (text) => {
@@ -66,9 +68,8 @@ export function mountFrame(container, host, ctx, { page, title, onResize }) {
   host.page(ctx.app, page).then((html) => {
     if (gone) return;
     iframe.srcdoc = html;
+    frames.add(frame);
     container.append(iframe);
-    window_ = iframe.contentWindow;
-    frames.set(window_, { transport, pass: MoltenBridge.randomId(), entered: false });
   }, () => { if (!gone) say("This page could not be opened."); });
   return unmount;
 }

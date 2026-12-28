@@ -53,6 +53,8 @@
     function take(record, rows) {
       for (const w of watchers.get(record) ?? []) {
         for (const row of rows) {
+          // An answer that shows nothing of the record: the move took the viewer's own reading of it away.
+          if (!row.fields) { w.rows.delete(row.id); continue; }
           const had = w.rows.get(row.id);
           if (!had || row.position >= had.position) w.rows.set(row.id, row);
         }
@@ -72,6 +74,8 @@
         const watcher = { rows: new Map(), draw, loaded: false };
         of(watchers, record, () => new Set()).add(watcher);
         handlers.set(sub, (event) => {
+          // Records that are gone, or that the viewer may no longer read.
+          for (const id of event.gone ?? []) watcher.rows.delete(id);
           for (const row of event.rows) {
             const had = watcher.rows.get(row.id);
             if (!had || row.position >= had.position) watcher.rows.set(row.id, row);

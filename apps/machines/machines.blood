@@ -242,7 +242,8 @@ pub enum JobKind { Exec, Read, Write }
 
 // One thing asked of a machine. `what` is the command for `Exec` and the file's path for `Read` and `Write`, and
 // `text` is what `Write` puts in the file. `output` is the end of what the command wrote, or the file that was
-// read, and `cut` says that there was more. `exit` is how the command ended, and -1 before it has.
+// read, and `cut` says that there was more. `exit` is how the command ended, and -1 before it has. `reason` is what
+// an agent said it asks this for, in a sentence, for whoever answers it. `started` is when a machine took it up.
 @derive(temper.Entity)
 @temper.timer(name: "patience", action: "stall")
 pub struct Job {
@@ -262,50 +263,75 @@ pub struct Job {
     pub note: String,
     pub stopping: bool,
     pub tails: i64,
+    @temper.initial("")
+    pub reason: String,
+    @temper.initial(None)
+    pub started: Option<Time>,
 }
 
 @derive(temper.Transitions)
 impl Job {
-    // Run a shell command in a workspace: `workspace` is the id of a Workspace record that is Open. Read the record afterwards for `status`, `exit` and `output`.
+    // Run a shell command in a workspace: `workspace` is the id of a Workspace record that is Open. `reason` is one sentence on what it is for, which the person who answers reads beside the command. Read the record afterwards for `status`, `exit` and `output`.
     @temper.action
-    pub fn exec(workspace: String, command: String, ctx: temper.Context) -> Job {
+    pub fn exec(workspace: String, command: String, reason: Option<String>, ctx: temper.Context) -> Job {
         if workspace == "" || len(workspace) > 96 || command == "" || len(command) > 2000 {
             fail "Say which workspace, and a command of 1 to 2000 characters."
+        }
+        let why = match reason {
+            Some(said) => said,
+            None => "",
+        }
+        if len(why) > 400 {
+            fail "Say what it is for in 400 characters or fewer."
         }
         let waits = ctx.is_agent()
         if !waits {
             temper.arm_timer("patience", seconds(30))
         }
-        Job { status: if waits { JobStatus.Waiting } else { JobStatus.Queued }, workspace: workspace, kind: JobKind.Exec, what: command, text: "", asker: ctx.user(), by_agent: waits, answered_by: None, output: "", cut: false, exit: -1, note: if waits { "Waiting for a person to say yes. Read this job again for what came of it." } else { "" }, stopping: false, tails: 0 }
+        Job { status: if waits { JobStatus.Waiting } else { JobStatus.Queued }, workspace: workspace, kind: JobKind.Exec, what: command, text: "", asker: ctx.user(), by_agent: waits, answered_by: None, output: "", cut: false, exit: -1, note: if waits { "Waiting for a person to say yes. Read this job again for what came of it." } else { "" }, stopping: false, tails: 0, reason: why, started: None }
     }
 
     // Read a text file of a workspace, by its path within the folder. `output` is what it holds.
     @temper.action
-    pub fn read(workspace: String, path: String, ctx: temper.Context) -> Job {
+    pub fn read(workspace: String, path: String, reason: Option<String>, ctx: temper.Context) -> Job {
         if workspace == "" || len(workspace) > 96 || path == "" || len(path) > 400 {
             fail "Say which workspace, and a path of 1 to 400 characters."
+        }
+        let why = match reason {
+            Some(said) => said,
+            None => "",
+        }
+        if len(why) > 400 {
+            fail "Say what it is for in 400 characters or fewer."
         }
         let waits = ctx.is_agent()
         if !waits {
             temper.arm_timer("patience", seconds(30))
         }
-        Job { status: if waits { JobStatus.Waiting } else { JobStatus.Queued }, workspace: workspace, kind: JobKind.Read, what: path, text: "", asker: ctx.user(), by_agent: waits, answered_by: None, output: "", cut: false, exit: -1, note: if waits { "Waiting for a person to say yes. Read this job again for what came of it." } else { "" }, stopping: false, tails: 0 }
+        Job { status: if waits { JobStatus.Waiting } else { JobStatus.Queued }, workspace: workspace, kind: JobKind.Read, what: path, text: "", asker: ctx.user(), by_agent: waits, answered_by: None, output: "", cut: false, exit: -1, note: if waits { "Waiting for a person to say yes. Read this job again for what came of it." } else { "" }, stopping: false, tails: 0, reason: why, started: None }
     }
 
     // Write a text file of a workspace, whole, by its path within the folder.
     @temper.action
-    pub fn write(workspace: String, path: String, text: String, ctx: temper.Context) -> Job {
+    pub fn write(workspace: String, path: String, text: String, reason: Option<String>, ctx: temper.Context) -> Job {
         if workspace == "" || len(workspace) > 96 || path == "" || len(path) > 400 {
             fail "Say which workspace, and a path of 1 to 400 characters."
         }
         if len(text) > 8000 {
             fail "A file that is written this way has 8000 characters at most."
         }
+        let why = match reason {
+            Some(said) => said,
+            None => "",
+        }
+        if len(why) > 400 {
+            fail "Say what it is for in 400 characters or fewer."
+        }
         let waits = ctx.is_agent()
         if !waits {
             temper.arm_timer("patience", seconds(30))
         }
-        Job { status: if waits { JobStatus.Waiting } else { JobStatus.Queued }, workspace: workspace, kind: JobKind.Write, what: path, text: text, asker: ctx.user(), by_agent: waits, answered_by: None, output: "", cut: false, exit: -1, note: if waits { "Waiting for a person to say yes. Read this job again for what came of it." } else { "" }, stopping: false, tails: 0 }
+        Job { status: if waits { JobStatus.Waiting } else { JobStatus.Queued }, workspace: workspace, kind: JobKind.Write, what: path, text: text, asker: ctx.user(), by_agent: waits, answered_by: None, output: "", cut: false, exit: -1, note: if waits { "Waiting for a person to say yes. Read this job again for what came of it." } else { "" }, stopping: false, tails: 0, reason: why, started: None }
     }
 
     // A person says yes to exactly what the record says.
@@ -362,6 +388,7 @@ impl Job {
             fail "This is not waiting for a machine."
         }
         self.status = JobStatus.Running
+        self.started = Some(ctx.now())
         temper.arm_timer("patience", seconds(90))
     }
 
@@ -447,6 +474,6 @@ impl Job {
 
     @temper.step_rule("What was asked, by whom and where, stays as it was.")
     pub fn asked_stays(before: Job, after: Job) -> bool {
-        after.asker == before.asker && after.by_agent == before.by_agent && after.workspace == before.workspace && after.kind == before.kind && after.what == before.what && after.text == before.text
+        after.asker == before.asker && after.by_agent == before.by_agent && after.workspace == before.workspace && after.kind == before.kind && after.what == before.what && after.text == before.text && after.reason == before.reason
     }
 }

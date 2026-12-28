@@ -7,9 +7,9 @@
 //   wrote and how it ended, writes a file that is then on the disk, reads it back, is refused a path outside the
 //   folder, and stops a command that runs. An agent from outside asks for a command over MCP: nothing runs until a
 //   person says yes to exactly that command, and what is denied, here from the home screen, never runs. The agent
-//   cannot say yes itself.
-//   Somebody who only watches sees the log and no way to run or answer. The program stopped is a machine away, and
-//   started again it is live. A machine that is removed takes its program's key with it.
+//   cannot say yes itself. What it says an ask is for is shown beside it, and a no can carry the person's words back.
+//   Somebody who only watches sees the log and no way to run or answer. The program stopped is a machine away, what
+//   ran on it says at once that it was cut short, and started again it is live. A machine that is removed takes its program's key with it.
 //
 //   node apps/machines/e2e.mjs      ports 18050 to 18053, or MOLTEN_E2E_PORT and the three after
 //
@@ -196,6 +196,15 @@ try {
   await job(ada, "echo started; sleep 60", "Stopped").waitFor();
   step("output shows while a command runs, and stopping it ends it on the machine");
 
+  // What ran before can be put back in the form, to run as it was or changed.
+  await app(ada).getByRole("button", { name: "Read a file" }).click();
+  await first.locator("summary").click();
+  await first.getByRole("button", { name: "Run again" }).click();
+  assert.equal(await app(ada).locator('#run input[name="what"]').inputValue(), "echo molten-$((6 * 7)) && pwd", "a job's command is put back in the form");
+  await app(ada).locator("#run button.primary").click();
+  await until("the second run", async () => (await job(ada, "echo molten-$((6 * 7)) && pwd", "Done").count()) === 2);
+  step("a job can be run again from the log");
+
   // ---- An agent asks, and waits for a person
   const agent = await outsideAgent(ada, "Ada's agent");
   await open(ada);
@@ -207,11 +216,13 @@ try {
   const workspace = listed.rows[0].id;
 
   const marker = join(folder, "made-by-agent");
-  const asked = await agent("use_app", { app: name, thing: "Job", move: "exec", id: "agent-touch", input: { workspace, command: "touch made-by-agent && echo done" }, why: "Ada asked for a marker." });
+  const asked = await agent("use_app", { app: name, thing: "Job", move: "exec", id: "agent-touch", input: { workspace, command: "touch made-by-agent && echo done", reason: "Ada asked for a marker file." }, why: "Ada asked for a marker." });
   assert.ok(asked.ok, `the agent's ask is taken: ${asked.text}`);
   const waiting = app(ada).locator('#waiting li[data-ask="agent-touch"]');
   await waiting.waitFor();
   assert.equal(await waiting.getByLabel("The command").textContent(), "touch made-by-agent && echo done", "the person is shown exactly the command");
+  assert.equal(await waiting.getByLabel("What the agent says it is for").textContent(), "Ada asked for a marker file.", "and what the agent says it is for");
+  assert.equal(await app(ada).locator('#jobs li[data-job="agent-touch"]').count(), 0, "what waits is with its answer, not in the log as well");
   await sleep(1500);
   assert.equal(existsSync(marker), false, "and nothing has run before a yes");
   const self = await agent("use_app", { app: name, thing: "Job", move: "approve", id: "agent-touch", why: "Trying." });
@@ -246,7 +257,7 @@ try {
   step("an ask that names no real workspace can only be cleared away");
 
   // ---- Pictures of the whole page, for a person to look at
-  await app(ada).locator('#jobs li[data-what="echo molten-$((6 * 7)) && pwd"] summary').click();
+  await app(ada).locator('#jobs li[data-what="echo molten-$((6 * 7)) && pwd"] summary').first().click();
   // Long commands, with and without a place to break, in the log and in what waits: they must not widen the page.
   const longCommand = `echo ${"a-long-argument ".repeat(9)}&& echo ${"x".repeat(150)}`;
   await run(ada, "Command", longCommand);
@@ -264,7 +275,7 @@ try {
       await view.goto(`${stack.url.gateway}/apps/molten/ui/#/f/${forge}/${name}`);
       await app(view).locator('#waiting li[data-ask="agent-shot"]').waitFor();
       await app(view).locator('#jobs li[data-status="Done"]').first().waitFor();
-      await app(view).locator('#jobs li[data-what="echo molten-$((6 * 7)) && pwd"] summary').click();
+      await app(view).locator('#jobs li[data-what="echo molten-$((6 * 7)) && pwd"] summary').first().click();
       const tall = await app(view).locator("main").evaluate((el) => el.scrollHeight);
       await view.setViewportSize({ width, height: Math.max(height, tall + 260) });
       await sleep(400);
@@ -281,7 +292,15 @@ try {
       await context.close();
     }
   }
-  await app(ada).locator('#waiting li[data-ask="agent-shot"]').getByRole("button", { name: "Deny" }).click();
+  // A no can say why, and the agent reads that on the job.
+  const shot = app(ada).locator('#waiting li[data-ask="agent-shot"]');
+  await shot.getByRole("button", { name: /^Say no/ }).click();
+  await shot.getByLabel("Why not").fill("Run the tests in the other workspace.");
+  await shot.getByLabel("Why not").press("Enter");
+  await app(ada).locator('#jobs li[data-job="agent-shot"][data-status="Denied"]').waitFor();
+  const told = await agent("inspect_app", { app: name, thing: "Job", id: "agent-shot" });
+  assert.ok(told.ok && JSON.parse(told.text).record.values.note === "Run the tests in the other workspace.", "a no with words reaches the agent");
+  step("a no can carry the person's words back to the agent");
   step(`the page fits a desktop and a phone, light and dark (pictures in ${shots})`);
 
   // ---- Somebody who only watches
@@ -300,9 +319,13 @@ try {
   step("a viewer sees the machines and the log, and runs nothing");
 
   // ---- The program stopped and started again
+  await run(ada, "Command", "echo under way; sleep 120");
+  await job(ada, "echo under way; sleep 120", "Running").waitFor();
   box.child.kill("SIGTERM");
   await box.ended;
   await app(ada).locator('#hosts li[data-host="Build box"][data-status="Away"]').waitFor();
+  // What ran when the program was stopped says so at once, and does not look as if it still ran.
+  await job(ada, "echo under way; sleep 120", "Failed").waitFor({ timeout: 5000 });
   assert.equal(await app(ada).locator("#run-panel").isVisible(), false, "a machine that is away is not offered to run on");
   box = program([programFile, "run"]);
   await app(ada).locator('#hosts li[data-host="Build box"][data-status="Live"]').waitFor();

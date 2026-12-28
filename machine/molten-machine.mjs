@@ -175,7 +175,8 @@ export function startMachine(config, { log = (line) => console.log(`${stamp()} $
     for (let wait = 1000; !stopping.signal.aborted; wait = Math.min(wait * 2, 60_000)) {
       const said = await call("POST", `tdata/Host('${config.host}')/App.join`, about(config.name)).catch((error) => {
         if (error instanceof Ended) throw error;
-        return { ok: false, why: error.message };
+        // Nothing answered there at all: say where, since a mistyped address is the usual reason.
+        return { ok: false, why: error.message === "fetch failed" ? `nothing answers at ${config.url}` : error.message };
       });
       if (said.ok) return said.body.fields;
       log(`${config.title}: could not join (${said.why}). Trying again in ${Math.round(wait / 1000)} s.`);
@@ -213,7 +214,7 @@ export function startMachine(config, { log = (line) => console.log(`${stamp()} $
       const env = { ...process.env, NO_COLOR: "1", TERM: "dumb" };
       delete env.FORCE_COLOR;
       const child = spawn(command, { cwd: folder, env, shell: true, detached: process.platform !== "win32", stdio: ["ignore", "pipe", "pipe"] });
-      const job = { child, late: false };
+      const job = { child, late: false, halted: false };
       running.set(id, job);
       let all = "";
       let cut = false;
@@ -245,7 +246,7 @@ export function startMachine(config, { log = (line) => console.log(`${stamp()} $
         clearTimeout(limit);
         running.delete(id);
         if (job.late) all += `\n[ended by molten-machine after ${config.timeout ?? 600} seconds]`;
-        over({ exit: code ?? 128 + (constants.signals[signal] ?? 0), ...now() });
+        over({ exit: code ?? 128 + (constants.signals[signal] ?? 0), halted: job.halted, ...now() });
       });
     });
   }
@@ -260,9 +261,14 @@ export function startMachine(config, { log = (line) => console.log(`${stamp()} $
       if (!existsSync(folder) || !statSync(folder).isDirectory()) throw new Error("The workspace's folder is not there on the machine.");
       if (kind === "Exec") {
         log(`${config.title}: runs in ${folder}: ${what}`);
-        const ran = await exec(row.id, folder, what);
+        const { halted, ...ran } = await exec(row.id, folder, what);
         log(`${config.title}: ended with ${ran.exit}: ${what}`);
-        await move("Job", row.id, "finish", ran);
+        // What this program ended because it was stopped itself did not end by its own doing, and says so. What it
+        // wrote until then is kept.
+        if (halted) {
+          await move("Job", row.id, "tail", { output: ran.output, cut: ran.cut }).catch(() => {});
+          await move("Job", row.id, "fault", { why: "The machine's program was stopped while this ran." });
+        } else await move("Job", row.id, "finish", ran);
       } else if (kind === "Read") {
         const file = within(folder, what);
         if (!existsSync(file) || !statSync(file).isFile()) throw new Error("There is no such file in the workspace.");
@@ -285,14 +291,23 @@ export function startMachine(config, { log = (line) => console.log(`${stamp()} $
   }
 
   const taken = new Set();
+  let leaving = false;
+  const working = new Set(); // what is being worked on, each a promise
   async function jobs(rows) {
     for (const row of rows) {
       const { status: at, workspace, stopping: asked } = row.fields ?? {};
       if (at === "Running" && asked && running.has(row.id)) end(running.get(row.id));
-      if (at !== "Queued" || !workspaces.has(workspace) || status !== "Live" || taken.has(row.id)) continue;
+      // A job of this machine that is called running and that this program never took was left by a run of the
+      // program that ended without a word. Nobody is at it any more, and whoever watches is told at once.
+      if (at === "Running" && workspaces.has(workspace) && !taken.has(row.id)) {
+        taken.add(row.id);
+        move("Job", row.id, "fault", { why: "The machine's program was restarted while this ran." }).catch(() => {});
+      }
+      if (at !== "Queued" || !workspaces.has(workspace) || status !== "Live" || leaving || taken.has(row.id)) continue;
       taken.add(row.id);
       // Each job runs beside the others, so a long one holds nothing up.
-      work(row).catch((error) => { if (error instanceof Ended) finish(error.message); else log(`${config.title}: ${error.message}`); });
+      const doing = work(row).catch((error) => { if (error instanceof Ended) finish(error.message); else log(`${config.title}: ${error.message}`); }).finally(() => working.delete(doing));
+      working.add(doing);
     }
   }
 
@@ -344,9 +359,14 @@ export function startMachine(config, { log = (line) => console.log(`${stamp()} $
     /** End what runs, say that the machine is going, and stop. */
     async stop() {
       if (stopping.signal.aborted) return;
-      const going = status === "Live" ? move("Host", config.host, "leave").catch(() => null) : null;
-      await going;
+      // What runs is ended and said to have been, before the machine says it is going. Not for longer than a
+      // command gets to end after it was told to.
+      leaving = true;
+      for (const job of running.values()) { job.halted = true; end(job); }
+      await Promise.race([Promise.allSettled([...working]), sleep(5000)]);
+      await move("Host", config.host, "leave").catch(() => null);
       finish();
+      log(`${config.title}: stopped.${status === null ? "" : " Start it again with `run`."}`);
     },
   };
 }
@@ -392,11 +412,15 @@ async function main(args) {
     const [url, code] = said.rest;
     if (!url || !code) throw new Error(USAGE);
     const folders = (said.folders.length > 0 ? said.folders : [process.cwd()]).map((path) => {
-      const full = resolve(path);
+      // A folder that is named from the home folder, where the shell was kept from saying which that is.
+      const full = resolve(path === "~" || path.startsWith("~/") ? join(homedir(), path.slice(1)) : path);
       if (!existsSync(full) || !statSync(full).isDirectory()) throw new Error(`${full} is not a folder.`);
       return { path: realpathSync(full), title: basename(full) || full };
     });
-    const config = { url: new URL(url).origin, ...readCode(code), folders, title: "This machine", ...(said.name ? { name: said.name } : {}), ...(said.timeout > 0 ? { timeout: said.timeout } : {}) };
+    let address;
+    try { address = new URL(url).origin; } catch { throw new Error(`${url} is not an address. It starts with http:// or https://, as in the command from the Machines app.`); }
+    if (!/^https?:/.test(url)) throw new Error(`${url} is not an address. It starts with http:// or https://, as in the command from the Machines app.`);
+    const config = { url: address, ...readCode(code), folders, title: "This machine", ...(said.name ? { name: said.name } : {}), ...(said.timeout > 0 ? { timeout: said.timeout } : {}) };
     // Kept only once Molten has taken it, so that a mistyped address or code is not tried for ever by `run`.
     return serve([config], (joined) => {
       save(joined);

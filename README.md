@@ -18,7 +18,7 @@ branch; `.molten/kernel/current` says which commit is running.
 mise run dev     # gateway, node, MCP connector and agent runner on 127.0.0.1:18030-18033, data in .molten/data
 mise run test    # what the system automaton allows and refuses, against a real node
 mise run e2e     # everything in headless browsers, with a stand-in for the model; screenshots land in .molten/e2e
-mise run token   # a token for an agent of your own, to deploy apps from outside over MCP
+mise run token   # a token for the install's owner's own agent, to deploy apps from outside any place
 ```
 
 `mise run dev` prints a link that makes whoever opens it first the owner. Make
@@ -28,7 +28,7 @@ To keep an instance running, it is the same command with its own data and
 address: `MOLTEN_DATA=/var/lib/molten MOLTEN_PORT=18030 MOLTEN_URL=https://molten.example mise run dev`.
 `MOLTEN_LISTEN` is the address the gateway listens on (127.0.0.1 if not
 given); the node, the connector and the runner are always local, on the three
-ports after the gateway's. The owner link is printed at each start until
+ports after the gateway's. Browsers and agents alike come to the gateway. The owner link is printed at each start until
 somebody has used it. `scripts/dev.mjs` lists the rest.
 
 [`deploy/molten.service`](deploy/molten.service) is a systemd user unit that
@@ -37,7 +37,8 @@ set its paths and addresses, and `systemctl --user enable --now molten`. Its
 output, the owner link included, goes to the journal
 (`journalctl --user -u molten`). The gateway reads the browser's `Host` and
 `Origin` as the proxy passes them on, so the proxy has to keep `Host`, and
-pass WebSockets through.
+pass WebSockets through. With `X-Forwarded-Proto: https` the sign-in cookie
+is `Secure`.
 
 ## The idea
 
@@ -61,7 +62,7 @@ permission system.
 | Piece | What it is |
 | --- | --- |
 | Node | `temper-blood serve`, from the [`molten` branch](https://github.com/JacobHayes/temper-blood/tree/molten) of a fork of [temper-blood](https://github.com/nerdsane/temper-blood). Keeps every app's records, checks each app before it is deployed, runs moves, timers, webhooks and messages between apps |
-| Gateway | `temper-blood-gateway`, from the fork's `molten-gateway` branch. The one address browsers reach. Signs people in, mints their short-lived tokens from Molten's own records, serves the shell's files and passes everything else to the node |
+| Gateway | `temper-blood-gateway`, from the fork's `molten-gateway` branch. The one address browsers and agents reach. Signs people in, mints their short-lived tokens from Molten's own records, serves the shell's files and passes everything else to the node |
 | System automaton | `system/molten.blood`. The install's owner, places, who is in each with which role, invites, which place each app is in, device links, and what people ask the agent. Its rules are checked by the node like any app's |
 | Shell | `shell/`. Static files: the installable home screen. It reads and changes the system automaton through the same bridge that app pages use |
 | Runner | `runner/`. Takes up what people ask the agent, has a model work on it with the node's own tools as the person who asked, and writes each step and the answer back as moves |
@@ -145,9 +146,28 @@ makes, and each one that is refused, is noted on the turn as it happens and
 shows under the question. A turn that nobody takes up, or whose runner goes
 quiet, fails by a timer of the record's own.
 
+The gate reaches the tools through the gateway's `/mcp`, which reads the
+asker's role again with each call. A turn whose asker has lost it is stopped
+there.
+
 For a new app the place takes the name first, so that a token can name it: only
 a name that no place has had, and not for long if the node then refuses the
-app. What the agent builds is in the place from the moment it exists.
+app. While the name is taken and the app not built, the gateway gives nobody a
+role in it, and gives the agent a token only once the node has said that there
+is no app of that name. When the app is built the runner says so, and it is the
+place's. A runner that fell in between sorts out what it left when it starts
+again. An agent's token names every app of its place, so one app can be built
+on another of the same place and on none outside it.
+
+**An agent of your own.** "Connect an agent of your own" on the home screen
+gives an agent that runs somewhere else a key: a record of Molten's that says
+whose it is, and a token of the gateway's that only its `/mcp` and `/api` take.
+With each call the gateway reads the record, the place and the person's role,
+and passes the call on as that person's agent with the role they have then, for
+the apps the key names. Take the key back, or leave the place, and its next
+call is refused. The screen shows the address, the key once, and settings to
+paste into an MCP client. `/mcp` takes POST with a Bearer token; it has no
+OAuth discovery.
 
 **Approvals.** When the node refuses the agent a move for lack of rights, the
 runner puts that one move to the place: which app, record and move, and with
@@ -180,17 +200,19 @@ screen at a time.
 
 Known limits:
 
-- The gate's own check that a call is about an app of the place only makes the
-  refusal read better. The bound is the node's. An agent that talked to the MCP
-  connector directly with a token it was given could use it until it ends, two
-  minutes at most, for the apps it names and with the asker's role.
+- A key is for the apps that were in the place when it was made. An agent with
+  a key uses and changes those, and builds no new one: taking a name for a new
+  app is the runner's alone.
+- Only the gateway holds a role to what it is now. Whoever reaches the node or
+  the connector itself with a token keeps its role until the token ends, two
+  minutes for an agent's and five for a person's. Both listen on the machine
+  alone.
 - A change that takes a record out of a viewer's sight is not told to their
-  socket, as with the node's change feed. A page finds out when its socket
-  comes again, which is at the latest when its token ends, every five minutes.
-- A name is the place's for the moment between taking it and the node's answer.
-  If an app of that name exists outside every place, somebody in the place who
-  asked their own token for it in that moment would have their role in it.
-  Only the install's owner deploys apps from outside, and names them to a place.
+  socket as a change. The page reads again when the gateway says that something
+  is refused, and when its socket comes again, at the latest every five minutes.
+- If the runner falls between the node building an app and the step that says
+  so being written, a matter of milliseconds, it lets the name go when it
+  starts again. The app is then in no place, and the owner offers it by name.
 - An app that was deployed from outside is offered to a place by typing its
   name. The gateway lists a private app only to its callers, and the owner
   holds no role in an app that is in no place yet.
@@ -210,7 +232,8 @@ Each is its own branch. All but the last are meant to be offered upstream:
   nowhere.
 - `tenant-sends`: messages between automatons stay within a tenant.
 - `molten-gateway`: sign-in, role tokens for one automaton, tokens for a
-  runner's agents, device links and sandboxed pages in the gateway. Built on
+  runner's agents, keys for people's own agents, `/mcp`, device links and
+  sandboxed pages in the gateway. Built on
   `molten`; this is what Molten runs.
 
 ## Build order

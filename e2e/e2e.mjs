@@ -5,11 +5,12 @@
 //   second person joins by invite with only a name. Each sees the other's moves and that they are here. What a
 //   role does not allow is refused, for a person and for the agent acting for them, and the agent's refused move
 //   waits for somebody who may make it. A role that is taken away is gone with the next request. People leave and are removed, places are made, an app is taken out and put
-//   back, and a phone signs in by a device link.
+//   back, and a phone signs in by a device link. Agents from outside come with a key that their person gave
+//   them, which ends with that person's place in the place or when it is taken back.
 //
 // Screenshots go to MOLTEN_SHOTS, or `.molten/e2e/`.
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -53,6 +54,20 @@ async function joins(link, name) {
   await page.getByLabel("Your name").fill(name);
   await page.getByRole("button", { name: "Join" }).click();
   return page;
+}
+/** Have a person give an agent of their own a key, and read from the settings they are shown how it is used. */
+async function connect(page, name) {
+  if (!(await page.getByLabel("What the agent is called").isVisible())) await page.getByText("Connect an agent of your own").click();
+  await page.getByLabel("What the agent is called").fill(name);
+  await page.getByRole("button", { name: "Make a key" }).click();
+  const { url, headers } = JSON.parse(await page.getByLabel("MCP settings").inputValue()).mcpServers.molten;
+  let calls = 0;
+  /** One tool call of that agent, from outside. Answers the HTTP status, and whether the tool did what was asked. */
+  return async (tool, args) => {
+    const answer = await fetch(url, { method: "POST", headers: { ...headers, "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: ++calls, method: "tools/call", params: { name: tool, arguments: args } }) });
+    const said = await answer.json().catch(() => null);
+    return { status: answer.status, ok: answer.ok && said?.result?.isError !== true, text: said?.result?.content?.map((c) => c.text).join("\n") ?? JSON.stringify(said) };
+  };
 }
 async function invite(admin, role) {
   if (!(await admin.getByLabel("They come in as").isVisible())) await admin.getByText("Manage this place").click();
@@ -179,10 +194,48 @@ try {
 
   const cy = await joins(await invite(ada, "editor"), "Cy");
   await widget(cy).locator("body").waitFor();
+
+  // Agents from outside, each with a key that its person gave it
+  const cys = await connect(cy, "Cy's laptop");
+  const stamped = await cys("use_app", { app: "chores", thing: "Chore", move: "add", input: { title: "Buy stamps" }, why: "Cy asked for it." });
+  assert.ok(stamped.ok, `an editor's agent adds a chore: ${stamped.text}`);
+  await widget(ada).locator('li[data-chore="Buy stamps"]').waitFor();
+  const repaged = await cys("set_app_interface", { app: "chores", files: { "index.html": "<p>Mine now</p>" }, why: "Trying." });
+  assert.equal(repaged.ok, false, "an editor's agent changes no more of the app than an editor may");
+  assert.equal((await cys("inspect_app", { app: "molten" })).ok, false, "and reaches nothing but the apps its key is for");
+
+  const adas = await connect(ada, "Ada's desktop");
+  const before = (await (await fetch(`${stack.url.node}/automatons/chores/surfaces`, { headers: { Authorization: `Bearer ${stack.token({ subject: "p-check", roles: ["admin"] })}` } })).json()).surface_version;
+  const paged = await adas("set_app_interface", { app: "chores", files: { "index.html": readFileSync(join(root, "apps/chores/page.html"), "utf8") }, why: "The same page, put there from outside." });
+  assert.ok(paged.ok, `an admin's agent changes the app: ${paged.text}`);
+  const after = (await (await fetch(`${stack.url.node}/automatons/chores/surfaces`, { headers: { Authorization: `Bearer ${stack.token({ subject: "p-check", roles: ["admin"] })}` } })).json()).surface_version;
+  assert.ok(after > before, "and the app has a new version of its page");
+  step("agents from outside use and change an app over the gateway's /mcp, each with its person's role and for that place's apps alone");
+
+  await ada.locator("[data-connect] li", { hasText: "Ada's desktop" }).getByRole("button", { name: "Take back" }).click();
+  await ada.locator("[data-connect] li", { hasText: "Ada's desktop" }).waitFor({ state: "detached" });
+  assert.equal((await adas("inspect_app", { app: "chores" })).status, 401, "a key that was taken back is good no more");
+
   await ada.locator('[data-manage="people"] li', { hasText: "Cy" }).getByRole("button", { name: "Remove" }).click();
   await cy.getByText("Nothing here yet").waitFor();
+  const gone = await cys("use_app", { app: "chores", thing: "Chore", move: "add", input: { title: "Left behind" }, why: "Trying after removal." });
+  assert.equal(gone.status, 403, "the key of somebody who was removed does nothing with its very next call");
   await cy.context().close();
-  step("somebody who is removed loses the place without a reload");
+  step("somebody who is removed loses the place without a reload, and their agent's key with it; a key that is taken back is refused");
+
+  // A name that an app outside the place has already
+  const taken = await fetch(`${stack.url.node}/automatons`, { method: "POST", headers: { Authorization: `Bearer ${stack.builderToken()}` }, body: readFileSync(join(root, "apps/chores/chores.blood"), "utf8").replace('name: "chores"', 'name: "ledger"') });
+  assert.equal(taken.status, 200);
+  const squat = await ask(ada, "Build an app called ledger");
+  await squat.locator('.steps li[data-outcome="refused"]').waitFor();
+  assert.equal(await ada.locator('[data-app="ledger"]').count(), 0, "the place does not get an app that was somebody's already");
+  assert.equal((await ada.context().request.post(`${stack.url.gateway}/auth/token`, { data: { app: "ledger" } })).status(), 403, "and nobody in it gets a role there");
+  const fresh = await ask(ada, "Build an app called errands");
+  await fresh.getByText("I built errands").waitFor();
+  assert.equal((await ada.context().request.post(`${stack.url.gateway}/auth/token`, { data: { app: "errands" } })).status(), 200, "an app that the agent built is the place's once it is built");
+  await ada.locator('[data-manage="apps"] li', { hasText: "Errands" }).getByRole("button", { name: "Remove" }).click();
+  await ada.locator('[data-app="errands"]').waitFor({ state: "detached" });
+  step("an agent builds under no name that an app outside the place has, and what it builds is the place's from then on");
 
   // Apps and places
   await ada.locator('[data-manage="apps"] li', { hasText: "Chores" }).getByRole("button", { name: "Remove" }).click();
@@ -200,7 +253,11 @@ try {
   await ada.screenshot({ path: join(shots, "app-page.png") });
   await ada.goBack();
   await widget(ada).locator('li[data-chore="Fold the laundry"]').waitFor();
-  await ada.screenshot({ path: join(shots, "home.png"), fullPage: true });
+  // The home screen as it is when nothing is open.
+  while (await ada.locator("main.home details[open]").count() > 0) await ada.locator("main.home details[open] > summary").first().click();
+  await ada.getByRole("button", { name: "Hide" }).click();
+  await ada.evaluate(() => scrollTo(0, 0));
+  await ada.screenshot({ path: join(shots, "home.png") });
 
   // The owner's phone
   await ada.getByLabel("You", { exact: true }).click();

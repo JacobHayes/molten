@@ -15,9 +15,13 @@ description = "Build the kernel binaries at the head of its branch into .molten/
 run = "scripts/kernel.sh"
 
 [tasks.dev]
-description = "Run node, gateway and MCP connector on 127.0.0.1, with data under .molten/data"
+description = "Run Molten on 127.0.0.1: node, gateway, MCP connector, steward, runner and tender, with data under .molten/data"
 depends = ["kernel"]
-run = "node scripts/dev.mjs"
+run = ["npm ci --silent", "node scripts/dev.mjs"]
+
+[tasks.owner-link]
+description = "Print a one-time link that signs a browser in as the install's owner, for an owner who has none left. Molten has to be running"
+run = "node scripts/dev.mjs owner-link"
 
 [tasks.token]
 description = "Print a token for an agent that builds apps (stands in for the runner)"

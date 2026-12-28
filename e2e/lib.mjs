@@ -70,6 +70,8 @@ export async function start(port, { templates = [], harness = join(here, "stub-h
 
   return {
     stack, browser, stop, node,
+    /** Where this stack keeps its records and keys, for a command that is run beside it. */
+    data: join(dir, "data"),
     /**
      * When something failed: a picture of every page that is open and what each threw or logged as an error, into
      * `dir`, so that a failure that comes once in many runs can be read afterwards.
@@ -134,10 +136,22 @@ export async function open(page, screen = "") {
 /** The menu behind a person's own name, open. */
 export async function menu(page) {
   const sheet = page.locator(".menu .sheet");
-  if (!(await sheet.isVisible())) await page.getByLabel("You", { exact: true }).click();
+  if (!(await sheet.isVisible())) await page.locator(".menu > summary").click();
   await sheet.waitFor();
   return sheet;
 }
+
+/** Wait for the screen of somebody who is signed in and in no forge: a card that asks for nothing, with no forge's screen behind it. */
+export async function noForge(page) {
+  await page.locator("main.card-screen").waitFor();
+  await page.waitForFunction(() => !document.querySelector("main.home, main.stage, main[data-screen], main.card-screen form"));
+}
+
+/** Whether something is on the part of the page that shows now, all of it. */
+export const inView = (locator) => locator.evaluate((el) => {
+  const box = el.getBoundingClientRect();
+  return box.height > 0 && box.top >= 0 && box.bottom <= innerHeight && box.left >= 0 && box.right <= innerWidth;
+});
 
 /** The page in the ask slot. */
 export const asking = (page) => page.frameLocator("[data-slot-ask] iframe");

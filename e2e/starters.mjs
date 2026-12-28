@@ -1,4 +1,4 @@
-// The starter apps (`apps/tasks`, `apps/notes`, `apps/polls`), from a fresh install, in real browsers without a
+// The starter apps (`apps/tasks`, `apps/notes`, `apps/polls`, and `apps/chores`, `apps/palette`, `apps/notify` beside them), from a fresh install, in real browsers without a
 // head: an admin installs each from the catalog, and three people of the forge, an admin, a participant and a
 // viewer, use them at the same time.
 //
@@ -72,13 +72,13 @@ try {
   const widget = (page, template, name) => page.frameLocator(`[data-widget="${app(template)}/${name}"] iframe`);
 
   await open(ada, "manage");
-  for (const title of ["Tasks", "Notes", "Polls"]) {
+  for (const title of ["Tasks", "Notes", "Polls", "Chores", "Palette", "Notify"]) {
     await ada.getByRole("button", { name: `Install ${title}` }).click();
     await ada.locator(`[data-template="${title.toLowerCase()}"][data-state="installed"]`).waitFor();
   }
   await open(ada);
   for (const [template, name] of [["tasks", "mine"], ["notes", "recent"], ["polls", "open"]]) await ada.locator(`[data-widget="${app(template)}/${name}"]`).waitFor();
-  step("an admin installs the three starter apps from the catalog, and each has a tile and a widget on the home screen");
+  step("an admin installs the starter apps from the catalog, and each has a tile and a widget on the home screen");
 
   // Bo is on a phone.
   const bo = await joins(await invite(ada, "participant"), "Bo", { ...PHONE, colorScheme: "dark" });
@@ -134,6 +134,20 @@ try {
   await task(ada, "Book the van").getByLabel("Whose it is").selectOption({ label: "Bo" });
   await task(cy, "Book the van").getByText("Bo", { exact: true }).waitFor();
   step("a task taken off the board is gone for everyone, and Undo puts it back in its column, still whose it was");
+
+  // What was taken off stays findable for whoever may put it back, after the Undo is gone.
+  await add(ada, "Mow the lawn");
+  await task(ada, "Mow the lawn").getByRole("button", { name: "Mow the lawn" }).click();
+  await task(ada, "Mow the lawn").getByRole("button", { name: "Take off the board" }).click();
+  await task(cy, "Mow the lawn").waitFor({ state: "detached" });
+  await ada.reload();
+  await stage(ada).locator("#off > summary").click();
+  assert.equal(await stage(cy).locator("#off").isVisible(), false, "a viewer is not offered what is off the board");
+  await stage(ada).getByRole("button", { name: "Put Mow the lawn back" }).click();
+  await column(cy, "Todo").locator('[data-task="Mow the lawn"]').waitFor();
+  await task(ada, "Mow the lawn").dragTo(column(ada, "Done"));
+  await column(cy, "Done").locator('[data-task="Mow the lawn"]').waitFor();
+  step("a task that is off the board is put back from the list of them, after a reload");
 
   // The widget of what is yours, on the home screen.
   await open(bo);
@@ -220,6 +234,75 @@ try {
   await open(cy);
   step("a participant on a phone changes the note, everyone who has it open reads the change, and it says who made it");
 
+  // Two people write in one note at once, each on a line of their own, and neither loses a letter.
+  for (const page of [ada, bo, cy]) await openApp(page, "notes");
+  const text = (page) => stage(page).getByLabel("Text, in Markdown");
+  /** Type at the end of the line of the open note that starts with `line`, a key at a time. */
+  const typeOn = async (page, line, typed) => {
+    await text(page).evaluate((box, start) => { const at = box.value.indexOf(start) + start.length; box.focus(); box.setSelectionRange(at, at); }, line);
+    await text(page).pressSequentially(typed, { delay: 60 });
+  };
+  await stage(ada).getByRole("button", { name: "New note" }).click();
+  await stage(ada).getByLabel("Title").fill("Two hands");
+  await text(ada).fill("- fruit\n  - apple\n  - pear\n- veg\n\nfirst line\n\nlast line\n");
+  await noteRow(bo, "Two hands").getByRole("button").click();
+  await stage(bo).getByRole("button", { name: "Edit" }).click();
+  await until("the other writer has the text to write in", async () => (await text(bo).inputValue()).includes("last line"));
+  await noteRow(cy, "Two hands").getByRole("button").click();
+  await Promise.all([typeOn(ada, "first line", " is Ada's"), typeOn(bo, "last line", " is Bo's")]);
+  for (const page of [ada, bo]) {
+    await until("both lines are in both forms", async () => { const has = await text(page).inputValue(); return has.includes("first line is Ada's") && has.includes("last line is Bo's"); });
+  }
+  await read(cy).getByText("first line is Ada's").waitFor();
+  await read(cy).getByText("last line is Bo's").waitFor();
+  await read(cy).locator("ul > li > ul > li", { hasText: "apple" }).waitFor();
+  assert.equal(await read(cy).locator("ul > li > ul > li", { hasText: "veg" }).count(), 0, "what is not indented is not nested");
+  await snap(cy, "notes-two-hands");
+  step("two people type on different lines of one note at once and both lines stand on every screen; a list inside a list is drawn inside it");
+
+  // What is typed is there after a reload, however long it is.
+  await stage(bo).getByRole("button", { name: "Done" }).click();
+  await stage(ada).getByRole("button", { name: "Done" }).click();
+  await stage(ada).getByRole("button", { name: "New note" }).click();
+  await stage(ada).getByLabel("Title").fill("Long one");
+  const much = `${"A line that is here to make the note long. ".repeat(70)}\n\nThe very end of it.`;
+  assert.ok(Buffer.byteLength(much) > 2048);
+  // A reload the moment something is typed: the new note is there to go on with.
+  await text(ada).fill("A first line.");
+  await ada.reload();
+  const has = async (page, wanted) => {
+    const [typed, drawn] = await Promise.all([text(page).inputValue({ timeout: 500 }).catch(() => ""), read(page).textContent({ timeout: 500 }).catch(() => "")]);
+    return typed.includes(wanted) || (drawn ?? "").includes(wanted);
+  };
+  await until("a new note is there after a reload", () => has(ada, "A first line."));
+  if (!(await text(ada).isVisible())) await stage(ada).getByRole("button", { name: "Edit" }).click();
+  await text(ada).fill(much);
+  await noteRow(cy, "Long one").getByRole("button").click();
+  await read(cy).getByText("The very end of it.").waitFor();
+  // And once it is long, what is typed last is not lost to a reload either.
+  await text(ada).press("Control+End");
+  await text(ada).pressSequentially(" And a word after it.");
+  await read(cy).getByText("And a word after it.").waitFor();
+  await text(ada).pressSequentially(" Then one more.");
+  // Nobody reloads within a keystroke of typing: the page has had the moment it takes to hand the words on.
+  await ada.waitForTimeout(200);
+  await ada.reload();
+  await until("a long note is there in full after a reload", async () => (await has(ada, "A line that is here")) && (await has(ada, "The very end of it. And a word after it. Then one more.")));
+  await read(cy).getByText("Then one more.").waitFor();
+  step("a note of more than two thousand letters is whole after its writer reloads, and for a reader");
+
+  // A deleted note is gone for everyone, and an admin puts it back from the list of them.
+  if (await stage(ada).getByRole("button", { name: "Done" }).isVisible()) await stage(ada).getByRole("button", { name: "Done" }).click();
+  await stage(ada).getByRole("button", { name: "Delete" }).click();
+  await noteRow(cy, "Long one").waitFor({ state: "detached" });
+  assert.equal(await stage(cy).locator("#off").isVisible(), false, "a viewer is not offered the deleted notes");
+  await stage(ada).locator("#off > summary").click();
+  await stage(ada).getByRole("button", { name: "Put Long one back" }).click();
+  await noteRow(cy, "Long one").getByRole("button").click();
+  await read(cy).getByText("The very end of it.").waitFor();
+  await open(cy);
+  step("a deleted note leaves everyone's list, and comes back whole when an admin puts it back");
+
   // ---- Polls
   for (const page of [ada, bo, cy]) await openApp(page, "polls");
   const LONG = `https://example.com/${"a-long-way-round-".repeat(2)}`;
@@ -272,7 +355,39 @@ try {
   await openApp(ada, "polls");
   assert.notEqual(await tried(ada, "Poll", "vote", { choice: 0 }, pollId), 0, "a closed poll takes no more picks, from anyone");
   await counts(ada, { Thai: 0, Pizza: 1, "At home": 1 });
-  step("the home screen takes a pick, whoever asked closes the poll, and it then stands as it was for everyone");
+  // Who picked what is under each answer, by name, and "You" for whoever is looking.
+  const who = (page, what) => option(page, what).locator(".who");
+  await who(cy, "Pizza").filter({ hasText: "Bo" }).waitFor();
+  await who(cy, "At home").filter({ hasText: "Ada" }).waitFor();
+  assert.equal((await who(cy, "Thai").textContent()).trim(), "", "nobody is named under an answer nobody picked");
+  assert.ok(!(await who(ada, "At home").textContent()).includes("Ada"), "your own pick is not under your name on your own screen");
+  step("the home screen takes a pick, whoever asked closes the poll, and it then stands as it was for everyone, with who picked what");
+
+  // Whoever asked opens it again, it takes picks, and they close it once more.
+  assert.equal(await stage(cy).locator('[data-poll="Where do we eat?"]').getByRole("button", { name: "Open again" }).isVisible(), false, "a viewer opens nothing again");
+  await stage(bo).locator('[data-poll="Where do we eat?"]').getByRole("button", { name: "Open again" }).click();
+  await stage(cy).locator('[data-poll="Where do we eat?"][data-status="Open"]').waitFor();
+  await option(ada, "Thai").click();
+  for (const page of [bo, cy]) await counts(page, { Thai: 1, Pizza: 1, "At home": 0 });
+  await stage(bo).locator('[data-poll="Where do we eat?"]').getByRole("button", { name: "Close" }).click();
+  await stage(cy).locator('[data-poll="Where do we eat?"][data-status="Closed"]').waitFor();
+  step("a closed poll is opened again by whoever asked, takes a pick, and is closed again");
+
+  // ---- Chores, Palette and Notify, from the catalog like the rest
+  for (const page of [ada, cy]) await openApp(page, "chores");
+  const chore = (page, title) => stage(page).locator(`[data-chore="${title}"]`);
+  await stage(ada).getByLabel("A new chore").fill("Feed the cat");
+  await stage(ada).getByRole("button", { name: "Add", exact: true }).click();
+  await chore(cy, "Feed the cat").waitFor();
+  await stage(ada).getByRole("button", { name: "Take Feed the cat off the list" }).click();
+  await chore(cy, "Feed the cat").waitFor({ state: "detached" });
+  await ada.reload();
+  await stage(ada).locator("#off > summary").click();
+  assert.equal(await stage(cy).locator("#off").isVisible(), false, "a viewer is not offered what is off the list");
+  await stage(ada).getByRole("button", { name: "Put Feed the cat back" }).click();
+  await chore(cy, "Feed the cat").waitFor();
+  for (const template of ["palette", "notify"]) await openApp(bo, template);
+  step("a chore that is off the list is put back from the list of them, and Palette and Notify open from the catalog too");
 
   // ---- The look: every page is drawn from the theme's names, in the light and in the dark
   const storage = await ada.context().storageState();

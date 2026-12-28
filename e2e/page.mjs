@@ -872,10 +872,10 @@ ${app("automations", "An automation that came due and fired by itself: its move 
 ${app("triage", "Triage after three messages: one sorted as needing somebody, one as able to wait, and one the stand-in was not sure enough about, left for Ada.")}
 
 <h2 id="starters">Tasks, Notes, Polls and Chores</h2>
-${app("tasks", "Tasks: a board of to do, doing and done, with whose each task is.")}
-${app("notes", "Notes: a note written in Markdown, drawn with its ticks and its table.")}
-${app("polls", "Polls: a question with bars that are as long as the picks are many.")}
-${app("chores", "Chores, the app the agent built at the start, with what Ada, the agent and the automations added.")}
+${app("tasks", "Tasks: a board of to do, doing and done, with whose each task is. A task that is taken off the board can be put back by an editor or an admin.")}
+${app("notes", "Notes: a note written in Markdown, drawn with its ticks and its table. Editors and admins put a deleted note back.")}
+${app("polls", "Polls: a question with bars that are as long as the picks are many, and who picked what. Whoever asked can open a closed poll again.")}
+${app("chores", "Chores, the app the agent built at the start, with what Ada, the agent and the automations added. Editors reword a chore, and put back one that was taken off the list.")}
 
 <h2 id="secrets">Secrets and Notify</h2>
 <p>An app that calls a service outside names the key it needs and never holds it. An admin sets the key under Manage, with the one address it may be sent to, and the screen never shows it again. <strong>Notify</strong> is the demo: it sends a note through ntfy with such a key.</p>

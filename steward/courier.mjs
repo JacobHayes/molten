@@ -7,11 +7,14 @@
 //   told: "Nobody" | "Waiting" | "Done" | "Failed"     Waiting is what the courier looks for
 //   from_app, on_record, on_id, on_move                the move that is to hear it, on the app that asked
 //   status, outcome, about                             what it hears, with the record's id as `request`
+//   reason                                             why it lapsed, if it says: "time" (its time ran out) or
+//                                                      "unreachable" (the people asked can no longer settle it)
 //
 // and a move `told { trouble }` that the role `courier` may make, which may also read the records. For each record that waits, the courier makes
 // `<on_record>('<on_id>').<on_move> { request, status, outcome, about }` on `from_app`, if that is an app of the
 // same forge, and then `told`: with no trouble if the move was made, with the refusal if it was refused. An app
-// that the node cannot reach just then is tried again. The move is made once however often it is tried, and an
+// that the node cannot reach just then is tried again. A record that says its `reason` has it sent along as one
+// more input, for a hearing move that declares `reason: String`; a move that does not is told without it. The move is made once however often it is tried, and an
 // app lets it with `"courier"` among its roles and `permit role(courier) on <Record> moves [<move>]`.
 //
 // It has a token of its own, of the one role `courier`, so an app that hears outcomes lets in nothing that can do
@@ -32,7 +35,12 @@ export function startCourier(steward, { token }) {
     let trouble = "";
     if (forgeOf.get(from_app) !== forgeOf.get(app)) trouble = `${from_app} is no app of this forge`;
     else {
-      const said = await call("POST", `/automatons/${from_app}/${on_record}${quoted(on_id)}/App.${on_move}`, { request: row.id, status, outcome, about }, "application/json", `told-${app}-${row.id}`);
+      const hear = (input, key) => call("POST", `/automatons/${from_app}/${on_record}${quoted(on_id)}/App.${on_move}`, input, "application/json", key);
+      const heard = { request: row.id, status, outcome, about };
+      const reason = typeof row.fields.reason === "string" ? row.fields.reason : "";
+      let said = reason ? await hear({ ...heard, reason }, `told-${app}-${row.id}-why`) : null;
+      // A move that takes no `reason` hears the rest.
+      if (!said || (said.status === 400 && said.body?.code === "bad_input" && String(said.body?.names ?? "").split(",").includes("reason"))) said = await hear(heard, `told-${app}-${row.id}`);
       // Refused is an answer. Anything else is the node or the network, and is tried again.
       if (!said.ok && (said.status < 400 || said.status >= 500)) return false;
       if (!said.ok) trouble = String(said.why).slice(0, 400);

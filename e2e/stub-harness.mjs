@@ -18,16 +18,31 @@ export const checkConnection = async (connection) => (connection.secret === "a k
 
 export function createBackend(connection) {
   return {
-    async run({ prompt, history = [], mcpUrl, onEvent = () => {} }) {
-      // In pieces, with a pause, so that whoever watches sees it grow.
+    async run({ system = "", prompt, history = [], mcpUrl, signal, onEvent = () => {} }) {
+      // In pieces, with a pause, so that whoever watches sees it grow. A run that is stopped says no more.
       const say = async (words) => {
         for (const piece of words.match(/[\s\S]{1,40}/g) ?? []) {
+          if (signal?.aborted) throw new Error("stopped");
           onEvent({ type: "text", text: piece });
           if (/slowly/i.test(prompt)) await new Promise((r) => setTimeout(r, 400));
         }
       };
-      const text = await answer({ prompt, history, mcpUrl, connection, say, onEvent });
-      await say(text);
+      // What a provider, an agent's program or a model that goes on too long ends a run with, in their own words.
+      const ends = ENDS.find(([asked]) => asked.test(prompt))?.[1];
+      if (ends) {
+        if (ends.text) await say(ends.text);
+        onEvent({ type: "stop", stopReason: ends.stopReason });
+        return { text: "", usage: { inputTokens: 1, outputTokens: 1 }, ...ends };
+      }
+      let text;
+      try {
+        text = await answer({ system, prompt, history, mcpUrl, connection, say, onEvent });
+        await say(text);
+      } catch (error) {
+        if (!signal?.aborted) throw error;
+        onEvent({ type: "stop", stopReason: "cancelled" });
+        return { stopReason: "cancelled", text: "", usage: undefined };
+      }
       const usage = { inputTokens: prompt.length, outputTokens: text.length };
       onEvent({ type: "usage", ...usage });
       onEvent({ type: "stop", stopReason: "end_turn" });
@@ -36,7 +51,18 @@ export function createBackend(connection) {
   };
 }
 
-async function answer({ prompt, history, mcpUrl, connection, say, onEvent }) {
+/** The raw words that must never reach a person as they are: each has an address or an id of the provider's in it. */
+export const RAW = {
+  credit: "the provider answered 402: This request requires more credits, or fewer max_tokens. You requested up to 64000 tokens, but can only afford 211. To increase, visit https://openrouter.ai/settings/credits and upgrade to a paid account (402)",
+  declined: "API Error: Claude Code is unable to respond to this request, which appears to violate our Usage Policy (https://www.anthropic.com/legal/aup). Try rephrasing the request or attempting a different approach. Request ID: req_011CXstandin000000000000",
+};
+const ENDS = [
+  [/out of credit/i, { stopReason: "error", error: RAW.credit }],
+  [/something the model declines/i, { stopReason: "end_turn", text: RAW.declined }],
+  [/go on for ever/i, { stopReason: "max_turn_requests", text: "Next I will look at the third of the" }],
+];
+
+async function answer({ system, prompt, history, mcpUrl, connection, say, onEvent }) {
   let calls = 0;
   const tool = async (name, args) => {
     // As a harness says it: the text that came before this was said on the way, and is not the answer.
@@ -59,16 +85,31 @@ async function answer({ prompt, history, mcpUrl, connection, say, onEvent }) {
     await tool("set_app_interface", { app: "palette", files: { "index.html": file("apps/palette/page.html") }, why: "The themes, and a way to write one." });
     return "I built Palette. Write a theme there, and pick it under Manage this forge.";
   }
-  const called = prompt.match(/build an app called (\w+)/i);
+  const called = prompt.match(/build an app called (\w+)(?: titled "(.+?)")?( that an admin may delete)?/i);
   if (called) {
-    const made = await tool("construct_app", { temper: file("apps/chores/chores.blood").replace('name: "chores"', `name: "${called[1]}"`), why: "They asked for it." });
+    const source = file("apps/chores/chores.blood").replace('name: "chores"', `name: "${called[1]}"`).replace("@temper.statement(", called[3] ? '@temper.statement("permit role(admin) on automaton delete")\n@temper.statement(' : "@temper.statement(");
+    const made = await tool("construct_app", { temper: source, why: "They asked for it." });
+    if (made.ok && called[2]) await tool("set_app_interface", { app: called[1], files: { "index.html": `<!doctype html><title>${called[2]}</title><h1>${called[2]}</h1>` }, why: "Its page." });
     return made.ok ? `I built ${called[1]}.` : `I could not build it: ${made.text}`;
+  }
+  // What the agent was told about the forge's apps before it used a tool.
+  if (/which apps do you know/i.test(prompt)) return system.split("\n").filter((line) => line.startsWith("- `")).join("\n") || "None.";
+  const gone = prompt.match(/delete (\w+)/i);
+  if (gone) {
+    const done = await tool("delete_app", { app: gone[1], name: gone[1] });
+    return done.ok ? `${gone[1]} is deleted.` : `Shall I delete ${gone[1]} for good? ${done.text}`;
+  }
+  // Several records in one call.
+  const several = prompt.match(/add these: (.+)/i);
+  if (several) {
+    const made = await tool("use_app", { app: "chores", thing: "Chore", move: "add", many: [...several[1].matchAll(/"(.+?)"/g)].map((m) => ({ input: { title: m[1] } })), why: "They asked for them." });
+    return made.ok ? `That is done, or waits for a yes: ${made.text}` : `I could not: ${made.text}`;
   }
   // A model that says what it is about to do before each tool, and then answers, or says nothing more.
   const aloud = prompt.match(/think aloud and add "(.+?)"( and say no more)?/i);
   if (aloud) {
-    await say("I will look at what the app holds first.");
-    await tool("inspect_app", { app: "chores" });
+    await say("I will look at where I am first.");
+    await tool("find_app", {});
     await say(aloud[2] ? `Here is "${aloud[1]}", added as you asked.` : "Now I will add it.");
     const made = await tool("use_app", { app: "chores", thing: "Chore", move: "add", input: { title: aloud[1] }, why: "They asked for it." });
     return aloud[2] ? "" : made.ok ? `Added "${aloud[1]}".` : "You may not add chores here.";

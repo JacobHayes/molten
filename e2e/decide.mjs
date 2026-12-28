@@ -6,7 +6,8 @@
 //
 // With MOLTEN_DECIDE_LIVE=1 the provider is OpenRouter itself, with the key in the file MOLTEN_OPENROUTER_ENV
 // names (~/.config/codemap/openrouter.env if not given). The key is read in this process, typed into the
-// connection form as a person would, and never written anywhere. That costs a fraction of a cent.
+// connection form as a person would, and never written anywhere. That costs a fraction of a cent. A person has to
+// run that one: an agent's session is not let read a key file.
 //
 // MOLTEN_E2E_PORT is the first of five ports. Pictures go to MOLTEN_SHOTS if it is set: the app at a desk and on
 // a phone, light and dark.
@@ -15,7 +16,7 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { standIn } from "./decide-standin.mjs";
-import { invite, open, root, start } from "./lib.mjs";
+import { inView, invite, open, root, start } from "./lib.mjs";
 
 const port = Number(process.env.MOLTEN_E2E_PORT ?? 18050);
 const live = process.env.MOLTEN_DECIDE_LIVE === "1";
@@ -38,6 +39,8 @@ async function connect(page, { title, model, decide }) {
   const add = page.locator('[data-models="add"]');
   if (live) await add.getByLabel("Provider").selectOption("openrouter");
   else {
+    // The stand-in is no provider the form knows by name.
+    if (await add.getByLabel("Provider").count()) await add.getByLabel("Provider").selectOption("");
     await add.getByLabel("Wire API").selectOption("openai-completions");
     await add.getByLabel("Base address").fill(provider.url);
   }
@@ -127,21 +130,38 @@ try {
     assert.equal(await note("refuse-this").locator("[data-answer]").count(), 0, "a question that was not answered has no answer, and is not a no");
     step("a question the provider refuses is the person's call");
 
-    // Another model, named by the person: the call says which, and the provider is asked for that one.
+    // Another model, named by the person: the call says which, and the provider is asked for that one. The page
+    // reads the box as it stands when it asks, so nobody has to leave the field first.
+    assert.equal(await note("refuse-this").locator("[data-model]").count(), 1, "a model that was asked and gave no answer is named");
+    const model = triage.getByLabel("Model for these questions");
+    const lastAsked = () => provider.calls.filter((c) => c.path === "/v1/decisions").at(-1).body.model;
     await triage.locator("#cut summary").click();
-    await triage.getByLabel("Model for these questions").fill("no/such-model");
-    await triage.getByLabel("Model for these questions").blur();
-    await sleep(300);
+    await model.fill("no/such-model");
     await addNote("FINAL NOTICE: the library book is overdue.");
     await placed("library book", "unsure");
+    assert.equal(lastAsked(), "no/such-model", "the model that was just typed is the one asked");
     assert.equal(await note("library book").locator("[data-answer]").count(), 0, "a call that failed is not an answer either");
-    await triage.getByLabel("Model for these questions").fill("");
-    await triage.getByLabel("Model for these questions").blur();
-    await sleep(300);
+    assert.equal(await note("library book").locator("[data-model]").count(), 0, "and no model is named as having answered it");
+    await model.fill("");
     await note("library book").getByRole("button", { name: "Ask again" }).click();
     await placed("library book", "yes");
     step("a call that fails as a whole is said on the message, and asking again with a model that is there answers it");
     assert.equal(await note("library book").locator("[data-model]").getAttribute("data-model"), "liquid/d1.3", "the model is named as it is asked for, not by the dated name the provider gives");
+
+    await model.fill("no/such-model");
+    await note("library book").getByRole("button", { name: "Ask again" }).click();
+    await note("library book").locator("[data-not-again]").waitFor();
+    assert.equal(lastAsked(), "no/such-model");
+    assert.equal(await note("library book").locator("[data-answer]").getAttribute("data-answer"), "yes", "the answer from before stands");
+    await placed("library book", "yes");
+    await model.fill("");
+    step("asking again with a model that is not there keeps the answer that was there, and says that it did not work");
+
+    await triage.getByLabel("A new message").fill("Newsletter: sent with the keyboard alone.");
+    await triage.getByLabel("A new message").press("Control+Enter");
+    await triage.locator("#latest").waitFor();
+    await placed("keyboard alone", "no");
+    step("Control and Enter in the box add the message, and the page says what became of it");
 
     // ---- A second person, who has no model of their own
     const link = await invite(ada, "participant");
@@ -166,6 +186,25 @@ try {
     await placed("parking permit", "yes");
     assert.ok((await note("parking permit").locator("[data-from]").textContent()).includes("Bob"), "and whose message it is is said");
     step("a message from somebody with no model is asked about by the page of somebody who has one");
+
+    // Several removed in a row, the last far down the page, come back with one press: each as it was.
+    await note("keyboard alone").getByRole("button", { name: /^Done with/ }).click();
+    const finished = (list, text) => list.locator('li[data-note][data-status="Done"]', { hasText: text });
+    await finished(triage, "keyboard alone").waitFor();
+    await finished(theirs, "keyboard alone").waitFor();
+    await note("library book").getByRole("button", { name: /^Remove/ }).click();
+    await note("library book").waitFor({ state: "detached" });
+    await triage.locator("body").evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+    await finished(triage, "keyboard alone").getByRole("button", { name: /^Remove/ }).click();
+    await finished(theirs, "keyboard alone").waitFor({ state: "detached" });
+    await bobNote("library book").waitFor({ state: "detached" });
+    assert.ok(await inView(triage.locator("#undo-it")), "the way back is on the screen wherever the page is scrolled to");
+    await triage.locator("#undo-it").click();
+    for (const list of [triage, theirs]) {
+      await list.locator('li[data-note][data-status="Open"]', { hasText: "library book" }).waitFor();
+      await finished(list, "keyboard alone").waitFor();
+    }
+    step("messages removed one after another are put back together, for everyone, a done one as done");
 
     await note("parking permit").getByRole("button", { name: /^Remove/ }).click();
     await note("parking permit").waitFor({ state: "detached" });

@@ -74,7 +74,9 @@ export function checkQuestions(questions) {
     } else if (q.type === "choice") {
       const options = Array.isArray(q.options) ? Object.fromEntries(q.options.map((o) => [String(o), ""])) : Object.fromEntries(Object.entries(q.options ?? {}).map(([k, v]) => [k, String(v ?? "")]));
       const keys = Object.keys(options);
-      if (keys.length < 2 || keys.length > 20 || !keys.every((k) => OPTION.test(k))) throw new Error(`the question ${name} needs 2 to 20 options with short plain names`);
+      if (keys.length < 2 || keys.length > 20) throw new Error(`the question ${name} needs 2 to 20 options, and has ${keys.length}`);
+      const odd = keys.find((k) => !OPTION.test(k));
+      if (odd !== undefined) throw new Error(`the option \`${odd.length > 60 ? `${odd.slice(0, 59)}…` : odd}\` of the question ${name} is not a plain name: letters, digits, space, . _ and -, up to 40, with a letter or digit first. Put longer wording in its meaning, as { name: "what it means" }`);
       out[name] = { type: "choice", ask, options };
     } else if (q.type === "score") {
       const levels = Array.isArray(q.levels) ? q.levels.map(String) : [];

@@ -11,6 +11,8 @@
 //     "title": "Chores",                 what the catalog calls it
 //     "summary": "...",
 //     "wide": false,                     its agent wants to act in every app of a forge, which an admin agrees to
+//     "agent": true,                     it has an agent of its own. Left out, it has one if a page of it asks for
+//                                        model runs (`molten.agent`)
 //     "fills": { "slot": "ask", "page": "ask" } | null,
 //                                        the slot of the shell that a copy's named page fills where a forge has
 //                                        nothing there yet
@@ -41,6 +43,10 @@
 // the forge that the app is built, which is when the forge's people become its people. A name whose app was there
 // before is let go, and so is one that nothing was built under. What it tells such agents about building here is
 // `outside.md` and then `runner/building.md`, kept in the record `Guide('building')`.
+//
+// And it keeps a forge's lists true to the node: a name that was offered to a forge and that no app on the node
+// has is taken back with the reason (`Forge.not_there`), and an app of a forge that was deleted at the node leaves
+// the forge (`Forge.lost`).
 //
 // It holds a token of the roles `steward`, which Molten's own automaton lets read who is in each forge and which
 // app is whose, and `admin`, which an app has to let give grants, deploy and copy.
@@ -76,7 +82,8 @@ export function readTemplates(dir, log = () => {}) {
       const name = NAMED.exec(source)?.[2];
       if (!name) throw new Error("its source names no automaton");
       const pages = (said.pages ?? []).map((p) => ({ name: p.name ?? "", title: p.name ? p.title ?? "" : "", kind: p.name ? p.kind ?? "page" : "page", body: readFileSync(join(at, p.file), "utf8") }));
-      found.set(name, { name, title: said.title ?? name, summary: said.summary ?? "", wide: said.wide === true, slot: said.fills?.slot ?? "", page: said.fills?.page ?? "", tells: typeof said.tells === "string" ? said.tells : "", source, pages });
+      const agent = typeof said.agent === "boolean" ? said.agent : said.wide === true || pages.some((p) => /\bmolten\.agent\.\w/.test(p.body));
+      found.set(name, { name, title: said.title ?? name, summary: said.summary ?? "", wide: said.wide === true, agent, slot: said.fills?.slot ?? "", page: said.fills?.page ?? "", tells: typeof said.tells === "string" ? said.tells : "", source, pages });
     } catch (error) {
       log(`the template in ${entry.name} is left out: ${error.message}`);
     }
@@ -272,8 +279,8 @@ export async function startSteward({ node, system, token, templates: folder, aba
         await setPages(t.name, t.pages, have);
         const fills = t.slot ? `${t.slot}=${t.page}` : "";
         const now = (await call("GET", one("Template", t.name))).body?.fields;
-        if (!now || now.title !== t.title || now.summary !== t.summary || now.wide !== t.wide || now.fills !== fills) {
-          await must("it was not listed", "POST", `${one("Template", t.name)}/App.list`, { title: t.title, summary: t.summary, wide: t.wide, fills });
+        if (!now || now.title !== t.title || now.summary !== t.summary || now.wide !== t.wide || now.fills !== fills || now.agent !== t.agent) {
+          await must("it was not listed", "POST", `${one("Template", t.name)}/App.list`, { title: t.title, summary: t.summary, wide: t.wide, fills, agent: t.agent });
         }
       } catch (error) {
         templates.delete(t.name);
@@ -385,6 +392,31 @@ export async function startSteward({ node, system, token, templates: folder, aba
     }
   }
 
+  /**
+   * Keep each forge's lists true to the node. An offered name that no app on the node has was mistyped or its app
+   * was deleted: the forge takes it back and says why. An app of the forge that the node no longer has was
+   * deleted there, and leaves the forge. Only an app this has seen built is ever said to be lost.
+   */
+  async function tidy(rows) {
+    const named = rows.filter((row) => (row.fields.offered ?? []).length + (row.fields.apps ?? []).length > 0);
+    if (named.length === 0) return;
+    const status = await call("GET", "/status");
+    if (!status.ok || !Array.isArray(status.body?.automatons)) return;
+    const there = new Set(status.body.automatons.map((a) => a.name));
+    for (const row of named) {
+      for (const app of row.fields.offered ?? []) {
+        if (there.has(app)) continue;
+        const said = await call("POST", `${one("Forge", row.id)}/App.not_there`, { app });
+        if (said.ok) log(`${app} was offered to ${row.id}, and no such app is here`);
+      }
+      for (const app of row.fields.apps ?? []) {
+        if (there.has(app) || listed.get(app) !== row.id || row.fields.dropping !== null) continue;
+        const said = await call("POST", `${one("Forge", row.id)}/App.lost`, { app });
+        if (said.ok) log(`${app} of ${row.id} was deleted at the node, and left the forge`);
+      }
+    }
+  }
+
   const serving = new Map(); // forge -> whether it changed while it was being served
 
   async function serve(forge) {
@@ -431,7 +463,10 @@ export async function startSteward({ node, system, token, templates: folder, aba
         await sleep(wait);
       }
     }
-    await follow("Forge", wants);
+    await follow("Forge", async (rows) => {
+      wants(rows);
+      await tidy(rows).catch((error) => { if (!stopping.signal.aborted) log(`the forges' lists were not looked at: ${error.message}`); });
+    });
   }
 
   follow("App", tend);

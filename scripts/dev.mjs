@@ -3,6 +3,8 @@
 //
 //   node scripts/dev.mjs          run until stopped
 //   node scripts/dev.mjs token    print a token for an agent of your own that builds apps
+//   node scripts/dev.mjs owner-link   print a link that signs a browser in as the install's owner, once and within
+//                                 ten minutes, for an owner who has no signed-in browser left. Molten has to be running
 //
 // What the environment says:
 //   MOLTEN_DATA     where the records, keys and logs are kept. `.molten/data` if not given
@@ -35,6 +37,7 @@
 import { execFileSync, spawn } from "node:child_process";
 import { generateKeyPairSync, randomBytes } from "node:crypto";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -77,6 +80,13 @@ async function until(what, ready, ms = 15_000) {
   }
 }
 
+/** Whether something listens on a port of this machine already. */
+const inUse = (port, host) => new Promise((done) => {
+  const probe = createServer();
+  probe.once("error", (error) => done(error.code === "EADDRINUSE"));
+  probe.listen(port, host, () => probe.close(() => done(false)));
+});
+
 /**
  * What pages load that Molten does not write itself, copied from node_modules to where the shell's files are
  * served (`/apps/molten/ui/vendor/`), so the repository does not carry them. Mermaid draws the diagrams of the
@@ -105,11 +115,17 @@ export async function startStack({
   // The tender of automations (`apps/automations/tender.mjs`). `false` starts none, and `{ every }` says how
   // often it looks, in milliseconds.
   tender = true,
+  // `false` starts no steward, for a check of Molten's own automaton by itself.
+  steward: withSteward = true,
   // More flags for the node, as in `--egress-override <egress>=http://127.0.0.1:<port>` for a test.
   nodeFlags = (process.env.MOLTEN_NODE_FLAGS ?? "").split(" ").filter(Boolean),
 } = {}) {
   const bin = kernelBin();
   vendor();
+  // Said here, in words: a gateway that finds its port taken stops with nothing a person can read.
+  for (const [at, host] of [[port, listen], [port + 1, "127.0.0.1"], [port + 2, listen], [port + 3, "127.0.0.1"]]) {
+    if (await inUse(at, host)) throw new Error(`port ${at} is in use, probably by a Molten that is already running. Stop that one, or set MOLTEN_PORT to the first of four free ports for a second one`);
+  }
   mkdirSync(join(dataDir, "logs"), { recursive: true });
   const key = kept(join(dataDir, "gateway.key"), newSigningKey);
   const vaultKey = kept(join(dataDir, "vault.key"), () => randomBytes(32).toString("hex"));
@@ -215,9 +231,11 @@ export async function startStack({
     const renewing = setInterval(renew, 180_000);
     const stopStack = stop;
     stop = async () => { clearInterval(renewing); await stopStack(); };
-    run("steward", ["node", join(root, "steward/main.mjs")], {
-      MOLTEN_NODE: url.node, MOLTEN_SYSTEM: SYSTEM, MOLTEN_STEWARD_TOKEN: join(steward.dir, "own.token"), MOLTEN_COURIER_TOKEN: join(steward.dir, "courier.token"), MOLTEN_TEMPLATES: templates,
-    });
+    if (withSteward) {
+      run("steward", ["node", join(root, "steward/main.mjs")], {
+        MOLTEN_NODE: url.node, MOLTEN_SYSTEM: SYSTEM, MOLTEN_STEWARD_TOKEN: join(steward.dir, "own.token"), MOLTEN_COURIER_TOKEN: join(steward.dir, "courier.token"), MOLTEN_TEMPLATES: templates,
+      });
+    }
     if (harness !== "none") {
       run("runner", ["node", join(root, "runner/main.mjs")], {
         MOLTEN_GATEWAY: url.gateway, MOLTEN_MCP: url.mcp, MOLTEN_RUNNER_PORT: String(port + 3), MOLTEN_SYSTEM: SYSTEM,
@@ -319,6 +337,25 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     const key = readFileSync(join(resolve(process.env.MOLTEN_DATA ?? join(root, ".molten/data")), "gateway.key"), "utf8").trim();
     const args = ["token", "--issuer", ISSUER, "--audience", AUDIENCE, "--subject", "builder", "--agent", "builder", "--agent-kind", "builder", "--role", "admin", "--ttl-secs", "3600"];
     process.stdout.write(execFileSync(join(kernelBin(), "temper-blood-gateway"), args, { env: { ...process.env, TEMPER_GATEWAY_KEY_HEX: key }, encoding: "utf8" }));
+  } else if (process.argv[2] === "owner-link") {
+    const dataDir = resolve(process.env.MOLTEN_DATA ?? join(root, ".molten/data"));
+    const port = Number(process.env.MOLTEN_PORT ?? 18030);
+    const node = `http://127.0.0.1:${port + 1}`;
+    const at = `${process.env.MOLTEN_URL ?? `http://127.0.0.1:${port}`}/apps/molten/ui/`;
+    const args = ["token", "--issuer", ISSUER, "--audience", AUDIENCE, "--subject", "molten-setup", "--role", "system", "--ttl-secs", "60"];
+    const system = execFileSync(join(kernelBin(), "temper-blood-gateway"), args, { env: { ...process.env, TEMPER_GATEWAY_KEY_HEX: readFileSync(join(dataDir, "gateway.key"), "utf8").trim() }, encoding: "utf8" }).trim();
+    const install = await call(node, system, "GET", `/automatons/${SYSTEM}/Install('main')`).catch(() => null);
+    if (!install) throw new Error(`Molten is not running at ${node}. Start it first (\`mise run dev\`), with the same MOLTEN_DATA and MOLTEN_PORT`);
+    if (install.status !== 200) throw new Error(`the install was not read: ${JSON.stringify(install.body)}`);
+    if (install.body.fields.status === "Unclaimed") {
+      console.log(`Nobody owns this install yet. Open this once to become its owner:\n  ${at}#claim=${install.body.fields.setup_code}`);
+    } else {
+      const id = randomBytes(12).toString("hex");
+      const code = randomBytes(24).toString("hex");
+      const made = await call(node, system, "POST", `/automatons/${SYSTEM}/DeviceLink('${id}')/App.offer_for`, { who: install.body.fields.owner, code });
+      if (made.status !== 200) throw new Error(`the link was not made: ${JSON.stringify(made.body)}`);
+      console.log(`Open this within ten minutes to sign that browser in as the install's owner. It works once:\n  ${at}#device=${id}.${code}`);
+    }
   } else {
     const stack = await startStack();
     console.log(`Molten is at ${process.env.MOLTEN_URL ?? stack.url.gateway}/   kernel ${kernel().commit.slice(0, 12)}`);

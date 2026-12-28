@@ -12,7 +12,7 @@ const code = () => randomBytes(12).toString("hex");
 
 before(async () => {
   dir = mkdtempSync(join(tmpdir(), "molten-test-"));
-  stack = await startStack({ dataDir: dir, port: Number(process.env.MOLTEN_TEST_PORT ?? 18034), harness: "none", templates: dir });
+  stack = await startStack({ dataDir: dir, port: Number(process.env.MOLTEN_TEST_PORT ?? 18034), harness: "none", templates: dir, steward: false, tender: false });
   setupCode = new URL(stack.ownerLink).hash.split("=")[1];
 });
 
@@ -24,6 +24,7 @@ after(async () => {
 const person = (subject) => stack.token({ subject });
 const system = () => stack.token({ subject: "temper-gateway", roles: ["system"] });
 const runner = () => stack.token({ subject: "molten-runner", roles: ["runner"] });
+const steward = () => stack.token({ subject: "molten-steward", roles: ["steward"] });
 
 async function ask(token, method, path, body) {
   const headers = { Authorization: `Bearer ${token}` };
@@ -426,3 +427,99 @@ test("an admin says what a forge looks like and keeps themes for it, which only 
   await refused(move(ada, "Forge", "home", "drop_theme", { id: "t1" }), ada, "Forge", "home");
   assert.deepEqual((await move(ada, "Forge", "home", "remove", { who: "p-cat" })).fields.looks, {}, "whoever is out leaves no look behind");
 });
+
+test("an admin says what a forge and its apps are called, and takes an offered name back", async () => {
+  // Cat is a viewer of `home`, Ada its admin.
+  await refused(move(cat, "Forge", "home", "retitle", { title: "Cat's" }), ada, "Forge", "home");
+  await refused(move(ada, "Forge", "home", "retitle", { title: "" }), ada, "Forge", "home");
+  assert.equal((await move(ada, "Forge", "home", "retitle", { title: "The house" })).fields.title, "The house");
+
+  const app = (await read(ada, "Forge", "home")).fields.apps[0];
+  await refused(move(cat, "Forge", "home", "entitle", { app, title: "Mine" }), ada, "Forge", "home");
+  await refused(move(ada, "Forge", "home", "entitle", { app: "not_here", title: "Stray" }), ada, "Forge", "home");
+  assert.deepEqual((await move(ada, "Forge", "home", "entitle", { app, title: "Money" })).fields.titles, { [app]: "Money" });
+  assert.deepEqual((await move(runner(), "Forge", "home", "entitle", { app, title: "" })).fields.titles, {}, "an app with no title goes by its name");
+
+  assert.equal((await move(ada, "Forge", "home", "offer", { app: "typo" })).http, 200);
+  await refused(move(cat, "Forge", "home", "withdraw", { app: "typo" }), ada, "Forge", "home");
+  assert.ok(!(await move(ada, "Forge", "home", "withdraw", { app: "typo" })).fields.offered.includes("typo"));
+  await refused(move(ada, "Forge", "home", "withdraw", { app: "typo" }), ada, "Forge", "home");
+});
+
+test("a name that no app has is offered no longer once the steward says so, and the forge says why", async () => {
+  await move(ada, "Forge", "home", "offer", { app: "mistyped" });
+  await refused(move(ada, "Forge", "home", "not_there", { app: "mistyped" }), ada, "Forge", "home");
+  await refused(move(steward(), "Forge", "home", "not_there", { app: "never_offered" }), ada, "Forge", "home");
+  assert.equal((await move(steward(), "Forge", "home", "not_there", { app: "mistyped" })).http, 200);
+  const now = (await read(ada, "Forge", "home")).fields;
+  assert.ok(!now.offered.includes("mistyped") && now.refused === "mistyped" && now.refused_why.length > 0);
+  assert.equal((await move(ada, "Forge", "home", "offer", { app: "another" })).fields.refused_why, "", "the next offer starts clean");
+  await move(ada, "Forge", "home", "withdraw", { app: "another" });
+});
+
+test("an app that was deleted leaves its forge for good, and one that is still being built does not", async () => {
+  await move(runner(), "Forge", "home", "built", { app: "doomed" });
+  await settled(ada, "home");
+  assert.equal((await move(steward(), "Forge", "home", "lost", { app: "doomed" })).http, 200);
+  assert.ok((await settled(ada, "home")).apps.includes("doomed"), "a name whose app is not built yet is not lost");
+  await move(runner(), "Forge", "home", "settled", { app: "doomed" });
+  await until(async () => (await read(system(), "App", "doomed")).fields.building === false);
+  await move(ada, "Forge", "home", "trust", { app: "doomed", wide: true });
+  await move(ada, "Forge", "home", "entitle", { app: "doomed", title: "Doomed" });
+  await refused(move(ada, "Forge", "home", "lost", { app: "doomed" }), ada, "Forge", "home");
+  assert.equal((await move(runner(), "Forge", "home", "lost", { app: "doomed" })).http, 200);
+  const now = await settled(ada, "home");
+  assert.ok(!now.apps.includes("doomed") && !now.offered.includes("doomed") && !now.wide.includes("doomed") && now.titles.doomed === undefined);
+  assert.equal((await read(system(), "App", "doomed")).fields.status, "Free");
+  await move(runner(), "Forge", "home", "built", { app: "doomed" });
+  assert.ok(!(await settled(ada, "home")).apps.includes("doomed"), "the node gives a deleted app's name to no other, so no forge takes it again");
+});
+
+test("a run is stopped by its asker or by whoever pays for it, once, and says when it ended", async () => {
+  await move(bob, "Run", "st1", "ask", { forge: "home", app: "chores", thread: "c1", wide: false, text: "Long.", brief: "" });
+  await refused(move(ada, "Run", "st1", "stop"), bob, "Run", "st1");
+  await refused(move(runner(), "Run", "st1", "stop"), bob, "Run", "st1");
+  const stopped = (await move(bob, "Run", "st1", "stop")).fields;
+  assert.deepEqual([stopped.status, stopped.reply], ["Failed", "Stopped."]);
+  assert.ok(stopped.ended >= stopped.created);
+  await refused(move(bob, "Run", "st1", "stop"), bob, "Run", "st1");
+  await refused(move(runner(), "Run", "st1", "start", { connection: "", model: "", payer: "" }), bob, "Run", "st1");
+
+  await move(bob, "Run", "st2", "ask", { forge: "home", app: "chores", thread: "c1", wide: false, text: "Long.", brief: "" });
+  assert.equal((await read(bob, "Run", "st2")).fields.ended, null, "a run that goes on has not ended");
+  await move(runner(), "Run", "st2", "start", { connection: "k", model: "m", payer: "p-ada" });
+  await move(runner(), "Run", "st2", "show", { readers: ["p-ada"] });
+  assert.equal((await move(ada, "Run", "st2", "stop")).fields.status, "Failed", "the payer of a run in their thread stops it");
+  await refused(move(runner(), "Run", "st2", "finish", { reply: "Late.", tokens_in: 0, tokens_out: 0 }), bob, "Run", "st2");
+
+  for (const [id, end] of [["st3", ["finish", { reply: "Done.", tokens_in: 0, tokens_out: 0 }]], ["st4", ["abandon", { why: "No." }]]]) {
+    await move(bob, "Run", id, "ask", { forge: "home", app: "chores", thread: "c1", wide: false, text: "Short.", brief: "" });
+    await move(runner(), "Run", id, "start", { connection: "k", model: "m", payer: "p-bob" });
+    const ended = (await move(runner(), "Run", id, ...end)).fields;
+    assert.ok(ended.ended >= ended.created, `${end[0]} says when`);
+  }
+});
+
+test("a run for somebody who is not there may be held to some moves, and only the service offers a link for somebody", async () => {
+  const asks = { asker: "p-bob", forge: "home", app: "chores", thread: "auto", wide: true, text: "Do it.", brief: "", only: ["chores"] };
+  assert.deepEqual((await move(runner(), "Run", "h1", "ask_for", asks)).fields.moves, [], "said without moves, it is held to none");
+  assert.deepEqual((await move(runner(), "Run", "h2", "ask_for", { ...asks, moves: ["chores/Chore.add"] })).fields.moves, ["chores/Chore.add"]);
+  assert.notEqual((await move(runner(), "Run", "h3", "ask_for", { ...asks, moves: Array.from({ length: 33 }, (_, i) => `chores/Chore.m${i}`) })).http, 200);
+
+  const secret = code() + code();
+  assert.notEqual((await move(ada, "DeviceLink", "o1", "offer_for", { who: "p-bob", code: secret })).http, 200, "nobody offers a link in somebody else's name");
+  assert.equal((await move(system(), "DeviceLink", "o1", "offer_for", { who: "p-ada", code: secret })).http, 200);
+  assert.equal((await move(system(), "DeviceLink", "o1", "redeem", { code: secret })).fields.who, "p-ada");
+
+  await refused(move(ada, "Template", "t1", "list", { title: "Mine", summary: "", wide: false, fills: "" }), ada, "Template", "t1");
+  assert.equal((await move(steward(), "Template", "t1", "list", { title: "One", summary: "", wide: false, fills: "", agent: true })).fields.agent, true);
+  assert.equal((await move(steward(), "Template", "t1", "list", { title: "One", summary: "", wide: false, fills: "" })).fields.agent, false);
+});
+
+async function until(look) {
+  for (let i = 0; i < 200; i++) {
+    if (await look()) return;
+    await new Promise((r) => setTimeout(r, 20));
+  }
+  throw new Error("it never happened");
+}

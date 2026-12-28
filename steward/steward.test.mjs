@@ -106,6 +106,8 @@ test("the catalog lists what is a template, with what it wants, and nothing else
   assert.equal(listed.title, "Helper");
   assert.equal(listed.wide, true);
   assert.equal(listed.fills, "ask=ask");
+  assert.equal(listed.agent, true, "a template whose agent acts forge-wide has an agent");
+  assert.equal((await read(ada, "Template", "chores")).fields.agent, false, "and one whose pages ask for no model run has none");
   assert.equal((await read(ada, "Template", "chores")).fields.fills, "");
   assert.ok(!(await read(ada, "Template", "draft")).fields?.title);
   const there = await automatons();
@@ -207,6 +209,27 @@ test("a name that an agent from outside took is the forge's app once the agent h
   assert.equal((await move(ada, "Forge", "a1", "remove_app", { app: "errands" })).http, 200);
 });
 
+test("a name that no app on the node has is offered no longer, and an app that was deleted there leaves its forge", async () => {
+  assert.equal((await move(ada, "Forge", "a1", "offer", { app: "no_such_app" })).http, 200);
+  const told = await until("the forge saying that there is no such app", async () => { const now = await forge("a1"); return now.offered.includes("no_such_app") ? null : now; });
+  assert.equal(told.refused, "no_such_app");
+  assert.ok(told.refused_why.length > 0, "and it says why");
+  assert.ok(told.offered.includes("errands"), "an app that is there stays on offer");
+
+  const agent = stack.token({ subject: "p-ada", agent: "outside", agentKind: "builder" });
+  await move(agent, "Forge", "a1", "begin_app", { app: "scrap" });
+  await until("the name being the forge's", async () => (await forge("a1")).apps.includes("scrap"));
+  const source = file("chores/chores.blood").replace('name: "chores"', 'name: "scrap"').replace("@temper.statement(", '@temper.statement("permit role(admin) on automaton delete")\n@temper.statement(');
+  assert.equal((await fetch(`${stack.url.node}/automatons`, { method: "POST", headers: { Authorization: `Bearer ${agent}`, "Idempotency-Key": code() }, body: source })).status, 200);
+  await until("the forge's list reaching it", async () => (await ask(ada, "GET", "Chore", undefined, "scrap")).http === 200);
+  assert.equal((await fetch(`${stack.url.node}/automatons/scrap`, { method: "DELETE", headers: { Authorization: `Bearer ${deployer()}`, "Idempotency-Key": code() } })).status, 200);
+  // The steward looks at a forge's lists when the forge changes.
+  await move(ada, "Forge", "a1", "prefer", { connection: "" });
+  const after = await until("the deleted app leaving the forge", async () => { const now = await forge("a1"); return now.apps.includes("scrap") ? null : now; });
+  assert.ok(!after.offered.includes("scrap"));
+  assert.ok(after.apps.includes("chores_a1"), "and every other app stays");
+});
+
 test("a start on what is there already makes and changes nothing", async () => {
   const before = { automatons: await automatons(), a1: await forge("a1"), b2: await forge("b2"), listed: (await read(ada, "Template", "helper")).fields };
   await stack.stop();
@@ -227,7 +250,7 @@ test("when a template changes, a copy that is still the template's is brought al
   const theirs = "<!doctype html><title>Ours</title><p>ours</p>";
   assert.equal((await ask(deployer(), "POST", "surface", theirs, "helper_b2", "text/html; charset=utf-8")).http, 200);
   await stack.stop();
-  writeFileSync(join(templates, "helper/helper.blood"), file("helper/helper.blood").replace("up to 80 characters", "up to 80 letters"));
+  writeFileSync(join(templates, "helper/helper.blood"), file("helper/helper.blood").replace('summary: "', 'summary: "Second. '));
   writeFileSync(join(templates, "helper/ask.html"), "<!doctype html><title>Ask</title><p>ask, second</p>");
   const said = JSON.parse(file("helper/app.json"));
   writeFileSync(join(templates, "helper/app.json"), JSON.stringify({ ...said, summary: "Answers more." }));
@@ -237,8 +260,8 @@ test("when a template changes, a copy that is still the template's is brought al
   assert.equal(await pageOf("helper", "ask"), file("helper/ask.html"));
   assert.equal(await pageOf("helper_a1", "ask"), file("helper/ask.html"));
   assert.equal(await pageOf("helper_a1", null), file("helper/page.html"));
-  const refused = await ask(person("p-ada"), "POST", "Chore('h1')/App.add", { title: "" }, "helper_a1");
-  assert.match(refused.text, /80 letters/, "the copy has the template's new rules");
+  const sourceOf = async (app) => (await ask(deployer(), "GET", "versions", undefined, app)).versions.at(-1).source;
+  assert.ok((await sourceOf("helper")).includes('summary: "Second. ') && (await sourceOf("helper_a1")).includes('summary: "Second. '), "the copy has the template's new source");
   assert.equal(before.helper_a1.version, before.helper.version);
 
   assert.equal(await pageOf("helper_b2", null), theirs);

@@ -7,7 +7,7 @@ import { join, resolve } from "node:path";
 import { after, before, test } from "node:test";
 import { SYSTEM, startStack } from "../scripts/dev.mjs";
 import { pick, reachable } from "./connections.mjs";
-import { aboutApps } from "./runner.mjs";
+import { aboutApp, aboutApps, plainly, titleOf } from "./runner.mjs";
 import { seal, sealingKey } from "./sealing.mjs";
 
 let stack, dir;
@@ -95,7 +95,7 @@ test("a forge's people are the people of an app that an agent builds in it, with
 });
 
 test("a run is refused without a provider, uses its asker's own connection, and a lent one only once an admin says so", async () => {
-  assert.match((await run(ada, { text: "Who pays?", wide: false })).reply, /No provider connected/);
+  assert.equal((await run(ada, { text: "Who pays?", wide: false })).status, "Failed");
 
   await connect(ada, "ka", "adas-secret", "stub-1");
   const mine = await run(ada, { text: "Who pays?", wide: false });
@@ -105,9 +105,9 @@ test("a run is refused without a provider, uses its asker's own connection, and 
   assert.ok(mine.tokens_in > 0 && mine.tokens_out > 0);
   assert.ok((await read(ada, "Forge", "home")).fields.used.chores > 0, "what a run used is counted for its app in the forge");
 
-  assert.match((await run(bob, { text: "Who pays?", wide: false })).reply, /No provider connected/, "nobody's connection pays for somebody else");
+  assert.equal((await run(bob, { text: "Who pays?", wide: false })).status, "Failed", "nobody's connection pays for somebody else");
   await move(ada, "Connection", "ka", "lend", { lent: true });
-  assert.match((await run(bob, { text: "Who pays?", wide: false })).reply, /No provider connected/, "lending alone shares nothing: an admin picks it for the forge");
+  assert.equal((await run(bob, { text: "Who pays?", wide: false })).status, "Failed", "lending alone shares nothing: an admin picks it for the forge");
   await move(ada, "Forge", "home", "use_connection", { connection: "ka" });
   assert.match((await run(bob, { text: "Who pays?", wide: false })).reply, /key adas-secret/);
 
@@ -246,6 +246,97 @@ test("the runner's role asks a run for somebody who is not there, and it is that
   assert.equal((await ended(ada, free)).reply, "Here is ledger.", "one that is held to none reaches every app of the forge");
 });
 
+test("a run that its asker or its thread's owner stops ends at once, and the agent writes no more to it", async () => {
+  const going = async (who, input) => {
+    const id = code();
+    assert.equal((await move(who, "Run", id, "ask", { forge: "home", app: "chores", thread: "main", wide: false, brief: "", text: "Slowly show me markdown", ...input })).http, 200);
+    await until("the run being taken up", async () => (await read(who, "Run", id)).fields.status === "Running");
+    return id;
+  };
+  const mine = await going(ada);
+  assert.notEqual((await move(bob, "Run", mine, "stop")).http, 200, "nobody stops somebody else's run");
+  assert.equal((await move(ada, "Run", mine, "stop")).http, 200);
+  const stopped = (await read(ada, "Run", mine)).fields;
+  assert.deepEqual([stopped.status, stopped.reply], ["Failed", "Stopped."]);
+  assert.ok(stopped.ended >= stopped.created, "a run says when it ended");
+  assert.notEqual((await move(ada, "Run", mine, "stop")).http, 200, "a run that has ended is not stopped again");
+  await sleep(1500);
+  assert.equal((await read(ada, "Run", mine)).fields.reply, "Stopped.", "the agent was stopped, and wrote no more");
+
+  await move(ada, "Thread", "t-stop", "open", { forge: "home", app: "chores" });
+  await move(ada, "Thread", "t-stop", "share", { readers: [], askers: ["p-bob"] });
+  const theirs = await going(bob, { thread: "t-stop" });
+  assert.equal((await move(ada, "Run", theirs, "stop")).http, 200, "whoever keeps the thread, and pays, stops a run in it");
+  const done = await run(ada, { text: "Who pays?", wide: false });
+  assert.ok(done.status === "Done" && done.ended >= done.created, "a run that was answered says when, too");
+});
+
+test("what a provider says in its own words never becomes a run's reply, and a run that was cut off is not done", async () => {
+  const { RAW } = await import("../e2e/stub-harness.mjs");
+  const broke = await run(ada, { text: "This will be out of credit", wide: false });
+  assert.equal(broke.status, "Failed");
+  assert.ok(broke.reply.includes("ka"), "the reply names the connection by its title");
+  const declined = await run(ada, { text: "Ask for something the model declines", wide: false });
+  assert.equal(declined.status, "Failed", "an agent program's own error is no answer");
+  for (const [said, raw] of [[broke.reply, RAW.credit], [declined.reply, RAW.declined]]) {
+    assert.ok(!/https?:|req_|\b40\d\b/.test(said) && !said.includes(raw.slice(20, 60)), `the raw words are kept out: ${said}`);
+    assert.ok(said.length < 120 && !said.includes("\n"), "it is one short line");
+  }
+  const cut = await run(ada, { text: "Go on for ever", wide: false });
+  assert.equal(cut.status, "Failed", "a run that used up its turns did not finish");
+  assert.ok(!cut.reply.includes("the third of the"), "and its last half sentence is not its answer");
+});
+
+test("the agent is told what each app is called and has to show, and an app it builds carries the title it gave", async () => {
+  const built = await run(ada, { text: 'Build an app called pantry titled "Our pantry" that an admin may delete' });
+  assert.equal(built.status, "Done", built.reply);
+  assert.equal((await read(ada, "Forge", "home")).fields.titles.pantry, "Our pantry");
+  const told = (await run(ada, { text: "Which apps do you know?" })).reply.split("\n");
+  const pantry = told.find((line) => line.includes("`pantry`"));
+  assert.ok(pantry.includes('"Our pantry"') && pantry.includes("a main page") && !pantry.includes("no main page"), pantry);
+  assert.ok(told.find((line) => line.includes("`ledger`")).includes("no main page"), "an app without a page is said to have none");
+  assert.ok(told.some((line) => line.includes("`chores`")), "every app of the forge is named as the tools take it");
+  const inspected = await run(ada, { text: "Look into ledger" });
+  assert.deepEqual(inspected.steps.map((s) => [s.tool, s.app, s.outcome]), [["inspect_app", "ledger", "ok"]], "what the agent reads is a step too");
+});
+
+test("rows of one call that the asker may not make are each put to the forge as an ask", async () => {
+  const tried = await run(bob, { text: 'Add these: "Sweep", "Mop"' });
+  const asks = Object.entries((await read(ada, "Forge", "home")).fields.asks).filter(([, a]) => a.turn !== "" && ["Sweep", "Mop"].includes(JSON.parse(a.input).title));
+  assert.deepEqual(asks.map(([, a]) => [a.by, a.app, a.thing, a.move_name, a.state, JSON.parse(a.input).title]).sort(), [["p-bob", "chores", "Chore", "add", "Waiting", "Mop"], ["p-bob", "chores", "Chore", "add", "Waiting", "Sweep"]]);
+  assert.deepEqual(tried.steps.filter((s) => s.outcome === "refused").map((s) => s.ask).sort(), asks.map(([id]) => id).sort(), "and each refused step says which ask it became");
+  const mine = await run(ada, { text: 'Add these: "Dust", "Air"' });
+  assert.ok(mine.steps.every((s) => s.outcome === "ok"), "somebody who may make them just makes them");
+});
+
+test("an app is deleted only after the person was asked about it and said yes, and then leaves the forge", async () => {
+  const asked = await run(ada, { text: "Delete pantry", thread: "del" });
+  assert.equal(asked.steps[0].outcome, "refused", "the first try deletes nothing");
+  assert.ok((await read(ada, "Forge", "home")).fields.apps.includes("pantry"));
+  assert.equal((await ask(ada, "GET", "Chore", undefined, "pantry")).http, 200, "the app is still there");
+  const other = await run(ada, { text: "Delete ledger", thread: "del" });
+  assert.equal(other.steps[0].outcome, "refused", "a yes is for the app that was asked about");
+  const again = await run(ada, { text: "Delete pantry", thread: "del" });
+  assert.equal(again.steps[0].outcome, "refused", "and for the turn right after the question");
+  const yes = await run(ada, { text: "Yes, delete pantry", thread: "del" });
+  assert.equal(yes.steps[0].outcome, "ok", yes.reply);
+  const forge = await until("the app leaving the forge", async () => { const now = (await read(ada, "Forge", "home")).fields; return now.apps.includes("pantry") ? null : now; });
+  assert.ok(!forge.offered.includes("pantry") && forge.titles.pantry === undefined, "nothing of it stays");
+  assert.ok(!(await run(ada, { text: "Which apps do you know?" })).reply.includes("pantry"));
+});
+
+test("a run that is held to some moves makes those and no other", async () => {
+  const runner = stack.token({ subject: "molten-runner", roles: ["runner"] });
+  const held = async (text, moves) => {
+    const id = code();
+    assert.equal((await move(runner, "Run", id, "ask_for", { asker: "p-ada", forge: "home", app: "chores", thread: "held", wide: true, text, brief: "", only: ["chores"], moves })).http, 200);
+    return until("the run's end", async () => { const now = await read(ada, "Run", id); return now.fields?.status === "Done" || now.fields?.status === "Failed" ? now.fields : null; });
+  };
+  assert.equal((await held('Add "Held to finish"', ["chores/Chore.finish"])).steps[0].outcome, "refused", "a move that is not among them is refused, though its asker may make it");
+  assert.equal((await held('Add "Held to add"', ["chores/Chore.add"])).steps[0].outcome, "ok");
+  assert.equal((await held('Add "Held to every move"', ["chores/Chore.*"])).steps[0].outcome, "ok");
+});
+
 test("of the connections there are, the one that pays is the asker's own or the one lent to their forge", () => {
   const c = (id, owner, more = {}) => ({ id, fields: { status: "Live", forge: "f", owner, lent: false, created: 1, ...more } });
   const forge = (fields) => ({ id: "f", fields: { connection: "", prefers: {}, ...fields } });
@@ -266,6 +357,33 @@ test("an agent is told about Files and Machines where its run reaches a copy of 
   assert.ok(aboutApps(new Set(["chores", "machines_home"])).includes("machines_home"));
   assert.ok(!aboutApps(new Set(["machines_home"])).includes("files"));
   assert.equal(aboutApps(new Set(["files_home", "machines_home"])).split("\n").length, 2);
+  const building = aboutApps(new Set(["chores", "requests_home"]), Date.now(), true);
+  assert.ok(building.includes("temper.cron") && !aboutApps(new Set(["automations_home", "requests_home"]), Date.now(), true).includes("temper.cron"), "an agent that builds is told how an app keeps time only where the forge has no Automations");
+});
+
+test("an app is called what its forge says, else what its template is called, else its name in words", () => {
+  const forge = { id: "f-1", fields: { titles: { meals: "Dinner plans" } } };
+  const templates = new Map([["chores", "Chores"]]);
+  assert.equal(titleOf("meals", forge, templates), "Dinner plans");
+  assert.equal(titleOf("chores_f_1", forge, templates), "Chores");
+  assert.equal(titleOf("shopping_list", forge, templates), "Shopping list");
+  const line = aboutApp("chores_f_1", "Chores", { surface_version: 2, pages: [{ name: "glance", kind: "widget", title: "Chores to do" }] });
+  assert.ok(line.includes("`chores_f_1`") && line.includes("`glance`") && line.includes('"Chores"'));
+});
+
+test("whatever a provider says, people get one line without its addresses and ids", () => {
+  const raws = [
+    "the provider answered 401: Incorrect API key provided: sk-abc. You can find your API key at https://platform.openai.com/account/api-keys. (invalid_api_key)",
+    "the provider answered 429: Rate limit reached for requests (rate_limit_error) request_id: req_0123456789abcdef",
+    "the provider answered 500: {\"error\":{\"type\":\"api_error\",\"trace\":\"trace-0123456789abcdef\"}}",
+    "the provider answered 404: The model `nope` does not exist (model_not_found)",
+    "fetch failed",
+    "something odd happened at https://example.com/x?y=1 with request req_0123456789abcdef {\"a\":1}",
+    "",
+  ];
+  const lines = raws.map((raw) => plainly(raw, "Mine"));
+  for (const line of lines) assert.ok(line.startsWith('The model connection "Mine"') && !/https?:|req_|sk-|[{}]|\n/.test(line) && line.length < 200, line);
+  assert.equal(new Set(lines.slice(0, 5)).size, 5, "each kind of trouble has its own line");
 });
 
 test("a person's connection names no address on this machine or its network", async () => {

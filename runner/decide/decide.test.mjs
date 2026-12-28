@@ -59,6 +59,7 @@ test("questions that are not well formed are refused before anybody is asked", a
   await assert.rejects(decide(connection, { state: "x", questions: {} }));
   await assert.rejects(decide(connection, { state: "x", questions: { q: { type: "essay", ask: "Why?" } } }));
   await assert.rejects(decide(connection, { state: "x", questions: { q: { type: "choice", ask: "Which?", options: ["only"] } } }));
+  await assert.rejects(decide(connection, { state: "x", questions: { q: { type: "choice", ask: "Which?", options: ["fine", "it's fine", "also fine"] } } }), (error) => error.message.includes("it's fine") && !error.message.includes("also fine"), "the refusal names the option that is no plain name");
   await assert.rejects(decide(connection, { state: "", questions }));
   assert.equal(provider.calls.length, before);
 });

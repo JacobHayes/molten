@@ -10,13 +10,13 @@
 @temper.statement("permit role(owner) on Forge moves [found]")
 @temper.statement("permit person on Forge moves [join]")
 @temper.statement("permit person on Forge moves [rename, leave, look] when is_member")
-@temper.statement("permit person on Forge moves [invite, revoke, set_role, remove, add_app, remove_app, set_theme, keep_theme, drop_theme] when is_admin")
+@temper.statement("permit person on Forge moves [invite, revoke, set_role, remove, add_app, remove_app, set_theme, keep_theme, drop_theme, retitle, withdraw, entitle] when is_admin")
 @temper.statement("permit role(owner) on Forge moves [offer] when is_admin")
 @temper.statement("permit automaton on Forge moves [app_bound, app_refused, app_gone, app_stays]")
-@temper.statement("permit role(runner) on Forge moves [built, unbuilt, settled, refer, tally]")
+@temper.statement("permit role(runner) on Forge moves [built, unbuilt, settled, refer, tally, lost, entitle]")
 @temper.statement("permit person on Forge moves [answer] when is_member")
-@temper.statement("permit role(runner) on Forge read [title, members, names, apps, adding, dropping, wide, connection, prefers]")
-@temper.statement("permit person on Forge read [status, title, members, names, apps, offered, adding, refused, asks, wide, connection, prefers, slots, wanted, used, theme, themes, looks] when is_member")
+@temper.statement("permit role(runner) on Forge read [title, members, names, apps, adding, dropping, wide, connection, prefers, titles]")
+@temper.statement("permit person on Forge read [status, title, members, names, apps, offered, adding, refused, refused_why, titles, asks, wide, connection, prefers, slots, wanted, used, theme, themes, looks] when is_member")
 @temper.statement("permit person on Forge read [invites] when is_admin")
 @temper.statement("permit person on Forge read [status] when was_member")
 @temper.statement("permit role(system) on Forge read [members]")
@@ -25,10 +25,10 @@
 @temper.statement("permit role(system) on Install moves [restore]")
 @temper.statement("permit person on Forge moves [trust, use_connection, fill, install] when is_admin")
 @temper.statement("permit person on Forge moves [prefer] when is_member")
-@temper.statement("permit role(steward) on Forge moves [built, unbuilt, settled, installed]")
-@temper.statement("permit role(steward) on Forge read [apps, adding, dropping, wanted, slots]")
+@temper.statement("permit role(steward) on Forge moves [built, unbuilt, settled, installed, lost, not_there]")
+@temper.statement("permit role(steward) on Forge read [apps, offered, adding, dropping, wanted, slots]")
 @temper.statement("permit role(steward) on App read [status, forge, building]")
-@temper.statement("permit automaton on App moves [adopt, begin, settle, release, vacate]")
+@temper.statement("permit automaton on App moves [adopt, begin, settle, release, vacate, forget]")
 @temper.statement("permit role(system) on App read *")
 @temper.statement("permit role(runner) on App read [status, forge, building]")
 @temper.statement("permit person on AgentKey moves [make, make_wide]")
@@ -41,7 +41,7 @@
 @temper.statement("permit person on Forge moves [approve_key] when is_admin")
 @temper.statement("permit person on Forge read [keys] when is_member")
 @temper.statement("permit agent on Forge moves [begin_app] when is_builder")
-@temper.statement("permit agent on Forge read [title, apps] when is_member")
+@temper.statement("permit agent on Forge read [title, apps, titles] when is_member")
 @temper.statement("forbid agent on Forge moves [found, offer]")
 @temper.statement("forbid agent on Connection moves [add_on_host]")
 @temper.statement("permit role(steward) on Guide moves [write]")
@@ -49,9 +49,10 @@
 @temper.statement("permit agent on Guide read *")
 @temper.statement("permit person on Guide read *")
 @temper.statement("permit person on DeviceLink moves [offer]")
-@temper.statement("permit role(system) on DeviceLink moves [redeem]")
+@temper.statement("permit role(system) on DeviceLink moves [redeem, offer_for]")
 @temper.statement("permit role(system) on DeviceLink read *")
 @temper.statement("permit person on Run moves [ask]")
+@temper.statement("permit person on Run moves [stop] when may_stop")
 @temper.statement("permit person on Thread moves [open]")
 @temper.statement("permit person on Thread moves [share, close] when is_owner")
 @temper.statement("permit person on Thread read * when is_owner")
@@ -75,6 +76,7 @@
 @temper.statement("permit role(steward) on Template moves [list]")
 @temper.statement("permit person on Template read *")
 @temper.statement("permit role(steward) on Template read *")
+@temper.statement("permit role(runner) on Template read *")
 
 pub enum InstallStatus { Unclaimed, Claimed }
 
@@ -190,6 +192,12 @@ pub struct Forge {
     pub offered: Set<temper.Id<App>>,
     pub adding: Option<temper.Id<App>>,
     pub refused: Option<temper.Id<App>>,
+    // Why `refused` was not added, as a sentence for a person. Empty with nothing refused.
+    @temper.initial("")
+    pub refused_why: String,
+    // What the forge calls an app whose name alone does not say it: the title its builder gave, or an admin after.
+    @temper.initial(Map())
+    pub titles: Map<String, String>,
     // Who left or was removed. They are let see that the forge changed and nothing else, which is how their own
     // screen learns that they are out.
     @temper.initial(Set())
@@ -287,6 +295,8 @@ impl Forge {
             adding: None,
             dropping: None,
             refused: None,
+            refused_why: "",
+            titles: Map(),
             left: Set(),
             asks: Map(),
             wide: Set(),
@@ -309,7 +319,7 @@ impl Forge {
         if title == "" || len(title) > 60 || self.admins(members) < 1 {
             fail "A forge has a title and an admin."
         }
-        Forge { status: ForgeStatus.Open, title: title, members: members, names: names, invites: Map(), apps: Set(), offered: offered, adding: None, dropping: None, refused: None, left: Set(), asks: Map(), wide: Set(), connection: "", prefers: Map(), slots: Map(), wanted: Map("agent" -> true), used: Map(), theme: "", themes: Map(), looks: Map(), keys: Map(), reach: Set() }
+        Forge { status: ForgeStatus.Open, title: title, members: members, names: names, invites: Map(), apps: Set(), offered: offered, adding: None, dropping: None, refused: None, refused_why: "", titles: Map(), left: Set(), asks: Map(), wide: Set(), connection: "", prefers: Map(), slots: Map(), wanted: Map("agent" -> true), used: Map(), theme: "", themes: Map(), looks: Map(), keys: Map(), reach: Set() }
     }
 
     // Whoever an agent acts for may build here: an editor or an admin.
@@ -376,6 +386,7 @@ impl Forge {
         }
         self.adding = Some(app)
         self.refused = None
+        self.refused_why = ""
         temper.send(App, app, "begin", {}, applied: ["app_bound"], failed: ["app_refused"])
     }
 
@@ -503,6 +514,28 @@ impl Forge {
         self.names = self.names.put(ctx.user(), name)
     }
 
+    // An admin says what the forge is called.
+    @temper.action
+    pub fn retitle(mut self, title: String) {
+        if title == "" || len(title) > 60 {
+            fail "A forge has a title of up to 60 characters."
+        }
+        self.title = title
+    }
+
+    // What the forge calls one of its apps: its builder says so when it is built, and an admin any time after.
+    // With "" the app goes by its name again.
+    @temper.action
+    pub fn entitle(mut self, app: temper.Id<App>, title: String) {
+        if !self.apps.contains(app) {
+            fail "This app is not in the forge."
+        }
+        if len(title) > 60 {
+            fail "An app has a title of up to 60 characters."
+        }
+        self.titles = if title == "" { self.titles.remove(as_text(app)) } else { self.titles.put(as_text(app), title) }
+    }
+
     pub fn good_theme(theme: String) -> bool {
         len(theme) <= 162
     }
@@ -599,6 +632,29 @@ impl Forge {
             fail "A forge is offered 64 apps at most."
         }
         self.offered = self.offered.add(app)
+        self.refused = None
+        self.refused_why = ""
+    }
+
+    // An admin takes an offered name back.
+    @temper.action
+    pub fn withdraw(mut self, app: temper.Id<App>) {
+        if !self.offered.contains(app) {
+            fail "This app is not offered to this forge."
+        }
+        self.offered = self.offered.exclude(Set(app))
+    }
+
+    // The node has no app of an offered name, as the steward found: a name that was mistyped, or whose app was
+    // deleted. It is offered no longer, and the forge says why.
+    @temper.action
+    pub fn not_there(mut self, app: temper.Id<App>) {
+        if !self.offered.contains(app) {
+            fail "This app is not offered to this forge."
+        }
+        self.offered = self.offered.exclude(Set(app))
+        self.refused = Some(app)
+        self.refused_why = "No app of this name is deployed here. Check the name and offer it again."
     }
 
     @temper.action
@@ -611,6 +667,7 @@ impl Forge {
         }
         self.adding = Some(app)
         self.refused = None
+        self.refused_why = ""
         temper.send(App, app, "adopt", {}, applied: ["app_bound"], failed: ["app_refused"])
     }
 
@@ -629,6 +686,7 @@ impl Forge {
         }
         self.adding = Some(app)
         self.refused = None
+        self.refused_why = ""
         temper.send(App, app, "begin", {}, applied: ["app_bound"], failed: ["app_refused"])
     }
 
@@ -654,14 +712,31 @@ impl Forge {
         temper.send(App, app, "vacate", {}, applied: ["app_gone"], failed: ["app_stays"])
     }
 
+    // An app of the forge was deleted at the node, with everything in it, so it leaves the forge and is not
+    // offered again. The App record says no while the app is still being built.
+    @temper.action
+    pub fn lost(mut self, app: temper.Id<App>) {
+        if !self.apps.contains(app) {
+            fail "This app is not in the forge."
+        }
+        if self.dropping != None {
+            fail "Another name is being let go."
+        }
+        self.dropping = Some(app)
+        temper.send(App, app, "forget", {}, applied: ["app_gone"], failed: ["app_stays"])
+    }
+
     @temper.action
     pub fn app_gone(mut self) {
         if self.dropping == None {
             fail "No name is being let go."
         }
+        let gone = as_text(self.dropping.unwrap())
         let apps = self.apps.exclude(Set(self.dropping.unwrap()))
         self.apps = apps
         self.reach = self.reach_of(apps)
+        self.wide = self.wide.exclude(Set(gone))
+        self.titles = self.titles.remove(gone)
         self.dropping = None
     }
 
@@ -723,6 +798,7 @@ impl Forge {
             fail "No app is being added."
         }
         self.refused = self.adding
+        self.refused_why = "This app belongs to another forge."
         self.adding = None
     }
 
@@ -735,6 +811,7 @@ impl Forge {
         self.apps = apps
         self.reach = self.reach_of(apps)
         self.offered = self.offered.add(app)
+        self.wide = self.wide.exclude(Set(as_text(app)))
         temper.send(App, app, "release", {})
     }
 
@@ -824,6 +901,23 @@ impl App {
         self.status = AppStatus.Free
         self.vacant = true
         self.building = false
+    }
+
+    // The app of this name was deleted at the node. The name is no forge's, and stays used: the node gives a
+    // deleted app's name to no other.
+    @temper.action
+    pub fn forget(mut self, ctx: temper.Context) {
+        if self.status != AppStatus.Bound {
+            fail "This app is in no forge."
+        }
+        if !ctx.by_message() || as_text(ctx.sender()) != self.forge {
+            fail "Only its own forge lets an app go."
+        }
+        if self.building {
+            fail "This app is being built."
+        }
+        self.forge = ""
+        self.status = AppStatus.Free
     }
 
     @temper.action
@@ -943,6 +1037,16 @@ impl DeviceLink {
             fail "A link's code has 16 characters or more."
         }
         DeviceLink { status: DeviceLinkStatus.Offered, who: ctx.user(), code: code, expires: ctx.now() + minutes(10) }
+    }
+
+    // A link for somebody who has no signed-in browser left to offer one from. Only the service makes it, for
+    // whoever runs Molten on its machine (`mise run owner-link`).
+    @temper.action
+    pub fn offer_for(who: User, code: String, ctx: temper.Context) -> DeviceLink {
+        if len(code) < 16 {
+            fail "A link's code has 16 characters or more."
+        }
+        DeviceLink { status: DeviceLinkStatus.Offered, who: who, code: code, expires: ctx.now() + minutes(10) }
     }
 
     @temper.action
@@ -1077,6 +1181,13 @@ pub struct Run {
     // Empty is every app of the forge.
     @temper.initial(Set())
     pub only: Set<String>,
+    // The moves such a run is held to besides, each as "<app>/<Record>.<move>" or "<app>/<Record>.*". Empty is
+    // every move its asker may make.
+    @temper.initial(Set())
+    pub moves: Set<String>,
+    // When the run ended, which reads as milliseconds. Nothing while it has not.
+    @temper.initial(None)
+    pub ended: Option<Time>,
 }
 
 @derive(temper.Transitions)
@@ -1084,6 +1195,16 @@ impl Run {
     @temper.predicate
     pub fn is_asker(self, ctx: temper.Context) -> bool {
         Some(self.asker) == ctx.acting_for()
+    }
+
+    @temper.predicate
+    // Whoever asked stops a run, and so does whoever keeps its thread and pays for it.
+    @temper.predicate
+    pub fn may_stop(self, ctx: temper.Context) -> bool {
+        match ctx.acting_for() {
+            Some(u) => u == self.asker || self.payer != "" && as_text(u) == self.payer,
+            None => false,
+        }
     }
 
     @temper.predicate
@@ -1103,16 +1224,23 @@ impl Run {
             fail "A run says which forge, which app and which thread it is in."
         }
         temper.arm_timer("patience", seconds(60))
-        Run { status: RunStatus.Asked, asker: ctx.user(), forge: forge, app: app, thread: thread, wide: wide, text: text, brief: brief, readers: Set(), payer: "", steps: [], reply: "", connection: "", model: "", tokens_in: 0, tokens_out: 0, only: Set() }
+        Run { status: RunStatus.Asked, asker: ctx.user(), forge: forge, app: app, thread: thread, wide: wide, text: text, brief: brief, readers: Set(), payer: "", steps: [], reply: "", connection: "", model: "", tokens_in: 0, tokens_out: 0, only: Set(), moves: Set(), ended: None }
     }
 
     // A run for somebody who is not there: what an automation of theirs asks when it comes due. It is taken up
     // exactly as one they asked themselves, with the rights and the provider connection they have at that moment.
-    // `only` holds a wide run to some of the forge's apps.
+    // `only` holds a wide run to some of the forge's apps, and `moves`, which may be left out, to some of their moves.
     @temper.action
-    pub fn ask_for(asker: User, forge: String, app: String, thread: String, wide: bool, text: String, brief: String, only: Set<String>, ctx: temper.Context) -> Run {
+    pub fn ask_for(asker: User, forge: String, app: String, thread: String, wide: bool, text: String, brief: String, only: Set<String>, moves: Option<Set<String>>, ctx: temper.Context) -> Run {
         if only.size() > 16 {
             fail "A run is held to 16 apps at most."
+        }
+        let held = match moves {
+            Some(m) => m,
+            None => Set(),
+        }
+        if held.size() > 32 || held.any({ m => len(m) > 200 }) {
+            fail "A run is held to 32 moves at most."
         }
         if text == "" || len(text) > 8000 || len(brief) > 4000 {
             fail "Ask in 1 to 8000 characters."
@@ -1121,7 +1249,7 @@ impl Run {
             fail "A run says which forge, which app and which thread it is in."
         }
         temper.arm_timer("patience", seconds(60))
-        Run { status: RunStatus.Asked, asker: asker, forge: forge, app: app, thread: thread, wide: wide, text: text, brief: brief, readers: Set(), payer: "", steps: [], reply: "", connection: "", model: "", tokens_in: 0, tokens_out: 0, only: only }
+        Run { status: RunStatus.Asked, asker: asker, forge: forge, app: app, thread: thread, wide: wide, text: text, brief: brief, readers: Set(), payer: "", steps: [], reply: "", connection: "", model: "", tokens_in: 0, tokens_out: 0, only: only, moves: held, ended: None }
     }
 
     // The runner says who else reads it: whoever the run's thread is shared with at the time.
@@ -1185,7 +1313,7 @@ impl Run {
     }
 
     @temper.action
-    pub fn finish(mut self, reply: String, tokens_in: i64, tokens_out: i64) {
+    pub fn finish(mut self, reply: String, tokens_in: i64, tokens_out: i64, ctx: temper.Context) {
         if self.status != RunStatus.Running {
             fail "This run is not running."
         }
@@ -1196,11 +1324,12 @@ impl Run {
         self.tokens_in = tokens_in
         self.tokens_out = tokens_out
         self.status = RunStatus.Done
+        self.ended = Some(ctx.now())
         temper.cancel_timer("patience")
     }
 
     @temper.action
-    pub fn abandon(mut self, why: String) {
+    pub fn abandon(mut self, why: String, ctx: temper.Context) {
         if self.status != RunStatus.Asked && self.status != RunStatus.Running {
             fail "This run has ended."
         }
@@ -1209,6 +1338,19 @@ impl Run {
         }
         self.reply = why
         self.status = RunStatus.Failed
+        self.ended = Some(ctx.now())
+        temper.cancel_timer("patience")
+    }
+
+    // Whoever asked, or whoever keeps the thread, has had enough. The runner sees it and stops the agent.
+    @temper.action
+    pub fn stop(mut self, ctx: temper.Context) {
+        if self.status != RunStatus.Asked && self.status != RunStatus.Running {
+            fail "This run has ended."
+        }
+        self.reply = "Stopped."
+        self.status = RunStatus.Failed
+        self.ended = Some(ctx.now())
         temper.cancel_timer("patience")
     }
 
@@ -1222,6 +1364,7 @@ impl Run {
         }
         self.reply = "The agent did not answer in time."
         self.status = RunStatus.Failed
+        self.ended = Some(ctx.now())
     }
 
     @temper.invariant("A run that has ended says how.")
@@ -1397,12 +1540,15 @@ pub struct Template {
     // The slot of the shell that its copy fills when the forge has nothing there, as "slot=page", or nothing.
     @temper.initial("")
     pub fills: String,
+    // The app has an agent of its own: a page of it asks for model runs.
+    @temper.initial(false)
+    pub agent: bool,
 }
 
 @derive(temper.Transitions)
 impl Template {
     @temper.action(opening: ["Free"])
-    pub fn list(mut self, title: String, summary: String, wide: bool, fills: String) {
+    pub fn list(mut self, title: String, summary: String, wide: bool, fills: String, agent: Option<bool>) {
         if title == "" || len(title) > 60 || len(summary) > 300 || len(fills) > 96 {
             fail "A template is said in short."
         }
@@ -1410,6 +1556,7 @@ impl Template {
         self.summary = summary
         self.wide = wide
         self.fills = fills
+        self.agent = agent == Some(true)
     }
 }
 

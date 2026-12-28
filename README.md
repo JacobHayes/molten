@@ -17,8 +17,7 @@ Needs [mise](https://mise.jdx.dev), which brings Node and Blood.
 ```sh
 git clone https://github.com/JacobHayes/molten.git && cd molten
 mise trust && mise install
-npm ci           # once, and again when package-lock.json changes
-mise run dev     # the first start builds the kernel, which takes a minute or so
+mise run dev     # installs what it needs; the first start builds the kernel, which takes a minute or so
 ```
 
 `mise run dev` prints a link that makes whoever opens it first the owner, with a first forge. From there:
@@ -44,6 +43,7 @@ mise run test    # what the system automaton allows and refuses, against a real 
 mise run e2e     # everything in headless browsers, with a stand-in for the model; pictures of a failure land in .molten/e2e
 mise run page    # a page on what is new and how to try it, with pictures and recordings of the real screens, into $MOLTEN_PAGE_DIR
 mise run token   # a token for the install's owner's own agent, to deploy apps from outside any forge
+mise run owner-link   # while Molten runs: a link that signs one browser in as the owner, once and within ten minutes
 ```
 
 The kernel is built from the head of the fork's `molten-gateway` branch at each start, if the branch has moved;
@@ -57,7 +57,9 @@ provider key only on a page that came that way.
 `MOLTEN_LISTEN` is the address the gateway listens on (127.0.0.1 if not
 given); the node, the connector and the runner are always local, on the three
 ports after the gateway's. Browsers and agents alike come to the gateway. The owner link is printed at each start until
-somebody has used it. `scripts/dev.mjs` lists the rest, and which ports the
+somebody has used it. An owner who has since lost every signed-in browser gets back in with `mise run owner-link`,
+run on the machine with the same `MOLTEN_DATA` and `MOLTEN_PORT`. A start that finds one of its ports taken
+says which. `scripts/dev.mjs` lists the rest, and which ports the
 tests and the end-to-end checks take when nothing says otherwise.
 
 [`deploy/molten.service`](deploy/molten.service) is a systemd user unit that
@@ -97,7 +99,7 @@ permission system.
 | Runner | `runner/`. Takes up model runs, has a model work on each with the node's own tools as the person who asked, and writes each step and the answer back as moves. It alone opens the provider keys that browsers seal to it. [docs/model-runs.md](docs/model-runs.md) |
 | Steward | `steward/`. Makes a forge's people the people of each of its apps. Keeps the catalog: each folder of `apps/` with an `app.json` is a template, and a forge that wants one gets a copy of its own, named `<template>_<forge id>`. A new forge wants the Agent app, so it has one moments after it is made. Says that an app is built when an agent from outside built it, and keeps what such agents are told (`Guide`). Beside it runs the courier, with a token of its own, which tells an app how what it asked of Requests ended |
 | Tender | `apps/automations/tender.mjs`. Does what comes due in a forge's automations as each one's owner, with nobody there: makes the move, or asks for the model run. [docs/automations.md](docs/automations.md) |
-| Apps | `apps/`. The templates that come with Molten: `agent` (the default agent, in the ask slot); `requests` (asks that wait for people and settle by a rule, [docs/requests.md](docs/requests.md)), `files` ([docs/files.md](docs/files.md)), `automations` ([docs/automations.md](docs/automations.md)) and `machines` ([docs/machines.md](docs/machines.md)); the starters `tasks` (a board), `notes` and `polls`; and the small demos `chores`, `palette`, `lunch` (a poll that asks through Requests), `notify` (which calls an outside service with a key) and `triage` (a demo of decide). [docs/building-apps.md](docs/building-apps.md) says how one is put together |
+| Apps | `apps/`. The templates that come with Molten: `agent` (the default agent, in the ask slot); `requests` (asks that wait for people and settle by a rule, [docs/requests.md](docs/requests.md)), `files` ([docs/files.md](docs/files.md)), `automations` ([docs/automations.md](docs/automations.md)) and `machines` ([docs/machines.md](docs/machines.md)); the starters `tasks` (a board), `notes` and `polls`, where editors put back a task that was taken off or a note that was deleted, and whoever asked opens a closed poll again; and the small demos `chores` (which editors reword and put back), `palette`, `lunch` (a poll that asks through Requests), `notify` (which calls an outside service with a key) and `triage` (a demo of decide). [docs/building-apps.md](docs/building-apps.md) says how one is put together |
 | Machine program | `machine/`. One file that somebody starts on a computer to attach it to a forge through the Machines app. It dials out, offers folders as workspaces and takes up jobs. [docs/machines.md](docs/machines.md) |
 
 ### An app
@@ -135,7 +137,10 @@ a forge takes in only apps that were built for it, taken out of it, or named by
 the install's owner. Agents are callers of their own, never a person in
 disguise.
 
-Others join by an invite link. A second device joins by a one-time link.
+Others join by an invite link. A second device joins by a one-time link. An
+admin changes what the forge is called (`Forge.retitle`). A name that the
+install's owner offers and that no app on the node has is taken back with the
+reason, and an admin takes any offered name back (`Forge.withdraw`).
 
 ### Using it
 
@@ -197,8 +202,16 @@ outside that an automaton cannot do itself. It gives the model the node's MCP
 tools as the person who asked, with the role they have at that moment, so the
 node's policy decides what the agent may do. A run reaches the app that asked
 for it and nothing else, unless an admin let that app's agent act forge-wide;
-then it uses every app of the forge and builds new ones. Each change the agent
-makes, and each one that is refused, is noted on the run as it happens.
+then it uses every app of the forge and builds new ones. Each thing the agent
+reads or changes, and each one that is refused, is noted on the run as it
+happens. Its asker, or whoever keeps its thread, stops a run with `Run.stop`,
+and the runner stops the agent. A run that fails says why in one plain line:
+what a provider said in its own words goes to the runner's log. The agent is
+told what each app of the forge is called and which pages and widgets it has.
+An app it builds is called what the `<title>` of its main page says, which the
+forge keeps (`Forge.titles`; an admin changes it with `Forge.entitle`). It
+deletes an app only after it asked about that app and the person's next
+message said yes, and a deleted app leaves the forge.
 
 **Who pays.** Each person connects a model under Settings: a provider and a
 key, which the browser seals to the runner's public key before it is sent, so

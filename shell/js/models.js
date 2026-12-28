@@ -126,7 +126,10 @@ function connectionRow(ui, c, kinds, running) {
         ? h("label", { class: "grow" }, "Model", h("select", { "aria-label": `Model of ${title}`, onchange: (e) => attempt(() => sys.move("Connection", c.id, "set", { title, settings: JSON.stringify({ ...settings, model: e.target.value }) })) },
           !offered.some((m) => m.id === model) && h("option", { value: model, selected: true }, model || "None picked"),
           offered.map((m) => h("option", { value: m.id, selected: m.id === model }, String(m.name ?? m.id)))))
-        : h("span", { class: "grow quiet" }, model ? `Model ${model}` : "No model picked"),
+        // No list to pick from, because the provider gave none or never answered: the name is typed, and can be put right.
+        : h("label", { class: "grow" }, "Model", h("input", { "aria-label": `Model of ${title}`, value: model, maxlength: 120, autocapitalize: "none", autocomplete: "off", spellcheck: "false", onchange: (e) => change({ model: e.target.value.trim() }) })),
+      // Changing a setting has the runner try the connection again, and so does asking for just that.
+      found === "no" && h("button", { type: "button", "aria-label": `Try ${title} again`, onclick: () => change({}) }, "Try again"),
       h("button", { class: "plain", "aria-label": `Remove ${title}`, onclick: (e) => confirm(`Remove ${title}? Runs that it paid for will need another connection.`) && attempt(() => sys.move("Connection", c.id, "remove"), e.target) }, "Remove")),
     decides && h("details", { class: "more", "data-decide": c.id }, h("summary", null, "Questions from apps"),
       h("div", { class: "fields" },
@@ -152,11 +155,17 @@ function paysLine(ui, forge) {
   }
   const own = pays.fields.owner === me();
   const model = own ? read(pays.fields.settings, {}).model : read(pays.fields.checked, {})?.model;
+  const whose = own ? ", a connection of your own" : `, which ${forge.fields.names[pays.fields.owner] ?? "somebody"} shares with this forge`;
+  // The runner picks this one whether it works or not, so one that was tried and failed is said to be that.
+  if (read(pays.fields.checked, null)?.ok === false) {
+    return h("p", { class: "pays", "data-pays": pays.id, "data-pays-own": own, "data-pays-broken": true },
+      h("span", { class: "badge bad" }, "Does not work"),
+      h("span", null, "Your next run here would use ", h("strong", null, pays.fields.title), whose, ", and it did not work when it was tried. ",
+        own ? "Put it right below and try it again, or connect another." : "Connect a model of your own below, or ask its owner to look at it."));
+  }
   return h("p", { class: "pays", "data-pays": pays.id, "data-pays-own": own },
     h("span", { class: "badge good" }, "Connected"),
-    h("span", null, "Your next run here is paid by ", h("strong", null, pays.fields.title),
-      own ? ", a connection of your own" : `, which ${forge.fields.names[pays.fields.owner] ?? "somebody"} shares with this forge`,
-      model ? ` (${model}).` : "."));
+    h("span", null, "Your next run here is paid by ", h("strong", null, pays.fields.title), whose, model ? ` (${model}).` : "."));
 }
 
 /** Everything about provider connections in one forge, for whoever is looking. */

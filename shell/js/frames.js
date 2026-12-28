@@ -193,7 +193,7 @@ export function mountFrame(container, host, ctx, { page, title, onResize, onGone
   // A page may have the shell show pages of other apps of its forge inside its own box. One that is shown that way
   // has none of its own.
   const embeds = ctx.embed ? embedsOf(iframe, container, host, ctx.embed) : null;
-  const transport = host.serve({ ...ctx, extra: { ...ctx.extra, ...embeds?.calls, resize: ({ height }) => onResize?.(heightOf(height, mayVanish)) } });
+  const transport = host.serve({ ...ctx, page, extra: { ...ctx.extra, ...embeds?.calls, resize: ({ height }) => onResize?.(heightOf(height, mayVanish)) } });
   transport.onEvent((event) => iframe.contentWindow?.postMessage({ molten: 1, event }, "*"));
 
   const frame = { iframe, transport, pass: MoltenBridge.randomId(), entered: false };

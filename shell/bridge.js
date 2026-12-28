@@ -10,6 +10,10 @@
 //   molten.agent.watch("main", (runs) => draw(runs));
 //   molten.onTheme((theme) => redraw(theme.mode));         // only for what CSS cannot follow, like a canvas
 //   const stop = molten.embed({ app: "chores", page: "glance" }, element);   // another app's page, live, where `element` is
+//   molten.navigate({ app, with: { file: id } });          // go to another app's page and say what it should show
+//   molten.onArrive((what) => show(what.file));            // ... which that page hears
+//   molten.save({ name: "notes.csv", data: text });        // a download
+//   molten.keep({ tab: "done" }); await molten.kept();     // where the person was, for after a reload
 //
 // The bridge also puts the forge's theme on the page: the custom properties of /apps/molten/ui/page.css, now and
 // whenever somebody picks another. A page that is written with those names needs to do nothing.
@@ -310,8 +314,39 @@
         return stop;
       },
 
-      /** Go to a page of this forge: `{ app, page }`, `{ settings: true }` or `{}` for its home. */
+      /**
+       * Go to a page of this forge: `{ app, page }`, `{ settings: true }` or `{}` for its home. `with` is up to 2 KB
+       * of JSON for the page that is gone to, which says what it should show: `{ app, with: { file: "<id>" } }`.
+       */
       navigate: (to = {}) => transport.call("navigate", to),
+
+      /**
+       * Hear what a page brought with it when it sent somebody here by `navigate`: `fn(what)`, for what waits when
+       * this page opens and for whatever comes while it is open. It comes from another app's page, so it is to be
+       * read as carefully as anything typed. Answers with a way to stop.
+       */
+      onArrive(fn) {
+        const sub = `n${++count}`;
+        handlers.set(sub, (event) => fn(event.what));
+        transport.call("arrivals", { sub }).catch(() => {});
+        return () => {
+          handlers.delete(sub);
+          transport.call("unwatch", { sub }).catch(() => {});
+        };
+      },
+
+      /**
+       * Give the person something to keep as a download: `{ name, data }`, with `data` a Blob, an ArrayBuffer or
+       * a text. A page in a frame cannot start a download itself.
+       */
+      save: (file) => transport.call("save", file),
+
+      /**
+       * Keep up to 2 KB of JSON about where the person is in this page (a folder, a tab, an order), and have it
+       * back with `kept()` when the page is opened again in the same browser tab, as after a reload.
+       */
+      keep: (what) => transport.call("keep", { what }),
+      kept: () => transport.call("kept", {}),
 
       /** Which app and page of the forge the person has open, as `{ app, page }`: for what fills the ask slot. */
       looking: () => transport.call("looking", {}),

@@ -1,0 +1,20 @@
+{
+  "template": true,
+  "title": "Files",
+  "summary": "The files of a forge, in folders, with previews.",
+  "wide": false,
+  "fills": null,
+  "source": "files.blood",
+  "pages": [
+    {
+      "name": null,
+      "file": "page.html"
+    },
+    {
+      "name": "recent",
+      "title": "Recent files",
+      "kind": "widget",
+      "file": "recent.html"
+    }
+  ]
+}

@@ -1,0 +1,253 @@
+// Files: what a forge keeps, in folders. Everyone in the forge reads every file. Participants add files and look
+// after their own. Editors organise: they rename, move and delete anything, bring any deleted file back, and keep the
+// folders. The roles are the four a Molten forge gives.
+//
+// A File says what a file is: its name, its folder (the id of a Folder, or "" for the top), its type and its size.
+// The bytes of a file go in Parts, each a piece of at most 700,000 bytes as base64 text, with the id
+// `<file id>.<number>` from 0 up. Somebody who adds a file begins it, puts its parts and then finishes it, and
+// only a finished file is shown. A file is at most 8 MiB.
+//
+// For an agent: a small text file (a note, Markdown, CSV, JSON, up to 32,000 bytes) has no parts. Its whole text
+// is in `text`, so listing File records is reading them. `write` makes such a file, and `rewrite` changes what
+// one says. A file with parts has an empty `text`, and its bytes are not for reading through tools.
+//
+// To another app, a file is `{ app, file }`: the name of this app and the File's id, which never change. A page
+// shows one to the person with `molten.navigate({ app, with: { file } })`.
+@temper.automaton(name: "files", visibility: "private", summary: "The files of a forge, in folders. Small text files are read and written as records.", roles: ["viewer", "participant", "editor", "admin"])
+@temper.statement("permit role(admin) on automaton propose")
+@temper.statement("permit role(admin) on automaton deploy")
+@temper.statement("permit role(viewer) on File read *")
+@temper.statement("permit role(participant) on File read *")
+@temper.statement("permit role(editor) on File read *")
+@temper.statement("permit role(admin) on File read *")
+@temper.statement("permit role(viewer) on Part read *")
+@temper.statement("permit role(participant) on Part read *")
+@temper.statement("permit role(editor) on Part read *")
+@temper.statement("permit role(admin) on Part read *")
+@temper.statement("permit role(viewer) on Folder read *")
+@temper.statement("permit role(participant) on Folder read *")
+@temper.statement("permit role(editor) on Folder read *")
+@temper.statement("permit role(admin) on Folder read *")
+// A participant adds files, and what they added is theirs to finish, rename, move, rewrite, delete and bring back.
+@temper.statement("permit role(participant) on File moves [begin, write]")
+@temper.statement("permit role(participant) on File moves [finish, rename, move_to, rewrite, trash, restore] when is_owner")
+@temper.statement("permit role(participant) on Part moves [put]")
+@temper.statement("permit role(editor) on File moves [begin, write, finish, rename, move_to, rewrite, trash, restore]")
+@temper.statement("permit role(admin) on File moves [begin, write, finish, rename, move_to, rewrite, trash, restore]")
+@temper.statement("permit role(editor) on Part moves [put]")
+@temper.statement("permit role(admin) on Part moves [put]")
+@temper.statement("permit role(editor) on Folder moves [add, rename, move_to, drop]")
+@temper.statement("permit role(admin) on Folder moves [add, rename, move_to, drop]")
+
+pub enum FileStatus { Sending, Kept, Trashed }
+
+@derive(temper.Entity)
+pub struct File {
+    pub status: FileStatus,
+    pub name: String,
+    // The id of the Folder it is in, or "" for the top. A file whose folder is gone shows at the top.
+    pub folder: String,
+    // Its media type, as the browser that sent it said: "image/png", "text/markdown", or "" if it said none.
+    pub kind: String,
+    // How many bytes it has, and in how many Parts they are. A small text file has none: it is all in `text`.
+    pub size: i64,
+    pub parts: i64,
+    pub text: String,
+    pub owner: User,
+}
+
+@derive(temper.Transitions)
+impl File {
+    @temper.predicate
+    pub fn is_owner(self, ctx: temper.Context) -> bool {
+        Some(self.owner) == ctx.acting_for()
+    }
+
+    pub fn good_name(name: String) -> bool {
+        name != "" && len(name) <= 120
+    }
+
+    // Begin a file whose bytes come in parts. It is not shown until it is finished.
+    @temper.action
+    pub fn begin(name: String, folder: String, kind: String, size: i64, parts: i64, ctx: temper.Context) -> File {
+        if !self.good_name(name) {
+            fail "A file has a name of up to 120 characters."
+        }
+        if size < 0 || size > 8388608 {
+            fail "A file is at most 8 MiB."
+        }
+        if parts < 0 || parts > 12 || len(folder) > 96 || len(kind) > 120 {
+            fail "That is no file."
+        }
+        File { status: FileStatus.Sending, name: name, folder: folder, kind: kind, size: size, parts: parts, text: "", owner: ctx.user() }
+    }
+
+    // Every part is there.
+    @temper.action
+    pub fn finish(mut self) {
+        if self.status != FileStatus.Sending {
+            fail "This file is finished already."
+        }
+        self.status = FileStatus.Kept
+    }
+
+    // A small text file, whole: what it says is kept in the record itself.
+    @temper.action
+    pub fn write(name: String, folder: String, kind: String, text: String, ctx: temper.Context) -> File {
+        if !self.good_name(name) {
+            fail "A file has a name of up to 120 characters."
+        }
+        if len(text) > 32000 {
+            fail "A text file that is kept whole has at most 32,000 bytes."
+        }
+        if len(folder) > 96 || len(kind) > 120 {
+            fail "That is no file."
+        }
+        File { status: FileStatus.Kept, name: name, folder: folder, kind: kind, size: len(text), parts: 0, text: text, owner: ctx.user() }
+    }
+
+    // Change what a small text file says.
+    @temper.action
+    pub fn rewrite(mut self, text: String) {
+        if self.status != FileStatus.Kept || self.parts != 0 {
+            fail "Only a small text file that is kept can be rewritten."
+        }
+        if len(text) > 32000 {
+            fail "A text file that is kept whole has at most 32,000 bytes."
+        }
+        self.text = text
+        self.size = len(text)
+    }
+
+    @temper.action
+    pub fn rename(mut self, name: String) {
+        if self.status != FileStatus.Kept {
+            fail "This file is not there to rename."
+        }
+        if !self.good_name(name) {
+            fail "A file has a name of up to 120 characters."
+        }
+        self.name = name
+    }
+
+    // Put it in another folder, by that folder's id, or at the top with "".
+    @temper.action
+    pub fn move_to(mut self, folder: String) {
+        if self.status != FileStatus.Kept {
+            fail "This file is not there to move."
+        }
+        if len(folder) > 96 {
+            fail "That is no folder."
+        }
+        self.folder = folder
+    }
+
+    // Delete it. It is out of sight, and whoever may delete it can bring it back.
+    @temper.action
+    pub fn trash(mut self) {
+        if self.status == FileStatus.Trashed {
+            fail "This file is deleted already."
+        }
+        self.status = FileStatus.Trashed
+    }
+
+    @temper.action
+    pub fn restore(mut self) {
+        if self.status != FileStatus.Trashed {
+            fail "This file is not deleted."
+        }
+        self.status = FileStatus.Kept
+    }
+
+    @temper.invariant("A file is at most 8 MiB.")
+    pub fn fits(self) -> bool {
+        self.size >= 0 && self.size <= 8388608
+    }
+
+    @temper.step_rule("A file stays its owner's.")
+    pub fn owner_stays(before: File, after: File) -> bool {
+        before.owner == after.owner
+    }
+}
+
+pub enum PartStatus { Kept }
+
+@derive(temper.Entity)
+pub struct Part {
+    pub status: PartStatus,
+    // The id of the File it is a piece of, and which piece, from 0.
+    pub file: String,
+    pub n: i64,
+    // Its bytes, as base64.
+    pub data: String,
+}
+
+@derive(temper.Transitions)
+impl Part {
+    @temper.action
+    pub fn put(file: String, n: i64, data: String) -> Part {
+        if file == "" || len(file) > 96 || n < 0 || n >= 12 {
+            fail "That is no part of a file."
+        }
+        if data == "" || len(data) > 933336 {
+            fail "A part has at most 700,000 bytes, as base64."
+        }
+        Part { status: PartStatus.Kept, file: file, n: n, data: data }
+    }
+}
+
+pub enum FolderStatus { Kept, Dropped }
+
+@derive(temper.Entity)
+pub struct Folder {
+    pub status: FolderStatus,
+    pub name: String,
+    // The id of the Folder it is in, or "" for the top.
+    pub parent: String,
+}
+
+@derive(temper.Transitions)
+impl Folder {
+    pub fn good_name(name: String) -> bool {
+        name != "" && len(name) <= 60
+    }
+
+    @temper.action
+    pub fn add(name: String, parent: String) -> Folder {
+        if !self.good_name(name) || len(parent) > 96 {
+            fail "A folder has a name of up to 60 characters."
+        }
+        Folder { status: FolderStatus.Kept, name: name, parent: parent }
+    }
+
+    @temper.action
+    pub fn rename(mut self, name: String) {
+        if self.status != FolderStatus.Kept {
+            fail "This folder is gone."
+        }
+        if !self.good_name(name) {
+            fail "A folder has a name of up to 60 characters."
+        }
+        self.name = name
+    }
+
+    @temper.action
+    pub fn move_to(mut self, parent: String) {
+        if self.status != FolderStatus.Kept {
+            fail "This folder is gone."
+        }
+        if len(parent) > 96 {
+            fail "That is no folder."
+        }
+        self.parent = parent
+    }
+
+    // Take the folder away. What was in it shows at the top.
+    @temper.action
+    pub fn drop(mut self) {
+        if self.status != FolderStatus.Kept {
+            fail "This folder is gone already."
+        }
+        self.status = FolderStatus.Dropped
+    }
+}

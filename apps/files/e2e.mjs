@@ -1,0 +1,389 @@
+// The Files app end to end, in real browsers without a head, on a stack of its own where a forge installed Files
+// from the catalog: files go in by the picker and by being dropped, in one part and in several, and come out the
+// same bytes; a file too large is not sent; folders, renaming, moving, deleting and bringing back; what each role
+// may do, on the screen and at the node; each kind of preview; a small text file that an agent writes is read by
+// people and the other way round; another app's page and the widget on the home screen open a file by its
+// reference; and a phone in the dark has it all within its width.
+//
+//   node apps/files/e2e.mjs
+//
+// Pictures go to MOLTEN_SHOTS if it is set.
+import assert from "node:assert/strict";
+import { createHash, randomBytes } from "node:crypto";
+import { mkdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { deflateSync } from "node:zlib";
+import { chromium } from "playwright";
+import { raise, until } from "./dev.mjs";
+
+const shots = process.env.MOLTEN_SHOTS;
+if (shots) mkdirSync(shots, { recursive: true });
+const up = await raise({ port: Number(process.env.MOLTEN_E2E_PORT ?? 18058), templates: ["chores"] });
+let browser;
+const step = (text) => console.log(`ok  ${text}`);
+const sha = (bytes) => createHash("sha256").update(bytes).digest("hex");
+
+/** A picture as a PNG. With `noise` it does not shrink, so it is as large as it is wide and tall. */
+function png(width, height, noise = false) {
+  const crc = (buf) => {
+    let c = ~0;
+    for (const byte of buf) { c ^= byte; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; }
+    return ~c >>> 0;
+  };
+  const chunk = (type, data) => {
+    const body = Buffer.concat([Buffer.from(type), data]);
+    const out = Buffer.alloc(body.length + 8);
+    out.writeUInt32BE(data.length, 0);
+    body.copy(out, 4);
+    out.writeUInt32BE(crc(body), body.length + 4);
+    return out;
+  };
+  const head = Buffer.alloc(13);
+  head.writeUInt32BE(width, 0);
+  head.writeUInt32BE(height, 4);
+  head[8] = 8;
+  head[9] = 2;
+  const raw = noise ? randomBytes((width * 3 + 1) * height) : Buffer.alloc((width * 3 + 1) * height);
+  for (let y = 0; y < height; y++) {
+    raw[y * (width * 3 + 1)] = 0;
+    if (!noise) for (let x = 0; x < width; x++) raw.set([(x * 255) / width, (y * 255) / height, 150], y * (width * 3 + 1) + 1 + x * 3);
+  }
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", head), chunk("IDAT", deflateSync(raw, { level: noise ? 0 : 6 })), chunk("IEND", Buffer.alloc(0))]);
+}
+/** A second of silence as a WAV. */
+function wav() {
+  const data = Buffer.alloc(8000);
+  const head = Buffer.alloc(44);
+  head.write("RIFF", 0); head.writeUInt32LE(36 + data.length, 4); head.write("WAVEfmt ", 8); head.writeUInt32LE(16, 16); head.writeUInt16LE(1, 20); head.writeUInt16LE(1, 22);
+  head.writeUInt32LE(8000, 24); head.writeUInt32LE(8000, 28); head.writeUInt16LE(1, 32); head.writeUInt16LE(8, 34); head.write("data", 36); head.writeUInt32LE(data.length, 40);
+  return Buffer.concat([head, data.fill(128)]);
+}
+const PDF = Buffer.from("%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n");
+
+const NOTES = "# Trip notes\n\nBring **boots** and a map.\n\n- tent\n- stove\n\n<img src=x onerror=\"document.title='ran'\">\n";
+const sent = {
+  "notes.md": { name: "notes.md", mimeType: "text/markdown", buffer: Buffer.from(NOTES) },
+  "harbour.png": { name: "harbour.png", mimeType: "image/png", buffer: png(640, 420) },
+  // Larger than one part, and than what the gateway takes in one request.
+  "big-photo.png": { name: "big-photo.png", mimeType: "image/png", buffer: png(1000, 800, true) },
+  "ticket.pdf": { name: "ticket.pdf", mimeType: "application/pdf", buffer: PDF },
+  "voice.wav": { name: "voice.wav", mimeType: "audio/wav", buffer: wav() },
+  "archive.bin": { name: "archive.bin", mimeType: "application/octet-stream", buffer: randomBytes(3000) },
+};
+
+async function browserOf(link, options = {}) {
+  const context = await browser.newContext({ viewport: { width: 1180, height: 820 }, acceptDownloads: true, ...options });
+  const page = await context.newPage();
+  page.on("pageerror", (error) => { throw error; });
+  page.setDefaultTimeout(20_000);
+  await page.goto(link);
+  return page;
+}
+async function joins(role, name, options) {
+  const page = await browserOf(await up.inviteLink(role), options);
+  await page.getByLabel("Your name").fill(name);
+  await page.getByRole("button", { name: "Join" }).click();
+  await page.locator(".person", { hasText: `${name} (you)` }).waitFor();
+  return page;
+}
+const shot = async (page, name) => { if (shots) await page.screenshot({ path: join(shots, `${name}.png`) }); };
+const stage = (page) => page.frameLocator("main.stage iframe");
+const frame = async (page, selector = "main.stage iframe") => (await page.locator(selector).elementHandle()).contentFrame();
+const openFiles = async (page) => { await page.goto(`${up.home}/${up.app}`); await stage(page).locator("#find").waitFor(); };
+const row = (page, name) => stage(page).locator(`[data-file="${name}"]`);
+const folder = (page, name) => stage(page).locator(`[data-folder="${name}"]`);
+const menu = async (page, item) => { await item.locator(".more").click(); return stage(page).locator("#menu"); };
+const pick = (page, label) => stage(page).getByRole("menuitem", { name: label, exact: true }).click();
+/** What a move comes to when the page makes it as whoever is looking: "made", or the status it was refused with. */
+const tries = async (page, record, id, name, input) => (await frame(page)).evaluate(([r, i, n, inp]) => molten.move(r, i ?? molten.newId(), n, inp).then(() => "made", (error) => error.status), [record, id, name, input]);
+/** Download the file that is open and answer with its bytes. */
+async function saved(page) {
+  const [download] = await Promise.all([page.waitForEvent("download"), stage(page).locator("#v-download").click()]);
+  return { name: download.suggestedFilename(), bytes: readFileSync(await download.path()) };
+}
+const fits = async (page) => (await frame(page)).evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+
+try {
+  browser = await chromium.launch();
+
+  // ---- Files go in and come out
+  const ada = await browserOf(await up.deviceLink(up.ada));
+  await ada.locator(".person", { hasText: "Ada" }).waitFor();
+  await openFiles(ada);
+  await stage(ada).locator("#empty").waitFor();
+  await shot(ada, "01-empty");
+  await stage(ada).locator("#picker").setInputFiles([...Object.values(sent), { name: "too-big.bin", mimeType: "application/octet-stream", buffer: randomBytes(8 * 1024 * 1024 + 1) }]);
+  for (const name of Object.keys(sent)) await row(ada, name).waitFor({ timeout: 60_000 });
+  // The one that is too large is said to be, and nothing of it was sent.
+  await stage(ada).locator('[data-sending="too-big.bin"][data-failed]').waitFor();
+  assert.equal(await row(ada, "too-big.bin").count(), 0);
+  const all = async (record, token = up.person(up.ada)) => (await up.ask(token, "GET", `tdata/${record}?$top=500&$select=${record === "Part" ? "file,n" : "name,status,parts,size,kind,folder,owner"}`, undefined, up.app)).rows;
+  assert.ok(!(await all("File")).some((r) => r.fields.name === "too-big.bin"), "no record was made for a file that is too large");
+  await shot(ada, "02-files");
+  const big = (await all("File")).find((r) => r.fields.name === "big-photo.png");
+  assert.ok(big.fields.parts > 1, "a file larger than one part is in several");
+  assert.equal(big.fields.size, sent["big-photo.png"].buffer.length);
+  step("files go in by the picker, small and in several parts, and one that is too large is not sent");
+
+  await row(ada, "big-photo.png").locator(".open").click();
+  await until("the large picture being drawn", () => stage(ada).locator("#shown img").evaluate((img) => img.naturalWidth === 1000).catch(() => false));
+  // A picture larger than the space for it is made to fit, whole.
+  const fit = await stage(ada).locator("#shown").evaluate((shown) => {
+    const [space, img] = [shown.getBoundingClientRect(), shown.querySelector("img").getBoundingClientRect()];
+    return { inside: img.top >= space.top - 1 && img.bottom <= space.bottom + 1 && img.left >= space.left - 1 && img.right <= space.right + 1, scrolls: shown.scrollHeight > shown.clientHeight + 1, ratio: img.width / img.height };
+  });
+  assert.ok(fit.inside && !fit.scrolls, "a large picture is all in view");
+  assert.ok(Math.abs(fit.ratio - 1000 / 800) < 0.02, "and keeps its shape");
+  const back = await saved(ada);
+  assert.equal(back.name, "big-photo.png");
+  assert.equal(sha(back.bytes), sha(sent["big-photo.png"].buffer), "what comes out is what went in");
+  await stage(ada).locator("#close").click();
+  step("a file of several parts is shown and downloads as the same bytes");
+
+  // ---- Each kind of preview
+  await row(ada, "harbour.png").locator(".open").click();
+  await until("the picture being drawn", () => stage(ada).locator("#shown img").evaluate((img) => img.naturalWidth === 640).catch(() => false));
+  await shot(ada, "03-picture");
+  await stage(ada).locator("#close").click();
+  await row(ada, "notes.md").locator(".open").click();
+  await stage(ada).locator("#shown article h1").waitFor();
+  assert.equal(await stage(ada).locator("#shown article li").count(), 2, "Markdown is drawn as what it means");
+  assert.equal(await stage(ada).locator("#shown article img").count(), 0, "and what is HTML in it stays text");
+  assert.notEqual(await (await frame(ada)).title(), "ran");
+  await shot(ada, "04-markdown");
+  assert.equal((await saved(ada)).bytes.toString(), NOTES);
+  await stage(ada).locator("#close").click();
+  await row(ada, "voice.wav").locator(".open").click();
+  await until("the sound being ready to play", () => stage(ada).locator("#shown audio").evaluate((a) => a.readyState >= 1 && a.duration > 0.5).catch(() => false));
+  await stage(ada).locator("#close").click();
+  await row(ada, "ticket.pdf").locator(".open").click();
+  // Whether a PDF is drawn in the page is the browser's to say. Where it is not, the page offers other ways.
+  await stage(ada).locator('#shown[data-as="pdf"]').getByRole("button", { name: "Download" }).waitFor();
+  await shot(ada, "05-pdf");
+  assert.equal(sha((await saved(ada)).bytes), sha(PDF));
+  await stage(ada).locator("#close").click();
+  await row(ada, "archive.bin").locator(".open").click();
+  await stage(ada).locator('#shown[data-as="none"]').getByRole("button", { name: "Download" }).waitFor();
+  // The arrows step through the files as they are listed.
+  await stage(ada).locator("#next").click();
+  await stage(ada).locator("#viewer-name", { hasText: "big-photo.png" }).waitFor();
+  await stage(ada).locator("#close").click();
+  step("pictures, Markdown, sound and PDFs are shown in the page, and a file with no preview offers its download");
+
+  // ---- Dropped files, folders, renaming and moving
+  await stage(ada).locator("#new-folder").click();
+  await stage(ada).locator("#ask-name").fill("Trip");
+  await stage(ada).locator("#ask-ok").click();
+  await folder(ada, "Trip").locator(".open").click();
+  await stage(ada).locator("#crumbs [aria-current]", { hasText: "Trip" }).waitFor();
+  await (await frame(ada)).evaluate(() => {
+    const carried = new DataTransfer();
+    carried.items.add(new File(["packed,item\nyes,tent\n"], "packing.csv", { type: "text/csv" }));
+    for (const type of ["dragenter", "dragover", "drop"]) dispatchEvent(new DragEvent(type, { dataTransfer: carried, bubbles: true, cancelable: true }));
+  });
+  await row(ada, "packing.csv").waitFor();
+  assert.equal(await row(ada, "harbour.png").count(), 0, "a folder lists what is in it");
+  // A reload comes back to the folder that was open.
+  await ada.reload();
+  await stage(ada).locator("#crumbs [aria-current]", { hasText: "Trip" }).waitFor();
+  await row(ada, "packing.csv").waitFor();
+  await stage(ada).locator("#crumbs button", { hasText: "Files" }).click();
+  assert.equal(await row(ada, "packing.csv").count(), 0, "what was dropped went into the folder that was open");
+  await menu(ada, row(ada, "harbour.png"));
+  await pick(ada, "Move");
+  await stage(ada).locator("#ask-folder").selectOption({ label: "Files / Trip" });
+  await stage(ada).locator("#ask-ok").click();
+  await row(ada, "harbour.png").waitFor({ state: "detached" });
+  await menu(ada, row(ada, "notes.md"));
+  await pick(ada, "Rename");
+  await stage(ada).locator("#ask-name").fill("trip-notes.md");
+  await stage(ada).locator("#ask-ok").click();
+  await row(ada, "trip-notes.md").waitFor();
+  // A name that is taken where the thing is: the question stays open and says so, and nothing is changed.
+  await menu(ada, row(ada, "trip-notes.md"));
+  await pick(ada, "Rename");
+  await stage(ada).locator("#ask-name").fill("Voice.wav");
+  await stage(ada).locator("#ask-ok").click();
+  await stage(ada).locator("#ask-error").waitFor();
+  assert.ok(await stage(ada).locator("#ask").evaluate((dialog) => dialog.open), "the question is still there");
+  await stage(ada).locator("#ask-cancel").click();
+  await stage(ada).locator("#new-folder").click();
+  await stage(ada).locator("#ask-name").fill("trip");
+  await stage(ada).locator("#ask-ok").click();
+  await stage(ada).locator("#ask-error").waitFor();
+  await stage(ada).locator("#ask-cancel").click();
+  assert.equal(await stage(ada).locator("[data-folder]").count(), 1);
+  assert.equal(await row(ada, "trip-notes.md").count(), 1);
+  // A file that is added where its name is taken gets a name of its own.
+  await stage(ada).locator("#picker").setInputFiles([sent["voice.wav"], sent["voice.wav"]]);
+  await until("both copies being listed under names of their own", async () => new Set(await stage(ada).locator('[data-file^="voice"]').evaluateAll((rows) => rows.map((r) => r.dataset.file))).size === 3);
+  // A file that could not be sent says so and goes at another try. An empty one says that it is.
+  const cut = (route) => (route.request().method() === "POST" ? route.abort() : route.continue());
+  await ada.route("**/api/automatons/**", cut);
+  await stage(ada).locator("#picker").setInputFiles({ name: "empty.txt", mimeType: "text/plain", buffer: Buffer.alloc(0) });
+  await stage(ada).locator('[data-sending="empty.txt"][data-failed]').waitFor({ timeout: 60_000 });
+  assert.equal(await row(ada, "empty.txt").count(), 0);
+  await ada.unroute("**/api/automatons/**", cut);
+  await stage(ada).locator('[data-sending="empty.txt"]').getByRole("button").first().click();
+  await row(ada, "empty.txt").locator(".open").click();
+  await stage(ada).locator('#shown[data-as="text"] .none').waitFor();
+  await stage(ada).locator("#close").click();
+  await stage(ada).locator("#find").fill("harb");
+  await row(ada, "harbour.png").waitFor();
+  assert.equal(await stage(ada).locator("#list > li").count(), 1, "finding by name looks in every folder");
+  await stage(ada).locator("#find").fill("");
+  await shot(ada, "06-folders");
+  step("a file dropped on the page lands in the open folder, and files are moved, renamed and found by name");
+
+  // ---- What each role may do
+  const bo = await joins("viewer", "Bo", { colorScheme: "dark" });
+  await openFiles(bo);
+  await row(bo, "trip-notes.md").waitFor();
+  assert.ok(await stage(bo).locator("#upload").isHidden(), "a viewer is offered no upload");
+  assert.ok(await stage(bo).locator("#new-folder").isHidden());
+  await shot(bo, "06b-viewer-dark");
+  await menu(bo, row(bo, "trip-notes.md"));
+  assert.equal(await stage(bo).getByRole("menuitem", { name: "Rename" }).count(), 0, "nor anything that changes a file");
+  await pick(bo, "Open");
+  await stage(bo).locator("#shown article h1").waitFor();
+  assert.ok(await stage(bo).locator("#v-delete").isHidden());
+  assert.equal((await saved(bo)).bytes.toString(), NOTES, "but reads and downloads every file");
+  await stage(bo).locator("#close").click();
+  const notes = (await all("File")).find((r) => r.fields.name === "trip-notes.md");
+  assert.equal(await tries(bo, "File", null, "write", { name: "x.txt", folder: "", kind: "text/plain", text: "x" }), 403, "and the node refuses a viewer what the page does not offer");
+  assert.equal(await tries(bo, "File", notes.id, "trash", {}), 403);
+
+  const cy = await joins("participant", "Cy");
+  await openFiles(cy);
+  await stage(cy).locator("#picker").setInputFiles({ name: "cy-list.txt", mimeType: "text/plain", buffer: Buffer.from("milk\n") });
+  await row(cy, "cy-list.txt").waitFor();
+  await row(ada, "cy-list.txt").waitFor();
+  assert.ok(await stage(cy).locator("#new-folder").isHidden(), "a participant adds files and keeps no folders");
+  await menu(cy, row(cy, "trip-notes.md"));
+  assert.equal(await stage(cy).getByRole("menuitem", { name: "Delete" }).count(), 0, "somebody else's file is not a participant's to change");
+  await ada.keyboard.press("Escape");
+  await cy.keyboard.press("Escape");
+  assert.equal(await tries(cy, "File", notes.id, "rename", { name: "mine.md" }), 403);
+  assert.equal(await tries(cy, "Folder", null, "add", { name: "Cy's", parent: "" }), 403);
+  // The page says a file is too large before it sends any of it, and the app holds to the same size by itself.
+  assert.equal(await tries(cy, "File", null, "begin", { name: "huge.bin", folder: "", kind: "", size: 8 * 1024 * 1024 + 1, parts: 12 }), 422);
+  await menu(cy, row(cy, "cy-list.txt"));
+  await pick(cy, "Rename");
+  await stage(cy).locator("#ask-name").fill("shopping.txt");
+  await stage(cy).locator("#ask-ok").click();
+  await row(ada, "shopping.txt").waitFor();
+  // What a participant deletes they can take back at once, or find under what is deleted. Not anybody else's.
+  await menu(cy, row(cy, "shopping.txt"));
+  await pick(cy, "Delete");
+  await row(ada, "shopping.txt").waitFor({ state: "detached" });
+  await stage(cy).locator("#note button").click();
+  await row(ada, "shopping.txt").waitFor();
+  await menu(cy, row(cy, "shopping.txt"));
+  await pick(cy, "Delete");
+  await row(cy, "shopping.txt").waitFor({ state: "detached" });
+  await stage(cy).locator("#trash-link").click();
+  assert.ok(await stage(cy).locator("#upload").isHidden(), "nothing is added among what is deleted");
+  await menu(cy, row(cy, "shopping.txt"));
+  await pick(cy, "Bring back");
+  await row(ada, "shopping.txt").waitFor();
+  await stage(cy).locator("#crumbs button").first().click();
+  assert.equal(await tries(ada, "File", notes.id, "trash", {}), "made");
+  assert.equal(await tries(cy, "File", notes.id, "restore", {}), 403);
+  assert.equal(await tries(ada, "File", notes.id, "restore", {}), "made");
+  await row(cy, "trip-notes.md").waitFor();
+  step("a viewer reads, a participant adds and changes their own, and the node holds both to it");
+
+  const dee = await joins("editor", "Dee");
+  await openFiles(dee);
+  // Somebody who has the file open when it is deleted is told, and has it again when it is brought back.
+  await row(bo, "shopping.txt").locator(".open").click();
+  await stage(bo).locator("#shown pre").waitFor();
+  await menu(dee, row(dee, "shopping.txt"));
+  await pick(dee, "Delete");
+  await row(dee, "shopping.txt").waitFor({ state: "detached" });
+  await row(cy, "shopping.txt").waitFor({ state: "detached" });
+  await stage(bo).locator('#shown[data-as="gone"]').waitFor();
+  assert.ok(await stage(bo).locator("#v-download").isHidden());
+  await stage(dee).locator("#trash-link").click();
+  await menu(dee, row(dee, "shopping.txt"));
+  await pick(dee, "Bring back");
+  await row(cy, "shopping.txt").waitFor();
+  await stage(bo).locator("#shown pre").waitFor();
+  await stage(bo).locator("#close").click();
+  await stage(dee).locator("#crumbs button").first().click();
+  // A folder that is taken away takes nothing with it.
+  await menu(dee, folder(dee, "Trip"));
+  await pick(dee, "Remove folder");
+  await folder(dee, "Trip").waitFor({ state: "detached" });
+  await row(dee, "harbour.png").waitFor();
+  await row(ada, "packing.csv").waitFor();
+  step("an editor deletes and brings back anybody's file, and removes a folder without losing what was in it");
+
+  // ---- An agent, which reads and writes small text files as records
+  await up.join("p-eve", "Eve", "participant");
+  const eve = up.person("p-eve"); // an agent acts as its person, with their role
+  up.fine(await up.move(eve, "File", "from-agent", "write", { name: "summary.md", folder: "", kind: "text/markdown", text: "# Summary\n\nTwo things are packed.\n" }, up.app), "an agent writing a file");
+  await row(ada, "summary.md").locator(".open").click();
+  await stage(ada).locator("#shown article h1", { hasText: "Summary" }).waitFor();
+  await stage(ada).locator("#close").click();
+  const read = await up.ask(eve, "GET", `tdata/File?$filter=${encodeURIComponent("name eq 'packing.csv'")}`, undefined, up.app);
+  assert.equal(read.rows[0].fields.text, "packed,item\nyes,tent\n", "what a person added as a small text file is there to read in its record");
+  up.fine(await up.move(eve, "File", "from-agent", "rewrite", { text: "# Summary\n\nThree things are packed.\n" }, up.app), "an agent rewriting its file");
+  await row(ada, "summary.md").locator(".open").click();
+  await stage(ada).locator("#shown article p", { hasText: "Three things" }).waitFor();
+  await stage(ada).locator("#close").click();
+  up.fine(await up.move(eve, "File", "wide", "write", { name: "wide.md", folder: "", kind: "text/markdown", text: `# Wide\n\n${"long".repeat(60)}\n\n| item | packed |\n| --- | --- |\n| tent | yes |\n\n\`\`\`\n${"code ".repeat(60)}\n\`\`\`\n` }, up.app), "an agent writing a wide file");
+  step("an agent writes a text file that people open, and reads the ones people added");
+
+  // ---- A reference: another app's page, and the widget at home, open a file
+  const harbour = (await all("File")).find((r) => r.fields.name === "harbour.png");
+  await ada.goto(`${up.home}/chores_home`);
+  await stage(ada).locator("#open").waitFor({ state: "attached" });
+  // The page that asks is gone once the shell has gone where it asked, so nothing is heard back from it.
+  await (await frame(ada)).evaluate(([app, file]) => { molten.navigate({ app, with: { file } }); }, [up.app, harbour.id]);
+  await stage(ada).locator("#viewer-name", { hasText: "harbour.png" }).waitFor();
+  await until("the picture being drawn", () => stage(ada).locator("#shown img").evaluate((img) => img.naturalWidth === 640).catch(() => false));
+  // And once more while the page is open already.
+  await stage(ada).locator("#close").click();
+  await (await frame(ada, "[data-slot-ask] iframe")).evaluate(([app, file]) => molten.navigate({ app, with: { file } }), [up.app, notes.id]);
+  await stage(ada).locator("#viewer-name", { hasText: "trip-notes.md" }).waitFor();
+  await ada.goto(up.home);
+  const widget = ada.frameLocator(`[data-widget="${up.app}/recent"] iframe`);
+  await widget.locator('[data-file="summary.md"]').waitFor();
+  await shot(ada, "07-home");
+  await widget.locator('[data-file="summary.md"] button').click();
+  await stage(ada).locator("#viewer-name", { hasText: "summary.md" }).waitFor();
+  step("another app's page and the widget at home open a file by its reference");
+
+  // ---- A phone, in the dark
+  const phone = await browserOf(await up.deviceLink(up.ada), { viewport: { width: 390, height: 780 }, colorScheme: "dark", hasTouch: true, isMobile: true });
+  await phone.locator(".person", { hasText: "Ada" }).waitFor();
+  await openFiles(phone);
+  await row(phone, "harbour.png").waitFor();
+  assert.ok(await fits(phone), "the list is within a phone's width");
+  await shot(phone, "08-phone");
+  await row(phone, "harbour.png").locator(".more").tap();
+  await stage(phone).locator("#menu").waitFor();
+  await shot(phone, "09-phone-menu");
+  await stage(phone).getByRole("menuitem", { name: "Open" }).tap();
+  await until("the picture being drawn on the phone", () => stage(phone).locator("#shown img").evaluate((img) => img.naturalWidth === 640).catch(() => false));
+  const box = await stage(phone).locator("#viewer").evaluate((dialog) => ({ width: dialog.getBoundingClientRect().width, inner: innerWidth }));
+  assert.equal(box.width, box.inner, "a file fills a phone's screen");
+  assert.ok(await fits(phone));
+  await shot(phone, "10-phone-picture");
+  await phone.emulateMedia({ colorScheme: "light" });
+  await shot(phone, "11-phone-light");
+  await stage(phone).locator("#close").tap();
+  await row(phone, "wide.md").locator(".open").tap();
+  await stage(phone).locator("#shown article td").first().waitFor();
+  assert.ok(await stage(phone).locator("#shown article").evaluate((article) => article.scrollWidth <= article.clientWidth + 1), "Markdown with long words is within a phone's width");
+  await shot(phone, "12-phone-markdown");
+  step("on a phone the list, the menu and a file are within the screen");
+  console.log("Files: all of it holds");
+} catch (error) {
+  if (shots && browser) for (const [i, context] of browser.contexts().entries()) for (const page of context.pages()) await page.screenshot({ path: join(shots, `failure-${i}.png`) }).catch(() => {});
+  throw error;
+} finally {
+  await browser?.close().catch(() => {});
+  await up.stop();
+}

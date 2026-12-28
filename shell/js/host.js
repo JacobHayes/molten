@@ -35,10 +35,27 @@ const readable = (fields) => fields && Object.keys(fields).some((name) => name !
 const row = (r) => ({ id: r.id, position: r.position ?? 0, fields: readable(r.fields) ? r.fields : null });
 const at = (record, id) => `tdata/${record}('${encodeURIComponent(id)}')`;
 
+/**
+ * Hand bytes that a page made to the person as a download. A sandboxed frame may not do that itself. The shell
+ * never goes to them and never shows them: they are saved as the type says nothing can be run from.
+ */
+function save({ name, data }) {
+  const bytes = data instanceof Blob || data instanceof ArrayBuffer || ArrayBuffer.isView(data) || typeof data === "string" ? data : null;
+  if (bytes === null) throw { status: 400, code: "bad_input", why: "there is nothing to save" };
+  const url = URL.createObjectURL(new Blob([bytes], { type: "application/octet-stream" }));
+  const link = Object.assign(document.createElement("a"), { href: url, download: String(name ?? "").replace(/[\u0000-\u001f/\\]/g, "_").slice(0, 200) || "file" });
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
 export class Host {
   #session;
   #feeds = new Map(); // "app/Record" -> Feed
   #rooms = new Map(); // "app/Record/id" -> Room
+  #arrivals = new Map(); // "forge/app" -> Set<fn(what)>: the pages of an app that are open and hear what comes
+  #arriving = new Map(); // "forge/app" -> { what, at }: what was brought to an app that no page of it has heard yet
 
   constructor(session) {
     this.#session = session;
@@ -151,7 +168,32 @@ export class Host {
           const pays = connectionFor(connections, forge, me);
           return { ...base, connected: !!pays, payer: me, title: pays?.fields.title ?? null, mine: pays?.fields.owner === me, running: !!service?.fields?.sealing_key };
         },
-        navigate: (to) => ctx.navigate?.({ app: to?.app === undefined ? undefined : check("the app", APP, to.app), page: to?.page === undefined || to.page === null ? undefined : check("the page", ID, to.page), settings: to?.settings === true }),
+        navigate: (to) => {
+          const target = { app: to?.app === undefined ? undefined : check("the app", APP, to.app), page: to?.page === undefined || to.page === null ? undefined : check("the page", ID, to.page), settings: to?.settings === true };
+          // What the page that is gone to should show, such as a file: it is told once it is there.
+          if (to?.with !== undefined && target.app) this.#bring(`${ctx.forge().id}/${target.app}`, to.with);
+          return ctx.navigate?.(target);
+        },
+        arrivals: ({ sub }) => {
+          const place = `${ctx.forge().id}/${app}`;
+          const hear = (what) => emit({ sub, what });
+          const waiting = this.#arriving.get(place);
+          this.#arriving.delete(place);
+          if (waiting && Date.now() - waiting.at < 30_000) hear(waiting.what);
+          const heard = this.#arrivals.get(place) ?? this.#arrivals.set(place, new Set()).get(place);
+          heard.add(hear);
+          subs.set(sub, () => heard.delete(hear));
+        },
+        save: (file) => save(file),
+        // Where somebody was in a page, for the page to pick up after a reload: kept for this tab alone.
+        keep: ({ what }) => {
+          const text = JSON.stringify(what ?? null);
+          if (text.length > 2048) throw { status: 400, code: "bad_input", why: "what a page keeps is 2 KB at most" };
+          try { sessionStorage.setItem(`molten.kept.${ctx.forge().id}/${app}/${ctx.page ?? ""}`, text); } catch { /* a tab that keeps nothing */ }
+        },
+        kept: () => {
+          try { return JSON.parse(sessionStorage.getItem(`molten.kept.${ctx.forge().id}/${app}/${ctx.page ?? ""}`)); } catch { return null; }
+        },
       });
     }
     return {
@@ -167,6 +209,14 @@ export class Host {
         listeners.length = 0;
       },
     };
+  }
+
+  /** Bring something to an app of a forge: a page of it that is open hears it now, and else the next one to ask. */
+  #bring(place, what) {
+    if (JSON.stringify(what ?? null).length > 2048) throw { status: 400, code: "bad_input", why: "what goes with a page is 2 KB at most" };
+    const open = this.#arrivals.get(place);
+    if (open?.size) for (const hear of open) hear(what);
+    else this.#arriving.set(place, { what, at: Date.now() });
   }
 
   async #list(app, record, { filter, orderby, top }) {

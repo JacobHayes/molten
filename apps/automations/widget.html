@@ -9,16 +9,22 @@
 <style>
   body { background: transparent; padding: var(--space-2) var(--space-3) var(--space-3); }
   .rows > li { padding: var(--space-1) 0; align-items: baseline; }
-  .rows time { font-family: var(--font-mono); font-size: 0.87em; white-space: nowrap; flex: none; min-width: 5.5ch; }
+  .rows time { font-family: var(--font-mono); font-size: 0.87em; white-space: nowrap; flex: none; min-width: 7ch; }
   .rows .grow { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .rows small { color: var(--color-muted); white-space: nowrap; }
-  #look { color: var(--color-error); }
-  #look::before { content: "■ "; font-size: 0.7em; vertical-align: 0.15em; }
-  button.plain { padding: 0; min-height: 0; }
+  .rows > li > button { display: flex; align-items: baseline; gap: var(--space-2); flex: 1; min-width: 0; padding: 0; min-height: 0; border: 0; background: none; text-align: left; font-weight: 400; text-decoration: none; justify-content: flex-start; }
+  .rows > li > button > .grow { flex: 1; min-width: 0; }
+  .rows > li > button:hover .grow { text-decoration: underline; }
+  #look { padding: 0; min-height: 0; text-align: left; white-space: normal; color: var(--color-warning); }
+  #look[data-tone="bad"] { color: var(--color-error); }
+  #look::before { content: "◆ "; font-size: 0.7em; vertical-align: 0.15em; }
+  #look[data-tone="bad"]::before { content: "■ "; }
+  #all { padding: 0; min-height: 0; }
+  @media (pointer: coarse) { .rows > li > button, #look { min-height: var(--touch-target); align-items: center; } }
 </style>
 </head>
 <body>
-<p id="look" hidden></p>
+<button class="plain" id="look" hidden></button>
 <ul class="rows" id="next"></ul>
 <p class="quiet" id="none" hidden>Nothing is coming up.</p>
 <p><button class="plain" id="all">All automations</button></p>
@@ -28,8 +34,8 @@
   const $ = (id) => document.getElementById(id);
   const me = await molten.ready;
   const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
-  const clock = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
-  const dayClock = new Intl.DateTimeFormat(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit" });
+  const clock = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+  const dayClock = new Intl.DateTimeFormat(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" });
   const when = (t) => (t - Date.now() < 20 * HOUR ? clock : dayClock).format(new Date(t));
   function until(t) {
     const ms = t - Date.now();
@@ -39,7 +45,9 @@
     return `in ${Math.round(ms / DAY)} d`;
   }
   let rows = [], runs = new Map(), unattended = false;
-  $("all").onclick = () => molten.navigate({ app: me.app });
+  // To the app, and to the one that was pressed where the shell can carry that (`at`, docs/automations.md).
+  const go = (id) => molten.navigate(id ? { app: me.app, at: id } : { app: me.app }).catch(() => {});
+  $("all").onclick = () => go();
 
   // A prompt that is this person's and due is run from here, as it is from the app's own page: with nobody's
   // browser open a prompt waits, unless the tender starts them (docs/automations.md).
@@ -75,11 +83,16 @@
     $("look").hidden = look.length === 0;
     $("look").textContent = look.length === 1 ? `"${look[0].fields.title}" ${look[0].fields.status === "Waiting" ? "waits for your yes" : look[0].fields.status === "Blocked" ? "has stopped" : "failed last time"}` : `${look.length} automations need a look`;
     $("look").dataset.look = look.length;
+    $("look").dataset.tone = look.some((r) => r.fields.status === "Active") ? "bad" : "warn";
+    $("look").onclick = () => go(look.length === 1 ? look[0].id : null);
     const coming = live.filter((r) => r.fields.status === "Active").sort((a, b) => a.fields.next - b.fields.next);
     $("next").replaceChildren(...coming.slice(0, 4).map((row) => {
       const f = row.fields, li = document.createElement("li");
       li.dataset.automation = f.title;
-      li.append(Object.assign(document.createElement("time"), { textContent: f.state !== "Idle" ? "now" : when(f.next) }),
+      const b = Object.assign(document.createElement("button"), { type: "button", className: "plain" });
+      b.onclick = () => go(row.id);
+      li.append(b);
+      b.append(Object.assign(document.createElement("time"), { textContent: f.state !== "Idle" ? "now" : when(f.next) }),
         Object.assign(document.createElement("span"), { className: "grow", textContent: f.title }),
         Object.assign(document.createElement("small"), { textContent: f.state !== "Idle" ? "working" : until(f.next) }));
       return li;

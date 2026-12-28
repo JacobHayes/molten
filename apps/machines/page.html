@@ -25,6 +25,8 @@
   pre.out:empty::before { content: attr(data-empty); color: var(--color-muted); font-family: var(--font-body); }
   .ask { border-left: 3px solid var(--color-warning); padding-left: var(--space-3) !important; }
   .ask .actions { width: 100%; flex-wrap: wrap; }
+  /* For a moment after the asks have moved, a press goes to none of them: it was aimed at what was there before. */
+  #waiting.moving .actions, #waiting.moving form.why { pointer-events: none; }
   .ask .actions button { flex: 1; }
   .ask .actions button.plain { flex: none; }
   .ask form.why { display: flex; gap: var(--space-2); width: 100%; flex-wrap: wrap; }
@@ -38,13 +40,14 @@
   .job > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: var(--space-2); min-width: 0; padding: var(--space-2) 0; }
   .job > summary::-webkit-details-marker { display: none; }
   .job > summary .what { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .job[open] > summary .what { white-space: normal; overflow-wrap: anywhere; }
+  .job[open] > summary .what { white-space: pre-wrap; overflow-wrap: anywhere; }
   .job > .stack { padding-bottom: var(--space-3); }
   .job { width: 100%; min-width: 0; }
   #jobs > li { padding: 0; }
   form.run { display: grid; gap: var(--space-3); }
-  form.run textarea { min-height: 120px; font-family: var(--font-mono); font-size: 0.87em; }
-  form.run input[name="what"] { font-family: var(--font-mono); }
+  form.run textarea { min-height: 120px; font-family: var(--font-mono); }
+  /* The command is one line until more is pasted or typed into it, and then as tall as what it holds. */
+  form.run textarea[name="what"] { min-height: 0; max-height: 240px; resize: none; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; display: block; width: 100%; }
   .segments { justify-self: start; max-width: 100%; }
   textarea.snippet { width: 100%; min-height: 112px; resize: vertical; white-space: pre-wrap; word-break: break-all; }
   .note { border-left: 3px solid var(--color-edge); padding-left: var(--space-3); color: var(--color-muted); }
@@ -87,7 +90,7 @@
           <button type="button" data-kind="write" aria-pressed="false">Write a file</button>
         </div>
       </div>
-      <label><span id="what-label">Command</span><input name="what" required maxlength="2000" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="git status"></label>
+      <label><span id="what-label">Command</span><textarea name="what" rows="1" required maxlength="2000" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="send" placeholder="git status"></textarea></label>
       <label id="text-field" hidden>What the file holds<textarea name="text" maxlength="8000" spellcheck="false"></textarea></label>
       <div class="row"><button class="primary">Run</button><small id="run-note"></small></div>
       <small id="run-away" hidden></small>
@@ -158,6 +161,9 @@
   // The moves a machine's own program makes, which its key is held to (machine/molten-machine.mjs).
   const MOVES = ["Host.join", "Host.beat", "Host.leave", "Workspace.offer", "Workspace.again", "Workspace.close", "Job.take", "Job.tail", "Job.finish", "Job.fault"];
   const SHOWN = 40;
+  // Where the command that attaches a machine puts its program on that computer.
+  const PROGRAM = "~/.config/molten-machine/molten-machine.mjs";
+  let shownFor = null; // the machine whose command is on the screen
 
   const me = await molten.ready;
   const nameOf = (id) => (id === me.viewer.id ? "You" : me.people[id]?.name ?? "Somebody");
@@ -207,10 +213,12 @@
   // A machine takes a job up within a second. One that has left a job lying for ten has gone without a word, and
   // is taken for that until it speaks again: `deaf` holds what it had said last when that was seen.
   const SLOW = 10_000;
-  const deaf = new Map(); // host id -> seen
+  const deaf = new Map(); // host id -> when this page saw it leave a job lying
+  const spoke = new Map(); // host id -> when this page last saw its program do anything: say it is there, or work on a job
+  const isDeaf = (host) => deaf.has(host.id) && (spoke.get(host.id) ?? 0) <= deaf.get(host.id);
   const lying = new Map(); // job id -> when this page first saw it wait for a machine, by this device's own clock
   const lain = (job) => job.fields.status === "Queued" && !job.pending && Date.now() - (lying.get(job.id) ?? Date.now()) > SLOW;
-  const answers = (host) => host?.fields.status === "Live" && silence(host) < QUIET && deaf.get(host.id) !== host.fields.seen;
+  const answers = (host) => host?.fields.status === "Live" && silence(host) < QUIET && !isDeaf(host);
   /** Why a job in this workspace would not run now, or null when it would. */
   const stuck = (id) => {
     const w = workspaceOf(id);
@@ -247,16 +255,20 @@
         f.status === "Offered" && h("small", {}, `Lost the command? ${again}.`),
         f.status === "Joined" && h("small", {}, mayAttach ? `Attached by ${byName(f.keeper)}. Admit it if this is the computer you expect. Nothing runs on it before that.` : `Attached by ${byName(f.keeper)}. Waiting for an admin to admit it.`),
         f.status === "Live" && !quiet && h("small", {}, `Heard ${ago(f.seen)}.`),
-        quiet && h("small", {}, `${deaf.get(host.id) === f.seen ? "It has not taken up what was asked of it, and was" : "Called live, but"} last heard ${ago(f.seen)}: its computer may be asleep, off or without network. Nothing runs on it until it speaks again. If its program has stopped, start it there with "node molten-machine.mjs run".`),
-        f.status === "Away" && h("small", {}, `Its program is not running, or cannot reach Molten. Last heard ${ago(f.seen)}. Start it there with "node molten-machine.mjs run". If its key ran out or was taken back, ${again}.`),
+        quiet && h("small", {}, `${isDeaf(host) ? "It has not taken up what was asked of it, and was" : "Called live, but"} last heard ${ago(f.seen)}: its computer may be asleep, off or without network. Nothing runs on it until it speaks again. If its program has stopped, start it there with "node ${PROGRAM} run".`),
+        f.status === "Away" && h("small", {}, `Its program is not running, or cannot reach Molten. Last heard ${ago(f.seen)}. Start it there with "node ${PROGRAM} run". If its key ran out or was taken back, ${again}.`),
         folders.length > 0 && h("ul", { class: "folders" }, folders.map((w) => h("li", { dataset: { workspace: w.fields.title } }, h("span", {}, w.fields.title), h("code", { class: "quiet" }, w.fields.path)))),
       ),
       mayAttach && h("div", { class: "actions" },
         f.status === "Joined" && h("button", { class: "primary", "aria-label": `Admit ${f.title}`, onclick: (e) => act(() => molten.move("Host", host.id, "admit"), e.target) }, "Admit"),
         mine && molten.key && ["Offered", "Away"].includes(f.status) && h("button", { "aria-label": `New command for ${f.title}`, onclick: (e) => act(() => renew(host), e.target) }, "New command"),
         h("button", { class: "plain", "aria-label": `Remove ${f.title}`, onclick: (e) => act(async () => {
-          if (!confirm(`Remove ${f.title}? Its program stops taking commands.`)) return;
+          const theirs = (job) => workspaceOf(job.fields.workspace)?.fields.host === host.id;
+          const busy = () => jobs.some((j) => j.fields.status === "Running" && theirs(j));
+          if (!confirm(`Remove ${f.title}? Its program stops taking commands${busy() ? ", and what runs on it now is ended" : ""}.`)) return;
           await molten.move("Host", host.id, "retire");
+          // Its program says what it cut short with the key it has, so the key is good for a moment longer.
+          for (let i = 0; i < 25 && busy(); i++) await new Promise((r) => setTimeout(r, 200));
           // The key is its keeper's to take back. Somebody else removing the machine leaves it, good for nothing here.
           if (f.keeper === me.viewer.id && f.key && molten.key) await molten.key.revoke(f.key).catch(() => {});
         }, e.target) }, "Remove"),
@@ -295,12 +307,28 @@
     closed: "That workspace is closed or its machine was removed, so this cannot run.",
     away: "That machine is not answering. A yes can be given once it is live again.",
   };
+  // When an ask is answered or a new one comes, the others move. A second press that was meant for the one that
+  // was there a moment ago is not an answer to the one that is there now.
+  const SETTLE = 700;
+  let moved = 0; // when what waits last changed places on this page
+  const settled = () => Date.now() - moved > SETTLE;
+  const GONE = {
+    unknown: "There is no such workspace. The Workspace records have the ids.",
+    closed: "That workspace is closed or its machine was removed. The Workspace records that are Open are the ones to use.",
+  };
   const saying = new Set(); // the asks somebody here is writing a no for
   const askRows = new Map(); // job id -> { li, as }: a row is made again only when what it shows has changed
   function askRow(job) {
     const f = job.fields;
     const why = stuck(f.workspace);
-    const deny = (words, button) => act(() => molten.move("Job", job.id, "deny", { why: words }), button);
+    // Two people can answer one ask at the same moment. The second finds it answered, which is no error of theirs.
+    const answerIt = async (move, input) => {
+      try { await molten.move("Job", job.id, move, input); } catch (error) {
+        for (let i = 0; i < 10 && jobs.find((j) => j.id === job.id)?.fields.status === "Waiting"; i++) await new Promise((r) => setTimeout(r, 150));
+        if (jobs.find((j) => j.id === job.id)?.fields.status === "Waiting") throw error;
+      }
+    };
+    const deny = (words, button) => settled() && act(() => answerIt("deny", { why: words }), button);
     const redraw = () => { askRows.delete(job.id); drawJobs(); };
     let answer = h("small", {}, "An editor or admin answers this.");
     if (mayRun && saying.has(job.id)) {
@@ -312,9 +340,10 @@
     } else if (mayRun) {
       answer = h("div", { class: "actions" },
         // A yes to what cannot run would only sit there and fail, so there is none to give.
-        !why && h("button", { class: "primary", onclick: (e) => act(() => { open.add(job.id); return molten.move("Job", job.id, "approve"); }, e.target) }, "Approve"),
-        h("button", { onclick: (e) => deny(why === "unknown" ? "There is no such workspace. The Workspace records have the ids." : "", e.target) }, why === "unknown" ? "Dismiss" : "Deny"),
-        why !== "unknown" && h("button", { class: "plain", "aria-label": `Say no to ${f.what}, and why`, onclick: () => { saying.add(job.id); redraw(); } }, "No, because…"));
+        !why && h("button", { class: "primary", onclick: (e) => settled() && act(() => { open.add(job.id); return answerIt("approve"); }, e.target) }, "Approve"),
+        // What can never run is only cleared away, and the agent is told why it could not.
+        h("button", { onclick: (e) => deny(GONE[why] ?? "", e.target) }, GONE[why] ? "Dismiss" : "Deny"),
+        !GONE[why] && h("button", { class: "plain", "aria-label": `Say no to ${f.what}, and why`, onclick: () => { saying.add(job.id); redraw(); } }, "No, because…"));
     }
     return h("li", { class: "ask", dataset: { ask: job.id, ...(why ? { stuck: why } : {}) } },
       h("div", { class: "grow stack", style: "gap: var(--space-2)" },
@@ -336,6 +365,9 @@
     if (f.status === "Running" && f.stopping) return ["ring", "Stopping"];
     return { Waiting: ["warn", "Waiting"], Queued: ["ring", "Queued"], Running: ["warn", "Running"], Failed: ["bad", "Failed"], Denied: ["bad", "Denied"], Stopped: ["ring", "Stopped"] }[f.status];
   }
+  // When a job came into the log: when a machine took it up, or else when it was asked, or answered if an agent
+  // asked it. So what was approved just now is on top, however long it had waited.
+  const at = (job) => job.fields.started ?? (job.fields.by_agent && job.fields.status !== "Waiting" ? job.fields.updated : job.fields.created);
   const rows = new Map(); // job id -> { li, draw }
   const unfolded = new Set(); // the jobs that were unfolded by themselves while they ran
   function jobRow(job) {
@@ -376,7 +408,7 @@
         const active = f.status === "Queued" || f.status === "Running";
         const over = ["Done", "Failed", "Stopped"].includes(f.status);
         // How long it has run while it does, and when it was asked once it is over.
-        when.textContent = f.status === "Running" && f.started ? `for ${span(Date.now() - f.started)}` : ago(f.created);
+        when.textContent = f.status === "Running" && f.started ? `for ${span(Date.now() - f.started)}` : ago(at(now));
         // `exit` is how a command ended, and there is none for what never ran or was only read or written.
         const ended = f.kind === "Exec" && f.exit >= 0 && (f.status === "Done" || f.status === "Stopped");
         said.textContent = `${asker(now)} · ${where(now)}${f.answered_by ? ` · ${f.status === "Denied" ? "denied" : "approved"} by ${byName(f.answered_by)}` : ""}${ended ? ` · exit ${f.exit}` : ""}${over && f.started && f.kind === "Exec" ? ` · took ${span(f.updated - f.started)}` : ""}`;
@@ -384,6 +416,7 @@
         why.hidden = !f.reason;
         note.textContent = f.status === "Waiting" ? "Waiting for an editor or admin to say yes."
           : lain(now) ? "No machine has taken this up yet. Its program may have stopped, or its computer may be asleep or without network."
+          : f.status === "Running" && stuck(f.workspace) === "away" ? "Its machine is not answering. If it stays quiet, this is marked as failed."
           : f.status === "Denied" && f.note ? `${nameOf(f.answered_by)} said: ${f.note}` : f.note;
         note.hidden = !note.textContent;
         text.hidden = f.kind !== "Write" || f.text === "";
@@ -418,6 +451,13 @@
       if (!row || row.as !== as) askRows.set(job.id, (row = { li: askRow(job), as }));
       return row.li;
     });
+    const order = waiting.map((j) => j.id).join(" ");
+    if (order !== $("waiting").dataset.order) {
+      $("waiting").dataset.order = order;
+      moved = Date.now();
+      $("waiting").classList.add("moving");
+      setTimeout(() => { if (settled()) $("waiting").classList.remove("moving"); }, SETTLE + 20);
+    }
     if (asks.length !== $("waiting").children.length || asks.some((li, i) => $("waiting").children[i] !== li)) $("waiting").replaceChildren(...asks);
     $("asks").hidden = waiting.length === 0;
 
@@ -427,11 +467,12 @@
       if (!lying.has(job.id)) lying.set(job.id, Date.now());
       if (!lain(job)) continue;
       const host = hostOf(workspaceOf(job.fields.workspace)?.fields.host);
-      if (host && deaf.get(host.id) !== host.fields.seen) { deaf.set(host.id, host.fields.seen); queueMicrotask(drawHosts); }
+      // Not one that has spoken since: a program that has just come back takes up what lies there in a moment.
+      if (host && !isDeaf(host) && (spoke.get(host.id) ?? 0) < lying.get(job.id)) { deaf.set(host.id, Date.now()); queueMicrotask(drawHosts); }
     }
 
     // What waits for a yes is above, with its answer. The log has what was answered or needed none.
-    const sorted = jobs.filter((j) => j.fields.status !== "Waiting").sort((a, b) => b.fields.created - a.fields.created);
+    const sorted = jobs.filter((j) => j.fields.status !== "Waiting").sort((a, b) => at(b) - at(a));
     const shown = sorted.slice(0, SHOWN);
     const keep = new Set(shown.map((j) => j.id));
     for (const [id, row] of rows) if (!keep.has(id)) { row.li.remove(); rows.delete(id); }
@@ -453,13 +494,38 @@
 
   molten.watch("Host", (all) => {
     hosts = all;
-    for (const host of all) if (heard.get(host.id)?.[0] !== host.fields.seen) heard.set(host.id, [host.fields.seen, loaded.has("Host") ? Date.now() : 0]);
+    for (const host of all) {
+      if (heard.get(host.id)?.[0] === host.fields.seen) continue;
+      heard.set(host.id, [host.fields.seen, loaded.has("Host") ? Date.now() : 0]);
+      if (loaded.has("Host")) spoke.set(host.id, Date.now());
+      // Its program has started with the command that is shown, so the command, and the key in it, leave the screen.
+      if (loaded.has("Host") && shownFor === host.id) hideCommand();
+    }
     loaded.add("Host");
     drawHosts();
     drawJobs();
   });
   molten.watch("Workspace", (all) => { workspaces = all; loaded.add("Workspace"); drawHosts(); drawJobs(); });
-  molten.watch("Job", (all) => { jobs = all; drawJobs(); });
+  // A job that a machine takes up, writes to or ends says that its program is there, as its own word does.
+  const worked = new Map(); // job id -> what of it only the program changes
+  molten.watch("Job", (all) => {
+    const first = jobs.length === 0 && worked.size === 0;
+    let woke = false;
+    for (const job of all) {
+      const f = job.fields;
+      const mark = `${f.started ?? ""} ${f.tails} ${f.status === "Done" || (f.status === "Stopped" && f.started) || (f.status === "Failed" && f.started && f.exit < 0 && !/went quiet/.test(f.note))}`;
+      const was = worked.get(job.id);
+      worked.set(job.id, mark);
+      if (first || was === mark || (was === undefined && !f.started)) continue;
+      const host = hostOf(workspaceOf(f.workspace)?.fields.host);
+      if (!host) continue;
+      woke ||= isDeaf(host);
+      spoke.set(host.id, Date.now());
+    }
+    jobs = all;
+    if (woke) drawHosts();
+    drawJobs();
+  });
   setInterval(() => { drawHosts(); drawJobs(); }, 15_000);
   // While something runs or lies waiting for a machine, how long it has is counted by the second.
   setInterval(() => { if (jobs.some((j) => j.fields.status === "Running" || j.fields.status === "Queued")) drawJobs(); }, 1000);
@@ -477,9 +543,22 @@
     $("run").what.maxLength = kind === "exec" ? 2000 : 400;
     $("text-field").hidden = kind !== "write";
     $("run").querySelector("button.primary").textContent = verb;
-    $("run-note").textContent = kind === "exec" ? "Runs as the machine program's user, starting in the workspace's folder." : "Held to the workspace's folder.";
+    $("run-note").textContent = kind === "exec" ? "Runs as the machine program's user, starting in the workspace's folder. Enter runs it, Shift and Enter makes a line." : "Held to the workspace's folder.";
   }
-  for (const b of document.querySelectorAll("[data-kind]")) b.addEventListener("click", () => pick(b.dataset.kind));
+  for (const b of document.querySelectorAll("[data-kind]")) b.addEventListener("click", () => { pick(b.dataset.kind); fit(); });
+  // Enter runs, as in a terminal. Shift and Enter makes a line, and so does pasting several. A path is one line.
+  const whatBox = $("run").what;
+  function fit() {
+    if (kind !== "exec" && whatBox.value.includes("\n")) whatBox.value = whatBox.value.replace(/\s*\n\s*/g, "");
+    whatBox.style.height = "auto";
+    whatBox.style.height = `${whatBox.scrollHeight + 2}px`;
+  }
+  whatBox.addEventListener("input", fit);
+  whatBox.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" || event.isComposing || (kind === "exec" && event.shiftKey)) return;
+    event.preventDefault();
+    $("run").requestSubmit();
+  });
   pick("exec");
   /** Put what a job asked back in the form, to run as it was or to change first. */
   function refill(f) {
@@ -489,6 +568,7 @@
     if ([...form.workspace.options].some((o) => o.value === f.workspace)) form.workspace.value = f.workspace;
     form.what.value = f.what;
     form.text.value = f.text;
+    fit();
     $("run-panel").scrollIntoView({ block: "start", behavior: "smooth" });
     form.what.focus({ preventScroll: true });
   }
@@ -506,6 +586,7 @@
     act(async () => {
       await molten.move("Job", id, kind, input, { optimistic: { status: "Queued", workspace: input.workspace, kind: Kind, what, text, asker: me.viewer.id, by_agent: false, answered_by: null, output: "", cut: false, exit: -1, note: "", stopping: false, tails: 0, reason: "", started: null, created: Date.now(), updated: Date.now() } });
       form.what.value = "";
+      fit();
       if (kind === "write") form.text.value = "";
       // What was just asked is in sight, wherever the log is on this screen.
       rows.get(id)?.li.scrollIntoView({ block: "nearest", behavior: "smooth" });
@@ -519,21 +600,25 @@
   async function keyFor(title) {
     return molten.key.make({ name: `Machine: ${title}`, moves: MOVES });
   }
+  function hideCommand() {
+    shownFor = null;
+    $("command").value = "";
+    $("attached").hidden = true;
+    $("attach").hidden = !mayAttach || !molten.key;
+  }
   function show(title, id, given, folders) {
     const code = `mm1.${btoa(JSON.stringify({ app: me.app, host: id, key: given.key })).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "")}`;
     $("attached-name").textContent = title;
-    $("command").value = `curl -fsSL ${given.origin}/apps/molten/ui/molten-machine.mjs -o molten-machine.mjs\nnode molten-machine.mjs join ${given.origin} ${code} ${folders.map((path) => `--folder ${quote(path)}`).join(" ")}`;
+    // The program is kept beside what it remembers, not in whatever folder the command is pasted in.
+    $("command").value = `mkdir -p ~/.config/molten-machine && curl -fsSL ${given.origin}/apps/molten/ui/molten-machine.mjs -o ${PROGRAM}\nnode ${PROGRAM} join ${given.origin} ${code} ${folders.map((path) => `--folder ${quote(path)}`).join(" ")}`;
+    shownFor = id;
     $("copied").textContent = "";
     // The command takes the form's place until the person is done with it, and comes into sight.
     $("attach").hidden = true;
     $("attached").hidden = false;
     $("attached").scrollIntoView({ block: "center", behavior: "smooth" });
   }
-  $("shown").addEventListener("click", () => {
-    $("command").value = "";
-    $("attached").hidden = true;
-    $("attach").hidden = !mayAttach || !molten.key;
-  });
+  $("shown").addEventListener("click", hideCommand);
 
   $("attach").addEventListener("submit", (event) => {
     event.preventDefault();

@@ -56,7 +56,7 @@ const job = (page, what, status) => app(page).locator(`#jobs li[data-what=${JSON
 async function run(page, kind, what, text) {
   const frame = app(page);
   await frame.getByRole("button", { name: kind, exact: true }).click();
-  await frame.locator('#run input[name="what"]').fill(what);
+  await frame.locator('#run [name="what"]').fill(what);
   if (text !== undefined) await frame.getByLabel("What the file holds").fill(text);
   await frame.locator("#run button.primary").click();
 }
@@ -126,7 +126,6 @@ try {
   assert.notEqual(keyOf(code), keyOf(parts(lost).code), "a new command holds a new key");
   await until("the old key taken back", async () => (await takes(parts(lost).code)) === 401);
   assert.equal(await takes(code), 200, "and the new one is taken");
-  await app(ada).getByRole("button", { name: "Done" }).click();
 
   // The program comes from Molten itself, as the command's first line fetches it.
   const from = fetchLine.match(/(https?:\S+)/)[1];
@@ -142,6 +141,8 @@ try {
   let box = program([programFile, "join", address, code, "--folder", folder, "--name", "buildbox-1"]);
   const host = app(ada).locator('#hosts li[data-host="Build box"]');
   await app(ada).locator('#hosts li[data-host="Build box"][data-status="Joined"]').waitFor();
+  await until("the command gone from the screen", async () => !(await app(ada).locator("#attached").isVisible()));
+  assert.equal(await app(ada).getByLabel("Command to run on the machine").inputValue(), "", "a command whose program has started is not left on the screen with its key");
   await host.getByText("buildbox-1").waitFor();
   await until("the program's own word", () => box.said.text.includes("Build box: joined"));
   assert.ok(existsSync(join(scratch, "kept")), "the program keeps what it joined with once Molten has taken it");
@@ -160,6 +161,12 @@ try {
   assert.ok(out.includes("molten-42"), `the output came back: ${out}`);
   assert.ok(out.includes(folder), "and the command ran in the workspace's folder");
   assert.ok((await first.locator(".badge").textContent()).includes("Done"));
+
+  // Several lines are a script, run as one.
+  await run(ada, "Command", "echo first-line\necho second-line");
+  const script = app(ada).locator('#jobs li[data-status="Done"]', { has: app(ada).locator("code.what", { hasText: "echo first-line" }) });
+  await script.waitFor();
+  assert.equal((await script.getByLabel("Output").textContent()).trim(), "first-line\nsecond-line", "a command of several lines runs each of them");
 
   await run(ada, "Command", "echo to-stderr >&2; exit 3");
   const failed = job(ada, "echo to-stderr >&2; exit 3", "Done");
@@ -200,7 +207,7 @@ try {
   await app(ada).getByRole("button", { name: "Read a file" }).click();
   await first.locator("summary").click();
   await first.getByRole("button", { name: "Run again" }).click();
-  assert.equal(await app(ada).locator('#run input[name="what"]').inputValue(), "echo molten-$((6 * 7)) && pwd", "a job's command is put back in the form");
+  assert.equal(await app(ada).locator('#run [name="what"]').inputValue(), "echo molten-$((6 * 7)) && pwd", "a job's command is put back in the form");
   await app(ada).locator("#run button.primary").click();
   await until("the second run", async () => (await job(ada, "echo molten-$((6 * 7)) && pwd", "Done").count()) === 2);
   step("a job can be run again from the log");
@@ -246,6 +253,21 @@ try {
   await sleep(1000);
   assert.ok(existsSync(join(folder, "notes/today.md")), "what was denied never ran");
   step("what an agent asks over MCP waits for a person's yes to exactly that command, the agent cannot answer itself, and a no means it never runs");
+
+  // A second press, meant for the ask that was just answered, is no answer to the one that moved into its place.
+  for (const id of ["agent-twice-1", "agent-twice-2"]) await agent("use_app", { app: name, thing: "Job", move: "exec", id, input: { workspace, command: `echo ${id}` }, why: "Twice." });
+  const twice = (id) => app(ada).locator(`#waiting li[data-ask="${id}"]`);
+  await twice("agent-twice-2").waitFor();
+  const pressed = await twice("agent-twice-1").getByRole("button", { name: "Approve" }).boundingBox();
+  await twice("agent-twice-1").getByRole("button", { name: "Approve" }).click();
+  await twice("agent-twice-1").waitFor({ state: "detached" });
+  await ada.mouse.click(pressed.x + pressed.width / 2, pressed.y + pressed.height / 2);
+  await job(ada, "echo agent-twice-1", "Done").waitFor();
+  await sleep(500);
+  assert.equal(await twice("agent-twice-2").count(), 1, "the next ask still waits after a double press on the one before it");
+  await twice("agent-twice-2").getByRole("button", { name: "Deny", exact: true }).click();
+  await job(ada, "echo agent-twice-2", "Denied").waitFor();
+  step("a double press on one ask does not answer the next");
 
   // An agent can name a workspace that is not there. That gets no yes, only a way to clear it.
   await agent("use_app", { app: name, thing: "Job", move: "exec", id: "agent-nowhere", input: { workspace: "no-such-workspace", command: "ls" }, why: "Guessing." });

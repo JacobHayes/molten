@@ -13,6 +13,8 @@
   pre { margin: 0; padding: var(--space-1) var(--space-2); background: var(--color-sunken); border: var(--border-width) solid var(--color-border); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 120px; overflow: auto; }
   .actions { display: flex; gap: var(--space-2); }
   .actions button { flex: 1; }
+  /* For a moment after the asks have moved, a press goes to none of them: it was aimed at what was there before. */
+  #waiting.moving .actions { pointer-events: none; }
   .reason { overflow-wrap: anywhere; }
   .reason::before { content: "\201C"; }
   .reason::after { content: "\201D"; }
@@ -42,11 +44,24 @@
     closed: "That workspace is closed or its machine was removed, so it cannot run.",
     away: "That machine is not answering. A yes can be given once it is live again.",
   };
+  // What can never run is only cleared away, and the agent is told why it could not.
+  const GONE = {
+    unknown: "There is no such workspace. The Workspace records have the ids.",
+    closed: "That workspace is closed or its machine was removed. The Workspace records that are Open are the ones to use.",
+  };
   const VERB = { Exec: "run", Read: "read a file", Write: "write a file" };
+  // An ask that has just moved under the pointer, because another was answered, is not answered by a second
+  // press that was meant for that one.
+  let moved = 0;
+  const made = new Map(); // job id -> { li, as }: a row is made again only when what it shows has changed
   const answer = (id, move, input) => {
+    if (Date.now() - moved < 700) return;
     $("error").hidden = true;
-    return molten.move("Job", id, move, input).catch((error) => {
+    return molten.move("Job", id, move, input).catch(async (error) => {
       if (error?.code === "not_given") return;
+      // Somebody else answered it in the same moment. That is no error of this person's.
+      for (let i = 0; i < 10 && jobs.find((j) => j.id === id)?.fields.status === "Waiting"; i++) await new Promise((r) => setTimeout(r, 150));
+      if (jobs.find((j) => j.id === id)?.fields.status !== "Waiting") return;
       $("error").textContent = error?.why ?? error?.message ?? "That did not work.";
       $("error").hidden = false;
       molten.resize(document.body.offsetHeight);
@@ -65,13 +80,17 @@
       running > 0 && `${running} running`,
       waiting.length > 0 && `${waiting.length} waiting for a yes`,
     ].filter(Boolean).join(" · ");
-    $("waiting").replaceChildren(...waiting.slice(0, 3).map((job) => {
+    const shown = waiting.slice(0, 3);
+    for (const id of [...made.keys()]) if (!shown.some((j) => j.id === id)) made.delete(id);
+    const rows = shown.map((job) => {
       const f = job.fields;
       // An agent can name a workspace that is not there, or a machine can be away. That cannot run, so there is no
       // yes to give.
       const w = workspaces.get(f.workspace);
       const host = w && hosts.find((x) => x.id === w.fields.host);
       const why = !w ? "unknown" : w.fields.status !== "Open" || !host || host.fields.status === "Gone" ? "closed" : answers(host) ? null : "away";
+      const as = `${why} ${w?.fields.title} ${host?.fields.title}`;
+      if (made.get(job.id)?.as === as) return made.get(job.id).li;
       const li = h("li", {},
         h("small", { className: "quiet", textContent: `${nameOf(f.asker)} agent asks to ${VERB[f.kind]} in ${w ? `${w.fields.title}${host ? ` on ${host.fields.title}` : ""}` : "a workspace that does not exist"}` }),
         f.reason && h("small", { className: "quiet reason", textContent: f.reason }),
@@ -83,11 +102,20 @@
       li.dataset.ask = job.id;
       if (mayAnswer) {
         const yes = h("button", { className: "primary", textContent: "Approve", onclick: () => answer(job.id, "approve") });
-        const no = h("button", { textContent: why === "unknown" ? "Dismiss" : "Deny", onclick: () => answer(job.id, "deny", { why: why === "unknown" ? "There is no such workspace. The Workspace records have the ids." : "" }) });
+        const no = h("button", { textContent: GONE[why] ? "Dismiss" : "Deny", onclick: () => answer(job.id, "deny", { why: GONE[why] ?? "" }) });
         li.append(h("div", { className: "actions" }, !why && yes, no));
       }
+      made.set(job.id, { li, as });
       return li;
-    }));
+    });
+    const order = shown.map((j) => j.id).join(" ");
+    if (order !== $("waiting").dataset.order) {
+      $("waiting").dataset.order = order;
+      moved = Date.now();
+      $("waiting").classList.add("moving");
+      setTimeout(() => { if (Date.now() - moved >= 700) $("waiting").classList.remove("moving"); }, 720);
+    }
+    if (rows.length !== $("waiting").children.length || rows.some((li, i) => $("waiting").children[i] !== li)) $("waiting").replaceChildren(...rows);
     $("more").hidden = waiting.length <= 3;
     $("more").textContent = `and ${waiting.length - 3} more`;
     molten.resize(document.body.offsetHeight);

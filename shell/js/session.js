@@ -54,6 +54,14 @@ export class Session {
     return post("/auth/key", { key, place: forge, agent, wide: true, agent_kind: "builder" });
   }
 
+  /**
+   * A key for a program that works for one app from outside, as this person: an agent of the kind `worker`, held
+   * to that app and to these of its moves (`<app>/<Record>.<move>`).
+   */
+  workerKey(key, forge, app, agent, moves) {
+    return post("/auth/key", { key, place: forge, apps: [app], agent, agent_kind: "worker", moves });
+  }
+
   async leave() {
     await post("/auth/leave");
   }

@@ -1,0 +1,12 @@
+{
+  "template": true,
+  "title": "Machines",
+  "summary": "Attach a computer to the forge and work on it: run a command or read and write a file in one of its folders. What the agent asks waits for a person's yes.",
+  "wide": false,
+  "fills": null,
+  "source": "machines.blood",
+  "pages": [
+    { "name": null, "file": "page.html" },
+    { "name": "asks", "title": "Machines", "kind": "widget", "file": "widget.html" }
+  ]
+}

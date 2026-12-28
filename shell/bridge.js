@@ -349,6 +349,19 @@
       },
 
       /**
+       * A key for a program of this app's own that works from somewhere else, as whoever is looking: a machine's
+       * program, a worker. `moves` are the moves of this app that it is for, as `["Job.take", "Job.finish"]`, and
+       * it makes no others. The shell asks the person first. Answers `{ id, key, expiresAt, origin }`: the key is
+       * said once, and `origin` is the address the program reaches Molten at. The node takes the key from an
+       * agent of the kind `worker` (`ctx.agent_kind_is("worker")` in a move), with the role its person has then.
+       */
+      key: {
+        make: ({ name, moves }) => transport.call("key.make", { name, moves }),
+        /** Take a key back, by the id that `make` gave. Its person may also do that under Settings. */
+        revoke: (id) => transport.call("key.revoke", { id }),
+      },
+
+      /**
        * Go to a page of this forge: `{ app, page }`, `{ settings: true }` or `{}` for its home. `with` is up to 2 KB
        * of JSON for the page that is gone to, which says what it should show: `{ app, with: { file: "<id>" } }`.
        */

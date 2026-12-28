@@ -83,17 +83,19 @@
   }
 
   /* ---- One exchange: who asked what, and what came of it */
-  .turn { display: grid; gap: var(--space-2); min-width: 0; }
+  .turn, .held { display: grid; gap: var(--space-2); min-width: 0; }
+  .held .asked .text { background: none; border: var(--border-width) dashed var(--color-edge); }
   .asked { justify-self: end; max-width: min(85%, 640px); display: grid; gap: 2px; justify-items: end; }
   .asked .by, .answer .meta { color: var(--color-muted); font: 400 var(--type-label-size) / 1.4 var(--font-label); letter-spacing: 0; }
   .asked .text { background: var(--color-band); border-radius: var(--radius-md); padding: var(--space-2) var(--space-3); white-space: pre-wrap; overflow-wrap: anywhere; }
   .answer { display: grid; gap: var(--space-2); min-width: 0; }
   .answer .meta { display: flex; gap: var(--space-1) var(--space-3); align-items: center; flex-wrap: wrap; }
-  .answer .meta button, .answer .again { min-height: 0; height: auto; padding: 0; border: 0; background: none; color: var(--color-muted); font: inherit; letter-spacing: inherit; text-decoration: underline; text-underline-offset: 2px; }
-  .answer .meta button:hover, .answer .again:hover { color: var(--color-text); background: none; }
+  .answer .meta button, .answer .again, .held .again { min-height: 0; height: auto; padding: 0; border: 0; background: none; color: var(--color-muted); font: inherit; letter-spacing: inherit; text-decoration: underline; text-underline-offset: 2px; }
+  .answer .meta button:hover, .answer .again:hover, .held .again:hover { color: var(--color-text); background: none; }
   .answer .again { color: var(--color-text); font-weight: 600; }
+  .held .row { gap: var(--space-4); }
   .answer .row { gap: var(--space-4); }
-  @media (pointer: coarse) { .answer .meta button, .answer .again { min-height: var(--touch-target); } }
+  @media (pointer: coarse) { .answer .meta button, .answer .again, .held .again { min-height: var(--touch-target); } }
   .answer .waiting { color: var(--color-muted); }
   .answer[data-status="Running"] .md > :last-child::after, .answer .waiting::after { content: "▍"; color: var(--color-accent); animation: blink 1s steps(2) infinite; margin-left: 2px; }
   @keyframes blink { 50% { opacity: 0; } }
@@ -123,9 +125,10 @@
   .md :not(pre) > code { background: var(--color-sunken); border: var(--border-width) solid var(--color-border); border-radius: var(--radius-sm); padding: 0 3px; }
   .md pre { margin: 0; padding: var(--space-2) var(--space-3); background: var(--color-sunken); border: var(--border-width) solid var(--color-border); border-radius: var(--radius-sm); overflow-x: auto; white-space: pre; overflow-wrap: normal; }
   .md .wide { overflow-x: auto; }
-  .md table.data { width: auto; min-width: 50%; border: var(--border-width) solid var(--color-border); border-bottom: 0; }
-  /* A table is as wide as its words need and is scrolled sideways: a cell never breaks inside a word to fit. */
-  .md table.data :is(th, td) { overflow-wrap: normal; word-break: normal; }
+  /* A table is as wide as its words need and is scrolled sideways. A cell never breaks inside a word to fit, and
+     is never squeezed to a word a line either: it wraps only once it is most of a screen or a long line wide. */
+  .md table.data { width: max-content; max-width: none; min-width: 50%; border: var(--border-width) solid var(--color-border); border-bottom: 0; }
+  .md table.data :is(th, td) { overflow-wrap: normal; word-break: normal; max-width: min(46ch, 78vw); vertical-align: top; }
   .md a { color: var(--color-brand); }
   .block { display: grid; gap: var(--space-1); min-width: 0; }
   .block > .label { display: flex; justify-content: space-between; gap: var(--space-2); }
@@ -205,7 +208,7 @@
       <p class="error" id="error" role="alert" hidden></p>
       <p class="reading" id="read-only" role="status" hidden></p>
       <form class="compose" id="compose">
-        <textarea name="text" rows="1" maxlength="8000" required placeholder="Ask the agent" aria-label="Ask the agent"></textarea>
+        <textarea name="text" rows="1" maxlength="8000" placeholder="Ask the agent" aria-label="Ask the agent"></textarea>
         <button class="primary">Ask</button>
       </form>
       <div class="under" id="under">
@@ -222,13 +225,14 @@
       <span class="label grow" id="shown-title"></span>
       <button class="plain" id="shown-toggle" aria-expanded="true" aria-controls="shown-body">Hide</button>
       <button class="plain" id="shown-open">Open</button>
+      <button class="plain" id="shown-away" aria-label="Put this answer away">✕</button>
     </div>
     <div class="shown-body" id="shown-body"></div>
   </section>
   <div class="strip-row">
     <div class="quiet-line" id="strip-no-provider" role="status" hidden><span class="grow">No model connected.</span><button class="plain" id="strip-connect" data-connect>Connect one</button><button class="plain" id="strip-hush" data-hush aria-label="Hide this line">Hide</button></div>
     <form id="strip-form" style="display:contents">
-      <input name="text" maxlength="8000" required placeholder="Ask the agent" aria-label="Ask the agent" autocomplete="off">
+      <input name="text" maxlength="8000" placeholder="Ask the agent" aria-label="Ask the agent" autocomplete="off">
       <button class="primary">Ask</button>
       <button type="button" class="plain" id="strip-open">Open</button>
     </form>
@@ -312,7 +316,9 @@ const Sealed = (() => {
           mermaid.initialize({startOnLoad:false,securityLevel:"strict",theme:"base",fontFamily:getComputedStyle(document.body).fontFamily,
             themeVariables:{background:v("surface"),primaryColor:v("band"),primaryTextColor:v("text"),primaryBorderColor:v("frame"),secondaryColor:v("sunken"),secondaryTextColor:v("text"),secondaryBorderColor:v("edge"),tertiaryColor:v("surface"),tertiaryTextColor:v("text"),tertiaryBorderColor:v("edge"),lineColor:v("muted"),textColor:v("text"),mainBkg:v("band"),nodeBorder:v("frame"),clusterBkg:v("sunken"),clusterBorder:v("edge"),edgeLabelBackground:v("surface"),noteBkgColor:v("sunken"),noteTextColor:v("text"),noteBorderColor:v("edge"),actorBkg:v("band"),actorBorder:v("frame"),actorTextColor:v("text"),signalColor:v("text"),signalTextColor:v("text"),labelBoxBkgColor:v("band"),labelBoxBorderColor:v("frame"),labelTextColor:v("text"),loopTextColor:v("text"),titleColor:v("text")}});
           const {svg}=await mermaid.render("d"+(++n),source);
-          out.innerHTML=svg;const drawn=out.querySelector("svg");if(drawn){drawn.style.height="auto";drawn.style.display="block";drawn.style.margin="0 auto"}
+          out.innerHTML=svg;const drawn=out.querySelector("svg");if(drawn){drawn.style.height="auto";drawn.style.display="block";drawn.style.margin="0 auto";
+            // On a narrow screen a wide diagram keeps letters that can be read and is scrolled sideways.
+            const wide=parseFloat(drawn.style.maxWidth)||drawn.viewBox.baseVal.width||0;if(wide)drawn.style.minWidth=Math.round(Math.min(wide,Math.max(wide*0.7,320)))+"px";out.style.overflowX="auto"}
         }catch(e){fail(e)}
       }
       draw();addEventListener("sealed-theme",draw);matchMedia("(prefers-color-scheme: dark)").addEventListener("change",draw);
@@ -596,7 +602,7 @@ const Rich = (() => {
     "- ```mermaid: a Mermaid diagram.",
     "- ```svg: one <svg> element with a viewBox, shown as a picture on white paper in every theme. Give it colours of its own that read on white. Scripts and outside files in it do nothing.",
     "- ```html: a small piece of live HTML with its own styles and scripts, in a sealed frame. It reaches no network and no app's records, so put what it shows into it. It has the forge's theme: the classes of /apps/molten/ui/page.css and names such as var(--color-text), var(--color-surface), var(--space-3). Write no colour of your own.",
-    "- ```molten-widget: one line naming an app of this forge, as `app` or `app/page` for one of its pages or widgets. That page is shown live in your answer, where the person can use it, with a button that opens it: `app` alone shows the app's widget, or its main page if it has none. An app's main page has no name: write `app`, never `app/index` or `app/main`. `app/page` is only for a page or widget that was given a name. Use it to show an app you built or changed, or the one the person asked about, instead of describing it. Once per app is enough.",
+    "- ```molten-widget: one line naming an app of this forge, as `app` or `app/page` for one of its pages or widgets. That page is shown live in your answer, where the person can use it, with a button, Open, that brings them to the whole app: `app` alone shows the app's widget if it has one, and its main page only if it has none. A widget is a glance and often does less than the app, so say only what can be done in what is shown, and send the person to Open for the rest. An app's main page has no name: write `app`, never `app/index` or `app/main`. `app/page` is only for a page or widget that was given a name. Use it to show an app you built or changed, or the one the person asked about, instead of describing it. Once per app is enough.",
     "Pictures by address are not fetched; use svg.",
   ].join("\n");
 
@@ -784,7 +790,8 @@ const Rich = (() => {
   const lasted = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s`; };
   // What the agent did, in a person's words. A tool that is not known here is said by its name.
   const DID = { construct_app: "Built", evolve_app: "Changed", set_app_interface: "Wrote a page of", use_app: "Used", inspect_app: "Read" };
-  const did = (step) => `${DID[step.tool] ? `${DID[step.tool]}${step.app ? ` ${step.app}` : ""}` : `${step.tool}${step.app ? ` · ${step.app}` : ""}`}${step.outcome === "ok" ? "" : ` · ${step.outcome}`}${step.said && step.outcome !== "ok" ? `: ${step.said}` : ""}`;
+  const WENT = { refused: "not allowed", failed: "did not work" };
+  const did = (step) => `${DID[step.tool] ? `${DID[step.tool]}${step.app ? ` ${step.app}` : ""}` : `${step.tool}${step.app ? ` · ${step.app}` : ""}`}${step.outcome === "ok" ? "" : ` · ${WENT[step.outcome] ?? step.outcome}`}${step.said && step.outcome !== "ok" ? `: ${step.said}` : ""}${step.ask ? " · put to the people who may" : ""}`;
   // How long each run that is going has been going, said anew each second.
   setInterval(() => { if (!document.hidden) for (const node of document.querySelectorAll('.turn[data-status="Running"], .turn[data-status="Asked"]')) node.tick?.(); }, 1000);
   /** Ask again what a run that failed was asked, in its conversation. */
@@ -815,13 +822,18 @@ const Rich = (() => {
     const at = el("span", { class: "at" });
     const node = el("article", { class: "turn", "data-run": run.id }, el("div", { class: "asked" }, el("span", { class: "by" }, who, at), el("div", { class: "text" }, run.fields.text)), answer);
     let drawn = null;
-    // How long it has been going. A run does not say when it ended, so how long it took is only said by a page
-    // that saw it end.
+    // How long it has been going, and how long it took. A page that saw it end knows. Otherwise it is from when the
+    // run last changed, which is its end unless who reads it changed since: so only for a run nobody else reads,
+    // and only a length that a run can have.
     let took = null;
+    const tookOf = (f) => {
+      const ms = (f.updated ?? 0) - (f.created ?? 0);
+      return f.status === "Done" && !(f.readers?.length) && ms > 0 && ms < 20 * 60_000 ? lasted(ms) : "";
+    };
     node.tick = () => {
       const f = node.run.fields;
       const going = f.status === "Running" || f.status === "Asked";
-      clock.textContent = !f.created ? "" : going ? lasted(Date.now() - f.created) : took ?? "";
+      clock.textContent = !f.created ? "" : going ? lasted(Date.now() - f.created) : took ?? tookOf(f);
       clock.hidden = clock.textContent === "";
     };
     node.update = (now) => {
@@ -916,9 +928,11 @@ const Rich = (() => {
     let following = false;
     const form = $("strip-form");
     const body = $("shown-body");
-    const openFull = () => molten.navigate({ app: me.app, page: undefined }).catch(() => {});
-    $("strip-open").onclick = openFull;
-    $("shown-open").onclick = openFull;
+    $("strip-open").onclick = () => molten.navigate({ app: me.app, page: undefined }).catch(() => {});
+    // The answer's own Open goes to its conversation, whichever is the latest by then.
+    $("shown-open").onclick = () => molten.navigate({ app: me.app, page: undefined, at: runs.find((r) => r.id === shownRun)?.fields.thread ?? "" }).catch(() => {});
+    // Put away, the answer is still in its conversation. Here there is the box alone again.
+    $("shown-away").onclick = () => { shownRun = null; remember(); draw(); size(); };
     $("strip-connect").onclick = goToSettings;
     $("strip-hush").onclick = () => {
       hushed = true;
@@ -998,6 +1012,10 @@ const Rich = (() => {
   document.body.hidden = false;
   let current = null; // the id of the open conversation, or null for one that is not made yet
   let picked = false; // whether the person chose, or it is just the latest
+  // The conversation the address names: the one that was open before a reload, or that the strip sent here. It is
+  // opened once it is among the ones the viewer has.
+  let sought = typeof me.at === "string" && me.at ? me.at : null;
+  const place = (id) => molten.setAt?.(id ?? "", { replace: true })?.catch(() => {});
   let sheetOpen = false;
   let renaming = false;
   let wideSet = false;
@@ -1010,9 +1028,42 @@ const Rich = (() => {
   }
   const session = () => sessions.find((s) => s.id === current) ?? null;
 
+  // What is asked while the agent is still answering in the same conversation waits its turn: a run does not see
+  // one that is going beside it, so the two would answer past each other, or change one app at once. It waits in
+  // this page alone, and whoever is in a hurry asks it now.
+  const held = new Map(); // session id -> [{ text, wide }]
+  const sending = new Set(); // sessions whose next held question is being asked just now
+  const goingIn = (id) => runs.some((run) => run.fields.thread === id && (run.fields.status === "Asked" || run.fields.status === "Running"));
+  const failedIn = (id) => runs.filter((run) => run.fields.thread === id).reduce((last, run) => ((run.fields.created ?? 0) >= (last?.fields.created ?? 0) ? run : last), null)?.fields.status === "Failed";
+  function send(id, one) {
+    const list = held.get(id) ?? [];
+    if (!list.includes(one) || sending.has(id)) return;
+    held.set(id, list.filter((other) => other !== one));
+    const into = sessions.find((s) => s.id === id);
+    if (!into || !mayAsk(into)) return draw();
+    sending.add(id);
+    ask(one.text, into, { wide: one.wide && !!status.wide })
+      .catch((error) => { if (!box.value) { box.value = one.text; fit(); } say($("error"), error); })
+      .finally(() => { sending.delete(id); draw(); });
+  }
+  function release() {
+    for (const [id, list] of held) {
+      if (list.length === 0 || !sessions.some((s) => s.id === id)) { held.delete(id); continue; }
+      // After an answer, the next is asked. After a failure nothing is: the next would likely fail the same way.
+      if (!goingIn(id) && !failedIn(id)) send(id, list[0]);
+    }
+  }
+  const heldNode = (id, one) => el("article", { class: "held" },
+    el("div", { class: "asked" }, el("span", { class: "by" }, failedIn(id) && !goingIn(id) ? "You · not asked, since the one before failed" : "You · asked once the answer above is there"), el("div", { class: "text" }, one.text),
+      el("span", { class: "row" },
+        el("button", { class: "again", type: "button", "data-held": "now", onclick: () => send(id, one) }, "Ask it now"),
+        el("button", { class: "again", type: "button", "data-held": "drop", onclick: () => { held.set(id, (held.get(id) ?? []).filter((other) => other !== one)); if (!box.value) { box.value = one.text; fit(); } draw(); } }, "Take it back"))));
+
   function pick(id) {
     current = id;
     picked = true;
+    sought = null;
+    place(id);
     sheetOpen = false;
     closing = false;
     renaming = false;
@@ -1025,6 +1076,7 @@ const Rich = (() => {
 
   function draw() {
     // Until the person picks, the latest conversation is the open one. One that went away closes.
+    if (sought && sessions.some((s) => s.id === sought)) { if (sought !== current) $("turns").replaceChildren(); current = sought; picked = true; sought = null; }
     if (!picked && current === null && sessions.length > 0) current = recent()[0].id;
     if (current !== null && !session()) { current = null; picked = false; sheetOpen = false; renaming = false; if (sessions.length > 0) current = recent()[0].id; }
     const now = session();
@@ -1066,9 +1118,13 @@ const Rich = (() => {
     const shown = now ? runsOf(now) : [];
     const scroll = $("scroll");
     const pinned = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 80;
+    release();
     $("turns").querySelector(".hello")?.remove();
+    for (const node of $("turns").querySelectorAll(":scope > .held")) node.remove();
     turnsInto($("turns"), shown);
-    if (shown.length === 0) $("turns").append(el("div", { class: "hello" }, el("h2", null, `Hello, ${me.viewer.name ?? "you"}.`),
+    const waits = now ? held.get(now.id) ?? [] : [];
+    $("turns").append(...waits.map((one) => heldNode(now.id, one)));
+    if (shown.length === 0 && waits.length === 0) $("turns").append(el("div", { class: "hello" }, el("h2", null, `Hello, ${me.viewer.name ?? "you"}.`),
       el("p", null, "Ask the agent to build an app for this forge, change one, or do something in one for you."),
       el("p", null, now && !mine(now) ? `${nameOf(now.fields.owner)} shared this conversation with you.` : "A conversation is yours alone until you share it."),
       // Something to start from, put in the box to be changed or sent.
@@ -1142,6 +1198,7 @@ const Rich = (() => {
   }
 
   $("new").onclick = () => { pick(null); };
+  molten.onAt?.((at) => { if (at && at !== current) { sought = at; draw(); $("scroll").scrollTop = $("scroll").scrollHeight; } });
   $("show-side").onclick = () => $("app").toggleAttribute("data-side");
   $("hide-side").onclick = () => $("app").removeAttribute("data-side");
   $("people").onclick = () => { sheetOpen = !sheetOpen; closing = false; draw(); if (sheetOpen) lookAtPeople(); };
@@ -1210,9 +1267,17 @@ const Rich = (() => {
           return;
         }
       }
-      const asked = await ask(text, session(), { wide: $("wide").checked && !!status.wide });
+      const wide = $("wide").checked && !!status.wide;
+      if (session() && goingIn(session().id)) {
+        held.set(session().id, [...(held.get(session().id) ?? []), { text, wide }]);
+        draw();
+        $("scroll").scrollTop = $("scroll").scrollHeight;
+        return;
+      }
+      const asked = await ask(text, session(), { wide });
       current = asked.id;
       picked = true;
+      place(current);
       draw();
       $("scroll").scrollTop = $("scroll").scrollHeight;
     } catch (error) {

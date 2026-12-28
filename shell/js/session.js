@@ -45,8 +45,9 @@ export class Session {
   }
 
   async identity() {
-    if (!this.#identity || this.#identity.expiresAt - Date.now() < MARGIN_MS) await this.#refresh();
-    return this.#identity.token;
+    const held = this.#identity;
+    if (held && held.expiresAt - Date.now() >= MARGIN_MS) return held.token;
+    return (await this.#refresh()).token;
   }
 
   /** The viewer's role in an app and the token that carries it. A role that was lost is found out here. */

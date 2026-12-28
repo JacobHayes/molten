@@ -1,8 +1,8 @@
 // The shell's side of the page bridge: every call a page makes ends up here, and here it is made for one app, as
 // the viewer. A context names the app, and nothing a page sends can name another.
 //
-// Records are read over HTTP and followed with the node's change feed, a request that the node holds until a
-// record of that type changes. Each answer is what this viewer may read. Signals go over the gateway's WebSocket.
+// Records are read over HTTP and followed over the gateway's WebSocket, which says each change of a type of
+// record that this viewer may read, as the viewer. Signals go over a socket too.
 
 const RECORD = /^[A-Z][A-Za-z0-9_]{0,63}$/;
 const MOVE = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
@@ -148,7 +148,7 @@ export class Host {
 
   #feed(app, record) {
     const name = `${app}/${record}`;
-    if (!this.#feeds.has(name)) this.#feeds.set(name, new Feed(this, app, record, () => this.#feeds.delete(name)));
+    if (!this.#feeds.has(name)) this.#feeds.set(name, new Feed(this, this.#session, app, record, () => this.#feeds.delete(name)));
     return this.#feeds.get(name);
   }
 
@@ -161,14 +161,15 @@ export class Host {
 
 /** Every record of one type that the viewer may read, kept up to date for as long as somebody watches. */
 class Feed {
-  #host; #app; #record; #done;
+  #host; #session; #app; #record; #done;
   #rows = new Map();
   #subs = new Set();
   #loaded = false;
   #stop = new AbortController();
+  #socket = null;
 
-  constructor(host, app, record, done) {
-    this.#host = host; this.#app = app; this.#record = record; this.#done = done;
+  constructor(host, session, app, record, done) {
+    this.#host = host; this.#session = session; this.#app = app; this.#record = record; this.#done = done;
     this.#run();
   }
 
@@ -179,6 +180,7 @@ class Feed {
       this.#subs.delete(fn);
       if (this.#subs.size === 0) {
         this.#stop.abort();
+        this.#socket?.close();
         this.#done();
       }
     };
@@ -190,18 +192,6 @@ class Feed {
     if (this.#loaded && gone.length > 0) for (const fn of this.#subs) fn([], gone);
   }
 
-  /** Every record there is for the viewer now. */
-  async #all(get) {
-    const all = [];
-    let page = `tdata/${this.#record}?$top=500`;
-    while (page) {
-      const said = await get(page);
-      all.push(...said.rows.map(row).filter((r) => r.fields));
-      page = said.next ? `tdata/${this.#record}${said.next}&$top=500` : null;
-    }
-    return all;
-  }
-
   /** Take records as they were read. Those that are news go to everyone who watches, once the type is loaded. */
   take(rows) {
     this.drop(rows.filter((r) => !r.fields).map((r) => r.id));
@@ -210,38 +200,89 @@ class Feed {
     if (this.#loaded && changed.length > 0) for (const fn of this.#subs) fn(changed);
   }
 
+  /** Every record there is for the viewer now, and none that is there no more. */
+  async #all() {
+    const get = (path) => this.#host.request(this.#app, "GET", path, { signal: this.#stop.signal });
+    const all = [];
+    const before = new Map(this.#rows);
+    let page = `tdata/${this.#record}?$top=500`;
+    while (page) {
+      const said = await get(page);
+      all.push(...said.rows.map(row).filter((r) => r.fields));
+      page = said.next ? `tdata/${this.#record}${said.next}&$top=500` : null;
+    }
+    const there = new Set(all.map((r) => r.id));
+    // One that came while these were read, from a move of this browser's own, is newer than what was read.
+    this.drop([...before.keys()].filter((id) => !there.has(id) && this.#rows.get(id) === before.get(id)));
+    this.take(all);
+    if (!this.#loaded) {
+      this.#loaded = true;
+      for (const fn of this.#subs) fn([...this.#rows.values()]);
+    }
+  }
+
+  /** The viewer is no longer let in, so there is nothing of this type for them. */
+  #out() {
+    this.drop([...this.#rows.keys()]);
+    if (!this.#loaded) {
+      this.#loaded = true;
+      for (const fn of this.#subs) fn([]);
+    }
+  }
+
+  /**
+   * One socket, from when it opens to when it closes. The gateway says where the type's changes stand first, and
+   * then every change that this viewer may read. All the records are read once that first word has come, so
+   * nothing that changes in between is missed. Answers with the code the socket was closed with.
+   */
+  #follow(token, after) {
+    return new Promise((closed) => {
+      const base = location.origin.replace(/^http/, "ws");
+      const socket = new WebSocket(`${base}/apps/${this.#app}/ws/${this.#record}/-?token=${token}`);
+      this.#socket = socket;
+      let first = true;
+      let reading = Promise.resolve();
+      socket.onopen = () => socket.send(JSON.stringify({ type: "SUBSCRIBE", set: this.#record, ...(after.at === null ? {} : { after: after.at }) }));
+      socket.onmessage = ({ data }) => {
+        const m = JSON.parse(data);
+        if (m.type !== "CHANGES" || m.set !== this.#record) return;
+        after.at = m.after;
+        const rows = m.rows.map(row);
+        // A record that the viewer may read no more says nothing of it here. Reading them all after each time
+        // the socket came again finds those, and a socket ends with its token, so that is every few minutes.
+        if (first) reading = this.#all().then(() => this.take(rows)).catch(() => socket.close());
+        else reading = reading.then(() => this.take(rows));
+        first = false;
+      };
+      socket.onclose = ({ code }) => closed(code);
+    });
+  }
+
   async #run() {
     const signal = this.#stop.signal;
-    const get = (path) => this.#host.request(this.#app, "GET", path, { signal });
+    const after = { at: null };
     let wait = 500;
-    let after = null;
     while (!signal.aborted) {
+      let token;
       try {
-        if (after === null) {
-          // The place in the feed first, then the records: what changes in between comes with the feed.
-          const start = await get(`tdata/$events?set=${this.#record}&timeout_ms=0`);
-          const all = await this.#all(get);
-          after = start.after;
-          this.take(all);
-          this.#loaded = true;
-          for (const fn of this.#subs) fn([...this.#rows.values()]);
-          continue;
-        }
-        const asked = Date.now();
-        const said = await get(`tdata/$events?set=${this.#record}&after=${after}`);
-        after = said.after;
-        if (said.rows.length > 0) this.take(said.rows.map(row));
-        else {
-          // Nothing the viewer may read has changed. A record that they may no longer read says nothing of it
-          // here, so look at which are still there.
-          const there = new Set((await this.#all(get)).map((r) => r.id));
-          this.drop([...this.#rows.keys()].filter((id) => !there.has(id)));
-          // A gateway with no room to hold the request answers at once. Do not ask it in a tight loop.
-          if (Date.now() - asked < 1000) await sleep(1000);
-        }
-        wait = 500;
+        token = await this.#session.tokenFor(this.#app);
       } catch (error) {
-        if (signal.aborted) return;
+        if (error.status === 401 || error.status === 403) this.#out();
+        await sleep(wait);
+        wait = Math.min(wait * 2, 15_000);
+        continue;
+      }
+      if (signal.aborted) return;
+      const began = Date.now();
+      const code = await this.#follow(token, after);
+      if (signal.aborted) return;
+      // 1008 is the gateway's word for a token that has ended or a role that is no longer the viewer's, and a
+      // socket that it does not open at all may be one whose token it no longer takes. One that ends at once is
+      // for somebody who may read nothing here, and is not asked about in a tight loop.
+      const lived = Date.now() - began > 5000;
+      if (code === 1008 || !lived) this.#session.forget(this.#app);
+      if (lived) wait = 500;
+      if (code !== 1008 || !lived) {
         await sleep(wait);
         wait = Math.min(wait * 2, 15_000);
       }
@@ -307,6 +348,9 @@ class Room {
       }
       if (m.type === "EPHEMERAL") for (const fn of this.#subs) fn({ channel: m.channel, from: m.from, data: m.data });
     };
-    socket.onclose = again;
+    socket.onclose = ({ code }) => {
+      if (code === 1008 || !this.#open) this.#session.forget(this.#app);
+      again();
+    };
   }
 }

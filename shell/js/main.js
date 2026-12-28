@@ -25,6 +25,8 @@ const state = {
   catalog: new Map(),
   /** Who was heard in the place on screen, and when. */
   here: new Map(),
+  /** Which of the asks that wait in the place on screen this person may answer with a yes: ask id -> whether. */
+  mayDo: new Map(),
   notice: null,
   shown: {},
 };
@@ -84,7 +86,11 @@ async function attempt(work, button) {
 
 const form = (onsubmit, ...kids) => h("form", { onsubmit: (e) => {
   e.preventDefault();
-  attempt(() => onsubmit(Object.fromEntries(new FormData(e.target))), e.submitter);
+  // Once it is sent, what was typed is no longer waiting.
+  attempt(async () => {
+    await onsubmit(Object.fromEntries(new FormData(e.target)));
+    e.target.reset();
+  }, e.submitter);
 } }, kids);
 
 // ---- Where we are
@@ -416,6 +422,7 @@ function homeScreen(place) {
     h("header", { class: "bar" }, mark(), h("div", { class: "grow" }, placeSwitch(place)), meMenu(place)),
     h("main", { class: "home" },
       state.notice && h("p", { class: "error", role: "alert" }, state.notice),
+      asksSection(place),
       h("section", null, h("h2", null, "People"), h("div", { class: "people", "data-people": true }, people(place))),
       widgets.length > 0 && h("section", null, h("h2", null, "At a glance"), h("div", { class: "grid", "data-widgets": true }, widgets)),
       h("section", null, h("h2", null, "Apps"),
@@ -452,6 +459,46 @@ function appScreen(place, r) {
   ];
 }
 
+// ---- What an agent was not allowed, put to the people who are
+
+const doors = new Map();
+/** The way to one app as this person, the same one its own pages have. */
+const door = (app) => doors.get(app) ?? doors.set(app, host.serve({ app })).get(app);
+const waiting = (place) => Object.entries(place.fields.asks ?? {}).filter(([, ask]) => ask.state === "Waiting" && place.fields.apps.includes(ask.app));
+const inputOf = (ask) => { try { return JSON.parse(ask.input); } catch { return {}; } };
+
+/** Find out which waiting asks this person could do themselves. The node says, for their own role. */
+async function lookAtAsks() {
+  const place = currentPlace(route());
+  if (!place) return;
+  const unknown = waiting(place).filter(([id]) => !state.mayDo.has(id));
+  if (unknown.length === 0) return;
+  await Promise.all(unknown.map(async ([id, ask]) => {
+    const [said] = await door(ask.app).call("can", { moves: [{ record: ask.thing, id: ask.record || undefined, move: ask.move_name, input: inputOf(ask) }] }).catch(() => [{ allowed: false }]);
+    state.mayDo.set(id, said.allowed);
+  }));
+  render();
+}
+
+/** Say yes by making the move as oneself, and then say that it was made. The ask's id makes it at most once. */
+async function approve(place, id, ask) {
+  await door(ask.app).call("move", { record: ask.thing, id: ask.record || id, name: ask.move_name, input: inputOf(ask), key: id });
+  await sys.move("Place", place.id, "answer", { id, approve: true });
+}
+
+function asksSection(place) {
+  const mine = waiting(place).filter(([id]) => state.mayDo.get(id));
+  if (mine.length === 0) return null;
+  return h("section", { "data-asks": true }, h("h2", null, "Waiting for a yes"),
+    h("ul", { class: "asks" }, mine.map(([id, ask]) => h("li", { "data-ask": id },
+      h("div", { class: "grow" },
+        h("p", null, `${place.fields.names[ask.by] ?? "Somebody"}'s agent was not allowed to: ${ask.thing} ${ask.move_name} in ${titled(ask.app)}`),
+        h("p", { class: "quiet" }, [ask.record && `on ${ask.record}`, ...Object.entries(inputOf(ask)).map(([k, v]) => `${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`)].filter(Boolean).join(" · ")),
+        h("p", { class: "quiet" }, "If you say yes, it is done as you.")),
+      h("button", { class: "primary", onclick: (e) => attempt(() => approve(place, id, ask), e.target) }, "Do it"),
+      h("button", { class: "plain", onclick: (e) => attempt(() => sys.move("Place", place.id, "answer", { id, approve: false }), e.target) }, "No")))));
+}
+
 // ---- The agent
 
 /** The conversation that goes on in a place: the one this browser started last, or else the person's latest. */
@@ -460,13 +507,19 @@ function chatOf(place) {
   return localStorage.getItem(`molten.chat.${place.id}`) ?? here[0]?.fields.chat ?? sys.newId();
 }
 
-function turnView(turn) {
+function turnView(turn, place) {
   const { status, text, steps = [], reply } = turn.fields;
+  // What became of a move that was put to the people of the place.
+  const asked = (step) => (step.ask && place.fields.asks?.[step.ask]) || null;
+  const answer = (ask) => {
+    const who = place.fields.names[ask.answered_by] ?? "somebody";
+    return ask.state === "Waiting" ? " (waits for somebody here who may)" : ask.state === "Approved" ? ` (${who} did it)` : ` (${who} said no)`;
+  };
   const said = (step) => [step.tool.replace(/_/g, " "), step.app && ` ${step.app}`, step.said && `: ${step.said}`].filter(Boolean).join("");
   return h("article", { class: "turn", "data-turn": status },
     h("p", { class: "asked" }, text),
     steps.length > 0 && h("ul", { class: "steps" }, steps.map((step) =>
-      h("li", { "data-outcome": step.outcome }, step.outcome === "refused" ? "Not allowed: " : step.outcome === "failed" ? "Did not work: " : "", said(step)))),
+      h("li", { "data-outcome": step.outcome, "data-answer": asked(step)?.state ?? null }, step.outcome === "refused" ? "Not allowed: " : step.outcome === "failed" ? "Did not work: " : "", said(step), asked(step) && answer(asked(step))))),
     status === "Asked" && h("p", { class: "quiet" }, "Waiting for the agent…"),
     status === "Running" && h("p", { class: "quiet" }, "Working…"),
     status === "Done" && h("p", { class: "reply" }, reply),
@@ -478,7 +531,7 @@ function agentBar(place, app) {
   const chat = chatOf(place);
   const turns = state.turns.filter((t) => t.fields.place === place.id && t.fields.chat === chat).sort((a, b) => a.fields.created - b.fields.created);
   const busy = turns.some((t) => t.fields.status === "Asked" || t.fields.status === "Running");
-  const log = state.shown.agent && turns.length > 0 && h("div", { class: "turns", "data-turns": true }, turns.map(turnView));
+  const log = state.shown.agent && turns.length > 0 && h("div", { class: "turns", "data-turns": true }, turns.map((t) => turnView(t, place)));
   return h("footer", { class: "agent", "data-keep": "agent" },
     log,
     h("form", { onsubmit: (e) => {
@@ -518,19 +571,21 @@ function render() {
 function show(scope, nodes) {
   dropFrames(scope);
   if (!scope) attend(null);
-  // What somebody is typing, and the menu they have open, outlive a redraw that another person's move set off.
-  const typing = document.activeElement?.matches?.("input, select") && document.activeElement;
-  const where = typing && { name: typing.name, keep: typing.closest("[data-keep]")?.dataset.keep, value: typing.value };
+  // What somebody has typed or picked and not sent yet, and the menu they have open, outlive a redraw that
+  // another person's move set off.
+  const part = (el) => el.closest("[data-keep]")?.dataset.keep ?? "";
+  const untouched = (el) => (el.tagName === "SELECT" ? [...el.options].every((o) => o.selected === o.defaultSelected) : el.value === el.defaultValue);
+  const typed = [...$app.querySelectorAll("form [name]")].filter((el) => !untouched(el)).map((el) => ({ part: part(el), name: el.name, value: el.value }));
+  const focused = document.activeElement?.matches?.("form [name]") && { part: part(document.activeElement), name: document.activeElement.name };
   const menuOpen = document.querySelector(".menu")?.open;
   patch($app, nodes.flat(Infinity).filter(Boolean));
   if (menuOpen && document.querySelector(".menu")) document.querySelector(".menu").open = true;
-  if (where?.name && where.keep) {
-    const again = document.querySelector(`[data-keep="${where.keep}"] [name="${where.name}"]`);
-    if (again) {
-      again.value = where.value;
-      again.focus();
-    }
+  const again = (was) => [...$app.querySelectorAll("form [name]")].find((el) => el.name === was.name && part(el) === was.part);
+  for (const was of typed) {
+    const el = again(was);
+    if (el) el.value = was.value;
   }
+  if (focused && document.activeElement?.name !== focused.name) again(focused)?.focus();
   const turns = document.querySelector("[data-turns]");
   if (turns) turns.scrollTop = turns.scrollHeight;
 }
@@ -557,12 +612,16 @@ async function boot() {
     // A token for an app carries the role its holder had when it was made. A new role takes a new token.
     for (const now of rows) {
       const was = placeOf(now.id);
-      if (was && was.fields.members[me()] !== now.fields.members?.[me()]) was.fields.apps.forEach((app) => session.forget(app));
+      if (was && was.fields.members[me()] !== now.fields.members?.[me()]) {
+        was.fields.apps.forEach((app) => session.forget(app));
+        state.mayDo.clear();
+      }
     }
     state.places = rows.filter((p) => !p.pending && p.fields.members?.[me()]).sort((a, b) => a.fields.title.localeCompare(b.fields.title));
     state.loaded = true;
     render();
     lookAtApps();
+    lookAtAsks();
   });
   sys.watch("Turn", (rows) => {
     state.turns = rows;
@@ -570,7 +629,7 @@ async function boot() {
     // An app that the agent built or changed is in the place before its turn says so.
     lookAtApps();
   });
-  addEventListener("hashchange", () => { state.notice = null; render(); lookAtApps(); });
+  addEventListener("hashchange", () => { state.notice = null; render(); lookAtApps(); lookAtAsks(); });
   document.addEventListener("visibilitychange", lookAtApps);
   setInterval(lookAtApps, 5_000);
   render();

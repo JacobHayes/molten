@@ -11,14 +11,16 @@
 //   that changes counts at the next request, with the same token. People leave and are removed, forges are made,
 //   an app is taken out and put back, an admin installs another app from the catalog with its agent's reach agreed
 //   to and has its pages fill the ask slot and the home slot instead, and a phone signs in by a device link. Agents
-//   from outside come with a key that their person gave them.
+//   from outside come with a key that their person gave them. And what the shell does for every page: a place in
+//   the address that Back, a reload and another page's link all find, what a page keeps for the tab, a count on
+//   its tile and on the bar's inbox, the clipboard and a download, and a page put up again where it was.
 //
 // What the Agent app does inside its own page (conversations, sharing, rich replies) is `apps/agent/e2e.mjs`'s.
 // `fixtures/helper` is a second, small app that can fill the slots, offered by the catalog of this stack alone.
 //
 // Pictures of a failure go to MOLTEN_SHOTS, or `.molten/e2e/`. Nothing is written elsewhere.
 import assert from "node:assert/strict";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { BUILT_IN, compile } from "../shell/js/theme.js";
 import { ask, askBox, asked, asking, askForgeKey, connectModel, file, forgeAgent, invite, menu, noProvider, open, outsideAgent, root, start, steps } from "./lib.mjs";
@@ -115,7 +117,7 @@ try {
   await open(ada);
   await noProvider(ada).waitFor();
   assert.equal(await askBox(ada).count(), 0, "nothing is asked where nothing would pay for it");
-  await noProvider(ada).getByRole("button").click();
+  await noProvider(ada).locator("[data-connect]").click();
   await ada.locator('main[data-screen="settings"]').waitFor();
   assert.equal(await ada.locator("[data-pays]").getAttribute("data-pays"), "");
   const add = ada.locator('[data-models="add"]');
@@ -212,7 +214,7 @@ try {
   // ---- Whose connection pays
   await noProvider(bo).waitFor();
   assert.equal(await askBox(bo).count(), 0, "nobody's connection pays for somebody else");
-  await noProvider(bo).getByRole("button").click();
+  await noProvider(bo).locator("[data-connect]").click();
   await bo.locator('main[data-screen="settings"]').waitFor();
   assert.equal(await bo.locator("[data-pays]").getAttribute("data-pays"), "");
   assert.equal(await bo.locator("[data-share-pick]").count(), 0, "only an admin picks what the forge shares");
@@ -222,8 +224,9 @@ try {
   await ada.locator(`[data-share-pick] option[value="${connection}"]`).waitFor({ state: "attached" });
   assert.equal(await bo.locator("[data-pays]").getAttribute("data-pays"), "", "lending alone shares nothing");
   await ada.locator("[data-share-pick]").selectOption(connection);
+  // The page in the slot is told the moment the forge's connection is picked: sooner than anything could ask again.
+  await askBox(bo).waitFor({ timeout: 3000 });
   await bo.locator(`[data-pays="${connection}"]:not([data-pays-own])`).waitFor();
-  await askBox(bo).waitFor();
   assert.match(await (await ask(bo, "Who pays?")).innerText(), /adas-secret/, "once an admin picks a lent connection, it pays for whoever has none");
   assert.equal(await bo.locator("[data-connection]").count(), 0, "which does not make it theirs to change");
   step("somebody without a provider is told so and asks nothing, until the owner of a connection lends it and an admin picks it for the forge");
@@ -377,6 +380,140 @@ try {
   assert.equal(await asBo(`/automatons/chores/Chore('${cat}')/App.reopen`, { method: "POST", headers: { "Idempotency-Key": `k${Date.now()}` } }), 403, "and a role that is taken away is gone with the next request");
   assert.equal((await tokenOf(bo, "chores")).role, "viewer", "the gateway still says the role, for showing it");
   step("a role that is taken away is gone with the next request, and the open page shows it within moments");
+
+  // ---- What the shell does for every page
+  await openApp(ada);
+  await pageOf(ada).locator('li[data-chore="Take out the bins"]').waitFor();
+  let inAda = await stage(ada);
+  const hello = await inAda.evaluate(() => molten.who());
+  assert.equal(hello.at, "", "a page that is opened at no place is told so");
+  assert.deepEqual(hello.apps.find((a) => a.name === "chores").pages.map((p) => [p.name, p.kind]), [[null, "page"], ["glance", "widget"]], "and is told the forge's apps with their pages");
+  const hash = (page) => new URL(page.url()).hash;
+  const heard = (frame) => frame.evaluate(() => JSON.stringify(window.heard));
+  await inAda.evaluate(() => { window.heard = []; window.same = true; molten.onAt((at) => window.heard.push(at)); });
+  const stepsBefore = await ada.evaluate(() => history.length);
+  await inAda.evaluate(() => molten.setAt("bins"));
+  await until("the address holding the place", () => hash(ada).endsWith("/chores?at=bins"));
+  await ada.goBack();
+  await until("the page hearing that the person went back", async () => (await heard(inAda)) === '[""]');
+  await ada.goForward();
+  await until("and forward again", async () => (await heard(inAda)) === '["","bins"]');
+  assert.equal(await inAda.evaluate(() => window.same), true, "a new place is told to the page that is open, which is not loaded again");
+  await inAda.evaluate(() => molten.setAt(""));
+  await until("the address holding no place", () => hash(ada).endsWith("/chores"));
+  assert.equal(await ada.evaluate(() => history.length), stepsBefore + 1, "saying the place before is the step back, and no new step");
+  assert.equal(await heard(inAda), '["","bins"]', "a page is not told the place it said itself");
+  assert.equal(await inAda.evaluate(() => molten.setAt("x".repeat(201)).then(() => "set", (error) => error.code)), "bad_name", "a place is a short text");
+  assert.equal(await inAda.evaluate(() => molten.navigate({ app: "chores", at: "a\nb" }).then(() => "gone", (error) => error.code)), "bad_name");
+  // A reload finds the place, and what the page kept for this tab.
+  await inAda.evaluate(async () => { await molten.keep({ tab: "done" }); await molten.setAt("cat"); });
+  await until("the address holding the place", () => hash(ada).endsWith("/chores?at=cat"));
+  await ada.reload();
+  await pageOf(ada).locator("li[data-chore]").first().waitFor();
+  inAda = await stage(ada);
+  assert.equal((await inAda.evaluate(() => molten.ready)).at, "cat", "a reload opens the page at the place in the address");
+  assert.deepEqual(await inAda.evaluate(() => molten.kept()), { tab: "done" }, "with what it kept");
+  // A step that a page makes in the browser's history by itself loads its frame again on the way back. The shell
+  // puts the page up afresh, where it was, and does not say that it left.
+  const afresh = async (page, was) => {
+    const now = await stage(page).catch(() => null);
+    return now && now !== was && (await now.evaluate(() => (typeof molten === "undefined" ? null : molten.ready)).catch(() => null));
+  };
+  await inAda.evaluate(() => history.pushState({}, ""));
+  await ada.evaluate(() => history.back());
+  assert.equal((await until("the page being put up afresh", () => afresh(ada, inAda))).at, "cat", "a page whose frame Back loaded again is put up afresh at its place");
+  assert.equal(await ada.locator(".frame-gone").count(), 0, "and nobody is told that it left");
+  inAda = await stage(ada);
+  assert.deepEqual(await inAda.evaluate(() => molten.kept()), { tab: "done" });
+
+  // Another page sends somebody to a place: here the widget on the home screen. A widget has no place of its own.
+  await open(bo);
+  await widget(bo).locator("body").waitFor();
+  const inWidget = await frameOf(bo, '[data-widget="chores/glance"] iframe');
+  assert.equal(await inWidget.evaluate(() => molten.setAt("x").then(() => "set", (error) => error.code)), "no_place");
+  await inWidget.evaluate(() => { molten.navigate({ app: "chores", at: "from the widget" }); });
+  await pageOf(bo).locator("li[data-chore]").first().waitFor();
+  let inBo = await stage(bo);
+  assert.equal((await inBo.evaluate(() => molten.ready)).at, "from the widget", "a page that another page sent somebody to is told the place");
+  // A role that changes loads the page again, for what it may do now: at the same place, with what it kept.
+  await inBo.evaluate(() => molten.keep({ order: "new" }));
+  await inAda.evaluate(() => { window.people = []; molten.onPeople((me) => window.people.push(Object.values(me.people).map((p) => `${p.name} ${p.role}`).sort().join())); });
+  const boId = Object.entries(hello.people).find(([, p]) => p.name === "Bo")[0];
+  const roleOf = (role) => ada.evaluate(async ([forge, who, role]) => {
+    const { token } = await (await fetch("/auth/session", { method: "POST" })).json();
+    return (await fetch(`/api/automatons/molten_system/tdata/Forge('${forge}')/App.set_role`, { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", "Idempotency-Key": `role-${Date.now()}` }, body: JSON.stringify({ who, role }) })).status;
+  }, [forge, boId, role]);
+  assert.equal(await roleOf("participant"), 200);
+  const again = await until("the page being loaded for the new role", async () => { const me = await afresh(bo, inBo); return me?.viewer?.role === "participant" && me; });
+  assert.equal(again.at, "from the widget", "a page that is loaded again for a new role is at the same place");
+  inBo = await stage(bo);
+  assert.deepEqual(await inBo.evaluate(() => molten.kept()), { order: "new" }, "and has what it kept");
+  assert.equal(await bo.locator(".frame-gone").count(), 0);
+  await until("the other page hearing of the new role", async () => (await inAda.evaluate(() => window.people.at(-1))) === "Ada admin,Bo participant");
+  assert.equal(await inAda.evaluate(() => window.same === undefined && window.people.length), 1, "people who change are told to an open page, which stays");
+  assert.equal(await roleOf("viewer"), 200);
+  await until("the page being loaded for the old role", async () => (await afresh(bo, inBo))?.viewer?.role === "viewer");
+
+  // The clipboard and a download, which a page in a frame cannot reach itself.
+  await ada.context().grantPermissions(["clipboard-read"]);
+  await inAda.evaluate(() => {
+    const press = Object.assign(document.createElement("button"), { id: "copy-probe", textContent: "Copy", onclick: () => { window.copied = molten.copy("from a page's press").then(() => "copied", (error) => error.code); } });
+    document.body.prepend(press);
+  });
+  await pageOf(ada).locator("#copy-probe").click();
+  assert.equal(await inAda.evaluate(() => window.copied), "copied");
+  assert.equal(await ada.evaluate(() => navigator.clipboard.readText()), "from a page's press", "a press in a page copies what the page says");
+  const [download] = await Promise.all([ada.waitForEvent("download"), inAda.evaluate(() => { molten.save({ name: "chores.csv", data: "bins,cat\n" }); })]);
+  assert.equal(download.suggestedFilename(), "chores.csv");
+  assert.equal(readFileSync(await download.path(), "utf8"), "bins,cat\n", "a page hands the person a download");
+  // What the stylesheet gives every page: a line that is too long scrolls or wraps in its own box, and a row
+  // that is a button is as wide as its row.
+  const laid = await inAda.evaluate(() => {
+    const box = document.createElement("div");
+    box.style.display = "grid";
+    box.innerHTML = '<div class="panel prose"><pre></pre></div><ul class="rows"><li><button class="row-button"><span class="grow"></span></button></li></ul>';
+    box.querySelector("pre").textContent = "x".repeat(3000);
+    box.querySelector(".grow").textContent = "y".repeat(3000);
+    document.body.append(box);
+    const said = { fits: document.documentElement.scrollWidth <= innerWidth, row: box.querySelector("li").clientWidth - box.querySelector(".row-button").offsetWidth };
+    box.remove();
+    return said;
+  });
+  assert.deepEqual(laid, { fits: true, row: 0 }, "one long line does not make a page wider than the screen");
+
+  // A count: on the app's tile, and on the bar once a page of the app fills the inbox slot.
+  await inAda.evaluate(() => molten.badge(3));
+  await open(ada);
+  await ada.locator('[data-app="chores"] [data-badge="3"]').waitFor();
+  await open(ada, "manage");
+  assert.equal(await ada.locator("[data-inbox]").count(), 0, "with nothing in the inbox slot the bar has no inbox");
+  await ada.locator('[data-slot-pick="inbox"]').selectOption("chores/glance");
+  await ada.locator('[data-slot-inbox="chores"]').waitFor({ state: "attached" });
+  const inInbox = await frameOf(ada, "[data-slot-inbox] iframe");
+  assert.equal((await inInbox.evaluate(() => molten.ready)).kind, "inbox");
+  await inInbox.evaluate(() => { window.same = true; return molten.badge(2.9); });
+  await ada.locator('[data-inbox="2"]').waitFor();
+  assert.ok(!(await ada.locator("[data-slot-inbox]").isVisible()), "what fills the inbox runs behind its button");
+  await open(ada);
+  assert.equal(await ada.locator('[data-widget="chores/glance"]').count(), 0, "and is no tile on the home screen as well");
+  await ada.locator("[data-inbox]").click();
+  await ada.frameLocator("[data-slot-inbox] iframe").locator("body").waitFor();
+  assert.equal(await inInbox.evaluate(() => window.same), true, "the same page that counted is the one that opens");
+  await ada.keyboard.press("Escape");
+  await ada.locator("[data-slot-inbox]").waitFor({ state: "hidden" });
+  await inInbox.evaluate(() => molten.badge(0));
+  await ada.locator('[data-inbox="0"]').waitFor();
+  // The whole tile of an app opens it, not only its button.
+  await ada.locator('[data-app="chores"]').click({ position: { x: 6, y: 6 } });
+  await pageOf(ada).locator("li[data-chore]").first().waitFor();
+  await ada.locator("[data-inbox]").waitFor();
+  await open(ada, "manage");
+  await ada.locator('[data-slot-pick="inbox"]').selectOption("");
+  await ada.locator("[data-inbox]").waitFor({ state: "detached" });
+  await open(ada);
+  await widget(ada).locator("body").waitFor();
+  await open(bo);
+  step("a page has a place in the address that Back, a reload and another page find, is put up again where it was, and has the shell copy, save and count for it");
 
   // ---- Leaving and being removed
   await open(bo);
@@ -611,6 +748,23 @@ try {
   await open(ada, "settings");
   assert.equal(await ada.locator("[data-pays]").getAttribute("data-pays"), "", "and no connection: one is set up for one forge");
   step("the owner makes a second forge and is in it, with an agent of its own and nothing to pay for it yet");
+
+  // With no model there is one line at the foot, which a phone can put away for good and which gives way the
+  // moment a model is connected.
+  await phone.evaluate((to) => { location.hash = to; }, `#/f/${second}`);
+  await noProvider(phone).waitFor();
+  const foot = phone.locator("[data-slot-ask]");
+  assert.ok((await foot.boundingBox()).height <= 48, "what says that no model is connected is one line on a phone");
+  await noProvider(phone).locator("[data-hush]").click();
+  await phone.locator("[data-slot-ask][data-empty]").waitFor({ state: "attached" });
+  assert.equal((await foot.boundingBox()).height, 0, "and once put away it takes no room");
+  await phone.reload();
+  await phone.locator(`[data-app="agent_${second}"]`).waitFor();
+  await phone.locator("[data-slot-ask][data-empty]").waitFor({ state: "attached" });
+  assert.equal(await noProvider(phone).count(), 0, "it stays put away in that tab");
+  await connectModel(ada, { title: "Lisbon's key", model: "stub-1", key: "adas-secret" });
+  await askBox(phone).waitFor({ timeout: 3000 });
+  step("with no model connected the foot of a phone's screen is one line that can be put away, and the box to ask in is there the moment a model is");
 
   for (const page of [ada, phone]) assert.deepEqual(page.failures.map(String), [], "no page threw anything");
   console.log("\nAll of it works.");

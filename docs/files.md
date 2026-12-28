@@ -25,8 +25,9 @@ place.
 | editor, admin | also do that to anybody's file, and make, rename, move and remove folders |
 
 Deleting takes a file out of sight. Whoever deleted it can undo that at once, and whoever may delete a file
-brings it back from "Deleted" later. The page comes back to the folder that was open after a reload
-(`molten.keep` and `molten.kept`, which the shell holds for the browser tab). Nothing frees the space: the
+brings it back from "Deleted" later. The folder or file that is open is in the address (`at`: a folder's id, or
+`file:<id>`), so Back closes a file and then goes up a folder, a reload comes back to it, and a link to it can be
+sent. The sort order is kept for the browser tab (`molten.keep`). Nothing frees the space: the
 node keeps what it was given.
 
 ## For an agent
@@ -48,11 +49,11 @@ and the id of the `File` record. Neither changes when the file is renamed or mov
 own records, and its page opens the file for the person with:
 
 ```js
-molten.navigate({ app: "files_home", with: { file: "<id>" } });   // or { folder: "<id>" }
+molten.navigate({ app: "files_home", at: "file:<id>" });   // or at: "<folder id>"
 ```
 
-Files hears that with `molten.onArrive` and shows the file. `with` is a general part of `navigate`: any page may
-be sent up to 2 KB of JSON this way, and should read it as carefully as anything typed.
+That is the place in the address ([shell.md](shell.md), "A place in an app"). The older
+`navigate({ app, with: { file } })`, which Files hears with `molten.onArrive`, still works.
 
 ## How the bytes are kept
 

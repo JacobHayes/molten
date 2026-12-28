@@ -52,6 +52,7 @@ A slot is a part of the screen that a forge hands to a page of one of its apps. 
 | Slot | Where it is | If it is empty |
 | --- | --- | --- |
 | `ask` | At the foot of every screen of the forge. Whatever fills it is "the agent". A new forge has the Agent app there | Nothing is there. An admin sees a line that points to Manage |
+| `inbox` | Behind the inbox button of the bar, on every screen of the forge: a sheet that opens over the page. The button carries the count that the page's app gives with `molten.badge` | No button |
 | `home` | In place of the people, widgets and apps of the home screen. The bar, what waits for a yes and the ask slot stay | The shell's own home screen |
 
 The look is the third thing a forge hands over, by the theme contract and not by a page: see
@@ -65,13 +66,16 @@ The look is the third thing a forge hands over, by the theme contract and not by
    `Forge.fill { slot, with: "<app>/<page>" }`. An empty `with` empties the slot. A template may name the slots
    its copy fills when it is installed.
 3. The page is shown in the slot, in the same sandboxed frame as anywhere else, and `molten.ready` tells it its
-   `kind` (`ask` or `home`). It is no longer a tile or a tab as well.
+   `kind` (`ask`, `inbox` or `home`). It is no longer a tile or a tab as well.
 
 A new forge asks for a copy of the Agent app ([`apps/agent`](../apps/agent)), which the steward installs as
-`agent_<forge id>` with its page `ask` in the ask slot. An admin may put another page there, or none.
+`agent_<forge id>` with its page `ask` in the ask slot. An admin may put another page there, or none. Requests
+([`apps/requests`](../apps/requests)) names the inbox in its `app.json` (`"fills": { "slot": "inbox", "page": "waiting" }`),
+so a forge that installs it while the inbox is empty has what waits for each person there. A forge that had
+Requests before has the inbox filled by an admin in Manage.
 
 A widget, and the page in the ask slot, say how tall they want to be with `molten.resize(height)`: between 60 and
-640 CSS pixels, and in the ask slot never most of the screen. There, `molten.resize(0)` takes the page off the screen altogether: the strip
+640 CSS pixels (from 28 in a slot, for a single line), and in the ask slot never most of the screen. There, `molten.resize(0)` takes the page off the screen altogether: the strip
 has no height, no edge, and nothing to tab into, while the page goes on running and is back as soon as it asks
 for a height again. The Agent app does that while its own screen is open.
 
@@ -113,5 +117,45 @@ and page is shown.
 
 The Agent app does this for a fenced `molten-widget` block in an answer, and keeps only those near the screen live.
 
-A page has no clipboard of its own in its frame. `molten.copy(text)`, called from a press, has the shell put the
-text on the person's clipboard, and rejects when the browser would not.
+## A place in an app
+
+Where somebody is comes in three kinds, and a page uses each for what it is.
+
+| | What it is | Where it lives | How a page uses it |
+| --- | --- | --- | --- |
+| `at` | Where in the app: the note, folder or request that is open | The forge's address: `#/f/<forge>/<app>[/<page>]?at=<text>` | `me.at`, `molten.setAt(at)`, `molten.onAt(fn)`, `molten.navigate({ app, page, at })` |
+| `with` | Something handed over once to the page gone to | Nowhere: the shell passes it on and forgets it | `molten.navigate({ app, with })`, `molten.onArrive(fn)` |
+| `keep` | How the page was left: a sort order, a draft, a tab | The shell, for this browser tab and this page | `molten.keep(value)`, `await molten.kept()` |
+
+- `at` is the page's own text, up to 200 characters, usually a record's id. `molten.ready` gives it (`""` when
+  the address names none). Read it as carefully as anything typed: anybody can write an address.
+- `molten.setAt(at)` says where the person now is. It makes a step in the browser's history, so Back closes
+  what was opened; `setAt(at, { replace: true })` changes the address without a step, for moving between
+  siblings. Saying the place that the person just came from is the step back and not a new one, so a Close button
+  and the browser's Back are the same thing.
+- When the address changes under an open page (Back, Forward, a link, another page's `navigate` to it) the page is
+  not made anew. It hears the new place with `molten.onAt((at) => ...)`. It is not told of a place it set itself.
+- Only a page that is open by itself has a place. A widget or a page in a slot calls `navigate` with `at` to open
+  its app there. A page sets only its own place, and `navigate` stays within the forge.
+- A link to a thing in another app is `at`. `with` is for what does not belong in an address, up to 2 KB of JSON.
+
+A frame is made anew when the app is updated, when the viewer's role changes, and when a page makes a history
+step of its own inside its frame and the person goes back over it. In each case the new frame gets the same `at`
+and the same `kept()`, so a page that keeps what cannot be read from its records comes back as it was. The
+shell says that a page left Molten only when it keeps leaving.
+
+## What a page asks the shell for
+
+A page in a sandboxed frame has no clipboard, no downloads and no storage of its own.
+
+- `molten.copy(text)`, from a press: the text is on the person's clipboard (the shell takes up to 20,000
+  characters). It rejects with
+  `not_copied` only when neither the frame nor the shell could do it.
+- `molten.save({ name, data, type })`: a download of text or bytes under that name.
+- `molten.badge(count)`: how many things of this app wait for whoever is looking, 0 for none. The count is on the
+  app's tile on the home screen, and on the inbox button when a page of the app fills the inbox. The shell
+  holds the last count said in this browser tab, so the page that fills the inbox, or a widget, which are open
+  whenever the home screen is, is the one to say it.
+- `molten.ready` lists the forge's apps that the viewer can open: `apps: [{ name, title, pages: [{ name, title,
+  kind }] }]`, beside `people`. `molten.onPeople((me) => ...)` is called with all of `ready` as it is now when
+  somebody joins, leaves or changes role, or an app is installed, removed or renamed.

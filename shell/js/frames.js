@@ -6,7 +6,9 @@
 // with anyone's sign-in, and cannot move the window it sits in. All it can do is send messages up. The shell
 // answers a message only from a window it made itself, for the app it made that window for, and only with the
 // pass it gave that window's first page when it came in. A page that the frame went on to afterwards has the
-// window but not the pass.
+// window but not the pass. A frame that loads a second time is therefore taken away and the app's page is put up
+// afresh, in a new frame with a new pass: Back does that to a frame whose page made a step of its own in the
+// browser's history. The page finds where the person was in `me.at` and `molten.kept()`.
 //
 // What the forge looks like goes down to every frame the same way: the names and values of the theme, which the
 // bridge puts on the page, and the bytes of Molten's own fonts, which a frame may not fetch from here itself.
@@ -68,12 +70,12 @@ addEventListener("message", async (event) => {
 });
 
 /**
- * How tall a page that asked for `height` is made: at least a line of controls and at most 640. Where `mayVanish`,
- * a page that asks for 0 gets none, so that what fills a slot can take itself off the screen.
+ * How tall a page that asked for `height` is made: at least a line of controls and at most 640. Where `mayVanish`
+ * (a slot), a page may be one quiet line, and one that asks for 0 gets none and is off the screen.
  */
 export function heightOf(height, mayVanish = false) {
   const asked = Number(height) || 0;
-  return mayVanish && asked <= 0 ? 0 : Math.max(60, Math.min(asked, 640));
+  return mayVanish && asked <= 0 ? 0 : Math.max(mayVanish ? 28 : 60, Math.min(asked, 640));
 }
 
 // ---- A page of one app shown inside a page of another
@@ -181,13 +183,33 @@ function embedsOf(iframe, container, host, find) {
 
 /**
  * Show a page of `ctx.app` in a sandboxed frame inside `container`: its main page, or the named page `page`.
- * Answers with a way to take it away again.
+ * Answers with a way to take it away again. A frame that went somewhere else is put up afresh, a few times.
  */
-export function mountFrame(container, host, ctx, { page, title, onResize, onGone, mayVanish = false }) {
+export function mountFrame(container, host, ctx, options) {
+  let afresh = []; // when the page was last put up again
+  let unmount;
+  const up = () => {
+    unmount = mountOnce(container, host, ctx, { ...options, onLeft: () => {
+      afresh = afresh.filter((when) => Date.now() - when < 30_000);
+      // A page that leaves again and again is not chased.
+      if (afresh.length >= 3) return false;
+      afresh.push(Date.now());
+      unmount();
+      up();
+      return true;
+    } });
+  };
+  up();
+  return () => unmount();
+}
+
+function mountOnce(container, host, ctx, { page, title, onResize, onGone, onLeft, mayVanish = false }) {
   const iframe = document.createElement("iframe");
   // A link in a page opens in a tab of its own, which is an ordinary one: the page has no hold on it.
   iframe.setAttribute("sandbox", "allow-scripts allow-forms allow-modals allow-popups allow-popups-to-escape-sandbox");
   iframe.setAttribute("referrerpolicy", "no-referrer");
+  // `molten.copy` puts a text on the clipboard from a press in the page. Nothing lets a page read it.
+  iframe.setAttribute("allow", "clipboard-write");
   iframe.title = title;
 
   // A page may have the shell show pages of other apps of its forge inside its own box. One that is shown that way
@@ -214,9 +236,9 @@ export function mountFrame(container, host, ctx, { page, title, onResize, onGone
     container.append(p);
   };
   let loads = 0;
-  // A second load means the page went somewhere else. Whatever is in the frame now is not the app's page, and gets
-  // none of its records.
-  iframe.addEventListener("load", () => { if (++loads > 1) say("This page left Molten. Open it again to carry on."); });
+  // A second load means the page went somewhere else, or Back took the frame to where it started. Whatever is in
+  // the frame now gets none of the app's records: the app's own page is put up again in a frame of its own.
+  iframe.addEventListener("load", () => { if (++loads > 1 && !gone && !onLeft?.()) say("This page left Molten. Open it again to carry on."); });
 
   host.page(ctx.app, page).then((html) => {
     if (gone) return;

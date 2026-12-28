@@ -28,7 +28,7 @@ Writing a page:
 
   The forge has a theme, which its people can change at any time, and each person may have their own, light or dark. The stylesheet and the bridge put it on your page. So never write a colour, a font family, a font size, a radius or a shadow of your own: no hex, no `rgb()`, no `px` for type. Use the stylesheet's classes first, and its names where you need a style of your own:
 
-  - Classes: `button` (`.primary` for the one main action, `.plain` for a quiet one), `input`, `select`, `textarea`, `label` (put the field inside it, its words above), `.row`, `.segments`, `.panel` (a card; a first child `.label` is its header band), `.label`, `.rows` (a `ul` of rows, `.grow` on the part that stretches), `table.data`, `.stat` (a big number), `.badge` (`.good`, `.bad`, `.warn`, `.ring`; always with its word), `.quiet`, `.error`, `.empty`, `.mono`, `.num`, `.prose`. `h1` and `h2` are titles and `h3` is a label.
+  - Classes: `button` (`.primary` for the one main action, `.plain` for a quiet one), `input`, `select`, `textarea`, `label` (put the field inside it, its words above), `.row`, `.segments`, `.panel` (a card; a first child `.label` is its header band), `.label`, `.rows` (a `ul` of rows, `.grow` on the part that stretches), `table.data`, `.stat` (a big number), `.badge` (`.good`, `.bad`, `.warn`, `.ring`; always with its word), `.quiet`, `.error`, `.empty`, `.mono`, `.num`. `.row-button` is a whole row to press: a `button` as the only child of a `.rows` `li`. `.prose` is for text that people wrote, drawn from Markdown: headings, lists, quotes, code and tables are styled in it, and a `pre` or a wide table scrolls by itself. `h1` and `h2` are titles and `h3` is a label. A disabled control is dimmed for you. Give a grid column `minmax(0, 1fr)` and not `1fr`, so a long word cannot push the page wider than a phone.
   - Colours: `--color-ground` (behind everything), `--color-surface` (paper), `--color-sunken`, `--color-band`, `--color-text`, `--color-muted`, `--color-border` (hairlines), `--color-edge` (a card's border), `--color-frame` (a control's border), `--color-primary` with `--color-on-primary`, `--color-success`, `--color-warning`, `--color-error`, and `--color-accent` only for what is selected or focused. `--color-hover` and `--color-tint` lie over a surface.
   - Type: `--font-heading`, `--font-body`, `--font-label`, `--font-mono`, `--type-base-size` (prose), `--type-text-size` (everything else), `--type-label-size` (the smallest there is).
   - Space and shape: `--space-1` to `--space-7`, `--gap`, `--control-h`, `--radius-sm` (cards), `--radius-md` (controls), `--radius-lg`, `--border-width`, `--shadow-sm`, `--shadow-md`, `--motion-duration`, `--motion-easing`.
@@ -37,13 +37,24 @@ Writing a page:
 - The bridge is `molten`:
 
   ```js
-  const me = await molten.ready;            // { viewer: { id, name, role }, forge: { id, title }, people: { <id>: { name, role } }, kind }
+  let me = await molten.ready;              // { viewer: { id, name, role }, forge: { id, title }, people: { <id>: { name, role } }, apps: [{ name, title, pages }], at, kind }
   molten.watch("Chore", (rows) => draw(rows)); // every record of a type, now and after each change: [{ id, fields, pending? }]
   await molten.move("Chore", molten.newId(), "add", { title }, { optimistic: { status: "Open", title } });   // a move that makes a record takes a new id
   await molten.move("Chore", row.id, "finish", {}, { optimistic: (f) => ({ ...f, status: "Done" }) });
   const [add] = await molten.can([{ record: "Chore", move: "add", input: { title: "x" } }]);   // { allowed, code, why }; code "not_allowed" means their role does not let them
   molten.resize(document.body.offsetHeight);   // a widget says how tall it is, after each draw
   ```
+
+  Which thing is open (a note, an order) belongs in the forge's address, so Back closes it, a reload keeps it and a link finds it. Never keep it only in a variable, and never use `location.hash` or `history` in a page:
+
+  ```js
+  if (me.at) show(me.at);                      // the id in the address when the page opened, "" for none
+  molten.setAt(row.id);                        // somebody opened one: a step that Back undoes. molten.setAt("") is the list again
+  molten.onAt((at) => (at ? show(at) : list()));   // Back, Forward or a link changed it under the open page
+  molten.navigate({ app: me.app, at: row.id });    // from a widget, or to another app of the forge: me.apps has their names
+  ```
+
+  `molten.copy(text)` copies from a press and `molten.save({ name, data })` downloads a file: a page cannot do either itself. `molten.badge(n)` puts how many things wait for the viewer on the app's tile; say it from the widget, and 0 when none do. `molten.onPeople((now) => { me = now; draw(); })` hears when somebody joins or changes role. What is neither a record nor a place, such as a sort order, is `molten.keep(value)` and `await molten.kept()`.
 
   A page can also have a model judge something, without a conversation: `const { answers } = await molten.decide({ state: "<text or JSON>", questions: { urgent: { type: "yes_no", ask: "..." }, kind: { type: "choice", ask: "...", options: { a: "what a means", b: "..." } }, level: { type: "score", ask: "...", levels: ["lowest", "...", "highest"] } } })`. Each answer is `{ answer, probability? }` (`"yes"`/`"no"`, an option's name, or a level's number from 0; the probability only from providers that give one) or `{ not_answered }`, which is never a no: leave that to the person. Where to cut off is the page's own to say, and better the person's.
 

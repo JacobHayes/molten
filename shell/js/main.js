@@ -1,7 +1,7 @@
 // The shell: what Molten itself draws and does in a browser, and has to be trusted with (docs/shell.md). Signing
 // in, the bar with its forges and the menu behind your name, the frames that apps' pages are kept apart in, your
 // provider connections, managing a forge, and what an agent was not allowed and waits for a yes. Everything else
-// on a screen is an app's page: in a slot of the shell (`ask`, `home`), as a widget, or opened by itself.
+// on a screen is an app's page: in a slot of the shell (`ask`, `inbox`, `home`), as a widget, or opened by itself.
 //
 // It reads and changes Molten's own records the way any app's page does: through the bridge (`bridge.js`) and the
 // host behind it, with moves on the `molten_system` automaton. Nothing here is asked of a server of Molten's own.
@@ -41,6 +41,8 @@ const state = {
   here: new Map(),
   /** Which of the asks that wait in the forge on screen this person may answer with a yes: ask id -> whether. */
   mayDo: new Map(),
+  /** How many things each app says wait for this person: "forge/app" -> count (`molten.badge`). */
+  badges: new Map(),
   notice: null,
   shown: {},
 };
@@ -124,11 +126,19 @@ function route() {
   if (kind === "claim" && rest) return { screen: "claim", code: rest };
   if (kind === "join" && rest) return { screen: "join", forge: rest.split(".")[0], code: rest.split(".")[1] ?? "" };
   if (kind === "device" && rest) return { screen: "device", id: rest.split(".")[0], code: rest.split(".")[1] ?? "" };
-  const [, p, forge, app, page] = hash.split("/");
+  // After the path, a place in the app that is open: `?at=<a text of the page's own>`.
+  const cut = hash.indexOf("?");
+  const [, p, forge, app, page] = (cut < 0 ? hash : hash.slice(0, cut)).split("/");
   // No app is called `-`, so what is the shell's own in a forge is under it.
   if (p === "f" && forge && app === "-") return { screen: page === "manage" ? "manage" : "settings", forge };
-  return p === "f" && forge ? { screen: app ? "app" : "home", forge, app, page } : { screen: "home" };
+  if (p !== "f" || !forge) return { screen: "home" };
+  if (!app) return { screen: "home", forge };
+  const place = cut < 0 ? "" : new URLSearchParams(hash.slice(cut + 1)).get("at") ?? "";
+  return { screen: "app", forge, app, page: page || undefined, at: /^[^\u0000-\u001f\u007f]{0,200}$/.test(place) ? place : "" };
 }
+
+/** The address of a page of an app in a forge, at a place in it if one is named. */
+const pageAt = (forge, app, page, place) => `#/f/${forge.id}/${app}${page ? `/${page}` : ""}${place ? `?at=${encodeURIComponent(place)}` : ""}`;
 
 const go = (hash) => { location.hash = hash; };
 const me = () => session.subject;
@@ -270,17 +280,89 @@ function renderPeople() {
 
 const mounted = new Map(); // key -> { el, unmount }
 
-function frameContext(forge, app, kind) {
+/** The apps of a forge that this person can open, with their pages, as a page is told them. */
+function openApps(forge) {
+  return forge.fields.apps.flatMap((app) => {
+    const known = state.catalog.get(app);
+    if (!known || known.missing || known.building) return [];
+    const pages = [known.main > 0 && { name: null, title: titled(app), kind: "page" }, ...known.pages.map((p) => ({ name: p.name, title: p.title || worded(p.name), kind: p.kind }))].filter(Boolean);
+    return [{ name: app, title: titled(app), pages }];
+  });
+}
+
+// The frames that asked to hear when their place in the app, or the forge's people and apps, change.
+const hearing = new Set(); // { what: "at" | "people", place, said, say }
+// Where a page is does not make its people news.
+const saidOf = (what, now) => (what === "at" ? now : JSON.stringify({ ...now, at: "" }));
+
+/** Tell each frame that asked what is news to it. */
+function tellFrames() {
+  for (const one of hearing) {
+    const now = one.what === "at" ? one.place.at() : one.place.who();
+    if (now === null || saidOf(one.what, now) === one.said) continue;
+    one.said = saidOf(one.what, now);
+    one.say(now);
+  }
+}
+
+function frameContext(forge, app, kind, page) {
+  const current = () => forgeOf(forge.id) ?? forge;
+  // Only a page that is open by itself is at a place: the one that the address names.
+  const here = () => {
+    const r = route();
+    return kind === "page" && r.screen === "app" && r.forge === forge.id && r.app === app && (r.page ?? "") === (page ?? "");
+  };
+  const place = {
+    at: () => (here() ? route().at : ""),
+    who: () => {
+      const now = forgeOf(forge.id);
+      if (!now) return null;
+      const { members, names } = now.fields;
+      return {
+        app, kind, page: page ?? null, at: place.at(),
+        // The role is the one the forge's list has, which is where the node reads it at each request.
+        viewer: { id: me(), name: names[me()], role: members[me()] },
+        forge: { id: now.id, title: now.fields.title },
+        people: Object.fromEntries(Object.keys(members).map((id) => [id, { name: names[id], role: members[id] }])),
+        apps: openApps(now),
+      };
+    },
+  };
+  const hear = (what) => (say) => {
+    // News is what differs from what the page was told when it opened.
+    const one = { what, place, say, said: saidOf(what, what === "at" ? place.at() : place.who() ?? {}) };
+    hearing.add(one);
+    return () => hearing.delete(one);
+  };
   return {
     app,
-    forge: () => forgeOf(forge.id) ?? forge,
+    forge: current,
     // A page asks to go somewhere in its own forge. Where that is, the shell says.
-    navigate: ({ app: to, page, settings }) => {
-      const now = forgeOf(forge.id) ?? forge;
+    navigate: ({ app: to, page: named, at: where, settings }) => {
+      const now = current();
       if (settings) return go(at(now, SETTINGS));
       if (to && !now.fields.apps.includes(to)) throw { status: 404, code: "no_such_app", why: "there is no such app in this forge" };
-      go(`#/f/${now.id}${to ? `/${to}${page ? `/${page}` : ""}` : ""}`);
+      go(to ? pageAt(now, to, named, where) : at(now));
     },
+    // A page says where the person now is in it. That is a step in the browser's history, so Back undoes it.
+    setAt: (where, replace) => {
+      if (!here()) throw { status: 409, code: "no_place", why: "only a page that is open by itself has a place" };
+      if (where === route().at) return;
+      // The page knows where it went, and is not told.
+      for (const one of hearing) if (one.what === "at" && one.place === place) one.said = where;
+      const to = pageAt(current(), app, page, where);
+      if (replace) history.replaceState(history.state, "", to);
+      // Going to where the person just came from is the step back: the list after a note, the folder after a file.
+      else if (history.state?.from === to) history.back();
+      else go(to);
+    },
+    badge: (count) => {
+      const key = `${forge.id}/${app}`;
+      if ((state.badges.get(key) ?? 0) === count) return;
+      state.badges.set(key, count);
+      render();
+    },
+    follow: { at: hear("at"), people: hear("people") },
     extra: { looking: () => lookingAt },
     // What a page may have shown inside it (frames.js): a page of an app of this same forge, which the viewer is
     // then given as themselves. With no page named it is the app's widget, or else its main page.
@@ -288,18 +370,12 @@ function frameContext(forge, app, kind) {
       const known = (forgeOf(forge.id) ?? forge).fields.apps.includes(to) ? state.catalog.get(to) : null;
       const found = !known || known.building || known.missing ? null : page ? known.pages.find((p) => p.name === page) : known.pages.find((p) => p.kind === "widget") ?? (known.main ? { kind: "page" } : null);
       if (!found) throw { status: 404, code: "no_such_page", why: "this forge has no such page" };
-      return { ctx: frameContext(forge, to, "embed"), page: found.name, kind: found.kind, title: found.title || titled(to) };
+      return { ctx: frameContext(forge, to, "embed", found.name), page: found.name, kind: found.kind, title: found.title || titled(to) };
     },
     hello: async () => {
-      const now = forgeOf(forge.id) ?? forge;
-      const { members, names } = now.fields;
-      return {
-        app, kind,
-        // The role is the one the forge's list has, which is where the node reads it at each request.
-        viewer: { id: me(), name: names[me()], role: members[me()] },
-        forge: { id: now.id, title: now.fields.title },
-        people: Object.fromEntries(Object.keys(members).map((id) => [id, { name: names[id], role: members[id] }])),
-      };
+      const now = place.who();
+      if (!now) throw { status: 404, code: "no_such_forge", why: "this forge is not there for you" };
+      return now;
     },
   };
 }
@@ -367,10 +443,10 @@ function patch(parent, wanted) {
 }
 
 function dropFrames(keep) {
-  // What fills the ask slot stays from screen to screen of a forge.
-  const ask = keep && `ask:${keep.split(":")[1]}`;
+  // What fills the ask slot and the inbox slot stays from screen to screen of a forge.
+  const forge = keep && keep.split(":")[1];
   for (const [key, frame] of mounted) {
-    if (keep && (key.startsWith(`${keep}|`) || key.startsWith(`${ask}|`))) continue;
+    if (keep && (key.startsWith(`${keep}|`) || key.startsWith(`ask:${forge}|`) || key.startsWith(`inbox:${forge}|`))) continue;
     frame.unmount();
     frame.el.remove();
     mounted.delete(key);
@@ -572,8 +648,8 @@ function forgeSwitch(forge) {
 }
 
 /** The bar of a screen of the shell's own that is not the home screen. */
-const barOf = (forge, title) => h("header", { class: "bar" },
-  h("a", { class: "button plain", href: at(forge), "aria-label": "Home" }, "←"), h("h1", { class: "grow" }, title), meMenu(forge));
+const barOf = (forge, title) => [h("header", { class: "bar" },
+  h("a", { class: "button plain", href: at(forge), "aria-label": "Home" }, "←"), h("h1", { class: "grow" }, title), inboxButton(forge), meMenu(forge)), inboxSlot(forge)];
 
 // ---- Home
 
@@ -581,6 +657,7 @@ const barOf = (forge, title) => h("header", { class: "bar" },
 const inSlots = (forge) => new Set(Object.values(forge.fields.slots ?? {}));
 const SLOTS = {
   ask: { title: "Ask", where: "At the foot of every screen of this forge." },
+  inbox: { title: "Inbox", where: "Behind a button on the bar of every screen, with the count that its app says waits for you." },
   home: { title: "Home", where: "In place of the people, widgets and apps of the home screen." },
 };
 
@@ -594,7 +671,7 @@ function widgetTiles(forge) {
         key: `${app}|${page.name}|${page.version}|${forge.fields.members[me()]}`,
         make: () => h("article", { class: "tile card", "data-widget": `${app}/${page.name}` },
           h("header", null, h("h3", null, page.title || worded(page.name)), h("a", { href: at(forge, `/${app}`) }, titled(app), " →"))),
-        mount: (el) => mountFrame(el, host, frameContext(forge, app, "widget"), {
+        mount: (el) => mountFrame(el, host, frameContext(forge, app, "widget", page.name), {
           page: page.name, title: page.title || page.name,
           onResize: (height) => { el.querySelector("iframe").style.height = `${height}px`; },
         }),
@@ -621,12 +698,14 @@ function appTiles(forge) {
     const { known, main, pages, fills } = pagesOf(forge, app);
     // An app that is on the screen in a slot, and has nothing else to open, is no tile as well.
     if (known && !known.missing && !known.building && !main && pages.length === 0 && fills.length > 0) return null;
+    const waits = state.badges.get(`${forge.id}/${app}`) ?? 0;
+    // The whole tile opens the app: its Open link is stretched over it, and the other pages lie on top.
     return h("article", { class: "tile app card", "data-app": app },
-      h("h3", null, titled(app)),
+      h("h3", null, titled(app), waits > 0 && h("span", { class: "count", "data-badge": waits, "aria-label": `${waits} waiting` }, String(waits))),
       known?.missing && h("p", { class: "quiet" }, "This app is not running on the node."),
       known?.building && h("p", { class: "quiet" }, "Being built…"),
       h("div", { class: "pages" },
-        main && h("a", { class: "button", href: at(forge, `/${app}`) }, "Open"),
+        main && h("a", { class: "button whole", href: at(forge, `/${app}`) }, "Open"),
         pages.map((p) => h("a", { class: "button", href: at(forge, `/${app}/${p.name}`) }, p.title || worded(p.name))),
         known && !known.missing && !known.building && !main && pages.length === 0
           && h("span", { class: "quiet" }, "No page yet")));
@@ -642,7 +721,7 @@ function homeScreen(forge) {
     body = syncFrames(`home:${forge.id}`, [{
       key: `${filled.app}|${filled.page ?? ""}|${filled.version}|${forge.fields.members[me()]}`,
       make: () => h("div", { class: "home-slot", "data-slot-home": filled.app }),
-      mount: (el) => mountFrame(el, host, frameContext(forge, filled.app, "home"), { page: filled.page, title: forge.fields.title }),
+      mount: (el) => mountFrame(el, host, frameContext(forge, filled.app, "home", filled.page), { page: filled.page, title: forge.fields.title }),
     }]);
   } else {
     const widgets = syncFrames(`home:${forge.id}`, widgetTiles(forge));
@@ -656,7 +735,8 @@ function homeScreen(forge) {
     ];
   }
   return [
-    h("header", { class: "bar" }, mark(), h("div", { class: "grow" }, forgeSwitch(forge)), meMenu(forge)),
+    h("header", { class: "bar" }, mark(), h("div", { class: "grow" }, forgeSwitch(forge)), inboxButton(forge), meMenu(forge)),
+    inboxSlot(forge),
     h("main", { class: filled ? "home filled" : "home" },
       state.notice && h("p", { class: "error", role: "alert" }, state.notice),
       asksSection(forge),
@@ -889,11 +969,13 @@ function appScreen(forge, r) {
   stage.append(...syncFrames(`app:${forge.id}`, gone ? [] : [{
     key: `${r.app}|${r.page ?? ""}|${version}|${forge.fields.members[me()]}`,
     make: () => h("div", { class: "stage", style: "flex:1;display:flex" }),
-    mount: (el) => mountFrame(el, host, frameContext(forge, r.app, "page"), { page: r.page, title: titled(r.app) }),
+    mount: (el) => mountFrame(el, host, frameContext(forge, r.app, "page", r.page), { page: r.page, title: titled(r.app) }),
   }]));
   return [
     h("header", { class: "bar" }, h("a", { class: "button plain", href: at(forge), "aria-label": "Home" }, "←"), h("h1", null, titled(r.app)),
-      h("nav", { class: "tabs grow" }, tabs.length > 1 && tabs.map((t) => h("a", { href: at(forge, `/${r.app}${t.name ? `/${t.name}` : ""}`), "aria-current": (t.name ?? undefined) === r.page ? "page" : null }, t.title)))),
+      h("nav", { class: "tabs grow" }, tabs.length > 1 && tabs.map((t) => h("a", { href: at(forge, `/${r.app}${t.name ? `/${t.name}` : ""}`), "aria-current": (t.name ?? undefined) === r.page ? "page" : null }, t.title))),
+      inboxButton(forge)),
+    inboxSlot(forge),
     stage,
     askSlot(forge),
   ];
@@ -966,7 +1048,7 @@ function askSlot(forge) {
   const [frame] = syncFrames(`ask:${forge.id}`, [{
     key: `${filled.app}|${filled.page ?? ""}|${filled.version}|${forge.fields.members[me()]}`,
     make: () => h("footer", { class: "agent", "data-slot-ask": filled.app }),
-    mount: (el) => mountFrame(el, host, frameContext(forge, filled.app, "ask"), {
+    mount: (el) => mountFrame(el, host, frameContext(forge, filled.app, "ask", filled.page), {
       page: filled.page, title: "Ask", mayVanish: true,
       // A page that asks for no height takes no room at all: no edge, no padding, and nothing to tab into. It
       // goes on running, and is back as soon as it asks for some.
@@ -978,6 +1060,41 @@ function askSlot(forge) {
     }),
   }]);
   return [frame];
+}
+
+/**
+ * The inbox slot: a page of one of the forge's apps that lists what waits for the person, behind a button on the
+ * bar. The page runs while it is closed, so that the count it says (`molten.badge`) is on the button.
+ */
+function inboxSlot(forge) {
+  const filled = slotOf(forge, "inbox");
+  if (!filled) return syncFrames(`inbox:${forge.id}`, []);
+  const key = `${filled.app}|${filled.page ?? ""}|${filled.version}|${forge.fields.members[me()]}`;
+  const [frame] = syncFrames(`inbox:${forge.id}`, [{
+    key,
+    make: () => h("aside", { class: "inbox", "data-slot-inbox": filled.app, "aria-label": "Inbox" },
+      h("header", null, h("h3", null, "Inbox"), h("a", { href: at(forge, `/${filled.app}`) }, titled(filled.app), " →"))),
+    mount: (el) => mountFrame(el, host, frameContext(forge, filled.app, "inbox", filled.page), {
+      page: filled.page, title: "Inbox", mayVanish: true,
+      onResize: (height) => { el.querySelector("iframe").style.height = `${Math.max(height, 60)}px`; },
+    }),
+  }]);
+  const el = mounted.get(`inbox:${forge.id}|${key}`).el;
+  el.toggleAttribute("data-open", !!state.shown.inbox);
+  el.inert = !state.shown.inbox;
+  // A press anywhere else closes it. A press in another page's frame is not the shell's to hear, so a sheet of
+  // nothing lies over the rest while it is open.
+  return [state.shown.inbox && h("div", { class: "inbox-away", onclick: () => { state.shown.inbox = false; render(); } }), frame];
+}
+
+/** The button on the bar that opens what fills the inbox slot, with the count its app says. */
+function inboxButton(forge) {
+  const filled = slotOf(forge, "inbox");
+  if (!filled) return null;
+  const waits = state.badges.get(`${forge.id}/${filled.app}`) ?? 0;
+  return h("button", { type: "button", class: "plain inbox-button", "data-inbox": waits, "aria-expanded": String(!!state.shown.inbox), "aria-label": waits > 0 ? `Inbox, ${waits} waiting` : "Inbox",
+    onclick: () => { state.shown.inbox = !state.shown.inbox; render(); } },
+    "Inbox", waits > 0 && h("span", { class: "count" }, String(waits)));
 }
 
 // ---- Drawing
@@ -994,11 +1111,12 @@ function render() {
   showLook(forge);
   attend(forge.id);
   lookingAt = { app: r.screen === "app" ? r.app : null, page: r.page ?? null };
-  if (r.screen === "app") return show(`app:${forge.id}`, appScreen(forge, r));
-  if (r.screen === "settings") return show(`settings:${forge.id}`, settingsScreen(forge));
+  if (r.screen === "app") show(`app:${forge.id}`, appScreen(forge, r));
+  else if (r.screen === "settings") show(`settings:${forge.id}`, settingsScreen(forge));
   // Managing is an admin's. Anyone else who comes by its address is at home.
-  if (r.screen === "manage" && isAdmin(forge)) return show(`manage:${forge.id}`, manageScreen(forge));
-  show(`home:${forge.id}`, homeScreen(forge));
+  else if (r.screen === "manage" && isAdmin(forge)) show(`manage:${forge.id}`, manageScreen(forge));
+  else show(`home:${forge.id}`, homeScreen(forge));
+  tellFrames();
 }
 
 /** Put a screen up. The frames of `scope` stay as they are, and all others go. */
@@ -1086,10 +1204,15 @@ async function boot() {
   });
   // An app that an agent built or changed is in the forge before its run says so.
   sys.watch("Run", () => lookAtApps());
-  addEventListener("hashchange", () => {
+  // Each step in the browser's history is marked with where it was made from, so that a page which says the place
+  // before it (`molten.setAt`) is taken back there and makes no step.
+  history.replaceState({ molten: true, from: history.state?.from ?? null }, "");
+  addEventListener("hashchange", (event) => {
+    if (!history.state?.molten) history.replaceState({ molten: true, from: new URL(event.oldURL).hash }, "");
     state.notice = null;
-    // Going somewhere closes the menu that led there.
+    // Going somewhere closes the menu that led there, and the inbox.
     document.querySelector(".menu")?.removeAttribute("open");
+    state.shown.inbox = false;
     scrollTo(0, 0);
     render();
     lookAtApps();
@@ -1097,6 +1220,11 @@ async function boot() {
     lookAtThemes(route().screen === "manage");
   });
   document.addEventListener("visibilitychange", lookAtApps);
+  addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || !state.shown.inbox) return;
+    state.shown.inbox = false;
+    render();
+  });
   setInterval(lookAtApps, 5_000);
   render();
 }

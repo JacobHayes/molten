@@ -3,7 +3,8 @@
 // same bytes; a file too large is not sent; folders, renaming, moving, deleting and bringing back; what each role
 // may do, on the screen and at the node; each kind of preview; a small text file that an agent writes is read by
 // people and the other way round; another app's page and the widget on the home screen open a file by its
-// reference; and a phone in the dark has it all within its width.
+// reference; a phone in the dark has it all within its width; and the open folder and file are in the address, so
+// the way back closes a file and goes up a folder, and a reload finds both.
 //
 //   node apps/files/e2e.mjs
 //
@@ -183,7 +184,8 @@ try {
   });
   await row(ada, "packing.csv").waitFor();
   assert.equal(await row(ada, "harbour.png").count(), 0, "a folder lists what is in it");
-  // A reload comes back to the folder that was open.
+  // The folder that is open is in the address, so a reload comes back to it.
+  assert.match(new URL(ada.url()).hash, /\?at=/);
   await ada.reload();
   await stage(ada).locator("#crumbs [aria-current]", { hasText: "Trip" }).waitFor();
   await row(ada, "packing.csv").waitFor();
@@ -379,6 +381,44 @@ try {
   assert.ok(await stage(phone).locator("#shown article").evaluate((article) => article.scrollWidth <= article.clientWidth + 1), "Markdown with long words is within a phone's width");
   await shot(phone, "12-phone-markdown");
   step("on a phone the list, the menu and a file are within the screen");
+
+  // ---- The way back
+  const shown = (page) => stage(page).locator("#viewer-name");
+  const onFile = (page) => decodeURIComponent(new URL(page.url()).hash).includes("at=file:");
+  const top = async (page) => { await row(page, "wide.md").waitFor(); assert.ok(await stage(page).locator("#crumbs").isHidden()); };
+  await phone.goBack();
+  await shown(phone).waitFor({ state: "hidden" });
+  await top(phone);
+  await stage(phone).locator("#new-folder").tap();
+  await stage(phone).locator("#ask-name").fill("Away");
+  await stage(phone).locator("#ask-ok").tap();
+  await folder(phone, "Away").locator(".open").tap();
+  await stage(phone).locator("#crumbs [aria-current]", { hasText: "Away" }).waitFor();
+  await (await frame(phone)).evaluate(() => {
+    const carried = new DataTransfer();
+    carried.items.add(new File(["ferry at nine\n"], "ferry.txt", { type: "text/plain" }));
+    for (const type of ["dragenter", "dragover", "drop"]) dispatchEvent(new DragEvent(type, { dataTransfer: carried, bubbles: true, cancelable: true }));
+  });
+  await row(phone, "ferry.txt").locator(".open").tap();
+  await shown(phone).filter({ hasText: "ferry.txt" }).waitFor();
+  await until("the address naming the file", () => onFile(phone));
+  await phone.reload();
+  await shown(phone).filter({ hasText: "ferry.txt" }).waitFor();
+  await shot(phone, "13-phone-reloaded-file");
+  await phone.goBack();
+  await shown(phone).waitFor({ state: "hidden" });
+  await stage(phone).locator("#crumbs [aria-current]", { hasText: "Away" }).waitFor();
+  await shot(phone, "14-phone-back-in-folder");
+  // Closing a file by its own button is the same step back, so the next one goes up and does not open it again.
+  await row(phone, "ferry.txt").locator(".open").tap();
+  await shown(phone).filter({ hasText: "ferry.txt" }).waitFor();
+  await stage(phone).locator("#close").tap();
+  await shown(phone).waitFor({ state: "hidden" });
+  await until("the address being the folder's again", () => !onFile(phone));
+  await phone.goBack();
+  await top(phone);
+  assert.equal(await phone.locator(".frame-gone").count(), 0);
+  step("the way back closes a file and then goes up a folder, and a reload opens the file that was open");
   console.log("Files: all of it holds");
 } catch (error) {
   if (shots && browser) for (const [i, context] of browser.contexts().entries()) for (const page of context.pages()) await page.screenshot({ path: join(shots, `failure-${i}.png`) }).catch(() => {});

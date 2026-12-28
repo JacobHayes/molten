@@ -137,9 +137,9 @@
   const admin = () => me.viewer.role === "admin";
   const nameOf = (id) => me.people[id]?.name ?? "Somebody who left";
   // A copy of an app is named `<app>_<forge>`. People know it by the first part.
-  // The shell may say what each is called (`me.forge.apps`, docs/automations.md); otherwise the name is read off the id.
+  // The shell says what each is called (`me.apps`); one that is gone from the forge is read off its id.
   function appName(app) {
-    const said = Array.isArray(me.forge.apps) && me.forge.apps.find((a) => (a.id ?? a) === app)?.title;
+    const said = me.apps?.find((a) => a.name === app)?.title;
     if (said) return said;
     const bare = app.replace(new RegExp(`_${me.forge.id.replace(/[^A-Za-z0-9_]/g, "_")}$`), "").replace(/_/g, " ");
     return bare.charAt(0).toUpperCase() + bare.slice(1);
@@ -375,18 +375,17 @@
     ].filter(Boolean));
   }
 
-  // Which one is open. A page cannot keep that by itself: its frame has no storage, and the browser's way back
-  // inside it looks to the shell like the page leaving. Where the shell keeps a place inside an app in the forge's
-  // address (`me.at`, docs/automations.md), it is told, and a reload or the way back finds it again.
-  const carried = typeof me.at === "string";
-  function look(id) {
+  // Which one is open is a place in the forge's address (`me.at`, `molten.setAt`), so a reload, a link and the
+  // way back all find it: Back from an automation is its list.
+  function look(id, told = false) {
     const was = open;
     open = id;
-    if (carried) molten.navigate({ app: me.app, at: id ?? "" }).catch(() => {});
+    if (!told) molten.setAt(id ?? "").catch(() => {});
     draw();
     if (!id && was) [...$("list").children].find((item) => item.dataset.id === was)?.focus({ focusVisible: false });
   }
-  if (carried && me.at) open = me.at;
+  if (me.at) open = me.at;
+  molten.onAt((at) => look(at || null, true));
 
   function draw() {
     if (!$("form-view").hidden) return;
@@ -409,7 +408,7 @@
     b.onclick = () => { chosenDays = chosenDays.includes(d) ? chosenDays.filter((x) => x !== d) : [...chosenDays, d]; shape(); };
     return b;
   }));
-  const forgeApps = () => (Array.isArray(me.forge.apps) ? me.forge.apps.map((a) => a.id ?? a).filter((a) => a !== me.app) : tender?.apps ?? null);
+  const forgeApps = () => (Array.isArray(me.apps) ? me.apps.map((a) => a.name).filter((a) => a !== me.app) : tender?.apps ?? null);
   const doesNow = () => $("does").querySelector('[aria-pressed="true"]').dataset.does;
 
   function readPlan() {

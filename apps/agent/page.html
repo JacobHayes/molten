@@ -136,7 +136,12 @@
   .strip { display: grid; gap: var(--space-2); width: min(1120px, 100%); margin: 0 auto; }
   .strip-row { display: flex; gap: var(--space-2); align-items: center; min-height: 60px; }
   .strip-row input { flex: 1; min-width: 0; }
-  .strip-row .notice { flex: 1; margin: 0; }
+  /* With no model there is nothing to ask with: one quiet line says so, and can be put away. */
+  .quiet-line { flex: 1; display: flex; align-items: center; gap: var(--space-1); min-width: 0; padding: 0 var(--space-1) 0 var(--space-3); color: var(--color-muted); font-size: var(--type-label-size); }
+  .quiet-line .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .quiet-line button { min-height: 28px; font-size: inherit; }
+  @media (pointer: coarse) { .quiet-line button { min-height: 40px; padding: 0 var(--space-3); } }
+  .strip-row:has(.quiet-line:not([hidden])) { min-height: 0; }
   .shown { background: var(--color-surface); border: var(--border-width) solid var(--color-edge); border-radius: var(--radius-sm); margin-top: var(--space-2); }
   .shown-head { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3); min-width: 0; }
   .shown-head .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -179,7 +184,7 @@
     </header>
     <div class="scroll" id="scroll"><div class="turns" id="turns"></div></div>
     <footer class="foot">
-      <div class="notice" id="no-provider" role="status" hidden><span><strong>No provider connected.</strong> The agent needs a model provider of yours, or one lent to this forge.</span><button id="connect">Connect a provider</button></div>
+      <div class="notice" id="no-provider" role="status" hidden><span><strong>No model connected.</strong> The agent needs a model of yours, or one lent to this forge.</span><button id="connect" data-connect>Connect a model</button></div>
       <p class="error" id="error" role="alert" hidden></p>
       <p class="reading" id="read-only" role="status" hidden></p>
       <form class="compose" id="compose">
@@ -204,7 +209,7 @@
     <div class="shown-body" id="shown-body"></div>
   </section>
   <div class="strip-row">
-    <div class="notice" id="strip-no-provider" role="status" hidden><span><strong>No provider connected.</strong></span><button id="strip-connect">Connect a provider</button></div>
+    <div class="quiet-line" id="strip-no-provider" role="status" hidden><span class="grow">No model connected.</span><button class="plain" id="strip-connect" data-connect>Connect one</button><button class="plain" id="strip-hush" data-hush aria-label="Hide this line">Hide</button></div>
     <form id="strip-form" style="display:contents">
       <input name="text" maxlength="8000" required placeholder="Ask the agent" aria-label="Ask the agent" autocomplete="off">
       <button class="primary">Ask</button>
@@ -695,11 +700,9 @@ const Rich = (() => {
     redraw();
   }
   await readStatus();
-  // Somebody who went to connect a provider comes back to a page that knows.
+  // The shell says so the moment a connection is made, lent, picked or taken away.
+  molten.agent.onStatus((now) => { status = now; redraw(); });
   addEventListener("focus", () => { readStatus(); stillThere(); });
-  document.addEventListener("pointerdown", () => { if (!status.connected) readStatus(); });
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) readStatus(); });
-  setInterval(() => { if (!status.connected && !document.hidden) readStatus(); }, 4000);
 
   // In a conversation that somebody else keeps, they pay for every run, and whether they have a provider is
   // theirs to know. What the shell says of each such thread is kept here.
@@ -806,21 +809,24 @@ const Rich = (() => {
     // On this app's own screen the page above has a box to ask in, so the strip is nothing there: no height and
     // nothing in it. Where the person is can only be asked, so it is asked again and again.
     let away = false;
-    const size = () => molten.resize(away ? 0 : Math.ceil(document.documentElement.getBoundingClientRect().height));
+    // Somebody who put the line about no model away has nothing here until there is a model: not in this tab.
+    let hushed = (await molten.kept().catch(() => null))?.hushed === true;
+    let nothing = false;
+    const size = () => molten.resize(away || nothing ? 0 : Math.ceil(document.documentElement.getBoundingClientRect().height));
     async function look() {
       const at = await molten.looking().catch(() => null);
       const now = !!at && at.app === me.app;
       if (now === away) return;
       away = now;
       document.body.toggleAttribute("data-away", away);
-      $("strip").hidden = away;
+      $("strip").hidden = away || nothing;
       size();
     }
     await look();
     setInterval(() => { if (!document.hidden) look(); }, 250);
     addEventListener("focus", look);
     document.addEventListener("visibilitychange", look);
-    $("strip").hidden = away;
+    $("strip").hidden = away || nothing;
     document.body.hidden = false;
     let shownRun = null; // the id of the run that was asked from here
     let open = true;
@@ -830,14 +836,23 @@ const Rich = (() => {
     $("strip-open").onclick = openFull;
     $("shown-open").onclick = openFull;
     $("strip-connect").onclick = goToSettings;
+    $("strip-hush").onclick = () => {
+      hushed = true;
+      molten.keep({ hushed: true }).catch(() => {});
+      draw();
+    };
     $("shown-toggle").onclick = () => { open = !open; draw(); };
     // The shell caps this frame. On a small screen the answer keeps to less than half of it.
     body.style.maxHeight = `${Math.max(120, Math.min(480, Math.round(screen.height * 0.42)))}px`;
 
     function draw() {
-      $("strip-no-provider").hidden = status.connected;
-      form.hidden = !status.connected;
       const run = runs.find((r) => r.id === shownRun);
+      $("strip-no-provider").hidden = status.connected || hushed;
+      form.hidden = !status.connected;
+      const was = nothing;
+      nothing = !status.connected && hushed && !run;
+      $("strip").hidden = away || nothing;
+      if (was !== nothing) size();
       $("shown").hidden = !run;
       $("strip-open").hidden = !!run;
       if (!run) return;
@@ -940,8 +955,8 @@ const Rich = (() => {
         : el("li", { "data-person": id }, el("span", { class: "who" }, nameOf(id)),
           el("span", { class: "quiet" }, id === now.fields.owner ? "Started it, and pays for what is asked" : askers.includes(id) ? "Reads and asks" : "Reads")))));
       $("sheet-note").textContent = mine(now)
-        ? (candidates.length === 0 ? "Nobody else is in this forge yet." : "What they ask runs on your provider, so you pay for it. Their agent can do only what they may do themselves.")
-        : `Everything asked here runs on ${nameOf(now.fields.owner)}'s provider. Each person's agent can do only what that person may.`;
+        ? (candidates.length === 0 ? "Nobody else is in this forge yet." : "What they ask runs on your model connection, so you pay for it. Their agent can do only what they may do themselves.")
+        : `Everything asked here runs on ${nameOf(now.fields.owner)}'s model connection. Each person's agent can do only what that person may.`;
     }
 
     const shown = now ? runsOf(now) : [];

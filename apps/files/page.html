@@ -173,7 +173,7 @@
 (async () => {
   const $ = (id) => document.getElementById(id);
   const el = (tag, props = {}, ...kids) => { const node = Object.assign(document.createElement(tag), props); node.append(...kids); return node; };
-  const me = await molten.ready;
+  let me = await molten.ready;
 
   // ---- What a file may be
   const MOST = 8 * 1024 * 1024;     // a file, as files.blood has it
@@ -240,6 +240,18 @@
   let order = "name";
   let loaded = { files: false, folders: false };
   const TRASH = "trash";
+  // Where the viewer is, is a place in the forge's address (`me.at`): a folder's id, "trash", or `file:<id>` for a
+  // file that is open. So Back closes the viewer or goes to the folder before, and a reload or a link finds it.
+  let viewing = null;  // the id of the file that is open
+  let addressed = me.at || ""; // the place the address has
+  let telling = true;
+  const placeNow = () => (viewing ? `file:${viewing}` : at);
+  /** Say where the viewer now is. Stepping from one open file to the next is no step back to undo. */
+  function tell(replace = false) {
+    if (!telling || placeNow() === addressed) return;
+    addressed = placeNow();
+    molten.setAt(addressed, { replace }).catch(() => {});
+  }
   const folderOf = (id) => folders.find((f) => f.id === id);
   /** The folder something is shown in: its own if that is there, and the top if it is gone. */
   const placed = (id) => (id && folderOf(id) ? id : "");
@@ -268,8 +280,9 @@
     draw();
     remember();
   }
-  /** Where the viewer is, for the shell to hand back after a reload. */
-  const remember = () => molten.keep?.({ at, order, file: viewing }).catch(() => {});
+  /** The address has where the viewer is. How the list is ordered is kept for this browser tab. */
+  const remember = () => { tell(); };
+  const keepOrder = () => molten.keep({ order }).catch(() => {});
   /** Somebody who may change a file may also bring it back, so what they deleted is theirs to see. */
   const deleted = () => files.filter((r) => r.fields.status === "Trashed" && mayChange(r));
   const same = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
@@ -347,7 +360,7 @@
       $("by-name").setAttribute("aria-pressed", String(value === "name"));
       $("by-new").setAttribute("aria-pressed", String(value === "new"));
       draw();
-      remember();
+      keepOrder();
     };
   }
 
@@ -541,7 +554,7 @@
     await act(async () => {
       const blob = await bytesOf(row);
       // The shell saves it, since a frame may not. Without that, it opens in a tab of its own to be saved from.
-      if (molten.save) return molten.save({ name: row.fields.name, data: blob });
+      return molten.save({ name: row.fields.name, data: blob });
       window.open(URL.createObjectURL(blob), "_blank");
     });
   }
@@ -660,7 +673,6 @@
   });
 
   // ---- Looking at one file
-  let viewing = null; // the id of the file that is open
   let showing = null; // what is drawn of it: "<id>:<position of its bytes>"
   let urls = [];
   const rowOf = (id) => files.find((r) => r.id === id);
@@ -723,18 +735,21 @@
   }
 
   function view(id) {
+    const stepped = viewing !== null;
     viewing = id;
     showing = null;
     if (!$("viewer").open) $("viewer").showModal();
     redrawViewer();
-    remember();
+    tell(stepped);
   }
   function closeViewer() {
+    viewing = null;
     if ($("viewer").open) $("viewer").close();
+    tell();
   }
   $("viewer").addEventListener("close", () => {
     viewing = null;
-    remember();
+    tell();
     showing = null;
     $("shown").replaceChildren();
     for (const url of urls) URL.revokeObjectURL(url);
@@ -821,21 +836,31 @@
   // A press beside the dialog puts it away.
   for (const dialog of [$("viewer"), $("ask")]) dialog.addEventListener("click", (event) => { if (event.target === dialog) dialog.close(""); });
 
-  // ---- The records, and what another page asked to be shown
-  // Where the viewer was before a reload, unless another page sends them somewhere now.
-  const before = await molten.kept?.().catch(() => null);
-  let wanted = before && typeof before === "object" ? { file: before.file, folder: before.at, quiet: true } : null; // { file } or { folder }, until the records that say where it is have come
-  if (before?.order === "new") $("by-new").click();
+  // ---- The records, and where the address or another page says to be
+  const before = await molten.kept().catch(() => null);
+  if (before?.order === "new") { order = "new"; $("by-name").setAttribute("aria-pressed", "false"); $("by-new").setAttribute("aria-pressed", "true"); }
+  /** A place as the address has it, as what is to be shown. */
+  const placed_at = (place, quiet) => (place.startsWith("file:") ? { file: place.slice(5), quiet } : { folder: place, quiet });
+  let wanted = me.at ? placed_at(me.at, true) : null; // { file } or { folder }, until the records that say where it is have come
   function arrive() {
     if (!wanted || !loaded.files || !loaded.folders) return;
     const { file, folder, quiet } = wanted;
     wanted = null;
+    // Going there is one step, or none if the address has it already. A place that is not there gives way to
+    // where the viewer is, in the address too.
+    telling = false;
+    try { land(file, folder, quiet); } finally { telling = true; }
+    tell(quiet);
+  }
+  function land(file, folder, quiet) {
     const row = typeof file === "string" ? rowOf(file) : null;
     if (row && row.fields.status !== "Sending") {
       go(row.fields.status === "Trashed" ? (mayChange(row) ? TRASH : "") : placed(row.fields.folder));
       return view(row.id);
     }
-    if (typeof folder === "string" && (folderOf(folder) || (folder === TRASH && deleted().length > 0))) return go(folder);
+    closeViewer();
+    if (typeof folder === "string" && (folder === "" || folderOf(folder) || (folder === TRASH && deleted().length > 0))) return go(folder);
+    go("");
     if ((file || folder) && !quiet) fail({ why: "That file is not here any more." });
   }
   molten.watch("Folder", (rows) => {
@@ -850,11 +875,20 @@
     draw();
     arrive();
   });
-  molten.onArrive?.((what) => {
+  // Another page hands a file or a folder over (`navigate({ app, with: { file } })`).
+  molten.onArrive((what) => {
     if (!what || typeof what !== "object") return;
     wanted = { file: what.file, folder: what.folder };
     arrive();
   });
+  // Back, Forward or a link: the address names another place.
+  molten.onAt((place) => {
+    addressed = place;
+    wanted = placed_at(place, true);
+    arrive();
+  });
+  // Somebody who joined since is called by their name.
+  molten.onPeople((now) => { me = now; draw(); });
 })();
 </script>
 </body>

@@ -139,14 +139,26 @@ try {
   await shot(ada, "automations-03-home");
   await widget(ada).locator('[data-automation="Bins"] button').click();
   await stage(ada).getByRole("heading", { name: "Automations" }).waitFor();
+  // The one that was pressed is open, and is a place in the address: a reload keeps it, and Back is the list.
+  await detail(ada).and(stage(ada).locator('[data-automation="Bins"]')).waitFor();
+  await ada.reload();
+  await detail(ada).and(stage(ada).locator('[data-automation="Bins"]')).waitFor();
+  await ada.goBack();
+  await widget(ada).locator('[data-automation="Bins"]').waitFor();
+  await openApp(ada);
+  await item(ada, "Bins").click();
+  await detail(ada).and(stage(ada).locator('[data-automation="Bins"]')).waitFor();
+  await ada.goBack();
+  await item(ada, "Bins").waitFor();
+  assert.ok(await detail(ada).isHidden(), "Back from an automation is the list");
   await ada.goto("about:blank");
   await ada.goto(HOME);
   await widget(ada).locator("#look").click();
-  await stage(ada).getByRole("heading", { name: "Automations" }).waitFor();
+  // The one thing that waits is what the line opens.
+  await detail(ada).and(stage(ada).locator(`[data-automation="Spring clean"]`)).waitFor();
   step("the home screen lists what comes up and tells an admin that something waits for their yes, and both lead to the app");
 
   // A no leaves its owner nothing that would run it across the forge anyway: they limit it or ask again.
-  await item(ada, "Spring clean").click();
   await detail(ada).getByRole("button", { name: "Say no" }).click();
   await stage(bo).locator('#detail-view[data-status="Paused"]').waitFor();
   assert.equal(await detail(bo).getByRole("button", { name: "Run now" }).count(), 0, "a no is not got round by hand");

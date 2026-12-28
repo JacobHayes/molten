@@ -81,31 +81,19 @@ What this app would like from the parts of Molten it does not own. Each has a fa
 3. **A run held to some apps** (`system/molten.blood`, `runner/runner.mjs`). `Run.apps: Set<String>`, which the
    runner intersects with the forge's apps when `wide` is true. The page and the tender would pass the
    automation's `apps`, and the limit would be a wall.
-4. **The forge's apps in `molten.ready`** (`shell/js/main.js`): `forge.apps` as a list of app names. The form
-   offers them by name. Until then it has them from the tender, and with no tender it takes names typed in.
-   Given as `{ id, title }` instead, the pages show each app's title; until then the name is read off its id.
-5. **Approval through Requests** (`apps/requests`, the bridge). When an automation waits for a yes and its owner
+4. **Approval through Requests** (`apps/requests`, the bridge). When an automation waits for a yes and its owner
    is no admin, the page calls, if the bridge has it:
    `molten.requests.raise({ kind: "perform", title, body, voters: "admin", about: { record: "Automation", id, move: "approve", input: {} } })`.
    The answer this app expects is the move itself: the admin who says yes makes `Automation.approve` on this app
    as themselves, exactly as a refused agent move is approved today. `decline` is the no. Until then an admin says
    yes or no on the automation's own page, and the widget tells them that one waits.
-6. **Narrowing to moves.** The kernel can hold a token to named moves (`only_moves`) and stand a record behind it
+5. **Narrowing to moves.** The kernel can hold a token to named moves (`only_moves`) and stand a record behind it
    (`delegation_in`). An automation could carry `moves: ["chores/Chore.add"]` and the tender (or the runner, for
    a prompt) would ask the gateway for a token with `only_moves` set to them and `delegation_in` pointing at
    `<copy>/Automation/<id>.owner`, so that removing the automation ends the token. `/auth/agent` takes neither
    today.
-7. **The node's troubles.** A refused firing is listed in the node's troubles, which only the node's log has. The
+6. **The node's troubles.** A refused firing is listed in the node's troubles, which only the node's log has. The
    `watch` timer stands in for reading them.
-8. **A place inside an app in the forge's address** (`shell/js/main.js`, `shell/js/host.js`). Which automation is
-   open is only in the page's memory: a frame has no storage, and history inside it (a fragment, `pushState`)
-   fires the frame's `load` again on the way back, which the shell takes for the page leaving. So a reload shows
-   the list, and the browser's way back leaves the app. What would carry it: `hello()` gives `at` (a string,
-   empty where there is none) read from the forge's address after the app, such as `#/f/home/<app>?at=<id>`,
-   and `molten.navigate({ app, at })` goes there without making the frame anew when the app is the one that is
-   open, with a later `hello()` (or an event) saying the new `at` when the person goes back. The page reads
-   `me.at` and calls `navigate` with `at` only where `me.at` is a string; the widget passes `at` on every row,
-   which the shell drops today, so a press opens the app at its list.
 
 ## Running it by itself
 

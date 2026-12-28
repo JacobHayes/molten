@@ -197,7 +197,12 @@
   };
 
   let rows = [];
+  let loaded = false;
   let current = null;   // the note that is open
+  // The open note is a place in the address (`me.at`): a row of the widget, a link, a reload and Back all lead to
+  // one note, and Back from a note is the list. `wanted` is the place that is to be opened once its note is read.
+  let wanted = me.at || "";
+  let place = me.at || "";
   let editing = false;
   let dirty = false;    // what is typed is not saved yet
   let seen = null;      // the position of the open note that the form was last filled from, once it was
@@ -253,7 +258,12 @@
     seen = note.position;
   }
 
-  function show(id, { edit = false } = {}) {
+  function show(id, { edit = false, told = false } = {}) {
+    if (!told && place !== (id ?? "")) {
+      place = id ?? "";
+      molten.setAt(place).catch(() => {});
+    }
+    wanted = "";
     save();
     if (draft && draft.id !== id) draft = null;
     current = id;
@@ -300,6 +310,10 @@
   let met = 0;          // the position of the open note that was last looked at for somebody else's writing
   function draw() {
     const kept = rows.filter((r) => r.fields.status === "Kept").sort((a, b) => b.fields.updated - a.fields.updated);
+    if (wanted && loaded) {
+      if (kept.some((r) => r.id === wanted)) current = wanted;
+      wanted = "";
+    }
     // Beside the list there is always a note, if there is one. On a narrow screen the list comes first.
     if (draft?.id !== current && !kept.some((r) => r.id === current)) { current = wide.matches && kept.length > 0 ? kept[0].id : null; editing = false; dirty = false; seen = null; met = 0; }
     document.querySelector("main").dataset.view = current ? "note" : "list";
@@ -345,11 +359,14 @@
     }
   }
 
-  molten.watch("Note", async (now) => {
-    rows = now;
-    // Somebody who joined the forge after this page was opened: ask who is here again.
-    if (rows.some((r) => !me.people[r.fields.edited_by])) me = await molten.who().catch(() => me);
-    draw();
+  molten.watch("Note", (now) => { rows = now; loaded = true; draw(); });
+  // Somebody who joined the forge after this page was opened is called by their name.
+  molten.onPeople((now) => { me = now; draw(); });
+  // Back, or a row of the widget pressed while this page is open: another note, or the list.
+  molten.onAt((at) => {
+    place = at;
+    if (at && !rows.some((r) => r.id === at && r.fields.status === "Kept")) return show(null, { told: true });
+    show(at || null, { told: true });
   });
   wide.addEventListener("change", draw);
   // "3 min ago" goes on counting.

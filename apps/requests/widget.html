@@ -83,7 +83,7 @@
           ? h("div", { className: "choices held" }, h("span", { textContent: `You said ${said}` }), h("button", { type: "button", className: "plain", textContent: "Undo", ariaLabel: `Undo ${said}: ${f.title}`, onclick: () => undo(row.id) }))
           : h("div", { className: "choices" }, quick
             ? f.choices.map((choice) => h("button", { type: "button", textContent: choice, ariaLabel: `${choice}: ${f.title}`, onclick: () => hold(row.id, choice) }))
-            : h("button", { type: "button", textContent: f.about ? "Read and answer" : "Answer", ariaLabel: `Answer ${f.title}`, onclick: open })));
+            : h("button", { type: "button", textContent: f.about ? "Read and answer" : "Answer", ariaLabel: `Answer ${f.title}`, onclick: () => molten.navigate({ app: me.app, at: row.id }) })));
       li.dataset.request = row.id;
       li.dataset.title = f.title;
       if (said !== undefined) li.dataset.held = said;
@@ -93,7 +93,7 @@
     $("more").hidden = mineToAnswer.length <= 3;
     $("all").textContent = `and ${mineToAnswer.length - 3} more`;
     // A shell that shows a count beside whatever fills its inbox takes it here.
-    if (typeof molten.badge === "function") molten.badge(waiting.length);
+    molten.badge(waiting.length);
     molten.resize(document.body.offsetHeight);
   }
   molten.watch("Request", (now) => { rows = now; draw(); });

@@ -207,6 +207,17 @@ try {
   assert.ok(await refused(cy, "Note", "write", { title: "Sneaked in", body: "" }), "the node refuses a viewer who writes a note");
   await open(cy);
   await widget(cy, "notes", "recent").locator('[data-note="Trip plan"]').waitFor();
+  // The row of a note at home opens that note, which is a place in the address: a reload keeps it and Back leaves it.
+  await widget(cy, "notes", "recent").locator('[data-note="Trip plan"] button').click();
+  await read(cy).locator("td", { hasText: "the van" }).waitFor();
+  assert.match(new URL(cy.url()).hash, /\?at=/, "the note that is open is in the address");
+  await cy.reload();
+  await read(cy).locator("td", { hasText: "the van" }).waitFor();
+  await cy.goBack();
+  await widget(cy, "notes", "recent").locator('[data-note="Trip plan"]').waitFor();
+  await cy.goForward();
+  await read(cy).locator("td", { hasText: "the van" }).waitFor();
+  await open(cy);
   step("a participant on a phone changes the note, everyone who has it open reads the change, and it says who made it");
 
   // ---- Polls

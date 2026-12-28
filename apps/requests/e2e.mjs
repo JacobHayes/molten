@@ -36,9 +36,16 @@ async function browserOf(link, options = {}) {
 // A picture waits out the moment in which colours move from one look to the other.
 const shot = async (page, name) => { if (shots) { await page.waitForTimeout(400); await page.screenshot({ path: join(shots, `${name}.png`), fullPage: true }); } };
 const stage = (page) => page.frameLocator("main.stage iframe");
-const glance = (page) => page.frameLocator(`[data-widget="${up.requests}/waiting"] iframe`);
+// What waits for somebody is in the shell's inbox: Requests fills that slot of a forge that had nothing there.
+const glance = (page) => page.frameLocator(`[data-slot-inbox="${up.requests}"] iframe`);
 const inbox = async (page) => { await page.goto(`${HOME}/${up.requests}`); await stage(page).locator("#waiting-section").waitFor(); return stage(page); };
-const home = async (page) => { await page.goto(HOME); await glance(page).locator("#count").waitFor(); return glance(page); };
+const home = async (page) => {
+  await page.goto(HOME);
+  await page.locator("[data-inbox]").waitFor();
+  if (!(await page.locator("[data-slot-inbox]").isVisible())) await page.locator("[data-inbox]").click();
+  await glance(page).locator("#count").waitFor();
+  return glance(page);
+};
 /** An ask that waits for whoever is looking, one that is open otherwise, and one that has ended. */
 const waiting = (page, title) => stage(page).locator(`#waiting [data-title="${title}"]`);
 const open = (page, title) => stage(page).locator(`#open [data-title="${title}"]`);
@@ -87,7 +94,14 @@ try {
   assert.equal(await stage(ada).locator("#waiting [data-request]").count(), 0, "what she asked of anyone does not wait for herself");
   await shot(ada, "01-asked");
   await glance(bo).locator('[data-title="Shall we get the big tent?"]').waitFor();
-  assert.equal(await glance(bo).locator("#count").textContent(), "1", "the home screen counts what waits for him");
+  assert.equal(await glance(bo).locator("#count").textContent(), "1", "the inbox counts what waits for him");
+  await bo.locator('[data-inbox="1"]').waitFor();
+  assert.equal(await bo.locator(`[data-widget="${up.requests}/waiting"]`).count(), 0, "what fills the inbox is no tile on the home screen as well");
+  // The count is on the bar of every screen, with the inbox closed.
+  await bo.goto(`${HOME}/${up.lunch}`);
+  await bo.locator('[data-inbox="1"]').waitFor();
+  assert.ok(!(await bo.locator("[data-slot-inbox]").isVisible()));
+  await home(bo);
   await shot(bo, "02-home-waiting");
   await glance(bo).getByRole("button", { name: "Yes: Shall we get the big tent?" }).click();
   // A tap is held for a moment, in which it can be taken back.
@@ -179,20 +193,37 @@ try {
   // It waits for each of them like any other ask, and says that an app asked.
   await (await home(bo)).locator('[data-title="Where to today?"]').waitFor();
   assert.match(await glance(bo).locator('[data-title="Where to today?"] .from').textContent(), /Lunch/);
+  // From the inbox and from the app that asked, a press leads to that very ask: it is the place in Requests.
   await glance(bo).getByRole("button", { name: "Answer Where to today?" }).click();
+  await waiting(bo, "Where to today?").and(stage(bo).locator("[data-at]")).waitFor();
   await waiting(bo, "Where to today?").getByRole("button", { name: "Ramen" }).click();
   await poll.getByRole("button", { name: "Open in Requests" }).click();
+  await waiting(ada, "Where to today?").and(stage(ada).locator("[data-at]")).waitFor();
+  assert.equal(await stage(ada).locator("[data-at]").count(), 1, "the one ask that the poll named is marked");
+  assert.match(new URL(ada.url()).hash, new RegExp(`/${up.requests}\\?at=`), "and is in the address");
   await waiting(ada, "Where to today?").getByRole("button", { name: "Ramen" }).click();
   await ended(ada, "Where to today?").and(stage(ada).locator('[data-outcome="Ramen"]')).waitFor();
-  // Nobody is in the Lunch app while the outcome comes back to it.
-  await ada.goto(`${HOME}/${up.lunch}`);
+  // Back is the poll again. Nobody was in the Lunch app while the outcome came back to it.
+  await ada.goBack();
   await poll.and(stage(ada).locator('[data-status="Decided"]')).waitFor();
   assert.equal(await poll.locator(".place").textContent(), "Ramen");
+  await poll.getByRole("button", { name: "Who said what" }).click();
+  await ended(ada, "Where to today?").and(stage(ada).locator("[data-at]")).locator("details[open]").waitFor();
+  await ada.goBack();
+  await poll.waitFor();
   await shot(ada, "08-lunch-decided");
   await inbox(cy);
   await ended(cy, "Where to today?").and(stage(cy).locator('[data-outcome="Ramen"]')).waitFor();
   assert.equal(await stage(cy).locator("#waiting [data-request]").count(), 0, "what was decided without her waits for her no more");
-  step("a poll in another app asks through Requests, waits in people's inboxes as coming from that app, and shows where lunch is once they agreed");
+  step("a poll in another app asks through Requests, waits in people's inboxes as coming from that app, leads to its own ask, and shows where lunch is once they agreed");
+
+  // ---- Somebody who joins while the form is open is there to be asked, at once
+  const asking = await inbox(ada);
+  await asking.getByRole("button", { name: "Ask people something" }).click();
+  await asking.locator("#people").getByLabel("Cy").waitFor();
+  await up.join("p-di", "Di", "participant");
+  await asking.locator("#people").getByLabel("Di").waitFor({ timeout: 5000 });
+  step("somebody who joins the forge is in an open form's list of people without a reload");
 
   // ---- How it looks, where pictures are wanted
   if (shots) {

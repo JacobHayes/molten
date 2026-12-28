@@ -147,7 +147,7 @@ function paysLine(ui, forge) {
   const { h, state, me } = ui;
   const pays = connectionFor(state.connections, forge, me());
   if (!pays) {
-    return h("p", { class: "pays", "data-pays": "" }, h("span", { class: "badge warn" }, "No provider connected"),
+    return h("p", { class: "pays", "data-pays": "" }, h("span", { class: "badge warn" }, "No model connected"),
       h("span", null, "A run you ask for here has nothing to pay for it. Connect a model below, or ask an admin to share one with this forge."));
   }
   const own = pays.fields.owner === me();

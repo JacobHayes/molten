@@ -1,8 +1,8 @@
 // The Molten page bridge: what an app's page or widget talks to its records through.
 //
 //   <script src="/apps/molten/ui/bridge.js"></script>
-//   const me = await molten.ready;                         // { viewer: { id, name, role }, app, forge, people, kind }
-//                                                          // kind: "page", "widget", "ask", "home", or "embed" inside another page
+//   const me = await molten.ready;                         // { viewer: { id, name, role }, app, page, at, forge, people, apps, kind }
+//                                                          // kind: "page", "widget", "ask", "inbox", "home", or "embed" inside another page
 //   const stop = molten.watch("Chore", (rows) => draw(rows)); // every record of a type, and again on each change
 //   await molten.move("Chore", id, "finish", {}, { optimistic: (f) => ({ ...f, status: "Done" }) });
 //   const [add] = await molten.can([{ record: "Chore", move: "add", input: { title: "x" } }]);
@@ -10,10 +10,19 @@
 //   molten.agent.watch("main", (runs) => draw(runs));
 //   molten.onTheme((theme) => redraw(theme.mode));         // only for what CSS cannot follow, like a canvas
 //   const stop = molten.embed({ app: "chores", page: "glance" }, element);   // another app's page, live, where `element` is
-//   molten.navigate({ app, with: { file: id } });          // go to another app's page and say what it should show
-//   molten.onArrive((what) => show(what.file));            // ... which that page hears
+//
+// Where somebody is, in three kinds (docs/shell.md, "A place in an app"):
+//   molten.navigate({ app, page, at: id });                // `at`: a place in an app, such as a record's id. It is in the
+//   molten.setAt(id); molten.onAt((at) => show(at));       //   address, so Back, a reload and a link all find it: me.at
+//   molten.navigate({ app, with: { file: id } });          // `with`: something handed over once, to the page gone to,
+//   molten.onArrive((what) => show(what.file));            //   which hears it and nobody else
+//   molten.keep({ tab: "done" }); await molten.kept();     // `keep`: how the page was left, for this browser tab alone
+//
+// What every page may ask of the shell, since a page in a frame cannot do it itself:
+//   molten.copy(text);                                     // onto the clipboard, from a press
 //   molten.save({ name: "notes.csv", data: text });        // a download
-//   molten.keep({ tab: "done" }); await molten.kept();     // where the person was, for after a reload
+//   molten.badge(3);                                       // how many things of this app wait for whoever is looking
+//   molten.onPeople((me) => { ... });                      // the forge's people or apps changed: `ready`, as it is now
 //
 // The bridge also puts the forge's theme on the page: the custom properties of /apps/molten/ui/page.css, now and
 // whenever somebody picks another. A page that is written with those names needs to do nothing.
@@ -128,12 +137,69 @@
       if (embeds.size > 0) placing = requestAnimationFrame(place);
     }
 
+    /** Hear something that the shell says of this frame, whenever it changes. Answers with a way to stop. */
+    function follow(what, fn) {
+      const sub = `f${++count}`;
+      handlers.set(sub, (event) => fn(event.value));
+      transport.call("follow", { what, sub }).catch(() => {});
+      return () => {
+        handlers.delete(sub);
+        transport.call("unwatch", { sub }).catch(() => {});
+      };
+    }
+
+    /** Put a text on the clipboard from inside this page, which works only in the press itself. */
+    function copyHere(text) {
+      if (typeof document === "undefined" || !document.body) return false;
+      const field = document.createElement("textarea");
+      field.value = text;
+      field.setAttribute("readonly", "");
+      field.style.cssText = "position:fixed;left:-999px;top:0;opacity:0";
+      const focused = document.activeElement;
+      document.body.append(field);
+      field.select();
+      let done = false;
+      try { done = document.execCommand("copy"); } catch { /* the shell is asked next */ }
+      field.remove();
+      focused?.focus?.({ preventScroll: true });
+      return done;
+    }
+
     const api = {
-      /** Who is looking, in which app and forge, and who else is in the forge. */
+      /**
+       * Who is looking and where: `{ viewer: { id, name, role }, app, page, kind, at, forge: { id, title }, people:
+       * { <id>: { name, role } }, apps: [{ name, title, pages: [{ name, title, kind }] }] }`. `at` is the place in
+       * this app that the address names, or "". `apps` are the apps of the forge that the viewer can open, this
+       * one included; a main page has the name null.
+       */
       ready: transport.call("hello", {}),
 
       /** The same as `ready`, asked anew: the forge's people and the viewer's role as they are now. */
       who: () => transport.call("hello", {}),
+
+      /**
+       * Hear when the forge's people or its apps change: somebody joined, left, was renamed or given another role,
+       * an app came or went. `fn(me)` gets what `ready` gives, as it is now. Answers with a way to stop.
+       */
+      onPeople: (fn) => follow("people", fn),
+
+      /**
+       * A place in this app, in the address: a small text of the page's own, usually a record's id. `setAt(at)`
+       * says where the person now is, as a step that Back undoes; "" is the page with nothing open. Saying the place
+       * they just came from is the step back itself. With `{ replace: true }` it is no step: the place takes this
+       * one's. `onAt(fn)`
+       * hears every place the person comes to without this page having said it: by Back, by a link, or because
+       * another page sent them (`navigate({ app, at })`). The page is not loaded again for it. Only a page that is
+       * open by itself has a place: a widget's is always "".
+       */
+      setAt: (at, { replace = false } = {}) => transport.call("at", { at: String(at ?? ""), replace }),
+      onAt: (fn) => follow("at", fn),
+
+      /**
+       * How many things of this app wait for whoever is looking: a whole number, 0 for none. The shell shows it
+       * on the app's tile on the home screen, and on the bar if a page of this app fills the inbox slot.
+       */
+      badge: (count) => transport.call("badge", { count }).catch(() => {}),
 
       /** One page of a type's records: `{ filter, orderby, top }` as the node's lists take them. */
       list: (record, query = {}) => transport.call("list", { record, query }),
@@ -266,6 +332,8 @@
          * thread that somebody else keeps, `payer` is them and `connected` is null: that is theirs to know.
          */
         status: (thread) => transport.call("agent.status", { thread }),
+        /** Hear `status()` of the viewer's own runs now, and again the moment it changes. Answers with a way to stop. */
+        onStatus: (fn) => follow("agent.status", fn),
       },
 
       /**
@@ -362,19 +430,25 @@
       },
 
       /**
-       * Put a text on the person's clipboard, from a press of theirs. A page in a sandboxed frame cannot do that
-       * itself, so the shell does. Rejects when the browser would not.
+       * Put a text on the person's clipboard. Call it in the handler of a press of theirs, before anything is
+       * awaited: a browser copies for a press alone. It is tried in this page and by the shell, and rejects with
+       * `{ code: "not_copied" }` when neither was let.
        */
-      copy: (text) => transport.call("copy", { text: String(text) }),
+      copy(text) {
+        const here = copyHere(String(text));
+        return transport.call("copy", { text: String(text) }).catch((error) => { if (!here) throw error; return {}; });
+      },
 
       /**
-       * Go to a page of this forge: `{ app, page }`, `{ settings: true }` or `{}` for its home. `with` is up to 2 KB
-       * of JSON for the page that is gone to, which says what it should show: `{ app, with: { file: "<id>" } }`.
+       * Go to a page of this forge: `{ app, page }`, `{ settings: true }` or `{}` for its home. `at` is the place in
+       * that app to open, up to 200 characters, which the page reads as `me.at` and the address keeps:
+       * `{ app, at: "<id>" }`. To the page that is open already it is only a new place (`onAt`). `with` is up to
+       * 2 KB of JSON that is handed to the page gone to and kept nowhere: `{ app, with: { file: "<id>" } }`.
        */
       navigate: (to = {}) => transport.call("navigate", to),
 
       /**
-       * Hear what a page brought with it when it sent somebody here by `navigate`: `fn(what)`, for what waits when
+       * Hear what a page handed over (`with`) when it sent somebody here by `navigate`: `fn(what)`, for what waits when
        * this page opens and for whatever comes while it is open. It comes from another app's page, so it is to be
        * read as carefully as anything typed. Answers with a way to stop.
        */
@@ -390,13 +464,16 @@
 
       /**
        * Give the person something to keep as a download: `{ name, data }`, with `data` a Blob, an ArrayBuffer or
-       * a text. A page in a frame cannot start a download itself.
+       * a text. A page in a frame cannot start a download itself. The name is the page's to say; the shell
+       * saves the bytes as a file and never opens them.
        */
       save: (file) => transport.call("save", file),
 
       /**
-       * Keep up to 2 KB of JSON about where the person is in this page (a folder, a tab, an order), and have it
-       * back with `kept()` when the page is opened again in the same browser tab, as after a reload.
+       * Keep up to 2 KB of JSON about how the person left this page (a tab, an order, a draft's place), and have it
+       * back with `kept()` when the page is opened again in the same browser tab: after a reload, after the shell
+       * loaded the page anew because the viewer's role changed, or on coming back to it. What should also be found
+       * by Back or by a link is a place, and goes in `setAt`.
        */
       keep: (what) => transport.call("keep", { what }),
       kept: () => transport.call("kept", {}),

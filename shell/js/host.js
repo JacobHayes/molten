@@ -13,12 +13,15 @@ const RECORD = /^[A-Z][A-Za-z0-9_]{0,63}$/;
 const MOVE = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
 const APP = /^[a-z][a-z0-9_-]{0,63}$/;
 const ID = /^[A-Za-z0-9_.~-]{1,96}$/;
+/** A place in an app, which a page says and the address holds: a short text on one line. */
+const AT = /^[^\u0000-\u001f\u007f]{0,200}$/;
 /** Molten's own automaton, where forges, runs and connections are kept. */
 export const SYSTEM = "molten_system";
 
 /** The connection that would pay for what `who` asks in a forge, as the runner picks it (runner/connections.mjs). */
 export function connectionFor(connections, forge, who) {
-  const live = connections.filter((c) => c.fields.status === "Live" && c.fields.forge === forge.id);
+  // A connection that is somebody else's and not lent is not this viewer's to read, and comes without fields.
+  const live = connections.filter((c) => c.fields?.status === "Live" && c.fields.forge === forge.id);
   const own = live.filter((c) => c.fields.owner === who).sort((a, b) => a.fields.created - b.fields.created);
   const lent = live.find((c) => c.id === forge.fields.connection && c.fields.lent);
   return own.find((c) => c.id === forge.fields.prefers?.[who]) ?? (forge.fields.prefers?.[who] === lent?.id ? lent : null) ?? own[0] ?? lent ?? null;
@@ -134,6 +137,18 @@ export class Host {
       }
       return {};
     };
+    ops.save = (file) => save(file ?? {});
+    // What the shell says of the frame itself, as it changes: `ctx.follow` names what there is to hear.
+    const follow = { ...ctx.follow };
+    ops.follow = ({ what, sub }) => {
+      const source = typeof what === "string" && Object.hasOwn(follow, what) ? follow[what] : null;
+      if (!source) throw { status: 400, code: "no_such_call", why: "there is nothing of that name to follow" };
+      subs.get(sub)?.();
+      subs.set(sub, source((value) => emit({ sub, value })));
+    };
+    ops.at = ({ at, replace }) => ctx.setAt?.(check("the place", AT, at), replace === true);
+    // A count is a whole number that fits a badge, whatever the page sent.
+    ops.badge = ({ count }) => ctx.badge?.(Math.max(0, Math.min(Math.floor(Number(count)) || 0, 999)));
     // Model runs and going elsewhere are for a page that is shown in a forge.
     if (ctx.forge) {
       const mine = (r) => r.fields?.app === app && r.fields.forge === ctx.forge().id;
@@ -142,6 +157,41 @@ export class Host {
         const found = row(await this.request(SYSTEM, "GET", at("Thread", check("the id", ID, id))));
         if (!mine(found)) throw { status: 404, code: "no_such_thread", why: "this app has no such thread" };
         return found;
+      };
+      const status = async (id) => {
+        const forge = ctx.forge();
+        const me = this.#session.subject;
+        const base = { wide: (forge.fields.wide ?? []).includes(app) };
+        // In a thread that somebody else keeps, they pay, and what they pay with is theirs to know.
+        const kept = id ? await thread(id).catch(() => null) : null;
+        if (kept && kept.fields.owner !== me) return { ...base, connected: null, payer: kept.fields.owner, title: null, mine: false, running: true };
+        const [connections, service] = await Promise.all([this.#list(SYSTEM, "Connection", { top: 500 }), this.request(SYSTEM, "GET", at("Service", "runner")).catch(() => null)]);
+        const pays = connectionFor(connections, forge, me);
+        return { ...base, connected: !!pays, payer: me, title: pays?.fields.title ?? null, mine: pays?.fields.owner === me, running: !!service?.fields?.sealing_key };
+      };
+      // Whether a run would find a model, said now and again whenever a connection, the forge or the runner
+      // changes: a connection that is made, lent or picked counts the moment it is.
+      follow["agent.status"] = (say) => {
+        let said = "";
+        let due = 0;
+        let over = false;
+        const look = () => {
+          clearTimeout(due);
+          due = setTimeout(async () => {
+            const now = await status().catch(() => null);
+            const text = JSON.stringify(now);
+            if (over || !now || text === said) return;
+            said = text;
+            say(now);
+          }, 60);
+        };
+        const stops = ["Connection", "Forge", "Service"].map((record) => this.#feed(SYSTEM, record).subscribe(look));
+        look();
+        return () => {
+          over = true;
+          clearTimeout(due);
+          for (const stop of stops) stop();
+        };
       };
       Object.assign(ops, {
         "agent.run": ({ id, text, thread, wide, brief }) => this.#move(SYSTEM, {
@@ -166,17 +216,7 @@ export class Host {
           await thread(id);
           return this.#move(SYSTEM, { record: "Thread", id, name: "close", input: {}, key: MoltenBridge.randomId() });
         },
-        "agent.status": async ({ thread: id }) => {
-          const forge = ctx.forge();
-          const me = this.#session.subject;
-          const base = { wide: (forge.fields.wide ?? []).includes(app) };
-          // In a thread that somebody else keeps, they pay, and what they pay with is theirs to know.
-          const kept = id ? await thread(id).catch(() => null) : null;
-          if (kept && kept.fields.owner !== me) return { ...base, connected: null, payer: kept.fields.owner, title: null, mine: false, running: true };
-          const [connections, service] = await Promise.all([this.#list(SYSTEM, "Connection", { top: 500 }), this.request(SYSTEM, "GET", at("Service", "runner")).catch(() => null)]);
-          const pays = connectionFor(connections, forge, me);
-          return { ...base, connected: !!pays, payer: me, title: pays?.fields.title ?? null, mine: pays?.fields.owner === me, running: !!service?.fields?.sealing_key };
-        },
+        "agent.status": ({ thread: id }) => status(id),
         // A key for a program of this app's own that works from somewhere else, as the viewer: a machine's
         // program, a worker. The person is asked here, by the shell, and the key is held to this app and to the
         // moves that were named, so it never gives more than the page could do itself while it is open. What it
@@ -212,7 +252,13 @@ export class Host {
           return { id };
         },
         navigate: (to) => {
-          const target = { app: to?.app === undefined ? undefined : check("the app", APP, to.app), page: to?.page === undefined || to.page === null ? undefined : check("the page", ID, to.page), settings: to?.settings === true };
+          const target = {
+            app: to?.app === undefined ? undefined : check("the app", APP, to.app),
+            page: to?.page === undefined || to.page === null ? undefined : check("the page", ID, to.page),
+            // Where in that app: a place of its own, which the address holds and the page is told.
+            at: to?.at === undefined || to.at === null ? "" : check("the place", AT, to.at),
+            settings: to?.settings === true,
+          };
           // What the page that is gone to should show, such as a file: it is told once it is there.
           if (to?.with !== undefined && target.app) this.#bring(`${ctx.forge().id}/${target.app}`, to.with);
           return ctx.navigate?.(target);
@@ -227,7 +273,6 @@ export class Host {
           heard.add(hear);
           subs.set(sub, () => heard.delete(hear));
         },
-        save: (file) => save(file),
         // Where somebody was in a page, for the page to pick up after a reload: kept for this tab alone.
         keep: ({ what }) => {
           const text = JSON.stringify(what ?? null);

@@ -98,6 +98,11 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 h1, h2, h3, p { margin: 0; }
+/* A box in a grid or a row may be narrower than its longest line. So a long word, an address or a line of code
+   wraps or scrolls inside its own box, and does not make the whole page wider than the screen. (A grid of one
+   column that still grows wants `grid-template-columns: minmax(0, 1fr)`.) */
+:where(main, section, article, aside, header, footer, nav, form, fieldset, details, div, ul, ol, li, dl, p, pre, table, blockquote, label, h1, h2, h3, h4) { min-width: 0; }
+pre { max-width: 100%; overflow-x: auto; }
 h1, h2 {
   font-family: var(--font-heading); font-weight: var(--type-heading-weight); line-height: 1.2;
   text-transform: var(--type-heading-case); letter-spacing: var(--type-heading-spacing);
@@ -109,7 +114,27 @@ h3, .label {
   font: 500 var(--type-label-size) / 1.4 var(--font-label);
   text-transform: var(--type-label-case); letter-spacing: var(--type-label-spacing); color: var(--color-muted);
 }
-.prose { font-size: var(--type-base-size); max-width: 70ch; }
+/* Writing to read: what Markdown comes to. Each rule gives way to a page's own. */
+.prose { font-size: var(--type-base-size); max-width: 70ch; min-width: 0; overflow-wrap: anywhere; }
+:where(.prose) :is(h1, h2, h3, h4) { margin: 1.2em 0 0.4em; font: var(--type-heading-weight) 1em / 1.25 var(--font-heading); text-transform: none; letter-spacing: 0; color: var(--color-text); }
+:where(.prose) h1 { font-size: 1.5em; }
+:where(.prose) h2 { font-size: 1.25em; }
+:where(.prose) h3 { font-size: 1.1em; }
+:where(.prose) :is(p, ul, ol, pre, blockquote, table) { margin: 0.6em 0; }
+:where(.prose) > :first-child { margin-top: 0; }
+:where(.prose) > :last-child { margin-bottom: 0; }
+:where(.prose) :is(ul, ol) { padding-left: 1.4em; }
+:where(.prose) li + li { margin-top: 0.2em; }
+:where(.prose) code { padding: 0 0.25em; background: var(--color-sunken); border-radius: var(--radius-sm); }
+/* A line of code is not broken: its box scrolls sideways, and nothing else does. */
+:where(.prose) pre { padding: var(--space-3); background: var(--color-sunken); border: var(--border-width) solid var(--color-border); border-radius: var(--radius-sm); white-space: pre; overflow-wrap: normal; overflow-x: auto; }
+:where(.prose) pre code { padding: 0; background: none; }
+:where(.prose) blockquote { margin-inline: 0; padding-left: var(--space-3); border-left: 2px solid var(--color-edge); color: var(--color-muted); }
+:where(.prose) table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; }
+:where(.prose) :is(th, td) { padding: var(--space-1) var(--space-2); border: var(--border-width) solid var(--color-border); text-align: left; vertical-align: top; overflow-wrap: normal; }
+:where(.prose) th { background: var(--color-band); font-weight: 600; }
+:where(.prose) hr { margin: 1em 0; border: 0; border-top: var(--border-width) solid var(--color-border); }
+:where(.prose) :is(img, video) { max-width: 100%; height: auto; }
 a { color: inherit; text-decoration: underline; text-decoration-color: var(--color-muted); text-decoration-thickness: 1px; text-underline-offset: 3px; }
 a:hover { text-decoration-color: currentColor; }
 code, pre, kbd, .mono, .num { font-family: var(--font-mono); font-size: 0.87em; letter-spacing: 0; font-variant-numeric: tabular-nums; }
@@ -136,7 +161,9 @@ button.primary, .button.primary { background: var(--color-primary); border-color
 button.primary:hover, .button.primary:hover { background: color-mix(in srgb, var(--color-primary) 86%, var(--color-surface)); }
 button.plain, .button.plain { border-color: transparent; background: none; padding: 0 var(--space-2); text-decoration: underline; text-decoration-color: var(--color-muted); text-decoration-thickness: 1px; text-underline-offset: 3px; }
 button.plain:hover, .button.plain:hover { background: var(--color-hover); text-decoration-color: currentColor; }
-button:disabled { opacity: 0.45; cursor: default; }
+/* What cannot be pressed or filled in now is faint, and does not answer the pointer. */
+:is(button, input, select, textarea):disabled, :is(button, .button)[aria-disabled="true"] { opacity: 0.45; cursor: default; }
+:is(button, .button):is(:disabled, [aria-disabled="true"]) { pointer-events: none; }
 input, select, textarea {
   min-height: var(--control-h); min-width: 0; max-width: 100%; padding: 0 var(--space-2);
   border: var(--border-width) solid var(--color-frame); border-radius: var(--radius-md);
@@ -189,6 +216,16 @@ label > input[readonly], label > textarea[readonly] { font-family: var(--font-mo
 .rows > li { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) 0; min-width: 0; }
 .rows > li + li { border-top: var(--border-width) solid var(--color-border); }
 .rows > li > .grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+/* A whole row to press: a button or a link that fills its row and reads as the row, not as a control. */
+.row-button {
+  display: flex; align-items: center; justify-content: flex-start; gap: var(--space-2); width: 100%; min-width: 0; height: auto; min-height: var(--control-h);
+  padding: var(--space-2); text-align: left; white-space: normal; overflow-wrap: anywhere; font-weight: 400; text-decoration: none; cursor: pointer;
+  border: 0; border-radius: var(--radius-sm); background: none; color: inherit;
+}
+.row-button:hover { background: var(--color-hover); }
+.row-button > .grow { flex: 1; min-width: 0; }
+.row-button:focus-visible { outline-offset: -2px; }
+.rows > li:has(> .row-button) { padding: 0; }
 .rows > li[aria-selected="true"] { background: var(--color-tint); box-shadow: inset 2px 0 0 var(--color-accent); }
 table.data { border-collapse: separate; border-spacing: 0; width: 100%; background: var(--color-surface); }
 table.data th, table.data td { padding: var(--space-1) var(--space-2); border-bottom: var(--border-width) solid var(--color-border); text-align: left; vertical-align: top; }
@@ -210,7 +247,7 @@ table.data th { font: 500 var(--type-label-size) / 1.4 var(--font-label); text-t
 
 /* A finger gets a target of 44px, and a field 16px of text so the browser does not zoom into it. */
 @media (pointer: coarse) {
-  button, .button, input:not([type="checkbox"], [type="radio"], [type="range"]), select { min-height: var(--touch-target); }
+  button, .button, .row-button, input:not([type="checkbox"], [type="radio"], [type="range"]), select { min-height: var(--touch-target); }
   .segments > button { min-height: calc(var(--touch-target) - 2 * var(--border-width)); }
   input, select, textarea, label > input, label > select, label > textarea { font-size: max(16px, var(--type-text-size)); }
 }

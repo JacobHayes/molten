@@ -24,7 +24,7 @@
 <script>
 (async () => {
   const $ = (id) => document.getElementById(id);
-  const me = await molten.ready;
+  let me = await molten.ready;
   const ending = (name) => (/\.([A-Za-z0-9]{1,8})$/.exec(name)?.[1] ?? "").toLowerCase();
   function when(ms) {
     const ago = Date.now() - ms;
@@ -41,8 +41,8 @@
       const about = Object.assign(document.createElement("small"), { textContent: `${row.fields.owner === me.viewer.id ? "you" : me.people[row.fields.owner]?.name ?? "somebody"} · ${when(row.fields.created)}` });
       const button = document.createElement("button");
       button.append(kind, name, about);
-      // The Files page opens with this file shown.
-      button.onclick = () => molten.navigate({ app: me.app, with: { file: row.id } }).catch(() => {});
+      // The Files page opens with this file shown: that is a place in it.
+      button.onclick = () => molten.navigate({ app: me.app, at: `file:${row.id}` }).catch(() => {});
       const li = document.createElement("li");
       li.dataset.file = row.fields.name;
       li.append(button);

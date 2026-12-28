@@ -72,11 +72,12 @@ Pizza</textarea></label>
       { optimistic: { status: "Asking", question, places, by: me.viewer.id, voters, place: "", created: Date.now() } }).catch(fail);
   });
 
-  const toRequests = () => molten.navigate({ app: requests }).catch(fail);
+  // A poll's ask in Requests has the poll's own id, and that is the place in Requests to open.
+  const toRequests = (id) => () => molten.navigate({ app: requests, at: id }).catch(fail);
   const STATES = {
     Asking: () => h("span", { className: "badge ring", textContent: "Asking" }),
-    Open: () => h("button", { type: "button", textContent: "Open in Requests", onclick: toRequests }),
-    Decided: (f) => [h("span", { className: "place", textContent: f.place }), h("button", { type: "button", className: "plain", textContent: "Who said what", onclick: toRequests })],
+    Open: (f, id) => h("button", { type: "button", textContent: "Open in Requests", onclick: toRequests(id) }),
+    Decided: (f, id) => [h("span", { className: "place", textContent: f.place }), h("button", { type: "button", className: "plain", textContent: "Who said what", onclick: toRequests(id) })],
     Undecided: () => h("span", { className: "badge warn", textContent: "No place had more than half" }),
     Unasked: () => h("span", { className: "badge bad", textContent: "Not asked: this forge needs the Requests app" }),
   };
@@ -85,7 +86,7 @@ Pizza</textarea></label>
     $("polls-section").hidden = rows.length === 0;
     $("polls").replaceChildren(...rows.map((row) => {
       const f = row.fields;
-      const li = h("li", {}, h("span", { className: "grow" }, f.question, " ", h("span", { className: "quiet", textContent: f.places.join(" · ") })), STATES[f.status](f));
+      const li = h("li", {}, h("span", { className: "grow" }, f.question, " ", h("span", { className: "quiet", textContent: f.places.join(" · ") })), STATES[f.status](f, row.id));
       li.dataset.poll = f.question;
       li.dataset.status = f.status;
       if (row.pending) li.dataset.pending = "";

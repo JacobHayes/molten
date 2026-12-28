@@ -3,7 +3,7 @@
   "title": "Requests",
   "summary": "Ask people something, and see what waits for you.",
   "wide": false,
-  "fills": null,
+  "fills": { "slot": "inbox", "page": "waiting" },
   "tells": "Request",
   "source": "requests.blood",
   "pages": [

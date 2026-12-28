@@ -18,6 +18,8 @@
   /* One ask: who and what kind in the band, the question, the exact thing if it is an approval, and the answers. */
   .ask { display: grid; gap: var(--space-3); }
   .ask[data-pending] { opacity: 0.6; }
+  /* The ask that the address names. */
+  [data-request][data-at] { outline: var(--focus-width) solid var(--color-accent); outline-offset: var(--focus-offset); }
   .ask .label .due { text-transform: none; letter-spacing: 0; }
   .question { font: 600 1.15rem / 1.3 var(--font-body); overflow-wrap: anywhere; }
   .body { white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -265,6 +267,20 @@
     while (parent.children.length > wanted.length) parent.lastChild.remove();
   }
 
+  // The ask that the address names (`me.at`): another app's page, or a link, sent the person to this one. It is
+  // marked, and brought into view once.
+  let named = me.at || "";
+  let pointed = "";
+  function point() {
+    for (const node of document.querySelectorAll("[data-request]")) node.toggleAttribute("data-at", node.dataset.request === named);
+    const node = named && named !== pointed && document.querySelector("[data-at]");
+    if (!node) return;
+    pointed = named;
+    node.querySelector("details")?.setAttribute("open", "");
+    node.scrollIntoView({ block: "center" });
+  }
+  molten.onAt((at) => { named = at; pointed = ""; point(); });
+
   let rows = [];
   function draw() {
     const newest = (a, b) => b.fields.created - a.fields.created;
@@ -281,7 +297,8 @@
     $("past-section").hidden = ended.length === 0;
     $("more").hidden = ended.length <= 50;
     $("more").textContent = `and ${ended.length - 50} before these`;
-    if (typeof molten.badge === "function") molten.badge(waiting.length);
+    molten.badge(waiting.length);
+    point();
   }
   molten.watch("Request", (now) => { rows = now; draw(); });
   // Time passes without any record changing.
@@ -353,9 +370,8 @@
 
   $("kind").addEventListener("click", (event) => { if (event.target.dataset.kind) { kind = event.target.dataset.kind; right(); shape(); } });
   form.addEventListener("input", () => { right(); shape(); });
-  form.addEventListener("focusin", refresh);
-  window.addEventListener("focus", refresh);
-  setInterval(() => { if (!$("new").hidden) refresh(); }, 10_000);
+  // Whoever joins or leaves while the form is open is there to be ticked, or is not, at once.
+  molten.onPeople((now) => { me = now; people(); shape(); draw(); });
   people();
   shape();
 

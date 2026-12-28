@@ -1,0 +1,362 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Notes</title>
+<link rel="stylesheet" href="/apps/molten/ui/page.css">
+<style>
+  body { background: var(--color-ground); }
+  /* The list beside the note that is open. Where there is no room for both, one of them: `data-view` says which. */
+  main { width: min(1080px, 100%); margin: 0 auto; padding: var(--space-5) var(--gap); display: grid; gap: var(--space-4);
+    grid-template-columns: minmax(220px, 300px) minmax(0, 1fr); align-items: start; }
+  .index { display: grid; gap: var(--space-3); }
+  .index > header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+  #back { display: none; }
+  @media (max-width: 720px) {
+    main { grid-template-columns: minmax(0, 1fr); }
+    main[data-view="list"] .pane, main[data-view="note"] .index { display: none; }
+    #back { display: inline-flex; }
+  }
+
+  #list { background: var(--color-surface); border: var(--border-width) solid var(--color-edge); border-radius: var(--radius-sm); }
+  #list:empty { display: none; }
+  #list > li { padding: 0; }
+  #list > li[data-pending] { opacity: 0.55; }
+  .pick { width: 100%; min-height: var(--touch-target); padding: var(--space-2) var(--space-3); border: 0; background: none;
+    display: grid; justify-content: stretch; justify-items: start; gap: 0; text-align: left; white-space: normal; font-weight: 400; }
+  .pick:hover { background: var(--color-hover); }
+  .pick .title { font-weight: 500; overflow-wrap: anywhere; }
+  .pick small, #by { color: var(--color-muted); font-size: var(--type-label-size); }
+
+  /* Every track may shrink below what is in it, so that a long line of code scrolls in its own box. */
+  .note { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); padding: var(--space-4); }
+  .note > .bar { display: flex; align-items: center; gap: var(--space-2); }
+  .note > .bar .grow { flex: 1; min-width: 0; font-size: var(--type-label-size); }
+  #read, #write { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
+  #also { font-size: var(--type-label-size); color: var(--color-text); padding: var(--space-2) var(--space-3); background: var(--color-tint); border-radius: var(--radius-sm); }
+  #read > hgroup { display: grid; gap: var(--space-1); }
+  #title { overflow-wrap: anywhere; }
+  textarea { width: 100%; min-height: 45vh; resize: vertical; font-family: var(--font-mono); }
+
+  /* What Markdown becomes. The page's own h3 is a label, so a note's headings are said here. */
+  .prose { overflow-wrap: anywhere; }
+  .prose > * { margin: 0; }
+  .prose > * + * { margin-top: var(--space-3); }
+  .prose h3, .prose h4, .prose h5 { font: var(--type-heading-weight) 1.2rem / 1.25 var(--font-heading); color: var(--color-text);
+    text-transform: var(--type-heading-case); letter-spacing: var(--type-heading-spacing); margin-top: var(--space-5); }
+  .prose h4 { font-size: 1.05rem; }
+  .prose h5 { font-size: 0.95rem; }
+  .prose > :first-child { margin-top: 0; }
+  .prose ul, .prose ol { padding-left: var(--space-5); }
+  .prose li.todo { list-style: none; margin-left: calc(-1 * var(--space-5)); display: flex; gap: var(--space-2); align-items: baseline; }
+  .prose blockquote { padding-left: var(--space-3); border-left: 2px solid var(--color-edge); color: var(--color-muted); }
+  .prose pre { padding: var(--space-3); overflow-x: auto; background: var(--color-sunken); border: var(--border-width) solid var(--color-border); border-radius: var(--radius-sm); }
+  .prose :not(pre) > code { padding: 0 var(--space-1); background: var(--color-sunken); border: var(--border-width) solid var(--color-border); border-radius: var(--radius-sm); }
+  .prose .table { overflow-x: auto; }
+  .prose table { border-collapse: collapse; }
+  .prose th, .prose td { padding: var(--space-1) var(--space-3); border: var(--border-width) solid var(--color-border); text-align: left; overflow-wrap: normal; }
+  .prose th { background: var(--color-sunken); font-weight: 600; }
+  .prose hr { border: 0; border-top: var(--border-width) solid var(--color-border); }
+</style>
+</head>
+<body>
+<main data-view="list">
+  <section class="index">
+    <header><h1>Notes</h1><button class="primary" id="new" hidden>New note</button></header>
+    <p class="error" id="error" role="alert" hidden></p>
+    <ul class="rows" id="list"></ul>
+    <p class="empty" id="none" hidden></p>
+  </section>
+  <section class="pane">
+    <article class="panel note" id="note" hidden>
+      <div class="bar">
+        <button type="button" class="plain" id="back">← Notes</button>
+        <span class="grow quiet" id="state" role="status"></span>
+        <button type="button" id="edit" hidden>Edit</button>
+        <button type="button" class="plain" id="drop" hidden>Delete</button>
+      </div>
+      <p id="also" role="status" hidden></p>
+      <div id="read"><hgroup><h2 id="title"></h2><p id="by"></p></hgroup><div class="prose" id="body"></div></div>
+      <form id="write" hidden>
+        <label>Title<input name="title" maxlength="120" placeholder="Untitled note"></label>
+        <label>Text, in Markdown<textarea name="body" maxlength="20000"></textarea></label>
+      </form>
+    </article>
+    <p class="empty" id="nothing" hidden>Pick a note to read it.</p>
+  </section>
+</main>
+<script src="/apps/molten/ui/bridge.js"></script>
+<script>
+(async () => {
+  const $ = (id) => document.getElementById(id);
+  /** An element with these properties and children. Text goes in as text, never as HTML. */
+  const el = (tag, props = {}, ...children) => {
+    const node = Object.assign(document.createElement(tag), props);
+    node.append(...children.filter((child) => child !== null && child !== false));
+    return node;
+  };
+
+  // ---- Markdown, as much of it as notes want. It is made into elements one by one, so nothing a note says is
+  // ever read as HTML.
+  const INLINE = /`([^`]+)`|\*\*([^*]+)\*\*|\*([^*\s][^*]*)\*|(?<!\w)_([^_\s][^_]*)_(?!\w)|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<]*[^\s<.,;:!?)])/g;
+  function inline(text) {
+    const out = [];
+    let at = 0;
+    for (const m of text.matchAll(INLINE)) {
+      if (m.index > at) out.push(text.slice(at, m.index));
+      at = m.index + m[0].length;
+      if (m[1] !== undefined) out.push(el("code", {}, m[1]));
+      else if (m[2] !== undefined) out.push(el("strong", {}, ...inline(m[2])));
+      else if ((m[3] ?? m[4]) !== undefined) out.push(el("em", {}, ...inline(m[3] ?? m[4])));
+      else out.push(el("a", { href: m[6] ?? m[7], target: "_blank", rel: "noopener noreferrer" }, m[5] ?? m[7]));
+    }
+    if (at < text.length) out.push(text.slice(at));
+    return out;
+  }
+  const TODO = /^\[([ xX])\]\s+(.*)$/;
+  const BLOCK = { item: /^\s*[-*]\s+(.*)$/, numbered: /^\s*\d+[.)]\s+(.*)$/, quote: /^>\s?(.*)$/, heading: /^(#{1,3})\s+(.*)$/, rule: /^\s*(-{3,}|\*{3,})\s*$/, fence: /^```/, table: /^\s*\|(.*)\|\s*$/ };
+  const cells = (inside) => inside.split("|").map((cell) => cell.trim());
+  /** The elements a Markdown text becomes. With `tick`, a thing to tick can be ticked: it is called with the line. */
+  function markdown(text, tick = null) {
+    const out = [];
+    const lines = text.split("\n");
+    /** The lines from `i` on that fit `pattern`, each as what it says after its mark. */
+    const run = (i, pattern) => { const said = []; while (i < lines.length && pattern.test(lines[i])) said.push(lines[i++].match(pattern)[1]); return said; };
+    for (let i = 0; i < lines.length;) {
+      const line = lines[i];
+      if (line.trim() === "") { i++; continue; }
+      if (BLOCK.fence.test(line)) {
+        const end = lines.findIndex((l, j) => j > i && BLOCK.fence.test(l));
+        const code = lines.slice(i + 1, end < 0 ? lines.length : end);
+        out.push(el("pre", {}, el("code", {}, code.join("\n"))));
+        i += code.length + 2;
+      } else if (BLOCK.rule.test(line)) {
+        out.push(el("hr"));
+        i++;
+      } else if (BLOCK.heading.test(line)) {
+        const [, marks, said] = line.match(BLOCK.heading);
+        out.push(el(`h${marks.length + 2}`, {}, ...inline(said)));
+        i++;
+      } else if (BLOCK.item.test(line) || BLOCK.numbered.test(line)) {
+        const numbered = !BLOCK.item.test(line);
+        const items = run(i, numbered ? BLOCK.numbered : BLOCK.item);
+        out.push(el(numbered ? "ol" : "ul", {}, ...items.map((said, n) => {
+          // "- [ ] buy milk" is a thing to tick, shown ticked or not. Ticking it changes that line of the note.
+          const todo = said.match(TODO);
+          if (!todo) return el("li", {}, ...inline(said));
+          const at = i + n;
+          return el("li", { className: "todo" }, el("input", { type: "checkbox", checked: todo[1] !== " ", disabled: !tick, onchange: () => tick(at) }), el("span", {}, ...inline(todo[2])));
+        })));
+        i += items.length;
+      } else if (BLOCK.table.test(line) && /^[\s|:-]+$/.test(lines[i + 1] ?? "") && lines[i + 1].includes("-")) {
+        // A table: a line of headings, a line of dashes, and a line for each row.
+        const said = run(i, BLOCK.table);
+        const tr = (tag, inside) => el("tr", {}, ...cells(inside).map((cell) => el(tag, {}, ...inline(cell))));
+        out.push(el("div", { className: "table" }, el("table", {}, el("thead", {}, tr("th", said[0])), el("tbody", {}, ...said.slice(2).map((inside) => tr("td", inside))))));
+        i += said.length;
+      } else if (BLOCK.quote.test(line)) {
+        const said = run(i, BLOCK.quote);
+        out.push(el("blockquote", {}, ...markdown(said.join("\n"))));
+        i += said.length;
+      } else {
+        // A paragraph, up to the next empty line or the next thing that is none. A new line stays a new line.
+        const said = [lines[i++]];
+        while (i < lines.length && lines[i].trim() !== "" && !Object.values(BLOCK).some((pattern) => pattern.test(lines[i]))) said.push(lines[i++]);
+        out.push(el("p", {}, ...said.flatMap((part, n) => (n > 0 ? [el("br"), ...inline(part)] : inline(part)))));
+      }
+    }
+    return out;
+  }
+
+  /** How long ago a time was, in a few words. */
+  function ago(time) {
+    const minutes = Math.floor((Date.now() - time) / 60_000);
+    if (minutes < 1) return "just now";
+    if (minutes < 60) return `${minutes} min ago`;
+    if (minutes < 24 * 60) return `${Math.floor(minutes / 60)} h ago`;
+    return new Date(time).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  }
+
+  let me = await molten.ready;
+  const nameOf = (id) => (id === me.viewer.id ? "you" : me.people[id]?.name ?? "somebody");
+
+  // What this viewer's role lets them do at all.
+  const asked = await molten.can([{ record: "Note", move: "write", input: { title: "x", body: "" } }, { record: "Note", move: "drop" }]);
+  const [mayWrite, mayDrop] = asked.map((a) => a.allowed || a.code !== "not_allowed");
+  $("new").hidden = !mayWrite;
+
+  const fail = (error) => { $("error").textContent = error.why ?? "That did not work."; $("error").hidden = false; };
+  // Moves are made one after the other, so that a note is written before it is revised.
+  let last = Promise.resolve();
+  const act = (work) => {
+    $("error").hidden = true;
+    last = last.then(work).catch(fail);
+    return last;
+  };
+
+  let rows = [];
+  let current = null;   // the note that is open
+  let editing = false;
+  let dirty = false;    // what is typed is not saved yet
+  let seen = null;      // the position of the open note that the form was last filled from, once it was
+  let draft = null;     // a new note that nothing was typed into yet: { id, written }. Nobody else sees it.
+  let timer = null;
+  const form = $("write");
+  const wide = matchMedia("(min-width: 721px)");
+  const blank = (id) => ({ id, position: 0, fields: { status: "Kept", title: "", body: "", edited_by: me.viewer.id, updated: Date.now() } });
+  const row = () => rows.find((r) => r.id === current) ?? (draft?.id === current ? blank(current) : null);
+
+  // ---- Somebody else writing in the note that is being written here. The later save replaces the earlier one,
+  // so both are told for as long as the other goes on saving, whatever else the status line says.
+  let also = null;      // { note, who, timer }
+  function meet(note) {
+    clearTimeout(also?.timer);
+    also = { note: note.id, who: note.fields.edited_by, timer: setTimeout(() => { also = null; draw(); }, 30_000) };
+  }
+
+  // ---- Writing. What is typed is saved a moment after the typing stops, and everybody who has the note open
+  // sees it then.
+  function save() {
+    clearTimeout(timer);
+    const note = row();
+    if (!dirty || !note) return last;
+    dirty = false;
+    // A note has a title. With none typed it keeps the one it had, so that the text is never lost for want of one.
+    const title = form.title.value.trim() || note.fields.title || "Untitled note";
+    const body = form.body.value;
+    $("state").textContent = "Saving…";
+    const stamp = { title, body, edited_by: me.viewer.id, updated: Date.now() };
+    // A new note is written with the first thing typed into it, and revised from then on.
+    const fresh = draft?.id === note.id && !draft.written;
+    if (fresh) draft.written = true;
+    return act(() => (fresh
+      ? molten.move("Note", note.id, "write", { title, body }, { optimistic: { status: "Kept", ...stamp, created: stamp.updated } })
+      : molten.move("Note", note.id, "revise", { title, body }, { optimistic: (f) => ({ ...f, ...stamp }) })))
+      .then(() => { if (!dirty && editing) $("state").textContent = "Saved"; });
+  }
+  form.addEventListener("input", () => {
+    dirty = true;
+    $("state").textContent = "";
+    clearTimeout(timer);
+    timer = setTimeout(save, 700);
+  });
+  form.addEventListener("submit", (event) => { event.preventDefault(); save(); });
+
+  function fill(note) {
+    form.title.value = note.fields.title;
+    // Setting a text that somebody types in moves their cursor to its end, so it is put back.
+    const { selectionStart, selectionEnd } = form.body;
+    form.body.value = note.fields.body;
+    if (document.activeElement === form.body) form.body.setSelectionRange(selectionStart, selectionEnd);
+    seen = note.position;
+  }
+
+  function show(id, { edit = false } = {}) {
+    save();
+    if (draft && draft.id !== id) draft = null;
+    current = id;
+    editing = edit;
+    dirty = false;
+    seen = null;
+    met = 0;
+    $("state").textContent = "";
+    $("error").hidden = true;
+    draw();
+  }
+
+  $("new").onclick = () => {
+    // Nothing is written yet: the note is there for everyone with the first thing typed into it, and a press
+    // by mistake leaves nothing behind.
+    save();
+    draft = { id: molten.newId(), written: false };
+    show(draft.id, { edit: true });
+    form.title.focus();
+  };
+  $("edit").onclick = () => {
+    // Done with a new note that nothing was typed into: there is no note.
+    if (editing) return show(draft && !draft.written && !dirty ? null : current);
+    show(current, { edit: true });
+    form.body.focus();
+  };
+  $("back").onclick = () => show(null);
+  $("drop").onclick = () => {
+    const note = row();
+    if (!note || !confirm(`Delete "${note.fields.title}"? It is gone for everyone.`)) return;
+    dirty = false;
+    act(() => molten.move("Note", note.id, "drop", {}, { optimistic: (f) => ({ ...f, status: "Dropped" }) }));
+    show(null);
+  };
+
+  /** Tick or untick the thing to tick on one line of a note, from where the note is read. */
+  function tick(note, line) {
+    const lines = note.fields.body.split("\n");
+    lines[line] = lines[line].replace(/\[([ xX])\]/, (_, mark) => (mark === " " ? "[x]" : "[ ]"));
+    const body = lines.join("\n");
+    act(() => molten.move("Note", note.id, "revise", { title: note.fields.title, body }, { optimistic: (f) => ({ ...f, body, edited_by: me.viewer.id, updated: Date.now() }) }));
+  }
+
+  let met = 0;          // the position of the open note that was last looked at for somebody else's writing
+  function draw() {
+    const kept = rows.filter((r) => r.fields.status === "Kept").sort((a, b) => b.fields.updated - a.fields.updated);
+    // Beside the list there is always a note, if there is one. On a narrow screen the list comes first.
+    if (draft?.id !== current && !kept.some((r) => r.id === current)) { current = wide.matches && kept.length > 0 ? kept[0].id : null; editing = false; dirty = false; seen = null; met = 0; }
+    document.querySelector("main").dataset.view = current ? "note" : "list";
+
+    $("list").replaceChildren(...kept.map((note) => {
+      const pick = el("button", { type: "button", className: "pick", onclick: () => show(note.id) },
+        el("span", { className: "title" }, note.fields.title), el("small", {}, `${nameOf(note.fields.edited_by)} · ${ago(note.fields.updated)}`));
+      const li = el("li", {}, pick);
+      li.dataset.note = note.fields.title;
+      li.setAttribute("aria-selected", String(note.id === current));
+      if (note.pending) li.dataset.pending = "";
+      return li;
+    }));
+    $("none").hidden = kept.length > 0;
+    $("none").textContent = mayWrite ? "No notes yet. Write the first one." : "No notes yet.";
+
+    const note = row();
+    $("note").hidden = !note;
+    $("nothing").hidden = !!note || kept.length === 0;
+    if (!note) return;
+    $("edit").hidden = !mayWrite;
+    $("edit").textContent = editing ? "Done" : "Edit";
+    $("edit").classList.toggle("primary", editing);
+    $("drop").hidden = !mayDrop || editing;
+    $("read").hidden = editing;
+    form.hidden = !editing;
+    if (editing) {
+      // What somebody else wrote goes into the form while nothing unsaved is in it. Otherwise what is typed here
+      // stays and is what is saved next, and a line says so.
+      const first = seen === null;
+      const theirs = !first && !note.pending && note.position > met && note.fields.edited_by !== me.viewer.id;
+      if (theirs) meet(note);
+      met = Math.max(met, note.position);
+      if (first || (!dirty && !note.pending && note.position !== seen)) fill(note);
+    }
+    const other = editing && also?.note === note.id ? me.people[also.who]?.name ?? "Somebody" : null;
+    $("also").hidden = !other;
+    $("also").textContent = other ? `${other} is writing in this note too. Whoever saves last replaces what the other wrote.` : "";
+    if (!editing) {
+      $("title").textContent = note.fields.title;
+      $("by").textContent = `Last edited by ${nameOf(note.fields.edited_by)}, ${ago(note.fields.updated)}`;
+      $("body").replaceChildren(...(note.fields.body.trim() ? markdown(note.fields.body, mayWrite && !note.pending ? (line) => tick(note, line) : null) : [el("p", { className: "quiet" }, "Nothing is written here yet.")]));
+    }
+  }
+
+  molten.watch("Note", async (now) => {
+    rows = now;
+    // Somebody who joined the forge after this page was opened: ask who is here again.
+    if (rows.some((r) => !me.people[r.fields.edited_by])) me = await molten.who().catch(() => me);
+    draw();
+  });
+  wide.addEventListener("change", draw);
+  // "3 min ago" goes on counting.
+  setInterval(() => { if (!editing) draw(); }, 60_000);
+  // What is typed and not saved yet is saved when the page is left.
+  addEventListener("pagehide", save);
+})();
+</script>
+</body>
+</html>

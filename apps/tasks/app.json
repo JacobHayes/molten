@@ -1,0 +1,12 @@
+{
+  "template": true,
+  "title": "Tasks",
+  "summary": "A task board for the forge: to do, doing and done, and whose each task is.",
+  "wide": false,
+  "fills": null,
+  "source": "tasks.blood",
+  "pages": [
+    { "name": null, "file": "page.html" },
+    { "name": "mine", "title": "My tasks", "kind": "widget", "file": "widget.html" }
+  ]
+}

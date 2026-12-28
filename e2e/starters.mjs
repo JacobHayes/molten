@@ -1,0 +1,314 @@
+// The starter apps (`apps/tasks`, `apps/notes`, `apps/polls`), from a fresh install, in real browsers without a
+// head: an admin installs each from the catalog, and three people of the forge, an admin, a participant and a
+// viewer, use them at the same time.
+//
+//   node e2e/starters.mjs
+//
+// MOLTEN_STARTERS_PORT says which four ports the stack has. With MOLTEN_STARTERS_SHOTS, a folder, it also leaves
+// pictures of every screen there, in the light and in the dark, on a desktop and on a phone. Pictures of a failure
+// land in .molten/e2e.
+import assert from "node:assert/strict";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { BUILT_IN, compile } from "../shell/js/theme.js";
+import { invite, open, root, start } from "./lib.mjs";
+
+const failures = join(root, ".molten/e2e");
+mkdirSync(failures, { recursive: true });
+const { stack, stop, person, browser, record } = await start(Number(process.env.MOLTEN_STARTERS_PORT ?? 18062));
+const step = (text) => console.log(`ok  ${text}`);
+
+const stage = (page) => page.frameLocator("main.stage iframe");
+const shots = process.env.MOLTEN_STARTERS_SHOTS;
+if (shots) mkdirSync(shots, { recursive: true });
+/** A picture of what somebody has on their screen at this moment, when pictures are asked for. */
+const snap = async (page, name) => { if (shots) await page.screenshot({ path: join(shots, `moment-${name}.png`) }); };
+const PHONE = { viewport: { width: 390, height: 780 }, isMobile: true, hasTouch: true };
+
+async function joins(link, name, options) {
+  const page = await person(options);
+  await page.goto(link);
+  await page.getByLabel("Your name").fill(name);
+  await page.getByRole("button", { name: "Join" }).click();
+  await page.locator(".person", { hasText: `${name} (you)` }).waitFor();
+  return page;
+}
+async function until(what, look, ms = 10_000) {
+  for (const end = Date.now() + ms; ;) {
+    if (await look()) return;
+    if (Date.now() > end) throw new Error(`this did not happen: ${what}`);
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
+/** The id of the first record of a type, as the app's page that is open reads it. */
+const firstOf = (page, record) => stage(page).locator("body").evaluate((_, name) => molten.list(name).then((rows) => rows[0].id), record);
+/** A move made past the buttons of the app's page that somebody has open: the status it was refused with, or 0. */
+const tried = (page, record, move, input, id) => stage(page).locator("body").evaluate(
+  (_, said) => molten.move(said.record, said.id ?? molten.newId(), said.move, said.input).then(() => 0, (error) => error.status),
+  { record, move, input, id });
+/** Whether the node refuses that move to them for who they are. */
+const refused = async (...move) => (await tried(...move)) === 403;
+/** The colour a theme has for something, as a browser says a colour. */
+const shade = (scheme, name) => {
+  const hex = compile(BUILT_IN.graticule)[scheme][name];
+  return `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(", ")})`;
+};
+
+try {
+  // ---- An admin, a participant and a viewer, and the three apps from the catalog
+  const ada = await person();
+  await ada.goto(stack.ownerLink);
+  await ada.getByLabel("Your name").fill("Ada");
+  await ada.getByLabel("Your first forge").fill("Hayes house");
+  await ada.getByRole("button", { name: "Set up" }).click();
+  await ada.locator(".person", { hasText: "Ada" }).waitFor();
+  const forge = new URL(ada.url()).hash.split("/")[2];
+  const app = (template) => `${template}_${forge}`;
+  const openApp = async (page, template) => {
+    await open(page);
+    await page.locator(`[data-app="${app(template)}"]`).getByRole("link", { name: "Open" }).click();
+    await stage(page).locator("h1").waitFor();
+  };
+  const widget = (page, template, name) => page.frameLocator(`[data-widget="${app(template)}/${name}"] iframe`);
+
+  await open(ada, "manage");
+  for (const title of ["Tasks", "Notes", "Polls"]) {
+    await ada.getByRole("button", { name: `Install ${title}` }).click();
+    await ada.locator(`[data-template="${title.toLowerCase()}"][data-state="installed"]`).waitFor();
+  }
+  await open(ada);
+  for (const [template, name] of [["tasks", "mine"], ["notes", "recent"], ["polls", "open"]]) await ada.locator(`[data-widget="${app(template)}/${name}"]`).waitFor();
+  step("an admin installs the three starter apps from the catalog, and each has a tile and a widget on the home screen");
+
+  // Bo is on a phone.
+  const bo = await joins(await invite(ada, "participant"), "Bo", { ...PHONE, colorScheme: "dark" });
+  const cy = await joins(await invite(ada, "viewer"), "Cy", { colorScheme: "dark" });
+
+  // ---- Tasks
+  for (const page of [ada, bo, cy]) await openApp(page, "tasks");
+  const task = (page, title) => stage(page).locator(`[data-task="${title}"]`);
+  const column = (page, status) => stage(page).locator(`[data-column="${status}"]`);
+  const add = async (page, title) => {
+    await stage(page).getByLabel("A new task").fill(title);
+    await stage(page).getByRole("button", { name: "Add", exact: true }).click();
+  };
+  await add(ada, "Paint the fence");
+  await add(bo, "Book the van");
+  for (const page of [ada, bo, cy]) for (const title of ["Paint the fence", "Book the van"]) await column(page, "Todo").locator(`[data-task="${title}"]`).waitFor();
+  step("a task that an admin or a participant adds is on everyone's board at once");
+
+  // A participant takes a task and moves it by tapping, on a phone, where one column shows at a time.
+  assert.equal(await column(bo, "Doing").isVisible(), false, "a phone shows one column at a time");
+  await task(bo, "Book the van").getByRole("button", { name: "Book the van" }).click();
+  await task(bo, "Book the van").getByRole("button", { name: "Take it" }).click();
+  await task(ada, "Book the van").getByText("Bo", { exact: true }).waitFor();
+  await task(bo, "Book the van").getByRole("group", { name: "Move to" }).getByRole("button", { name: "Doing" }).click();
+  await column(ada, "Doing").locator('[data-task="Book the van"]').waitFor();
+  // The phone's one column is now the one the task went to, so it is still in sight.
+  await column(bo, "Doing").locator('[data-task="Book the van"]').waitFor();
+  assert.equal(await column(bo, "Todo").isVisible(), false);
+  await snap(bo, "tasks-phone-moved");
+  step("a participant on a phone takes a task and moves it with a tap: the phone follows it, and it moves on the admin's board");
+
+  // An admin drags between columns, and hands a task to somebody.
+  await task(ada, "Paint the fence").dragTo(column(ada, "Doing"));
+  await column(cy, "Doing").locator('[data-task="Paint the fence"]').waitFor();
+  await task(ada, "Paint the fence").getByRole("button", { name: "Paint the fence" }).click();
+  await task(ada, "Paint the fence").getByLabel("Whose it is").selectOption({ label: "Bo" });
+  await task(cy, "Paint the fence").getByText("Bo", { exact: true }).waitFor();
+  await task(ada, "Book the van").dragTo(column(ada, "Done"));
+  await column(cy, "Done").locator('[data-task="Book the van"]').waitFor();
+  step("an admin drags a task from column to column and hands one to somebody, and a viewer watches it happen");
+
+  // Taking a task off the board is for everyone at once, and can be undone: it comes back as it was.
+  await task(ada, "Book the van").getByRole("button", { name: "Book the van" }).click();
+  await task(ada, "Book the van").getByRole("button", { name: "Take off the board" }).click();
+  await task(cy, "Book the van").waitFor({ state: "detached" });
+  await snap(ada, "tasks-undo");
+  await stage(ada).getByRole("button", { name: "Undo" }).click();
+  await column(cy, "Done").locator('[data-task="Book the van"]').getByText("Bo", { exact: true }).waitFor();
+  assert.equal(await stage(ada).getByRole("button", { name: "Undo" }).isVisible(), false);
+  // An admin takes a task with one press too, and lets go of it.
+  await task(ada, "Book the van").getByRole("button", { name: "Take it" }).click();
+  await task(cy, "Book the van").getByText("Ada", { exact: true }).waitFor();
+  await task(ada, "Book the van").getByLabel("Whose it is").selectOption({ label: "Bo" });
+  await task(cy, "Book the van").getByText("Bo", { exact: true }).waitFor();
+  step("a task taken off the board is gone for everyone, and Undo puts it back in its column, still whose it was");
+
+  // The widget of what is yours, on the home screen.
+  await open(bo);
+  const mine = widget(bo, "tasks", "mine");
+  await mine.locator('[data-task="Paint the fence"]').waitFor();
+  assert.equal(await mine.locator('[data-task="Book the van"]').count(), 0, "what is done is no longer on the list of what is yours to do");
+  await mine.getByRole("button", { name: "Finish Paint the fence" }).click();
+  await column(ada, "Done").locator('[data-task="Paint the fence"]').waitFor();
+  await mine.locator('[data-task="Paint the fence"]').waitFor({ state: "detached" });
+  step("the home screen lists what is yours, and ticking it there finishes it on the board");
+
+  // A viewer watches and changes nothing.
+  assert.equal(await stage(cy).getByLabel("A new task").isVisible(), false, "a viewer is offered no way to add a task");
+  assert.equal(await task(cy, "Paint the fence").getByRole("button").count(), 0, "nor anything to press on one");
+  assert.ok(await stage(cy).locator("#watching").isVisible(), "and is told that they are watching");
+  await snap(cy, "tasks-viewer");
+  assert.equal(await stage(ada).locator("#watching").isVisible(), false);
+  assert.ok(await refused(cy, "Task", "add", { title: "Sneaked in" }), "and the node refuses a viewer who tries all the same");
+  await openApp(bo, "tasks");
+  await task(bo, "Paint the fence").waitFor({ state: "attached" });
+  assert.ok(await refused(bo, "Task", "assign", { to: null }, await firstOf(bo, "Task")), "a participant hands a task to nobody but themselves");
+  step("a viewer only watches the board, and a participant cannot hand tasks out: the node says so, not just the page");
+
+  // ---- Notes
+  for (const page of [ada, bo, cy]) await openApp(page, "notes");
+  await stage(ada).getByRole("button", { name: "New note" }).click();
+  await stage(ada).getByLabel("Title").waitFor();
+  // A new note is nobody else's business until something is typed into it. One that is left empty never was.
+  await stage(ada).getByRole("button", { name: "Done" }).click();
+  await stage(ada).getByRole("button", { name: "New note" }).click();
+  await ada.waitForTimeout(1200);
+  assert.equal(await stage(cy).locator("[data-note]").count(), 0, "pressing New note writes nothing yet");
+  await stage(ada).getByLabel("Title").fill("Trip plan");
+  await stage(ada).getByLabel("Text, in Markdown").fill("We leave **Friday**.\n\n- [ ] pack\n- [x] book\n\n<img src=x onerror=\"document.title='broken'\">");
+  const noteRow = (page, title) => stage(page).locator(`[data-note="${title}"]`);
+  // Cy has the list beside the note that is open, and is looking at it as it is written.
+  await noteRow(cy, "Trip plan").waitFor();
+  const read = (page) => stage(page).locator("#body");
+  await read(cy).locator("strong", { hasText: "Friday" }).waitFor();
+  assert.equal(await read(cy).locator("input[type=checkbox]").count(), 2, "Markdown is drawn: a list of things to tick is one");
+  assert.equal(await read(cy).locator("img").count(), 0, "and what a note says is never read as HTML");
+  assert.equal(await stage(cy).getByRole("button", { name: "Edit" }).isVisible(), false, "a viewer reads a note and is offered no way to change it");
+  step("a note is on a viewer's screen, drawn from its Markdown, while an admin is still writing it");
+
+  // Bo, on a phone, picks it from the list and changes it.
+  await noteRow(bo, "Trip plan").getByRole("button").click();
+  await stage(bo).getByRole("button", { name: "Edit" }).click();
+  const long = `const where = "${"somewhere-far-away-".repeat(12)}";`;
+  await stage(bo).getByLabel("Text, in Markdown").fill(`We leave *Saturday* now.\n\n- [ ] pack\n\n\`\`\`\n${long}\n\`\`\`\n\n| who | brings |\n|---|---|\n| Bo | the van |\n`);
+  await read(cy).locator("em", { hasText: "Saturday" }).waitFor();
+  await stage(cy).getByText("Last edited by Bo").waitFor();
+  await read(cy).locator("td", { hasText: "the van" }).waitFor();
+  // Ada is in the same note. She is told that somebody else is writing in it.
+  await stage(ada).locator("#also", { hasText: "Bo" }).waitFor();
+  await snap(ada, "notes-both-writing");
+  await snap(bo, "notes-phone-writing");
+  // Ada still has the note open to write in, and has typed nothing since: what Bo wrote is in her form.
+  await until("what somebody else wrote comes into an open form that has nothing unsaved in it", async () => (await stage(ada).getByLabel("Text, in Markdown").inputValue()).includes("Saturday"));
+  // A note with its title rubbed out keeps the title it had, and the text typed with it is not lost.
+  await stage(bo).getByLabel("Title").fill("");
+  await stage(bo).getByLabel("Text, in Markdown").pressSequentially("Bring a map. ");
+  await stage(bo).getByRole("button", { name: "Done" }).click();
+  await read(cy).getByText("Bring a map.").waitFor();
+  assert.equal(await stage(cy).locator("#title").textContent(), "Trip plan");
+  // Whoever may write ticks a thing off where the note is read.
+  await read(bo).locator("input[type=checkbox]").check();
+  await read(cy).locator("input[type=checkbox]:checked").waitFor();
+  assert.ok(await read(cy).locator("input[type=checkbox]").isDisabled(), "a viewer ticks nothing");
+  await stage(bo).getByRole("button", { name: "← Notes" }).click();
+  await noteRow(bo, "Trip plan").waitFor();
+  assert.ok(await refused(cy, "Note", "write", { title: "Sneaked in", body: "" }), "the node refuses a viewer who writes a note");
+  await open(cy);
+  await widget(cy, "notes", "recent").locator('[data-note="Trip plan"]').waitFor();
+  step("a participant on a phone changes the note, everyone who has it open reads the change, and it says who made it");
+
+  // ---- Polls
+  for (const page of [ada, bo, cy]) await openApp(page, "polls");
+  const LONG = `https://example.com/${"a-long-way-round-".repeat(2)}`;
+  await stage(bo).getByRole("button", { name: "Ask something" }).click();
+  await stage(bo).getByLabel("The question").fill("Where do we eat?");
+  await stage(bo).getByLabel("Answer 1").fill("Thai");
+  await stage(bo).getByLabel("Answer 2").fill("thai");
+  await stage(bo).getByRole("button", { name: "Ask", exact: true }).click();
+  await stage(bo).getByRole("alert").waitFor();
+  assert.equal(await stage(ada).locator("[data-poll]").count(), 0, "a poll with the same answer twice is not asked");
+  await snap(bo, "polls-phone-same-answer");
+  await stage(bo).getByLabel("Answer 2").fill("Pizza");
+  await stage(bo).getByRole("button", { name: "Add an answer" }).click();
+  await stage(bo).getByLabel("Answer 3").fill("At home");
+  await stage(bo).getByRole("button", { name: "Add an answer" }).click();
+  await stage(bo).getByLabel("Answer 4").fill(LONG);
+  await stage(bo).getByRole("button", { name: "Ask", exact: true }).click();
+  const option = (page, what) => stage(page).locator(`[data-poll="Where do we eat?"] [data-option="${what}"]`);
+  const count = (page, what) => option(page, what).locator(".num");
+  const counts = async (page, want) => {
+    for (const [what, n] of Object.entries(want)) await count(page, what).filter({ hasText: new RegExp(`^${n}$`) }).waitFor();
+  };
+  for (const page of [ada, bo, cy]) await option(page, "At home").waitFor();
+  await option(ada, "Thai").click();
+  await option(bo, "Pizza").click();
+  for (const page of [ada, bo, cy]) await counts(page, { Thai: 1, Pizza: 1, "At home": 0 });
+  // A second pick moves the first: nobody has two.
+  await option(ada, "Pizza").click();
+  for (const page of [ada, bo, cy]) await counts(page, { Thai: 0, Pizza: 2, "At home": 0 });
+  assert.equal(await option(ada, "Pizza").getAttribute("aria-pressed"), "true", "your own pick is marked");
+  assert.equal(await option(cy, "Pizza").getAttribute("aria-pressed"), "false");
+  const bars = () => stage(cy).locator('[data-poll="Where do we eat?"] [data-option]').evaluateAll((all) => all.map((b) => parseFloat(getComputedStyle(b, "::before").width) / b.offsetWidth));
+  await until("the bars are as long as the picks are many", async () => { const [thai, pizza] = await bars(); return pizza > 0.9 && thai < 0.1; });
+  step("people pick an answer each, a second pick moves the first, and the bars move on every screen");
+
+  assert.ok(await option(cy, "Thai").isDisabled(), "a viewer watches a poll and picks nothing");
+  const pollId = await firstOf(cy, "Poll");
+  assert.ok(await refused(cy, "Poll", "vote", { choice: 0 }, pollId), "and the node refuses a viewer's pick");
+  assert.ok(await refused(cy, "Poll", "close", {}, pollId), "and a viewer closes nothing");
+  // The home screen has the open poll, and takes a pick.
+  await open(ada);
+  const glance = widget(ada, "polls", "open");
+  await glance.getByText("Where do we eat?").waitFor();
+  await glance.locator('[data-option="At home"]').click();
+  await counts(bo, { Pizza: 1, "At home": 1 });
+  // Whoever asked closes it, as a participant.
+  await stage(bo).locator('[data-poll="Where do we eat?"]').getByRole("button", { name: "Close" }).click();
+  await stage(cy).locator('[data-poll="Where do we eat?"][data-status="Closed"]').waitFor();
+  await glance.locator('[data-option="At home"]:disabled').waitFor();
+  await openApp(ada, "polls");
+  assert.notEqual(await tried(ada, "Poll", "vote", { choice: 0 }, pollId), 0, "a closed poll takes no more picks, from anyone");
+  await counts(ada, { Thai: 0, Pizza: 1, "At home": 1 });
+  step("the home screen takes a pick, whoever asked closes the poll, and it then stands as it was for everyone");
+
+  // ---- The look: every page is drawn from the theme's names, in the light and in the dark
+  const storage = await ada.context().storageState();
+  const home = `${stack.url.gateway}/apps/molten/ui/#/f/${forge}`;
+  const SIZES = { desktop: { viewport: { width: 1180, height: 820 } }, phone: PHONE };
+  for (const scheme of ["light", "dark"]) {
+    for (const [size, options] of Object.entries(SIZES)) {
+      const context = await browser.newContext({ storageState: storage, colorScheme: scheme, deviceScaleFactor: shots ? 2 : 1, ...options });
+      const page = await context.newPage();
+      page.setDefaultTimeout(15_000);
+      const picture = async (name) => { if (shots) { await page.evaluate(() => document.fonts.ready); await page.waitForTimeout(400); await page.screenshot({ path: join(shots, `${name}-${size}-${scheme}.png`), fullPage: true }); } };
+      await page.goto(home);
+      await widget(page, "polls", "open").getByText("Where do we eat?").waitFor();
+      await widget(page, "tasks", "mine").locator("#count").filter({ hasText: /\d/ }).waitFor();
+      await widget(page, "notes", "recent").locator('[data-note="Trip plan"]').waitFor();
+      for (const [template, name] of [["tasks", "mine"], ["notes", "recent"], ["polls", "open"]]) {
+        assert.ok(await widget(page, template, name).locator("html").evaluate((html) => html.scrollWidth <= html.clientWidth), `the ${template} widget fits its frame on a ${size}`);
+      }
+      await picture("home");
+      for (const [template, drawn, name] of [["tasks", ".task", "color-surface"], ["notes", "#note", "color-surface"], ["polls", ".poll", "color-surface"]]) {
+        await page.goto(`${home}/${app(template)}`);
+        const shown = stage(page).locator(drawn).first();
+        if (template === "notes" && size === "phone") await stage(page).locator('[data-note="Trip plan"]').getByRole("button").click();
+        if (template === "tasks" && size === "phone") await stage(page).getByRole("group", { name: "Column to show" }).getByRole("button", { name: /^Done/ }).click();
+        await shown.waitFor();
+        const want = `${shade(scheme, name)} ${shade(scheme, "color-text")}`;
+        const look = () => shown.evaluate((node) => `${getComputedStyle(node).backgroundColor} ${getComputedStyle(node).color}`);
+        for (let i = 0; i < 100 && (await look()) !== want; i++) await page.waitForTimeout(50);
+        assert.equal(await look(), want, `${template} is drawn with the theme's own colours in the ${scheme}, on a ${size}`);
+        assert.ok(await stage(page).locator("html").evaluate((html) => html.scrollWidth <= html.clientWidth), `${template} fits the width of a ${size}`);
+        assert.ok(await shown.evaluate((node) => node.scrollWidth <= node.clientWidth), `nothing in ${template} spills out of its box on a ${size}`);
+        await picture(template);
+        if (template === "tasks") {
+          await stage(page).locator(".face").first().click();
+          await picture("tasks-open");
+        }
+      }
+      await context.close();
+    }
+  }
+  step("each app is drawn with the theme's colours in the light and in the dark, and fits a desktop and a phone");
+
+  for (const page of [ada, bo, cy]) assert.deepEqual(page.failures.map(String), [], "no page threw anything");
+  console.log("\nThe starter apps work.");
+} catch (error) {
+  console.error(`\nIt failed. What each page showed is in ${await record(failures, error).catch(() => "nothing: it could not be written")}`);
+  throw error;
+} finally {
+  await stop();
+}

@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Latest poll</title>
+<link rel="stylesheet" href="/apps/molten/ui/page.css">
+<style>
+  body { background: transparent; padding: var(--space-2) var(--space-3) var(--space-3); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
+  #question { font-weight: 600; overflow-wrap: anywhere; }
+  .options { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1); }
+  .option .what { min-width: 0; overflow-wrap: anywhere; }
+  .options:empty { display: none; }
+  .option { position: relative; width: 100%; justify-content: space-between; text-align: left; white-space: normal; font-weight: 400;
+    overflow: hidden; background: var(--color-surface); border-color: var(--color-border); }
+  .option::before { content: ""; position: absolute; inset: 0 auto 0 0; width: var(--share, 0%); background: var(--color-tint);
+    transition: width var(--motion-duration) var(--motion-easing); }
+  .option > * { position: relative; }
+  .option:disabled { opacity: 1; }
+  .option:disabled:hover { border-color: var(--color-border); background: var(--color-surface); }
+  .option[aria-pressed="true"] { border-color: var(--color-accent); box-shadow: inset 3px 0 0 var(--color-accent); }
+  .option[aria-pressed="true"] .what::after { content: " ✓"; }
+  [data-status="Closed"] .option::before { background: var(--color-band); }
+</style>
+</head>
+<body>
+<p id="question" hidden></p>
+<ul class="options" id="options"></ul>
+<p class="quiet" id="foot"></p>
+<script src="/apps/molten/ui/bridge.js"></script>
+<script>
+(async () => {
+  const $ = (id) => document.getElementById(id);
+  const me = await molten.ready;
+  const [vote] = await molten.can([{ record: "Poll", move: "vote", input: { choice: 0 } }]);
+  const mayVote = vote.allowed || vote.code !== "not_allowed";
+
+  const pick = (row, choice) => (row.fields.votes[me.viewer.id] === choice
+    ? molten.move("Poll", row.id, "unvote", {}, { optimistic: (f) => { const { [me.viewer.id]: mine, ...votes } = f.votes; return { ...f, votes }; } })
+    : molten.move("Poll", row.id, "vote", { choice }, { optimistic: (f) => ({ ...f, votes: { ...f.votes, [me.viewer.id]: choice } }) })).catch(() => {});
+
+  let shown = null;  // the id of the poll whose answers are on the screen
+  let row = null;
+  molten.watch("Poll", (rows) => {
+    const newest = (status) => rows.filter((r) => r.fields.status === status).sort((a, b) => b.fields.created - a.fields.created);
+    const open = newest("Open");
+    // The newest poll that is open. With none open, how the last one came out.
+    row = open[0] ?? newest("Closed")[0] ?? null;
+    $("question").hidden = !row;
+    if (row?.id !== shown) {
+      // Another poll than before: its answers are made anew. For the same one only the bars move.
+      shown = row?.id ?? null;
+      $("options").replaceChildren(...(row?.fields.options ?? []).map((what, choice) => {
+        const button = Object.assign(document.createElement("button"), { className: "option", onclick: () => pick(row, choice) });
+        button.dataset.option = what;
+        button.append(Object.assign(document.createElement("span"), { className: "what", textContent: what }), Object.assign(document.createElement("span"), { className: "num" }));
+        const li = document.createElement("li");
+        li.append(button);
+        return li;
+      }));
+    }
+    if (row) {
+      const { status, question, votes } = row.fields;
+      const total = Object.keys(votes).length;
+      document.body.dataset.status = status;
+      $("question").textContent = question;
+      [...$("options").querySelectorAll("button")].forEach((button, choice) => {
+        const count = Object.values(votes).filter((v) => v === choice).length;
+        button.style.setProperty("--share", `${total > 0 ? Math.round((count / total) * 100) : 0}%`);
+        button.lastChild.textContent = count;
+        button.setAttribute("aria-pressed", String(votes[me.viewer.id] === choice));
+        button.disabled = status !== "Open" || !mayVote || !!row.pending;
+      });
+    }
+    $("foot").textContent = !row ? "No poll yet." : open.length === 0 ? "Closed. No poll is open." : open.length > 1 ? `and ${open.length - 1} more open` : "";
+    $("foot").hidden = $("foot").textContent === "";
+    molten.resize(document.body.offsetHeight);
+  });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,12 @@
+{
+  "template": true,
+  "title": "Notes",
+  "summary": "Notes the forge keeps together, written in Markdown.",
+  "wide": false,
+  "fills": null,
+  "source": "notes.blood",
+  "pages": [
+    { "name": null, "file": "page.html" },
+    { "name": "recent", "title": "Recent notes", "kind": "widget", "file": "widget.html" }
+  ]
+}

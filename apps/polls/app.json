@@ -1,0 +1,12 @@
+{
+  "template": true,
+  "title": "Polls",
+  "summary": "Quick polls: a question, a few answers, one pick each, and bars that move as people pick.",
+  "wide": false,
+  "fills": null,
+  "source": "polls.blood",
+  "pages": [
+    { "name": null, "file": "page.html" },
+    { "name": "open", "title": "Latest poll", "kind": "widget", "file": "widget.html" }
+  ]
+}

@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Polls</title>
+<link rel="stylesheet" href="/apps/molten/ui/page.css">
+<style>
+  body { background: var(--color-ground); }
+  main { width: min(680px, 100%); margin: 0 auto; padding: var(--space-5) var(--gap); display: grid; gap: var(--space-4); }
+  main > header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
+  .stack { display: grid; gap: var(--space-3); }
+  .stack:empty { display: none; }
+  #ask { display: grid; gap: var(--space-3); }
+  #answers { display: grid; gap: var(--space-2); }
+  #ask .row { align-items: center; }
+
+  .poll { display: grid; gap: var(--space-3); }
+  .poll[data-pending] { opacity: 0.55; }
+  .poll > .label { margin-bottom: 0; }
+  .question { font-size: 1.15rem; text-transform: none; letter-spacing: 0; overflow-wrap: anywhere; }
+  .options { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2); }
+  /* An answer is a button with its bar behind what it says. `--share` is how much of the picks it has. */
+  .option { position: relative; width: 100%; min-height: var(--touch-target); justify-content: space-between; text-align: left;
+    white-space: normal; font-weight: 400; overflow: hidden; background: var(--color-surface); border-color: var(--color-border); }
+  .option::before { content: ""; position: absolute; inset: 0 auto 0 0; width: var(--share, 0%); background: var(--color-tint);
+    transition: width var(--motion-duration) var(--motion-easing); }
+  .option > * { position: relative; }
+  .option .what { overflow-wrap: anywhere; }
+  .option:disabled { opacity: 1; }
+  .option:disabled:hover { border-color: var(--color-border); background: var(--color-surface); }
+  .option[aria-pressed="true"] { border-color: var(--color-accent); box-shadow: inset 3px 0 0 var(--color-accent); }
+  .option[aria-pressed="true"] .what::after { content: " ✓"; }
+  [data-status="Closed"] .option::before { background: var(--color-band); }
+  [data-status="Closed"] .option[data-ahead] { font-weight: 600; border-color: var(--color-edge); }
+  .poll .row { align-items: center; }
+</style>
+</head>
+<body>
+<main>
+  <header><div><h1>Polls</h1><p class="quiet" id="summary"></p></div><button class="primary" id="new" hidden>Ask something</button></header>
+  <form class="panel" id="ask" hidden>
+    <h3 class="label">A new poll</h3>
+    <label>The question<input name="question" maxlength="140" required placeholder="Where do we eat on Friday?"></label>
+    <div id="answers"></div>
+    <div class="row"><button type="button" class="plain" id="another">Add an answer</button><span class="grow"></span><button type="button" id="cancel">Cancel</button><button class="primary">Ask</button></div>
+  </form>
+  <p class="error" id="error" role="alert" hidden></p>
+  <div class="stack" id="open"></div>
+  <p class="empty" id="none" hidden></p>
+  <section class="stack" id="closed-section" hidden><h3 class="label">Closed</h3><div class="stack" id="closed"></div></section>
+</main>
+<script src="/apps/molten/ui/bridge.js"></script>
+<script>
+(async () => {
+  const $ = (id) => document.getElementById(id);
+  /** An element with these properties and children. Text goes in as text, never as HTML. */
+  const el = (tag, props = {}, ...children) => {
+    const node = Object.assign(document.createElement(tag), props);
+    node.append(...children.filter((child) => child !== null && child !== false));
+    return node;
+  };
+
+  let me = await molten.ready;
+  const nameOf = (id) => (id === me.viewer.id ? "you" : me.people[id]?.name ?? "somebody");
+
+  // What this viewer's role lets them do at all. Closing is also for whoever asked, which the record says.
+  const asked = await molten.can([{ record: "Poll", move: "ask", input: { question: "x", options: ["a", "b"] } }, { record: "Poll", move: "vote", input: { choice: 0 } }, { record: "Poll", move: "close" }, { record: "Poll", move: "drop" }]);
+  const [mayAsk, mayVote, mayCloseAny, mayDrop] = asked.map((a) => a.allowed || a.code !== "not_allowed");
+  $("new").hidden = !mayAsk;
+
+  const fail = (error) => { $("error").textContent = error.why ?? "That did not work."; $("error").hidden = false; };
+  const act = (work) => { $("error").hidden = true; work().catch(fail); };
+
+  // ---- Asking
+  const form = $("ask");
+  const answers = () => [...$("answers").querySelectorAll("input")];
+  function answer() {
+    const n = answers().length + 1;
+    const input = el("input", { maxLength: 60, placeholder: n <= 2 ? "An answer" : "Another answer" });
+    input.setAttribute("aria-label", `Answer ${n}`);
+    $("answers").append(input);
+    $("another").hidden = n >= 6;
+    return input;
+  }
+  function asking(open) {
+    form.hidden = !open;
+    $("new").hidden = open || !mayAsk;
+    if (!open) return;
+    form.reset();
+    $("answers").replaceChildren();
+    answer();
+    answer();
+    form.question.focus();
+  }
+  $("new").onclick = () => asking(true);
+  $("cancel").onclick = () => asking(false);
+  $("another").onclick = () => answer().focus();
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const question = form.question.value.trim();
+    const options = answers().map((input) => input.value.trim()).filter(Boolean);
+    if (!question) return;
+    if (options.length < 2) return fail({ why: "A poll has at least two answers to pick from." });
+    if (new Set(options.map((what) => what.toLowerCase())).size < options.length) return fail({ why: "Two of the answers are the same." });
+    asking(false);
+    act(() => molten.move("Poll", molten.newId(), "ask", { question, options }, { optimistic: { status: "Open", question, options, votes: {}, asked_by: me.viewer.id, created: Date.now() } }));
+  });
+
+  // ---- A poll on the screen. It is made once and then kept up to date, so that its bars move.
+  const pick = (row, choice) => act(() => (row.fields.votes[me.viewer.id] === choice
+    ? molten.move("Poll", row.id, "unvote", {}, { optimistic: (f) => { const { [me.viewer.id]: mine, ...votes } = f.votes; return { ...f, votes }; } })
+    : molten.move("Poll", row.id, "vote", { choice }, { optimistic: (f) => ({ ...f, votes: { ...f.votes, [me.viewer.id]: choice } }) })));
+
+  function pollCard(first) {
+    let row = first;
+    const by = el("span");
+    const picks = el("span");
+    const buttons = first.fields.options.map((what, choice) => {
+      const button = el("button", { type: "button", className: "option", onclick: () => pick(row, choice) }, el("span", { className: "what" }, what), el("span", { className: "num" }));
+      button.dataset.option = what;
+      return button;
+    });
+    const hint = el("span", { className: "quiet grow" });
+    const close = el("button", { type: "button", onclick: () => act(() => molten.move("Poll", row.id, "close", {}, { optimistic: (f) => ({ ...f, status: "Closed" }) })) }, "Close");
+    const drop = el("button", { type: "button", className: "plain", onclick: () => confirm(`Delete "${row.fields.question}"? It is gone for everyone.`) && act(() => molten.move("Poll", row.id, "drop", {}, { optimistic: (f) => ({ ...f, status: "Dropped" }) })) }, "Delete");
+    const node = el("article", { className: "panel poll" },
+      el("h3", { className: "label" }, by, picks),
+      el("h2", { className: "question" }, first.fields.question),
+      el("ul", { className: "options" }, ...buttons.map((button) => el("li", {}, button))),
+      el("div", { className: "row" }, hint, close, drop));
+    node.dataset.poll = first.fields.question;
+
+    function update(now) {
+      row = now;
+      const { status, votes, asked_by } = row.fields;
+      const open = status === "Open";
+      const counts = buttons.map((_, choice) => Object.values(votes).filter((v) => v === choice).length);
+      const total = Object.keys(votes).length;
+      const most = Math.max(...counts);
+      node.dataset.status = status;
+      node.toggleAttribute("data-pending", !!row.pending);
+      by.textContent = `Asked by ${nameOf(asked_by)}`;
+      picks.textContent = `${total} ${total === 1 ? "pick" : "picks"}`;
+      buttons.forEach((button, choice) => {
+        button.style.setProperty("--share", `${total > 0 ? Math.round((counts[choice] / total) * 100) : 0}%`);
+        button.lastChild.textContent = counts[choice];
+        button.setAttribute("aria-pressed", String(votes[me.viewer.id] === choice));
+        button.toggleAttribute("data-ahead", most > 0 && counts[choice] === most);
+        button.disabled = !open || !mayVote || !!row.pending;
+      });
+      hint.textContent = !open ? "" : !mayVote ? "You are watching: picking is for participants." : votes[me.viewer.id] === undefined ? "Tap an answer to pick it." : "Tap another to change your pick, or yours to take it back.";
+      close.hidden = !open || !(mayCloseAny || (mayVote && asked_by === me.viewer.id));
+      drop.hidden = !mayDrop;
+    }
+    return { node, update };
+  }
+
+  const cards = new Map(); // id -> { node, update }
+  function fill(list, nodes) {
+    if (nodes.length !== list.children.length || nodes.some((node, i) => list.children[i] !== node)) list.replaceChildren(...nodes);
+  }
+
+  molten.watch("Poll", async (rows) => {
+    // Somebody who joined the forge after this page was opened: ask who is here again.
+    if (rows.some((r) => !me.people[r.fields.asked_by])) me = await molten.who().catch(() => me);
+    const shown = rows.filter((r) => r.fields.status !== "Dropped").sort((a, b) => b.fields.created - a.fields.created);
+    for (const id of cards.keys()) if (!shown.some((r) => r.id === id)) cards.delete(id);
+    const nodes = (status) => shown.filter((r) => r.fields.status === status).map((row) => {
+      const card = cards.get(row.id) ?? cards.set(row.id, pollCard(row)).get(row.id);
+      card.update(row);
+      return card.node;
+    });
+    const open = nodes("Open");
+    const closed = nodes("Closed");
+    fill($("open"), open);
+    fill($("closed"), closed);
+    $("closed-section").hidden = closed.length === 0;
+    $("none").hidden = open.length > 0;
+    $("none").textContent = mayAsk ? "No poll is open. Ask something." : "No poll is open.";
+    $("summary").textContent = `${me.forge.title} · ${open.length} open`;
+  });
+})();
+</script>
+</body>
+</html>

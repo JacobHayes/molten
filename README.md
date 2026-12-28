@@ -220,7 +220,7 @@ marks it too. The run shows which of these happened. This covers single moves
 of an app's records; a refused change to the app itself is only shown.
 
 **Keys for outside services.** An app that calls a service names its key and the address it goes to. An admin
-sets the key under Manage, Secrets: it is sealed in the browser, kept in the node's vault where nothing reads it
+sets the key under Manage, Secrets: it is kept in the node's vault where nothing reads it
 back, and pinned to that address, so a later version of the app cannot send it anywhere else
 ([docs/shell.md](docs/shell.md#secrets)).
 

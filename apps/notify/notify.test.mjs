@@ -1,5 +1,5 @@
-// A key of an app from asking to use, on a real node, gateway, steward and runner: it is set pinned to where it may
-// go, reaches that address and no other, and is set by nobody the app's policy does not let.
+// A key of an app from setting to use, on a real node, gateway, steward and runner: it is set through the gateway
+// as the Secrets screen sets it (`shell/js/secrets.js`), pinned to where it may go, reaches that address and no other, and is set by nobody the app's policy does not let.
 //
 // The node is told to send the app's egress to a server of this test's own, which stands in for ntfy.sh. What a key
 // is pinned to is compared with the address in the app's source, whatever the node was told.
@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { after, before, test } from "node:test";
 import { SYSTEM, startStack } from "../../scripts/dev.mjs";
-import { seal } from "../../runner/sealing.mjs";
+import { declaredIn, setKey as write } from "../../shell/js/secrets.js";
 
 const port = Number(process.env.MOLTEN_TEST_PORT ?? 18034);
 const SERVICE_PORT = Number(process.env.MOLTEN_TEST_SERVICE_PORT ?? 18038);
@@ -47,7 +47,6 @@ async function ask(base, token, method, path, { body, headers = {} } = {}) {
 const system = (token, method, path, body) => ask(stack.url.node, token, method, `/automatons/${SYSTEM}/${path}`, { body });
 const move = (token, record, id, name, input = {}) => system(token, "POST", `${record}('${id}')/App.${name}`, input);
 const read = (token, record, id) => system(token, "GET", `${record}('${id}')`);
-const runner = () => stack.token({ subject: "molten-runner", roles: ["runner"] });
 
 async function until(what, look, ms = 20_000) {
   for (const end = Date.now() + ms; ;) {
@@ -58,15 +57,14 @@ async function until(what, look, ms = 20_000) {
   }
 }
 
-/** Set a key as a browser does: sealed to the runner, with where it may go. Answers with what came of it. */
+/** Set a key as the screen does: through the gateway as that person, with where it may go. Answers why not, or "". */
 async function setKey(who, { key = "ntfy_token", uses, secret = KEY }) {
-  const id = code();
-  const sealing = await until("the runner saying what it offers", async () => (await read(who, "Service", "runner")).fields?.sealing_key);
-  const sealed = await seal(JSON.parse(sealing), secret, id);
-  const asked = await move(who, "SecretWrite", id, "ask", { forge: "home", app, key, uses, sealed });
-  if (asked.http !== 200) return { asked };
-  const fields = await until("the runner's answer", async () => { const now = (await read(who, "SecretWrite", id)).fields; return now.status === "Asked" ? null : now; });
-  return { id, asked, fields };
+  const call = async (method, path, headers, body) => {
+    const said = await ask(stack.url.gateway, who, method, `/api/automatons/${app}/${path}`, { headers, body });
+    if (said.http !== 200) throw { status: said.http, why: said.why };
+    return said;
+  };
+  return write(call, key, uses, secret).then(() => "", (refused) => { assert.ok(refused.why, "a refusal says why"); return refused.why; });
 }
 
 /** The keys the node holds for the app, as the gateway shows them to a person: names and pins. */
@@ -102,44 +100,35 @@ test("an app that names a key is installed, and has none yet", async () => {
 
 test("a key is never set without saying where it may go", async () => {
   for (const uses of ["", " , "]) {
-    const { asked, fields } = await setKey(ada, { uses });
-    assert.ok(asked.http !== 200 || fields.status === "Refused", `"${uses}" names nowhere`);
+    assert.notEqual(await setKey(ada, { uses }), "", `"${uses}" names nowhere`);
   }
   assert.deepEqual(await keys(), []);
 });
 
 test("a key that is pinned to another address is withheld from the app's call", async () => {
-  const { fields } = await setKey(ada, { uses: "https://elsewhere.example" });
-  assert.equal(fields.status, "Written", fields.why);
+  assert.equal(await setKey(ada, { uses: "https://elsewhere.example" }), "");
   assert.deepEqual((await keys()).map((k) => [k.handle, k.for]), [["ntfy_token", "https://elsewhere.example"]]);
   assert.equal((await send(ada, "with a key for elsewhere")).status, "Lost");
   assert.deepEqual(heard, []);
 });
 
-test("a key that is pinned to the address in the app's source reaches it, and nothing of it stays in Molten's records", async () => {
-  const { id, fields } = await setKey(ada, { uses: "https://ntfy.sh" });
-  assert.equal(fields.status, "Written", fields.why);
+test("a key that is pinned to the address in the app's source reaches it, and nothing reads it back", async () => {
+  assert.equal(await setKey(ada, { uses: "https://ntfy.sh" }), "");
   assert.deepEqual((await keys()).map((k) => [k.handle, k.for]), [["ntfy_token", "https://ntfy.sh"]]);
   assert.equal((await send(ada, "hello")).status, "Sent");
   assert.deepEqual(heard, [{ path: "/kitchen", authorization: `Bearer ${KEY}` }]);
 
-  assert.equal((await read(runner(), "SecretWrite", id)).fields.sealed, "", "what was sealed is gone once it is written");
-  assert.equal(fields.sealed, undefined, "whoever asked reads nothing of the key back");
-  assert.equal((await read(bob, "SecretWrite", id)).fields?.key, undefined, "and nobody else reads that it was asked");
   assert.ok(!JSON.stringify(await keys()).includes(KEY));
 });
 
 test("somebody whose role the app's policy does not let sets no key", async () => {
   const before = await keys();
-  const { fields } = await setKey(bob, { uses: "https://ntfy.sh", secret: "an-editors-key" });
-  assert.equal(fields.status, "Refused");
-  assert.ok(fields.why);
+  assert.notEqual(await setKey(bob, { uses: "https://ntfy.sh", secret: "an-editors-key" }), "");
   assert.deepEqual(await keys(), before);
   assert.equal((await send(ada, "still the admin's key")).status, "Sent");
   assert.equal(heard.at(-1).authorization, `Bearer ${KEY}`);
 
-  const outsider = await setKey(stack.token({ subject: "p-eve" }), { uses: "https://ntfy.sh", secret: "an-outsiders-key" });
-  assert.equal(outsider.fields.status, "Refused");
+  assert.notEqual(await setKey(stack.token({ subject: "p-eve" }), { uses: "https://ntfy.sh", secret: "an-outsiders-key" }), "");
   assert.deepEqual(await keys(), before);
 });
 
@@ -154,7 +143,7 @@ test("a new version of the app that would send a pinned key elsewhere is refused
 
 test("a key is replaced, and taken away through the gateway by a person who may", async () => {
   const next = `tk_${code()}`;
-  assert.equal((await setKey(ada, { uses: "https://ntfy.sh", secret: next })).fields.status, "Written");
+  assert.equal(await setKey(ada, { uses: "https://ntfy.sh", secret: next }), "");
   assert.equal((await send(ada, "with the new key")).status, "Sent");
   assert.equal(heard.at(-1).authorization, `Bearer ${next}`);
 
@@ -170,7 +159,20 @@ test("a key is replaced, and taken away through the gateway by a person who may"
 });
 
 test("the template's source says what the Secrets screen reads from it", async () => {
-  const { declaredIn } = await import("../../shell/js/secrets.js");
   const declared = declaredIn(readFileSync(resolve(import.meta.dirname, "notify.blood"), "utf8"));
   assert.deepEqual([...declared], [["ntfy_token", { uses: ["https://ntfy.sh"], ingress: false }]]);
+});
+
+test("a key that the node does not hold pinned as asked is taken away again", async () => {
+  // A node that keeps a key without its pin.
+  const held = new Map();
+  const loose = async (method, path, headers) => {
+    const handle = path.split("/")[1];
+    if (method === "POST") held.set(handle, { handle, version: 1, for: "" });
+    if (method === "DELETE") held.delete(handle);
+    assert.ok(method !== "POST" || headers["x-temper-vault-for"], "no write goes without a pin");
+    return { keys: [...held.values()] };
+  };
+  await assert.rejects(write(loose, "ntfy_token", "https://ntfy.sh", KEY));
+  assert.equal(held.size, 0);
 });

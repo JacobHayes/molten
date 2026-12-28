@@ -1,7 +1,7 @@
 // The Automations app: what a forge does by itself, at a time or again and again. An automation is one person's:
 // "at this time, have the agent do this", or "at this time, make this move". Its clock is a timer of its own record,
 // which the node fires as the owner with whatever the owner holds then. So an owner who may no longer do this here
-// has the firing refused, and a second timer, which goes on whoever armed it, then says so on the record.
+// has the firing refused, and the automaton then says so on the record itself (`blocked`).
 //
 // A firing does nothing by itself: it says that the thing is due. Whoever takes it up (`began`) does it as the
 // owner and says how it went (`settled`): the owner's own browser, or the tender (`tender.mjs`), which is the
@@ -30,8 +30,8 @@
 @temper.statement("permit role(participant) on Automation moves [pause, remove] when is_owner")
 @temper.statement("permit role(editor) on Automation moves [pause, remove] when is_owner")
 @temper.statement("permit role(admin) on Automation moves [pause, remove, approve, decline]")
-// The watch goes on whoever armed it, so that an owner who lost the right is told of on the record.
-@temper.statement("permit automaton on Automation moves [check]")
+// What the automaton itself makes when the node refused a firing, so that an owner who lost the right is told of.
+@temper.statement("permit automaton on Automation moves [blocked]")
 @temper.statement("permit role(runner) on Automation moves [began, settled]")
 @temper.statement("permit role(runner) on Tender moves [report]")
 @temper.statement("permit role(runner) on Tender read *")
@@ -60,8 +60,7 @@ pub struct Past {
 }
 
 @derive(temper.Entity)
-@temper.timer(name: "due", action: "fire", wait_from_record: "self.wait")
-@temper.timer(name: "watch", action: "check", wait_from_record: "self.watch_wait")
+@temper.timer(name: "due", action: "fire", wait_from_record: "self.wait", refused: "blocked")
 pub struct Automation {
     pub status: AutomationStatus,
     pub owner: User,
@@ -96,8 +95,6 @@ pub struct Automation {
     // What was due up to here is not done again: it is where the last run or the last resume was.
     pub skip_until: Time,
     pub wait: Millis,
-    pub watch_wait: Millis,
-    pub strikes: i64,
     pub why: String,
     // The firing that is open, if one is: which, since when it was due, whether somebody asked for it by hand,
     // and once it was taken up, when and as which model run.
@@ -133,13 +130,12 @@ impl Automation {
         }
         let wait = if first > ctx.now() { first - ctx.now() } else { 0 }
         temper.arm_timer("due")
-        temper.arm_timer("watch")
         Automation {
             status: if apps.size() == 0 { AutomationStatus.Waiting } else { AutomationStatus.Active },
             owner: ctx.user(), title: title, does: does, text: text, app: app, record: record, thing: thing, move_name: move_name, input: input,
             apps: apps, approved_by: None, plan: plan, zone: zone,
             next: first, cycle: cycle, step: 0, wall: wall, s1_at: s1_at, s1_by: s1_by, s2_at: s2_at, s2_by: s2_by,
-            skip_until: first - seconds(1), wait: wait, watch_wait: wait + seconds(15), strikes: 0, why: "",
+            skip_until: first - seconds(1), wait: wait, why: "",
             n: 0, state: FiringState.Idle, firing_due: ctx.now(), by_hand: false, began: ctx.now(), run: "", history: [],
         }
     }
@@ -176,12 +172,9 @@ impl Automation {
         self.s2_by = s2_by
         self.skip_until = first - seconds(1)
         self.wait = wait
-        self.watch_wait = wait + seconds(15)
-        self.strikes = 0
         self.why = ""
         self.status = if apps.size() == 0 { AutomationStatus.Waiting } else { AutomationStatus.Active }
         temper.arm_timer("due")
-        temper.arm_timer("watch")
     }
 
     // The page keeps the clock changes of the zone current, whenever the owner looks.
@@ -210,7 +203,6 @@ impl Automation {
         self.status = AutomationStatus.Paused
         self.why = "An admin said no to this reaching the whole forge. Limit it to some apps, or ask again."
         temper.cancel_timer("due")
-        temper.cancel_timer("watch")
     }
 
     // Its own clock. What was due is done once, however late: what else came due meanwhile is passed over.
@@ -248,32 +240,19 @@ impl Automation {
         self.next = after
         self.step = self.step + 1
         self.wait = wait
-        self.watch_wait = wait + seconds(15)
-        self.strikes = 0
         self.status = if once { AutomationStatus.Ended } else { self.status }
         if !once {
             temper.arm_timer("due")
-            temper.arm_timer("watch")
         }
     }
 
-    // The watch comes a while after each time it is due. If the clock did not fire by then, twice over, the node
-    // refused it: its owner may no longer make automations run here.
+    // The node refused the clock's firing: its owner may no longer make automations run here. Nothing fails here,
+    // because a firing of one that is stopped already is refused too.
     @temper.action
-    pub fn check(mut self, ctx: temper.Context) {
-        if !ctx.by_timer() {
-            fail "Only its own clock checks an automation."
-        }
+    pub fn blocked(mut self) {
         let live = self.status == AutomationStatus.Active || self.status == AutomationStatus.Waiting
-        let overdue = live && ctx.now() > self.next + seconds(10)
-        let lost = overdue && self.strikes >= 1
-        self.strikes = if overdue && !lost { self.strikes + 1 } else { 0 }
-        self.watch_wait = seconds(15)
-        self.status = if lost { AutomationStatus.Blocked } else { self.status }
-        self.why = if lost { "The right to run automations in this forge was taken away, so it stopped." } else { self.why }
-        if overdue && !lost {
-            temper.arm_timer("watch")
-        }
+        self.status = if live { AutomationStatus.Blocked } else { self.status }
+        self.why = if live { "The right to run automations in this forge was taken away, so it stopped." } else { self.why }
     }
 
     @temper.action
@@ -331,7 +310,6 @@ impl Automation {
         self.status = AutomationStatus.Paused
         self.why = ""
         temper.cancel_timer("due")
-        temper.cancel_timer("watch")
     }
 
     // The owner starts it again, which arms its clock as them. What came due meanwhile is passed over.
@@ -344,11 +322,8 @@ impl Automation {
         self.status = if self.apps.size() == 0 && self.approved_by == None { AutomationStatus.Waiting } else { AutomationStatus.Active }
         self.skip_until = ctx.now()
         self.wait = wait
-        self.watch_wait = wait + seconds(15)
-        self.strikes = 0
         self.why = ""
         temper.arm_timer("due")
-        temper.arm_timer("watch")
     }
 
     @temper.action
@@ -358,7 +333,6 @@ impl Automation {
         }
         self.status = AutomationStatus.Removed
         temper.cancel_timer("due")
-        temper.cancel_timer("watch")
     }
 
     @temper.invariant("An automation that reaches the whole forge runs only once an admin said yes.")

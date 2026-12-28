@@ -23,7 +23,6 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ON_HOST, open, pick } from "./connections.mjs";
 import { MARK, decide, decideFields, readCall } from "./decide/index.mjs";
-import { writeKey } from "./secrets.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const RUN_MS = 10 * 60_000;
@@ -72,7 +71,7 @@ const nameIn = (source) => {
  * for agents' tokens with. `harness` is `runner/harness/index.mjs` or something that stands in for it, `sealing`
  * the runner's key, `allow` the kinds of connection that are on besides the harness's defaults.
  */
-export async function startRunner({ gateway, node = "", mcp, port, tokens, harness, sealing, system = "molten_system", tools = mcp, allow = [], localProviders = false, log = () => {} }) {
+export async function startRunner({ gateway, mcp, port, tokens, harness, sealing, system = "molten_system", tools = mcp, allow = [], localProviders = false, log = () => {} }) {
   const stopping = new AbortController();
   const gates = new Map(); // secret -> run context
   const threads = new Map(); // "forge/app/thread" -> Map<run id, row>
@@ -646,18 +645,6 @@ export async function startRunner({ gateway, node = "", mcp, port, tokens, harne
     take(runs);
   }, take);
   follow("Connection", check, check);
-  // The keys of apps that people set (`secrets.mjs`): each is written once, and nothing is said of what it is.
-  const writing = new Set();
-  const write = (rows) => {
-    for (const row of rows) {
-      if (row.fields.status !== "Asked" || writing.has(row.id)) continue;
-      writing.add(row.id);
-      writeKey({ row, gateway, node, agents: tokens.agents, unseal: sealing.unseal })
-        .then((why) => molten("POST", `SecretWrite('${row.id}')/App.${why ? "refused" : "written"}`, why ? { why: short(why, 400) } : {}))
-        .catch((error) => log(`the key ${row.fields.key} of ${row.fields.app}: what came of it was not written: ${error.message}`));
-    }
-  };
-  follow("SecretWrite", write, write);
   follow("Thread", reshareInTurn, reshareInTurn);
 
   return {

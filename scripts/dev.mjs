@@ -220,7 +220,7 @@ export async function startStack({
     });
     if (harness !== "none") {
       run("runner", ["node", join(root, "runner/main.mjs")], {
-        MOLTEN_GATEWAY: url.gateway, MOLTEN_NODE: url.node, MOLTEN_MCP: url.mcp, MOLTEN_RUNNER_PORT: String(port + 3), MOLTEN_SYSTEM: SYSTEM,
+        MOLTEN_GATEWAY: url.gateway, MOLTEN_MCP: url.mcp, MOLTEN_RUNNER_PORT: String(port + 3), MOLTEN_SYSTEM: SYSTEM,
         MOLTEN_RUNNER_TOKENS: runner.dir, MOLTEN_RUNNER_KEY: join(runner.dir, "sealing.key"), MOLTEN_HARNESS: resolve(harness),
       });
       await until("the runner", async () => (await fetch(`http://127.0.0.1:${port + 3}/`)).status === 404);

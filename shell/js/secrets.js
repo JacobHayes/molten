@@ -1,29 +1,24 @@
 // Secrets: the keys that a forge's apps call outside services with.
 //
 // An app names its keys in its source and never holds them: they are in the node's vault, sealed, and nothing reads
-// one back. The shell draws this and no app's page does, because a key is typed here. It is sealed in this browser
-// to the runner's public key (`sealing.js`) and only the sealed text is sent; the field is emptied as it is read.
+// one back. The shell draws this and no app's page does, because a key is typed here. It is sent once, to the
+// node, and the field is emptied as it is read.
 //
 // A key is always set together with where it may be sent (its pin, `x-temper-vault-for`). The node gives a pinned
 // key to the app's calls to that address and to nothing else, and refuses a new version of the app that would use
-// it elsewhere. There is no way here to set a key without one. The gateway does not pass the pin on, so the write
-// is made by the runner at the node itself, as the agent of whoever asked (`runner/secrets.mjs`); the list and
-// taking a key away need no pin and go through the gateway as the person.
-import { seal } from "./sealing.js";
+// it elsewhere. There is no way here to set a key without one: `setKey` is the only write, and it sends the pin.
+// Every call goes through the gateway as the person, so the app's own policy says whether they may.
 
-const SYSTEM = "molten_system";
 const VERSION = "x-temper-vault-version";
+const FOR = "x-temper-vault-for";
 /** How long what was read about an app's keys is shown before it is read again. */
 const FRESH_MS = 20_000;
-/** How long the runner has to write a key before the asking is taken back. */
-const WRITE_MS = 20_000;
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 /** app -> { at, loading, keys: [{ handle, version, for }] | null, refused, declared: Map<handle, { uses, ingress }> } */
 const known = new Map();
 
-async function call(ui, app, method, path, headers = {}) {
-  const answer = await fetch(`/api/automatons/${app}/${path}`, { method, headers: { Authorization: `Bearer ${await ui.tokenFor(app)}`, ...headers } });
+async function call(ui, app, method, path, headers = {}, body) {
+  const answer = await fetch(`/api/automatons/${app}/${path}`, { method, headers: { Authorization: `Bearer ${await ui.tokenFor(app)}`, ...headers }, body });
   const said = await answer.json().catch(() => null);
   if (!answer.ok) throw { status: answer.status, code: said?.code ?? "refused", why: said?.why ?? said?.error ?? `the node answered ${answer.status}` };
   return said;
@@ -98,28 +93,32 @@ async function load(ui, app) {
   if (changed || was.at === 0) ui.render();
 }
 
-/** Seal a key for the runner and have it written, pinned to `uses`. Throws with why not, in words for a person. */
-async function setKey(ui, forge, app, handle, uses, value) {
-  const parts = usesOf(uses);
-  if (parts.length === 0 || !parts.every((part) => USE.test(part))) throw { why: "Say where the key may be sent, as in https://api.example.com. Several go with commas between." };
+/**
+ * Write a key of an app, pinned to `uses`, and see that the node holds it so. `ask(method, path, headers, body)`
+ * makes a call about that app and throws `{ status, why }` when it is refused. Throws with why not, in words for a
+ * person.
+ */
+export async function setKey(ask, handle, uses, value) {
+  const pin = usesOf(uses).join(",");
+  if (pin === "" || !usesOf(uses).every((part) => USE.test(part))) throw { why: "Say where the key may be sent, as in https://api.example.com. Several go with commas between." };
   if (value === "" || /[^\x20-\x7e]/.test(value)) throw { why: "A key has characters that can go in a header, and no line break." };
-  const sealing = ui.state.service?.fields?.sealing_key;
-  if (!sealing) throw { why: "The runner is not running, so no key can be set now." };
-  const id = ui.sys.newId();
-  const sealed = await seal(JSON.parse(sealing), value, id);
-  await ui.sys.move("SecretWrite", id, "ask", { forge: forge.id, app, key: handle, uses: parts.join(","), sealed });
-  const at = `tdata/SecretWrite('${id}')`;
-  for (const end = Date.now() + WRITE_MS; Date.now() < end; await sleep(250)) {
-    const now = (await call(ui, SYSTEM, "GET", at).catch(() => null))?.fields;
-    if (now?.status === "Written") return;
-    if (now?.status === "Refused") throw { why: now.why || "The key was not set." };
+  const held = async () => (await ask("GET", "vault")).keys?.find((k) => k.handle === handle);
+  try {
+    const before = await held();
+    await ask("POST", `vault/${handle}`, { "Content-Type": "application/octet-stream", [VERSION]: String(before?.version ?? 0), [FOR]: pin }, value);
+  } catch (refused) {
+    if (refused?.status === 403) throw { why: "Your role in this app may not set its keys. Its policy has to let your role write_vault_key." };
+    if (refused?.status === 409) throw { why: "Somebody else was setting this key at the same moment. Try again." };
+    throw { why: refused?.why ?? "The key was not set." };
   }
-  // Nothing took it up. The sealed key does not wait in a record for something that may never come.
-  await ui.sys.move("SecretWrite", id, "withdraw", {}).catch(() => {});
-  throw { why: "The runner did not answer, so the key was not set. Try again in a moment." };
+  // The node says what it holds the key for. One that is not pinned as asked is taken away again.
+  const after = await held();
+  if (after && String(after.for ?? "") === pin) return;
+  if (after) await ask("DELETE", `vault/${handle}`, { [VERSION]: String(after.version) });
+  throw { why: "The node did not pin the key to what was asked, so it was not kept." };
 }
 
-function keyRow(ui, forge, app, handle, held, declared) {
+function keyRow(ui, app, handle, held, declared) {
   const { h, form, attempt, state } = ui;
   const pinned = usesOf(held?.for);
   // A pin may name a module after `#`. The address before it is what the source's egress has to match.
@@ -144,9 +143,12 @@ function keyRow(ui, forge, app, handle, held, declared) {
       // The key is read from the field and nowhere else, and the field is empty from then on, whatever comes next.
       const value = el.elements.value.value;
       el.elements.value.value = "";
-      await setKey(ui, forge, app, handle, typed.uses, value);
-      state.shown.secret = null;
-      await load(ui, app);
+      try {
+        await setKey((...asked) => call(ui, app, ...asked), handle, typed.uses, value);
+        state.shown.secret = null;
+      } finally {
+        await load(ui, app).catch(() => {});
+      }
     },
     h("div", { class: "fields", "data-keep": open },
       h("label", null, held ? "The new key" : "Key", h("input", { name: "value", type: "password", required: true, maxlength: 8192, autocomplete: "off", "data-1p-ignore": true, "data-lpignore": "true" })),
@@ -166,15 +168,14 @@ export function secrets(ui, forge) {
   for (const app of apps) if (Date.now() - (known.get(app)?.at ?? 0) > FRESH_MS) load(ui, app).catch(() => {});
   const withKeys = apps.map((app) => ({ app, ...known.get(app) })).filter((a) => a.declared && (a.declared.size > 0 || (a.keys?.length ?? 0) > 0));
   return h("section", { class: "wide", "data-manage": "secrets" }, h("h3", null, "Secrets"),
-    h("p", { class: "quiet" }, "Keys that apps here call outside services with. A key is sealed in this browser and kept where no page, person or agent reads it back. It goes only where you say."),
+    h("p", { class: "quiet" }, "Keys that apps here call outside services with. A key is kept where no page, person or agent reads it back. It goes only where you say."),
     withKeys.length === 0 && h("p", { class: "quiet", "data-secrets": "none" }, apps.some((app) => !known.get(app)?.at) ? "Looking…" : "No app here uses a key."),
-    !state.service?.fields?.sealing_key && withKeys.length > 0 && h("p", { class: "note" }, "The runner is not running, so no key can be set now."),
     withKeys.map(({ app, keys, refused, declared }) => {
       const handles = [...new Set([...declared.keys(), ...(keys ?? []).map((k) => k.handle)])].sort();
       return h("div", { class: "field", "data-secrets-app": app },
         h("h4", { class: "label" }, ui.titled(app)),
         refused
           ? h("p", { class: "note" }, refused.status === 403 ? "Your role may not see or set this app's keys. Its policy has to let admins write_vault_key." : "This app's keys could not be read.")
-          : h("ul", null, handles.map((handle) => keyRow(ui, forge, app, handle, keys.find((k) => k.handle === handle), declared.get(handle)))));
+          : h("ul", null, handles.map((handle) => keyRow(ui, app, handle, keys.find((k) => k.handle === handle), declared.get(handle)))));
     }));
 }

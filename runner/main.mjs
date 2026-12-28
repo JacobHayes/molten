@@ -2,7 +2,6 @@
 // fresh in the files that it names:
 //
 //   MOLTEN_GATEWAY        the gateway's address
-//   MOLTEN_NODE           the node's own address, which the keys of apps are written at (`secrets.mjs`)
 //   MOLTEN_MCP            the MCP connector's address
 //   MOLTEN_MCP_URL        the address that agents from outside reach the connector at, if it is another
 //   MOLTEN_SYSTEM         the name of Molten's own automaton
@@ -27,7 +26,6 @@ await loadProviders((process.env.MOLTEN_DECIDE_PROVIDERS ?? "").split(",").map((
 
 const runner = await startRunner({
   gateway: need("MOLTEN_GATEWAY"),
-  node: process.env.MOLTEN_NODE ?? "",
   mcp: need("MOLTEN_MCP"),
   system: need("MOLTEN_SYSTEM"),
   tools: process.env.MOLTEN_MCP_URL || need("MOLTEN_MCP"),

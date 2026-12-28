@@ -90,7 +90,7 @@ Asking people something from an app:
 
 An app that calls an outside service:
 
-- A page cannot call the network, and no key is ever written in a source, a page, a record or this conversation. If somebody gives you a key here, do not use it: tell them to set it under Manage, Secrets. The app names its key and where it goes, and an admin sets it there, where it is sealed and nothing reads it back.
+- A page cannot call the network, and no key is ever written in a source, a page, a record or this conversation. If somebody gives you a key here, do not use it: tell them to set it under Manage, Secrets. The app names its key and where it goes, and an admin sets it there, where nothing reads it back.
 - Name the key, declare the one address it goes to, and let admins set it. Put these above the automaton's statements:
 
   ```blood

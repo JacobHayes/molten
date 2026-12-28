@@ -17,7 +17,7 @@ So the shell keeps only what a page could not be trusted with, and what has to b
 - **Manage** (`#/f/<forge>/-/manage`, for admins): invites, people and roles, the forge's apps and whether each
   one's agent may act forge-wide, the keys for the whole forge that people asked for (approve, decline, take back),
   the apps that can be installed, what fills the slots, the look, and Secrets: the keys that the forge's apps call
-  outside services with. A key is typed there and nowhere else, sealed in the browser, and always set together
+  outside services with. A key is typed there and nowhere else, and always set together
   with the address it may be sent to (below).
 - **The frames and the bridge** (`bridge.js`): the shell makes each call a page asks for, for that frame's app and
   as whoever is looking.
@@ -35,11 +35,10 @@ app that needs one.
   source), and there is no way to set one without. The node puts a pinned key on the app's calls to that address
   and on nothing else, in every version of the app, and refuses a new version that would send it elsewhere. So
   whoever may change an app cannot send its keys somewhere of their own.
-- **How it is written.** The gateway does not pass the pin (`x-temper-vault-for`) on to the node, so the browser
-  does not write the key itself. It seals it to the runner's key and asks with a `SecretWrite` record, which
-  refuses an empty pin. The runner writes it at the node as the agent of whoever asked, always with the pin, checks
-  that the node holds it pinned as asked, and clears what was sealed ([`runner/secrets.mjs`](../runner/secrets.mjs)).
-  Listing keys and deleting one need no pin and go through the gateway as the person.
+- **How it is written.** The browser writes the key through the gateway as the person, always with the pin
+  (`x-temper-vault-for`), then reads the app's keys back: one that the node does not hold pinned as asked is
+  deleted again, and the screen says so ([`shell/js/secrets.js`](../shell/js/secrets.js)). Listing and deleting go
+  the same way.
 - **Who may.** The app's own policy: its source has to say `permit role(admin) on automaton write_vault_key`.
 
 The shell has no agent, no conversation and no list of chores of its own. What it shows of a record is put on the

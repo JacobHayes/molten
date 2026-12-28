@@ -26,10 +26,9 @@ node fires a timer as whoever armed it, with what that person holds at that mome
   were when it was made. Only the owner arms the clock (`create`, `edit`, `resume`), so an admin who pauses
   somebody's automation cannot start it again as themselves.
 - **Losing the right.** If the owner may no longer make automations here (they left the forge, or became a
-  viewer), the node refuses the firing. A second timer, `watch`, which is permitted to the automaton itself and so
-  goes on regardless, sees that the clock did not fire and sets the automation to `Blocked` with a plain reason.
-  That takes about half a minute after it was due. The owner resumes it when they may again. The page shows it,
-  and so does the widget.
+  viewer), the node refuses the firing, and the automaton itself then makes `blocked` on the record (the timer's
+  `refused` move), which sets the automation to `Blocked` with a plain reason. The owner resumes it when they may
+  again. The page shows it, and so does the widget.
 - **A firing does nothing by itself.** `fire` only says that a run is due (`state: Due`). Whoever takes it up says
   so first (`began`), does it as the owner, and says how it went (`settled`). One firing is open at a time.
   - A **move** is made by the tender ([`apps/automations/tender.mjs`](../apps/automations/tender.mjs)), a small
@@ -84,8 +83,6 @@ there (`Run.ask_for`), and such a run is held to the automation's apps (`Run.onl
    a prompt) would ask the gateway for a token with `only_moves` set to them and `delegation_in` pointing at
    `<copy>/Automation/<id>.owner`, so that removing the automation ends the token. `/auth/agent` takes neither
    today.
-3. **The node's troubles.** A refused firing is listed in the node's troubles, which only the node's log has. The
-   `watch` timer stands in for reading them.
 
 ## Running it by itself
 

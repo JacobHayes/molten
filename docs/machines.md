@@ -10,20 +10,39 @@ Three parts:
 | --- | --- |
 | The Machines app | [`apps/machines`](../apps/machines). A template like any other: an admin installs it from the catalog. Its automaton is the queue and the log, its page is where people attach machines, run things and answer the agent, and its widget puts what waits for a yes on the home screen |
 | The program | [`machine/molten-machine.mjs`](../machine/molten-machine.mjs). One file for Node 20 or newer with no packages, which Molten serves at `/apps/molten/ui/molten-machine.mjs`. Somebody starts it on the computer. It dials out and never listens |
-| A key | The program is an agent of the kind `worker` with a key of whoever attached the machine, held to this one app and to the program's own moves. `molten.key.make` in the bridge gives it, after the shell has asked the person |
+| A key | The program is an agent of the kind `worker` with a key of whoever attached the machine, held to this one app and to the program's own moves. `molten.key.make` in the bridge gives it, after the shell has asked the person: as a code that the program trades for the key once, so the command holds no key |
 
 ## Attaching one
 
-1. An admin opens Machines, types a name under "Attach a machine" and says yes when the shell asks. The page
-   shows two lines, with a Copy button: one fetches the program from Molten, the other starts it. If they are
-   lost before the program has started, or the key runs out later, whoever attached the machine presses "New
-   command" on its row: that makes a new key, takes the old one back and keeps the machine, its workspaces and
-   its log.
-2. They run that on the computer: `node molten-machine.mjs join <address> <code> --folder <path>`, with one
-   `--folder` for each folder to offer, or none for the folder they are in. The code is kept in
-   `~/.config/molten-machine`, in a file only that user reads, so `node molten-machine.mjs run` is enough afterwards.
+1. An admin opens Machines, types a name under "Attach a machine", and a folder on that computer if they like
+   (`~/projects/site`: the program expands `~`; left empty, the folder the command is pasted in is offered), and
+   says yes when the shell asks. The page shows two lines, with a Copy button:
+
+   ```
+   mkdir -p ~/.config/molten-machine && curl -fsSL <address>/apps/molten/ui/molten-machine.mjs -o ~/.config/molten-machine/molten-machine.mjs
+   node ~/.config/molten-machine/molten-machine.mjs join <address> <code> --folder <path>
+   ```
+
+   The first fetches the program from Molten and keeps it beside what it remembers, not in whatever folder the
+   command is pasted in. The second starts it. `<code>` is sixteen characters, a dot and the machine's id. It
+   works once, within ten minutes: the program trades it for the key at `<address>/auth/redeem`. So the command
+   is short and holds no key. (A Molten whose shell gives no codes yet puts the key itself there, as `mm1.…`,
+   and the page says so.) The command leaves the screen once its program has started. If the code has run out,
+   the command is lost, or the key runs out later, whoever attached the machine presses "New command" on its
+   row: that makes a new key, takes the old one back and keeps the machine, its workspaces and its log.
+2. They run that on the computer, with one `--folder` for each folder to offer. The key is kept in
+   `~/.config/molten-machine`, in a file only that user reads, so afterwards
+   `node ~/.config/molten-machine/molten-machine.mjs run` is enough, from any folder. The page shows that line
+   on a machine that is away, with the place the program itself says it is at.
 3. The machine shows up as "Wants in", with the computer's name, its system and the user the program runs as, and
    its folders as workspaces. An admin admits it. Nothing runs before that.
+
+To have a machine come back by itself after its computer restarts, add `--service` to the `join` line, or run
+`node ~/.config/molten-machine/molten-machine.mjs service` later. That keeps `run` going as a service of that
+user: a systemd user unit on Linux (`~/.config/systemd/user/molten-machine.service`), a launchd agent on macOS.
+On Linux a user's services run while that user is signed in unless `loginctl enable-linger <user>` is set, and
+the program says so. `service off` takes it away again. Windows has neither, and `run` is started there by
+whatever starts programs.
 
 Removing a machine ends its program and takes its key back, if whoever removes it is who attached it. Anybody's
 key is also under Settings, with "Take back".
@@ -47,9 +66,9 @@ The app's own automaton is the queue. Nothing here needed a new part of the kern
 
 | Record | What it is | Moves |
 | --- | --- | --- |
-| `Host` | One attached computer: `Offered`, `Joined`, `Live`, `Away` or `Gone` | `attach`, `admit`, `retire` (an admin, in person); `renew` (whoever attached it, with a new key); `join`, `beat`, `leave` (the program); `lapse` (a timer, a little over four minutes after the last word) |
+| `Host` | One attached computer: `Offered`, `Joined`, `Live`, `Away` or `Gone` | `attach`, `admit`, `retire` (an admin, in person); `renew` (whoever attached it, with a new key); `join`, `beat`, `leave` (the program); `doubt` (an editor's or admin's page that sees it leave a job lying); `lapse` (a timer, a little over four minutes after the last word) |
 | `Workspace` | A folder on a machine that jobs start in | `offer`, `again`, `close` (the program, from the folders it was started with) |
-| `Job` | One thing asked: `Exec`, `Read` or `Write` | `exec`, `read`, `write`, `stop` (an editor or admin, or their agent); `approve`, `deny` (an editor or admin, in person); `take`, `tail`, `finish`, `fault` (the program); `stall` (a timer) |
+| `Job` | One thing asked: `Exec`, `Read` or `Write` | `exec`, `read`, `write`, `stop`, `again` (an editor or admin, or their agent); `approve`, `deny`, `revoke` (an editor or admin, in person); `take`, `tail`, `finish`, `fault` (the program); `stall` (a timer) |
 
 A job that a person asks is `Queued` at once. One that an agent asks is `Waiting` until a person approves or
 denies it: the automaton tells the two apart (`ctx.is_agent()`), and `approve` takes a person (`ctx.is_person()`),
@@ -57,10 +76,44 @@ so an agent cannot answer its own ask, and neither can the program. The program'
 `worker`. A job that no machine takes up within half a minute, or whose machine goes quiet for a minute and a half,
 fails and says so.
 
-A machine whose program is stopped says so and is `Away` at once. One that dies without a word (no power, no
-network) is still `Live` in its record until the timer runs out, so the page goes by when it last spoke: after
-two and a half minutes of silence it shows "Not answering", offers nothing to run on it, and gives no yes for
-what an agent asks of it. An ask that names a workspace that does not exist can only be dismissed.
+`exec`, `read` and `write` take an optional `reason`: one sentence on what the ask is for, kept on the job and
+shown beside the command to whoever answers. A no can carry the person's words ("No, because…"): `deny`'s `why`
+comes back in the job's `note`, which is where an agent reads it. `started` is when a machine took the job up,
+and the log says from it how long a command took. A command may be several lines, run as one script.
+
+**A yes that stands.** "Always allow" on an ask is `approve { always: true }`. The job is then `standing`, and
+`again` on that job runs exactly the same thing once more, in the same workspace, without waiting: the record
+keeps what was asked (`what`, `text`, `workspace` cannot change), so it is that command and no other. The agent
+is told so in the job's `note`. A person takes it back with "Stop allowing" (`revoke`). It is one yes for one
+exact command, not a pattern, and it lasts until it is taken back.
+
+An ask that names a workspace that does not exist, or one that is closed or whose machine was removed, has no
+yes to give: it can only be dismissed, and the agent is told why in `note`.
+
+**When a machine goes away.** A program that is stopped says so, and its machine is `Away` at once. What ran on
+it fails at once, each with its reason: "The machine's program was stopped while this ran." A program that is
+started again fails the jobs it finds still `Running` from before ("…was restarted while this ran."). A machine
+that is removed fails them with "The machine was removed while this ran.", and its program ends and forgets it,
+so `run` does not come back to it. So does a program whose key Molten no longer takes.
+
+A program that dies without a word (no power, no network, `kill -9`) cannot say anything. Three things find it
+out:
+
+- What it was running fails after a minute and a half without a word from it (`stall`).
+- The first thing asked of it lies `Queued`. A page that sees a job lie for ten seconds shows the machine as "Not
+  answering", and an editor's or admin's page says so on the record with `doubt`: the machine is `Away` for every
+  screen and the home widget. A program that is there after all sees that, says it is there, and is `Live` again
+  in the same second, and takes the job up.
+- If nothing is asked of it, the timer `patience` runs out a little over four minutes after its last word, and
+  `lapse` makes it `Away`. The page does not wait for that: after two and a half minutes of silence it shows "Not
+  answering", offers nothing to run on it, and gives no yes for what an agent asks of it.
+
+Timers are the node's and survive its restarts. This was checked with the program killed (`kill -9`) and the node
+killed and started again in between: the job failed 91 seconds after the kill and the machine was away 251
+seconds after its last word. `apps/machines/e2e.mjs` checks the same on a machine with a shorter time:
+`attach` takes an optional `patience` in seconds, which is 250 if not given and may be 20 (a timer takes a number
+that is written in the source, so those two are what there is). The program says it is there about twice in that
+time, and a job may be quiet for about a third of it. The page attaches every machine with 250.
 
 What comes back is bounded, because every change is an event the node keeps: the last 8,000 bytes of what a
 command wrote (stdout and stderr together) or the first 8,000 of a file, with `cut` saying there was more, and the
@@ -74,10 +127,14 @@ An agent uses these like any app's moves, with `use_app` over the MCP connector:
 
 | Tool call | What it does |
 | --- | --- |
-| `use_app { app, thing: "Job", move: "exec", id, input: { workspace, command } }` | Ask for a shell command in a workspace |
-| `use_app { app, thing: "Job", move: "read", id, input: { workspace, path } }` | Ask for a text file |
-| `use_app { app, thing: "Job", move: "write", id, input: { workspace, path, text } }` | Ask to write a text file, whole |
+| `use_app { app, thing: "Job", move: "exec", id, input: { workspace, command, reason } }` | Ask for a shell command in a workspace |
+| `use_app { app, thing: "Job", move: "read", id, input: { workspace, path, reason } }` | Ask for a text file |
+| `use_app { app, thing: "Job", move: "write", id, input: { workspace, path, text, reason } }` | Ask to write a text file, whole |
 | `use_app { app, thing: "Job", move: "stop", id }` | Take an ask back, or end what runs |
+| `use_app { app, thing: "Job", move: "again", id }` | Run a job once more that a person allowed for good (`standing`), without waiting |
+
+`reason` may be left out, and should not be: it is one sentence on what the ask is for, and the person reads it
+beside the Approve button. A job that was `Denied` has the person's own words in `note`, if they gave any.
 
 The workspaces and their ids are the `Workspace` records: take `workspace` from one that is `Open`, on a `Host`
 that is `Live`. The answer is the job, `Waiting`, and the agent reads
@@ -86,9 +143,12 @@ it acts forge-wide; an agent from outside needs a key that was made after Machin
 
 ## Limits of this version
 
-- **A key lasts 30 days**, as every agent key does. Then the program stops and says so, and whoever attached the
-  machine gets a new command for it ("New command"). The gateway has no way yet to exchange a short code for a machine's key or to renew one, which
-  is also why the page shows the key itself.
+- **A key lasts 30 days**, as every agent key does. Then the program stops, says so and forgets the machine, and
+  whoever attached it gets a new command for it ("New command"). Nothing renews a key by itself.
+- **A code is the gateway's to remember**, in memory: one that was not used before Molten was started again is
+  gone, and "New command" makes another.
+- **An ask says whose agent asks, not which.** The automaton is told the person an agent acts for and what kind
+  of agent it is, not the agent's name.
 - **The program works as whoever attached it.** If that person stops being an editor or admin of the forge, the
   node refuses the program, and the machine shows as away.
 - **Any editor's or admin's `worker` key can take up jobs**, not only the key of the machine a job is for: a move

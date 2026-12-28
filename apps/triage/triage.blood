@@ -130,13 +130,22 @@ impl Note {
         self.status = NoteStatus.Dropped
     }
 
-    // Removing is one press and for everyone, so it can be taken back.
+    // Removing is one press and for everyone, so it can be taken back. One that was done when it was removed comes
+    // back done, in the same step, so that nobody sees it open in between.
     @temper.action
-    pub fn restore(mut self) {
+    pub fn restore(mut self, done: Option<bool>) {
         if self.status != NoteStatus.Dropped {
             fail "This message was not removed."
         }
-        self.status = NoteStatus.Open
+        let was_done = match done {
+            Some(said) => said,
+            None => false,
+        }
+        if was_done {
+            self.status = NoteStatus.Done
+        } else {
+            self.status = NoteStatus.Open
+        }
     }
 
     @temper.invariant("An answer that was not given has no probability.")

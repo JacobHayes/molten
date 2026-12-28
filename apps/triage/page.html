@@ -41,7 +41,11 @@
   .said .mono { margin-left: auto; }
   /* What a person does about a message on the left, and what is done to the message itself on the right. */
   .acts { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
-  .acts .aside { display: flex; gap: var(--space-1); align-items: center; margin-left: auto; }
+  .aside { display: flex; gap: var(--space-1); align-items: center; margin-left: auto; }
+  /* A message that is sorted has what can be done to it at the end of what is said about it, on the same line. */
+  .said .aside button, .said > button { min-height: 0; padding-block: 0; }
+  .said .mono + .aside, .said .mono + button, .said > button + .aside { margin-left: 0; }
+  .said > button { margin-left: auto; }
   /* A message that is done is its text and a way to remove it, on one line. */
   li[data-status="Done"] .body { grid-template-columns: 1fr auto; column-gap: var(--space-3); align-items: start; }
   li[data-status="Done"] .more, li[data-status="Done"] .said { grid-column: 1 / -1; }
@@ -65,6 +69,11 @@
   .meter > .dot { position: absolute; top: 50%; width: 12px; height: 12px; border-radius: 50%; transform: translate(-50%, -50%); background: var(--color-primary); outline: 2px solid var(--color-surface); }
   .scale { display: grid; grid-template-columns: 1fr auto 1fr; font-size: var(--type-label-size); color: var(--color-muted); }
   .scale > :last-child { text-align: right; }
+  /* In a list that is sorted the meter is a mark beside the answer, and in "Your call" it is the whole width. */
+  .meter.mini { width: 64px; flex: none; height: 6px; margin: 0 5px; }
+  .meter.mini > .dot { width: 10px; height: 10px; }
+  /* On a phone the lists come before the cut-off, which is set seldom and read often. */
+  @media (max-width: 560px) { #cut { order: 1; } #sec-done { order: 2; } #tray { order: 3; } }
 
   @media (pointer: coarse) { .tick { position: relative; } .tick::after { content: ""; position: absolute; inset: -10px; } }
 </style>
@@ -104,7 +113,7 @@
   </section>
 
   <section class="panel" id="sec-yes"><h3 class="label"><span>Needs you</span><span id="n-yes"></span></h3><ul class="rows" id="yes"></ul><p class="quiet" id="none-yes">Nothing needs you.</p></section>
-  <section class="panel" id="sec-unsure" hidden><h3 class="label"><span>Your call</span><span id="n-unsure"></span></h3><ul class="rows" id="unsure"></ul></section>
+  <section class="panel" id="sec-unsure" hidden><h3 class="label"><span id="t-unsure">Your call</span><span id="n-unsure"></span></h3><ul class="rows" id="unsure"></ul></section>
   <section class="panel" id="sec-no" hidden><h3 class="label"><span>Can wait</span><span id="n-no"></span></h3><ul class="rows" id="no"></ul></section>
   <section class="panel" id="sec-done" hidden><h3 class="label">Done</h3><ul class="rows" id="done"></ul></section>
 
@@ -222,6 +231,8 @@
   const mayAct = asked[0].allowed || asked[0].code !== "not_allowed";
   $("add").hidden = !mayAct;
   $("whose").textContent = `This is one list for everyone in ${me.forge.title}.`;
+  // Somebody who only watches has no call to make.
+  if (!mayAct) $("t-unsure").textContent = "Not sorted yet";
   const nameOf = (id) => (id === me.viewer.id ? "You" : me.people?.[id]?.name ?? "Somebody");
 
   const tray = () => { $("tray").hidden = $("error").hidden && $("undo").hidden; };
@@ -250,6 +261,9 @@
     const text = event.target.text.value.trim();
     if (!text) return;
     event.target.reset();
+    // The same message pasted twice is one message: the one that is there is shown.
+    const there = notes.find((r) => r.fields.status === "Open" && r.fields.text === text);
+    if (there) { clearTimeout(latest?.timer); latest = { id: there.id, timer: null, twice: true }; draw(); return; }
     add(text, true);
   });
   const box = $("add").elements.text;
@@ -267,8 +281,10 @@
     const row = latest && notes.find((r) => r.id === latest.id);
     if (!row || row.fields.status !== "Open") { $("latest").hidden = true; return; }
     const f = row.fields;
-    const waiting = asking.has(row.id) || (!f.judged && connected);
-    $("latest-what").textContent = waiting ? "Added. Asking the model…"
+    const waiting = !latest.twice && (asking.has(row.id) || (!f.judged && connected));
+    $("latest").dataset.twice = String(!!latest.twice);
+    $("latest-what").textContent = latest.twice ? `That message is on the list already, under ${WHERE[place(f)]}.`
+      : waiting ? "Added. Asking the model…"
       : !f.judged ? "Added. It waits under Your call until somebody with a model opens Triage."
       : !f.urgent ? `Added, but ${f.model ? "the model gave no answer" : "the model could not be asked"}, so it is under Your call.`
       : place(f) === "unsure" ? "Added. The model was not sure enough, so it is under Your call."
@@ -302,8 +318,7 @@
     for (const { id, status } of rows) act(async () => {
       // The page already asked about it, or will when it is told to: coming back is not a reason to ask again.
       tried.add(id);
-      await molten.move("Note", id, "restore", {}, { optimistic: (was) => ({ ...was, status }) });
-      if (status === "Done") await molten.move("Note", id, "finish", {}, { optimistic: (was) => ({ ...was, status: "Done" }) });
+      await molten.move("Note", id, "restore", status === "Done" ? { done: true } : {}, { optimistic: (was) => ({ ...was, status }) });
     });
   };
 
@@ -392,30 +407,33 @@
     const remove = () => h("button", { className: "plain", label: `Remove: ${f.text.slice(0, 40)}`, onclick: () => act(() => molten.move("Note", row.id, "drop", {}, { optimistic: (was) => ({ ...was, status: "Dropped" }) }).then(() => removed(row))) }, "Remove");
     // A message that is done has its way out beside its text, and an open one below everything said about it.
     const body = h("div", { className: "body" }, h("div", { className: "text" }, f.text), !open && mayAct ? remove() : null, more, said);
-    // The meter is how the cut-off sorted it, so a message that a person sorted themselves has none.
+    // The meter is how the cut-off sorted it, so a message that a person sorted themselves has none. Where the
+    // message is the person's call it is drawn wide, with its words. Where it is sorted it is a mark by the answer.
     if (open && f.judged && f.urgent && f.sure >= 0 && !f.called) {
       const yes = f.urgent === "yes" ? f.sure : 10000 - f.sure;
       const cut = shown() / 100;
-      body.append(
-        h("div", { className: "meter", role: "img", label: `${pct(yes)} likely to need you. Between ${100 - cut}% and ${cut}% is your call.` },
-          h("div", { className: "band", style: `left:${100 - cut}%;right:${100 - cut}%` }),
-          h("div", { className: "dot", style: `left:${yes / 100}%` })),
-        h("div", { className: "scale" }, h("span", {}, "can wait"), h("span", {}, "your call"), h("span", {}, "needs you")));
+      const meter = h("div", { className: where === "unsure" ? "meter" : "meter mini", role: "img", label: `${pct(yes)} likely to need you. Between ${100 - cut}% and ${cut}% is your call.` },
+        h("div", { className: "band", style: `left:${100 - cut}%;right:${100 - cut}%` }),
+        h("div", { className: "dot", style: `left:${yes / 100}%` }));
+      if (where === "unsure") body.append(meter, h("div", { className: "scale" }, h("span", {}, "can wait"), h("span", {}, "your call"), h("span", {}, "needs you")));
+      else said.querySelector("[data-answer]").after(meter);
     }
     if (open && f.why_not) body.append(h("p", { className: "quiet" }, f.why_not));
     if (open && notAgain.has(row.id)) body.append(h("p", { className: "quiet", data: { notAgain: "" } }, `Asking again did not work, so the answer from before stands. ${notAgain.get(row.id)}`));
     if (open && mayAct) {
-      const acts = h("div", { className: "acts" });
       const call = (urgent) => () => act(() => molten.move("Note", row.id, "call", { urgent }, { optimistic: (was) => ({ ...was, called: urgent, called_by: urgent ? me.viewer.id : null }) }));
-      // A person need not wait for a model to say it themselves.
-      if (where === "unsure") acts.append(h("button", { onclick: call("yes") }, "Needs me"), h("button", { onclick: call("no") }, "Can wait"));
-      if (f.called) acts.append(h("button", { className: "plain", onclick: call("") }, "Let the model say"));
       const aside = h("span", { className: "aside" });
       // Asking is offered to whoever has a model to ask. Anybody else is told above why nothing is asked.
       if (connected && !asking.has(row.id)) aside.append(h("button", { className: "plain", onclick: () => ask(row) }, f.judged ? "Ask again" : "Ask"));
       aside.append(remove());
-      acts.append(aside);
-      body.append(acts);
+      if (where === "unsure") {
+        // A person need not wait for a model to say it themselves.
+        body.append(h("div", { className: "acts" }, h("button", { onclick: call("yes") }, "Needs me"), h("button", { onclick: call("no") }, "Can wait"), aside));
+      } else {
+        // A message that is sorted takes no line of its own for this.
+        if (f.called) said.append(h("button", { className: "plain", onclick: call("") }, "Let the model say"));
+        said.append(aside);
+      }
     }
     const tick = h("button", { className: "tick", label: open ? `Done with: ${f.text.slice(0, 40)}` : `Reopen: ${f.text.slice(0, 40)}`, disabled: !mayAct }, open ? "" : "✓");
     tick.onclick = () => act(() => (open

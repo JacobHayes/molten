@@ -39,6 +39,10 @@ A question is one of three types, each with `ask`, the question in words:
 | `choice` | `options`: a list of names, or `{ name: "what it means" }`, 2 to 20 | one of the names |
 | `score` | `levels`: 2 to 10 descriptions, lowest first | the level's place in the list, from 0 |
 
+An option's name is 1 to 40 characters of letters, digits, space, `.`, `_` and `-`, and starts with a letter or a
+digit: it is what comes back as `answer`, so keep it a short word (`money`, `not sure`). Wording that is longer or
+has other marks in it (`it's fine`) goes in the `{ name: "what it means" }` form, as the meaning of a plain name.
+
 Each question gets one of two things back:
 
 - `{ answer, probability?, probabilities? }`. `probability` is how likely the provider holds the answer it gave to
@@ -56,7 +60,15 @@ person".
 
 The call rejects with `{ code, why }` when it fails as a whole: no provider is connected, the provider is down,
 the model does not exist, the questions are not well formed. State and questions together may come to 8000
-characters.
+characters. An author sees two codes:
+
+| `code` | When |
+|---|---|
+| `too_long` | State and questions come to more than 8000 characters. The page is told before any run is made, so nothing was asked or paid for. |
+| `not_decided` | Everything else. `why` starts with "Nothing was decided: " and then says what went wrong: no connection, a model the provider does not have, a question that is not well formed. |
+
+`why` is written for a person and is fit to show as it is. A move that the page is not let make (a viewer asking)
+rejects as any refused move does, with the node's own code.
 
 Questions in one call do not see each other's answers. A `choice` always picks one of its options, so if "none of
 these" is possible, make it an option. Decision models are good at reading and judging and poor at sums, counting
@@ -114,7 +126,9 @@ export default {
 ```
 
 Start Molten with `MOLTEN_DECIDE_PROVIDERS=/path/to/my-decider.mjs` (several with commas between). The provider
-is then offered under "Who answers decide calls". Throw when the whole call fails. Whatever comes back is held to
+is then offered on every connection under "Questions from apps are answered by", by its bare name (`mine`) beside
+the two that come with Molten, and a call can pick it for itself with `provider: "mine"`. Throw when the whole call
+fails. Whatever comes back is held to
 the questions: an answer that is not one of those asked for becomes `not_answered`, and a probability outside 0
 to 1 is dropped.
 
@@ -151,4 +165,6 @@ changes is still what the person's role lets them change.
 ## Checks
 
 `node --test runner/decide/` asks a stand-in provider. `node e2e/decide.mjs` runs Triage in a browser against the
-same stand-in, and with `MOLTEN_DECIDE_LIVE=1` against OpenRouter itself.
+same stand-in, and with `MOLTEN_DECIDE_LIVE=1` against OpenRouter itself. The live run reads the key file in its
+own process and spends a fraction of a cent, so it is for a person to run: an agent session that may not read key
+files cannot, and the stand-in run is all it has checked.

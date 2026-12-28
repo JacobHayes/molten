@@ -73,7 +73,7 @@ permission system.
 | Shell | `shell/`. Static files: sign-in, the bar, settings, what waits for a yes, and the frames that pages are shown in. The rest of a screen is a page of an app. It reads and changes the system automaton through the same bridge that app pages use. [docs/shell.md](docs/shell.md) |
 | Runner | `runner/`. Takes up model runs, has a model work on each with the node's own tools as the person who asked, and writes each step and the answer back as moves. It alone opens the provider keys that browsers seal to it. [docs/model-runs.md](docs/model-runs.md) |
 | Steward | `steward/`. Makes a forge's people the people of each of its apps. Keeps the catalog: each folder of `apps/` with an `app.json` is a template, and a forge that wants one gets a copy of its own, named `<template>_<forge id>`. A new forge wants the Agent app, so it has one moments after it is made |
-| Apps | `apps/`. The templates that come with Molten: `agent` (the default agent, in the ask slot), `chores` and `palette` |
+| Apps | `apps/`. The templates that come with Molten: `agent` (the default agent, in the ask slot), the starters `tasks` (a board), `notes` and `polls`, and the small demos `chores` and `palette`. [docs/building-apps.md](docs/building-apps.md) says how one is put together |
 
 ### An app
 

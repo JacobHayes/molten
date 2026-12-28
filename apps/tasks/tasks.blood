@@ -1,0 +1,116 @@
+// A starter app: a forge's task board. A task sits in one of three columns, to do, doing and done, and may be
+// somebody's. Everyone in the forge sees the board. Participants add tasks, move them between the columns and
+// take them for themselves. Editors also hand a task to anybody, reword it and take it off the board.
+//
+// docs/building-apps.md walks through this app as its example.
+@temper.automaton(name: "tasks", visibility: "private", summary: "A task board for a forge: to do, doing, done, and whose each task is.", roles: ["viewer", "participant", "editor", "admin"])
+@temper.statement("permit role(admin) on automaton propose")
+@temper.statement("permit role(admin) on automaton deploy")
+@temper.statement("permit role(viewer) on Task read *")
+@temper.statement("permit role(participant) on Task read *")
+@temper.statement("permit role(editor) on Task read *")
+@temper.statement("permit role(admin) on Task read *")
+@temper.statement("permit role(participant) on Task moves [add, start, finish, reopen, take, release]")
+@temper.statement("permit role(editor) on Task moves [add, start, finish, reopen, take, release, assign, reword, drop]")
+@temper.statement("permit role(admin) on Task moves [add, start, finish, reopen, take, release, assign, reword, drop]")
+
+// The status is the column. A task that was taken off the board is Dropped, and no move brings it back.
+pub enum TaskStatus { Todo, Doing, Done, Dropped }
+
+@derive(temper.Entity)
+pub struct Task {
+    pub status: TaskStatus,
+    pub title: String,
+    pub assignee: Option<User>,
+}
+
+@derive(temper.Transitions)
+impl Task {
+    pub fn fits(title: String) -> bool {
+        title != "" && len(title) <= 120
+    }
+
+    @temper.action
+    pub fn add(title: String) -> Task {
+        if !self.fits(title) {
+            fail "A task has a title of up to 120 characters."
+        }
+        Task { status: TaskStatus.Todo, title: title, assignee: None }
+    }
+
+    // One move for each column a task can go to, from either of the other two.
+    @temper.action
+    pub fn start(mut self) {
+        if self.status != TaskStatus.Todo && self.status != TaskStatus.Done {
+            fail "This task is being done already, or is off the board."
+        }
+        self.status = TaskStatus.Doing
+    }
+
+    @temper.action
+    pub fn finish(mut self) {
+        if self.status != TaskStatus.Todo && self.status != TaskStatus.Doing {
+            fail "This task is done already, or is off the board."
+        }
+        self.status = TaskStatus.Done
+    }
+
+    @temper.action
+    pub fn reopen(mut self) {
+        if self.status != TaskStatus.Doing && self.status != TaskStatus.Done {
+            fail "This task is to do already, or is off the board."
+        }
+        self.status = TaskStatus.Todo
+    }
+
+    // Whoever makes the move takes the task. Nobody is named, so a participant can only ever name themselves.
+    @temper.action
+    pub fn take(mut self, ctx: temper.Context) {
+        if self.status == TaskStatus.Dropped {
+            fail "This task is off the board."
+        }
+        self.assignee = Some(ctx.user())
+    }
+
+    @temper.action
+    pub fn release(mut self, ctx: temper.Context) {
+        if self.assignee != Some(ctx.user()) {
+            fail "This task is not yours to let go of."
+        }
+        self.assignee = None
+    }
+
+    // An editor hands a task to anybody, or to nobody.
+    @temper.action
+    pub fn assign(mut self, to: Option<User>) {
+        if self.status == TaskStatus.Dropped {
+            fail "This task is off the board."
+        }
+        self.assignee = to
+    }
+
+    @temper.action
+    pub fn reword(mut self, title: String) {
+        if self.status == TaskStatus.Dropped {
+            fail "This task is off the board."
+        }
+        if !self.fits(title) {
+            fail "A task has a title of up to 120 characters."
+        }
+        self.title = title
+    }
+
+    @temper.action
+    pub fn drop(mut self) {
+        if self.status == TaskStatus.Dropped {
+            fail "This task is off the board already."
+        }
+        self.assignee = None
+        self.status = TaskStatus.Dropped
+    }
+
+    @temper.invariant("A task that is off the board is nobody's.")
+    pub fn dropped_is_nobodys(self) -> bool {
+        self.status != TaskStatus.Dropped || self.assignee == None
+    }
+}

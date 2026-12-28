@@ -31,7 +31,7 @@ run = "node --test --test-concurrency=1 system/ runner/ steward/ apps/"
 [tasks.e2e]
 description = "End to end, headless: fresh install, two people, one app"
 depends = ["kernel"]
-run = ["npm ci --silent", "node e2e/e2e.mjs", "node apps/agent/e2e.mjs"]
+run = ["npm ci --silent", "node e2e/e2e.mjs", "node apps/agent/e2e.mjs", "node e2e/starters.mjs"]
 
 [tasks.page]
 description = "A page for the owner on what is new and how to try it, with pictures and recordings of the real screens, into MOLTEN_PAGE_DIR"

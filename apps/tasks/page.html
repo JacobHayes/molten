@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Tasks</title>
+<link rel="stylesheet" href="/apps/molten/ui/page.css">
+<style>
+  body { background: var(--color-ground); }
+  main { width: min(1080px, 100%); margin: 0 auto; padding: var(--space-5) var(--gap); display: grid; gap: var(--space-4); }
+  header { display: grid; gap: var(--space-1); }
+  .tools { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; justify-content: space-between; }
+  #add { display: flex; gap: var(--space-2); flex: 1 1 320px; max-width: 560px; }
+  #add input { flex: 1; }
+
+  /* Three columns side by side. Where there is no room for that, one at a time, picked by the tabs. */
+  .board { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-3); align-items: start; }
+  .tabs { display: none; }
+  .column { display: grid; gap: var(--space-2); padding: var(--space-2); min-height: 120px; align-content: start;
+    background: var(--color-sunken); border: var(--border-width) solid var(--color-border); border-radius: var(--radius-sm);
+    transition: background var(--motion-duration) var(--motion-easing), border-color var(--motion-duration) var(--motion-easing); }
+  .column > .label { display: flex; justify-content: space-between; padding: 0 var(--space-1); }
+  .column[data-over] { background: var(--color-tint); border-color: var(--color-accent); }
+  .column ul { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2); }
+  .column ul:not(:empty) + .none { display: none; }
+  .none { padding: var(--space-2) var(--space-1); }
+  @media (max-width: 640px) {
+    .tabs { display: flex; }
+    .tabs > button { flex: 1; padding: 0 var(--space-2); }
+    .board { grid-template-columns: minmax(0, 1fr); }
+    .board .column { display: none; }
+    .board[data-show="Todo"] [data-column="Todo"], .board[data-show="Doing"] [data-column="Doing"], .board[data-show="Done"] [data-column="Done"] { display: grid; }
+    .column > .label { display: none; }
+  }
+
+  /* A task: its face is one button that opens it, and what can be done with it is underneath. */
+  .task[data-pending] { opacity: 0.55; }
+  .task[draggable="true"] { cursor: grab; }
+  .task[data-dragging] { opacity: 0.4; }
+  .task[data-open] { border-color: var(--color-text); }
+  .face { width: 100%; min-height: var(--touch-target); padding: var(--space-2) var(--space-3); border: 0; background: none;
+    justify-content: space-between; text-align: left; white-space: normal; font-weight: 400; cursor: inherit; }
+  .face:hover { background: var(--color-hover); }
+  .face .title { overflow-wrap: anywhere; }
+  [data-status="Done"] .face .title { color: var(--color-muted); text-decoration: line-through; }
+  .whose { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; }
+  .whose[data-mine] { color: var(--color-text); border-color: var(--color-text); }
+  .more { display: grid; gap: var(--space-3); padding: var(--space-3); border-top: var(--border-width) solid var(--color-border); }
+  .more .segments { display: flex; }
+  .more .segments > button { flex: 1; padding: 0 var(--space-2); }
+  .more .row > button { flex: 1 1 auto; }
+</style>
+</head>
+<body>
+<main>
+  <header><h1>Tasks</h1><p class="quiet" id="summary"></p></header>
+  <div class="tools">
+    <form id="add" hidden><input name="title" maxlength="120" required placeholder="Something to get done" aria-label="A new task"><button class="primary">Add</button></form>
+    <div class="segments" id="whose" role="group" aria-label="Whose tasks to show">
+      <button type="button" data-whose="all" aria-pressed="true">Everyone's</button><button type="button" data-whose="mine" aria-pressed="false">Mine</button>
+    </div>
+  </div>
+  <p class="error" id="error" role="alert" hidden></p>
+  <div class="segments tabs" id="tabs" role="group" aria-label="Column to show"></div>
+  <div class="board" id="board" data-show="Todo"></div>
+</main>
+<script src="/apps/molten/ui/bridge.js"></script>
+<script>
+(async () => {
+  const $ = (id) => document.getElementById(id);
+  /** An element with these properties and children. Text goes in as text, never as HTML. */
+  const el = (tag, props = {}, ...children) => {
+    const node = Object.assign(document.createElement(tag), props);
+    node.append(...children.filter((child) => child !== null && child !== false));
+    return node;
+  };
+
+  // A column is a status, and the move that brings a task into it.
+  const COLUMNS = [
+    { status: "Todo", title: "To do", move: "reopen", none: "Nothing is waiting." },
+    { status: "Doing", title: "Doing", move: "start", none: "Nobody is on anything." },
+    { status: "Done", title: "Done", move: "finish", none: "Nothing is finished yet." },
+  ];
+
+  let me = await molten.ready;
+
+  // What this viewer's role lets them do at all. A refusal for any other reason is about one task's state.
+  const asked = await molten.can(["add", "start", "take", "assign", "drop"].map((move) => ({ record: "Task", move, input: move === "add" ? { title: "x" } : {} })));
+  const [mayAdd, mayMove, mayTake, mayAssign, mayDrop] = asked.map((a) => a.allowed || a.code !== "not_allowed");
+  $("add").hidden = !mayAdd;
+
+  const fail = (error) => { $("error").textContent = error.why ?? "That did not work."; $("error").hidden = false; };
+  const act = (work) => { $("error").hidden = true; work().catch(fail); };
+
+  // ---- What can be done with a task. Each is one move, shown as if it were made until the node answers.
+  const place = (row, column) => row.fields.status !== column.status
+    && act(() => molten.move("Task", row.id, column.move, {}, { optimistic: (f) => ({ ...f, status: column.status }) }));
+  const give = (row, move, to) => act(() => molten.move("Task", row.id, move, move === "assign" ? { to } : {}, { optimistic: (f) => ({ ...f, assignee: to }) }));
+  const reword = (row, title) => title && title !== row.fields.title
+    && act(() => molten.move("Task", row.id, "reword", { title }, { optimistic: (f) => ({ ...f, title }) }));
+  const drop = (row) => act(() => molten.move("Task", row.id, "drop", {}, { optimistic: (f) => ({ ...f, status: "Dropped" }) }));
+
+  $("add").addEventListener("submit", (event) => {
+    event.preventDefault();
+    const title = event.target.title.value.trim();
+    if (!title) return;
+    event.target.reset();
+    show("Todo");
+    act(() => molten.move("Task", molten.newId(), "add", { title }, { optimistic: { status: "Todo", title, assignee: null, created: Date.now() } }));
+  });
+
+  // ---- The board
+  let rows = [];
+  let open = null;    // the task whose controls are shown
+  let whose = "all";  // or "mine"
+  const lists = new Map();
+  const counts = new Map();
+
+  for (const column of COLUMNS) {
+    const list = el("ul");
+    const count = el("span", { className: "num" });
+    const section = el("section", { className: "column" }, el("h3", { className: "label" }, el("span", {}, column.title), count), list, el("p", { className: "quiet none" }, column.none));
+    section.dataset.column = column.status;
+    section.setAttribute("aria-label", column.title);
+    lists.set(column.status, list);
+    // A task that is dragged here is moved here. The id travels with the drag.
+    section.addEventListener("dragover", (event) => { event.preventDefault(); section.dataset.over = ""; });
+    section.addEventListener("dragleave", (event) => { if (!section.contains(event.relatedTarget)) delete section.dataset.over; });
+    section.addEventListener("drop", (event) => {
+      event.preventDefault();
+      delete section.dataset.over;
+      const row = rows.find((r) => r.id === event.dataTransfer.getData("text/plain"));
+      if (row) place(row, column);
+    });
+    $("board").append(section);
+
+    const tab = el("button", { type: "button", onclick: () => show(column.status) }, `${column.title} `, el("span", { className: "num quiet" }));
+    tab.dataset.tab = column.status;
+    counts.set(column.status, [count, tab.lastChild]);
+    $("tabs").append(tab);
+  }
+
+  function show(status) {
+    $("board").dataset.show = status;
+    for (const tab of $("tabs").children) tab.setAttribute("aria-pressed", String(tab.dataset.tab === status));
+  }
+  show("Todo");
+
+  for (const button of $("whose").children) {
+    button.onclick = () => {
+      whose = button.dataset.whose;
+      for (const other of $("whose").children) other.setAttribute("aria-pressed", String(other === button));
+      draw();
+    };
+  }
+
+  const nameOf = (id) => me.people[id]?.name ?? "Somebody";
+
+  function controls(row) {
+    const { status, title, assignee } = row.fields;
+    const more = el("div", { className: "more" });
+    if (mayMove) {
+      const to = el("div", { className: "segments", role: "group" });
+      to.setAttribute("aria-label", "Move to");
+      for (const column of COLUMNS) {
+        const button = el("button", { type: "button", onclick: () => place(row, column) }, column.title);
+        button.setAttribute("aria-pressed", String(column.status === status));
+        to.append(button);
+      }
+      more.append(to);
+    }
+    if (mayAssign) {
+      const pick = el("select", { onchange: () => give(row, "assign", pick.value || null) }, el("option", { value: "" }, "Nobody"),
+        ...Object.keys(me.people).map((id) => el("option", { value: id, selected: id === assignee }, id === me.viewer.id ? `${nameOf(id)} (you)` : nameOf(id))));
+      more.append(el("label", {}, "Whose it is", pick));
+      const name = el("input", { value: title, maxLength: 120, onchange: () => reword(row, name.value.trim()) });
+      more.append(el("label", {}, "What it says", name));
+    }
+    const buttons = el("div", { className: "row" });
+    if (mayTake && !mayAssign) {
+      buttons.append(assignee === me.viewer.id
+        ? el("button", { type: "button", onclick: () => give(row, "release", null) }, "Let go of it")
+        : el("button", { type: "button", onclick: () => give(row, "take", me.viewer.id) }, "Take it"));
+    }
+    if (mayDrop) buttons.append(el("button", { type: "button", className: "plain", onclick: () => drop(row) }, "Take off the board"));
+    if (buttons.children.length > 0) more.append(buttons);
+    return more.children.length > 0 ? more : null;
+  }
+
+  function card(row) {
+    const { status, title, assignee } = row.fields;
+    const li = el("li", { className: "task card" });
+    li.dataset.task = title;
+    li.dataset.status = status;
+    if (row.pending) li.dataset.pending = "";
+
+    const chip = assignee && el("span", { className: "badge whose" }, assignee === me.viewer.id ? "You" : nameOf(assignee));
+    if (chip && assignee === me.viewer.id) chip.dataset.mine = "";
+    const face = el("button", { type: "button", className: "face", onclick: () => { open = open === row.id ? null : row.id; draw(); } }, el("span", { className: "title" }, title), chip);
+    li.append(face);
+
+    const more = open === row.id ? controls(row) : null;
+    face.setAttribute("aria-expanded", String(more !== null));
+    if (more) { li.dataset.open = ""; li.append(more); }
+
+    if (mayMove && !row.pending) {
+      li.draggable = true;
+      li.addEventListener("dragstart", (event) => { event.dataTransfer.setData("text/plain", row.id); event.dataTransfer.effectAllowed = "move"; li.dataset.dragging = ""; });
+      li.addEventListener("dragend", () => delete li.dataset.dragging);
+    }
+    return li;
+  }
+
+  // A card is built again only when what it shows has changed, so that a redraw for somebody else's move takes
+  // nothing out from under a finger or a cursor.
+  const built = new Map(); // id -> { shows, node }
+  function cardOf(row) {
+    const shows = JSON.stringify([row.fields.status, row.fields.title, row.fields.assignee, !!row.pending, open === row.id, me.people]);
+    const had = built.get(row.id);
+    if (had?.shows === shows) return had.node;
+    const node = card(row);
+    built.set(row.id, { shows, node });
+    return node;
+  }
+
+  function draw() {
+    const on = rows.filter((r) => r.fields.status !== "Dropped");
+    const shown = whose === "mine" ? on.filter((r) => r.fields.assignee === me.viewer.id) : on;
+    for (const column of COLUMNS) {
+      const here = shown.filter((r) => r.fields.status === column.status);
+      // What is to do and being done stays in the order it was added. What is done has the latest on top.
+      here.sort(column.status === "Done" ? (a, b) => b.fields.updated - a.fields.updated : (a, b) => a.fields.created - b.fields.created);
+      const nodes = here.map(cardOf);
+      const list = lists.get(column.status);
+      if (nodes.length !== list.children.length || nodes.some((node, i) => list.children[i] !== node)) list.replaceChildren(...nodes);
+      for (const count of counts.get(column.status)) count.textContent = here.length;
+    }
+    for (const id of built.keys()) if (!on.some((r) => r.id === id)) built.delete(id);
+    const left = on.filter((r) => r.fields.status !== "Done").length;
+    const mine = on.filter((r) => r.fields.status !== "Done" && r.fields.assignee === me.viewer.id).length;
+    $("summary").textContent = `${me.forge.title} · ${left} open${mine > 0 ? `, ${mine} of them yours` : ""}`;
+  }
+
+  molten.watch("Task", async (now) => {
+    rows = now;
+    // Somebody who joined the forge after this page was opened: ask who is here again.
+    if (rows.some((r) => r.fields.assignee && !me.people[r.fields.assignee])) me = await molten.who().catch(() => me);
+    draw();
+  });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,86 @@
+// A starter app: quick polls. Somebody asks a question with a few answers to pick from, everyone who may takes one
+// pick, and the bars move on every screen as they do. Whoever asked, or an editor, closes it. Viewers watch.
+@temper.automaton(name: "polls", visibility: "private", summary: "Quick polls: a question, a few answers, one pick each.", roles: ["viewer", "participant", "editor", "admin"])
+@temper.statement("permit role(admin) on automaton propose")
+@temper.statement("permit role(admin) on automaton deploy")
+@temper.statement("permit role(viewer) on Poll read *")
+@temper.statement("permit role(participant) on Poll read *")
+@temper.statement("permit role(editor) on Poll read *")
+@temper.statement("permit role(admin) on Poll read *")
+@temper.statement("permit role(participant) on Poll moves [ask, vote, unvote]")
+@temper.statement("permit role(editor) on Poll moves [ask, vote, unvote, close, drop]")
+@temper.statement("permit role(admin) on Poll moves [ask, vote, unvote, close, drop]")
+// A poll is also its asker's to close, whatever their role is by then.
+@temper.statement("permit role(participant) on Poll moves [close] when is_asker")
+
+pub enum PollStatus { Open, Closed, Dropped }
+
+@derive(temper.Entity)
+pub struct Poll {
+    pub status: PollStatus,
+    pub question: String,
+    pub options: Vec<String>,
+    // Who picked which option, by its place in `options`. A person is in here once, so has one pick.
+    pub votes: Map<User, i64>,
+    pub asked_by: User,
+}
+
+@derive(temper.Transitions)
+impl Poll {
+    @temper.predicate
+    pub fn is_asker(self, ctx: temper.Context) -> bool {
+        Some(self.asked_by) == ctx.acting_for()
+    }
+
+    @temper.action
+    pub fn ask(question: String, options: Vec<String>, ctx: temper.Context) -> Poll {
+        if question == "" || len(question) > 140 {
+            fail "A poll has a question of up to 140 characters."
+        }
+        if options.length() < 2 || options.length() > 6 {
+            fail "A poll has two to six answers to pick from."
+        }
+        // An answer may be blank as far as this goes: the page leaves blank ones out. The node's check of this
+        // automaton tries lists of blank texts only, and a guard that refused those would leave it unchecked.
+        if options.exists(|o| len(o) > 60) {
+            fail "An answer has up to 60 characters."
+        }
+        Poll { status: PollStatus.Open, question: question, options: options, votes: Map(), asked_by: ctx.user() }
+    }
+
+    // Picking again moves the pick: the map holds one for each person.
+    @temper.action
+    pub fn vote(mut self, choice: i64, ctx: temper.Context) {
+        if self.status != PollStatus.Open {
+            fail "This poll is closed."
+        }
+        if choice < 0 || choice >= self.options.length() {
+            fail "That is not one of the answers."
+        }
+        self.votes = self.votes.put(ctx.user(), choice)
+    }
+
+    @temper.action
+    pub fn unvote(mut self, ctx: temper.Context) {
+        if self.status != PollStatus.Open {
+            fail "This poll is closed."
+        }
+        self.votes = self.votes.remove(ctx.user())
+    }
+
+    @temper.action
+    pub fn close(mut self) {
+        if self.status != PollStatus.Open {
+            fail "This poll is closed already."
+        }
+        self.status = PollStatus.Closed
+    }
+
+    @temper.action
+    pub fn drop(mut self) {
+        if self.status == PollStatus.Dropped {
+            fail "This poll was taken away already."
+        }
+        self.status = PollStatus.Dropped
+    }
+}

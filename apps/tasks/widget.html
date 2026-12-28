@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>My tasks</title>
+<link rel="stylesheet" href="/apps/molten/ui/page.css">
+<style>
+  body { background: transparent; padding: var(--space-2) var(--space-3) var(--space-3); }
+  .rows { margin-top: var(--space-1); }
+  .rows > li { padding: var(--space-1) 0; }
+  .rows > li[data-pending] { opacity: 0.5; }
+  li .title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tick { width: 22px; height: 22px; min-height: 0; padding: 0; flex: none; }
+  @media (pointer: coarse) { .tick { position: relative; } .tick::after { content: ""; position: absolute; inset: -8px -11px; } }
+</style>
+</head>
+<body>
+<p><span class="stat" id="count">–</span> <span class="quiet" id="unit"></span></p>
+<ul class="rows" id="mine"></ul>
+<p class="quiet" id="more" hidden></p>
+<script src="/apps/molten/ui/bridge.js"></script>
+<script>
+(async () => {
+  const $ = (id) => document.getElementById(id);
+  const me = await molten.ready;
+  const [finish] = await molten.can([{ record: "Task", move: "finish" }]);
+  const mayFinish = finish.allowed || finish.code !== "not_allowed";
+
+  molten.watch("Task", (rows) => {
+    const open = rows.filter((r) => r.fields.status === "Todo" || r.fields.status === "Doing");
+    // What is being done comes first, then what waits, each in the order it was added.
+    const mine = open.filter((r) => r.fields.assignee === me.viewer.id)
+      .sort((a, b) => (a.fields.status === "Doing" ? 0 : 1) - (b.fields.status === "Doing" ? 0 : 1) || a.fields.created - b.fields.created);
+    $("count").textContent = mine.length;
+    $("unit").textContent = `${mine.length === 1 ? "task is" : "tasks are"} yours`;
+    $("mine").replaceChildren(...mine.slice(0, 4).map((row) => {
+      const li = document.createElement("li");
+      li.dataset.task = row.fields.title;
+      if (row.pending) li.dataset.pending = "";
+      const tick = Object.assign(document.createElement("button"), { className: "tick", disabled: !mayFinish });
+      tick.setAttribute("aria-label", `Finish ${row.fields.title}`);
+      tick.onclick = () => molten.move("Task", row.id, "finish", {}, { optimistic: (f) => ({ ...f, status: "Done" }) }).catch(() => {});
+      li.append(tick, Object.assign(document.createElement("span"), { className: "title", textContent: row.fields.title }));
+      if (row.fields.status === "Doing") li.append(Object.assign(document.createElement("span"), { className: "badge good", textContent: "Doing" }));
+      return li;
+    }));
+    const others = open.length - mine.length;
+    const rest = [mine.length > 4 && `and ${mine.length - 4} more of yours`, others > 0 && `${others} more on the board`].filter(Boolean);
+    $("more").hidden = rest.length === 0;
+    $("more").textContent = rest.join(" · ");
+    molten.resize(document.body.offsetHeight);
+  });
+})();
+</script>
+</body>
+</html>

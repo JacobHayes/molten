@@ -12,8 +12,7 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 kernel="$root/.molten/kernel"
 repo=${MOLTEN_KERNEL_REPO:-https://github.com/JacobHayes/temper-blood.git}
-# `molten` plus sessions, role tokens and sandboxed pages in the gateway.
-ref=${MOLTEN_KERNEL_REF:-molten-gateway}
+ref=${MOLTEN_KERNEL_REF:-molten}
 src=${MOLTEN_KERNEL_SRC:-}
 commit=${MOLTEN_KERNEL_COMMIT:-}
 pin="$root/scripts/kernel.commit"

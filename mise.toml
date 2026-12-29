@@ -1,4 +1,4 @@
-# The kernel (node, gateway and MCP connector) is temper-blood, built from a branch of a fork.
+# The kernel (node, gateway and MCP connector) is temper-blood, built from the `molten` branch of a fork.
 # It is written for Blood 0.0.25, so that is the toolchain this repo pins.
 [tools]
 blood = "0.0.25"
@@ -15,7 +15,7 @@ description = "Build the kernel at the commit in scripts/kernel.commit into .mol
 run = "node bin/molten kernel build"
 
 [tasks.kernel-bump]
-description = "Move scripts/kernel.commit to the head of the kernel's branch and build it (commit the file once the checks pass)"
+description = "Move scripts/kernel.commit to the head of the fork's `molten` branch and build it (commit the file once the checks pass)"
 run = "node bin/molten kernel bump"
 
 [tasks.dev]

@@ -104,7 +104,7 @@ of that but the publishing. The parts are the same `mise run release`, which on 
 [`release/`](release) has the whole of it: the binary is Node with Molten's own files and the kernel for that system
 packed into it, which it unpacks once into `~/.cache/molten`.
 
-The kernel is built from the fork's `molten-gateway` branch:
+The kernel is built from the `molten` branch of the fork:
 `scripts/kernel.commit` names the kernel commit that is built and run, so a restart never brings a newer one; `molten kernel bump` moves it to the head of the branch.
 
 To keep an instance running, it is the same command with its own data and
@@ -162,7 +162,7 @@ Molten's own automaton, `system/molten_system`.
 | Piece | What it is |
 | --- | --- |
 | Node | `temper-blood serve`, from the [`molten` branch](https://github.com/JacobHayes/temper-blood/tree/molten) of a fork of [temper-blood](https://github.com/nerdsane/temper-blood). Keeps every app's records, checks each app before it is deployed, runs moves, timers, webhooks and messages between apps |
-| Gateway | `temper-blood-gateway`, from the fork's `molten-gateway` branch. The one address browsers and agents reach. Signs people in, mints their short-lived tokens from Molten's own records, serves the shell's files and passes everything else to the node |
+| Gateway | `temper-blood-gateway`, from the same branch. The one address browsers and agents reach. Signs people in, mints their short-lived tokens from Molten's own records, serves the shell's files and passes everything else to the node |
 | System automaton | `system/molten.blood`. The install's owner, forges, who is in each with which role, invites, which of its apps each one uses and what fills the shell's slots there, device links, provider connections, model runs and the apps that can be installed. Its rules are checked by the node like any app's |
 | Shell | `shell/`. Static files: sign-in, the bar, settings, what waits for a yes, and the frames that pages are shown in. The rest of a screen is a page of an app. It reads and changes the system automaton through the same bridge that app pages use. [docs/shell.md](docs/shell.md) |
 | Runner | `runner/`. Takes up model runs, has a model work on each with the node's own tools as the person who asked, and writes each step and the answer back as moves. It alone opens the provider keys that browsers seal to it. [docs/model-runs.md](docs/model-runs.md) |
@@ -368,23 +368,19 @@ Known limits:
 
 ## What the fork adds to temper-blood
 
-Each has its own branch or branches. All but the last two are meant to be offered upstream:
+The fork has one branch, [`molten`](https://github.com/JacobHayes/temper-blood/commits/molten): upstream's `main` with one
+commit for each change on top. Changes that are of use to anyone come first, then tenants, then what is Molten's own, so
+that any of the first can be offered upstream by itself. Among them:
 
-- `named-surfaces`: several named pages per automaton, each a page or a widget.
-- `subscriptions`: an automaton listens to another's moves, with the source's
-  consent.
-- `import-checks`: what automatons import from each other is checked when either
-  is deployed.
-- `creator-policy`: a node can say who may create automatons.
-- `private-pages`: an automaton that is not there for callers its policy names
-  nowhere.
-- `tenant-sends`, `tenants-apart`, `tenants-as-namespaces`: messages between automatons stay within a tenant, a
-  token is of one tenant, and an automaton's name is its tenant's own.
-- `gateway-by-tenant`: the gateway's addresses, sign-in and tokens, tenant by tenant.
-- `molten-gateway`: sign-in, role tokens for one automaton, tokens for a
-  runner's agents, keys for people's own agents, device links,
-  sandboxed pages and `/.well-known/molten` in the gateway. Built on
-  `molten`; this is what Molten runs.
+- Several named pages per automaton, each a page or a widget.
+- An automaton listens to another's moves, with the source's consent.
+- What automatons import from each other is checked when either is deployed.
+- A node can say who may create automatons.
+- An automaton that is not there for callers its policy names nowhere.
+- Tenants: an automaton's name is its tenant's own, a token is of one tenant, and messages between automatons stay within one.
+- A search over the records of all of a tenant's automatons.
+- In the gateway: sign-in, role tokens for one automaton, tokens for a runner's agents, keys for people's own agents,
+  device links, sandboxed pages and `/.well-known/molten`. These last are not meant for upstream.
 
 ## Build order
 

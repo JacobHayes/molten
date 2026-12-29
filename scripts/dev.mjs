@@ -159,7 +159,7 @@ export async function startStack({
       "--sessions", "--own-role", "system",
       // Who is in a tenant: a forge is one, and its record has the tenant's name for its id.
       "--roles-from", "molten/Forge=members",
-      "--agent-key", "molten/AgentKey=who",
+      "--agent-key", "molten/AgentKey=who,forge",
       // A key for a whole forge: good once an admin approved it, for every app of the forge and for building more.
       "--agent-key-wide", "wide,approved_by",
       // What a person may say their own key's agent is: one that builds, or a program of an app that works elsewhere.
@@ -177,6 +177,8 @@ export async function startStack({
       // Who deploys a new app: an agent of your own with `molten token`, an agent that works for an editor or an admin
       // of a forge, in that forge alone, and the steward, which copies templates in.
       "--creators", "role(system),agent_kind(builder),role(steward)",
+      // And whoever the agent works for has to be an editor or an admin of the forge when it does.
+      "--maker-roles", `${SYSTEM_TENANT}/${SYSTEM}/Forge.members=editor,admin`,
       ...nodeFlags,
     ], {
       TEMPER_JWT_ES256_PUBLIC_KEY: readFileSync(pubkeyFile, "utf8").trim(),

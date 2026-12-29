@@ -29,7 +29,7 @@
 @temper.statement("permit person on AgentKey moves [make, make_wide]")
 @temper.statement("permit person on AgentKey moves [revoke] when is_owner")
 @temper.statement("permit person on AgentKey read * when is_owner")
-@temper.statement("permit role(system) on AgentKey read [who, wide, approved_by]")
+@temper.statement("permit role(system) on AgentKey read [who, forge, wide, approved_by]")
 @temper.statement("permit itself on AgentKey moves [approve, end]")
 @temper.statement("permit role(steward) on AgentKey read [status, who, forge, wide, approved_by]")
 @temper.statement("permit person on Forge moves [want_key, end_key] when is_member")
@@ -651,13 +651,15 @@ impl Forge {
         if self.asks.has(id) {
             fail "This was asked already."
         }
-        let ask = Ask { turn: turn, by: by, app: app, thing: thing, move_name: move_name, record: record, input: input, state: AskState.Waiting, answered_by: None }
-        // The asks are there to be answered soon. When there are too many, the old ones go.
-        if self.asks.size() >= 32 {
-            self.asks = Map(id -> ask)
-        } else {
-            self.asks = self.asks.put(id, ask)
+        // Asks are there to be answered soon. When there are many, one that was answered makes room, and none that waits
+        // goes unanswered. Nobody has more than a few waiting, so that one agent leaves room for everybody's.
+        let waiting = self.asks.keys().filter({ a => self.asks.get(a).unwrap().state == AskState.Waiting })
+        if waiting.size() >= 32 || waiting.filter({ a => self.asks.get(a).unwrap().by == by }).size() >= 8 {
+            fail "Enough waits to be answered already."
         }
+        let ask = Ask { turn: turn, by: by, app: app, thing: thing, move_name: move_name, record: record, input: input, state: AskState.Waiting, answered_by: None }
+        let kept = if self.asks.size() < 48 { self.asks } else { self.asks.keys().fold(self.asks, { left, a => if self.asks.get(a).unwrap().state == AskState.Waiting { left } else { left.remove(a) } }) }
+        self.asks = kept.put(id, ask)
     }
 
     // Whoever approves makes the move themselves, with their own role, before they say so here.
@@ -1034,6 +1036,10 @@ pub struct Run {
     // thread that the asker may read are what the model is told went before.
     pub app: String,
     pub thread: String,
+    // The asker means the thread of somebody else's that they were let into, whose owner pays for the run and reads it.
+    // Without it a run in such a thread's name is the asker's own: anybody may open a thread under any name.
+    @temper.initial(false)
+    pub shared: bool,
     // "app" lets the agent use the app that asked and nothing else. "forge" lets it use and change every app of the
     // forge, and build new ones, which the forge's admins have to have let that app do.
     pub wide: bool,
@@ -1093,7 +1099,7 @@ impl Run {
     }
 
     @temper.action
-    pub fn ask(forge: String, app: String, thread: String, wide: bool, text: String, brief: String, files: Option<Vec<RunFile>>, ctx: temper.Context) -> Run {
+    pub fn ask(forge: String, app: String, thread: String, wide: bool, text: String, brief: String, files: Option<Vec<RunFile>>, shared: Option<bool>, ctx: temper.Context) -> Run {
         let handed = files ?? []
         if handed.length() > 10 {
             fail "Up to 10 files go with one question."
@@ -1108,14 +1114,14 @@ impl Run {
             fail "A run says which forge, which app and which thread it is in."
         }
         temper.arm_timer("patience", seconds(60))
-        Run { status: RunStatus.Asked, asker: ctx.user(), forge: forge, app: app, thread: thread, wide: wide, text: text, brief: brief, readers: Set(), payer: "", steps: [], reply: "", connection: "", model: "", tokens_in: 0, tokens_out: 0, only: Set(), moves: Set(), ended: None, behind: "", files: handed }
+        Run { status: RunStatus.Asked, asker: ctx.user(), forge: forge, app: app, thread: thread, shared: shared.or_else(false), wide: wide, text: text, brief: brief, readers: Set(), payer: "", steps: [], reply: "", connection: "", model: "", tokens_in: 0, tokens_out: 0, only: Set(), moves: Set(), ended: None, behind: "", files: handed }
     }
 
     // A run for somebody who is not there: what an automation of theirs asks when it comes due. It is taken up
     // exactly as one they asked themselves, with the rights and the provider connection they have at that moment.
     // `only` holds a wide run to some of the forge's apps, and `moves` to some of their moves. Empty, neither holds it to any.
     @temper.action
-    pub fn ask_for(asker: User, forge: String, app: String, thread: String, wide: bool, text: String, brief: String, only: Set<String>, moves: Set<String>, ctx: temper.Context) -> Run {
+    pub fn ask_for(asker: User, forge: String, app: String, thread: String, wide: bool, text: String, brief: String, only: Set<String>, moves: Set<String>, shared: Option<bool>, ctx: temper.Context) -> Run {
         if only.size() > 16 {
             fail "A run is held to 16 apps at most."
         }
@@ -1129,7 +1135,7 @@ impl Run {
             fail "A run says which forge, which app and which thread it is in."
         }
         temper.arm_timer("patience", seconds(60))
-        Run { status: RunStatus.Asked, asker: asker, forge: forge, app: app, thread: thread, wide: wide, text: text, brief: brief, readers: Set(), payer: "", steps: [], reply: "", connection: "", model: "", tokens_in: 0, tokens_out: 0, only: only, moves: moves, ended: None, behind: "", files: [] }
+        Run { status: RunStatus.Asked, asker: asker, forge: forge, app: app, thread: thread, shared: shared.or_else(false), wide: wide, text: text, brief: brief, readers: Set(), payer: "", steps: [], reply: "", connection: "", model: "", tokens_in: 0, tokens_out: 0, only: only, moves: moves, ended: None, behind: "", files: [] }
     }
 
     // The runner says who else reads it: whoever the run's thread is shared with at the time.
@@ -1269,7 +1275,7 @@ impl Run {
 
     @temper.step_rule("What was asked, by whom and where, stays as it was, and a run that has ended stays ended.")
     pub fn asked_stays(before: Run, after: Run) -> bool {
-        after.asker == before.asker && after.text == before.text && after.files == before.files && after.forge == before.forge && after.app == before.app && after.wide == before.wide && (before.status != RunStatus.Done && before.status != RunStatus.Failed || after.status == before.status)
+        after.asker == before.asker && after.text == before.text && after.files == before.files && after.forge == before.forge && after.app == before.app && after.wide == before.wide && after.shared == before.shared && (before.status != RunStatus.Done && before.status != RunStatus.Failed || after.status == before.status)
     }
 }
 

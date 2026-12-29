@@ -325,7 +325,7 @@
          * `{ thing, id, name, kind }` for the file that a record of this app keeps (with `app`, one of another app that
          * the agent reaches). The run has them as `fields.files`.
          */
-        run: ({ text, thread, wide = false, brief = "", files = [], id = randomId() }) => transport.call("agent.run", { id, text, thread, wide, brief, files }),
+        run: ({ text, thread, shared = false, wide = false, brief = "", files = [], id = randomId() }) => transport.call("agent.run", { id, text, thread, shared, wide, brief, files }),
         /**
          * Send a File or a Blob that is to go with a question, and have `{ id, name, kind, size }` for `files` of `run`.
          * `onProgress(sent, of)` hears the bytes go. A picture that is too large for a model is made smaller first.

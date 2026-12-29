@@ -17,14 +17,19 @@ const { connected, payer, title, mine, wide } = await molten.agent.status();
 
 const thread = await molten.agent.thread.open();                 // a conversation to share
 await molten.agent.thread.share(thread.id, { readers: ["<person id>"], askers: ["<person id>"] });
-await molten.agent.run({ text: "And by weekday?", thread: thread.id });
+await molten.agent.run({ text: "And by weekday?", thread: thread.id });           // its owner
+// Somebody the owner let ask says that they mean the owner's conversation, and not one of their own:
+await molten.agent.run({ text: "And by weekday?", thread: thread.id, shared: true });
 ```
 
-`molten.agent.run({ text, thread, wide, brief, files })`
+`molten.agent.run({ text, thread, shared, wide, brief, files })`
 
 - `text`: what the person asks, up to 8000 characters.
 - `thread`: ties runs into one conversation. Any name of the page's own choosing gives each person a private
   conversation of that name. The id of a thread made with `molten.agent.thread.open()` gives one that can be shared.
+- `shared`: `true` says that the thread is one that somebody else keeps and let the asker into. Only then does its
+  owner pay for the run and read it. Without it a run in the name of somebody else's thread is the asker's own, since
+  anybody may open a thread under any name.
 - `wide`: `false` (the default) gives the agent the app that asked and nothing else. `true` gives it every app of
   the forge that is in use and lets it build new ones, as the asker. That is only allowed for an app that an admin of
   the forge has trusted to act forge-wide (`Forge.trust`, or the yes given when a template was installed). Otherwise
@@ -84,7 +89,7 @@ them may ask in it (`askers`).
   for the asker.
 - Each run says who asked it (`asker`) and who paid (`payer`), and the owner reads every run in their thread.
 - The runner keeps each run's `readers` in step with the thread, so taking somebody off the thread takes its runs
-  from their view.
+  from their view, and so does their leaving the forge.
 - The owner closes a thread (`Thread.close`), which takes it and its runs from everybody else, and takes it up again
   (`Thread.reopen`): open, and theirs alone until they share it anew. From a page: `molten.agent.thread.close(id)`
   and `molten.agent.thread.reopen(id)`.
@@ -106,7 +111,7 @@ says so.
 |---|---|
 | `status` | `Asked`, `Running`, `Done` or `Failed` |
 | `behind` | while `Asked`: the id of the run of its conversation that it waits behind, or `""` |
-| `asker`, `forge`, `app`, `thread`, `wide`, `text`, `brief` | as asked; they never change |
+| `asker`, `forge`, `app`, `thread`, `shared`, `wide`, `text`, `brief` | as asked; they never change |
 | `files` | what came with the question, in order: `{ app, thing, id, name, kind, size }`, with `app` and `thing` `""` for a file that was attached |
 | `readers` | who else may read it: the people its thread is shared with, kept by the runner |
 | `payer` | whose provider connection paid: the thread's owner, or else the asker |
@@ -146,6 +151,10 @@ it starts:
 Nobody's connection pays for somebody else unless they own the thread and let that person ask in it, or they lent
 the connection and an admin picked it for the forge.
 
+Whoever runs the address that a connection names reads what is asked and says what the agent does, with the asker's
+rights. So a connection pays for others than its owner only while its owner is in the forge, and only if it goes to a
+provider Molten knows by name or its owner is an admin. Otherwise the run fails and says so.
+
 What each app used is counted on the forge (`Forge.used`, tokens by app).
 
 ## Who reads a run
@@ -156,11 +165,11 @@ of its own app in the forge it is shown in.
 ## Without a page
 
 A run is an ordinary record: `POST /api/tenants/system/automatons/molten_system/tdata/Run('<id>')/App.ask` with a
-person's token and `{ forge, app, thread, wide, text, brief }`, and `files` if there are any, then read or follow the record.
+person's token and `{ forge, app, thread, wide, text, brief }`, and `shared` and `files` where they are meant, then read or follow the record.
 
 ## With nobody there
 
-`Run.ask_for { asker, forge, app, thread, wide, text, brief, only, moves }` asks a run for somebody who is not
+`Run.ask_for { asker, forge, app, thread, wide, text, brief, only, moves, shared }` asks a run for somebody who is not
 there. Only the runner's role may make it, and the tender of the Automations app does, for a prompt that came due
 ([automations.md](automations.md)). The run is its asker's in every way: their role in each app at that moment,
 their provider connection or the one lent to their forge, and theirs to read. `only` holds a wide run to some of

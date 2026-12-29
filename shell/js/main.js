@@ -464,6 +464,8 @@ function frameContext(forge, app, kind, page) {
     // A page asks to go somewhere in its own forge. Where that is, the shell says.
     navigate: ({ app: to, page: named, at: where, settings, manage, section }) => {
       const now = current();
+      // A widget, and what fills a slot, is on the screen without anybody having opened it: it goes somewhere only from a press in it.
+      if (kind !== "page" && !navigator.userActivation.isActive) throw { status: 403, code: "no_press", why: "a page that nobody opened by itself goes somewhere only when somebody presses something in it" };
       if (settings) return go(at(now, SETTINGS));
       if (manage) {
         if (!isAdmin(now)) throw { status: 403, code: "not_allowed", why: "Only an admin manages a forge." };

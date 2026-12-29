@@ -60,7 +60,7 @@ export function providerOf(connection, secret = connection.secret) {
 
 /** The models a provider lists, as `[{ id, name }]`. */
 export async function listModels(provider, signal) {
-  const response = await fetch(`${provider.baseUrl}/models`, { headers: provider.headers, signal });
+  const response = await fetch(`${provider.baseUrl}/models`, { headers: provider.headers, redirect: "error", signal });
   if (!response.ok) throw await failure(response, provider.baseUrl);
   const said = await response.json();
   // The ChatGPT plan route lists `models` by `slug`, and marks those that are meant to be shown.

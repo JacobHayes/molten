@@ -296,10 +296,10 @@ export class Host {
         };
       };
       Object.assign(ops, {
-        "agent.run": ({ id, text, thread, wide, brief, files }) => this.#move("", SYSTEM, {
+        "agent.run": ({ id, text, thread, shared, wide, brief, files }) => this.#move("", SYSTEM, {
           record: "Run", id, name: "ask", key: id,
           // Which app and which forge is the shell's to say, and who asks is whoever is signed in.
-          input: { forge, app, thread: String(thread ?? "main"), wide: wide === true, text: String(text ?? ""), brief: String(brief ?? ""), files: filesOf(files, app) },
+          input: { forge, app, thread: String(thread ?? "main"), shared: shared === true, wide: wide === true, text: String(text ?? ""), brief: String(brief ?? ""), files: filesOf(files, app) },
         }),
         // A file that goes with a question: Molten's own automaton keeps it for this app and this person, and shows
         // it to nobody else until it was asked with.

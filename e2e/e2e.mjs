@@ -440,6 +440,19 @@ try {
   inAda = await stage(ada);
   assert.deepEqual(await inAda.evaluate(() => molten.kept()), { tab: "done" });
 
+  // A widget sends nobody anywhere by itself: one that did as it is drawn would keep everybody from the home screen.
+  // It says so on the console, since asking the page from here would count as a press in it.
+  const home = await bo.context().newPage();
+  await home.addInitScript(() => { if (self !== parent) addEventListener("DOMContentLoaded", async () => {
+    const { page } = await molten.ready;
+    molten.navigate({ app: "chores" }).then(() => "gone", (error) => error.code).then((went) => console.log(`${page} went: ${went}`));
+  }); });
+  await open(bo);
+  const drawn = home.waitForEvent("console", (said) => said.text().startsWith("glance went:"));
+  await home.goto(bo.url());
+  assert.equal((await drawn).text(), "glance went: no_press");
+  await home.close();
+
   // Another page sends somebody to a place: here the widget on the home screen. A widget has no place of its own.
   await open(bo);
   await widget(bo).locator("body").waitFor();

@@ -22,7 +22,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ON_HOST, open, pick } from "./connections.mjs";
+import { ON_HOST, open, pick, unfit } from "./connections.mjs";
 import { fileReader, mention, READ_FILE } from "./files.mjs";
 import { followJobs, WOKEN } from "./jobs.mjs";
 import { MARK, decide, decideFields, readCall } from "./decide/index.mjs";
@@ -427,13 +427,15 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
       if (!forge.fields.apps.includes(app)) throw new Error(`There is no app ${app} in this forge.`);
       if (wide && !forge.fields.wide.includes(app)) throw new Error(`An admin of ${forge.fields.title} has not let ${app} act in the forge's other apps.`);
       // A run in a thread that somebody keeps is paid for by that thread's owner, whoever asks.
-      const thread = await molten("GET", `Thread('${encodeURIComponent(row.fields.thread)}')`).then((t) => (t.fields.forge === forgeId && t.fields.app === app && t.fields.status === "Open" ? t : null), () => null);
+      const thread = await molten("GET", `Thread('${encodeURIComponent(row.fields.thread)}')`).then((t) => (isIn(row, t) ? t : null), () => null);
       if (thread && thread.fields.owner !== asker && !thread.fields.askers.includes(asker)) throw new Error("Whoever keeps this conversation has not let you ask in it.");
       const payer = thread?.fields.owner ?? asker;
       if (!forge.fields.members[payer]) throw new Error("Whoever keeps this conversation is no longer in this forge.");
-      await files.keep(row, thread ? readersOf(thread, asker) : []);
+      await files.keep(row, thread ? readersOf(thread, asker, forge) : []);
       const connection = pick(await every("Connection"), forge, payer);
       if (!connection) throw new Error(payer === asker ? NO_MODEL : `No model connected: ${forge.fields.names[payer]} keeps this conversation and has none.`);
+      const barred = unfit(connection, forge, asker);
+      if (barred) throw new Error(barred);
       const called = connection.fields.title;
       const opened = await open(connection, { unseal: sealing.unseal, allowed, local: localProviders }).catch((error) => { throw new Error(`The model connection "${called}" cannot be used: ${error.message}.`); });
       try {
@@ -441,7 +443,7 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
         const model = opened.model ?? (() => { try { return JSON.parse(connection.fields.checked).model; } catch { return ""; } })();
         await move(id, "start", { connection: connection.id, model: String(model ?? ""), payer });
         started = true;
-        if (thread) await move(id, "show", { readers: readersOf(thread, asker) });
+        if (thread) await move(id, "show", { readers: readersOf(thread, asker, forge) });
       } catch {
         return; // Another runner took it up, or it has ended.
       }
@@ -636,6 +638,8 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
       // One that was connected a moment ago may not have been heard of yet.
       const connection = (connections && pick([...connections.values()], forge, asker)) ?? pick(await every("Connection"), forge, asker);
       if (!connection) throw new Error(NO_MODEL);
+      const barred = unfit(connection, forge, asker);
+      if (barred) throw new Error(barred);
       const opened = await open(connection, { unseal: sealing.unseal, allowed, local: localProviders }).catch((error) => { throw new Error(`The model connection "${connection.fields.title}" cannot be used: ${error.message}.`); });
       try {
         await move(id, "start", { connection: connection.id, model: short(String(call.model || opened.decideModel || ""), 120), payer: asker });
@@ -697,10 +701,14 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
     }
     return false;
   }
+  /**
+   * Whether a run belongs to a thread that somebody keeps: its owner's own do, and those that were meant for it
+   * (`Run.shared`). Anybody may open a thread under a name that others' pages use for conversations of their own.
+   */
+  const isIn = (row, thread) => thread.fields.status === "Open" && thread.fields.forge === row.fields.forge && thread.fields.app === row.fields.app && (thread.fields.owner === row.fields.asker || row.fields.shared === true);
   const conversationOf = (row) => {
     const thread = kept.get(row.fields.thread);
-    const shared = thread && thread.fields.status === "Open" && thread.fields.forge === row.fields.forge && thread.fields.app === row.fields.app;
-    return shared ? threadOf(row) : `${threadOf(row)}/${row.fields.asker}`;
+    return thread && isIn(row, thread) ? threadOf(row) : `${threadOf(row)}/${row.fields.asker}`;
   };
 
   /** Say to each run that waits which run it waits behind, when that changes and now and then: a run that hears nothing fails by itself. */
@@ -720,7 +728,7 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
       said.saying = said.saying.then(() => move(row.id, "wait", { behind })).catch(() => {});
       // In a thread that somebody keeps, whoever reads it sees the question wait, if its asker may ask there.
       const thread = conversation === threadOf(row) ? kept.get(row.fields.thread) : null;
-      if (!thread || said.shown || (thread.fields.owner !== row.fields.asker && !thread.fields.askers.includes(row.fields.asker))) continue;
+      if (!thread || said.shown || !members.has(thread.fields.forge) || (thread.fields.owner !== row.fields.asker && !thread.fields.askers.includes(row.fields.asker))) continue;
       said.shown = true;
       said.saying = said.saying.then(() => move(row.id, "show", { readers: readersOf(thread, row.fields.asker) })).catch(() => {});
     }
@@ -745,7 +753,7 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
       busy.set(conversation, row.id);
       run(row).finally(async () => {
         // How it ended is read before the next of its conversation starts, which is told what went before.
-        await molten("GET", `Run('${row.id}')`).then((now) => { if (now?.fields) take([now]); }, () => {});
+        await molten("GET", `Run('${encodeURIComponent(row.id)}')`).then((now) => { if (now?.fields) take([now]); }, () => {});
         running--;
         going.set(forge, going.get(forge) - 1);
         busy.delete(conversation);
@@ -790,8 +798,13 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
 
   // ---- Threads: who reads the runs of each
 
-  /** Who reads a run of a thread besides whoever asked it. */
-  const readersOf = (thread, asker) => [...new Set([thread.fields.owner, ...thread.fields.readers, ...thread.fields.askers])].filter((who) => who !== asker).sort();
+  const members = new Map(); // forge -> who is in it, as last heard of
+
+  /** Who reads a run of a thread besides whoever asked it: of the people it is shared with, those who are in its forge. */
+  const readersOf = (thread, asker, forge = null) => {
+    const here = forge ? forge.fields.members : members.get(thread.fields.forge);
+    return [...new Set([thread.fields.owner, ...thread.fields.readers, ...thread.fields.askers])].filter((who) => who !== asker && here && Object.hasOwn(here, who)).sort();
+  };
 
   // One change of a thread at a time, in the order they were made, and each run is kept as it was written:
   // otherwise a change that is overtaken by the next leaves a run shown to somebody who was taken off.
@@ -840,7 +853,7 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
         }
         let text = JSON.stringify(result);
         if (text.length > 12000) text = JSON.stringify({ ...result, models: result.models.slice(0, 40) });
-        await molten("POST", `Connection('${row.id}')/App.checked`, { result: text }).catch((error) => log(`connection ${row.id}: what was found was not written: ${error.message}`));
+        await molten("POST", `Connection('${encodeURIComponent(row.id)}')/App.checked`, { result: text }).catch((error) => log(`connection ${row.id}: what was found was not written: ${error.message}`));
       })().finally(() => checking.delete(row.id));
     }
   }
@@ -886,10 +899,21 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
     take(runs);
     heardRuns();
   }, take);
-  // Which run asked for a job is known once the runs are.
-  runsHeard.then(() => follow("Forge", jobs.forges, jobs.forges));
+  // Which run asked for a job is known once the runs are, and so is which runs are shown in a thread.
+  let heardForges;
+  const forgesHeard = new Promise((done) => { heardForges = done; });
+  const forges = (rows) => {
+    jobs.forges(rows);
+    for (const { id, fields } of rows) {
+      const before = members.get(id);
+      members.set(id, fields.members);
+      // Whoever came or left reads the runs of the forge's threads from now on, or no more.
+      if (before && Object.keys(before).sort().join() !== Object.keys(fields.members).sort().join()) reshareInTurn([...kept.values()].filter((thread) => thread.fields.forge === id));
+    }
+  };
+  runsHeard.then(() => follow("Forge", (rows) => { forges(rows); heardForges(); }, forges));
   follow("Connection", check, check);
-  follow("Thread", reshareInTurn, reshareInTurn);
+  forgesHeard.then(() => follow("Thread", reshareInTurn, reshareInTurn));
 
   return {
     stop: async () => {

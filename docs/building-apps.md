@@ -320,7 +320,7 @@ kind of file with a few differences, all in `apps/tasks/widget.html`:
 - It says how tall it is after each draw: `molten.resize(document.body.offsetHeight)`.
 - It shows a few records and says how many more there are. One move at most, the obvious one: tick a task off,
   pick an answer. Everything else is in the app, which the tile's header links to; from inside,
-  `molten.navigate({ app: me.app })` goes there.
+  `molten.navigate({ app: me.app })` goes there. That works from a press in the widget, and not by itself as it is drawn.
 
 ## Checking it
 

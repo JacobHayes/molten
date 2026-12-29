@@ -47,6 +47,7 @@ export default {
     if (!base) throw new Error("this connection has no base address to ask for decisions at");
     const response = await fetch(`${base}/decisions`, {
       method: "POST",
+      redirect: "error",
       headers: { "Content-Type": "application/json", ...(connection.secret ? { Authorization: `Bearer ${connection.secret}` } : {}), ...connection.headers },
       body: JSON.stringify({ model, state, questions: Object.fromEntries(Object.entries(questions).map(([name, q]) => [name, toWire(q)])) }),
       signal: signal ?? AbortSignal.timeout(60_000),

@@ -246,6 +246,26 @@ test("a move that an agent was refused waits for one answer, from somebody in th
   await refused(move(bob, "Forge", "home", "answer", { id, approve: false }), ada, "Forge", "home");
 });
 
+test("asks that wait stay until they are answered, however many more one person's agent puts", async () => {
+  const put = (by) => { const id = code(); return move(runner(), "Forge", "home", "refer", { id, turn: "t1", by, app: "ledger", thing: "Entry", move_name: "add", record: "", input: "{}" }).then((said) => ({ id, http: said.http })); };
+  const first = await put("p-ada");
+  assert.equal(first.http, 200);
+  let turnedDown = 0;
+  for (let i = 0; i < 40; i++) if ((await put("p-bob")).http !== 200) turnedDown++;
+  assert.ok(turnedDown > 0, "one agent does not fill the forge with asks");
+  assert.equal((await put("p-ada")).http, 200, "and leaves room for others");
+  // Those that were answered make room for as many as come.
+  for (let i = 0; i < 60; i++) {
+    const waits = Object.entries((await read(ada, "Forge", "home")).fields.asks).find(([, ask]) => ask.by === "p-bob" && ask.state === "Waiting");
+    if (waits) assert.equal((await move(ada, "Forge", "home", "answer", { id: waits[0], approve: false })).http, 200);
+    assert.equal((await put("p-bob")).http, 200);
+  }
+  const { asks } = (await read(ada, "Forge", "home")).fields;
+  assert.equal(asks[first.id].state, "Waiting", "what waited first waits still");
+  assert.ok(Object.keys(asks).length < 60, "and what was answered is not kept for ever");
+  for (const [id, ask] of Object.entries(asks)) if (ask.state === "Waiting") await move(ada, "Forge", "home", "answer", { id, approve: false });
+});
+
 test("a run is its asker's to read and the runner's to answer, and ends once", async () => {
   const asked = await move(bob, "Run", "t1", "ask", { forge: "home", app: "chores", thread: "c1", wide: false, text: "What needs doing?", brief: "" });
   assert.equal(asked.http, 200);

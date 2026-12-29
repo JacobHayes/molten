@@ -3,9 +3,10 @@ import { failure } from "./failure.mjs";
 
 export { failure };
 
-/** POST `body` as JSON and give each event of the stream that comes back as `{ event, data }`, `data` parsed. */
+/** POST `body` as JSON and give each event of the stream that comes back as `{ event, data }`, `data` parsed. No
+ *  provider sends its callers on, and an address that does would take the question past the check of where it goes. */
 export async function* postForEvents(url, { headers, body, signal }) {
-  const response = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", Accept: "text/event-stream", ...headers }, body: JSON.stringify(body), signal });
+  const response = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", Accept: "text/event-stream", ...headers }, body: JSON.stringify(body), redirect: "error", signal });
   if (!response.ok) throw await failure(response, url);
   const decoder = new TextDecoder();
   let buffer = "";

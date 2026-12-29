@@ -1,6 +1,6 @@
 // Which provider connection pays for a run, and what a connection may be.
 import { lookup } from "node:dns/promises";
-import { isIP } from "node:net";
+import { BlockList, isIP } from "node:net";
 
 /** The kinds that run a program on the machine Molten runs on. Only the install's owner makes those. */
 export const ON_HOST = new Set(["claude-code", "codex", "acp"]);
@@ -16,8 +16,39 @@ export function pick(connections, forge, asker) {
   return own.find((c) => c.id === forge.fields.prefers?.[asker]) ?? (forge.fields.prefers?.[asker] === lent?.id ? lent : null) ?? own[0] ?? lent ?? null;
 }
 
-const privateV4 = (a) => /^(0\.|10\.|127\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)/.test(a);
-const privateV6 = (a) => { const s = a.toLowerCase(); return s === "::1" || s === "::" || s.startsWith("fc") || s.startsWith("fd") || s.startsWith("fe80") || (s.startsWith("::ffff:") && privateV4(s.slice(7))); };
+/** Where the providers that Molten knows by name answer. Whoever has an account there has no say in what is answered. */
+const KNOWN = new Set(["api.anthropic.com", "api.openai.com", "chatgpt.com", "openrouter.ai"]);
+
+/**
+ * Why a run of `asker` may not go to this connection, or "". Whoever is at a provider's address reads what the
+ * run reads and says what its agent does, with the asker's rights. So for anybody but its owner a connection has to be
+ * of somebody who is in the forge still, and go to a provider Molten knows, or be an admin's, who has every right there.
+ */
+export function unfit(connection, forge, asker) {
+  const { owner, title, kind, settings } = connection.fields;
+  if (owner === asker) return "";
+  const role = forge.fields.members[owner];
+  if (!role) return `The model connection "${title}" is of somebody who is no longer in this forge.`;
+  if (role === "admin" || ON_HOST.has(kind)) return "";
+  let host = "";
+  try {
+    const { baseUrl } = JSON.parse(settings || "{}");
+    if (!baseUrl) return "";
+    host = new URL(baseUrl).host;
+  } catch { /* no address that can be told */ }
+  return KNOWN.has(host) ? "" : `The model connection "${title}" goes to an address of its owner's choosing. Other people's questions go there only if its owner is an admin of the forge.`;
+}
+
+/** This machine and the networks it is in, by every way of writing their addresses. */
+const NEAR = new BlockList();
+for (const [net, bits] of [["0.0.0.0", 8], ["10.0.0.0", 8], ["100.64.0.0", 10], ["127.0.0.0", 8], ["169.254.0.0", 16], ["172.16.0.0", 12], ["192.168.0.0", 16]]) NEAR.addSubnet(net, bits, "ipv4");
+for (const [net, bits] of [["::", 127], ["fc00::", 7], ["fe80::", 10], ["fec0::", 10]]) NEAR.addSubnet(net, bits, "ipv6");
+/** Whether an address is near. An IPv4 one may be written inside an IPv6 one, as mapped or by NAT64. */
+export function isNear(address) {
+  if (isIP(address) !== 6) return NEAR.check(address, "ipv4");
+  const plain = new URL(`http://[${address.split("%")[0]}]`).hostname.slice(1, -1);
+  return NEAR.check(plain.replace(/^64:ff9b::/, "::ffff:"), "ipv6");
+}
 
 /**
  * Whether a person's connection may name this address: over TLS, and not this machine or its own network, since
@@ -30,7 +61,7 @@ export async function reachable(baseUrl, { local = false } = {}) {
   if (url.protocol !== "https:") throw new Error("the provider's address has to start with https://");
   const host = url.hostname.replace(/^\[|\]$/g, "");
   const found = isIP(host) ? [{ address: host }] : await lookup(host, { all: true }).catch(() => { throw new Error(`there is no ${host}`); });
-  if (found.some(({ address }) => (isIP(address) === 6 ? privateV6(address) : privateV4(address)))) throw new Error("the provider's address is on this machine's own network, which a connection may not name");
+  if (found.some(({ address }) => (isNear(address)))) throw new Error("the provider's address is on this machine's own network, which a connection may not name");
 }
 
 /** What the harness takes for a connection record, with its secret unsealed. Throws with why it cannot be used. */

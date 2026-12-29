@@ -328,6 +328,9 @@ function el(tag, props, ...kids) {
 // is all that is read of what it says.
 const Sealed = (() => {
   const base = new URL("/apps/molten/ui/", document.baseURI).href;
+  // Nothing in such a frame may take it to an address, which would carry off what is in the address. What is drawn
+  // here is no address, so this page may forbid them all.
+  document.head.append(el("meta", { "http-equiv": "Content-Security-Policy", content: "frame-src 'none'" }));
   const frames = new Set();
   const themeNow = () => ({ vars: molten.theme?.vars ?? {}, mode: molten.theme?.mode ?? "system" });
   const cssOf = ({ vars, mode }) => `:root:root{${Object.entries(vars).filter(([name, value]) => /^--[a-z0-9-]+$/.test(name) && !/[;{}<>]/.test(String(value))).map(([name, value]) => `${name}:${value}`).join(";")};color-scheme:${mode === "system" ? "light dark" : mode === "dark" ? "dark" : "light"}}`;
@@ -876,7 +879,7 @@ const Rich = (() => {
       await openThread(id).catch(() => {});
       if (!session.fields.title) molten.move("Session", id, "rename", { title }).catch(() => {});
     }
-    const run = await molten.agent.run({ text, thread: id, wide, files, brief: whole !== null ? whole.replace(CLOCK, clock()) : [BRIEF, clock(), brief].filter(Boolean).join("\n\n") });
+    const run = await molten.agent.run({ text, thread: id, shared: !!session && !mine(session), wide, files, brief: whole !== null ? whole.replace(CLOCK, clock()) : [BRIEF, clock(), brief].filter(Boolean).join("\n\n") });
     // The watch says it too, a moment later. Until then the page shows what was asked.
     if (run?.fields && !runs.some((r) => r.id === run.id)) runs = [...runs, run];
     readStatus();

@@ -554,7 +554,10 @@ impl Automation {
     // The node refused the clock's firing: its owner may no longer make automations run here. Nothing streak here,
     // because a firing of one that is stopped already is refused too.
     @temper.action
-    pub fn blocked(mut self, why: String) {
+    pub fn blocked(mut self, why: String, ctx: temper.Context) {
+        if ctx.sender_automaton() != "" {
+            fail "No other app stops an automation."
+        }
         let live = self.status == AutomationStatus.Active || self.status == AutomationStatus.Waiting
         self.status = if live { AutomationStatus.Blocked } else { self.status }
         self.why = if live { format("Its owner may no longer run automations in this forge, so it stopped. {}", [why]) } else { self.why }
@@ -685,6 +688,9 @@ pub struct Recall {
 impl Recall {
     @temper.action
     pub fn want(app: String, ctx: temper.Context) -> Recall {
+        if ctx.sender_automaton() != "" {
+            fail "Only an automation of this app takes its ask back."
+        }
         Recall { status: RecallStatus.Wanted, told: "Waiting", from_app: app, on_record: "Request", on_id: as_text(ctx.own_id()), on_move: "recalled", trouble: "" }
     }
 

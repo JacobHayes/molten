@@ -11,7 +11,8 @@
 // What the environment says:
 //   MOLTEN_DATA     where the records, keys and logs are kept. `.molten/data` if not given
 //   MOLTEN_PORT     the gateway's port, 18030 if not given. The node, the connector and the runner take the next three
-//   MOLTEN_LISTEN   the address the gateway listens on, 127.0.0.1 if not given. The other three are always local
+//   MOLTEN_LISTEN   the address the gateway and the connector listen on, 127.0.0.1 if not given. The node and the
+//                   runner are always local
 //   MOLTEN_URL      the address people open, if it is not http://127.0.0.1:<port>. It is what the owner link has
 //   MOLTEN_MCP_URL  the address agents from outside reach the MCP connector at, if it is not http://<listen>:<port+2>/mcp
 //   MOLTEN_HARNESS  the module that runs models for the runner, `runner/harness/index.mjs` if not given. `none`

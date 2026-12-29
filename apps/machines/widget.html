@@ -31,8 +31,7 @@
   const $ = (id) => document.getElementById(id);
   const h = (tag, props = {}, ...kids) => { const el = Object.assign(document.createElement(tag), props); el.append(...kids.filter(Boolean)); return el; };
   const me = await molten.ready;
-  const [may] = await molten.can([{ record: "Job", move: "exec", input: { workspace: "x", command: "x" } }]);
-  const mayAnswer = may.allowed || may.code !== "not_allowed";
+  const mayAnswer = me.viewer.role === "admin" || me.viewer.role === "editor";
   const nameOf = (id) => (id === me.viewer.id ? "Your" : `${me.people[id]?.name ?? "Somebody"}'s`);
   /**
    * Which of somebody's agents it was, to be read after "agent". The forge's own is named after the app it was asked in

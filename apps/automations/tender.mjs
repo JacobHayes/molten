@@ -18,12 +18,16 @@
 //
 // It also tells each copy which apps its forge has, for the page to offer when an automation is limited to some.
 //
+// It waits at the node for what changes, with one open request for the apps, one for the model runs and one for each
+// copy's automations (`tdata/$events`), and looks at a copy when something in it did. What no record says by changing
+// (the clocks of a zone) and what it may have missed it finds by looking at everything now and then.
+//
 // It is the runner's: it holds the runner's two tokens and nothing else.
 //
 //   MOLTEN_GATEWAY         where the gateway is, e.g. http://127.0.0.1:18030
 //   MOLTEN_RUNNER_TOKENS   the folder with the runner's `own.token` and `agents.token`
 //   MOLTEN_SYSTEM          the name of Molten's own automaton, `molten_system` if not given
-//   MOLTEN_TENDER_EVERY    how often it looks at what is due, in milliseconds: 2000 if not given
+//   MOLTEN_TENDER_EVERY    how often it looks at everything besides, in milliseconds: a minute if not given
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -138,17 +142,17 @@ export function planFor(fields, fallback, now = Date.now()) {
   return { why: "No time was found for it." };
 }
 
-export function startTender({ gateway, system = "molten_system", tokens, every = 2000, log = () => {} }) {
+export function startTender({ gateway, system = "molten_system", tokens, every = 60_000, log = () => {} }) {
   const stopping = new AbortController();
   let unattended = null; // whether Molten's own automaton has `Run.ask_for`: asked once, and again after a while
   let unattendedAsked = 0;
   let takesMoves = false; // whether `Run.ask_for` takes the moves a run is held to
   const told = new Map(); // app -> what its Tender record was last told
 
-  async function call(token, method, path, body) {
+  async function call(token, method, path, body, signal = stopping.signal) {
     const headers = { Authorization: `Bearer ${token}` };
     if (method === "POST") Object.assign(headers, { "Content-Type": "application/json", "Idempotency-Key": randomBytes(12).toString("hex") });
-    const answer = await fetch(`${gateway}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: stopping.signal });
+    const answer = await fetch(`${gateway}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal });
     const said = await answer.json().catch(() => null);
     return { status: answer.status, ok: answer.ok, body: said, code: said?.code ?? "", why: said?.why ?? said?.error ?? `Molten answered ${answer.status}` };
   }
@@ -174,6 +178,7 @@ export function startTender({ gateway, system = "molten_system", tokens, every =
     const held = await call(tokens.own(), "POST", "/api/authorize", { app: system, moves: [{ set: "Run", id: "new", action: "ask_for", input: { asker: "nobody", forge: "f", app: "a", thread: "t", wide: false, text: "x", brief: "", only: [], moves: [] } }] });
     takesMoves = held.ok && held.body?.answers?.[0]?.allowed === true;
     unattended ||= takesMoves;
+    if (!said.ok) unattendedAsked = 0; // it did not say
     return unattended;
   }
 
@@ -259,6 +264,7 @@ export function startTender({ gateway, system = "molten_system", tokens, every =
 
   /** Say how a run that was started for a firing ended, whoever started it. */
   async function followRun(copy, row) {
+    awaited.set(row.fields.run, copy.app);
     const run = await own("GET", system, at("Run", row.fields.run));
     if (run.status === 404) return; // the page says `began` a moment before it asks
     const { status, reply } = run.body?.fields ?? {};
@@ -266,9 +272,59 @@ export function startTender({ gateway, system = "molten_system", tokens, every =
     if (status === "Failed") await settle(copy.app, row, false, reply);
   }
 
-  async function round() {
+  // ---- When to look
+
+  const awaited = new Map(); // a model run that an automation waits for -> the copy it is in
+  const changed = new Set(); // the copies in which something changed since they were looked at
+  let everything = true; // whether all of them are to be looked at
+  let again = () => {};
+  /** Look at a copy, or at all of them, as soon as what goes on now is done. */
+  function wake(app) {
+    if (app) changed.add(app); else everything = true;
+    again();
+  }
+
+  /** Hand on each change of a record type of an app, for as long as `ending` lets it. */
+  async function follow(app, record, each, ending = stopping.signal) {
+    let after = null;
+    let wait = 500;
+    while (!ending.aborted) {
+      try {
+        const asked = Date.now();
+        const said = await call(tokens.own(), "GET", `/api/automatons/${app}/tdata/$events?set=${record}&${after === null ? "timeout_ms=0" : `after=${after}`}`, undefined, ending);
+        if (!said.ok) throw new Error(said.why);
+        // Whatever changed before it began to listen, or while it could not, is found by looking.
+        each(after === null ? null : said.body.rows);
+        if (after !== null && said.body.rows.length === 0 && Date.now() - asked < 1000) await sleep(1000);
+        after = said.body.after;
+        wait = 500;
+      } catch (error) {
+        if (ending.aborted) return;
+        if (wait === 500) log(`${app}: its ${record} records are not followed for now: ${error.message}`);
+        after = null;
+        await sleep(wait);
+        wait = Math.min(wait * 2, 15_000);
+      }
+    }
+  }
+
+  const following = new Map(); // copy -> what ends following it
+  function followCopies(copies) {
+    for (const app of copies) {
+      if (following.has(app)) continue;
+      const ending = new AbortController();
+      following.set(app, ending);
+      follow(app, "Automation", (rows) => { if (rows === null || rows.length > 0) wake(app); }, AbortSignal.any([ending.signal, stopping.signal]));
+    }
+    for (const [app, ending] of following) if (!copies.includes(app)) { ending.abort(); following.delete(app); }
+  }
+
+  /** Look at these copies, or at all, and do what is due there. Says whether some of it has to be tried again. */
+  async function round(only) {
+    let failed = false;
     const apps = (await every_(system, "App")).filter((a) => a.fields.status === "Bound" && !a.fields.building);
-    for (const { id: app, fields: { forge } } of apps.filter((a) => isCopy(a.id))) {
+    followCopies(apps.filter((a) => isCopy(a.id)).map((a) => a.id));
+    for (const { id: app, fields: { forge } } of apps.filter((a) => isCopy(a.id) && (!only || only.has(a.id)))) {
       try {
         const inForge = apps.filter((a) => a.fields.forge === forge).map((a) => a.id);
         const copy = { app, forge, apps: inForge };
@@ -277,35 +333,58 @@ export function startTender({ gateway, system = "molten_system", tokens, every =
           const { apps: list, unattended: can } = JSON.parse(report);
           const said = await own("POST", app, `${at("Tender", "main")}/App.report`, { apps: JSON.stringify(list), unattended: can });
           if (said.ok) told.set(app, report);
+          else failed = true; // the steward has not given it the forge's people yet
         }
         const rows = await every_(app, "Automation");
+        for (const [run, its] of awaited) if (its === app && !rows.some((row) => row.fields.run === run && row.fields.state === "Running")) awaited.delete(run);
         for (const row of rows) {
           const f = row.fields;
-          if (f.unplanned) { await plan(copy, row, rows).catch(() => {}); continue; }
+          if (f.unplanned) { await plan(copy, row, rows).catch(() => { failed = true; }); continue; }
           await retune(copy, row).catch(() => {});
           if (f.state === "Due" && f.does === "make_move") await makeMove(copy, row);
           else if (f.state === "Due" && f.does === "prompt" && unattended) await askRun(copy, row);
           else if (f.state === "Running" && f.run) await followRun(copy, row);
         }
       } catch (error) {
+        failed = true;
         if (!stopping.signal.aborted) log(`${app}: ${error.message}`);
       }
     }
+    return failed;
   }
 
+  follow(system, "App", (rows) => { if (rows === null || rows.length > 0) wake(); });
+  // Every model run of the install comes by here as it is written. Only the end of one that is waited for matters.
+  follow(system, "Run", (rows) => {
+    if (rows === null) return wake();
+    for (const { id, fields } of rows) if (awaited.has(id) && (fields.status === "Done" || fields.status === "Failed")) wake(awaited.get(id));
+  });
   const done = (async () => {
+    let looked = 0;
+    let soon = 2000;
     while (!stopping.signal.aborted) {
-      await round().catch((error) => { if (!stopping.signal.aborted) log(error.message); });
-      await sleep(every);
+      const only = everything ? null : new Set(changed);
+      if (!only) looked = Date.now();
+      everything = false;
+      changed.clear();
+      const failed = await round(only).catch((error) => { if (!stopping.signal.aborted) log(error.message); return true; });
+      // What did not go through is tried again soon, and then less soon.
+      const due = failed ? Date.now() + soon : looked + every;
+      soon = failed ? Math.min(soon * 2, every) : 2000;
+      if (everything || changed.size > 0 || stopping.signal.aborted) continue;
+      await new Promise((go) => {
+        const timer = setTimeout(() => { everything = true; go(); }, Math.max(0, due - Date.now()));
+        again = () => { clearTimeout(timer); go(); };
+      });
     }
   })();
-  return { stop: async () => { stopping.abort(); await done; } };
+  return { stop: async () => { stopping.abort(); again(); await done; } };
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const dir = process.env.MOLTEN_RUNNER_TOKENS;
   if (!process.env.MOLTEN_GATEWAY || !dir) throw new Error("set MOLTEN_GATEWAY and MOLTEN_RUNNER_TOKENS");
   const read = (file) => () => readFileSync(join(dir, file), "utf8").trim();
-  const tender = startTender({ gateway: process.env.MOLTEN_GATEWAY, system: process.env.MOLTEN_SYSTEM, tokens: { own: read("own.token"), agents: read("agents.token") }, every: Number(process.env.MOLTEN_TENDER_EVERY) || 2000, log: (line) => console.error(`tender: ${line}`) });
+  const tender = startTender({ gateway: process.env.MOLTEN_GATEWAY, system: process.env.MOLTEN_SYSTEM, tokens: { own: read("own.token"), agents: read("agents.token") }, every: Number(process.env.MOLTEN_TENDER_EVERY) || undefined, log: (line) => console.error(`tender: ${line}`) });
   for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => tender.stop().then(() => process.exit(0)));
 }

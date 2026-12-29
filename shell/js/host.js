@@ -573,7 +573,13 @@ export class Host {
    * a frame's forge's apps that the viewer can open. Each app is asked about its own moves, as the viewer.
    */
   async #can(app, moves, others = null) {
-    if (!Array.isArray(moves) || moves.length > 64) throw { status: 400, code: "bad_input", why: "ask about 64 moves at most" };
+    if (!Array.isArray(moves) || moves.length > 2048) throw { status: 400, code: "bad_input", why: "ask about 2048 moves at most" };
+    // The node answers about 64 at a time: a longer list, as a page with a row for each record asks, goes in parts.
+    if (moves.length > 64) {
+      const parts = [];
+      for (let i = 0; i < moves.length; i += 64) parts.push(moves.slice(i, i + 64));
+      return (await Promise.all(parts.map((part) => this.#can(app, part, others)))).flat();
+    }
     const open = others && moves.some((m) => m?.app !== undefined && m.app !== null && m.app !== app) ? await others() : [];
     const asked = moves.map((m) => {
       const about = m?.app === undefined || m.app === null ? app : check("the app", APP, m.app);

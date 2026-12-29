@@ -371,7 +371,9 @@ try {
   const boRun = (await runsOf(up.ada)).find((row) => row.fields.text === "Who pays?").fields;
   assert.deepEqual([boRun.asker, boRun.payer, boRun.thread, boRun.readers], [boId, up.ada, session, [up.ada]]);
   const bos = await ask(bo, "What did they ask?");
-  const wentBefore = await bos.locator(".md").textContent();
+  // The answer is drawn a moment after the run says it is done.
+  let wentBefore = "";
+  for (let i = 0; i < 100 && !(wentBefore = await bos.locator(".md").textContent()); i++) await bo.waitForTimeout(50);
   assert.ok(wentBefore.includes("Show me mermaid"), `the model is told what went before in the conversation: ${wentBefore}`);
 
   // Bo is a viewer of the forge. Ada, who pays, is its admin and added a chore above. His agent may not.

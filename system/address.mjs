@@ -12,15 +12,15 @@ export const SYSTEM = "molten_system";
 /** What a forge's id has to be, since it is the name of its tenant. */
 export const isForgeId = (id) => /^[a-z0-9][a-z0-9_-]{0,63}$/.test(id) && id !== SYSTEM_TENANT;
 
-/** The tenant an app is in, for something said about `app` in `forge`: Molten's own automaton is in no forge. */
-export const tenantOf = (forge, app) => (app === SYSTEM ? SYSTEM_TENANT : forge);
+/** The tenant that a forge is. `""` stands for no forge, which is where Molten's own automaton is. */
+export const tenantOf = (forge) => forge || SYSTEM_TENANT;
 
 /** An app at the node, at the gateway's API, and where the gateway has its pages (`ui/`, `pages/<page>`) and sockets (`ws/...`). */
-export const atNode = (forge, app) => `/tenants/${tenantOf(forge, app)}/automatons/${app}`;
-export const atGateway = (forge, app) => `/api/tenants/${tenantOf(forge, app)}/automatons/${app}`;
+export const atNode = (forge, app) => `/tenants/${tenantOf(forge)}/automatons/${app}`;
+export const atGateway = (forge, app) => `/api/tenants/${tenantOf(forge)}/automatons/${app}`;
 /** What is asked of all the apps of a forge at once. */
 export const atForge = (forge) => `/api/tenants/${forge}`;
-export const atPages = (forge, app) => `/tenants/${tenantOf(forge, app)}/apps/${app}`;
+export const atPages = (forge, app) => `/tenants/${tenantOf(forge)}/apps/${app}`;
 
 /** Molten's own automaton, at the node and at the gateway. */
 export const OWN_AT_NODE = atNode("", SYSTEM);

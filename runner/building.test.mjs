@@ -24,7 +24,7 @@ async function until(what, look, ms = 30_000) {
 async function call(method, path, body, { app = SYSTEM, forge = "home" } = {}) {
   const as = app === SYSTEM ? ada : stack.token({ subject: "p-ada", tenant: forge });
   const headers = { Authorization: `Bearer ${as}`, ...(method === "POST" ? { "Idempotency-Key": code() } : {}) };
-  const answer = await fetch(`${stack.url.node}${atNode(forge, app)}/${path}`, { method, headers, body: body && JSON.stringify(body) });
+  const answer = await fetch(`${stack.url.node}${atNode(app === SYSTEM ? "" : forge, app)}/${path}`, { method, headers, body: body && JSON.stringify(body) });
   return { ...(await answer.json().catch(() => ({}))), http: answer.status };
 }
 const move = (record, id, name, input = {}, more) => call("POST", `${record}('${id}')/App.${name}`, input, more);

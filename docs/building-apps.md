@@ -18,7 +18,8 @@ tenant of the kernel, so a name is one app in it, and another forge's `tasks` is
 name or reach. From then on the copy is the forge's: its agent may change the source and the pages, and nobody
 else's copy moves.
 
-One name is taken in every forge: an app called `molten_system` is never listed, since that is Molten's own automaton.
+A name is up to 64 small letters, digits and `_`, and starts with a letter. The node refuses any other for a new app and
+says so. No name is Molten's own: what Molten keeps for itself is in no forge.
 
 An app that is built and not installed takes one deploy into the forge's tenant (`construct_app` for an agent). The
 steward hears of it at once, gives it the forge's people and lists it (`Forge.apps`). A name that an app of

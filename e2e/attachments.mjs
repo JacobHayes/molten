@@ -14,7 +14,7 @@ import { join, resolve } from "node:path";
 import { chromium, devices } from "playwright";
 import { raise, until } from "../apps/agent/dev.mjs";
 import { aPdf, aPng, bodyOf } from "../runner/harness/testing.mjs";
-import { atNode, SYSTEM } from "../system/address.mjs";
+import { atNode, OWN_AT_NODE } from "../system/address.mjs";
 
 const port = Number(process.env.MOLTEN_E2E_PORT ?? 18050);
 const shots = process.env.MOLTEN_SHOTS;
@@ -141,7 +141,7 @@ try {
   const runs = (await up.ask(up.person(up.ada), "GET", "tdata/Run?$top=50")).rows;
   const attached = runs.flatMap((run) => run.fields.files);
   const [{ id: kept }] = attached.filter((file) => file.name === picture.name);
-  const bytesAs = (who) => fetch(`${up.stack.url.node}${atNode("home", SYSTEM)}/Attachment('${kept}')/$value`, { headers: { Authorization: `Bearer ${up.token(up.person(who))}` } });
+  const bytesAs = (who) => fetch(`${up.stack.url.node}${OWN_AT_NODE}/Attachment('${kept}')/$value`, { headers: { Authorization: `Bearer ${up.token(up.person(who))}` } });
   assert.notEqual((await bytesAs("p-bo")).status, 200);
   await stage(ada).locator("#people").click();
   await stage(ada).locator('[data-person="p-bo"] [data-right="ask"]').check();

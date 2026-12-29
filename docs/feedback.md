@@ -58,7 +58,7 @@ molten feedback reopen <id>
 What was pointed at is in `pointed`, a list. An id may be cut short, and `--help` lists all of this. It says which Molten it found, and `--data <folder>` names
 another one. It reads the install's key in the data folder, so it reads what the owner does.
 
-From anywhere, through the MCP connector, with a key of either kind (Settings, under Agents from outside). The agent reads what the person whose key it is reads:
+From anywhere, through the MCP connector, with a key of either kind (Settings, under Agents from outside). The agent reads what was written in the forge of its key, if the person whose key it is may:
 
 ```
 inspect_app {"app": "system/molten_system", "thing": "Feedback", "place": "Open", "full": true}

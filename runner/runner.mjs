@@ -27,7 +27,7 @@ import { fileReader, mention, READ_FILE } from "./files.mjs";
 import { followJobs, WOKEN } from "./jobs.mjs";
 import { followSignIns, signsIn } from "./signins.mjs";
 import { MARK, decide, decideFields, readCall } from "./decide/index.mjs";
-import { atGateway, OWN_AT_GATEWAY, SYSTEM } from "../system/address.mjs";
+import { atGateway, OWN_AT_GATEWAY } from "../system/address.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const RUN_MS = 10 * 60_000;
@@ -77,7 +77,7 @@ const clock = (now = Date.now()) => `It is ${new Date(now).toISOString().slice(0
 const worded = (name) => name.replace(/[-_]+/g, " ").replace(/^./, (c) => c.toUpperCase());
 
 /** What an app of a forge is called: the title the forge keeps for it, else its name in words. */
-export const titleOf = (app, titles = {}) => titles[app] || worded(app);
+export const titleOf = (app, titles = {}) => (Object.hasOwn(titles, app) && titles[app]) || worded(app);
 
 /** One line for the agent about an app: its name for the tools, what people call it, and what it has to show. */
 export function aboutApp(app, title, surfaces) {
@@ -224,6 +224,8 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
     // What says which tools there are and how apps are written is the same for everyone, and is asked as the runner.
     if (message.method !== "tools/call") {
       const said = await pass(tokens.own());
+      // What the connector says first is for agents from outside. This one has been told who it is.
+      if (message.method === "initialize" && said?.result) delete said.result.instructions;
       // The connector hands over no bytes of files, so the tool for that is the runner's own, after its last.
       if (message.method === "tools/list" && said?.result?.tools && !said.result.nextCursor) said.result.tools.push(READ_FILE);
       return said;
@@ -267,8 +269,6 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
       if (!ctx.wide) return refuse("This agent works in one app and builds none.");
       if (ctx.held) return refuse("This agent is held to the apps it was given and builds none.");
       if (!ctx.builds) return refuse(`${ctx.name} is ${ctx.role} in ${ctx.forge.title}. Building an app takes an editor or an admin.`);
-      // The steward takes no app of this name into a forge.
-      if (makes === SYSTEM) return refuse(`The name \`${makes}\` is Molten's own. Pick another.`);
     }
     if (name === "delete_app") {
       if (ctx.held) return refuse("This agent is held to the apps it was given and deletes none.");

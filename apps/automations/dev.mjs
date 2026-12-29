@@ -56,7 +56,7 @@ export async function raise({ port = Number(process.env.MOLTEN_PORT ?? 18072), h
   };
   try {
     const person = (subject, tenant = "home") => stack.token({ subject, tenant });
-    const at = (app) => (app.includes("/") ? atNode(...app.split("/")) : atNode("home", app));
+    const at = (app) => (app.includes("/") ? atNode(...app.split("/")) : atNode(app === SYSTEM ? "" : "home", app));
     async function ask(token, method, path, body, app = SYSTEM) {
       const headers = { Authorization: `Bearer ${token}` };
       if (method === "POST") headers["Idempotency-Key"] = code();

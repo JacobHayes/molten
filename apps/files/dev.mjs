@@ -53,14 +53,14 @@ export async function raise({ port = Number(process.env.MOLTEN_PORT ?? 18064), t
     // Somebody, or an agent of theirs, is what their token says of them. A token is good in one tenant, so each
     // request has one for the app it is for. Molten's own programs bring a role and reach every forge.
     const person = (subject) => ({ subject });
-    const token = (who, app = SYSTEM) => stack.token({ ...who, tenant: who.roles ? SYSTEM_TENANT : tenantOf("home", app) });
+    const token = (who, app = SYSTEM) => stack.token({ ...who, tenant: who.roles ? SYSTEM_TENANT : tenantOf(app === SYSTEM ? "" : "home") });
     /** One request to the node as somebody. `body` is JSON, or bytes with their `type`. */
     async function ask(who, method, path, body, app = SYSTEM, type) {
       const headers = { Authorization: `Bearer ${token(who, app)}` };
       if (method !== "GET") headers["Idempotency-Key"] = code();
       if (type) headers["Content-Type"] = type;
       const raw = typeof body === "string" || body instanceof Uint8Array;
-      const answer = await fetch(`${stack.url.node}${atNode("home", app)}/${path}`, { method, headers, body: raw ? body : body && JSON.stringify(body) });
+      const answer = await fetch(`${stack.url.node}${atNode(app === SYSTEM ? "" : "home", app)}/${path}`, { method, headers, body: raw ? body : body && JSON.stringify(body) });
       return { ...(await answer.json().catch(() => ({}))), http: answer.status };
     }
     const move = (who, record, id, name, input = {}, app = SYSTEM) => ask(who, "POST", `${record}('${id}')/App.${name}`, input, app);

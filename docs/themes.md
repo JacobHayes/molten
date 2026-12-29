@@ -85,7 +85,7 @@ that still says it is used, with a note that it names something this version doe
 A forge's theme and a person's are names:
 
 - `graticule`, `ember`: the ones that come with Molten (`BUILT_IN` in `shell/js/theme.js`).
-- `molten_system/<id>`: a theme that the forge itself keeps, in the `themes` of its `Forge` record, written
+- `/<id>`, with no app before it: a theme that the forge itself keeps, in the `themes` of its `Forge` record, written
   under Manage, Look, Write a theme. An admin keeps one with `Forge.keep_theme { id, title, tokens }` and lets it
   go with `Forge.drop_theme { id }`; everyone in the forge reads them with the forge. A forge keeps up to eight,
   each with its JSON in up to 4000 characters, and they go when the forge does.

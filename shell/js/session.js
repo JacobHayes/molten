@@ -5,7 +5,6 @@
 // one that counts for that app there alone, and one that reads all of them, to search with. None of them says a role. The node reads a person's role in an app from the list of the app's forge
 // at every request, so a role that changes needs no new token, and one that is lost is refused by the node.
 
-import { SYSTEM } from "../../system/address.mjs";
 import { early, take } from "./built.js";
 
 /** How long before its end a token is no longer handed out. */
@@ -89,11 +88,11 @@ export class Session {
 
   /**
    * The token to ask about an app of a forge with. The gateway gives one for an app to whoever is in its forge (403 if not),
-   * and Molten's own automaton takes the token that says who the person is. With no app it is for all of the forge's, and
+   * and Molten's own automaton, in the forge `""`, takes the token that says who the person is. With no app it is for all of the forge's, and
    * reads only.
    */
   async tokenFor(forge, app) {
-    if (app === SYSTEM) return this.identity();
+    if (forge === "") return this.identity();
     const name = `${forge}/${app}`;
     const held = await this.#tokens.get(name)?.catch(() => null);
     if (held && held.expiresAt - Date.now() >= MARGIN_MS) return held.token;
@@ -104,7 +103,7 @@ export class Session {
 
   /** Have the next call ask the gateway again, after the node said a token has ended. */
   forget(forge, app) {
-    if (app === SYSTEM) this.#identity = null;
+    if (forge === "") this.#identity = null;
     else this.#tokens.delete(`${forge}/${app}`);
   }
 }

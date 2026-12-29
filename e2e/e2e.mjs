@@ -22,6 +22,7 @@
 // Pictures of a failure go to MOLTEN_SHOTS, or `.molten/e2e/`. Nothing is written elsewhere.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { BUILT_IN, compile } from "../shell/js/theme.js";
@@ -581,8 +582,18 @@ try {
   await ada.locator(`[data-wide-key="${cyKey}"][data-state="waiting"]`).getByRole("button", { name: "Approve Cy's builder" }).click();
   await ada.locator(`[data-wide-key="${cyKey}"][data-state="approved"]`).waitFor();
   const builder = await forgeAgent(cy, "Cy's builder");
-  const told = await builder("inspect_app", { app: "system/molten_system", thing: "Guide", id: "building" });
-  assert.ok(told.ok, `the agent finds how apps are built here among its tools: ${told.text.slice(0, 200)}`);
+  const client = await builder.client();
+  const [{ uri }] = (await client.listResources()).resources;
+  assert.ok(client.getInstructions().includes(uri), "an agent that connects is told where the guide is");
+  const guide = (await client.readResource({ uri })).contents[0].text;
+  assert.ok(guide.includes(file("runner/building.md")), "and gets it whole");
+  await client.close();
+  // The same guide is a skill that anybody can install, from where such tools look for one.
+  const index = await (await fetch(`${stack.url.gateway}/.well-known/agent-skills/index.json`)).json();
+  const [skill] = index.skills;
+  const text = await (await fetch(new URL(skill.url, stack.url.gateway))).text();
+  assert.equal(skill.digest, `sha256:${createHash("sha256").update(text).digest("hex")}`);
+  assert.ok(text.startsWith(`---\nname: ${skill.name}\ndescription: ${skill.description}\n---\n`) && text.includes(guide) && text.includes(builder.address), "and it says where this Molten's tools are");
   const trips = file("e2e/fixtures/trips/trips.blood");
   const made = await builder("construct_app", { temper: trips });
   assert.ok(made.ok, `and builds an app in one call: ${made.text}`);
@@ -889,11 +900,24 @@ try {
   const guide = await forgeAgent(ada, "Lisbon's agent");
   assert.ok((await guide("use_app", { app: "chores", thing: "Chore", move: "add", input: { title: "Buy a map" }, why: "Ada asked for it." })).ok);
   for (const app of [`${forge}/chores`, `${forge}/helper`, "helper"]) assert.equal((await guide("inspect_app", { app })).ok, false, `a key for one whole forge does not reach ${app} of another`);
+  // Its person may read the other forge's record, and it may not.
+  const elsewhere = await guide("inspect_app", { app: "system/molten_system", thing: "Forge", id: forge });
+  assert.ok(!elsewhere.ok && !elsewhere.text.includes("Hayes house"));
+  const listed = await guide("inspect_app", { app: "system/molten_system", thing: "Forge", full: true });
+  assert.ok(listed.ok && listed.text.includes(second) && !listed.text.includes(forge) && !listed.text.includes("Hayes house"), listed.text);
   await openApp(ada);
   await pageOf(ada).locator('li[data-chore="Buy a map"]').waitFor();
   const chored = (await node(checkAdmin(), "GET", `${atNode(forge, "chores")}/Chore`)).body.rows.map((r) => r.fields.title);
   assert.ok(chored.includes("Buy stamps") && !chored.includes("Buy a map") && !chored.includes("Pack the bags"));
   step("somebody in two forges that each have an app of the same name sees each one's own records, and an agent with a key for the one whole forge does not reach the other");
+
+  // ---- An app with the name of Molten's own automaton is an app like any other
+  await deploy({ forge: second, source: file("apps/chores/chores.blood"), name: "molten_system", main: file("apps/chores/page.html") });
+  await openApp(ada, "molten_system");
+  await pageOf(ada).getByLabel("A new chore").fill("Air the tent");
+  await pageOf(ada).getByRole("button", { name: "Add" }).click();
+  await pageOf(ada).locator('li[data-chore="Air the tent"]:not([data-pending])').waitFor();
+  step("an app that has the name of Molten's own automaton comes into the forge and opens");
 
   // ---- What the bridge gained: stopping a run, describing and asking about another app, Manage by its parts,
   // more kept, drops, asks through Requests, a code for a key, and a worn theme that follows its record

@@ -11,6 +11,8 @@ import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { chromium } from "playwright";
 import { startStack } from "../scripts/dev.mjs";
 import { atNode, OWN_AT_NODE } from "../system/address.mjs";
@@ -218,11 +220,19 @@ async function handed(page, act) {
   for (let i = 0; i < 150 && ((await snippet.count()) === 0 || (await snippet.inputValue()) === was); i++) await new Promise((r) => setTimeout(r, 100));
   const { url, headers } = JSON.parse(await snippet.inputValue()).mcpServers.molten;
   let calls = 0;
-  return async (tool, args) => {
+  const call = async (tool, args) => {
     const answer = await fetch(url, { method: "POST", headers: { ...headers, "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: ++calls, method: "tools/call", params: { name: tool, arguments: args } }) });
     const said = await answer.json().catch(() => null);
     return { status: answer.status, ok: answer.ok && said?.result?.isError !== true, text: said?.result?.content?.map((c) => c.text).join("\n") ?? JSON.stringify(said) };
   };
+  /** The same agent as MCP's own client, which starts as a real one does. */
+  call.client = async () => {
+    const client = new Client({ name: "check", version: "1" });
+    await client.connect(new StreamableHTTPClientTransport(new URL(url), { requestInit: { headers } }));
+    return client;
+  };
+  call.address = url;
+  return call;
 }
 
 /**

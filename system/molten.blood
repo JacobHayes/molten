@@ -4,7 +4,7 @@
 // A forge is a tenant of the kernel, with the forge's id as the tenant's name, so its apps are apart from every other
 // forge's by themselves. This automaton is of the tenant `system`, which every tenant may name. It lets no app send to
 // it: whoever moves a record here is a person, an agent of theirs, one of Molten's own programs, or this automaton.
-@temper.automaton(name: "molten_system", visibility: "private", summary: "Molten's own records: forges, the people in them and the apps they hold. An agent that came with a key reads the record `building` of Guide here before it builds or changes an app (inspect_app with thing Guide and id building).", roles: ["system", "owner", "runner", "steward"])
+@temper.automaton(name: "molten_system", visibility: "private", summary: "Molten's own records: forges, the people in them and the apps they hold. Before an agent builds or changes an app it reads Molten's guide: construction_manual with the topic molten.", roles: ["system", "owner", "runner", "steward"])
 @temper.statement("permit role(system) on automaton propose")
 @temper.statement("permit role(system) on automaton deploy")
 @temper.statement("permit role(system) on Install moves [prepare]")
@@ -36,6 +36,11 @@
 @temper.statement("permit person on Forge moves [approve_key] when is_admin")
 @temper.statement("permit person on Forge read [keys] when is_member")
 @temper.statement("permit agent on Forge read [title, apps, titles] when is_member")
+// An agent comes from one forge, and its token says which. Its person may be in more of them, or own the install, and
+// what they have there is not for this agent. No role is a way around that, since what forbids goes before what permits.
+@temper.statement("forbid agent on Forge read * when is_elsewhere")
+@temper.statement("forbid agent on Feedback read * when is_elsewhere")
+@temper.statement("forbid agent on Feedback moves [note, done, reopen] when is_elsewhere")
 @temper.statement("forbid agent on Forge moves [found]")
 @temper.statement("forbid agent on Connection moves [add_on_host]")
 @temper.statement("permit role(steward) on Guide moves [write]")
@@ -221,7 +226,7 @@ pub struct Forge {
     pub wanted: Map<String, bool>,
     // The tokens that model runs have used here, by the app that asked.
     pub used: Map<String, i64>,
-    // The theme of the forge: "" for Molten's default, the name of one that comes with Molten, "molten_system/<id>"
+    // The theme of the forge: "" for Molten's default, the name of one that comes with Molten, "/<id>"
     // for one of `themes`, or "<app>/<id>" for a Theme record of an app of this forge. It is only a name. The shell
     // reads the theme and every value in it, and shows the default when the name leads nowhere or its app has left.
     pub theme: String,
@@ -235,6 +240,13 @@ pub struct Forge {
 
 @derive(temper.Transitions)
 impl Forge {
+    // Whether whoever asks came with a token of another forge than this. One of `system` is of none: Molten's own
+    // programs have such, and no key is made for it.
+    @temper.predicate
+    pub fn is_elsewhere(self, ctx: temper.Context) -> bool {
+        ctx.caller_tenant() != "system" && as_text(ctx.own_id()) != ctx.caller_tenant()
+    }
+
     @temper.predicate
     pub fn is_member(self, ctx: temper.Context) -> bool {
         match ctx.acting_for() {
@@ -728,8 +740,8 @@ impl AgentKey {
 
     @temper.action
     pub fn make(name: String, forge: String, ctx: temper.Context) -> AgentKey {
-        if name == "" || len(name) > 60 || len(forge) > 96 {
-            fail "Say what the agent is called, in 60 characters or fewer."
+        if name == "" || len(name) > 60 || forge == "" || forge == "system" || len(forge) > 96 {
+            fail "Say what the agent is called, in 60 characters or fewer, and which forge it is for."
         }
         AgentKey { status: AgentKeyStatus.Live, who: Some(ctx.user()), name: name, forge: forge, wide: false, approved_by: None }
     }
@@ -737,7 +749,7 @@ impl AgentKey {
     // A key for the whole forge. Its person asks the forge for it next (`Forge.want_key`), and an admin approves.
     @temper.action
     pub fn make_wide(name: String, forge: String, ctx: temper.Context) -> AgentKey {
-        if name == "" || len(name) > 60 || forge == "" || len(forge) > 96 {
+        if name == "" || len(name) > 60 || forge == "" || forge == "system" || len(forge) > 96 {
             fail "Say what the agent is called, in 60 characters or fewer, and which forge it is for."
         }
         AgentKey { status: AgentKeyStatus.Live, who: Some(ctx.user()), name: name, forge: forge, wide: true, approved_by: None }
@@ -1625,6 +1637,13 @@ pub struct Feedback {
 
 @derive(temper.Transitions)
 impl Feedback {
+    // Whether whoever asks came with a token of another forge than the one this was written in. `molten feedback` on the
+    // machine is an agent of no forge, and reads all of it.
+    @temper.predicate
+    pub fn is_elsewhere(self, ctx: temper.Context) -> bool {
+        ctx.caller_tenant() != "system" && self.forge != ctx.caller_tenant()
+    }
+
     @temper.predicate
     pub fn is_author(self, ctx: temper.Context) -> bool {
         Some(self.author) == ctx.acting_for()

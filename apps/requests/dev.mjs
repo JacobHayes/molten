@@ -55,11 +55,11 @@ export async function raise({ port = Number(process.env.MOLTEN_PORT ?? 18068), a
     // good in one tenant, so each request has one for the app it is for. Molten's own programs bring a role and
     // reach every forge.
     const person = (subject, forge) => ({ subject, forge });
-    const token = ({ forge = "home", ...who }, app = SYSTEM) => stack.token({ ...who, tenant: who.roles ? SYSTEM_TENANT : tenantOf(forge, app) });
+    const token = ({ forge = "home", ...who }, app = SYSTEM) => stack.token({ ...who, tenant: who.roles ? SYSTEM_TENANT : tenantOf(app === SYSTEM ? "" : forge) });
     async function ask(who, method, path, body, app = SYSTEM) {
       const headers = { Authorization: `Bearer ${token(who, app)}` };
       if (method === "POST") headers["Idempotency-Key"] = code();
-      const answer = await fetch(`${stack.url.node}${atNode(who.forge ?? "home", app)}/${path}`, { method, headers, body: body && JSON.stringify(body) });
+      const answer = await fetch(`${stack.url.node}${atNode(app === SYSTEM ? "" : who.forge ?? "home", app)}/${path}`, { method, headers, body: body && JSON.stringify(body) });
       return { ...(await answer.json().catch(() => ({}))), http: answer.status };
     }
     const move = (who, record, id, name, input = {}, app = SYSTEM) => ask(who, "POST", `${record}('${id}')/App.${name}`, input, app);

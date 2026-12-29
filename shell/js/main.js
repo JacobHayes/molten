@@ -79,7 +79,7 @@ function h(tag, props, ...kids) {
 
 const worded = (name) => name.replace(/[-_]+/g, " ").replace(/^./, (c) => c.toUpperCase());
 /** What an app is called in its forge: by the title it was given there, or else by its name. */
-const titled = (forge, app) => forge.fields.titles?.[app] || worded(app);
+const titled = (forge, app) => (Object.hasOwn(forge.fields.titles ?? {}, app) && forge.fields.titles[app]) || worded(app);
 /** What an app of a forge shows, as far as it was looked at. `coming`: it is in the forge, and the node does not show it yet. */
 const shows = (forge, app) => state.catalog.get(`${forge.id}/${app}`);
 const count = (n) => Number(n).toLocaleString("en");
@@ -626,7 +626,7 @@ function dropFrames(keep) {
 
 // ---- What it looks like
 //
-// A forge has a theme and each person may have their own, by name: one that comes with Molten, "molten_system/<id>"
+// A forge has a theme and each person may have their own, by name: one that comes with Molten, "/<id>"
 // for one that the forge keeps in its own record, or "<app>/<id>" for a Theme record of an app of the forge.
 // Whatever the name leads to is read by `compile`, value by value, so that a theme is plain values and nothing
 // else. One whose colours are hard to tell apart is shown all the same, and whoever picks it is told which. The
@@ -639,7 +639,7 @@ function themeChoices(forge) {
   const { apps } = forge.fields;
   return [
     ...Object.entries(BUILT_IN).map(([ref, theme]) => ({ ref, title: theme.title })),
-    ...Object.entries(forge.fields.themes ?? {}).map(([id, t]) => ({ ref: `${SYSTEM}/${id}`, title: t.title, kept: { id, by: t.by } })),
+    ...Object.entries(forge.fields.themes ?? {}).map(([id, t]) => ({ ref: `/${id}`, title: t.title, kept: { id, by: t.by } })),
     ...apps.flatMap((app) => (state.appThemes.get(`${forge.id}/${app}`) ?? []).map((t) => ({ ref: `${app}/${t.id}`, title: `${t.fields.title} (${titled(forge, app)})` }))),
   ];
 }
@@ -650,7 +650,7 @@ function themeNamed(ref, forge) {
   if (Object.hasOwn(BUILT_IN, ref)) return { ref, title: BUILT_IN[ref].title, source: BUILT_IN[ref] };
   const cut = ref.indexOf("/");
   const [app, id] = [ref.slice(0, cut), ref.slice(cut + 1)];
-  if (app === SYSTEM) {
+  if (app === "") {
     const kept = Object.hasOwn(forge.fields.themes ?? {}, id) ? forge.fields.themes[id] : null;
     return kept ? { ref, title: kept.title, source: kept.tokens } : null;
   }
@@ -693,7 +693,7 @@ const worn = new Map(); // `<forge>/<app>` -> stop(): the apps whose Theme recor
 function followWorn(forge) {
   const apps = new Set([forge?.fields.looks?.[me()]?.theme, forge?.fields.theme].flatMap((ref) => {
     const app = typeof ref === "string" && ref.includes("/") ? ref.slice(0, ref.indexOf("/")) : "";
-    return app && app !== SYSTEM && forge.fields.apps.includes(app) ? [`${forge.id}/${app}`] : [];
+    return app && forge.fields.apps.includes(app) ? [`${forge.id}/${app}`] : [];
   }));
   for (const [name, stop] of worn) if (!apps.has(name)) stop(), worn.delete(name);
   for (const name of apps) {
@@ -1141,7 +1141,7 @@ function connect(forge) {
       h("span", { class: "quiet" }, `For the whole forge: this agent can ${wideWords("you", "you are")}. An admin of ${forge.fields.title} approves it first.`))),
     given && [
       h("h4", { class: "label", "data-key-shown": given.id }, `The key of ${given.name}`),
-      h("p", null, given.wide ? "The agent sends the key as its Bearer token with each POST to the address. It reaches every app of this forge, and builds a new one with one call. Among its tools it finds Molten's own guide to building apps here." : "This is shown once. The agent sends the key as its Bearer token with each POST to the address."),
+      h("p", null, given.wide ? "The agent sends the key as its Bearer token with each POST to the address. It reaches every app of this forge, and builds a new one with one call. It is told how to begin when it connects, and where Molten's guide to building apps is." : "This is shown once. The agent sends the key as its Bearer token with each POST to the address."),
       h("label", null, "Address", linkField(address)),
       h("label", { "data-secret": "" }, "Key", linkField(given.key)),
       h("label", null, "For an MCP client's settings", h("textarea", { class: "snippet", readonly: true, rows: 10, "aria-label": "MCP settings", onfocus: (e) => e.target.select() }, config)),

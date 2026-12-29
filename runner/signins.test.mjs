@@ -35,7 +35,7 @@ const owner = () => ({ own: stack.token({ subject: "p-ada", roles: ["owner"], tt
 const bob = () => ({ own: stack.token({ subject: "p-bob", ttl: 3600 }) });
 async function ask(who, method, path, body, app = SYSTEM) {
   const headers = { Authorization: `Bearer ${app === SYSTEM ? who.own : who.home}`, ...(method === "POST" ? { "Idempotency-Key": code() } : {}) };
-  const answer = await fetch(`${stack.url.node}${atNode("home", app)}/tdata/${path}`, { method, headers, body: body && JSON.stringify(body) });
+  const answer = await fetch(`${stack.url.node}${atNode(app === SYSTEM ? "" : "home", app)}/tdata/${path}`, { method, headers, body: body && JSON.stringify(body) });
   return { ...(await answer.json().catch(() => ({}))), http: answer.status };
 }
 const move = async (id, name, input = {}) => {

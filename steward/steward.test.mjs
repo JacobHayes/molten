@@ -7,7 +7,7 @@ import { join, resolve } from "node:path";
 import { after, before, test } from "node:test";
 import { startStack } from "../scripts/dev.mjs";
 import { atNode, SYSTEM } from "../system/address.mjs";
-import { outsideGuide } from "./steward.mjs";
+import { outsideGuide } from "./outside.mjs";
 
 const apps = resolve(import.meta.dirname, "../apps");
 const port = Number(process.env.MOLTEN_TEST_PORT ?? 18034);
@@ -211,18 +211,21 @@ test("what an agent builds in a forge is the forge's app by itself, with the for
   assert.equal((await ask(bob, "GET", "Chore('e1')", undefined, "a1/errands")).fields.title, "Post office", "a viewer of the forge reads it");
   assert.ok(!(await forge("b2")).apps.includes("errands"));
   // As the node sees an agent that came with a key for the whole forge: its person, and that it is an agent that builds.
-  const agent = { "": stack.token({ subject: "p-ada", agent: "outside", agentKind: "builder" }) };
+  const agent = { "": stack.token({ subject: "p-ada", tenant: "a1", agent: "outside", agentKind: "builder" }) };
   assert.equal((await ask(agent, "GET", "Guide('building')")).fields.text, outsideGuide(), "and such an agent reads how apps are built here");
 });
 
-test("an app of a forge that has the name of Molten's own automaton is no app of the forge, and gives its people nothing of Molten's", async () => {
-  assert.equal(await build("a1", file("chores/chores.blood"), SYSTEM), 200);
-  assert.equal(await build("a1", file("chores/chores.blood"), "after"), 200);
-  await until("the next app arriving", async () => (await forge("a1")).apps.includes("after"));
-  assert.ok(!(await forge("a1")).apps.includes(SYSTEM));
+test("an app may have any name that the node takes, that of Molten's own automaton too, and gives its people nothing of Molten's", async () => {
+  for (const name of [SYSTEM, "molten", "system", "constructor"]) {
+    assert.equal(await build("a1", file("chores/chores.blood"), name), 200, name);
+    await until(`${name} arriving`, async () => (await forge("a1")).apps.includes(name));
+    assert.equal((await ask(ada, "POST", "Chore('n1')/App.add", { title: name }, `a1/${name}`)).http, 200);
+    assert.equal((await ask(bob, "GET", "Chore('n1')", undefined, `a1/${name}`)).fields.title, name, "the forge's people are in it");
+  }
   const grants = await ask({ "": stack.token({ subject: "test", roles: ["system", "admin"] }) }, "GET", "grants");
   assert.equal(grants.http, 200);
   assert.ok(!grants.text.includes("Forge/a1"), "the forge's list was given to nothing of Molten's own");
+  for (const name of ["Lunch", "_lunch", "2lunch", "lunch-club", "l".repeat(65)]) assert.notEqual(await build("a1", file("chores/chores.blood"), name), 200, `${name} is no name, and whoever builds it hears so`);
 });
 
 test("an app that an admin puts away is closed to the forge's people until it is brought back, with what it had", async () => {

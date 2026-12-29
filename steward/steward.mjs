@@ -39,8 +39,8 @@
 // otherwise. So once for each kernel the steward sends every copy its own source again: the node makes a new version
 // of one that reads otherwise now, and nothing of the others.
 //
-// What an agent from outside, with a person's key, is told about building here is `outside.md` and then
-// `runner/building.md`, kept in the record `Guide('building')`.
+// What an agent from outside, with a person's key, is told about building here (`outside.mjs`) is kept in the record
+// `Guide('building')` too.
 //
 // And it says who reads what people wrote about Molten (`Feedback`, docs/feedback.md): the admins that its forge has
 // now, if whoever wrote it is in that forge, with the commits that were running when it came in.
@@ -52,7 +52,8 @@ import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { moltenCommit } from "../cli/install.mjs";
-import { atNode, OWN_AT_NODE, peopleOf, SYSTEM, SYSTEM_TENANT } from "../system/address.mjs";
+import { atNode, OWN_AT_NODE, peopleOf, SYSTEM_TENANT } from "../system/address.mjs";
+import { outsideGuide } from "./outside.mjs";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -90,12 +91,6 @@ export function readTemplates(dir, log = () => {}) {
     }
   }
   return found;
-}
-
-/** What an agent from outside is told: who it is here, then how apps are built. */
-export function outsideGuide() {
-  const here = dirname(fileURLToPath(import.meta.url));
-  return `${readFileSync(join(here, "outside.md"), "utf8")}\n${readFileSync(join(here, "../runner/building.md"), "utf8")}`;
 }
 
 const adminsOf = (members) => Object.keys(members).filter((who) => members[who] === "admin").sort();
@@ -218,8 +213,7 @@ export async function startSteward({ node, token, templates: folder, kernel = ""
     const here = running.get(forge) ?? new Set();
     let whole = true;
     for (const app of here) {
-      // The name of Molten's own automaton means that one wherever it is said, so no app of a forge goes by it.
-      if (app === SYSTEM || apps.includes(app) || away.includes(app) || installing.has(`${forge}/${app}`)) continue;
+      if (apps.includes(app) || away.includes(app) || installing.has(`${forge}/${app}`)) continue;
       const said = (await letIn(forge, app, true)) && (await call("POST", `${one("Forge", forge)}/App.arrived`, { app }));
       if (said?.ok) log(`${app} was built in ${forge}`);
       else whole = false;

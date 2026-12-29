@@ -214,7 +214,7 @@ test("a key for a whole forge counts only while an admin's approval of it stands
 
 test("an agent with a key for a whole forge reads what the forge is called and has, and does nothing else of Molten's own", async () => {
   // As the node sees an agent that came with such a key: its person, and that it is an agent that builds.
-  const agentOf = (subject) => stack.token({ subject, agent: "outside", agentKind: "builder" });
+  const agentOf = (subject) => stack.token({ subject, tenant: "home", agent: "outside", agentKind: "builder" });
   const seen = (await read(agentOf("p-kim"), "Forge", "home")).fields;
   assert.ok(seen.apps.includes("ledger"));
   assert.equal(seen.members, undefined, "and not its people");
@@ -226,6 +226,21 @@ test("an agent with a key for a whole forge reads what the forge is called and h
   await refused(move(agentOf("p-ada"), "Forge", "home", "approve_key", { key: "w1" }), ada, "Forge", "home");
   assert.notEqual((await move(agentOf("p-ada"), "AgentKey", "a1", "make_wide", { name: "More", forge: "home" })).http, 200, "and makes no key");
   assert.notEqual((await move(agentOf("p-ada"), "Connection", "c-agent", "add_on_host", { forge: "home", kind: "claude-code", title: "Host", settings: "{}", sealed: "" })).http, 200);
+});
+
+test("an agent of one forge learns nothing of the others that its person is in", async () => {
+  assert.equal((await move(ada, "Forge", "other", "found", { title: "The other one", name: "Ada" })).http, 200);
+  const agentIn = (tenant) => stack.token({ subject: "p-ada", tenant, agent: "outside", agentKind: "builder" });
+  for (const [here, there] of [["home", "other"], ["other", "home"]]) {
+    const agent = agentIn(here);
+    assert.ok((await read(agent, "Forge", here)).fields.title);
+    const strayed = await read(agent, "Forge", there);
+    assert.notEqual(strayed.http, 200);
+    assert.ok(!JSON.stringify(strayed).includes((await read(ada, "Forge", there)).fields.title));
+    assert.deepEqual((await ask(agent, "GET", "Forge")).rows.map((row) => row.id), [here]);
+  }
+  // What has no forge is Molten's own programs, so nobody makes a key for that.
+  for (const forge of ["system", ""]) for (const make of ["make", "make_wide"]) assert.notEqual((await move(ada, "AgentKey", code(), make, { name: "Everywhere", forge })).http, 200);
 });
 
 test("a move that an agent was refused waits for one answer, from somebody in the forge", async () => {
@@ -395,13 +410,13 @@ test("an admin says what a forge looks like and keeps themes for it, which only 
   for (let i = 2; i <= 8; i++) assert.equal((await move(ada, "Forge", "home", "keep_theme", { id: `t${i}`, title: "More", tokens: "{}" })).http, 200);
   await refused(move(ada, "Forge", "home", "keep_theme", { id: "t9", title: "One too many", tokens: "{}" }), ada, "Forge", "home");
 
-  await refused(move(cat, "Forge", "home", "set_theme", { theme: "molten_system/t1" }), ada, "Forge", "home");
-  assert.equal((await move(ada, "Forge", "home", "set_theme", { theme: "molten_system/t1" })).fields.theme, "molten_system/t1");
+  await refused(move(cat, "Forge", "home", "set_theme", { theme: "/t1" }), ada, "Forge", "home");
+  assert.equal((await move(ada, "Forge", "home", "set_theme", { theme: "/t1" })).fields.theme, "/t1");
   await refused(move(dan, "Forge", "home", "look", { theme: "ember", mode: "dark" }), ada, "Forge", "home");
   await refused(move(cat, "Forge", "home", "look", { theme: "ember", mode: "sideways" }), ada, "Forge", "home");
   const looked = await move(cat, "Forge", "home", "look", { theme: "ember", mode: "dark" });
   assert.deepEqual(looked.fields.looks, { "p-cat": { theme: "ember", mode: "dark" } });
-  assert.equal(looked.fields.theme, "molten_system/t1", "their own look leaves the forge's as it was");
+  assert.equal(looked.fields.theme, "/t1", "their own look leaves the forge's as it was");
 
   await refused(move(cat, "Forge", "home", "drop_theme", { id: "t1" }), ada, "Forge", "home");
   assert.equal((await move(ada, "Forge", "home", "drop_theme", { id: "t1" })).fields.themes.t1, undefined);
@@ -537,15 +552,25 @@ test("feedback is read by its author, the install's owner and the forge's admins
   // Its author adds to it, and those it is for say what came of it.
   assert.equal((await move(dee, "Feedback", "f1", "note", { note: "Only on the phone." })).http, 200);
   await refused(move(dee, "Feedback", "f1", "done", {}), dee, "Feedback", "f1");
-  const agent = stack.token({ subject: "p-eve", agent: "Claude Code", agentKind: "builder" });
+  const agent = stack.token({ subject: "p-eve", tenant: "home", agent: "Claude Code", agentKind: "builder" });
   assert.equal((await ask(agent, "GET", "tdata/Feedback?$filter=status eq 'Open'")).rows.length, 1);
   const done = (await move(agent, "Feedback", "f1", "done", { note: "It keeps its place now." })).fields;
   assert.equal(done.status, "Done");
   assert.deepEqual(done.notes.map((n) => [n.by, n.agent, n.text]), [["p-dee", "", "Only on the phone."], ["p-eve", "Claude Code", "It keeps its place now."]]);
   await refused(move(eve, "Feedback", "f1", "done", {}), dee, "Feedback", "f1");
-  const owners = stack.token({ subject: "p-ada", agent: "Claude Code", agentKind: "builder" });
-  assert.equal((await move(owners, "Feedback", "f1", "reopen")).fields.status, "Open", "an agent of the install's owner acts on all of it");
+  const owners = stack.token({ subject: "p-ada", tenant: "home", agent: "Claude Code", agentKind: "builder" });
+  assert.equal((await move(owners, "Feedback", "f1", "reopen")).fields.status, "Open", "an agent of the install's owner acts on what was written in its forge");
   assert.equal((await move(system(), "Feedback", "f1", "done")).fields.status, "Done", "and so does the service, for the command on the machine");
+
+  // The other forge is its admins' and the owner's too, and not their agents' of this one.
+  assert.equal((await send(dee, "f4", { forge: "other" })).http, 200);
+  await move(steward(), "Feedback", "f4", "take", { readers: ["p-eve"], molten: "", kernel: "" });
+  for (const [who, theirs] of [[eve, agent], [ada, owners]]) {
+    assert.equal((await read(who, "Feedback", "f4")).fields.forge, "other");
+    assert.notEqual((await read(theirs, "Feedback", "f4")).http, 200);
+    assert.ok((await ask(theirs, "GET", "Feedback")).rows.every((row) => row.fields.forge === "home"));
+    for (const [name, input] of [["note", { note: "Seen." }], ["done", {}]]) await refused(move(theirs, "Feedback", "f4", name, input), who, "Feedback", "f4");
+  }
 
   await move(steward(), "Feedback", "f1", "take", { readers: [], molten: "", kernel: "" });
   assert.equal((await read(eve, "Feedback", "f1")).http, 403, "whoever is no admin any more reads it no more");

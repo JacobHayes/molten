@@ -89,9 +89,9 @@ const BUILDER = { subject: "builder", agent: "builder", agentKind: "builder", ro
 function within(forge) {
   async function api(method, path, body, { as = { subject: process.env.MOLTEN_AS ?? ADA }, raw = false } = {}) {
     const [app, ...rest] = path.split("/");
-    const headers = { Authorization: `Bearer ${token({ ...as, tenant: tenantOf(forge, app) })}` };
+    const headers = { Authorization: `Bearer ${token({ ...as, tenant: tenantOf(app === SYSTEM ? "" : forge) })}` };
     if (method === "POST") headers["Idempotency-Key"] = code();
-    const answer = await fetch(`${url.node}${atNode(forge, app)}/${rest.join("/")}`, { method, headers, body: body === undefined ? undefined : typeof body === "string" ? body : JSON.stringify(body) });
+    const answer = await fetch(`${url.node}${atNode(app === SYSTEM ? "" : forge, app)}/${rest.join("/")}`, { method, headers, body: body === undefined ? undefined : typeof body === "string" ? body : JSON.stringify(body) });
     if (raw) return { http: answer.status, text: await answer.text() };
     return { ...(await answer.json().catch(() => ({}))), http: answer.status };
   }

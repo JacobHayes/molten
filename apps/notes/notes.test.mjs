@@ -38,9 +38,9 @@ after(async () => {
 
 /** One request to an app of the forge, or to Molten's own automaton, as somebody. */
 async function ask(who, app, method, path, body) {
-  const headers = { Authorization: `Bearer ${stack.token({ subject: who, tenant: tenantOf("home", app) })}` };
+  const headers = { Authorization: `Bearer ${stack.token({ subject: who, tenant: tenantOf(app === SYSTEM ? "" : "home") })}` };
   if (method === "POST") headers["Idempotency-Key"] = code();
-  const answer = await fetch(`${stack.url.node}${atNode("home", app)}/${path}`, { method, headers, body: body && JSON.stringify(body) });
+  const answer = await fetch(`${stack.url.node}${atNode(app === SYSTEM ? "" : "home", app)}/${path}`, { method, headers, body: body && JSON.stringify(body) });
   return { ...(await answer.json().catch(() => ({}))), http: answer.status };
 }
 const system = (who, record, id, name, input = {}) => ask(who, SYSTEM, "POST", `${record}('${id}')/App.${name}`, input);

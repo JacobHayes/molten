@@ -302,10 +302,26 @@ an admin approves it under Manage; taking the approval back ends it. Such an
 agent also builds new apps, if its person is an editor or an admin. That takes
 one call, `construct_app`: the app is in the forge because the key is, and the
 forge's people have it a moment later. A name that the forge has already is
-refused. What such an agent has to know is among its tools, where an MCP client
-that was told nothing finds it: `find_app` lists Molten's own automaton, whose
-summary points to the record `Guide('building')`, which says how apps and pages
-are written here.
+refused. An agent reaches the one forge its key is of. Of its person's other
+forges it reads nothing, not even that they exist.
+
+**What an agent is told.** When it connects, the connector tells it in a few
+sentences what Molten is, how to begin and where the guide is. The guide says
+how apps and their pages are written here. It is the MCP resource
+`molten://guide`, and the topic `molten` of the tool `construction_manual`, for
+clients that show their agent no resources. The same guide is an agent skill,
+which each Molten serves with its own address in it:
+
+```sh
+npx skills add http://127.0.0.1:18030
+# or, for Claude Code by hand
+mkdir -p ~/.claude/skills/molten
+curl -fsS http://127.0.0.1:18030/.well-known/agent-skills/molten/SKILL.md -o ~/.claude/skills/molten/SKILL.md
+```
+
+All of these are made when Molten starts, by `steward/outside.mjs`, from
+`steward/outside.md` and `runner/building.md`. The second is what Molten's own
+agent is told too.
 
 **Approvals.** When the node refuses the agent a move for lack of rights, the
 runner puts that one move to the forge: which app, record and move, and with

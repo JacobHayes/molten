@@ -46,6 +46,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { agentsAt, AUDIENCE, call, DEFAULT_PORT, defaultData, ISSUER, kernel, mint, release, root } from "../cli/install.mjs";
 import { offerBinaries } from "../cli/offer.mjs";
+import { writeOutside } from "../steward/outside.mjs";
 import { OWN_AT_NODE, SYSTEM, SYSTEM_TENANT } from "../system/address.mjs";
 import { buildShell } from "./shell.mjs";
 
@@ -121,6 +122,10 @@ export async function startStack({
   const vaultKey = kept(join(dataDir, "vault.key"), () => randomBytes(32).toString("hex"));
   const url = { gateway: `http://${listen === "0.0.0.0" ? "127.0.0.1" : listen}:${port}`, node: `http://127.0.0.1:${port + 1}`, mcp: `http://${listen === "0.0.0.0" ? "127.0.0.1" : listen}:${port + 2}/mcp` };
 
+  const agents = agentsAt({ port, listen, url: process.env.MOLTEN_URL, mcp: process.env.MOLTEN_MCP_URL });
+  // What agents from outside are told: by the connector when they come, and by the gateway as a skill to install.
+  const outside = writeOutside(join(dataDir, "outside"), agents);
+
   const children = [];
   const processes = {}; // name -> pid
   const logFrom = {}; // name -> where in its log file this start begins
@@ -170,6 +175,7 @@ export async function startStack({
       "--runner", RUNNER,
       // What a client asks before anybody signs in (docs/client.md). The gateway adds the server's key and id.
       "--well-known", 'molten={"product":"molten","shell":"/apps/molten/ui/","levels":{"client":1}}',
+      "--well-known-dir", outside.wellKnown,
     ], { TEMPER_GATEWAY_KEY_HEX: key });
     await until("the gateway", async () => readFileSync(pubkeyFile, "utf8").trim().length === 130);
 
@@ -191,7 +197,7 @@ export async function startStack({
       TEMPER_VAULT_MASTER_KEY: vaultKey,
     });
     // The connector listens where the gateway does: agents from outside come to it with a key of their person's.
-    run("mcp", ["unikon-mcp-blood", "serve", "--temper", url.node, "--listen", `${listen}:${port + 2}`]);
+    run("mcp", ["unikon-mcp-blood", "serve", "--temper", url.node, "--listen", `${listen}:${port + 2}`, "--about", outside.about]);
     await until("the node", async () => (await fetch(`${url.node}/healthz`)).ok);
     await until("the gateway", async () => (await fetch(`${url.gateway}/healthz`)).ok);
 
@@ -233,7 +239,7 @@ export async function startStack({
     }
     if (harness !== "none") {
       run("runner", ["node", join(root, "runner/main.mjs")], {
-        MOLTEN_GATEWAY: url.gateway, MOLTEN_MCP: url.mcp, MOLTEN_MCP_URL: agentsAt({ port, listen, url: process.env.MOLTEN_URL, mcp: process.env.MOLTEN_MCP_URL }), MOLTEN_RUNNER_PORT: String(port + 3),
+        MOLTEN_GATEWAY: url.gateway, MOLTEN_MCP: url.mcp, MOLTEN_MCP_URL: agents, MOLTEN_RUNNER_PORT: String(port + 3),
         MOLTEN_RUNNER_TOKENS: runner.dir, MOLTEN_RUNNER_KEY: join(runner.dir, "sealing.key"), MOLTEN_HARNESS: resolve(harness),
       });
       await until("the runner", async () => (await fetch(`http://127.0.0.1:${port + 3}/`)).status === 404);

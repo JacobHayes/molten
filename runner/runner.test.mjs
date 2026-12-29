@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { after, before, test } from "node:test";
 import { SYSTEM, startStack } from "../scripts/dev.mjs";
-import { atNode } from "../system/address.mjs";
+import { atNode, OWN_AT_NODE } from "../system/address.mjs";
 import { pick, reachable } from "./connections.mjs";
 import { aPdf, aPng } from "./harness/testing.mjs";
 import { followJobs } from "./jobs.mjs";
@@ -35,7 +35,7 @@ const asRunner = () => ({ own: stack.token({ subject: "molten-runner", roles: ["
 async function ask(who, method, path, body, app = SYSTEM) {
   const headers = { Authorization: `Bearer ${app === SYSTEM ? who.own : who.home}` };
   if (method === "POST") headers["Idempotency-Key"] = code();
-  const answer = await fetch(`${stack.url.node}${atNode("home", app)}/${path}`, { method, headers, body: typeof body === "string" ? body : body && JSON.stringify(body) });
+  const answer = await fetch(`${stack.url.node}${atNode(app === SYSTEM ? "" : "home", app)}/${path}`, { method, headers, body: typeof body === "string" ? body : body && JSON.stringify(body) });
   return { ...(await answer.json().catch(() => ({}))), http: answer.status };
 }
 const move = (who, record, id, name, input = {}) => ask(who, "POST", `${record}('${id}')/App.${name}`, input);
@@ -519,7 +519,7 @@ async function put(who, record, input, bytes, app = SYSTEM) {
   const path = `${record}('${id}')/$value`;
   const pass = await ask(who, "POST", path, { input }, app);
   assert.equal(pass.http, 200, JSON.stringify(pass));
-  const answer = await fetch(`${stack.url.node}${atNode("home", app)}/${path}`, { method: "PUT", headers: { Authorization: pass.headers.authorization, "Idempotency-Key": pass.headers["idempotency-key"], "Content-Type": "application/octet-stream" }, body: bytes });
+  const answer = await fetch(`${stack.url.node}${atNode(app === SYSTEM ? "" : "home", app)}/${path}`, { method: "PUT", headers: { Authorization: pass.headers.authorization, "Idempotency-Key": pass.headers["idempotency-key"], "Content-Type": "application/octet-stream" }, body: bytes });
   assert.equal(answer.status, 200);
   return id;
 }
@@ -527,7 +527,7 @@ async function put(who, record, input, bytes, app = SYSTEM) {
 async function attach(who, name, bytes, kind = "text/plain") {
   return { app: "", thing: "", id: await put(who, "Attachment", { forge: "home", app: "chores", name, kind }, bytes), name, kind, size: bytes.length };
 }
-const attachmentAs = async (who, { id }) => { const answer = await fetch(`${stack.url.node}${atNode("home", SYSTEM)}/Attachment('${id}')/$value`, { headers: { Authorization: `Bearer ${who.own}` } }); return answer.ok ? answer.text() : null; };
+const attachmentAs = async (who, { id }) => { const answer = await fetch(`${stack.url.node}${OWN_AT_NODE}/Attachment('${id}')/$value`, { headers: { Authorization: `Bearer ${who.own}` } }); return answer.ok ? answer.text() : null; };
 
 test("a model is handed the files that came with a question, and reads them again later in that conversation and in no other", async () => {
   const list = await attach(ada, "list.txt", Buffer.from("Buy a heron"));

@@ -105,6 +105,11 @@ try {
   const page = await fetch(home);
   const asBefore = await fetch(home, { headers: { "If-None-Match": page.headers.get("etag") } });
   assert.equal(asBefore.status, 304, "a page that did not change is not sent again");
+  const { origin } = new URL(home);
+  const said = await (await fetch(`${origin}/.well-known/molten`)).json();
+  assert.equal(said.product, "molten");
+  assert.ok(said.server_id, "a server has an id that a client can know it by");
+  assert.equal(new URL(said.shell, origin).href, new URL(home).href.replace(/#.*/, ""), "a client is led to the shell");
   const bare = await fresh({ ...remembered, origins: [] });
   // Which forge, and then which apps, has to be heard first.
   within("a browser that is signed in and remembers nothing", await opened(bare), 6);

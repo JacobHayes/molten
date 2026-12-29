@@ -24,11 +24,14 @@ It is early. It is built from source, it is in no release, and it is not in any 
 The app asks for `/.well-known/molten`, with nobody signed in:
 
 ```
-{"product":"molten","shell":"/apps/molten/ui/","title":"...","server_id":"..."}
+{"product":"molten","shell":"/apps/molten/ui/","levels":{"client":1},"server_id":"...","key":{...}}
 ```
 
-`product` is needed and the rest is not. A server that has no such file is taken if `/apps/molten/ui/` is a Molten
-shell, so older servers work. Plain `http` is for this computer and private networks alone.
+`scripts/dev.mjs` says the first three, and the gateway adds `key`, its public key, and `server_id`, the key's thumbprint.
+With `?nonce=` and 16 to 128 letters, digits, `-` or `_` it adds a `proof` that it holds the key: an ES256 signature over
+`temper-gateway-proof:<nonce>`. The app reads `product`, `shell`, `server_id` and a `title` if there is one, and does not
+ask for a proof yet. `product` is needed and the rest is not. A server that has no such file is taken if
+`/apps/molten/ui/` is a Molten shell, so older servers work. Plain `http` is for this computer and private networks alone.
 
 ## What a server's page can do
 

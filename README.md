@@ -362,8 +362,8 @@ Each has its own branch or branches. All but the last two are meant to be offere
   token is of one tenant, and an automaton's name is its tenant's own.
 - `gateway-by-tenant`: the gateway's addresses, sign-in and tokens, tenant by tenant.
 - `molten-gateway`: sign-in, role tokens for one automaton, tokens for a
-  runner's agents, keys for people's own agents, device links and
-  sandboxed pages in the gateway. Built on
+  runner's agents, keys for people's own agents, device links,
+  sandboxed pages and `/.well-known/molten` in the gateway. Built on
   `molten`; this is what Molten runs.
 
 ## Build order

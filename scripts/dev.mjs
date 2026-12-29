@@ -168,6 +168,8 @@ export async function startStack({
       "--agent-key-kinds", "builder,worker",
       "--device-link", "molten/DeviceLink=redeem,who",
       "--runner", RUNNER,
+      // What a client asks before anybody signs in (docs/client.md). The gateway adds the server's key and id.
+      "--well-known", 'molten={"product":"molten","shell":"/apps/molten/ui/","levels":{"client":1}}',
     ], { TEMPER_GATEWAY_KEY_HEX: key });
     await until("the gateway", async () => readFileSync(pubkeyFile, "utf8").trim().length === 130);
 

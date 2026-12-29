@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use std::{fs, io, net::IpAddr, path::Path, time::Duration};
 use tauri::{Url, webview::cookie::time::OffsetDateTime};
 
-/// Where every server so far has its shell. A descriptor may say another place.
+/// Where a server has its shell, unless its descriptor says another place.
 const SHELL: &str = "/apps/molten/ui/";
 const DESCRIPTOR: &str = "/.well-known/molten";
 
@@ -281,7 +281,7 @@ mod tests {
 
     #[test]
     fn a_server_is_known_by_its_descriptor() {
-        let url = standing_in(&[(DESCRIPTOR, r#"{"product":"molten","shell":"/ui/","title":"Home","server_id":"k","more":1}"#)]);
+        let url = standing_in(&[(DESCRIPTOR, r#"{"product":"molten","shell":"/ui/","title":"Home","server_id":"k","more":1}"#), (SHELL, "<title>Molten</title>")]);
         let found = look(&url).unwrap();
         assert_eq!((found.shell.as_str(), found.title.as_str(), found.server_id.as_deref()), ("/ui/", "Home", Some("k")));
     }

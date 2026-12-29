@@ -1,12 +1,14 @@
-// What an agent that builds is told by the node, and what its run leaves for the person, on a real node: a move that
-// nobody may make, and each form that the node refuses. A harness that calls what it is told to stands in for a model.
+// What an agent that builds is told, and what its run leaves for the person, on a real node: the examples of
+// `building.md`, a move that nobody may make, and each form that the node refuses. A harness that calls what it is told
+// to stands in for a model.
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { after, before, test } from "node:test";
 import { SYSTEM, startStack } from "../scripts/dev.mjs";
+import { atNode } from "../system/address.mjs";
 import { advised } from "./runner.mjs";
 
 let stack, dir, ada;
@@ -19,17 +21,21 @@ async function until(what, look, ms = 30_000) {
     await new Promise((r) => setTimeout(r, 50));
   }
 }
-async function call(method, path, body, { app = SYSTEM, as = ada } = {}) {
+async function call(method, path, body, { app = SYSTEM, forge = "home" } = {}) {
+  const as = app === SYSTEM ? ada : stack.token({ subject: "p-ada", tenant: forge });
   const headers = { Authorization: `Bearer ${as}`, ...(method === "POST" ? { "Idempotency-Key": code() } : {}) };
-  const answer = await fetch(`${stack.url.node}/automatons/${app}/${path}`, { method, headers, body: body && JSON.stringify(body) });
+  const answer = await fetch(`${stack.url.node}${atNode(forge, app)}/${path}`, { method, headers, body: body && JSON.stringify(body) });
   return { ...(await answer.json().catch(() => ({}))), http: answer.status };
 }
 const move = (record, id, name, input = {}, more) => call("POST", `${record}('${id}')/App.${name}`, input, more);
 
+/** Deploy a source in a forge as an agent of somebody's own does, with no run. */
+const deploy = (source, forge = "home") => fetch(`${stack.url.node}/automatons`, { method: "POST", headers: { Authorization: `Bearer ${stack.builderToken(forge)}`, "Idempotency-Key": code() }, body: source });
+
 /** Have the agent make these calls in one run: what each answered, and the run as it ended. */
-async function agent(calls) {
+async function agent(calls, forge = "home") {
   const id = code();
-  const asked = await move("Run", id, "ask", { forge: "home", app: "notes", thread: code(), wide: true, brief: "", text: JSON.stringify(calls) });
+  const asked = await move("Run", id, "ask", { forge, app: "notes", thread: code(), wide: true, brief: "", text: JSON.stringify(calls) });
   assert.equal(asked.http, 200, JSON.stringify(asked));
   const run = await until("the run's end", async () => { const { fields } = await call("GET", `Run('${id}')`); return ["Done", "Failed"].includes(fields.status) && fields; });
   assert.equal(run.status, "Done", run.reply);
@@ -44,7 +50,7 @@ const slips = (name, change = (source) => source) => change(`@temper.automaton(n
 @temper.statement("permit role(admin) on automaton deploy")
 @temper.statement("permit role(admin) on Slip read *")
 @temper.statement("permit role(admin) on Slip moves [cut, sign]")
-@temper.statement("permit automaton(${name}) on Slip moves [lapse]")
+@temper.statement("permit itself on Slip moves [lapse]")
 
 pub enum SlipStatus { Cut, Signed, Lapsed }
 
@@ -80,21 +86,106 @@ const put = (from, to) => (source) => { assert.ok(source.includes(from), from); 
 before(async () => {
   dir = mkdtempSync(join(tmpdir(), "molten-building-"));
   stack = await startStack({ dataDir: dir, port: Number(process.env.MOLTEN_TEST_PORT ?? 18034), harness: resolve(import.meta.dirname, "scripted-harness.mjs") });
-  ada = stack.token({ subject: "p-ada" });
+  ada = stack.token({ subject: "p-ada", ttl: 3600 });
   await move("Install", "main", "claim", { setup_code: new URL(stack.ownerLink).hash.split("=")[1] });
   await until("the owner's grant", async () => (await move("Forge", "home", "found", { title: "Home", name: "Ada" })).http === 200);
-  const built = await fetch(`${stack.url.node}/automatons`, { method: "POST", headers: { Authorization: `Bearer ${stack.builderToken()}`, "Idempotency-Key": code() }, body: slips("notes") });
-  assert.equal(built.status, 200, await built.text());
-  await move("Forge", "home", "offer", { app: "notes" });
-  await move("Forge", "home", "add_app", { app: "notes" });
-  await until("the forge's list reaching the app", async () => (await call("GET", "Slip", undefined, { app: "notes" })).http === 200);
-  await move("Forge", "home", "trust", { app: "notes", wide: true });
-  const connected = await move("Connection", "k", "add", { forge: "home", title: "Scripted", settings: JSON.stringify({ api: "openai-completions", baseUrl: "https://example.com/v1", model: "none" }), sealed: "" });
-  assert.equal(connected.http, 200, JSON.stringify(connected));
+  await ready("home");
 });
+
+/** Put an app in a forge of Ada's whose agent builds there, with a model of hers. */
+async function ready(forge) {
+  const built = await deploy(slips("notes"), forge);
+  assert.equal(built.status, 200, await built.text());
+  await until("the app being the forge's", async () => (await call("GET", `Forge('${forge}')`)).fields.apps.includes("notes"));
+  await move("Forge", forge, "trust", { app: "notes", wide: true });
+  const connected = await move("Connection", `k-${forge}`, "add", { forge, title: "Scripted", settings: JSON.stringify({ api: "openai-completions", baseUrl: "https://example.com/v1", model: "none" }), sealed: "" });
+  assert.equal(connected.http, 200, JSON.stringify(connected));
+}
 after(async () => {
   await stack?.stop();
   rmSync(dir, { recursive: true, force: true });
+});
+
+/** The building guide's examples in one language, in order: each whole (`all`), what stands above its first move (`head`), and the rest. */
+const examples = (language) => [...readFileSync(resolve(import.meta.dirname, "building.md"), "utf8").matchAll(new RegExp(`^( *)\`\`\`${language}\\n([^]*?)\\n\\1\`\`\``, "gm"))].map(([, indent, text]) => {
+  const all = text.split("\n").map((line) => line.slice(indent.length)).join("\n");
+  const at = all.search(/@temper\.action|temper\.call_egress/);
+  return { all, head: all.slice(0, at < 0 ? undefined : at), moves: at < 0 ? "" : all.slice(at) };
+});
+
+/** An app around an example that is a part of one. `makes` is the move that makes a record, `permits` what it lets. */
+const around = ({ name = "", record, head = "", fields = "", makes = "", moves = "", permits = [] }) => `${head.includes("@temper.automaton") ? "" : `@temper.automaton(name: "${name}", visibility: "private", summary: "An example.", roles: ["viewer", "participant", "editor", "admin"])`}
+@temper.statement("permit role(admin) on automaton propose")
+@temper.statement("permit role(admin) on automaton deploy")
+@temper.statement("permit role(admin) on ${record} read *")
+${permits.map((permit) => `@temper.statement("permit ${permit}")`).join("\n")}
+${head}
+${head.includes("pub enum") ? "" : `pub enum ${record}Status { New }`}
+
+@derive(temper.Entity)
+pub struct ${record} {
+    pub status: ${record}Status,
+    ${fields}
+}
+
+@derive(temper.Transitions)
+impl ${record} {
+${makes}
+${moves}
+}
+`;
+const adds = (record, rest = "") => `    @temper.action
+    pub fn add(title: String) -> ${record} { ${record} { status: ${record}Status.New, title: title${rest} } }`;
+
+test("what the building guide shows is what the node takes, and does what the guide says", async () => {
+  const [chores, photo, judge, listens, bills, weather, asks, ...more] = examples("blood");
+  assert.equal(more.length, 0, "an example that is new is tried here too");
+  for (const template of ["requests", "automations"]) {
+    await until(`${template} being asked for`, async () => (await move("Forge", "home", "install", { template, wide: false })).http === 200);
+    await until(`${template} in the forge`, async () => (await call("GET", "Forge('home')")).fields.apps.includes(template));
+  }
+  const sources = {
+    chores: chores.all.replace("pub enum", '@temper.statement("permit automaton(board) on Chore read [status, title]")\npub enum'),
+    board: around({ name: "board", record: "Board", head: listens.all, permits: ["automaton(chores) on Board moves [count]"], fields: "@temper.initial(0) pub seen: i64,", moves: `    @temper.action(opening: ["New"])
+    pub fn count(mut self, from_id: String) { self.seen += 1 }` }),
+    recipes: around({ name: "recipes", record: "Recipe", permits: ["role(admin) on Recipe moves [add, picture]"], fields: `pub title: String,\n    ${photo.head}`, makes: adds("Recipe", ", photo: None"), moves: photo.moves }),
+    suggestions: around({ name: "suggestions", record: "Suggestion", head: judge.head.replace("role(participant)", "role(admin)"), fields: "pub title: String, pub urgent: String, pub judged: bool,", makes: adds("Suggestion", ', urgent: "", judged: false'), moves: judge.moves }),
+    bills: around({ record: "Bill", head: bills.head, permits: ["role(admin) on Bill moves [add, pay, cancel]"], fields: "pub payee: String, pub amount: i64, pub by: User,", moves: `${bills.moves}
+    @temper.action
+    pub fn not_asked(mut self, why: String) { self.status = BillStatus.Declined }
+    @temper.action
+    pub fn called_off(self) {}
+    @temper.action
+    pub fn not_called_off(self) {}
+    @temper.action
+    pub fn pay(mut self) { if self.status != BillStatus.Approved { fail "Nobody approved this bill." } self.status = BillStatus.Paid }` }),
+    weather: around({ name: "weather", record: "Place", head: weather.head, permits: ["role(admin) on Place moves [add, look]", "itself on Place moves [got, lost]"], fields: "pub title: String,", makes: adds("Place"), moves: `
+    @temper.action
+    pub fn look(mut self, city: String) { ${asks.moves} }
+    @temper.action
+    pub fn got(mut self, summary: String, ctx: temper.Context) { if !ctx.by_effect_answer() { fail "No." } self.title = summary }
+    @temper.action
+    pub fn lost(mut self, http_status: Option<i64>, ctx: temper.Context) { if !ctx.by_effect_answer() { fail "No." } self.title = "" }` }),
+  };
+  for (const [name, temper] of Object.entries(sources)) {
+    const [answer] = (await agent([["construct_app", { temper, why: "As the guide shows." }]])).answers;
+    assert.ok(answer.ok && answer.texts.length === 1, `${name}: ${answer.texts.join("\n")}\n${temper}`);
+  }
+
+  // One app hears another, the forge's Requests is asked and answers, and an automation is made as it is shown.
+  const used = await agent([
+    ["use_app", { app: "chores", thing: "Chore", id: "c", move: "add", input: { title: "Bins" }, why: "One." }],
+    ["use_app", { app: "chores", thing: "Chore", id: "c", move: "finish", input: {}, why: "Done." }],
+    ["use_app", { app: "bills", thing: "Bill", id: "b", move: "add", input: { payee: "Roofer", amount: 240, voters: [] }, why: "One." }],
+    ["use_app", { app: "automations", thing: "Automation", id: "a", move: "schedule", input: JSON.parse(examples("json")[0].all), why: "Plants." }],
+  ]);
+  assert.ok(used.answers.every((a) => a.ok), JSON.stringify(used.answers));
+  const seen = (app, record, id) => call("GET", `${record}('${id}')`, undefined, { app }).then((now) => now.fields ?? {});
+  await until("the board counting the chore", async () => (await seen("board", "Board", "all")).seen === 1);
+  await until("the bill waiting for an answer", async () => (await seen("bills", "Bill", "b")).status === "Waiting");
+  const answered = await move("Request", "b", "answer", { choice: "Approve" }, { app: "requests" });
+  assert.equal(answered.http, 200, JSON.stringify(answered));
+  await until("the bill hearing of it", async () => (await seen("bills", "Bill", "b")).status === "Approved");
 });
 
 test("a move that nobody may make is told to the model with the answer, and to the person only if it was left so", async () => {
@@ -128,7 +219,7 @@ test("each form that the node refuses reaches the model whole, with where it sta
   for (const [form, change] of Object.entries(forms)) {
     const source = slips(`bad_${form}`, change);
     // What the node itself says of it, to whoever asks it straight.
-    const straight = await fetch(`${stack.url.node}/automatons`, { method: "POST", headers: { Authorization: `Bearer ${stack.builderToken()}`, "Idempotency-Key": code() }, body: source });
+    const straight = await deploy(source);
     const why = (await straight.json()).error;
     assert.equal(straight.status, 422, form);
     const line = Number(why.match(/^line (\d+), column \d+: /)?.[1]);
@@ -171,7 +262,7 @@ test("an answer says nothing of how far the checker got, which nobody can mend i
   // It counts on without end, so the walk stops somewhere.
   const counts = (source) => put('note: "" }', 'note: "", signed: 0 }')(put("pub note: String,", "pub note: String,\n    pub signed: i64,")(put("self.note = by", "self.signed += 1\n        self.note = by")(source)));
   const source = slips("counted", counts);
-  const straight = await fetch(`${stack.url.node}/automatons`, { method: "POST", headers: { Authorization: `Bearer ${stack.builderToken()}`, "Idempotency-Key": code() }, body: source.replace('"counted"', '"counted_too"') });
+  const straight = await deploy(source.replace('"counted"', '"counted_too"'));
   assert.ok((await straight.json()).limits.length > 0, "the node says where it stopped");
   const { answers } = await agent([["construct_app", { temper: source, why: "Slips." }]]);
   assert.equal(answers[0].texts.length, 1, answers[0].texts.join("\n"));
@@ -179,4 +270,44 @@ test("an answer says nothing of how far the checker got, which nobody can mend i
   assert.deepEqual([said.app, said.version, said.proof.advisories], ["counted", 1, []]);
   assert.equal(said.proof.limits, undefined);
   assert.equal(said.proof.proofs, undefined);
+});
+
+test("an agent in one forge neither reads, uses nor builds on an app of another, whoever is in both, and equal names do not mix", async () => {
+  assert.equal((await move("Forge", "cabin", "found", { title: "Cabin", name: "Ada" })).http, 200);
+  await ready("cabin");
+  const makes = (app, title) => ["use_app", { app, thing: "Slip", id: "same", move: "cut", input: { title }, why: "One." }];
+  const signs = (app) => ["use_app", { app, thing: "Slip", id: "same", move: "sign", input: { by: "Ada", days: 1 }, why: "Signed." }];
+  const builds = (temper) => ["construct_app", { temper, why: "Slips." }];
+  const slip = async (app, forge) => (await call("GET", "Slip('same')", undefined, { app, forge })).fields;
+  const first = '@temper.statement("permit role(admin) on Slip read *")';
+  // It takes what any app of its forge sends and lets them hear it.
+  const secrets = slips("secrets", put(first, `${first}\n@temper.statement("permit automaton on Slip moves [sign]")\n@temper.statement("permit automaton on Slip read [title]")`));
+  const there = await agent([builds(secrets), makes("secrets", "The cabin's"), makes("notes", "The cabin's")], "cabin");
+  assert.ok(there.answers.every((a) => a.ok), there.run.reply);
+
+  const sends = (automaton) => slips("sends", (source) => put("self.note = by", 'self.note = by\n        temper.send_app(secrets, Slip, temper.id(Slip, "same"), "sign", { by: by, days: days })')(put(first, `@temper.import(alias: "secrets", automaton: "${automaton}", moves: ["Slip.sign"])\n${first}`)(source)));
+  const hears = slips("hears", put(first, `@temper.subscribe(automaton: "secrets", record: "Slip", moves: ["sign"], to: "Slip.lapse")\n@temper.statement("permit automaton(secrets) on Slip moves [lapse]")\n${first}`));
+  const here = await agent([
+    makes("notes", "The home's"),
+    ["inspect_app", { app: "secrets" }],
+    ["inspect_app", { app: "cabin/secrets" }],
+    makes("cabin/notes", "Over there"),
+    builds(sends("cabin/secrets")),
+    // A bare name means an app of this forge, which has none of that name.
+    builds(sends("secrets")), makes("sends", "Sends"), signs("sends"),
+    builds(hears), makes("hears", "Hears"),
+  ]);
+  assert.deepEqual(here.answers.map((a) => a.ok), [true, false, false, false, false, true, true, true, true, true], here.run.reply);
+  for (const at of [5, 8]) assert.ok(here.answers[at].texts.slice(1).join().includes("`secrets`"), "the agent is told what its app counts on in vain");
+  assert.equal((await slip("secrets", "cabin")).status, "Cut", "what was sent here did not arrive there");
+  assert.ok((await agent([signs("secrets")], "cabin")).answers[0].ok);
+  assert.equal((await slip("hears")).status, "Cut", "and what happens there is not heard here");
+  assert.deepEqual([(await slip("notes")).title, (await slip("notes", "cabin")).title], ["The home's", "The cabin's"]);
+
+  // The name is free here, as no app of this forge has it. Once one has, it is the one that is meant.
+  const own = await agent([builds(secrets), makes("secrets", "Our own"), signs("sends"), builds(slips("secrets"))]);
+  assert.deepEqual(own.answers.map((a) => a.ok), [true, true, true, false], own.run.reply);
+  assert.equal(own.run.steps.at(-1).outcome, "refused", "an app of the forge has that name");
+  await until("the app being heard", async () => (await slip("hears")).status === "Lapsed");
+  assert.deepEqual([(await slip("secrets")).title, (await slip("secrets", "cabin")).title], ["Our own", "The cabin's"]);
 });

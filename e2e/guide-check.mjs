@@ -4,9 +4,9 @@
 // `mise run e2e`: it asks real models, which costs money, and what they build is judged by using it, partly by hand.
 //
 //   node e2e/guide-check.mjs up                        a stack on MOLTEN_PORT (18030) until it is stopped, with
-//                                                      Ada as its owner. Start it anew for each round: the name
-//                                                      of an app that was built is taken for good. `up again` goes
-//                                                      on with what the last one kept
+//                                                      Ada as its owner. Start it anew for each round, or name
+//                                                      another forge: an app that was built has its name there for
+//                                                      good. `up again` goes on with what the last one kept
 //   node e2e/guide-check.mjs ask <model> <case|text> [forge]
 //                                                      ask as Ada in a forge of the run's own (Agent, Requests,
 //                                                      Files, Automations, Triage, and Bo as a second person) and
@@ -19,8 +19,11 @@
 //                                                      logged as an error, what it says, and a picture. The script
 //                                                      has a default export `async ({ frame, page, api, ... }) => {}`
 //                                                      that uses the page: `e2e/fixtures/guide-check/` has some
-//   node e2e/guide-check.mjs api <GET|POST> <path> [json]   one request to the node, under /automatons/
-//   node e2e/guide-check.mjs records <app> <Record>    every record of a type
+//   node e2e/guide-check.mjs api <forge> <GET|POST> <app>/<path> [json]
+//                                                      one request to the node about an app of a forge, or about
+//                                                      `molten_system`
+//   node e2e/guide-check.mjs records <forge> <app> <Record>
+//                                                      every record of a type
 //   node e2e/guide-check.mjs prefer <forge> <model>    which connection answers Ada there, decide calls included:
 //                                                      `standin` tries what was built with decide and asks no model
 //
@@ -34,14 +37,15 @@
 // temporary folder if not given. Only the connection of the model that is asked is made, so `claude` calls no
 // provider by API. For `haiku` the OpenRouter key is read from the file MOLTEN_OPENROUTER_ENV names
 // (~/.config/codemap/openrouter.env if not given), sealed into the connection, and written nowhere.
-import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { mint } from "../cli/install.mjs";
 import { seal } from "../runner/sealing.mjs";
 import { SYSTEM, startStack } from "../scripts/dev.mjs";
+import { atNode, tenantOf } from "../system/address.mjs";
 import { standIn } from "./decide-standin.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -75,27 +79,36 @@ const CONNECTIONS = {
 const connectionOf = (model) => CONNECTIONS[model] ?? (() => { throw new Error(`a model is one of: ${Object.keys(CONNECTIONS).join(", ")}`); })();
 
 /** A token signed with the gateway's key, as `startStack` makes them: the key is in the check's own data. */
-function token({ subject, roles = [], agent, agentKind, ttl = 900 }) {
-  const commit = readFileSync(join(root, ".molten/kernel/current"), "utf8").trim();
-  const args = ["token", "--issuer", "molten", "--audience", "records", "--subject", subject, "--ttl-secs", String(ttl)];
-  for (const role of roles) args.push("--role", role);
-  if (agent) args.push("--agent", agent, "--agent-kind", agentKind);
-  return execFileSync(join(root, ".molten/kernel", commit, "bin/temper-blood-gateway"), args, { env: { ...process.env, TEMPER_GATEWAY_KEY_HEX: readFileSync(join(dataDir, "gateway.key"), "utf8").trim() }, encoding: "utf8" }).trim();
-}
-const ada = () => token({ subject: ADA });
-const acting = () => token({ subject: process.env.MOLTEN_AS ?? ADA });
-const builder = () => token({ subject: "builder", agent: "builder", agentKind: "builder", roles: ["admin"] });
+const token = (claims) => mint(readFileSync(join(dataDir, "gateway.key"), "utf8").trim(), { ttl: 900, ...claims });
+const BUILDER = { subject: "builder", agent: "builder", agentKind: "builder", roles: ["admin"] };
 
-/** One request to the node under /automatons/, as Ada if nobody else is named. Answers with `{ http, ...body }`. */
-async function api(method, path, body, { as = acting(), raw = false } = {}) {
-  const headers = { Authorization: `Bearer ${as}` };
-  if (method === "POST") headers["Idempotency-Key"] = code();
-  const answer = await fetch(`${url.node}/automatons/${path}`, { method, headers, body: body === undefined ? undefined : typeof body === "string" ? body : JSON.stringify(body) });
-  if (raw) return { http: answer.status, text: await answer.text() };
-  return { ...(await answer.json().catch(() => ({}))), http: answer.status };
+/**
+ * Ways to ask the node about the apps of a forge, and about Molten's own records, as Ada if nobody else is named. A
+ * path starts with the app's name. `api` answers with `{ http, ...body }`, and `all` with every record of a type.
+ */
+function within(forge) {
+  async function api(method, path, body, { as = { subject: process.env.MOLTEN_AS ?? ADA }, raw = false } = {}) {
+    const [app, ...rest] = path.split("/");
+    const headers = { Authorization: `Bearer ${token({ ...as, tenant: tenantOf(forge, app) })}` };
+    if (method === "POST") headers["Idempotency-Key"] = code();
+    const answer = await fetch(`${url.node}${atNode(forge, app)}/${rest.join("/")}`, { method, headers, body: body === undefined ? undefined : typeof body === "string" ? body : JSON.stringify(body) });
+    if (raw) return { http: answer.status, text: await answer.text() };
+    return { ...(await answer.json().catch(() => ({}))), http: answer.status };
+  }
+  const move = (record, id, name, input = {}, app = SYSTEM, options) => api("POST", `${app}/${record}('${id}')/App.${name}`, input, options);
+  const read = (record, id, app = SYSTEM) => api("GET", `${app}/${record}('${id}')`);
+  async function all(app, record) {
+    const rows = [];
+    for (let page = `${record}?$top=500`; page;) {
+      const said = fine(await api("GET", `${app}/tdata/${page}`), `reading ${record} of ${app}`);
+      rows.push(...said.rows);
+      page = said.next ? `${record}${said.next}&$top=500` : null;
+    }
+    return rows;
+  }
+  return { api, move, read, all };
 }
-const move = (record, id, name, input = {}, app = SYSTEM, options) => api("POST", `${app}/${record}('${id}')/App.${name}`, input, options);
-const read = (record, id, app = SYSTEM) => api("GET", `${app}/${record}('${id}')`);
+const { move, read } = within("");
 const fine = (answer, what) => { if (answer.http !== 200) throw new Error(`${what}: ${JSON.stringify(answer)}`); return answer; };
 async function until(what, look, ms = 30_000) {
   for (const end = Date.now() + ms; ;) {
@@ -104,16 +117,6 @@ async function until(what, look, ms = 30_000) {
     if (Date.now() > end) throw new Error(`${what} did not happen`);
     await sleep(100);
   }
-}
-/** Every record of a type of an app. */
-async function all(app, record) {
-  const rows = [];
-  for (let page = `${record}?$top=500`; page;) {
-    const said = fine(await api("GET", `${app}/tdata/${page}`), `reading ${record} of ${app}`);
-    rows.push(...said.rows);
-    page = said.next ? `${record}${said.next}&$top=500` : null;
-  }
-  return rows;
 }
 
 async function up(again) {
@@ -149,15 +152,17 @@ async function found(forge) {
   fine(await move("Forge", forge, "found", { title: "Home", name: "Ada" }), "the forge");
   const secret = code();
   fine(await move("Forge", forge, "invite", { code: secret, role: "participant" }), "the invite");
-  fine(await move("Forge", forge, "join", { code: secret, name: "Bo" }, SYSTEM, { as: token({ subject: "p-bo" }) }), "the joining");
+  fine(await move("Forge", forge, "join", { code: secret, name: "Bo" }, SYSTEM, { as: { subject: "p-bo" } }), "the joining");
   for (const template of TEMPLATES) {
     const wide = JSON.parse(readFileSync(join(root, "apps", template, "app.json"), "utf8")).wide;
     await until(`the catalog offering ${template}`, async () => (await read("Template", template)).http === 200);
-    // A forge takes one app in at a time.
-    await until(`${forge} asking for ${template}`, async () => (await move("Forge", forge, "install", { template, wide })).http === 200);
-    await until(`${template} in ${forge}`, async () => (await api("GET", `${template}_${forge}/surfaces`)).http === 200, 90_000);
+    fine(await move("Forge", forge, "install", { template, wide }), `asking for ${template}`);
   }
-  await until(`the Agent app in ${forge}`, async () => (await api("GET", `agent_${forge}/surfaces`)).http === 200, 90_000);
+  await until(`the apps in ${forge}`, async () => {
+    const { apps, trouble } = (await read("Forge", forge)).fields;
+    if (trouble) throw new Error(trouble);
+    return ["agent", ...TEMPLATES].every((app) => apps.includes(app));
+  }, 90_000);
 }
 
 /** Ada's connection for a model in a forge, made and tried if it is not there. A provider's key is read only for one that has one. */
@@ -189,13 +194,14 @@ function agentBrief() {
 }
 
 /** Write what an app is to the check's folder: its source and each of its pages. */
-async function keep(app, into) {
+async function keep(forge, app, into) {
+  const { api } = within(forge);
   mkdirSync(into, { recursive: true });
-  const versions = await api("GET", `${app}/versions`, undefined, { as: builder() });
+  const versions = await api("GET", `${app}/versions`, undefined, { as: BUILDER });
   if (versions.http === 200) writeFileSync(join(into, `${app}.blood`), versions.versions.at(-1).source);
-  const surfaces = await api("GET", `${app}/surfaces`, undefined, { as: ada() });
+  const surfaces = await api("GET", `${app}/surfaces`);
   const pages = [...(surfaces.surface_version > 0 ? [{ name: "", kind: "page" }] : []), ...(surfaces.pages ?? [])];
-  for (const { name } of pages) writeFileSync(join(into, `${app}.${name || "main"}.html`), (await api("GET", name ? `${app}/surfaces/${name}` : `${app}/surface`, undefined, { as: ada(), raw: true })).text);
+  for (const { name } of pages) writeFileSync(join(into, `${app}.${name || "main"}.html`), (await api("GET", name ? `${app}/surfaces/${name}` : `${app}/surface`, undefined, { raw: true })).text);
   return { versions: versions.versions?.length ?? 0, pages: pages.map((p) => `${p.name || "main"}${p.kind === "widget" ? " (widget)" : ""}`) };
 }
 
@@ -209,7 +215,7 @@ async function ask(model, what, forge = `${CASES[what] ? what.slice(0, 3) : "ask
   const id = code();
   const thread = `check-${code()}`;
   const began = Date.now();
-  fine(await move("Run", id, "ask", { forge, app: `agent_${forge}`, thread, wide: true, text, brief: agentBrief() }), "the ask");
+  fine(await move("Run", id, "ask", { forge, app: "agent", thread, wide: true, text, brief: agentBrief() }), "the ask");
   const run = await until("the run ending", async () => {
     const now = await read("Run", id);
     return ["Done", "Failed"].includes(now.fields?.status) && now.fields;
@@ -219,7 +225,7 @@ async function ask(model, what, forge = `${CASES[what] ? what.slice(0, 3) : "ask
   const out = join(dir, "built", `${forge}-${id.slice(0, 6)}`);
   mkdirSync(out, { recursive: true });
   const made = {};
-  for (const app of (await appsOf()).filter((app) => !before.has(app))) made[app] = await keep(app, out);
+  for (const app of (await appsOf()).filter((app) => !before.has(app))) made[app] = await keep(forge, app, out);
   const report = {
     forge, model: run.model, run: id, status: run.status,
     seconds: Math.round((Date.now() - began) / 1000), steps: tools.length, tokens: [run.tokens_in, run.tokens_out],
@@ -233,7 +239,7 @@ async function ask(model, what, forge = `${CASES[what] ? what.slice(0, 3) : "ask
 async function look(forge, app, script, ...args) {
   const { chromium } = await import("playwright");
   const linkId = code(), secret = code();
-  fine(await move("DeviceLink", linkId, "offer", { code: secret }, SYSTEM, { as: ada() }), "the device link");
+  fine(await move("DeviceLink", linkId, "offer", { code: secret }, SYSTEM, { as: { subject: ADA } }), "the device link");
   const browser = await chromium.launch();
   const said = [];
   try {
@@ -249,11 +255,11 @@ async function look(forge, app, script, ...args) {
     const frame = page.frameLocator("main.stage iframe");
     await frame.locator("body").waitFor();
     await sleep(1500);
-    const shot = async (name) => { mkdirSync(join(dir, "shots"), { recursive: true }); await page.screenshot({ path: join(dir, "shots", `${app}-${name}.png`), fullPage: true }); };
+    const shot = async (name) => { mkdirSync(join(dir, "shots"), { recursive: true }); await page.screenshot({ path: join(dir, "shots", `${forge}-${app}-${name}.png`), fullPage: true }); };
     await shot("opened");
     let result;
     try {
-      if (script) result = await (await import(pathToFileURL(resolve(script)).href)).default({ frame, page, api, move, read, all, sleep, shot, until, forge, app, args });
+      if (script) result = await (await import(pathToFileURL(resolve(script)).href)).default({ frame, page, ...within(forge), sleep, shot, until, forge, app, args });
     } catch (error) {
       result = { failed: String(error.message ?? error).split("\n")[0] };
     }
@@ -271,6 +277,6 @@ else if (command === "ask") console.log(await ask(args[0], args[1], args[2]));
 else if (command === "round") await Promise.all((args.length > 1 ? args.slice(1) : Object.keys(CASES)).map((what) => ask(args[0], what).then((said) => console.log(`==== ${what}\n${said}`), (error) => console.log(`==== ${what}\n${error.stack}`))));
 else if (command === "look") await look(...args);
 else if (command === "prefer") await prefer(args[0], args[1]);
-else if (command === "api") console.log(JSON.stringify(await api(args[0], args[1], args[2] && JSON.parse(args[2])), null, 2));
-else if (command === "records") console.log(JSON.stringify(await all(args[0], args[1]), null, 2));
+else if (command === "api") console.log(JSON.stringify(await within(args[0]).api(args[1], args[2], args[3] && JSON.parse(args[3])), null, 2));
+else if (command === "records") console.log(JSON.stringify(await within(args[0]).all(args[1], args[2]), null, 2));
 else throw new Error("say one of: up, ask, round, look, prefer, api, records");

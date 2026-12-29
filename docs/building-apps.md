@@ -13,8 +13,14 @@ apps/tasks/
   widget.html   a named page of the kind "widget": what is yours, for the home screen
 ```
 
-A forge that installs it gets a copy of its own, `tasks_<forge id>`, with no records. From then on the copy is
-the forge's: its agent may change the source and the pages, and nobody else's copy moves.
+A forge that installs it gets a copy of its own, with no records. The copy has the same name, `tasks`: a forge is a
+tenant of the kernel, so a name is one app in it, and another forge's `tasks` is another app that nothing here can
+name or reach. From then on the copy is the forge's: its agent may change the source and the pages, and nobody
+else's copy moves.
+
+An app that is built and not installed takes one deploy into the forge's tenant (`construct_app` for an agent). The
+steward sees it within half a second, gives it the forge's people and lists it (`Forge.apps`). A name that an app of
+the forge has, or had before it was deleted, is refused.
 
 ## app.json
 
@@ -141,6 +147,13 @@ pub fn is_asker(self, ctx: temper.Context) -> bool { Some(self.asked_by) == ctx.
 The page cannot ask about such a move with `molten.can` before there is a record, so it reads the record: Tasks
 offers the box to reword where the role may anyway, or `added_by` is the viewer.
 
+What the app does by itself (a timer's move, the answer to something it sent, a message to a record of its own)
+takes `permit itself on <Record> moves [...]`. `permit automaton(chores) on ...` lets another app of the forge do it,
+and `permit automaton on ...` any app of the forge, as Requests does for what it is asked. An app names another by
+its name in the forge, `@temper.import(alias: "requests", automaton: "requests", ...)`, and no app of another forge
+can be named. The steward gives an app the forge's people as an `admin`, so the two lines for `propose` and `deploy`
+are all it takes.
+
 ### What the node refuses, and what it only says
 
 Some things that read well do nothing in this language, and the node refuses a source that has one, with its line
@@ -165,8 +178,8 @@ helpers it calls too. One thing reads otherwise: a `fail` inside a branch still 
 the same branch set above it. Guards that stand before the first change never meet that.
 
 An app runs as the kernel read it that deployed it, until its next version. After a change of kernel the steward
-sends every template and every forge's copy of one its own source again, once, so that they are read as new ones
-are (one that reads the same stays the version it was). An app that an agent built is read anew when it is evolved.
+sends every forge's copy of a template its own source again, once, so that it is read as a new one is (one that
+reads the same stays the version it was). An app that an agent built is read anew when it is evolved.
 
 A move that no statement permits is taken, and nobody can make it. The answer to the deploy names it under
 `advisories`, which are for whoever wrote the app. An agent of Molten's is told so in the same turn, and if it leaves

@@ -3,15 +3,16 @@
 //
 // A run is a record of Molten's own automaton (`Run`), and how any app's page has a model do something: see
 // `docs/model-runs.md`. The runner follows them as the role `runner`, which may do no more than take runs up, write
-// to them, end them, take a name for an app that an agent is about to build, put a refused move to the people of a
-// forge, and read provider connections.
+// to them, end them, put a refused move to the people of a forge, say what a forge calls an app that an agent built,
+// and read provider connections.
 //
 // Each run is paid for by a connection of whoever asked, or one lent to their forge, and never by anyone else's.
 // What is secret about a connection is sealed to a key that only this process holds (`sealing.mjs`).
 //
 // The runner holds no signing key. It has two tokens that whoever starts it keeps fresh in files: one for that
 // role, and one that the gateway takes at `/auth/agent`. There it asks for the agent's token for each call: the
-// person who asked as its subject, good for the apps the run may touch and for two minutes. The node reads that
+// person who asked as its subject, good for their forge alone and for two minutes. A run that may touch the whole forge
+// has one for every app of it, those it builds too, and any other has one that names its apps. The node reads that
 // person's role in each app from the forge's list as it is at that moment, so the node decides what the agent may
 // do, and a move it refuses is noted as refused.
 //
@@ -24,6 +25,7 @@ import { fileURLToPath } from "node:url";
 import { ON_HOST, open, pick } from "./connections.mjs";
 import { followJobs, WOKEN } from "./jobs.mjs";
 import { MARK, decide, decideFields, readCall } from "./decide/index.mjs";
+import { atGateway, OWN_AT_GATEWAY, SYSTEM } from "../system/address.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const RUN_MS = 10 * 60_000;
@@ -44,27 +46,24 @@ const QUIET = new Set(["whoami", "find_app"]);
 const ASKS_MOST = 8;
 /** The tools that are about one app, and the argument that names it. */
 const ABOUT = { inspect_app: "app", use_app: "app", evolve_app: "app", set_app_interface: "app", app_history: "app", delete_app: "app", set_app_hook: "app", replicate_app: "from" };
-const MAKES = new Set(["construct_app", "replicate_app"]);
+/** The most apps that a token can name. One for a whole forge names none. */
+const NAMED_MOST = 16;
 
-/**
- * What an agent is told about an app of the catalog, and only where the run reaches a copy of it: by the
- * template's name, which a forge's copy starts with (`machines_<forge id>`).
- */
+/** What an agent is told about an app of the catalog, by its name, and only where the run reaches it. */
 const ABOUT_APPS = {
-  requests: (app) => `\`${app}\` is this forge's Requests app. What an app asks of people (an approval, a vote, an answer) it asks through it, by that name, as "Asking people something from an app" shows.`,
-  automations: (app) => `\`${app}\` is this forge's Automations app. What should happen at a time or on a schedule is an Automation record in it: \`use_app\` with thing \`Automation\`, move \`schedule\` and a new id. Its input is { title, text, apps, every: "day" | "week" | "once", at: "09:00" (for once also "2027-03-01T17:30"), days: ["mon", "thu"] for a week, zone }, or for every so many minutes or hours { title, text, apps, every: "minutes" | "hours", n: 30, at: "" } where \`at\` may instead be the time the beat starts, where \`text\` is what the forge's agent is asked each time and \`apps\` the apps it is held to (\`[]\` is the whole forge, which waits for an admin's yes); or, to make a move each time in place of asking the agent, { title, text: "", apps: [], every, at, zone, app, record, move_name, thing, input } with \`input\` as a JSON text and \`thing\` the record's id or "" for a new one. \`zone\` is the person's time zone as you were told it; with none known give \`offset\`, the minutes their clock is ahead of UTC.`,
-  files: (app) => `In \`${app}\` a small text file is a File record with its whole text in \`text\`: File.write { name, folder, kind, text } makes one under a new id, and File.rewrite { text } changes what it says. File.trash keeps a file thirty days (File.restore brings it back); File.purge, an editor's or an admin's, deletes it for good, and a file that is \`Gone\` has nothing left to read.`,
-  machines: (app) => `In \`${app}\` a Job you ask for (exec, read, write) comes back \`Waiting\` until a person approves it. Give each a \`reason\`, one sentence on what it is for, which they read beside Approve. Say that it waits, and end your turn there: do not ask again, and do not wait or look again in the same turn for one that still waits or runs long. Once the job has ended, however long that takes, you are told so in this conversation and go on from there. A job that comes back \`Denied\` has the person's words in \`note\`. Where a job from before with exactly the same ask has \`standing\` true, a person allowed it for good: make \`again\` on that job and it runs without waiting. Its \`workspace\` is the id of a Workspace record that is Open, on a Host that is Live: look those up first, since any other id is refused. \`stop\` on a job takes back what you asked for yourself.`,
+  requests: `\`requests\` is this forge's Requests app. What an app asks of people (an approval, a vote, an answer) it asks through it, by that name, as "Asking people something from an app" shows.`,
+  automations: `\`automations\` is this forge's Automations app. What should happen at a time or on a schedule is an Automation record in it: \`use_app\` with thing \`Automation\`, move \`schedule\` and a new id. Its input is { title, text, apps, every: "day" | "week" | "once", at: "09:00" (for once also "2027-03-01T17:30"), days: ["mon", "thu"] for a week, zone }, or for every so many minutes or hours { title, text, apps, every: "minutes" | "hours", n: 30, at: "" } where \`at\` may instead be the time the beat starts, where \`text\` is what the forge's agent is asked each time and \`apps\` the apps it is held to (\`[]\` is the whole forge, which waits for an admin's yes); or, to make a move each time in place of asking the agent, { title, text: "", apps: [], every, at, zone, app, record, move_name, thing, input } with \`input\` as a JSON text and \`thing\` the record's id or "" for a new one. \`zone\` is the person's time zone as you were told it; with none known give \`offset\`, the minutes their clock is ahead of UTC.`,
+  files: `In \`files\` a small text file is a File record with its whole text in \`text\`: File.write { name, folder, kind, text } makes one under a new id, and File.rewrite { text } changes what it says. File.trash keeps a file thirty days (File.restore brings it back); File.purge, an editor's or an admin's, deletes it for good, and a file that is \`Gone\` has nothing left to read.`,
+  machines: `In \`machines\` a Job you ask for (exec, read, write) comes back \`Waiting\` until a person approves it. Give each a \`reason\`, one sentence on what it is for, which they read beside Approve. Say that it waits, and end your turn there: do not ask again, and do not wait or look again in the same turn for one that still waits or runs long. Once the job has ended, however long that takes, you are told so in this conversation and go on from there. A job that comes back \`Denied\` has the person's words in \`note\`. Where a job from before with exactly the same ask has \`standing\` true, a person allowed it for good: make \`again\` on that job and it runs without waiting. Its \`workspace\` is the id of a Workspace record that is Open, on a Host that is Live: look those up first, since any other id is refused. \`stop\` on a job takes back what you asked for yourself.`,
 };
 /** What an agent that builds is told where the forge lacks an app of the catalog that the guide sends it to. */
 const WITHOUT_APPS = {
-  automations: "This forge has no Automations app. For something that happens at a time, a record of the app's own keeps the clock: `@temper.cron(name: \"morning\", schedule: \"0 8 * * *\", action: \"tick\")` above its struct (the hour is UTC), `temper.arm_timer(\"morning\")` in the move that makes it, and a move `tick` that begins `if !ctx.by_timer() { fail \"Only the clock does this.\" }` and makes a new record with `temper.send(Chore, ctx.mint(), \"add\", { title: self.title })`. The policy needs `permit automaton(<this app's name>) on Routine moves [tick]` and the same for `on Chore moves [add]`. Make that one record with `use_app` after you deploy, or nothing runs. Or tell the person that an admin can install Automations under Manage.",
+  automations: "This forge has no Automations app. For something that happens at a time, a record of the app's own keeps the clock: `@temper.cron(name: \"morning\", schedule: \"0 8 * * *\", action: \"tick\")` above its struct (the hour is UTC), `temper.arm_timer(\"morning\")` in the move that makes it, and a move `tick` that begins `if !ctx.by_timer() { fail \"Only the clock does this.\" }` and makes a new record with `temper.send(Chore, ctx.mint(), \"add\", { title: self.title })`. The policy needs `permit itself on Routine moves [tick]` and `permit itself on Chore moves [add]`. Make that one record with `use_app` after you deploy, or nothing runs. Or tell the person that an admin can install Automations under Manage.",
   requests: "This forge has no Requests app, so an app cannot ask its people for an approval or a vote yet: tell the person that an admin can install Requests under Manage.",
 };
-const copyOf = (template) => (app) => app === template || app.startsWith(`${template}_`);
-export const aboutApps = (apps, now = Date.now(), builds = false) => [
-  ...[...apps].flatMap((app) => Object.entries(ABOUT_APPS).filter(([template]) => copyOf(template)(app)).map(([, say]) => say(app))),
-  ...(builds ? Object.entries(WITHOUT_APPS).filter(([template]) => ![...apps].some(copyOf(template))).map(([, say]) => say) : []),
+export const aboutApps = (apps, builds = false) => [
+  ...Object.keys(ABOUT_APPS).filter((app) => apps.has(app)).map((app) => ABOUT_APPS[app]),
+  ...(builds ? Object.keys(WITHOUT_APPS).filter((app) => !apps.has(app)).map((app) => WITHOUT_APPS[app]) : []),
 ].join("\n");
 
 /** What time it is, for a model that has no clock. */
@@ -72,18 +71,9 @@ const clock = (now = Date.now()) => `It is ${new Date(now).toISOString().slice(0
 
 /** What an app is called where nobody gave it a title: its name in words, as the shell says it. */
 const worded = (name) => name.replace(/[-_]+/g, " ").replace(/^./, (c) => c.toUpperCase());
-const clean = (id) => id.replace(/[^A-Za-z0-9_]/g, "_");
 
-/**
- * What an app of a forge is called: the title the forge keeps for it, else its template's if it is the forge's
- * copy of one, else its name in words.
- */
-export function titleOf(app, forge, templates = new Map()) {
-  const kept = forge.fields.titles?.[app];
-  if (kept) return kept;
-  const copy = app.endsWith(`_${clean(forge.id)}`) ? app.slice(0, -clean(forge.id).length - 1) : "";
-  return templates.get(copy) || worded(copy || app);
-}
+/** What an app of a forge is called: the title the forge keeps for it, else its name in words. */
+export const titleOf = (app, titles = {}) => titles[app] || worded(app);
 
 /** One line for the agent about an app: its name for the tools, what people call it, and what it has to show. */
 export function aboutApp(app, title, surfaces) {
@@ -171,24 +161,23 @@ const nameIn = (source) => {
  * the runner's key, `allow` the kinds of connection that are on besides the harness's defaults, `refused` a folder
  * that every source the node refuses is written to.
  */
-export async function startRunner({ gateway, mcp, port, tokens, harness, sealing, system = "molten_system", tools = mcp, allow = [], localProviders = false, refused = "", log = () => {} }) {
+export async function startRunner({ gateway, mcp, port, tokens, harness, sealing, tools = mcp, allow = [], localProviders = false, refused = "", log = () => {} }) {
   const stopping = new AbortController();
   const gates = new Map(); // secret -> run context
   const threads = new Map(); // "forge/app/thread" -> Map<run id, row>
   const taken = new Set();
   const live = new Map(); // run id -> a way to stop the agent of a run that is going on here
-  let templates = new Map(); // a template's name -> its title, as last read
   let running = 0;
   const waiting = [];
   // A connection may say who answers its decide calls, whatever the harness is.
   const kinds = decideFields(harness.describeKinds()).filter((k) => k.enabledByDefault || allow.includes(k.kind));
   const allowed = new Set(kinds.map((k) => k.kind));
 
-  /** One request about Molten's own records, as the runner. */
-  async function molten(method, path, body, app = system, signal = stopping.signal) {
+  /** One request about Molten's own records, or about those of the app that is at `where`, as the runner. */
+  async function molten(method, path, body, where = OWN_AT_GATEWAY, signal = stopping.signal) {
     const headers = { Authorization: `Bearer ${tokens.own()}` };
     if (method === "POST") Object.assign(headers, { "Content-Type": "application/json", "Idempotency-Key": randomBytes(12).toString("hex") });
-    const answer = await fetch(`${gateway}/api/automatons/${app}/tdata/${path}`, { method, headers, body: body && JSON.stringify(body), signal: method === "GET" ? signal : undefined });
+    const answer = await fetch(`${gateway}${where}/tdata/${path}`, { method, headers, body: body && JSON.stringify(body), signal: method === "GET" ? signal : undefined });
     const said = await answer.json().catch(() => null);
     if (!answer.ok) throw Object.assign(new Error(said?.why ?? said?.error ?? `Molten answered ${answer.status}`), { status: answer.status });
     return said;
@@ -200,40 +189,32 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
   const text = (id, words, isError = false) => ({ jsonrpc: "2.0", id, result: { content: [{ type: "text", text: words }], isError } });
 
   /**
-   * The agent's token as the gateway gives it now, good for two minutes: for every app the run may touch, so that
-   * an app may be built on another of them, and for `more`, a name that the forge took for one to come. Only for
-   * an editor or an admin is it the token of an agent that deploys.
+   * The agent's token as the gateway gives it now, good for two minutes: for every app of the forge if the run may touch
+   * them all, else for those it names. Only for an editor or an admin is it the token of an agent that deploys.
    */
-  async function agentToken(ctx, more = []) {
-    const apps = [...new Set([...more, ...ctx.apps])].slice(0, 16);
-    const key = apps.join(",");
-    const held = ctx.tokens.get(key);
-    if (held && held.expiresAt - Date.now() > 20_000) return held.token;
+  async function agentToken(ctx) {
+    if (ctx.token && ctx.token.expiresAt - Date.now() > 20_000) return ctx.token.token;
+    const reach = ctx.wide && !ctx.held ? { wide: true } : { apps: [...ctx.apps].slice(0, NAMED_MOST), ...(ctx.moves.length ? { moves: ctx.moves } : {}) };
     const answer = await fetch(`${gateway}/auth/agent`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${tokens.agents()}` },
-      body: JSON.stringify({ person: ctx.asker, place: ctx.forge.id, apps, agent: ctx.agent, agent_kind: ctx.builds ? "builder" : "assistant", ...(ctx.moves.length ? { moves: ctx.moves } : {}) }),
+      body: JSON.stringify({ person: ctx.asker, tenant: ctx.forge.id, agent: ctx.agent, agent_kind: ctx.builds ? "builder" : "assistant", ...reach }),
     });
     const said = await answer.json().catch(() => ({}));
     if (!answer.ok) throw Object.assign(new Error(said.error ?? `the gateway gave the agent no token (${answer.status})`), { status: answer.status });
-    ctx.tokens.set(key, said);
+    ctx.token = said;
     return said.token;
   }
 
   /** Answer one MCP message of a run's model: pass it on to the connector as the asker's agent, or say why not. */
-  async function toolGate(ctx, message, turned = jobs.ask(ctx.id, message)) {
+  async function toolGate(ctx, message) {
     const pass = async (token) => {
-      const answer = await fetch(mcp, { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify(turned) });
+      const answer = await fetch(mcp, { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify(jobs.ask(ctx.id, message)) });
       if (answer.status === 403) throw new Error((await answer.json().catch(() => null))?.error ?? "the gateway refused this call");
       return answer.status === 202 || answer.status === 204 ? null : answer.json();
     };
-    // With no new name in it, the gateway refuses a token only when the asker or an app has left the forge.
-    const forward = async (more) => pass(await agentToken(ctx, more).catch(async (error) => {
-      if (error.status !== 403) throw error;
-      // An app may have left the forge since the run began. Ask once more for those that are in it now.
-      await ctx.look();
-      return agentToken(ctx, more).catch((again) => { throw again.status === 403 && more.length === 0 ? ctx.end(new Error(`This was stopped: ${again.message}.`)) : again; });
-    }));
+    // The gateway refuses a token only when the asker has left the forge.
+    const forward = async () => pass(await agentToken(ctx).catch((error) => { throw error.status === 403 ? ctx.end(new Error("You are no longer in this forge, so this was stopped.")) : error; }));
     // What says which tools there are and how apps are written is the same for everyone, and is asked as the runner.
     if (message.method !== "tools/call") return pass(tokens.own());
     if (message.params?.name === "construction_manual") {
@@ -243,61 +224,46 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
     }
     const { name, arguments: args = {} } = message.params ?? {};
     const about = ABOUT[name] ? String(args[ABOUT[name]] ?? "") : "";
-    const makes = name === "construct_app" ? nameIn(args.temper) : name === "replicate_app" ? String(args.name ?? "") : "";
+    let makes = name === "construct_app" ? nameIn(args.temper) : "";
     const note = (outcome, said, ask = "") => { if (outcome !== "ok" || !QUIET.has(name)) ctx.note({ tool: String(name), app: makes || about, outcome, said: short(said, 400), ask }); };
     const refuse = (why) => { note("refused", why); return text(message.id, why, true); };
 
     if (name === "find_app") return text(message.id, JSON.stringify({ forge: ctx.forge.title, apps: [...ctx.apps].map((app) => ({ name: app, title: ctx.title(app) })) }));
-    if (!ABOUT[name] && !MAKES.has(name)) {
-      // Who the agent is, as the node sees it. A token is for some apps, and in a forge with none there is none.
+    if (!ABOUT[name] && name !== "construct_app") {
+      // Who the agent is, as the node sees it. A run with no app has nothing to ask it.
       if (ctx.apps.size === 0) return text(message.id, JSON.stringify({ subject: ctx.asker, forge: ctx.forge.title, apps: [] }));
-      return forward([]);
+      return forward();
     }
     // The node would say that there is no such app. This says which there are.
     if (ABOUT[name] && !ctx.apps.has(about)) return refuse(ctx.wide ? `There is no app \`${about}\` in ${ctx.forge.title}. Its apps are: ${[...ctx.apps].join(", ") || "none yet"}.` : `This agent works in \`${[...ctx.apps][0]}\` and nowhere else.`);
     // A copy of an app comes into a forge from the catalog, where an admin says yes to it.
     if (name === "replicate_app") return refuse("An agent does not copy apps. Build what was asked for with construct_app, or tell the person that an admin can install an app from the catalog under Manage.");
-    if (MAKES.has(name)) {
+    if (name === "construct_app") {
       if (!ctx.wide) return refuse("This agent works in one app and builds none.");
       if (ctx.held) return refuse("This agent is held to the apps it was given and builds none.");
       if (!ctx.builds) return refuse(`${ctx.name} is ${ctx.role} in ${ctx.forge.title}. Building an app takes an editor or an admin.`);
-      if (!makes) log(`a ${name} with no name in it: ${JSON.stringify(args).slice(0, 300)}`);
-      if (!makes) return refuse("Say what the app is called: its source starts with @temper.automaton(name: \"<name>\", ...).");
-      // The forge takes the name before there is an app of it, so that the agent's token can name it. Until the
-      // node has made the app, no other call of this run is about that name.
-      if (!ctx.apps.has(makes) && !(await ctx.begin(makes))) return refuse(`The name \`${makes}\` is taken. Pick another.`);
+      // The steward takes no app of this name into a forge.
+      if (makes === SYSTEM) return refuse(`The name \`${makes}\` is Molten's own. Pick another.`);
     }
     if (name === "delete_app") {
       if (ctx.held) return refuse("This agent is held to the apps it was given and deletes none.");
       // An app is deleted only on a yes that the person gave after they were asked about that app, in this conversation.
-      if (!ctx.confirmed(about)) return refuse(`Nothing was deleted. Deleting \`${about}\` ("${ctx.title(about)}") takes the app and every record in it away from everyone in ${ctx.forge.title}, for good. Ask ${ctx.name} now whether to delete "${ctx.title(about)}" for good, and stop there. Only if their next message says yes, call delete_app again. If they only want it off the home screen, an admin removes it under Manage, which keeps its records.`);
+      if (!ctx.confirmed(about)) return refuse(`Nothing was deleted. Deleting \`${about}\` ("${ctx.title(about)}") takes the app and every record in it away from everyone in ${ctx.forge.title}, for good. Ask ${ctx.name} now whether to delete "${ctx.title(about)}" for good, and stop there. Only if their next message says yes, call delete_app again. If they only want it off the home screen, an admin puts it away under Manage, which keeps its records.`);
     }
-    let said;
-    try {
-      said = await forward(makes && ctx.begun.has(makes) ? [makes] : []);
-    } catch (error) {
-      if (makes) await ctx.unbegin(makes);
-      // The gateway gives no token for a name that an app outside the forge has already.
-      if (makes && error.status === 403 && !ctx.ended) return refuse(`The name \`${makes}\` is taken. Pick another.`);
-      throw error;
-    }
+    const said = await forward();
     const result = said?.result;
     const words = result?.content?.map((c) => c.text ?? "").join("\n") ?? said?.error?.message ?? "";
-    // A Machines app from before a job kept which run asked for it does not take that.
-    if (turned !== message && jobs.unknown(words)) return toolGate(ctx, message, message);
     if (!result || result.isError) {
-      if (makes) await ctx.unbegin(makes);
       if (refused && (name === "construct_app" || name === "evolve_app")) keepRefused(ctx, makes || about, args.temper, words);
       // The node says in its own words why not. A caller whom the policy does not let is one thing, anything else another.
       if (/bound_to_another_app/.test(words)) {
-        const why = "This app would use an app that is not in this forge, and an agent builds only on the apps of its forge.";
+        const why = "This source uses an app that this agent was not given, so the agent cannot deploy it.";
         note("refused", why);
         if (result) result.content.push({ type: "text", text: why });
         return said;
       }
-      // The forge took the name, and the node has an app of it that no forge has: a template of the catalog. The
-      // node's own words for that point at a path that no agent has.
-      if (name === "construct_app" && makes && /is here already/.test(words)) return refuse(`The name \`${makes}\` is taken. Pick another.`);
+      // An app of this forge has the name (409), or had it and was deleted (410).
+      if (name === "construct_app" && [409, 410].includes(statusOf(words))) return refuse(`The name \`${makes}\` is taken in ${ctx.forge.title}. Pick another.`);
       if (!NOT_LET.test(words)) {
         note("failed", words);
         // A model that writes source before it has read how gets nowhere by trying again.
@@ -328,31 +294,38 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
       if (barred.length === rows.length && rows.length > 0 && rows.length === args.many.length) return said;
     }
     note("ok", String(args.why ?? (name === "use_app" ? `${args.thing} ${args.move}` : name === "inspect_app" ? String(args.thing ?? "") : "")));
-    if (name === "use_app" || name === "inspect_app") jobs.read(ctx.id, about, words);
-    if (name === "delete_app") await ctx.lost(about);
+    if (name === "use_app" || name === "inspect_app") jobs.read(ctx.id, ctx.forge.id, about, words);
+    if (name === "delete_app") {
+      ctx.apps.delete(about);
+      ctx.unlet.delete(about);
+    }
     // What people call an app is the title of its main page, kept by the forge.
     if (name === "set_app_interface" && !args.page && ctx.builds) {
       const title = String(Object.values(args.files ?? {}).find((file) => typeof file === "string" && /<title>/i.test(file))?.match(/<title>([^<]{1,200})<\/title>/i)?.[1] ?? "").replace(/\s+/g, " ").trim().slice(0, 60);
       if (title && title !== ctx.title(about)) await ctx.entitle(about, title);
     }
-    if (makes && ctx.begun.has(makes)) {
-      ctx.built.add(makes);
-      await ctx.settle(makes);
-      // The forge's people become the app's people when the steward has given it the forge's list, a moment later.
+    if (name === "construct_app") {
+      try { makes = JSON.parse(words).app ?? makes; } catch { /* the source said it */ }
+      // The forge's people become the app's people when the steward has seen it, a moment later.
       await ctx.arrived(makes);
+      ctx.apps.add(makes);
     }
-    if (makes) ctx.apps.add(makes);
     // The node admits some things that a person would call unfinished, and says so only deep in its answer.
     if (name === "construct_app" || name === "evolve_app") {
       const { nobody, other } = advised(words);
       Object.assign(result, withoutWalk(result));
       ctx.unlet.set(makes || about, nobody);
+      const source = typeof args.temper === "string" ? args.temper : args.temper?.spec ?? "";
+      // The node takes a source that names an app which is not there, and nothing ever comes of what it says of it.
+      const missing = [...new Set([...source.matchAll(/^\s*@temper\.(?:import|subscribe)\([^)]*?\bautomaton:\s*"([^"]+)"/gm)].map((m) => m[1]))].filter((app) => !ctx.apps.has(app));
+      const worth = other.filter((said) => !missing.some((app) => said.includes(`imports the automaton \`${app}\``)));
       const told = [
-        nobody.length > 0 ? `This is deployed and not finished: no statement lets anybody make ${nobody.map(([record, move]) => `\`${move}\` on a ${record}`).join(", or ")}, so every try is refused. Evolve the app now, with each in a \`moves [...]\` list: of every role whose people make it from the page, of \`automaton(<this app's name>)\` when the app itself makes it, of \`role(courier)\` when it hears a request's outcome. A move that nobody needs you take out of the source.` : "",
-        other.length > 0 ? `The check of this version also says: ${other.join(" ")} If people do need that and cannot get there, evolve the app. If they can, leave it.` : "",
+        missing.length > 0 ? `This is deployed, but it works with ${missing.map((app) => `\`${app}\``).join(" and ")}, which this forge does not have in use, so nothing comes of that. Its apps are: ${[...ctx.apps].join(", ")}. Evolve the app to name one of them, or tell the person what is missing.` : "",
+        nobody.length > 0 ? `This is deployed and not finished: no statement lets anybody make ${nobody.map(([record, move]) => `\`${move}\` on a ${record}`).join(", or ")}, so every try is refused. Evolve the app now, with each in a \`moves [...]\` list: of every role whose people make it from the page, in a \`permit itself\` statement when the app itself makes it, of \`role(courier)\` when it hears a request's outcome. A move that nobody needs you take out of the source.` : "",
+        worth.length > 0 ? `The check of this version also says: ${worth.join(" ")} If people do need that and cannot get there, evolve the app. If they can, leave it.` : "",
       ].filter(Boolean).join("\n");
       if (told) result.content.push({ type: "text", text: told });
-      const unheard = deaf(typeof args.temper === "string" ? args.temper : args.temper?.spec);
+      const unheard = deaf(source);
       if (unheard.length > 0) result.content.push({ type: "text", text: `This is deployed, but ${unheard.map((move) => `\`${move}\``).join(", ")} will never hear a request's outcome: the courier makes it, which is no answer to an effect, so its \`ctx.by_effect_answer()\` check refuses it. Evolve the app with that check taken out of that move.` });
     }
     return said;
@@ -360,11 +333,12 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
 
   /** How the node says that the policy does not let this caller: by its code, or by the reason it keeps beside its plain sentence. */
   const NOT_LET = /not_allowed|NoMatchingPermit|forbid/i;
+  /** The status of a refusal of the node's, as the connector passes it on. 0 for anything else. */
+  const statusOf = (words) => { try { return JSON.parse(words).status ?? 0; } catch { return 0; } };
   const PUT = "This was put to the people of the forge. One of them who may do it can approve it, and it is then done as them. Tell the person that it waits for that.";
 
   /** The moves of a source that the courier is let make and that ask for an effect's answer, which the courier's is not. */
   function deaf(source) {
-    if (typeof source !== "string") return [];
     const heard = [...source.matchAll(/@temper\.statement\("permit role\(courier\)[^"]*\bmoves\s*\[([^\]]*)\]/g)].flatMap((m) => m[1].split(",").map((move) => move.trim()));
     return [...new Set(heard)].filter((move) => new RegExp(`\\bfn\\s+${move}\\s*\\((?:(?!@temper\\.)[^])*?by_effect_answer`).test(source));
   }
@@ -400,11 +374,11 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
 
   // Who the agent is here, and then how apps are built, which agents from outside are told too (`steward/outside.md`).
   const guide = `${readFileSync(join(here, "guide.md"), "utf8")}\n${readFileSync(join(here, "building.md"), "utf8")}`;
-  const every = async (record, app) => {
+  const every = async (record, where) => {
     const all = [];
     let page = `${record}?$top=500`;
     while (page) {
-      const said = await molten("GET", page, undefined, app);
+      const said = await molten("GET", page, undefined, where);
       all.push(...said.rows);
       page = said.next ? `${record}${said.next}&$top=500` : null;
     }
@@ -461,12 +435,11 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
       // And to some moves (`Run.moves`), which the gateway writes into the agent's token for the node to keep.
       const moves = wide ? [...(row.fields.moves ?? [])] : [];
       const reach = (apps) => (wide ? apps.filter((name) => only.size === 0 || only.has(name)) : [app]);
-      templates = new Map((await every("Template").catch(() => [])).map((t) => [t.id, t.fields.title]));
       let titles = forge.fields.titles ?? {};
       ctx = {
         id, asker, role, wide, moves,
         held: only.size > 0 || moves.length > 0,
-        title: (name) => titleOf(name, { id: forgeId, fields: { titles } }, templates),
+        title: (name) => titleOf(name, titles),
         entitle: async (name, title) => {
           await molten("POST", `${at}/App.entitle`, { app: name, title }).then(() => { titles = { ...titles, [name]: title }; }, (error) => log(`run ${id}: ${name} was not given its title: ${error.message}`));
         },
@@ -475,56 +448,17 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
           const before = [...(threads.get(threadOf(row))?.values() ?? [])].filter((t) => t.id !== id && t.fields.asker === asker && (t.fields.status === "Done" || t.fields.status === "Failed")).sort((a, b) => a.fields.created - b.fields.created).at(-1);
           return !!before?.fields.steps.some((step) => step.tool === "delete_app" && step.app === name && step.outcome === "refused");
         },
-        /** The app was deleted at the node, so it leaves the forge. */
-        lost: async (name) => {
-          ctx.apps.delete(name);
-          ctx.unlet.delete(name);
-          for (let tries = 0; tries < 40; tries++) {
-            const now = (await molten("GET", at)).fields;
-            if (!now.apps.includes(name)) return;
-            if (now.dropping === null) await molten("POST", `${at}/App.lost`, { app: name }).catch((error) => log(`run ${id}: ${name} did not leave the forge: ${error.message}`));
-            await sleep(50);
-          }
-        },
         name: forge.fields.names[asker],
         agent: `${app}-agent`.slice(0, 64),
         builds: wide && only.size === 0 && moves.length === 0 && (role === "admin" || role === "editor"),
         forge: { id: forgeId, title: forge.fields.title },
         apps: new Set(reach(forge.fields.apps)),
-        /** The names this run took for apps that are not built yet. */
-        begun: new Set(),
-        /** Those of them that the node has made an app of since. */
-        built: new Set(),
         /** App -> the moves of its version of now that nobody may make (`advised`), for the apps this run built or changed. */
         unlet: new Map(),
         /** What the agent left unfinished, for the person: "" if nothing. It stands in the run's answer, so the next turn knows of it too. */
         left: () => [...ctx.unlet].filter(([, moves]) => moves.length > 0).map(([name, moves]) => `Not finished in ${ctx.title(name)}: its rules let nobody do ${moves.map(([record, move]) => `"${move.replaceAll("_", " ")}" on a ${worded(record)}`).join(" or ")}. Ask me to mend that.`).join("\n"),
-        tokens: new Map(),
+        token: null,
         note: (step) => { notes = notes.then(() => move(id, "note", step)).catch((error) => log(`run ${id}: a step was not noted: ${error.message}`)); },
-        begin: async (name) => {
-          // The forge takes one app in at a time, and says so until the last one has settled.
-          let asked_ = false;
-          for (let tries = 0; tries < 80; tries++) {
-            const now = (await molten("GET", at)).fields;
-            if (now.apps.includes(name)) {
-              // One that was in the forge before this run asked is an app already, and not this run's to let go.
-              if (asked_) ctx.begun.add(name);
-              else ctx.apps.add(name);
-              return true;
-            }
-            // The forge has answered, and the name was somebody's already.
-            if (asked_ && now.adding === null) return false;
-            if (now.adding === null) asked_ = await molten("POST", `${at}/App.built`, { app: name }).then(() => true, () => false);
-            await sleep(50);
-          }
-          return false;
-        },
-        look: async () => {
-          const now = (await molten("GET", at)).fields;
-          if (!now.members[asker]) throw ctx.end(new Error("You are no longer in this forge, so this was stopped."));
-          if (!wide) return;
-          ctx.apps = new Set(reach(now.apps).filter((name) => !ctx.begun.has(name) || ctx.built.has(name)));
-        },
         /** Why the run was stopped from outside the model, if it was. */
         ended: null,
         end: (error) => {
@@ -532,27 +466,13 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
           ending.abort();
           return error;
         },
-        // The agent built it. The step that says so is written first: a runner that comes back after a fall
-        // finds out from it that the name's app is this forge's own.
-        settle: async (name) => {
-          await notes;
-          await molten("POST", `${at}/App.settled`, { app: name });
-          ctx.begun.delete(name);
-        },
-        /** Wait until the asker has their role in an app that was just made. */
+        /** Wait until an app that was just made is the forge's, and the forge's people have their roles in it. */
         arrived: async (name) => {
           for (let tries = 0; tries < 60; tries++) {
-            const token = await agentToken(ctx, [name]).catch(() => null);
-            const seen = token && await fetch(`${gateway}/api/automatons/${name}/surfaces`, { headers: { Authorization: `Bearer ${token}` } }).catch(() => null);
-            if (seen?.ok) return;
+            if ((await molten("GET", at)).fields.apps.includes(name)) return;
             await sleep(100);
           }
           log(`run ${id}: ${name} was built, and its forge's people are not its people yet`);
-        },
-        // The agent did not build it after all, and the name is free again.
-        unbegin: async (name) => {
-          if (ctx.built.has(name) || !ctx.begun.delete(name)) return;
-          await molten("POST", `${at}/App.unbuilt`, { app: name }).catch((error) => log(`run ${id}: ${name} was not let go: ${error.message}`));
         },
         refer: async (ask) => {
           const askId = randomBytes(12).toString("hex");
@@ -572,15 +492,15 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
         ]);
       // What each app is called and has to show, so that the agent neither guesses a name nor says a page is missing.
       const token = ctx.apps.size > 0 ? await agentToken(ctx).catch(() => null) : null;
-      const shown = await Promise.all([...ctx.apps].slice(0, 16).map(async (name) => {
-        const seen = token && await fetch(`${gateway}/api/automatons/${name}/surfaces`, { headers: { Authorization: `Bearer ${token}` }, signal: ending.signal }).then((r) => (r.ok ? r.json() : null), () => null);
+      const shown = await Promise.all([...ctx.apps].map(async (name) => {
+        const seen = token && await fetch(`${gateway}${atGateway(forgeId, name)}/surfaces`, { headers: { Authorization: `Bearer ${token}` }, signal: ending.signal }).then((r) => (r.ok ? r.json() : null), () => null);
         return aboutApp(name, ctx.title(name), seen);
       }));
       const prompt = [
         guide,
         `You are working for ${ctx.name}, who is ${role} in the forge "${forge.fields.title}".`,
         wide ? (shown.length ? `The apps in this forge, each by the name your tools take and then what people call it. Use the name in tools and the title when you talk:\n${shown.join("\n")}` : "This forge has no apps yet.") : `You work in one app and in no other:\n${shown.join("\n")}`,
-        aboutApps(ctx.apps, Date.now(), ctx.builds),
+        aboutApps(ctx.apps, ctx.builds),
         clock(),
         brief,
       ].filter(Boolean).join("\n\n");
@@ -665,8 +585,6 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
       }
     } finally {
       live.delete(id);
-      // A name that was taken for an app that never came is free again, and one whose app came is the forge's.
-      for (const name of [...(ctx?.begun ?? [])]) await (ctx.built.has(name) ? ctx.settle(name).catch((error) => log(`run ${id}: ${name} was not settled: ${error.message}`)) : ctx.unbegin(name));
       gates.delete(secret);
       clearTimeout(timer);
       clearInterval(beat);
@@ -904,22 +822,6 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
 
   // ---- Following runs and connections
 
-  /**
-   * A runner that fell while an agent was building left a name taken and not settled. If a run of that forge
-   * noted that the app was built, it is the forge's; if one tried and none did, the name is let go.
-   */
-  async function mend(runs) {
-    for (const app of (await every("App")).filter((a) => a.fields.building)) {
-      const forge = `Forge('${encodeURIComponent(app.fields.forge)}')`;
-      const tried = runs.filter((t) => t.fields.forge === app.fields.forge && t.fields.status !== "Running" && t.fields.status !== "Asked").flatMap((t) => t.fields.steps).filter((s) => MAKES.has(s.tool) && s.app === app.id);
-      // The steward builds too, and settles what it builds by itself.
-      if (tried.length === 0) continue;
-      const built = tried.some((s) => s.outcome === "ok");
-      await molten("POST", `${forge}/App.${built ? "settled" : "unbuilt"}`, { app: app.id });
-      log(`${app.id} of ${app.fields.forge} was left half taken, and is now ${built ? "settled" : "let go"}`);
-    }
-  }
-
   async function follow(record, first, each) {
     let after = null;
     let wait = 500;
@@ -956,12 +858,11 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
   let heardRuns;
   const runsHeard = new Promise((done) => { heardRuns = done; });
   follow("Run", async (runs) => {
-    await mend(runs).catch((error) => log(`names that were left half taken were not looked at: ${error.message}`));
     take(runs);
     heardRuns();
   }, take);
   // Which run asked for a job is known once the runs are.
-  runsHeard.then(() => follow("App", jobs.apps, jobs.apps));
+  runsHeard.then(() => follow("Forge", jobs.forges, jobs.forges));
   follow("Connection", check, check);
   follow("Thread", reshareInTurn, reshareInTurn);
 

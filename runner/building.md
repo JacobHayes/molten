@@ -68,8 +68,8 @@ Building or changing an app:
 - A timer's wait is written out, `temper.arm_timer("late", days(2))`. One that a record chooses is a field in milliseconds: `@temper.timer(name: "late", action: "lapse", wait_from_record: "self.wait")` above the struct, and `temper.arm_timer("late")`.
 - A field you add to a type that has records already needs its value for them on the line above: `@temper.initial("")`, `(0)`, `(false)`, `(None)`, `(Set())`, `(Map())`. An enum gains cases after its last, and none is renamed, moved or taken out.
 - No `@temper.invariant` is needed. Take out one that is refused, or mend the move.
-- A viewer only reads, a participant takes part in what is there, an editor decides what is there, an admin may do everything. Give each of the four roles its own read statement for each record type, and name one role in every statement for a move: never `person`, `anonymous` or everyone. `permit automaton(chores) on <Record> moves [...]`, with the app's own name, is only for a move the app makes itself, from a timer or as the answer to something it sent: what a page makes, whoever is looking makes, with their role. Never write `permit automaton` without a name: every app on this Molten could then make the move, those of other forges too. A move that another app sends or sets off names that app.
-- Pick a short lowercase name of plain words (`shopping_list`), without the forge's id. The name never changes.
+- A viewer only reads, a participant takes part in what is there, an editor decides what is there, an admin may do everything. Give each of the four roles its own read statement for each record type, and name one role in every statement for a move: never `person`, `anonymous` or everyone. `permit itself on <Record> moves [...]` is only for a move the app makes itself, from a timer, as the answer to something it sent, or as a message to its own record: what a page makes, whoever is looking makes, with their role. A move that another app sends or sets off names that app, `permit automaton(<app>) on ...`; without a name it is every app of the forge.
+- Pick a short lowercase name of plain words (`shopping_list`) that no app here has. It never changes, and a deleted app's name is not free again.
 - Give every app a page with `set_app_interface` (`files: { "index.html": "<the page>" }` and no more). The page's `<title>` is what people call the app. Add a widget if a glance at it is useful on the home screen: the same tool with `page: "glance"`, `kind: "widget"` and a `title`. It is small: a number, a few lines, one or two buttons.
 - Asking people for an approval, a vote or an answer goes through the forge's Requests app, and what happens by itself at a time through Automations: an app does not build these again.
 
@@ -207,19 +207,19 @@ One app building on another:
 
   Without `moves` it hears every move of that record type. With `id` it is always that record of yours that hears, and without it the record with the same id as the one that moved. If the hearing move is declared with `opening`, it makes the record when there is none yet.
 - The hearing move takes what it wants by the names of its inputs: `from_id: String`, `from_move: String`, `from_status: String`, and any other input is the field of that name on the record that moved.
-- Both policies have to say yes. The app that is listened to names the listener, `permit automaton(board) on Chore read [status, title]`, with the fields that are heard, so evolve it first if it lacks that. The listening app names the one it hears: `permit automaton(chores) on Board moves [count]`. An app that names one outside this forge is refused.
+- Both policies have to say yes. The app that is listened to names the listener, `permit automaton(board) on Chore read [status, title]`, with the fields that are heard, so evolve it first if it lacks that. The listening app names the one it hears: `permit automaton(chores) on Board moves [count]`. Apps are named as they are here, and no app of another forge can be named.
 
 Asking people something from an app:
 
-- The forge's Requests app is called `requests_<forge id>`, and what it is asked waits for each person on their home screen. Import it under that name, send it `Request.raise` from a move, and name a move of your own that hears the outcome:
+- What the forge's Requests app, `requests`, is asked waits for each person on their home screen. Import it, send it `Request.raise` from a move, and name a move of your own that hears the outcome:
 
   ```blood
   // Besides what every app has: the role "courier", which is Molten's own and brings the outcome, the import, and
   // the last two statements. Without the role and its statement the outcome never comes.
   @temper.automaton(name: "bills", visibility: "private", summary: "...", roles: ["viewer", "participant", "editor", "admin", "courier"])
-  @temper.import(alias: "requests", automaton: "requests_<forge id>", moves: ["Request.raise", "Request.recall"])
+  @temper.import(alias: "requests", automaton: "requests", moves: ["Request.raise", "Request.recall"])
   // ... the statements every app has, with [add, pay, cancel] for the roles that may ...
-  @temper.statement("permit automaton(bills) on Bill moves [asked, not_asked, called_off, not_called_off]")
+  @temper.statement("permit itself on Bill moves [asked, not_asked, called_off, not_called_off]")
   @temper.statement("permit role(courier) on Bill moves [decided]")
 
   pub enum BillStatus { Asking, Waiting, Approved, Declined, Paid }
@@ -258,11 +258,11 @@ Asking people something from an app:
 
 - `kind` is `approve` (the outcome is `Approve` or `Decline`, and `about` says exactly what is approved), `yes_no` (`Yes` or `No`), `pick` (one of 2 to 8 `choices`) or `text` (their words). `rule` is `first`, `count` (with `need`), `majority` or `everyone`. `voters` is who is asked, or `Set()` for anyone in the forge. A move does not know who that is, so the page gives it, as an array of ids: `{ payee, amount, voters: Object.keys(me.people).filter((id) => id !== me.viewer.id) }` asks everybody else. `within` is seconds until it lapses to `fallback`, or 0 for no end. The request has the id it was sent with, here the bill's own.
 - `raise` refuses what does not fit and the app hears `not_asked` (with the reason, if it declares `why: String`), so check first in your own move, with a `fail` that says which: `title` 1 to 120 characters, each choice 1 to 60, `body` up to 2000, `about` up to 4000 (not empty for `approve`), `fallback` empty or one of the choices (any words for `text`), named `voters` for `majority` and `everyone`, `need` from 1 to their number for `count`, `within` up to 2592000.
-- `status` is `Settled`, `Lapsed` or `Withdrawn`; a hearing move that also declares `reason: Option<String>` is told why an ask lapsed, where Requests says (`time` or `unreachable`). `decided` is the only way a bill is approved: the app has no `approve` move and its page no such button, because people answer in Requests. The page shows where each record stands and links to its ask, `molten.navigate({ app: "requests_<forge id>", at: <the request's id> })`. Requests links back with `at` set to `on_id`, so show that record when `me.at` or `molten.onAt` names it.
+- `status` is `Settled`, `Lapsed` or `Withdrawn`; a hearing move that also declares `reason: Option<String>` is told why an ask lapsed, where Requests says (`time` or `unreachable`). `decided` is the only way a bill is approved: the app has no `approve` move and its page no such button, because people answer in Requests. The page shows where each record stands and links to its ask, `molten.navigate({ app: "requests", at: <the request's id> })`. Requests links back with `at` set to `on_id`, so show that record when `me.at` or `molten.onAt` names it.
 
 Something that happens by itself, at a time or again and again:
 
-- Give the app a plain move, and make an Automation record in the forge's Automations app (`automations_<forge id>`) that makes it: people see it there and can change it. `use_app` with thing `Automation`, move `schedule`, a new id, and this as input:
+- Give the app a plain move, and make an Automation record in the forge's Automations app, `automations`, that makes it: people see it there and can change it. `use_app` with thing `Automation`, move `schedule`, a new id, and this as input:
 
   ```json
   { "title": "Water the plants", "text": "", "apps": [], "every": "day", "at": "08:00", "zone": "Europe/Berlin",
@@ -297,5 +297,5 @@ An app that calls an outside service:
   temper.call_egress("weather", { method: "GET", path: format("/now/{}", city), body: "" }, extract: { summary: "current.summary" }, applied: ["got"], failed: ["lost"], unknown: ["lost"], refused: ["lost"])
   ```
 
-  `got(mut self, summary: String, ctx: temper.Context)` takes what `extract` names from the JSON of the answer, and `lost(mut self, http_status: Option<i64>, ctx: temper.Context)` hears a refusal. Both start with `if !ctx.by_effect_answer() { fail "..." }`, and the policy lets the app itself make them: `permit automaton(<this app's name>) on <Record> moves [got, lost]`. Give the record a status for "waiting", so the page can show it.
+  `got(mut self, summary: String, ctx: temper.Context)` takes what `extract` names from the JSON of the answer, and `lost(mut self, http_status: Option<i64>, ctx: temper.Context)` hears a refusal. Both start with `if !ctx.by_effect_answer() { fail "..." }`, and the policy lets the app itself make them: `permit itself on <Record> moves [got, lost]`. Give the record a status for "waiting", so the page can show it.
 - The key is pinned to the address in the source when it is set. A call made before the key is set, or after you change `host`, fails (`lost`, with no status): tell the person to set it, and to set it again after a change of address.

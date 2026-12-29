@@ -1,12 +1,14 @@
 // Model runs from asking to answer, on a real node, gateway and steward, with a harness that stands in for a model.
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { after, before, test } from "node:test";
 import { SYSTEM, startStack } from "../scripts/dev.mjs";
+import { atNode } from "../system/address.mjs";
 import { pick, reachable } from "./connections.mjs";
+import { followJobs } from "./jobs.mjs";
 import { aboutApp, aboutApps, plainly, titleOf } from "./runner.mjs";
 import { seal, sealingKey } from "./sealing.mjs";
 
@@ -25,15 +27,18 @@ after(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-const person = (subject) => stack.token({ subject });
-async function ask(token, method, path, body, app = SYSTEM) {
-  const headers = { Authorization: `Bearer ${token}` };
+/** Somebody, by a token for Molten's own records and one for the apps of the forge that all of this is in. */
+const person = (subject) => ({ own: stack.token({ subject, ttl: 3600 }), home: stack.token({ subject, tenant: "home", ttl: 3600 }) });
+/** The runner, as the tender asks runs with its role. */
+const asRunner = () => ({ own: stack.token({ subject: "molten-runner", roles: ["runner"] }) });
+async function ask(who, method, path, body, app = SYSTEM) {
+  const headers = { Authorization: `Bearer ${app === SYSTEM ? who.own : who.home}` };
   if (method === "POST") headers["Idempotency-Key"] = code();
-  const answer = await fetch(`${stack.url.node}/automatons/${app}/${path}`, { method, headers, body: typeof body === "string" ? body : body && JSON.stringify(body) });
+  const answer = await fetch(`${stack.url.node}${atNode("home", app)}/${path}`, { method, headers, body: typeof body === "string" ? body : body && JSON.stringify(body) });
   return { ...(await answer.json().catch(() => ({}))), http: answer.status };
 }
-const move = (token, record, id, name, input = {}) => ask(token, "POST", `${record}('${id}')/App.${name}`, input);
-const read = (token, record, id) => ask(token, "GET", `${record}('${id}')`);
+const move = (who, record, id, name, input = {}) => ask(who, "POST", `${record}('${id}')/App.${name}`, input);
+const read = (who, record, id) => ask(who, "GET", `${record}('${id}')`);
 
 async function until(what, look, ms = 20_000) {
   for (const end = Date.now() + ms; ;) {
@@ -78,14 +83,11 @@ test("a forge's people are the people of an app that an agent builds in it, with
   const refusedRun = await run(ada, { text: "Build me a chores app" });
   assert.equal(refusedRun.status, "Failed", "an app that is not in the forge asks for nothing");
 
-  // The first app comes in from outside, as the install's owner may have it: built by an agent of their own.
-  const built = await fetch(`${stack.url.node}/automatons`, { method: "POST", headers: { Authorization: `Bearer ${stack.builderToken()}`, "Idempotency-Key": code() }, body: (await import("node:fs")).readFileSync(resolve(import.meta.dirname, "../apps/chores/chores.blood"), "utf8") });
+  // The first app comes in from outside, built by an agent of somebody's own.
+  const built = await fetch(`${stack.url.node}/automatons`, { method: "POST", headers: { Authorization: `Bearer ${stack.builderToken("home")}`, "Idempotency-Key": code() }, body: readFileSync(resolve(import.meta.dirname, "../apps/chores/chores.blood"), "utf8") });
   assert.equal(built.status, 200);
-  await move(ada, "Forge", "home", "offer", { app: "chores" });
-  await move(ada, "Forge", "home", "add_app", { app: "chores" });
   // Tokens say who somebody is and nothing of their role: the node reads it from the forge's list.
-  const asAda = stack.token({ subject: "p-ada" });
-  await until("the forge's list reaching the app", async () => (await ask(asAda, "POST", `Chore('c1')/App.add`, { title: "Bins" }, "chores")).http === 200);
+  await until("the forge's list reaching the app", async () => (await ask(ada, "POST", `Chore('c1')/App.add`, { title: "Bins" }, "chores")).http === 200);
   assert.equal((await ask(bob, "GET", "Chore('c1')", undefined, "chores")).fields.title, "Bins", "a viewer reads");
   assert.notEqual((await ask(bob, "POST", `Chore('c2')/App.add`, { title: "Mine" }, "chores")).http, 200, "and adds nothing");
   assert.notEqual((await ask(person("p-eve"), "GET", "Chore('c1')", undefined, "chores")).http, 200, "somebody outside the forge reads nothing");
@@ -213,8 +215,8 @@ test("a decide call is answered apart from the runs: by no agent, and while runs
 });
 
 test("the runner's role asks a run for somebody who is not there, and it is that person's in every way", async () => {
-  const runner = stack.token({ subject: "molten-runner", roles: ["runner"] });
-  const asks = (asker, text, only = []) => ({ asker, forge: "home", app: "chores", thread: "auto", wide: true, text, brief: "", only });
+  const runner = asRunner();
+  const asks = (asker, text, only = []) => ({ asker, forge: "home", app: "chores", thread: "auto", wide: true, text, brief: "", only, moves: [] });
   const ended = (who, id) => until("the run's end", async () => {
     const now = await read(who, "Run", id);
     return now.fields?.status === "Done" || now.fields?.status === "Failed" ? now.fields : null;
@@ -372,12 +374,12 @@ test("an app is deleted only after the person was asked about it and said yes, a
   const yes = await run(ada, { text: "Yes, delete pantry", thread: "del" });
   assert.equal(yes.steps[0].outcome, "ok", yes.reply);
   const forge = await until("the app leaving the forge", async () => { const now = (await read(ada, "Forge", "home")).fields; return now.apps.includes("pantry") ? null : now; });
-  assert.ok(!forge.offered.includes("pantry") && forge.titles.pantry === undefined, "nothing of it stays");
+  assert.equal(forge.titles.pantry, undefined, "nothing of it stays");
   assert.ok(!(await run(ada, { text: "Which apps do you know?" })).reply.includes("pantry"));
 });
 
 test("a run that is held to some moves makes those and no other", async () => {
-  const runner = stack.token({ subject: "molten-runner", roles: ["runner"] });
+  const runner = asRunner();
   const held = async (text, moves) => {
     const id = code();
     assert.equal((await move(runner, "Run", id, "ask_for", { asker: "p-ada", forge: "home", app: "chores", thread: "held", wide: true, text, brief: "", only: ["chores"], moves })).http, 200);
@@ -403,23 +405,44 @@ test("of the connections there are, the one that pays is the asker's own or the 
   assert.equal(pick([c("b", "bob", { forge: "other" })], forge({}), "bob"), null);
 });
 
-test("an agent is told about Files and Machines where its run reaches a copy of them, and nowhere else", () => {
-  assert.equal(aboutApps(new Set(["chores", "notes_home"])), "");
-  assert.ok(aboutApps(new Set(["chores", "machines_home"])).includes("machines_home"));
-  assert.ok(!aboutApps(new Set(["machines_home"])).includes("files"));
-  assert.equal(aboutApps(new Set(["files_home", "machines_home"])).split("\n").length, 2);
-  const building = aboutApps(new Set(["chores", "requests_home"]), Date.now(), true);
-  assert.ok(building.includes("temper.cron") && !aboutApps(new Set(["automations_home", "requests_home"]), Date.now(), true).includes("temper.cron"), "an agent that builds is told how an app keeps time only where the forge has no Automations");
+test("an agent is told about Files and Machines where its run reaches them, and nowhere else", () => {
+  assert.equal(aboutApps(new Set(["chores", "notes", "machines_of_ours"])), "");
+  assert.ok(aboutApps(new Set(["chores", "machines"])).includes("`machines`"));
+  assert.ok(!aboutApps(new Set(["machines"])).includes("`files`"));
+  assert.equal(aboutApps(new Set(["files", "machines"])).split("\n").length, 2);
+  const building = aboutApps(new Set(["chores", "requests"]), true);
+  assert.ok(building.includes("temper.cron") && !aboutApps(new Set(["automations", "requests"]), true).includes("temper.cron"), "an agent that builds is told how an app keeps time only where the forge has no Automations");
 });
 
-test("an app is called what its forge says, else what its template is called, else its name in words", () => {
-  const forge = { id: "f-1", fields: { titles: { meals: "Dinner plans" } } };
-  const templates = new Map([["chores", "Chores"]]);
-  assert.equal(titleOf("meals", forge, templates), "Dinner plans");
-  assert.equal(titleOf("chores_f_1", forge, templates), "Chores");
-  assert.equal(titleOf("shopping_list", forge, templates), "Shopping list");
-  const line = aboutApp("chores_f_1", "Chores", { surface_version: 2, pages: [{ name: "glance", kind: "widget", title: "Chores to do" }] });
-  assert.ok(line.includes("`chores_f_1`") && line.includes("`glance`") && line.includes('"Chores"'));
+test("an app is called what its forge says, else its name in words", () => {
+  assert.equal(titleOf("meals", { meals: "Dinner plans" }), "Dinner plans");
+  assert.equal(titleOf("shopping_list", { meals: "Dinner plans" }), "Shopping list");
+  const line = aboutApp("chores", "Our chores", { surface_version: 2, pages: [{ name: "glance", kind: "widget", title: "Chores to do" }] });
+  assert.ok(line.includes("`chores`") && line.includes("`glance`") && line.includes('"Our chores"'));
+});
+
+test("a job that has ended on a machine wakes the run that asked for it, in its own forge, and jobs with one id in two forges are two", async () => {
+  const over = { status: "Done", asker: "p-ada", app: "chores", thread: "t", brief: "", wide: true, reply: "" };
+  const runs = { r1: { id: "r1", fields: { ...over, forge: "home" } }, r2: { id: "r2", fields: { ...over, forge: "cabin" } } };
+  const job = (turn) => ({ id: "j", fields: { status: "Done", kind: "Exec", what: "ls", exit: 0, asker: "p-ada", agent: "chores-agent", turn, ended: Date.now() } });
+  // The third forge's job names a run of the first.
+  const jobs = { home: job("r1"), cabin: job("r2"), barn: job("r1") };
+  const woken = [], stop = new AbortController();
+  const molten = async (method, path, body, where) => {
+    if (method === "POST") return void woken.push([body.forge, path]);
+    if (path.startsWith("Forge(")) return { fields: { members: { "p-ada": "admin" }, apps: ["machines"] } };
+    if (path.startsWith("$events") && path.endsWith("timeout_ms=0")) return { after: 1, rows: [] };
+    if (path.startsWith("$events")) { await sleep(200); return { after: 2, rows: [] }; }
+    throw Object.assign(new Error(`nothing at ${where} ${path}`), { status: 404 });
+  };
+  const every = async (record, where) => Object.keys(jobs).filter((forge) => where.includes(`/${forge}/`)).map((forge) => jobs[forge]);
+  const following = followJobs({ molten, every, runs: (id) => runs[id], inThread: () => [], signal: stop.signal, log: () => {} });
+  following.forges([...Object.keys(jobs), "shed"].map((id) => ({ id, fields: { apps: id === "shed" ? ["chores"] : ["machines"] } })));
+  await until("both runs being woken", () => woken.length === 2);
+  await sleep(100);
+  stop.abort();
+  assert.deepEqual(woken.map(([forge]) => forge).sort(), ["cabin", "home"]);
+  assert.notEqual(woken[0][1], woken[1][1]);
 });
 
 test("whatever a provider says, people get one line without its addresses and ids", () => {

@@ -1,6 +1,6 @@
 // A bill that needs somebody's yes: add one on the page, see it ask in Requests, have Bo approve it there, and say
 // what the bill's record says before and after. `args[0]` is the type of the app's record, `Bill` if not given.
-export default async ({ frame, sleep, all, move, until, forge, app, args }) => {
+export default async ({ frame, sleep, all, move, until, app, args }) => {
   const record = args[0] ?? "Bill";
   const fields = frame.locator('input:not([type=hidden]):not([type=checkbox]):not([type=radio]), textarea');
   if (!(await fields.first().isVisible().catch(() => false))) await frame.getByRole("button", { name: /add|new|\+/i }).first().click();
@@ -13,8 +13,7 @@ export default async ({ frame, sleep, all, move, until, forge, app, args }) => {
   await frame.locator('form button[type=submit], form button.primary, button.primary').filter({ visible: true }).first().click();
   await sleep(3000);
   const bill = (await all(app, record)).at(-1);
-  const requests = `requests_${forge}`;
-  let asked = (await all(requests, "Request")).filter((r) => r.fields.from_app === app);
+  let asked = (await all("requests", "Request")).filter((r) => r.fields.from_app === app);
   let pressed = false;
   if (asked.length === 0) {
     // some apps ask only when a person says so
@@ -23,17 +22,17 @@ export default async ({ frame, sleep, all, move, until, forge, app, args }) => {
       pressed = true;
       await ask.click();
       await sleep(4000);
-      asked = (await all(requests, "Request")).filter((r) => r.fields.from_app === app);
+      asked = (await all("requests", "Request")).filter((r) => r.fields.from_app === app);
     }
   }
   const out = { pressed, bill: bill?.fields, asked: asked.map((r) => ({ id: r.id, kind: r.fields.kind, title: r.fields.title, about: r.fields.about, voters: r.fields.voters, status: r.fields.status })) };
   if (asked.length === 0 || !bill) return out;
   process.env.MOLTEN_AS = "p-bo";
-  const answered = await move("Request", asked.at(-1).id, "answer", { choice: asked.at(-1).fields.choices[0] }, requests);
+  const answered = await move("Request", asked.at(-1).id, "answer", { choice: asked.at(-1).fields.choices[0] }, "requests");
   delete process.env.MOLTEN_AS;
   out.answered = { http: answered.http, status: answered.fields?.status, why: answered.message };
   await sleep(4000);
-  out.told = (await all(requests, "Request")).find((r) => r.id === asked.at(-1).id).fields;
+  out.told = (await all("requests", "Request")).find((r) => r.id === asked.at(-1).id).fields;
   out.told = { told: out.told.told, trouble: out.told.trouble, outcome: out.told.outcome };
   out.after = (await all(app, record)).find((r) => r.id === bill.id).fields;
   out.page = (await frame.locator("body").innerText()).slice(0, 600);

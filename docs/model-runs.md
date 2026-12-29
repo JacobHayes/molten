@@ -26,9 +26,9 @@ await molten.agent.run({ text: "And by weekday?", thread: thread.id });
 - `thread`: ties runs into one conversation. Any name of the page's own choosing gives each person a private
   conversation of that name. The id of a thread made with `molten.agent.thread.open()` gives one that can be shared.
 - `wide`: `false` (the default) gives the agent the app that asked and nothing else. `true` gives it every app of
-  the forge and lets it build new ones, as the asker. That is only allowed for an app that an admin of the forge has
-  trusted to act forge-wide (`Forge.trust`, or the yes given when a template was installed). Otherwise the run fails
-  and says so.
+  the forge that is in use and lets it build new ones, as the asker. That is only allowed for an app that an admin of
+  the forge has trusted to act forge-wide (`Forge.trust`, or the yes given when a template was installed). Otherwise
+  the run fails and says so.
 - `brief`: up to 4000 characters that tell the model about its task, after what Molten tells every agent.
 
 The page does not say which app or forge it is, or who asks. The shell fills those in: the app is the one the frame
@@ -91,6 +91,10 @@ The agent of a run acts as the person who asked, with the role they have in each
 decides each call; a move it refuses is noted as `refused`, and where that makes sense it is put to the people of
 the forge who may do it (`ask`).
 
+The agent's token is for the asker's forge and no other, so another forge's apps are not there for it, whoever is
+in both. A run that may touch the whole forge has a token for every app of it, those it builds on the way included;
+any other run's token names its apps. An app that an admin put away is not among them.
+
 A run is paid for by a provider connection of its payer (the owner of its thread, or else the asker), picked when
 it starts:
 
@@ -111,13 +115,14 @@ of its own app in the forge it is shown in.
 
 ## Without a page
 
-A run is an ordinary record: `POST /api/automatons/molten_system/tdata/Run('<id>')/App.ask` with a person's token
-and `{ forge, app, thread, wide, text, brief }`, then read or follow the record.
+A run is an ordinary record: `POST /api/tenants/system/automatons/molten_system/tdata/Run('<id>')/App.ask` with a
+person's token and `{ forge, app, thread, wide, text, brief }`, then read or follow the record.
 
 ## With nobody there
 
-`Run.ask_for { asker, forge, app, thread, wide, text, brief, only }` asks a run for somebody who is not there. Only
-the runner's role may make it, and the tender of the Automations app does, for a prompt that came due
+`Run.ask_for { asker, forge, app, thread, wide, text, brief, only, moves }` asks a run for somebody who is not
+there. Only the runner's role may make it, and the tender of the Automations app does, for a prompt that came due
 ([automations.md](automations.md)). The run is its asker's in every way: their role in each app at that moment,
 their provider connection or the one lent to their forge, and theirs to read. `only` holds a wide run to some of
-the forge's apps: its agent reaches those and no other, and builds none. Empty is every app of the forge.
+the forge's apps: its agent reaches those and no other, and builds none. Empty is every app of the forge. `moves`, each
+`<app>/<Record>.<move>`, holds it to those moves in the same way.

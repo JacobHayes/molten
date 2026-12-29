@@ -4,7 +4,6 @@
 //   MOLTEN_GATEWAY        the gateway's address
 //   MOLTEN_MCP            the MCP connector's address
 //   MOLTEN_MCP_URL        the address that agents from outside reach the connector at, if it is another
-//   MOLTEN_SYSTEM         the name of Molten's own automaton
 //   MOLTEN_RUNNER_PORT    the local port of the gate that models reach their tools through
 //   MOLTEN_RUNNER_TOKENS  a folder with `own.token` and `agents.token`
 //   MOLTEN_RUNNER_KEY     the file of the key that connections' secrets are sealed to, made if it is not there
@@ -29,7 +28,6 @@ await loadProviders((process.env.MOLTEN_DECIDE_PROVIDERS ?? "").split(",").map((
 const runner = await startRunner({
   gateway: need("MOLTEN_GATEWAY"),
   mcp: need("MOLTEN_MCP"),
-  system: need("MOLTEN_SYSTEM"),
   tools: process.env.MOLTEN_MCP_URL || need("MOLTEN_MCP"),
   port: Number(need("MOLTEN_RUNNER_PORT")),
   tokens: { own: held("own.token"), agents: held("agents.token") },

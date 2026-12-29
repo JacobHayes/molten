@@ -48,6 +48,12 @@ pub struct Note {
     pub called: String,
     // And who said it, so that everybody else is shown whose word it is.
     pub called_by: Option<User>,
+    // What somebody else had said before that, if it was the other thing: two people who say at the same moment
+    // are both shown whose word stands and whose it replaced.
+    @temper.initial("")
+    pub over: String,
+    @temper.initial(None)
+    pub over_by: Option<User>,
 }
 
 @derive(temper.Transitions)
@@ -58,7 +64,7 @@ impl Note {
         if text == "" || len(text) > 6000 {
             fail "A message has 1 to 6000 characters."
         }
-        Note { status: NoteStatus.Open, text: text, by: ctx.user(), judged: false, urgent: "", sure: -1, kind: "", kind_sure: -1, effort: -1, model: "", why_not: "", called: "", called_by: None }
+        Note { status: NoteStatus.Open, text: text, by: ctx.user(), judged: false, urgent: "", sure: -1, kind: "", kind_sure: -1, effort: -1, model: "", why_not: "", called: "", called_by: None, over: "", over_by: None }
     }
 
     // What decide said, as it said it. Asking again writes over what was there.
@@ -97,6 +103,13 @@ impl Note {
         }
         if urgent != "" && urgent != "yes" && urgent != "no" {
             fail "Say yes, no or nothing."
+        }
+        if urgent != "" && self.called != "" && self.called != urgent && self.called_by != Some(ctx.user()) {
+            self.over = self.called
+            self.over_by = self.called_by
+        } else {
+            self.over = ""
+            self.over_by = None
         }
         self.called = urgent
         if urgent == "" {

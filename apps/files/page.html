@@ -32,6 +32,8 @@
   .open .words { min-width: 0; display: grid; }
   .open .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
   .open small { color: var(--color-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* A deleted file says where it comes back to, which is read whole. */
+  .list.gone .open small { white-space: normal; }
   /* What kind of thing a row is: a folder, or the ending of a file's name. */
   .kind { flex: none; width: 44px; height: 32px; display: grid; place-items: center; border: var(--border-width) solid var(--color-border); background: var(--color-sunken); color: var(--color-muted); font: 500 11px / 1 var(--font-label); letter-spacing: 0.04em; text-transform: uppercase; border-radius: var(--radius-sm); }
   .kind.folder { background: var(--color-band); color: var(--color-text); border-color: var(--color-edge); }
@@ -56,7 +58,8 @@
   #note[hidden] { display: none; }
   /* It stays clear of the bar for what is chosen. */
   body:has(#picked:not([hidden])) > #note { bottom: 84px; }
-  @media (max-width: 560px) { body:has(#picked:not([hidden])) > #note { bottom: 140px; } }
+  /* On a phone that bar is as tall as its buttons and may be anywhere on the page: the line is at the top. */
+  @media (max-width: 560px) { body:has(#picked:not([hidden])) > #note { bottom: auto; top: var(--space-3); } }
   #note:has(#note-undo[hidden]) { padding-right: var(--space-4); }
   #note span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #note button { flex: none; }
@@ -132,8 +135,16 @@
   #shown > article pre { margin: 0; padding: var(--space-3); background: var(--color-sunken); border: var(--border-width) solid var(--color-border); overflow: auto; }
   #shown > article blockquote { margin: 0; padding-left: var(--space-3); border-left: 2px solid var(--color-edge); color: var(--color-muted); }
   #shown > .none { display: grid; gap: var(--space-3); justify-items: center; padding: var(--space-5); text-align: center; color: var(--color-muted); }
+  #shown > .none .row { justify-content: center; }
+  #shown > .none progress { width: min(280px, 70vw); height: 4px; appearance: none; border: 0; background: var(--color-band); }
+  #shown > .none progress::-webkit-progress-bar { background: var(--color-band); }
+  #shown > .none progress::-webkit-progress-value { background: var(--color-text); }
+  #shown > .none progress::-moz-progress-bar { background: var(--color-text); }
+  @media (max-width: 560px) { #shown > .none .row { width: 100%; flex-direction: column; } #shown > .none .row > button { width: 100%; min-height: var(--touch-target); } }
   #viewer footer { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; justify-content: space-between; padding: var(--space-2) var(--space-4); border-top: var(--border-width) solid var(--color-border); }
   #viewer footer .acts { display: flex; gap: var(--space-2); flex-wrap: wrap; }
+  /* What is said of somebody else's writing in the file that is written in here. */
+  #viewer-about.told { color: var(--color-text); font-weight: 500; }
   @media (max-width: 560px) {
     main { padding-top: var(--space-4); }
     .top .tools { width: 100%; }
@@ -260,9 +271,16 @@
   const isTable = (f) => f.kind === "text/csv" || f.kind === "text/tab-separated-values" || ["csv", "tsv"].includes(ending(f.name));
   /** A file that says nothing of what it is, and is small enough to look into: it may be text all the same. */
   const mayBeText = (f) => (f.kind === "" || f.kind === "application/octet-stream") && sizeOf(f) <= 600_000;
+  // Pictures that every browser draws. Any other kind (a phone's HEIC, a TIFF, a camera's own) is drawn by Apple's
+  // browsers and by few others, so elsewhere it is said to have no preview, and its bytes are not fetched to find out.
+  const DRAWN = new Set(["jpeg", "jpg", "pjpeg", "png", "apng", "gif", "webp", "avif", "svg+xml", "bmp", "x-icon", "vnd.microsoft.icon"]);
+  const ODD_ENDS = new Set(["heic", "heif", "tif", "tiff"]);
+  const isPicture = (f) => f.kind.startsWith("image/") || (f.kind === "" || f.kind === "application/octet-stream") && ODD_ENDS.has(ending(f.name));
+  const drawsOdd = /Apple/.test(navigator.vendor ?? "");
+  const isOdd = (f) => isPicture(f) && !DRAWN.has(f.kind.slice(6).toLowerCase());
   /** How a file can be looked at here: the page is in a frame of its own, so nothing it shows can reach Molten. */
   function showsAs(f) {
-    if (f.kind.startsWith("image/")) return "image";
+    if (isPicture(f)) return "image";
     if (f.kind.startsWith("video/")) return "video";
     if (f.kind.startsWith("audio/")) return "audio";
     if (f.kind === "application/pdf" || ending(f.name) === "pdf") return "pdf";
@@ -276,7 +294,7 @@
   function kindSaid(f) {
     const end = ending(f.name);
     if (KINDS[end]) return KINDS[end];
-    const named = { image: "picture", video: "video", audio: "sound", text: "text" }[f.kind.split("/")[0]] ?? (isNote(f) ? "text" : null);
+    const named = { image: "picture", video: "video", audio: "sound", text: "text" }[f.kind.split("/")[0]] ?? (isNote(f) ? "text" : isPicture(f) ? "picture" : null);
     if (named) return end ? `${end.toUpperCase()} ${named}` : named[0].toUpperCase() + named.slice(1);
     return end ? `${end.toUpperCase()} file` : "File";
   }
@@ -395,6 +413,16 @@
     return out;
   }
   const wasIn = (id) => ["Files", ...wasTrail(id).map((f) => f.fields.name)].join(" / ");
+  /**
+   * Where a deleted file was, and where it comes back to if that is not the same place: its folder may have been
+   * removed since. Whoever keeps the folders gets the folder back with it. For anybody else it comes back to the top.
+   */
+  function wasWhere(f) {
+    const was = `was in ${wasIn(f.folder)}`;
+    if (f.folder === "" || folderOf(f.folder)) return was;
+    if (wasTrail(f.folder).length === 0) return "its folder was removed: comes back to Files";
+    return mayOrganise ? `${was}, which was removed and comes back with it` : `${was}, which was removed: comes back to Files`;
+  }
   const kept = () => files.filter((r) => r.fields.status === "Kept");
   /** Whether a note has `find` (in small letters) in what it says. */
   const saysIt = (f, find) => isNote(f) && f.text.toLowerCase().includes(find);
@@ -478,7 +506,7 @@
     const about = [sized(sizeOf(f)), who(f.owner), when(f.created)];
     // A file that was found, or that is deleted, also says where it is from.
     const find = at === TRASH ? "" : $("find").value.trim().toLowerCase();
-    if (find || at === TRASH) about.unshift(at === TRASH ? `was in ${wasIn(f.folder)}` : pathOf(placed(f.folder)));
+    if (find || at === TRASH) about.unshift(at === TRASH ? wasWhere(f) : pathOf(placed(f.folder)));
     // A deleted file says first how long it is still there to bring back.
     if (at === TRASH && f.goes) about.unshift(left(f.goes));
     // One that was found by what it says shows the words.
@@ -494,6 +522,8 @@
     const li = el("li", {}, open);
     li.dataset.file = f.name;
     li.dataset.id = row.id;
+    // Where a deleted file comes back to: its folder, its folder that comes back with it, or the top.
+    if (at === TRASH) li.dataset.back = f.folder === "" || folderOf(f.folder) ? "there" : mayOrganise && wasTrail(f.folder).length > 0 ? "folder" : "top";
     if (row.pending) li.dataset.pending = "";
     if (picking) {
       open.setAttribute("role", "checkbox");
@@ -517,6 +547,7 @@
     const rows = listed();
     for (const id of [...picked]) if (!rows.some((r) => r.id === id)) picked.delete(id);
     $("list-panel").classList.toggle("picking", picking);
+    $("list-panel").classList.toggle("gone", at === TRASH);
     $("list").replaceChildren(...inFolders.map(folderRow), ...rows.map(fileRow));
     drawPicked(rows);
     const nothing = inFolders.length + rows.length === 0 && loaded.files && loaded.folders;
@@ -658,9 +689,9 @@
   const putSmall = (kind, url) => { kind.classList.add("pic"); kind.style.backgroundImage = `url("${url}")`; };
   function pictured(kind, row) {
     const f = row.fields;
-    if (!f.kind.startsWith("image/")) return;
+    if (!isPicture(f)) return;
     if (isSmall(f.small)) return putSmall(kind, f.small);
-    if (frugal || !f.bytes?.hash) return;
+    if (frugal || !f.bytes?.hash || (isOdd(f) && !drawsOdd)) return;
     const url = smalls.get(f.bytes.hash);
     if (url) return putSmall(kind, url);
     if (url === null) return;
@@ -699,7 +730,7 @@
       if (!key || smalls.has(key)) continue;
       drawing++;
       smalls.set(key, null);
-      molten.file("File", row.id, { type: row.fields.kind }).then(smallOf).then((url) => {
+      molten.file("File", row.id, { type: row.fields.kind || "image/heic" }).then(smallOf).then((url) => {
         smalls.set(key, url);
         // The list may have been drawn again since: the mark is whichever one is there for the file now.
         const kind = document.querySelector(`.kind[data-wants="${CSS.escape(row.id)}"]`);
@@ -1052,14 +1083,16 @@
     });
   }
 
-  // Several files leave as one: a zip, which every computer and phone opens. Nothing is made smaller in it.
+  // Several files leave as one: a zip, which every computer and phone opens. Nothing is made smaller in it, so
+  // it is put together from the files as the browser has them: each is read once, for its checksum, and the zip
+  // is a Blob of those Blobs, which the browser may keep on disk. This page holds one file's bytes at a time.
   const CRC = Uint32Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c; });
   function crc32(bytes) {
     let c = ~0;
     for (let i = 0; i < bytes.length; i++) c = CRC[(c ^ bytes[i]) & 255] ^ (c >>> 8);
     return ~c >>> 0;
   }
-  /** A zip of `entries`, each `{ path, bytes, at }`: a path with "/" between folders, a Uint8Array, and a time. */
+  /** A zip of `entries`, each `{ path, blob, crc, at }`: a path with "/" between folders, the bytes and their checksum, and a time. */
   function zipOf(entries) {
     const files = [];
     const index = [];
@@ -1069,13 +1102,13 @@
       const d = new Date(entry.at);
       const time = (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1);
       const date = (Math.max(0, d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate();
-      const [crc, size] = [crc32(entry.bytes), entry.bytes.length];
+      const [crc, size] = [entry.crc, entry.blob.size];
       const local = new DataView(new ArrayBuffer(30));
       const head = new DataView(new ArrayBuffer(46));
       // The same things are said before each file and again in the index at the end. 0x0800: names are UTF-8.
       [[0, 0x04034b50, 4], [4, 20], [6, 0x0800], [10, time], [12, date], [14, crc, 4], [18, size, 4], [22, size, 4], [26, name.length]].forEach(([at, v, wide]) => (wide ? local.setUint32(at, v, true) : local.setUint16(at, v, true)));
       [[0, 0x02014b50, 4], [4, 20], [6, 20], [8, 0x0800], [12, time], [14, date], [16, crc, 4], [20, size, 4], [24, size, 4], [28, name.length], [42, offset, 4]].forEach(([at, v, wide]) => (wide ? head.setUint32(at, v, true) : head.setUint16(at, v, true)));
-      files.push(local, name, entry.bytes);
+      files.push(local, name, entry.blob);
       index.push(head, name);
       offset += 30 + name.length + size;
     }
@@ -1087,23 +1120,28 @@
     end.setUint32(16, offset, true);
     return new Blob([...files, ...index, end], { type: "application/zip" });
   }
-  const ZIP_MOST = 400 * 1_048_576; // what a browser can be asked to hold at once
+  // What a browser can be asked to put together at once: less on a phone, which has less room for it.
+  const ZIP_MOST = (matchMedia("(pointer: coarse)").matches || navigator.deviceMemory <= 2 ? 100 : 400) * MB;
   /** Download `items`, each `{ row, path }`: one file as itself, several as `<name>.zip` with the paths in it. */
   const downloadMany = (items, name) => (items.length === 1 ? download(items[0].row) : downloadZip(items, name));
   async function downloadZip(items, name) {
     await act(async () => {
-      if (items.reduce((sum, item) => sum + sizeOf(item.row.fields), 0) > ZIP_MOST) throw { why: `That is more than ${sized(ZIP_MOST)} at once. Download fewer files at a time.` };
+      const all = items.reduce((sum, item) => sum + sizeOf(item.row.fields), 0);
+      if (all > ZIP_MOST) throw { why: `These ${items.length} files come to ${sized(all)}, and one zip here can be up to ${sized(ZIP_MOST)}. Download fewer at a time.` };
+      let got = 0;
       const entries = [];
       const used = new Set();
       for (const [i, { row, path }] of items.entries()) {
-        note(`Getting ${i + 1} of ${items.length} for ${name}.zip…`);
+        note(`Getting ${i + 1} of ${items.length} for ${name}.zip… ${all > 0 ? Math.round((got / all) * 100) : 0}%`);
         // Two files of a name, as when files were found in several folders, each get a path of their own.
         const dot = path.lastIndexOf(".");
         const [stem, tail] = dot > path.lastIndexOf("/") + 1 ? [path.slice(0, dot), path.slice(dot)] : [path, ""];
         let free = path;
         for (let n = 2; used.has(free.toLowerCase()); n++) free = `${stem} (${n})${tail}`;
         used.add(free.toLowerCase());
-        entries.push({ path: free, bytes: new Uint8Array(await (await bytesOf(row)).arrayBuffer()), at: row.fields.created });
+        const blob = await bytesOf(row);
+        entries.push({ path: free, blob, crc: crc32(new Uint8Array(await blob.arrayBuffer())), at: row.fields.created });
+        got += blob.size;
       }
       await molten.save({ name: `${name}.zip`, data: zipOf(entries) });
       note(`${name}.zip has ${count(entries.length, "file")}`);
@@ -1369,6 +1407,8 @@
 
   // ---- Looking at one file
   let showing = null; // what is drawn of it: "<id>:<position of its bytes>"
+  let playing = null; // the id of the sound or video that was asked to play, until it does
+  const pdfs = new Map(); // what is drawn of a PDF -> the address its tab opens
   let urls = [];
   const rowOf = (id) => files.find((r) => r.id === id);
 
@@ -1497,47 +1537,154 @@
   }
 
   // ---- Writing in a small text file
-  let editing = null; // { id, was, position }: the file that is being written in, what it said, and where it was
-  const unsaved = () => editing !== null && $("shown").querySelector("textarea")?.value !== editing.was;
+  // Two people writing in one note: what each of them changed since the text they both started from is
+  // put together line by line, so that neither loses what they wrote. Where both changed the same lines, both
+  // versions stay, one under the other.
+  /** The lines that `a` and `b` share, in order, as pairs of places `[i, j]`. */
+  function common(a, b) {
+    const n = a.length, m = b.length;
+    // Texts too long to compare line by line share only what they start and end with.
+    if (n * m > 4_000_000) {
+      const pairs = [];
+      let head = 0;
+      while (head < n && head < m && a[head] === b[head]) { pairs.push([head, head]); head++; }
+      let tail = 0;
+      while (tail < n - head && tail < m - head && a[n - 1 - tail] === b[m - 1 - tail]) tail++;
+      for (let k = tail; k > 0; k--) pairs.push([n - k, m - k]);
+      return pairs;
+    }
+    const width = m + 1;
+    const long = new Uint32Array((n + 1) * width);
+    for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) {
+      long[i * width + j] = a[i] === b[j] ? long[(i + 1) * width + j + 1] + 1 : Math.max(long[(i + 1) * width + j], long[i * width + j + 1]);
+    }
+    const pairs = [];
+    for (let i = 0, j = 0; i < n && j < m;) {
+      if (a[i] === b[j]) pairs.push([i++, j++]);
+      else if (long[(i + 1) * width + j] >= long[i * width + j + 1]) i++;
+      else j++;
+    }
+    return pairs;
+  }
+  /**
+   * `mine` and `theirs`, both written from `base`, as one text: `{ text, at, both }`, where `at(offset)` says
+   * where a place in `mine` is in the text that came out, and `both` is the lines of it (counted from 1) at which
+   * the two changed the same lines, so that both versions are there.
+   */
+  function merge(base, mine, theirs) {
+    const [o, a, b] = [base, mine, theirs].map((text) => text.split("\n"));
+    const inA = new Map(common(o, a)), inB = new Map(common(o, b));
+    const out = [];
+    const where = new Array(a.length + 1).fill(0);   // for each line of mine, its line in what comes out
+    const both = [];
+    let i = 0, ia = 0, ib = 0;
+    const emit = (lines, fromMine) => { for (const [k, line] of lines.entries()) { if (fromMine !== null) where[fromMine + k] = out.length; out.push(line); } };
+    while (i <= o.length) {
+      // The next line of the base that all three still have, at a place that keeps the order in both.
+      let next = i;
+      while (next < o.length && !(inA.has(next) && inB.has(next) && inA.get(next) >= ia && inB.get(next) >= ib)) next++;
+      const ja = next < o.length ? inA.get(next) : a.length, jb = next < o.length ? inB.get(next) : b.length;
+      const was = o.slice(i, next), ours = a.slice(ia, ja), other = b.slice(ib, jb);
+      const same = (x, y) => x.length === y.length && x.every((line, k) => line === y[k]);
+      if (same(ours, was)) { for (let k = ia; k < ja; k++) where[k] = out.length; emit(other, null); }
+      else if (same(other, was) || same(ours, other)) emit(ours, ia);
+      else { both.push(out.length + 1); emit(ours, ia); emit(other, null); }
+      if (next < o.length) { where[ja] = out.length; out.push(o[next]); }
+      i = next + 1; ia = ja + 1; ib = jb + 1;
+    }
+    where[a.length] = out.length;
+    const starts = (lines) => { const at = [0]; for (const line of lines) at.push(at.at(-1) + line.length + 1); return at; };
+    const from = starts(a), to = starts(out);
+    const text = out.join("\n");
+    return { text, both, at: (offset) => {
+      let line = 0;
+      while (line + 1 < a.length && from[line + 1] <= offset) line++;
+      const column = offset - from[line];
+      const landed = Math.min(where[line], out.length - 1);
+      return Math.min(to[landed] + Math.min(column, (out[landed] ?? "").length), text.length);
+    } };
+  }
+
+  let editing = null; // { id, was, rev, said }: the file that is written in, the text and the count of changes it is written from, and what is said of somebody else's writing
+  const area = () => $("shown").querySelector("textarea");
+  const unsaved = () => editing !== null && area()?.value !== editing.was;
   /** Whether what is being written may be left: it is if nothing was changed, or the person says so. */
   const mayLeave = () => !unsaved() || confirm("Leave without saving what you wrote?");
   function edit(row) {
     if (!row || !isNote(row.fields) || !mayChange(row)) return;
-    editing = { id: row.id, was: row.fields.text, position: row.position };
-    const area = el("textarea", { value: row.fields.text, spellcheck: true });
-    area.setAttribute("aria-label", `What ${row.fields.name} says`);
+    editing = { id: row.id, was: row.fields.text, rev: row.fields.rev ?? null, said: null };
+    const box = el("textarea", { value: row.fields.text, spellcheck: true });
+    box.setAttribute("aria-label", `What ${row.fields.name} says`);
     $("shown").dataset.as = "edit";
-    $("shown").replaceChildren(area);
+    $("shown").replaceChildren(box);
     showing = null;
     redrawViewer();
-    area.focus();
+    box.focus();
   }
   function stopEditing() {
     editing = null;
     showing = null;
     redrawViewer();
   }
+  /**
+   * Somebody else saved the file that is being written in here: what they changed is put into what is typed, line
+   * by line, and the cursor stays in the words it was in. Where both changed the same lines, both versions are in
+   * the text, this person's first, and that is said with the line until it is saved. Answers whether that is so.
+   */
+  function join(row) {
+    const box = area();
+    const { selectionStart, selectionEnd } = box;
+    const merged = merge(editing.was, box.value, row.fields.text);
+    const typed = box.value !== editing.was;
+    box.value = merged.text;
+    if (document.activeElement === box) box.setSelectionRange(merged.at(selectionStart), merged.at(selectionEnd));
+    editing.was = row.fields.text;
+    editing.rev = row.fields.rev ?? null;
+    const them = row.fields.changed_by ? who(row.fields.changed_by) : "somebody else";
+    const They = them[0].toUpperCase() + them.slice(1);
+    const both = merged.both.length > 0;
+    if (both) editing.said = { both: true, text: `You and ${them} both changed line ${merged.both[0]}. Both versions are kept, yours first: tidy them, then save.` };
+    else if (!editing.said?.both) editing.said = { both: false, text: typed ? `${They} changed this file while you were writing. Their changes are put together with yours.` : `${They} changed this file. What you see is as they left it.` };
+    return both;
+  }
+  let saving = false;
   async function saveEdit() {
-    const text = $("shown").querySelector("textarea").value;
+    if (saving || !editing) return;
     const { id } = editing;
-    if (chars(text) > WHOLE) return note(`This is too long to keep as a note: it has ${chars(text).toLocaleString()} characters, and a note can have up to ${WHOLE.toLocaleString()}.`);
-    // What somebody else wrote meanwhile is not written over without being asked.
-    const now = rowOf(id)?.fields.text;
-    if (now !== undefined && now !== editing.was && now !== text && !confirm("Somebody else changed this note while you were writing. Save yours in place of theirs?")) return;
+    saving = true;
     $("v-save").disabled = true;
     try {
-      await molten.move("File", id, "rewrite", { text }, { optimistic: (f) => ({ ...f, text, size: chars(text) }) });
-      if (editing?.id === id) stopEditing();
-    } catch (error) {
-      note(why(error));
+      for (let tries = 0; editing?.id === id; tries++) {
+        // What somebody else wrote meanwhile is put together with this before it is saved. Where both changed
+        // the same lines the person tidies them first: nothing is saved over anybody.
+        const now = rowOf(id);
+        if (now && !now.pending && now.fields.text !== editing.was && join(now)) { redrawViewer(); break; }
+        const text = area().value;
+        if (chars(text) > WHOLE) { note(`This is too long to keep as a note: it has ${chars(text).toLocaleString()} characters, and a note can have up to ${WHOLE.toLocaleString()}.`); break; }
+        const from = editing.rev;
+        try {
+          await molten.move("File", id, "rewrite", { text, ...(from === null ? {} : { rev: from }) }, { optimistic: (f) => ({ ...f, text, size: chars(text) }) });
+          if (editing?.id === id) stopEditing();
+          break;
+        } catch (error) {
+          // The node refuses a text that was written from an older one than it has: theirs comes, and is joined.
+          const moved = () => { const r = rowOf(id); return r && !r.pending && (r.fields.rev ?? null) !== from; };
+          for (let i = 0; i < 40 && tries < 3 && error?.code !== "offline" && !moved(); i++) await new Promise((r) => setTimeout(r, 50));
+          if (tries >= 3 || error?.code === "offline" || !moved()) { note(why(error)); break; }
+        }
+      }
+    } finally {
+      saving = false;
+      $("v-save").disabled = false;
     }
-    $("v-save").disabled = false;
   }
   $("v-save").onclick = saveEdit;
   $("v-cancel").onclick = () => { if (mayLeave()) stopEditing(); };
 
-  function view(id) {
+  let pressed = null; // the id of the file that the person opened themselves, by pressing it: its bytes are fetched at once
+  function view(id, stepping = false) {
     if (id !== viewing && !mayLeave()) return;
+    pressed = stepping ? null : id;
     editing = null;
     const stepped = viewing !== null;
     viewing = id;
@@ -1573,13 +1720,17 @@
     $("viewer-name").textContent = f.name;
     const about = [kindSaid(f), sized(sizeOf(f)), `added by ${who(f.owner)}`, when(f.created)];
     if (f.updated - f.created > 60_000) about.push(`changed ${when(f.updated)}`);
-    about.push(f.status === "Trashed" ? "deleted" : pathOf(placed(f.folder)));
-    $("viewer-about").textContent = about.join(" · ");
-    $("viewer-about").title = f.kind;
+    about.push(f.status === "Trashed" ? `deleted · ${wasWhere(f)}` : pathOf(placed(f.folder)));
     const gone = f.status === "Trashed";
     // While a file is written in, there is only saving it or not.
     const writing = editing?.id === row.id && !gone && mayChange(row);
     if (editing && !writing) editing = null;
+    // What somebody else wrote in it meanwhile is put into what is typed here, and said where the file is said.
+    if (writing && !saving && !row.pending && f.text !== editing.was && area()) join(row);
+    $("viewer-about").textContent = writing && editing.said ? editing.said.text : about.join(" · ");
+    $("viewer-about").classList.toggle("told", writing && !!editing.said);
+    $("viewer-about").setAttribute("role", "status");
+    $("viewer-about").title = f.kind;
     $("v-rename").hidden = $("v-move").hidden = $("v-delete").hidden = gone || writing || !mayChange(row);
     $("v-restore").hidden = !gone || !mayChange(row);
     $("v-restore").onclick = () => restore(row);
@@ -1591,25 +1742,19 @@
     // A file that somebody deleted while it was open here is said to be gone, to those who cannot have it back.
     const lost = gone && !mayChange(row);
     $("v-download").hidden = lost || writing;
+    $("v-download").classList.add("primary");
     const around = listed();
     const i = around.findIndex((r) => r.id === row.id);
     $("prev").disabled = writing || i <= 0;
     $("next").disabled = writing || i < 0 || i >= around.length - 1;
-    $("prev").onclick = () => view(around[i - 1].id);
-    $("next").onclick = () => view(around[i + 1].id);
+    $("prev").onclick = () => view(around[i - 1].id, true);
+    $("next").onclick = () => view(around[i + 1].id, true);
     $("v-download").onclick = () => download(row);
     $("v-rename").onclick = () => renameFile(row);
     $("v-move").onclick = () => moveFile(row);
     $("v-delete").onclick = async () => { await trash(row); closeViewer(); };
 
-    if (writing) {
-      // What is being written stays as it is. If the file was changed meanwhile, as by an agent, that is said.
-      if (row.position !== editing.position && !row.pending && f.text !== editing.was && f.text !== $("shown").querySelector("textarea")?.value) {
-        editing.position = row.position;
-        note("This file was changed by somebody else while you were writing. Saving puts what you wrote in its place.");
-      }
-      return;
-    }
+    if (writing) return;
     // The bytes are drawn once for each state of them: a new name or folder draws nothing again.
     const state = lost ? `${row.id}:gone` : `${row.id}:${f.size}:${f.bytes?.hash ?? (f.parts === 0 ? row.position : 0)}`;
     if (showing === state) return;
@@ -1617,14 +1762,31 @@
     let as = lost ? "gone" : showsAs(f);
     const shown = $("shown");
     shown.dataset.as = as;
-    const noPreview = () => { shown.dataset.as = "none"; shown.replaceChildren(none("There is no preview for this kind of file.", el("button", { textContent: "Download", onclick: () => download(row) }))); };
+    const save = (primary = false) => el("button", { className: primary ? "primary" : "", textContent: "Download", onclick: () => download(row) });
+    const noPreview = (text = "There is no preview for this kind of file.") => { shown.dataset.as = "none"; shown.replaceChildren(none(text, save())); };
     if (lost) return shown.replaceChildren(none("This file was deleted."));
     if (as === "none") return noPreview();
-    const waiting = none("Opening…");
+    // A picture of a kind this browser does not draw is not fetched to find that out.
+    if (as === "image" && isOdd(f) && !drawsOdd) return noPreview("No preview for this kind of picture. Download it to open it in another app.");
+    // Sound and video come whole, which is megabytes: they are fetched when the person opens one themselves, and
+    // not for one that is stepped onto or that a link led to.
+    if ((as === "video" || as === "audio") && pressed !== row.id && sizeOf(f) > MB / 2) {
+      const play = el("button", { className: "primary", textContent: `${as === "video" ? "Play the video" : "Play the sound"} · ${sized(sizeOf(f))}`, onclick: () => { pressed = row.id; playing = row.id; showing = null; redrawViewer(); } });
+      $("v-download").classList.remove("primary");
+      return shown.replaceChildren(none(`This ${as === "video" ? "video" : "sound"} is fetched when you play it.`, el("div", { className: "row" }, play, save())));
+    }
+    // How far the bytes have come is shown, with a bar for a file of some size.
+    const bar = el("progress", { max: 1, value: 0, hidden: true });
+    const waiting = none("Opening…", bar);
     shown.replaceChildren(waiting);
     let blob;
     try {
-      blob = await bytesOf(row, (done, of) => { if (showing === state && of > 1) waiting.firstChild.textContent = `Opening… ${Math.round((done / of) * 100)}%`; });
+      blob = await bytesOf(row, (done, of) => {
+        if (showing !== state || !(of > 1)) return;
+        bar.hidden = of < MB / 4;
+        bar.value = done / of;
+        waiting.firstChild.textContent = of < MB / 4 ? `Opening… ${Math.round((done / of) * 100)}%` : `Opening… ${sized(done)} of ${sized(of)}`;
+      });
     } catch (error) {
       // With no connection the bytes did not come, and may at another try.
       const again = el("button", { textContent: "Try again", onclick: () => { showing = null; redrawViewer(); } });
@@ -1635,23 +1797,26 @@
     const url = () => { const made = URL.createObjectURL(blob); urls.push(made); return made; };
     if (as === "image") {
       const img = el("img", { alt: f.name, src: url() });
-      img.onerror = () => shown.replaceChildren(none("This browser cannot show this image.", el("button", { textContent: "Download", onclick: () => download(row) })));
+      img.onerror = () => noPreview("No preview for this kind of picture. Download it to open it in another app.");
       shown.replaceChildren(img);
     } else if (as === "video" || as === "audio") {
       const media = el(as, { controls: true, src: url() });
       if (as === "video") media.playsInline = true;
-      media.onerror = () => shown.replaceChildren(none(`This browser cannot play this ${as} here.`, el("button", { textContent: "Download", onclick: () => download(row) })));
+      media.onerror = () => noPreview(`This browser cannot play this ${as === "video" ? "video" : "sound"} here. Download it to play it in another app.`);
       shown.replaceChildren(media);
+      // One that was asked to play does, where the browser lets it.
+      if (playing === row.id) { playing = null; media.play?.().catch(() => {}); }
     } else if (as === "pdf") {
-      const save = el("button", { textContent: "Download", onclick: () => download(row) });
-      if (navigator.pdfViewerEnabled === false) return shown.replaceChildren(none("This browser does not show PDFs.", save));
-      // A browser that shows a PDF inside a page shows it here. One that does not (a frame like this one is not
-      // let) shows what is inside the element instead: a way to open it in a tab of its own, which can reach
-      // nothing of Molten.
-      const address = URL.createObjectURL(new Blob([blob], { type: "application/pdf" }));
-      urls.push(address);
-      const tab = el("button", { className: "primary", textContent: "Open in a new tab", onclick: () => window.open(address, "_blank") });
-      shown.replaceChildren(el("object", { type: "application/pdf", data: address }, none("A PDF opens in a tab of its own.", el("div", { className: "row" }, save, tab))));
+      // A browser shows no PDF inside a frame like this one, so there is no looking at its first page here. It
+      // opens in a tab of its own, which can reach nothing of Molten, where the browser has a PDF viewer.
+      if (navigator.pdfViewerEnabled === false) return shown.replaceChildren(none("This browser has no PDF viewer of its own. Download the PDF to open it in another app.", save(true)));
+      // The address lasts as long as this page, so that the tab can be reloaded.
+      const address = pdfs.get(state) ?? pdfs.set(state, URL.createObjectURL(new Blob([blob], { type: "application/pdf" }))).get(state);
+      while (pdfs.size > 4) { const [old, gone] = pdfs.entries().next().value; URL.revokeObjectURL(gone); pdfs.delete(old); }
+      const tab = el("button", { className: "primary", textContent: "Open in a new tab", onclick: () => { if (!window.open(address, "_blank")) note("The browser stopped the new tab. Download the PDF instead."); } });
+      $("v-download").classList.remove("primary");
+      shown.replaceChildren(none(`A PDF opens in a tab of its own. This one is ${sized(sizeOf(f))}.`, el("div", { className: "row" }, tab, save())));
+      tab.focus();
     } else {
       const bytes = new Uint8Array(await blob.slice(0, 600_000).arrayBuffer());
       if (showing !== state) return;
@@ -1700,7 +1865,7 @@
     const row = typeof file === "string" ? rowOf(file) : null;
     if (row) {
       go(row.fields.status === "Trashed" ? (mayChange(row) ? TRASH : "") : placed(row.fields.folder));
-      return view(row.id);
+      return view(row.id, true);
     }
     closeViewer();
     if (typeof folder === "string" && (folder === "" || folderOf(folder) || (folder === TRASH && deleted().length > 0))) return go(folder);

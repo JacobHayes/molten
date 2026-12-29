@@ -10,7 +10,9 @@
 //
 // For an agent: a small text file (a note, Markdown, CSV, JSON, up to 32,000 characters) has no `bytes`. Its whole text
 // is in `text`, so listing File records is reading them. `write` makes such a file, and `rewrite` changes what
-// one says. A file with `bytes` has an empty `text`.
+// one says. A file with `bytes` has an empty `text`. `rev` counts its rewrites: a rewrite that says the `rev` it was
+// written from is refused if somebody rewrote the file since, so that two people writing in one note both find out
+// and neither writes over the other. Without a `rev` it replaces whatever is there.
 //
 // Files were once kept in pieces: `begin`, `finish` and the Part records, each a piece of at most 700,000 bytes as
 // base64 text with the id `<file id>.<number>`. Nothing makes those any more. A file that has `parts` above 0 is
@@ -82,6 +84,11 @@ pub struct File {
     @temper.initial(None)
     pub goes: Option<Time>,
     pub owner: User,
+    // How many times a small text file was written, and who wrote in it last.
+    @temper.initial(1)
+    pub rev: i64,
+    @temper.initial(None)
+    pub changed_by: Option<User>,
 }
 
 @derive(temper.Transitions)
@@ -107,7 +114,7 @@ impl File {
         if parts < 0 || parts > 12 || len(folder) > 96 || len(kind) > 120 {
             fail "That is no file."
         }
-        File { status: FileStatus.Sending, name: name, folder: folder, kind: kind, size: size, parts: parts, text: "", bytes: None, small: "", goes: None, owner: ctx.user() }
+        File { status: FileStatus.Sending, name: name, folder: folder, kind: kind, size: size, parts: parts, text: "", bytes: None, small: "", goes: None, owner: ctx.user(), rev: 1, changed_by: None }
     }
 
     // A file whose bytes the node keeps. The bytes come with the move, so a file is there whole or not at all.
@@ -123,7 +130,7 @@ impl File {
         if len(folder) > 96 || len(kind) > 120 {
             fail "That is no file."
         }
-        File { status: FileStatus.Kept, name: name, folder: folder, kind: kind, size: size, parts: 0, text: "", bytes: Some(bytes), small: "", goes: None, owner: ctx.user() }
+        File { status: FileStatus.Kept, name: name, folder: folder, kind: kind, size: size, parts: 0, text: "", bytes: Some(bytes), small: "", goes: None, owner: ctx.user(), rev: 1, changed_by: None }
     }
 
     // Every part is there.
@@ -147,20 +154,25 @@ impl File {
         if len(folder) > 96 || len(kind) > 120 {
             fail "That is no file."
         }
-        File { status: FileStatus.Kept, name: name, folder: folder, kind: kind, size: len(text), parts: 0, text: text, bytes: None, small: "", goes: None, owner: ctx.user() }
+        File { status: FileStatus.Kept, name: name, folder: folder, kind: kind, size: len(text), parts: 0, text: text, bytes: None, small: "", goes: None, owner: ctx.user(), rev: 1, changed_by: None }
     }
 
-    // Change what a small text file says.
+    // Change what a small text file says. `rev` is the count the new text was written from.
     @temper.action
-    pub fn rewrite(mut self, text: String) {
+    pub fn rewrite(mut self, text: String, rev: Option<i64>, ctx: temper.Context) {
         if self.status != FileStatus.Kept || self.parts != 0 || self.bytes.is_some() {
             fail "Only a small text file that is kept can be rewritten."
+        }
+        if (rev ?? self.rev) != self.rev {
+            fail "Somebody else changed this file in the meantime."
         }
         if len(text) > 32000 {
             fail "A text file that is kept whole has at most 32,000 characters."
         }
         self.text = text
         self.size = len(text)
+        self.rev = self.rev + 1
+        self.changed_by = Some(ctx.user())
     }
 
     // Give a picture the small one of itself that lists show, or take it away with "".

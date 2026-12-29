@@ -107,8 +107,9 @@
     <p class="quiet" id="cut-none" hidden>Answers marked “no probability” came from a chat model, which does not say how sure it is. They are sorted at its word, whatever the cut-off. A decision model on an OpenRouter connection gives one.</p>
     <details id="which">
       <summary>Which model answers</summary>
-      <label>Model for these questions<input id="cut-model" maxlength="120" autocapitalize="none" autocomplete="off" spellcheck="false" placeholder="As your connection has it"></label>
-      <p class="quiet hint">Empty asks whatever your connection asks by itself. With OpenRouter that is a decision model, and others are named like <span class="mono">typesafe/jev-1.16</span>. A chat model answers too, without a probability.</p>
+      <label>Model for these questions<input id="cut-model" list="models" maxlength="120" autocapitalize="none" autocomplete="off" spellcheck="false" placeholder="As your connection has it"></label>
+      <datalist id="models"></datalist>
+      <p class="quiet hint">Empty asks whatever your connection asks by itself. <span id="models-known" hidden>The box offers your connection's own model and the ones that have answered here. </span>With OpenRouter that is a decision model, and others are named like <span class="mono">typesafe/jev-1.16</span>. A chat model answers too, without a probability.</p>
     </details>
   </section>
 
@@ -174,24 +175,21 @@
    */
   const asking = new Set();
   const notAgain = new Map();
-  async function ask(row) {
-    if (asking.has(row.id)) return;
-    asking.add(row.id);
-    notAgain.delete(row.id);
-    draw();
+  /** What decide said, as the record takes it. */
+  const saidOf = ({ answers, model, asked }) => {
+    const { urgent, kind, effort } = answers;
+    return {
+      urgent: urgent.answer ?? "", sure: urgent.answer ? parts(urgent.probability) : -1,
+      kind: kind.answer ?? "", kind_sure: kind.answer ? parts(kind.probability) : -1,
+      effort: effort.answer ?? -1, model: String(asked || model || "").slice(0, 120),
+      why_not: urgent.answer ? "" : `The model gave no answer: ${urgent.not_answered}.`.slice(0, 400),
+    };
+  };
+  /** Write down what an ask that is under way comes to. `named` is the model the person named for it, if any. */
+  async function settle(row, getting, named) {
     let said;
-    // The model is read off the box as it stands: somebody who types a name and presses Ask again at once means that name.
-    const named = $("cut-model").value.trim();
     try {
-      const today = new Date().toLocaleDateString("en", { weekday: "long", year: "numeric", month: "long", day: "numeric" });
-      const { answers, model, asked } = await molten.decide({ state: `Today is ${today}.\n\nThe message:\n${row.fields.text}`, questions: QUESTIONS, model: named || undefined });
-      const { urgent, kind, effort } = answers;
-      said = {
-        urgent: urgent.answer ?? "", sure: urgent.answer ? parts(urgent.probability) : -1,
-        kind: kind.answer ?? "", kind_sure: kind.answer ? parts(kind.probability) : -1,
-        effort: effort.answer ?? -1, model: String(asked || model || "").slice(0, 120),
-        why_not: urgent.answer ? "" : `The model gave no answer: ${urgent.not_answered}.`.slice(0, 400),
-      };
+      said = saidOf(await getting);
     } catch (error) {
       const now = notes.find((r) => r.id === row.id)?.fields ?? row.fields;
       if (now.judged && now.urgent) notAgain.set(row.id, whyNot(error, named));
@@ -203,9 +201,66 @@
       fail(error);
     } finally {
       asking.delete(row.id);
+      delete held[row.id];
+      hold();
       draw();
     }
   }
+  const stateOf = (text) => `\n\nThe message:\n${text}`;
+  function ask(row) {
+    if (asking.has(row.id)) return;
+    asking.add(row.id);
+    notAgain.delete(row.id);
+    // What is being asked is remembered for this browser tab: a reload finds the same question and asks no other.
+    held[row.id] = { since: Date.now() };
+    hold();
+    draw();
+    // The model is read off the box as it stands: somebody who types a name and presses Ask again at once means that name.
+    const named = $("cut-model").value.trim();
+    const today = new Date().toLocaleDateString("en", { weekday: "long", year: "numeric", month: "long", day: "numeric" });
+    return settle(row, molten.decide({ state: `Today is ${today}.${stateOf(row.fields.text)}`, questions: QUESTIONS, model: named || undefined }), named);
+  }
+
+  // ---- A reload while a model is asked. The question is still under way: a decide call is a run of this
+  // person's, and it goes on without the page. So the page that comes back looks for that run and waits for it,
+  // and asks again only if there is none.
+  const held = {};             // message id -> { since }: what this tab is asking, as `molten.keep` has it
+  const resuming = new Set();  // the ids that were being asked when the page was last left, until each is found or not
+  const left = await molten.kept().catch(() => null);
+  for (const [id, was] of Object.entries(left?.asking ?? {})) {
+    if (typeof was?.since !== "number" || Date.now() - was.since > 5 * 60_000) continue;
+    held[id] = { since: was.since };
+    resuming.add(id);
+  }
+  const hold = () => molten.keep({ asking: held }).catch(() => {});
+  let runs = null;             // this person's decide runs, once they are read
+  let read = false;            // whether the messages are read
+  const waits = new Map();     // run id -> { resolve, reject }: the asks that were picked up again
+  const asRun = (run) => { try { return JSON.parse(run.fields.text); } catch { return null; } };
+  function pickUp() {
+    if (runs === null || !read) return;
+    for (const id of [...resuming]) {
+      resuming.delete(id);
+      const row = notes.find((r) => r.id === id);
+      const since = held[id]?.since ?? 0;
+      // The newest question about this very message that was asked about then. The node's clock is not this one's.
+      const run = row?.fields.status === "Open" ? runs.findLast((r) => r.fields.created >= since - 60_000 && asRun(r)?.state?.endsWith(stateOf(row.fields.text))) : null;
+      if (!run) { delete held[id]; hold(); continue; }
+      tried.add(id);
+      asking.add(id);
+      settle(row, new Promise((resolve, reject) => waits.set(run.id, { resolve, reject })), String(asRun(run)?.model ?? ""));
+    }
+    for (const [id, wait] of waits) {
+      const run = runs.find((r) => r.id === id)?.fields;
+      if (run?.status !== "Done" && run?.status !== "Failed") continue;
+      waits.delete(id);
+      if (run.status === "Failed") { wait.reject({ why: run.reply }); continue; }
+      try { const said = JSON.parse(run.reply); if (typeof said?.answers !== "object") throw 0; wait.resolve({ ...said, asked: said.asked ?? said.model }); } catch { wait.reject({ why: "The answer could not be read." }); }
+    }
+    draw();
+    askNew();
+  }
+  if (resuming.size > 0) molten.agent.watch("molten.decide", (rows, error) => { runs = error ? [] : rows; pickUp(); });
 
   // A message that nothing was asked about yet is asked about, once: one just added, or one from before this page
   // was closed or a model was connected. One that was added on this page at once. Any other after a moment, and
@@ -216,7 +271,7 @@
   function askNew() {
     if (!connected || !mayAct) return;
     for (const row of notes) {
-      if (row.fields.status !== "Open" || row.fields.judged || row.pending || tried.has(row.id)) continue;
+      if (row.fields.status !== "Open" || row.fields.judged || row.pending || tried.has(row.id) || resuming.has(row.id)) continue;
       tried.add(row.id);
       if (addedHere.has(row.id)) { ask(row); continue; }
       setTimeout(() => {
@@ -253,7 +308,7 @@
     const id = molten.newId();
     addedHere.add(id);
     if (typed) { clearTimeout(latest?.timer); latest = { id, timer: null }; }
-    return molten.move("Note", id, "add", { text }, { optimistic: { status: "Open", text, by: me.viewer.id, judged: false, urgent: "", sure: -1, kind: "", kind_sure: -1, effort: -1, model: "", why_not: "", called: "", called_by: null, created: Date.now() } });
+    return molten.move("Note", id, "add", { text }, { optimistic: { status: "Open", text, by: me.viewer.id, judged: false, urgent: "", sure: -1, kind: "", kind_sure: -1, effort: -1, model: "", why_not: "", called: "", called_by: null, over: "", over_by: null, created: Date.now() } });
   });
 
   $("add").addEventListener("submit", (event) => {
@@ -328,8 +383,21 @@
   $("to-settings").onclick = () => molten.navigate({ settings: true });
   // Whether a question would find a provider. It is asked again when the person comes back to the page.
   let connected = true;
+  // The models the page can offer for the box: the connection's own, any list of them the shell hands over
+  // (`checked.models`, where it does), and the ones that have answered messages here.
+  let offered = [];
+  function knownModels() {
+    const names = new Set([...offered, mine.model, ...notes.map((r) => r.fields.model)].filter((name) => typeof name === "string" && name !== ""));
+    const now = [...names].sort();
+    if (now.join("\n") === [...$("models").options].map((o) => o.value).join("\n")) return;
+    $("models").replaceChildren(...now.map((value) => h("option", { value })));
+    $("models-known").hidden = now.length === 0;
+  }
   const look = async () => {
     const status = await molten.agent.status().catch(() => null);
+    const listed = Array.isArray(status?.checked?.models) ? status.checked.models.map((m) => (typeof m === "string" ? m : m?.id)) : [];
+    offered = [status?.checked?.model, ...listed];
+    knownModels();
     connected = !status || (status.connected !== false && status.running !== false);
     $("no-provider").hidden = connected || !mayAct;
     // Naming a model is for whoever has one to ask.
@@ -357,6 +425,7 @@
     const row = rows.find((r) => r.id === me.viewer.id);
     if (!row) return;
     mine = { at: row.fields.at, model: row.fields.model };
+    knownModels();
     if (!sliding) $("cut-at").value = String(Math.round(mine.at / 100));
     if (document.activeElement !== $("cut-model")) $("cut-model").value = mine.model;
     words();
@@ -385,6 +454,8 @@
       const WORDS = { yes: "needs you", no: "can wait" };
       // What a person said comes first and in colour, since it is what sorted the message.
       if (f.called) said.append(h("span", { className: `badge ${f.called === "yes" ? "bad" : "good"}`, data: { calledBy: f.called_by ?? "" } }, `${nameOf(f.called_by)} said: ${WORDS[f.called]}`));
+      // Two people who said different things, as at the same moment: whose word stands, and whose it replaced.
+      if (f.called && f.over && f.over_by) said.append(h("span", { className: "badge ring", data: { overBy: f.over_by } }, `${f.over_by === me.viewer.id ? "You" : nameOf(f.over_by)} had said: ${WORDS[f.over]}`));
       if (asking.has(row.id) || (!f.judged && busy)) said.append(h("span", { className: "badge ring asking" }, "Asking…"));
       else if (!f.judged) said.append(h("span", { className: "badge ring" }, "Not asked yet"));
       // A model that would not say is one thing, and a call that never reached one is another.
@@ -421,7 +492,10 @@
     if (open && f.why_not) body.append(h("p", { className: "quiet" }, f.why_not));
     if (open && notAgain.has(row.id)) body.append(h("p", { className: "quiet", data: { notAgain: "" } }, `Asking again did not work, so the answer from before stands. ${notAgain.get(row.id)}`));
     if (open && mayAct) {
-      const call = (urgent) => () => act(() => molten.move("Note", row.id, "call", { urgent }, { optimistic: (was) => ({ ...was, called: urgent, called_by: urgent ? me.viewer.id : null }) }));
+      const call = (urgent) => () => act(() => molten.move("Note", row.id, "call", { urgent }, { optimistic: (was) => {
+        const over = urgent && was.called && was.called !== urgent && was.called_by !== me.viewer.id;
+        return { ...was, called: urgent, called_by: urgent ? me.viewer.id : null, over: over ? was.called : "", over_by: over ? was.called_by : null };
+      } }));
       const aside = h("span", { className: "aside" });
       // Asking is offered to whoever has a model to ask. Anybody else is told above why nothing is asked.
       if (connected && !asking.has(row.id)) aside.append(h("button", { className: "plain", onclick: () => ask(row) }, f.judged ? "Ask again" : "Ask"));
@@ -473,7 +547,10 @@
 
   molten.watch("Note", (rows) => {
     notes = rows;
+    read = true;
+    knownModels();
     draw();
+    if (resuming.size > 0) pickUp();
     askNew();
   });
   await look();

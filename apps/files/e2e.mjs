@@ -145,7 +145,7 @@ try {
   // The one that is too large is said to be, and nothing of it was sent.
   await stage(ada).locator('[data-sending="too-big.bin"][data-failed]').waitFor();
   assert.equal(await row(ada, "too-big.bin").count(), 0);
-  const all = async (record, token = up.person(up.ada)) => (await up.ask(token, "GET", `tdata/${record}?$top=500&$select=${record === "Part" ? "file,n" : record === "Folder" ? "name,status,parent" : "name,status,parts,size,kind,folder,owner,bytes,text"}`, undefined, up.app)).rows;
+  const all = async (record, token = up.person(up.ada)) => (await up.ask(token, "GET", `tdata/${record}?$top=500&$select=${record === "Part" ? "file,n" : record === "Folder" ? "name,status,parent" : "name,status,parts,size,kind,folder,owner,bytes,text,changed_by"}`, undefined, up.app)).rows;
   const named = async (name) => (await all("File")).filter((r) => r.fields.name === name);
   assert.equal((await named("too-big.bin")).length, 0, "no record was made for a file that is too large");
   await shot(ada, "02-files");
@@ -516,7 +516,8 @@ try {
   await menu(dee, row(dee, "north.txt"));
   await pick(dee, "Bring back");
   await folder(ada, "Camp").waitFor();
-  assert.equal((await named("north.txt"))[0].fields.status, "Kept");
+  // The folder is put back first, and the file after it.
+  await until("the file being back", async () => (await named("north.txt"))[0].fields.status === "Kept");
   assert.equal((await all("Folder")).find((f) => f.id === campWas).fields.status, "Kept");
   await stage(dee).locator("#crumbs button", { hasText: "Files" }).click();
   await menu(dee, folder(dee, "Camp"));
@@ -535,20 +536,31 @@ try {
   await stage(cy).locator("#shown textarea").press("Control+s");
   await stage(cy).locator("#shown article h1", { hasText: "Plan" }).waitFor();
   assert.equal((await named("plan.md"))[0].fields.text, "# Plan\n\nLeave at six.\n", "what is written in the page is in the record, for an agent to read");
-  // What is being written is not lost to a change from elsewhere, and saving it is what stays.
+  // Two people write in it at once: what each changed is put together line by line, in the page and in the record.
+  const planId = (await named("plan.md"))[0].id;
   await stage(cy).locator("#v-edit").click();
   await stage(cy).locator("#shown textarea").fill("# Plan\n\nLeave at seven.\n");
-  up.fine(await up.move(up.person(up.ada), "File", (await named("plan.md"))[0].id, "rewrite", { text: "# Plan\n\nLeave at five.\n" }, up.app), "rewriting under the writer");
-  await until("the change from elsewhere being there", async () => (await named("plan.md"))[0].fields.text.includes("five"));
-  assert.equal(await stage(cy).locator("#shown textarea").inputValue(), "# Plan\n\nLeave at seven.\n");
-  // The writer is asked before theirs goes over what somebody else wrote. Saying no keeps both as they are.
-  cy.once("dialog", (asked) => asked.dismiss());
-  await stage(cy).locator("#v-save").click();
-  assert.equal(await stage(cy).locator("#shown textarea").inputValue(), "# Plan\n\nLeave at seven.\n");
-  assert.ok((await named("plan.md"))[0].fields.text.includes("five"));
-  cy.once("dialog", (asked) => asked.accept());
+  up.fine(await up.move(up.person(up.ada), "File", planId, "rewrite", { text: "# Plan for Friday\n\nLeave at six.\n" }, up.app), "rewriting under the writer");
+  await until("the other change being in what is typed", async () => (await stage(cy).locator("#shown textarea").inputValue()) === "# Plan for Friday\n\nLeave at seven.\n");
+  assert.ok(await stage(cy).locator("#viewer-about.told").isVisible(), "the writer is told that somebody else wrote in it");
   await stage(cy).locator("#v-save").click();
   await stage(cy).locator("#shown article p", { hasText: "seven" }).waitFor();
+  assert.equal((await named("plan.md"))[0].fields.text, "# Plan for Friday\n\nLeave at seven.\n");
+  assert.equal((await named("plan.md"))[0].fields.changed_by, (await named("plan.md"))[0].fields.owner);
+  // Where both changed the same line, both versions are kept, the writer's first, and nothing is saved until they
+  // have seen it.
+  await stage(cy).locator("#v-edit").click();
+  await stage(cy).locator("#shown textarea").fill("# Plan for Friday\n\nLeave at eight.\n");
+  up.fine(await up.move(up.person(up.ada), "File", planId, "rewrite", { text: "# Plan for Friday\n\nLeave at five.\n" }, up.app), "rewriting the same line under the writer");
+  await until("both versions of the line being in what is typed", async () => (await stage(cy).locator("#shown textarea").inputValue()) === "# Plan for Friday\n\nLeave at eight.\nLeave at five.\n");
+  assert.equal((await named("plan.md"))[0].fields.text, "# Plan for Friday\n\nLeave at five.\n", "nothing was written over what the other saved");
+  await stage(cy).locator("#shown textarea").fill("# Plan for Friday\n\nLeave at eight.\n");
+  await stage(cy).locator("#v-save").click();
+  await stage(cy).locator("#shown article p", { hasText: "eight" }).waitFor();
+  assert.equal((await named("plan.md"))[0].fields.text, "# Plan for Friday\n\nLeave at eight.\n");
+  // A rewrite that says which text it was written from is refused once that text is not the newest.
+  const stale = await up.move(up.person(up.ada), "File", planId, "rewrite", { text: "late", rev: 1 }, up.app);
+  assert.notEqual(stale.http, 200, "a rewrite from an old text is refused");
   await stage(cy).locator("#close").click();
   // Somebody else's note is not a participant's to write in, and a file of bytes is nobody's.
   await row(cy, "trip-notes.md").locator(".open").click();
@@ -778,6 +790,51 @@ try {
   rmSync(dropDir, { recursive: true, force: true });
   await dropper.close();
   step("files and folders dropped from the computer over the page land with their folders, once");
+
+  // ---- What is fetched only when it is asked for, and where a deleted file comes back to
+  await openFiles(cy);
+  await openFiles(dee);
+  const fetched = [];
+  cy.on("request", (request) => { if (request.url().includes("/$value")) fetched.push(request.url()); });
+  await stage(cy).locator("#picker").setInputFiles([{ name: "zz-film.mp4", mimeType: "video/mp4", buffer: randomBytes(700_000) }, { name: "zz-photo.heic", mimeType: "image/heic", buffer: randomBytes(40_000) }]);
+  await row(cy, "zz-film.mp4").waitFor();
+  await row(cy, "zz-photo.heic").waitFor();
+  await until("both being kept", async () => (await named("zz-film.mp4")).length + (await named("zz-photo.heic")).length === 2);
+  fetched.length = 0;
+  // A picture of a kind this browser does not draw is not fetched to find that out: its download is offered.
+  await row(cy, "zz-photo.heic").locator(".open").click();
+  await stage(cy).locator('#shown[data-as="none"]').getByRole("button", { name: "Download" }).waitFor();
+  // A video that is stepped onto is not fetched until it is asked to play.
+  await stage(cy).locator("#prev").click();
+  await stage(cy).locator("#viewer-name", { hasText: "zz-film.mp4" }).waitFor();
+  await stage(cy).locator("#shown .none button.primary").waitFor();
+  assert.equal(fetched.length, 0, "nothing of the picture or the video was fetched");
+  await stage(cy).locator("#shown .none button.primary").click();
+  await until("the video being fetched", () => fetched.length === 1);
+  await stage(cy).locator("#close").click();
+  // A file whose folder was removed says where it comes back to, to each person as it is for them.
+  await stage(dee).locator("#new-folder").click();
+  await stage(dee).locator("#ask-name").fill("Shed");
+  await stage(dee).locator("#ask-ok").click();
+  await folder(cy, "Shed").locator(".open").click();
+  await stage(cy).locator("#picker").setInputFiles([{ name: "tools.txt", mimeType: "text/plain", buffer: Buffer.from("spade\n") }]);
+  await row(cy, "tools.txt").waitFor();
+  await stage(cy).locator("#crumbs button", { hasText: "Files" }).click();
+  await menu(dee, folder(dee, "Shed"));
+  await pick(dee, "Remove folder");
+  await stage(dee).locator("#ask-also").check();
+  await stage(dee).locator("#ask-ok").click();
+  await stage(cy).locator("#trash-link").click();
+  assert.equal(await row(cy, "tools.txt").getAttribute("data-back"), "top", "a participant's file comes back to the top");
+  await stage(dee).locator("#trash-link").click();
+  assert.equal(await row(dee, "tools.txt").getAttribute("data-back"), "folder", "an editor's bringing it back brings the folder");
+  await menu(cy, row(cy, "tools.txt"));
+  await pick(cy, "Bring back");
+  await stage(cy).locator("#crumbs button", { hasText: "Files" }).click();
+  await row(cy, "tools.txt").waitFor();
+  assert.ok(await folder(cy, "Shed").count() === 0, "and the folder stays removed");
+  await stage(dee).locator("#crumbs button", { hasText: "Files" }).click();
+  step("a picture with no preview and a video that was not asked for are not fetched, and a deleted file says where it comes back to");
 
   // ---- A phone, in the dark
   const phone = await browserOf(await up.deviceLink(up.ada), { viewport: { width: 390, height: 780 }, colorScheme: "dark", hasTouch: true, isMobile: true });

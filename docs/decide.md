@@ -93,7 +93,10 @@ connection afterwards:
 - **Model for questions from apps** (`decideModel`): the model that provider asks.
 
 So a person who wants Jev, or Luna, or a chat model with no probabilities, says so once on their connection. A
-call may still name a `provider` or a `model` of its own, as Triage does for whoever types one in.
+call may still name a `provider` or a `model` of its own, as Triage does for whoever types one in. Its box
+offers the models the page can know of: the connection's own (`molten.agent.status()` gives `checked.model`) and
+the ones that have answered messages there. The shell does not hand a page the list of models a connection found,
+so any other name is typed.
 
 Measured for Molten in December 2026, on about a hundred made-up items and thirteen set-ups of models: on plain
 sorting and gating every one of them, chat models included, was right 97 to 100 times in a hundred, and on the
@@ -152,6 +155,11 @@ A provider that says it is asked too often is asked once more after a moment: a 
 `status: 429` for that (and `retryAfter` in seconds, if it knows), as `openrouter` does. Any other failure fails
 the call at once.
 
+Because the call is a run, it goes on when the page that asked is reloaded, and the page that comes back can
+find it: Triage keeps which message it is asking about for the browser tab (`molten.keep`), and after a reload
+looks among its person's runs in the thread `molten.decide` (`molten.agent.watch`) for the one about that
+message, waits for it and writes its answer down. It asks again only if there is no such run.
+
 Without a page it is the same run: `Run.ask` with that text, then read `reply`
 ([model-runs.md](model-runs.md#without-a-page)).
 
@@ -165,6 +173,7 @@ changes is still what the person's role lets them change.
 ## Checks
 
 `node --test runner/decide/` asks a stand-in provider. `node e2e/decide.mjs` runs Triage in a browser against the
-same stand-in, and with `MOLTEN_DECIDE_LIVE=1` against OpenRouter itself. The live run reads the key file in its
+same stand-in, and with `MOLTEN_DECIDE_LIVE=1` against OpenRouter itself. `node apps/triage/e2e.mjs` is Triage
+with two people and a slow stand-in: a reload while a message is asked about, and two who call at once. The live run reads the key file in its
 own process and spends a fraction of a cent, so it is for a person to run: an agent session that may not read key
 files cannot, and the stand-in run is all it has checked.

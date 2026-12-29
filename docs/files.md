@@ -18,19 +18,28 @@ place.
   folder. A phone's browser picks no folders. For somebody who does not keep the folders, the files all land in
   the folder that is open.
 - **Look** at a file by pressing it: pictures, text and Markdown, sound and video are shown in the page, and a
-  CSV as a table. A PDF opens in a tab of its own, because a browser shows none inside a sandboxed frame.
+  CSV as a table. A file comes whole, so one of some size shows how far it is. Sound or video that is stepped
+  onto with the arrows, or that a link led to, is fetched only when it is asked to play. A PDF opens in a tab of
+  its own with "Open in a new tab", because a browser shows none inside a sandboxed frame; a browser with no PDF
+  viewer of its own is offered the download. A picture of a kind that few browsers draw (a phone's HEIC, a TIFF)
+  says that it has no preview and offers its download, without being fetched first; Apple's browsers draw it.
   Anything else offers its download. A picture's mark in the list is a small one of it that is kept with the
   file, so a list of pictures downloads none of them.
 - **Write**: New note makes a small text file and opens it to be written in, and Edit does the same for any small
-  text file that is yours to change. Ctrl+S or Cmd+S saves. A name with no ending gets `.md`. Saving over what
-  somebody else wrote meanwhile asks first. A note has up to 32,000 characters.
+  text file that is yours to change. Ctrl+S or Cmd+S saves. A name with no ending gets `.md`. Two people can
+  write in one note: what the other saved is put into what is typed, line by line, and the foot of the file says
+  who it was. Where both changed the same line, both versions are kept, the writer's own first, and that is said
+  with the line, to be tidied before saving. Nothing is saved over what somebody else wrote. A note has up to
+  32,000 characters.
 - **Organise**: folders in folders, rename, move, delete. A file is also moved by dragging it onto a folder. Find
   looks in file names across every folder, and in what notes and small text files say. Two files in a folder do
   not share a name: a file added under a taken name becomes `notes (2).md`, and a rename or move onto a taken
   name is refused where it is asked. A name has no slash in it. The page sees to this, not the app, so an agent's
   moves can still make two of a name.
 - **Several at once**: Select chooses files, to Move, Delete, Bring back or Download them together. Several files
-  download as one zip, and so does a folder ("Download as a zip"), with its folders in it.
+  download as one zip, and so does a folder ("Download as a zip"), with its folders in it. The zip is put
+  together from the files as the browser has them, one in the page's memory at a time, and can be up to 400 MB,
+  or 100 MB on a phone: more than that is said, with how much it is, before anything is fetched.
 - **Remove a folder**: an empty one just goes. One with things in it asks first. By default what is in it moves up
   one level, and a checkbox deletes the files in it as well, which puts them in Deleted. Either way Undo puts the
   same folder back with what was in it.
@@ -48,7 +57,8 @@ place.
 Deleting takes a file out of sight and keeps all of it. Whoever deleted it can undo that at once, and whoever may
 delete a file opens it, downloads it or brings it back from "Deleted" for 30 days; each file there says how many
 days it has left. Bringing a file back puts it in the folder it was in, and puts back the folders that were
-removed since (for an editor or an admin; for a participant it lands at the top). A folder that comes back where
+removed since (for an editor or an admin; for a participant it lands at the top). A file whose folder was removed
+says which of the two it will be, in its row, before anything is pressed. A folder that comes back where
 another of its name was made meanwhile becomes `Trip (2)`.
 
 After its 30 days a deleted file goes for good by itself. An editor or an admin can do that sooner: "Delete for
@@ -75,7 +85,9 @@ Files are records, so an agent with the node's tools reads and writes them as wh
   type and has no ending the page knows is stored this way too when it is valid UTF-8.
 - `File.write { name, folder, kind, text }` makes such a file, under an id of the agent's choosing.
   `File.rewrite { text }` changes what one says. `rename`, `move_to { folder }`, `trash` and `restore` are as for
-  people.
+  people. A file counts its rewrites in `rev` and names who made the last in `changed_by`. `rewrite { text, rev }`
+  with the `rev` the new text was written from is refused if the file was rewritten since, which is how the page
+  keeps two writers from saving over each other; without `rev` it replaces whatever is there.
 - `File.purge {}` deletes a deleted file for good (editors and admins): it becomes `Gone`, with no `bytes`, an
   empty `text` and `small`, and a `size` of 0. The app makes `lapse` itself when a file's 30 days are over, to
   the same end. `File.age {}` gives a file that was deleted before files had those days its 30 days from now; the

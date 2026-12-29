@@ -1,0 +1,13 @@
+name: Set up
+description: Blood and Node as mise.toml pins them, what the kernel is built with, and the browser of the end-to-end checks
+runs:
+  using: composite
+  steps:
+    - uses: jdx/mise-action@52c224d3fd1306f28093070a2459b5ad26d3fcf7 # v5.8.0
+    - if: runner.os == 'Linux'
+      shell: bash
+      run: sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends clang lld llvm
+    - shell: bash
+      run: npm ci --silent
+    - shell: bash
+      run: npx playwright install ${{ runner.os == 'Linux' && '--with-deps' || '' }} --only-shell chromium

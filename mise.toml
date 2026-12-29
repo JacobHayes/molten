@@ -4,44 +4,53 @@
 blood = "0.0.25"
 node = "26"
 
-[env]
-MOLTEN_KERNEL_REPO = "https://github.com/JacobHayes/temper-blood.git"
-# `molten` plus sessions, role tokens and sandboxed pages in the gateway. scripts/kernel.commit names the commit
-# that is built and run; `mise run kernel-bump` moves it to the head of this branch.
-MOLTEN_KERNEL_REF = "molten-gateway"
+# Whoever runs an install uses `bin/molten`, which needs none of this file but the versions above. These tasks are
+# for working on Molten, and say what they have in common with it by calling it.
+[tasks.setup]
+description = "What this checkout needs before it can start: the packages and the kernel, if either is behind"
+run = "node bin/molten setup"
 
 [tasks.kernel]
-description = "Build the kernel binaries at the commit in scripts/kernel.commit into .molten/kernel/"
-run = "scripts/kernel.sh"
+description = "Build the kernel at the commit in scripts/kernel.commit into .molten/kernel/"
+run = "node bin/molten kernel build"
 
 [tasks.kernel-bump]
 description = "Move scripts/kernel.commit to the head of the kernel's branch and build it (commit the file once the checks pass)"
-run = "scripts/kernel.sh bump"
+run = "node bin/molten kernel bump"
 
 [tasks.dev]
-description = "Run Molten on 127.0.0.1: node, gateway, MCP connector, steward, runner and tender, with data under .molten/data"
-depends = ["kernel"]
-run = ["npm ci --silent", "node scripts/dev.mjs"]
+description = "Run Molten on 127.0.0.1, with data under .molten/data"
+depends = ["setup"]
+run = "node bin/molten serve"
 
 [tasks.owner-link]
-description = "Print a one-time link that signs a browser in as the install's owner, whose other browsers stay signed in. Molten has to be running"
-run = "node scripts/dev.mjs owner-link"
+description = "`molten owner-link`"
+run = "node bin/molten owner-link"
 
 [tasks.token]
-description = "Print a token for an agent that builds apps (stands in for the runner)"
-run = "node scripts/dev.mjs token"
+description = "`molten token`"
+run = "node bin/molten token"
 
 [tasks.test]
 description = "Behavioural tests of the system automaton, against a real node"
-depends = ["kernel"]
-run = "node --test --test-concurrency=1 system/ runner/ steward/ apps/"
+depends = ["setup"]
+run = "node --test --test-concurrency=1 system/ runner/ steward/ cli/ release/ apps/"
 
 [tasks.e2e]
 description = "End to end, headless: fresh install, two people, one app"
-depends = ["kernel"]
-run = ["npm ci --silent", "node e2e/e2e.mjs", "node e2e/boot.mjs", "node e2e/feedback.mjs", "node apps/agent/e2e.mjs", "node apps/notify/e2e.mjs", "node apps/files/e2e.mjs", "node apps/requests/e2e.mjs", "node e2e/starters.mjs", "node e2e/decide.mjs", "node e2e/automations.mjs", "node apps/machines/e2e.mjs", "node apps/triage/e2e.mjs"]
+depends = ["setup"]
+run = ["node e2e/e2e.mjs", "node e2e/boot.mjs", "node e2e/feedback.mjs", "node apps/agent/e2e.mjs", "node apps/notify/e2e.mjs", "node apps/files/e2e.mjs", "node apps/requests/e2e.mjs", "node e2e/starters.mjs", "node e2e/decide.mjs", "node e2e/automations.mjs", "node apps/machines/e2e.mjs", "node apps/triage/e2e.mjs", "node e2e/binary.mjs"]
 
 [tasks.page]
 description = "A page for the owner on what is new and how to try it, with pictures and recordings of the real screens, into MOLTEN_PAGE_DIR"
-depends = ["kernel"]
-run = ["npm ci --silent", "node e2e/page.mjs"]
+depends = ["setup"]
+run = "node e2e/page.mjs"
+
+[tasks.binary]
+description = "The `molten` binary for this machine, into .molten/bin/molten"
+depends = ["setup"]
+run = "node release/build.mjs"
+
+[tasks.release]
+description = "What a release has for the systems this computer builds for, into .molten/release/. `-- --version 0.1.0` says which, and only `-- --publish` sends it to GitHub. A tag that is pushed does all of it there"
+run = ["npm ci --silent", "node release/release.mjs"]

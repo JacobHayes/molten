@@ -456,8 +456,7 @@ try {
   await machines.getByRole("button", { name: "Get its command" }).click();
   const field = machines.getByLabel("Command to run on the machine");
   const command = secret(await until("the command", async () => (await field.inputValue().catch(() => "")) || null));
-  const [fetchLine, joinLine] = command.split("\n");
-  const [, address, code] = joinLine.match(/join (\S+) (\S+)/);
+  const [, address, code] = command.match(/join (\S+) (\S+)/);
   // The command holds a code that the program trades for its key, once. Neither is for a picture.
   secret(code);
   secret(code.split(".")[0]);
@@ -465,9 +464,9 @@ try {
   // The command holds a one-time code, so it is covered.
   await snap(ada, "machine-command", { mask: [field] });
   await machines.getByRole("button", { name: "Done" }).click();
-  // The program comes from Molten itself, as the command's first line fetches it, and is started as a person would.
+  // The program comes from Molten itself, and is started with the Node that is here.
   const programFile = join(scratch, "molten-machine.mjs");
-  const fetched = await fetch(fetchLine.match(/(https?:\S+)/)[1]);
+  const fetched = await fetch(`${address}/apps/molten/ui/molten-machine.mjs`);
   if (!fetched.ok) throw new Error(`Molten did not serve the machine's program: ${fetched.status}`);
   writeFileSync(programFile, await fetched.text());
   const folder = join(scratch, "project");

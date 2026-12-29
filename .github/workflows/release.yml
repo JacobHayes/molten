@@ -1,0 +1,86 @@
+# A tag v<version> becomes a release: each system is built and tried on a runner of its own, and all of them together
+# are published. Started by hand it does the same up to the publishing, and what would be published is an artifact.
+name: Release
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: What the binaries say they are. One that comes before every release, if left out
+        default: ""
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: linux-x64, on: ubuntu-24.04 }
+          - { platform: linux-arm64, on: ubuntu-24.04-arm }
+          - { platform: darwin-arm64, on: macos-15 }
+    name: ${{ matrix.platform }}
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { fetch-depth: 0 }
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .molten/release/kernel
+            .molten/release/sysroot
+            .molten/release/fetched
+          key: release-${{ matrix.platform }}-${{ hashFiles('scripts/kernel.commit', 'release/*') }}
+      - uses: ./.github/actions/setup
+      - name: Build
+        env:
+          VERSION: ${{ inputs.version }}
+        run: mise run release -- --only ${{ matrix.platform }} ${VERSION:+--version "$VERSION"}
+      - name: Try it
+        run: |
+          gunzip -c .molten/release/v*/molten-${{ matrix.platform }}.gz > "$RUNNER_TEMP/molten"
+          chmod +x "$RUNNER_TEMP/molten"
+          MOLTEN_BINARY="$RUNNER_TEMP/molten" mise exec -- node e2e/binary.mjs
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: molten-${{ matrix.platform }}
+          path: .molten/release/v*/molten-*.gz
+          compression-level: 0
+          retention-days: 3
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { fetch-depth: 0 }
+      - uses: jdx/mise-action@52c224d3fd1306f28093070a2459b5ad26d3fcf7 # v5.8.0
+        with: { install_args: node }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: built
+          pattern: molten-*
+          merge-multiple: true
+      - name: Put it together, and publish it for a tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ github.ref_type == 'tag' && github.ref_name || inputs.version }}
+        run: |
+          VERSION=${VERSION#v}
+          VERSION=${VERSION:-0.0.0-$(git rev-parse --short=10 HEAD)}
+          mkdir -p ".molten/release/v$VERSION"
+          find built -name 'molten-*.gz' -exec mv {} ".molten/release/v$VERSION/" ';'
+          rm -r built
+          mise run release -- --version "$VERSION" ${{ github.ref_type == 'tag' && '--publish' || '--together' }}
+          cat ".molten/release/v$VERSION.md" >> "$GITHUB_STEP_SUMMARY"
+      - if: github.ref_type != 'tag'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: .molten/release/v*
+          compression-level: 0
+          retention-days: 3

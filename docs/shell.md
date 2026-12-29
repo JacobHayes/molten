@@ -24,7 +24,7 @@ So the shell keeps only what a page could not be trusted with, and what has to b
   were in, they are in it no more (an admin took them out, or they left on another device), or they were never in
   one. It goes by what this browser last showed them, since a forge's record is no longer theirs to read. In the
   last case the browser is one that Molten does not know, whoever holds it, so the screen says each way in (a device
-  link, an invite, `mise run owner-link` on the machine) and takes a link that is pasted. The screen carries which
+  link, an invite, `molten owner-link` on the machine) and takes a link that is pasted. The screen carries which
   it is as `data-nowhere` (`left`, `removed` or `new`).
 - **What waits for a yes.** Saying yes makes a move as you, so no page may draw the question or press the button.
 - **Settings** (`#/f/<forge>/-/settings`, for everyone): your provider connections, which one pays for your next
@@ -46,12 +46,14 @@ So the shell keeps only what a page could not be trusted with, and what has to b
 ## How it opens
 
 `scripts/shell.mjs` builds `shell/` into the `shell` folder of Molten's data at every start, and the gateway serves
-that. There is no step to run by hand: change a file, start `mise run dev` again, reload.
+that. A released binary has it built already. There is no step to run by hand: change a file, start Molten again, reload.
 
 - **One script and one stylesheet**, named after what is in them, under `assets/` with the fonts. The gateway has a
   browser keep those for good, so a second visit fetches none of them. `index.html` is small and asked for anew each
   time, so nobody is left on an old shell. `bridge.js`, `page.css`, `vendor/mermaid.min.js` and
-  `molten-machine.mjs` are at fixed addresses, which app pages and people use.
+  `molten-machine.mjs` are at fixed addresses, which app pages and people use. So are `install.sh`, which installs the
+  `molten` binary, `machine.json`, which says how this Molten talks to machines, and, where Molten runs from a binary,
+  `bin/molten-<system>.gz` ([`cli/offer.mjs`](../cli/offer.mjs)).
 - **The frame first.** `index.html` has in it what draws the bar, with the forge's name and a place for each of its
   apps as this browser last had them (`early.css`, `js/early.js`). It also asks at once who this browser is, for the
   forge, and for each app's token and pages, while the script is still on its way. The shell takes those answers

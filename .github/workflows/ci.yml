@@ -1,0 +1,27 @@
+name: Checks
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  checks:
+    strategy:
+      fail-fast: false
+      matrix:
+        what: [test, e2e]
+    name: ${{ matrix.what }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .molten/kernel
+          key: kernel-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/kernel.commit', 'scripts/kernel.sh') }}
+      - uses: ./.github/actions/setup
+      - run: mise run ${{ matrix.what }}

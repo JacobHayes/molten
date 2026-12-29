@@ -67,7 +67,10 @@ answers a permission request with yes only for Molten's tools. Each agent's own 
   can find out whether a file on the host holds a given line. For that reason `codex` is not enabled by default.
 - **Any ACP agent**: nothing can be switched off from here, so it is not enabled by default.
 
-The adapters are pinned in `package.json`. Each brings its agent's own binary, which `executable` overrides.
+The adapters are pinned in `package.json`. Each brings its agent's own binary, which `executable` overrides. A
+released `molten` has neither agent in it: it uses the `claude` or `codex` that is on its PATH. The adapter of
+Claude Code may not be passed on by others, so it is fetched from npm the first time it is wanted, by the checksums in
+`package-lock.json` (`fetched-adapter.mjs`), and kept in Molten's cache.
 
 ## Sign in with ChatGPT
 

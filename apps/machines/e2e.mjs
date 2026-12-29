@@ -93,7 +93,7 @@ try {
   // ---- Attaching: the shell asks, the page shows a command once
   const asks = [];
   const shown = (page) => until("the command", async () => (await app(page).getByLabel("Command to run on the machine").inputValue()) || null);
-  const parts = (command) => { const [fetchLine, joinLine] = command.split("\n"); const [, address, code] = joinLine.match(/join (\S+) (\S+)/); return { fetchLine, address, code }; };
+  const parts = (command) => { const [, address, code] = command.match(/join (\S+) (\S+)/); return { address, code }; };
   // A command holds the key itself (`mm1.…`), or a code that is traded for it once (`<code>.<machine>`).
   const holdsKey = (code) => code.startsWith("mm1.");
   const redeem = (code) => fetch(`${stack.url.gateway}/auth/redeem`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code: code.split(".")[0] }) });
@@ -138,7 +138,7 @@ try {
   const row = app(ada).locator('#hosts li[data-host="Build box"][data-status="Offered"]');
   await row.getByRole("button", { name: "New command for Build box" }).click();
   const command = await shown(ada);
-  const { fetchLine, address, code } = parts(command);
+  const { address, code } = parts(command);
   assert.notEqual(code, parts(lost).code, "a new command is another");
   assert.ok(!holdsKey(code), "the shell gives a code, so the command holds no key");
   // Whoever finds the lost command has a key that is good for nothing.
@@ -146,9 +146,9 @@ try {
   await until("the old key taken back", async () => (await takes(lostKey)) === 401);
   if (!holdsKey(code)) assert.ok(!command.includes(lostKey.split(".")[0]) && command.length < 400, `a command with a code holds no key and is short (${command.length} characters)`);
 
-  // The program comes from Molten itself, as the command's first line fetches it.
-  const from = fetchLine.match(/(https?:\S+)/)[1];
-  const fetched = await fetch(from);
+  // The command fetches `install.sh` from Molten, which e2e/binary.mjs runs. Here it is the program with Node, from there too.
+  assert.equal((await fetch(command.match(/(https?:\S+)/)[1])).status, 200, "Molten serves what the command fetches");
+  const fetched = await fetch(`${address}/apps/molten/ui/molten-machine.mjs`);
   assert.equal(fetched.status, 200, "Molten serves the machine's program");
   const programFile = join(scratch, "molten-machine.mjs");
   writeFileSync(programFile, await fetched.text());
@@ -487,7 +487,7 @@ try {
   const anew = parts(await shown(ada));
   assert.ok((await shown(ada)).includes(`--folder ${folder}`), "a new command offers the folders the machine had");
   await until("the old key taken back", async () => (await takes(oldKey)) === 401);
-  box = program([programFile, ...(await shown(ada)).split("\n")[1].split(" ").slice(2)]);
+  box = program([programFile, ...(await shown(ada)).split(" -- machine ")[1].split(" ")]);
   await app(ada).locator('#hosts li[data-host="Build box"][data-status="Live"]').waitFor();
   await run(ada, "Command", "echo with a new key");
   await job(ada, "echo with a new key", "Done").waitFor();

@@ -1,0 +1,149 @@
+// The `molten` binary on a computer that has nothing of ours: an empty home, and a PATH with neither Node nor mise.
+//
+//   It serves a stack. Its link makes an owner of a browser, who opens an app. `molten owner-link` finds the running
+//   install by itself and signs a second browser in. Another empty home gets the binary from the server with one
+//   line, joins as a machine and passes the run that every machine passes. What there is to say about the install is
+//   said, a copy of its records is taken, and the same binary rehearses on them. Then everything is stopped, and
+//   nothing it started is left.
+//
+//   node e2e/binary.mjs      builds one first. MOLTEN_BINARY names one that is there. Ports as in e2e/e2e.mjs
+//
+// With MOLTEN_E2E_SSH a computer that ssh reaches (a Mac, for one) joins as well, through a tunnel, from a folder of
+// its own that is taken away again. If it is another system, MOLTEN_BINARIES has the folder with its binary:
+//
+//   mise run release -- --version 0.1.0
+//   cd .molten/release/v0.1.0 && gunzip -k molten-linux-x64.gz && chmod +x molten-linux-x64 && cd -
+//   MOLTEN_BINARY=.molten/release/v0.1.0/molten-linux-x64 MOLTEN_BINARIES=$PWD/.molten/release/v0.1.0 MOLTEN_E2E_SSH=jrh-mini node e2e/binary.mjs
+import assert from "node:assert/strict";
+import { execFile, execFileSync, spawn } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { chromium } from "playwright";
+import { buildBinary } from "../release/build.mjs";
+import { open } from "./lib.mjs";
+import { machineRun } from "./machine-run.mjs";
+
+const port = Number(process.env.MOLTEN_E2E_PORT ?? 18050);
+const step = (text) => console.log(`ok  ${text}`);
+const dir = mkdtempSync(join(tmpdir(), "molten-binary-"));
+const PATH = "/usr/bin:/bin";
+const far = process.env.MOLTEN_E2E_SSH;
+for (const name of ["node", "mise"]) for (const at of PATH.split(":")) assert.ok(!existsSync(join(at, name)), `${name} is in ${at}, so this would show nothing`);
+
+const home = (name) => { const at = join(dir, name); mkdirSync(at, { recursive: true }); return { HOME: at, PATH }; };
+const children = [];
+/** Start a program that stays, and answer with it once it has said something. */
+function start(command, args, env, awaited, ms = 60_000) {
+  const child = spawn(command, args, { env, cwd: env.HOME, stdio: ["ignore", "pipe", "pipe"] });
+  children.push(child);
+  const it = { child, text: "", ended: new Promise((done) => child.once("exit", done)) };
+  return new Promise((done, failed) => {
+    const late = setTimeout(() => failed(new Error(`${command} did not say ${awaited}: ${it.text}`)), ms);
+    const hear = (chunk) => { it.text += chunk; if (awaited.test(it.text)) { clearTimeout(late); done(it); } };
+    child.stdout.on("data", hear);
+    child.stderr.on("data", hear);
+    child.once("exit", (code) => { clearTimeout(late); failed(new Error(`${command} ended (${code}): ${it.text}`)); });
+  });
+}
+const end = async ({ child, ended }) => { child.kill("SIGTERM"); await ended; };
+const once = (command, args, env) => new Promise((done) => execFile(command, args, { env, cwd: env.HOME, encoding: "utf8", timeout: 240_000 }, (error, out, err) => done({ code: error ? error.code : 0, out, err })));
+
+let browser;
+try {
+  const server = { ...home("server"), ...(process.env.MOLTEN_BINARIES ? { MOLTEN_BINARIES: resolve(process.env.MOLTEN_BINARIES) } : {}) };
+  const binary = join(server.HOME, "Downloads/molten");
+  if (process.env.MOLTEN_BINARY) { mkdirSync(join(server.HOME, "Downloads")); await once("/bin/cp", [resolve(process.env.MOLTEN_BINARY), binary], server); }
+  else await buildBinary({ out: binary, level: 6 });
+  const molten = (...args) => once(binary, args, server);
+
+  let stack = await start(binary, ["serve", "--port", String(port)], server, /#claim=\w+/);
+  const link = stack.text.match(/https?:\S+#claim=\w+/)[0];
+  const at = new URL(link).origin;
+  assert.ok(existsSync(join(server.HOME, ".local/share/molten/gateway.key")), "the records are where a service of this user has them");
+  const version = JSON.parse((await molten("version", "--json")).out);
+  assert.equal(version.kernel, readFileSync(new URL("../scripts/kernel.commit", import.meta.url), "utf8").trim());
+  step("the binary serves a stack where there is no Node, no mise and no checkout");
+
+  browser = await chromium.launch();
+  const person = async () => { const page = await (await browser.newContext({ viewport: { width: 1180, height: 820 } })).newPage(); page.on("dialog", (dialog) => dialog.accept()); page.setDefaultTimeout(20_000); return page; };
+  const ada = await person();
+  await ada.goto(link);
+  await ada.getByLabel("Your name").fill("Ada");
+  await ada.getByLabel("Your first forge").fill("Workshop");
+  await ada.getByRole("button", { name: "Set up" }).click();
+  await ada.locator(".person", { hasText: "Ada" }).waitFor();
+  const forge = new URL(ada.url()).hash.split("/")[2];
+  await open(ada, "manage", "apps");
+  await ada.locator('[data-template="notes"]').getByRole("button", { name: "Install Notes" }).click();
+  await ada.locator('[data-template="notes"][data-state="installed"]').waitFor();
+  await open(ada);
+  await ada.locator(`[data-app="notes_${forge}"]`).getByRole("link", { name: "Open" }).click();
+  await ada.frameLocator("main.stage iframe").getByRole("button").first().waitFor();
+  step("its link makes an owner of a browser, who installs an app and opens it");
+
+  const again = (await molten("owner-link")).out.match(/https?:\S+#device=\S+/)[0];
+  const other = await person();
+  await other.goto(again);
+  await other.locator(".person", { hasText: "Ada" }).waitFor();
+  const said = JSON.parse((await molten("status", "--json")).out);
+  assert.equal(said.owner.name, "Ada");
+  assert.ok(said.processes.every((one) => one.answers), JSON.stringify(said.processes));
+  const found = JSON.parse((await molten("doctor", "--json")).out);
+  assert.deepEqual(found.filter((one) => one.state === "fail"), []);
+  step("owner-link, status and doctor find the running install by themselves, and the link signs a second browser in");
+
+  // Another computer, which gets all it needs from the server with one line.
+  const joining = home("machine");
+  const folder = join(joining.HOME, "project");
+  mkdirSync(folder);
+  writeFileSync(join(joining.HOME, "outside.txt"), "not the workspace's\n");
+  for (let i = 0; (await fetch(`${at}/apps/molten/ui/bin/molten-${version.platform}.gz`, { method: "GET" })).status !== 200; i++) { assert.ok(i < 60, "the server offers its own binary"); await new Promise((r) => setTimeout(r, 500)); }
+  await machineRun({ page: ada, forge, folder, title: "Bare box", start: async ({ address, code }) => {
+    const program = await start("/bin/sh", ["-c", `curl -fsSL ${address}/apps/molten/ui/install.sh | sh -s -- machine join ${address} ${code} --folder ${folder}`], joining, /Bare box: joined/);
+    const lock = readdirSync(join(joining.HOME, ".config/molten-machine")).find((name) => name.endsWith(".lock"));
+    // The shell that was typed into waits for the program, so it is the program that is told to end.
+    const { pid } = JSON.parse(readFileSync(join(joining.HOME, ".config/molten-machine", lock), "utf8"));
+    return { stop: async () => { process.kill(pid, "SIGTERM"); await program.ended; } };
+  } });
+  const theirs = JSON.parse((await once(join(joining.HOME, ".local/bin/molten"), ["version", "--json"], joining)).out);
+  assert.deepEqual(theirs, version, "the machine has the version of its server");
+  step("an empty computer gets the binary from the server with one line, joins as a machine and passes the run that every machine passes");
+
+  if (far) {
+    const ssh = (...args) => execFileSync("ssh", ["-o", "BatchMode=yes", ...args], { encoding: "utf8" }).trim();
+    const there = ssh(far, "mktemp -d ~/.molten-e2e.XXXXXX");
+    try {
+      const bare = `env -i HOME=${there} PATH=${PATH}:/usr/sbin`;
+      ssh(far, `mkdir ${there}/project && echo outside > ${there}/outside.txt`);
+      await machineRun({ page: ada, forge, folder: `${there}/project`, title: "Far away", ms: 60_000, start: async ({ code }) => {
+        const address = `http://127.0.0.1:${port}`;
+        const line = `curl -fsSL ${address}/apps/molten/ui/install.sh | sh -s -- machine join ${address} ${code} --folder ${there}/project`;
+        const program = await start("ssh", ["-o", "BatchMode=yes", "-o", "ExitOnForwardFailure=yes", "-R", `${port}:127.0.0.1:${port}`, far, `${bare} sh -c '${line}'`], { ...process.env }, /Far away: joined/, 180_000);
+        return { stop: async () => { ssh(far, `kill $(sed 's/.*"pid":\\([0-9]*\\).*/\\1/' ${there}/.config/molten-machine/*.lock)`); await program.ended; } };
+      } });
+      const its = JSON.parse(ssh(far, `${bare} ${there}/.local/bin/molten version --json`));
+      assert.equal(its.molten, version.molten);
+      step(`${far} (${its.platform}) gets its own binary from the server through a tunnel, joins and passes the same run`);
+      assert.equal(ssh(far, `ps -axo pid,args | grep -F ${there} | grep -v grep || true`), "", "nothing is left running there");
+    } finally { ssh(far, `rm -rf ${there}`); }
+  }
+
+  const copy = join(server.HOME, "copy");
+  assert.equal((await molten("backup", copy)).code, 0);
+  await end(stack);
+  const rehearsed = await molten("rehearse", "--json", "--port", String(port));
+  assert.deepEqual(JSON.parse(rehearsed.out).trouble, []);
+  stack = await start(binary, ["serve", "--data", copy, "--port", String(port)], server, /the node itself is at/);
+  assert.equal(JSON.parse((await molten("status", "--json")).out).owner.name, "Ada");
+  await end(stack);
+  step("a copy is taken while it runs, the same binary rehearses on the records, and serves from the copy");
+
+  const left = (await once("/bin/ps", ["-eo", "args"], server)).out.split("\n").filter((line) => line.includes(dir));
+  assert.deepEqual(left.filter((line) => !line.startsWith("/bin/ps")), [], "nothing it started is left");
+} finally {
+  await browser?.close();
+  for (const child of children) if (child.exitCode === null) child.kill("SIGTERM");
+  await Promise.all(children.map((child) => child.exitCode ?? child.signalCode ?? new Promise((done) => child.once("exit", done))));
+  rmSync(dir, { recursive: true, force: true });
+}

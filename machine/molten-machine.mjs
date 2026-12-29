@@ -39,6 +39,12 @@ import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 
 export const VERSION = "0.5";
+/**
+ * The number of the way a machine and the Machines app talk: the code and what it is traded for, the moves below with
+ * their inputs, and what this program sends when. It goes up when a program of the old number would not work any more.
+ * Whatever is a machine in place of this program keeps to it, and passes `e2e/machine-run.mjs`.
+ */
+export const PROTOCOL = 1;
 /** How much of a command's output, or of a file, goes back: the automaton keeps records small. */
 const KEEP_BYTES = 8000;
 /** The moves a machine's key is for. The Machines page asks for a key that is held to these. */
@@ -511,15 +517,23 @@ export function startMachine(config, { log = (line) => console.log(`${stamp()} $
       await halt("The machine's program was stopped while this ran.");
       await move("Host", config.host, "leave").catch(() => null);
       finish();
-      if (!quietly) log(`${config.title}: stopped.${status === null ? "" : ` Start it again with: node ${here()} run`}`);
+      if (!quietly) log(`${config.title}: stopped.${status === null ? "" : ` Start it again with: ${again("run")}`}`);
     },
   };
 }
 
 // ---- What is kept on this computer
 
+/**
+ * How this program is called where it is not a file of its own: in the `molten` binary (cli/machine.mjs). `words` is
+ * what a person types before `run`, `program` what `ps` shows of it, and `args` what starts it, for the service.
+ */
+let part = null;
+const again = (rest) => (part ? `${part.words} ${rest}` : `node ${here()} ${rest}`);
+
 /** This program's own file as somebody would type it from anywhere: from their home if it is in there. */
 function place() {
+  if (part) return part.words;
   const file = fileURLToPath(import.meta.url);
   const mine = resolve(homedir());
   return file.startsWith(`${mine}${sep}`) ? `~/${file.slice(mine.length + 1)}` : file;
@@ -543,7 +557,7 @@ const START = 'n=$0; like=$1; shift; if [ ! -x "$n" ]; then IFS=; n=$(ls -tL $li
 export const starting = (node, args) => ["/bin/sh", "-c", START, node, node.replace(/^(.*\/)[^/]*\d+\.\d+[^/]*(?=\/)/, "$1*"), ...args];
 /** The file that tells this system to keep `run` going, and what is in it. Null where this program knows no way. */
 export function serviceFile({ platform = process.platform, node = process.execPath, program = fileURLToPath(import.meta.url), name = SERVICE, kept = process.env.MOLTEN_MACHINE_HOME, path = process.env.PATH ?? "" } = {}) {
-  const args = starting(node, [program, "run", "--service"]);
+  const args = part ? [...part.args, "run", "--service"] : starting(node, [program, "run", "--service"]);
   if (platform === "linux") {
     // systemd takes `%` for itself in every line, and `$` in the command.
     const said = (text) => `"${text.replaceAll("\\", "\\\\").replaceAll('"', '\\"').replaceAll("%", "%%")}"`;
@@ -596,7 +610,7 @@ async function service(off) {
     rmSync(file.path, { force: true });
     if (!linux) rmSync(join(home(), "service.log"), { force: true });
     if (linux) quietly("systemctl", ["--user", "daemon-reload"]);
-    console.log(`The service is gone. What was joined from here is still kept: node ${here()} run starts it by hand.`);
+    console.log(`The service is gone. What was joined from here is still kept: ${again("run")} starts it by hand.`);
     return false;
   }
   if (saved().length === 0) throw new Error("Nothing was joined from here yet. Use `join` with the address and code from the Machines app first.");
@@ -632,7 +646,7 @@ async function service(off) {
     console.log(`  What it says:  tail -f ${join(home(), "service.log")}`);
     console.log(`  It runs while ${userInfo().username} is signed in at this Mac's screen: signing out ends it, and signing in starts it again.`);
   }
-  console.log(`  To take it away:  node ${here()} service off`);
+  console.log(`  To take it away:  ${again("service off")}`);
   return started;
 }
 
@@ -676,7 +690,7 @@ function hold(host, service = false) {
   if (mine.has(host)) return null;
   mkdirSync(home(), { recursive: true, mode: 0o700 });
   const beside = `${lockOf(host)}.${process.pid}`;
-  writeFileSync(beside, JSON.stringify({ pid: process.pid, service, program: basename(fileURLToPath(import.meta.url)) }), { mode: 0o600 });
+  writeFileSync(beside, JSON.stringify({ pid: process.pid, service, program: part?.program ?? basename(fileURLToPath(import.meta.url)) }), { mode: 0o600 });
   try {
     for (;;) {
       // A link is made whole or not at all, and only where there is none. Not every file system has links.
@@ -711,25 +725,27 @@ function options(args) {
   return out;
 }
 
-const USAGE = `molten-machine ${VERSION}: attach this computer to a Molten forge.
+const usage = (us = part?.words ?? "node molten-machine.mjs") => `molten-machine ${VERSION}: attach this computer to a Molten forge.
 
-  node molten-machine.mjs join <address> <code> [--folder <path>]... [--name <name>] [--timeout <seconds>] [--service]
-  node molten-machine.mjs run
-  node molten-machine.mjs service [off]
-  node molten-machine.mjs list
-  node molten-machine.mjs forget <id>
+  ${us} join <address> <code> [--folder <path>]... [--name <name>] [--timeout <seconds>] [--service]
+  ${us} run
+  ${us} service [off]
+  ${us} list
+  ${us} forget <id>
 
 The address and the code come from the Machines app ("Attach a machine"). Without --folder the folder you are in
 is offered. \`service\` keeps \`run\` going as a service of this user, so the machine comes back after a restart, and
 --service does that at once. Where the service is installed already, \`join\` gives it the new key. A command runs as ${userInfo().username} and can reach everything that user can: a folder is where it
 starts, not a fence.`;
 
-async function main(args) {
+/** What a person asks of this program. `as` is given where it is part of another one: `part` above. */
+export async function main(args, as = null) {
+  part = as;
   const [command, ...more] = args;
   const said = options(more);
   if (command === "join") {
     const [url, code] = said.rest;
-    if (!url || !code) throw new Error(USAGE);
+    if (!url || !code) throw new Error(usage());
     const folders = (said.folders.length > 0 ? said.folders : [process.cwd()]).map((path) => {
       // A folder that is named from the home folder, where the shell was kept from saying which that is.
       const full = resolve(path === "~" || path.startsWith("~/") ? join(homedir(), path.slice(1)) : path);
@@ -759,8 +775,8 @@ async function main(args) {
       if (await taken(config, `The program that is running here already (process ${other.pid})`)) return;
     }
     return serve({ configs: [config], joined: (now) => {
-      console.log(`Kept in ${fileOf(now.host)}. Next time: node ${here()} run`);
-      if (serviceFile() && !existsSync(serviceFile().path)) console.log(`To have it come back after a restart of this computer: node ${here()} service`);
+      console.log(`Kept in ${fileOf(now.host)}. Next time: ${again("run")}`);
+      if (serviceFile() && !existsSync(serviceFile().path)) console.log(`To have it come back after a restart of this computer: ${again("service")}`);
     } });
   }
   if (command === "run") {
@@ -778,7 +794,7 @@ async function main(args) {
     rmSync(fileOf(said.rest[0]));
     return;
   }
-  console.log(USAGE);
+  console.log(usage());
 }
 
 /**

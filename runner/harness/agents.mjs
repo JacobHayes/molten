@@ -2,25 +2,36 @@
 //
 // A wrapped agent runs as the OS user of the runner and uses that user's own login of the agent, or the login in
 // `home` when a connection names one. Its own shell, file and web tools are switched off here.
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { homedir, tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { MCP_NAME } from "./acp.mjs";
 
 const require = createRequire(import.meta.url);
 
-/** The script an installed adapter package starts with. */
-function binOf(pkg, bin) {
-  const manifest = require.resolve(`${pkg}/package.json`);
-  return join(dirname(manifest), require(manifest).bin[bin]);
+const installed = (name) => { try { return require.resolve(name); } catch { return null; } };
+
+/** What Node is given to start an adapter: its script where it is installed, or else the one that fetches it. */
+function adapter(pkg, bin) {
+  const manifest = installed(`${pkg}/package.json`);
+  return manifest ? [join(dirname(manifest), require(manifest).bin[bin])] : [join(dirname(fileURLToPath(import.meta.url)), "fetched-adapter.mjs"), pkg, bin];
 }
 
+/** The agent itself: in a checkout the one that came with its adapter, and in a release, which has none, the one on the PATH. */
+function agentOf(command, comesWith) {
+  if (installed(comesWith)) return undefined;
+  const found = (process.env.PATH ?? "").split(delimiter).map((dir) => join(dir || ".", command)).find((file) => existsSync(file));
+  if (!found) throw new Error(`\`${command}\` is not on the PATH of the machine that Molten runs on. Install it there and sign in`);
+  return found;
+}
 
 function claudeCode({ home, executable }) {
+  executable ??= agentOf("claude", "@anthropic-ai/claude-agent-sdk");
   return {
     command: process.execPath,
-    args: [binOf("@agentclientprotocol/claude-agent-acp", "claude-agent-acp")],
+    args: adapter("@agentclientprotocol/claude-agent-acp", "claude-agent-acp"),
     env: { ...(home ? { CLAUDE_CONFIG_DIR: home } : {}), ...(executable ? { CLAUDE_CODE_EXECUTABLE: executable } : {}) },
     signIn: home ? `run \`CLAUDE_CONFIG_DIR=${home} claude\` as this host's user and sign in (\`/login\`)` : "run `claude` as this host's user and sign in (`/login`)",
     signedIn: (status) => status.state !== "unauthenticated",
@@ -53,10 +64,11 @@ function codexServers(home) {
 }
 
 function codex({ home, executable }) {
+  executable ??= agentOf("codex", "@openai/codex/package.json");
   const codexHome = home ?? process.env.CODEX_HOME ?? join(homedir(), ".codex");
   return {
     command: process.execPath,
-    args: [binOf("@agentclientprotocol/codex-acp", "codex-acp")],
+    args: adapter("@agentclientprotocol/codex-acp", "codex-acp"),
     signIn: home ? `run \`CODEX_HOME=${home} codex login\` as this host's user` : "run `codex login` as this host's user",
     prepare: ({ system }) => {
       // Codex takes its base instructions from a file, which replaces its own.

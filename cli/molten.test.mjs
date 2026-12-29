@@ -1,0 +1,203 @@
+// The `molten` command as an operator runs it, against a Molten of its own.
+import assert from "node:assert/strict";
+import { execFile, spawn } from "node:child_process";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, before, test } from "node:test";
+import { DatabaseSync } from "node:sqlite";
+import { call, keyOf, mint, root, SYSTEM } from "./install.mjs";
+
+const PORT = Number(process.env.MOLTEN_TEST_PORT ?? 18034);
+const NODE = `http://127.0.0.1:${PORT + 1}`;
+const LIST = join(root, ".molten/running.json");
+let dir, data, started, was;
+
+const env = { ...process.env };
+for (const name of Object.keys(env)) if (/^MOLTEN_(DATA|PORT|URL|LISTEN|LOGS|MCP_URL|HARNESS)$/.test(name)) delete env[name];
+
+/** Run one command to its end. */
+const molten = (...args) => new Promise((done) => {
+  execFile(process.execPath, [join(root, "bin/molten"), ...args], { env, encoding: "utf8", timeout: 240_000 }, (error, out, err) => done({ code: error ? error.code : 0, out, err }));
+});
+const about = (...args) => molten(...args, "--data", data);
+
+async function start(folder = data) {
+  const child = spawn(process.execPath, [join(root, "bin/molten"), "start", "--data", folder, "--port", String(PORT)], { env, stdio: ["ignore", "pipe", "pipe"] });
+  let said = "";
+  await new Promise((up, failed) => {
+    const hear = (chunk) => { said += chunk; if (said.includes(NODE)) up(); };
+    child.stdout.on("data", hear);
+    child.stderr.on("data", hear);
+    child.once("exit", (code) => failed(new Error(`the start ended (${code}): ${said}`)));
+  });
+  started = child;
+}
+async function stop() {
+  if (!started || started.exitCode !== null) return;
+  await new Promise((done) => { started.once("exit", done); started.kill("SIGTERM"); });
+  started = null;
+}
+
+const as = (subject, ...roles) => mint(keyOf({ data }), { subject, roles });
+const fine = (answer) => { assert.equal(answer.status, 200, JSON.stringify(answer.body)); return answer.body; };
+const until = async (what, look) => { for (const end = Date.now() + 60_000; ;) { if (await look()) return; if (Date.now() > end) throw new Error(`${what} did not happen`); await new Promise((r) => setTimeout(r, 100)); } };
+const catalog = async () => (await call(NODE, as("molten-steward", "steward"), "GET", `/automatons/${SYSTEM}/tdata/Template?$top=100`)).body?.rows ?? [];
+const offered = () => readdirSync(join(root, "apps")).filter((name) => existsSync(join(root, "apps", name, "app.json")));
+
+before(async () => {
+  dir = mkdtempSync(join(tmpdir(), "molten-cli-"));
+  data = join(dir, "data");
+  was = existsSync(LIST) ? readFileSync(LIST) : null;
+  await start();
+  await until("the catalog", async () => (await catalog()).length >= offered().length);
+});
+after(async () => {
+  await stop();
+  if (was) writeFileSync(LIST, was); else rmSync(LIST, { force: true });
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test("status says where it runs and that every process answers, and who owns it once somebody does", async () => {
+  const first = await about("status", "--json");
+  assert.equal(first.code, 0, first.err);
+  const said = JSON.parse(first.out);
+  assert.equal(said.data, data);
+  assert.equal(said.owner.claimed, false);
+  assert.ok(said.processes.length > 0);
+  for (const { name, pid, answers } of said.processes) { assert.ok(answers, `${name} did not answer`); process.kill(pid, 0); }
+
+  // The link that is printed for an install that nobody owns makes an owner.
+  const link = new URL((await about("owner-link")).out.match(/https?:\S+/)[0]);
+  const [, setup_code] = link.hash.split("=");
+  fine(await call(NODE, as("p-ada"), "POST", `/automatons/${SYSTEM}/Install('main')/App.claim`, { setup_code }));
+  fine(await call(NODE, as("p-ada"), "POST", `/automatons/${SYSTEM}/Forge('home')/App.found`, { title: "Home", name: "Ada" }));
+  assert.deepEqual(JSON.parse((await about("status", "--json")).out).owner, { claimed: true, id: "p-ada", name: "Ada" });
+});
+
+test("the owner's link signs in as the owner, once", async () => {
+  const { out } = await about("owner-link");
+  const code = new URL(out.match(/https?:\S+/)[0]).hash.split("=")[1];
+  const [id, secret] = code.split(".");
+  const gateway = as("temper-gateway", "system");
+  const redeem = () => call(NODE, gateway, "POST", `/automatons/${SYSTEM}/DeviceLink('${id}')/App.redeem`, { code: secret });
+  fine(await redeem());
+  assert.equal((await call(NODE, gateway, "GET", `/automatons/${SYSTEM}/DeviceLink('${id}')`)).body.fields.who, "p-ada");
+  assert.notEqual((await redeem()).status, 200);
+});
+
+test("doctor finds nothing wrong with what works", async () => {
+  const { code, out } = await about("doctor", "--json");
+  assert.deepEqual(JSON.parse(out).filter((one) => one.state === "fail"), []);
+  assert.equal(code, 0);
+});
+
+test("a token of the operator's deploys an app", async () => {
+  const token = (await about("token")).out.trim();
+  fine(await call(NODE, token, "POST", "/automatons", readFileSync(join(root, "apps/chores/chores.blood"), "utf8").replace('name: "chores"', 'name: "mine"')));
+});
+
+test("logs are of the process that is named, and none that is not there", async () => {
+  const { code, out } = await about("logs", "node");
+  assert.equal(code, 0);
+  assert.ok(out.includes(String(PORT + 1)));
+  assert.notEqual((await about("logs", "nobody")).code, 0);
+});
+
+test("a copy taken while people write has whole moves in it, and what they write is not refused", async () => {
+  const ada = as("p-ada");
+  const answers = [];
+  let writing = true;
+  const writers = [1, 2, 3].map(async (w) => { for (let i = 0; writing; i++) answers.push((await call(NODE, ada, "POST", `/automatons/${SYSTEM}/Forge('w${w}-${i}')/App.found`, { title: `Forge ${i}`, name: "Ada" })).status); });
+  const copies = ["a", "b", "c"].map((name) => join(dir, `copy-${name}`));
+  try { for (const to of copies) { const made = await about("backup", to); assert.equal(made.code, 0, made.err); } } finally { writing = false; await Promise.all(writers); }
+  assert.deepEqual(answers.filter((status) => status !== 200), []);
+  for (const to of copies) {
+    assert.equal(readFileSync(join(to, "gateway.key"), "utf8"), readFileSync(join(data, "gateway.key"), "utf8"));
+    for (const file of readdirSync(join(to, "sql"))) {
+      const db = new DatabaseSync(join(to, "sql", file), { readOnly: true });
+      assert.equal(Object.values(db.prepare("PRAGMA integrity_check").get())[0], "ok");
+      db.close();
+    }
+  }
+  assert.notEqual((await about("backup", copies[0])).code, 0, "a copy was written over another");
+  assert.notEqual((await about("backup", join(data, "inside"))).code, 0, "a copy was put into the data itself");
+});
+
+test("a second start on the same ports leaves the first alone", async () => {
+  const second = await molten("start", "--data", join(dir, "second"), "--port", String(PORT));
+  assert.notEqual(second.code, 0);
+  assert.equal((await about("status")).code, 0);
+});
+
+test("a second start on the same records is refused on any port, and also when the first was killed", async () => {
+  const again = () => molten("start", "--data", data, "--port", String(PORT + 10));
+  assert.notEqual((await again()).code, 0);
+  assert.equal(JSON.parse((await about("status", "--json")).out).processes.find((one) => one.name === "node").port, PORT + 1, "the first is still the one that is found");
+
+  const { processes } = JSON.parse(readFileSync(join(data, "running.json"), "utf8"));
+  await new Promise((done) => { started.once("exit", done); started.kill("SIGKILL"); });
+  assert.notEqual((await again()).code, 0);
+  assert.equal(JSON.parse((await about("doctor", "--json")).out).find((one) => one.what === "molten").state, "fail");
+  for (const pid of Object.values(processes)) try { process.kill(pid); } catch { /* it ended with the others */ }
+  await until("the end of what was left", async () => Object.values(processes).every((pid) => { try { process.kill(pid, 0); return false; } catch { return true; } }));
+  await start();
+});
+
+test("a rehearsal says what the node refuses, and changes nothing in the install", async () => {
+  // Somebody gave a template's app a record that the template does not have, and it is in use.
+  const source = readFileSync(join(root, "apps/chores/chores.blood"), "utf8");
+  const steward = as("molten-steward", "steward", "admin");
+  const now = fine(await call(NODE, steward, "GET", "/automatons/chores/versions"));
+  fine(await call(NODE, steward, "POST", "/automatons/chores/evolve", { base_version: now.current_version, source: grown(source) }));
+  fine(await call(NODE, steward, "POST", "/automatons/chores/Extra('one')/App.make", { note: "kept" }));
+  await stop();
+  assert.notEqual((await about("status")).code, 0);
+  const files = () => readdirSync(join(data, "sql")).map((name) => [name, readFileSync(join(data, "sql", name)).toString("base64").length, lstatSync(join(data, "sql", name)).mtimeMs]);
+  const were = files();
+
+  const { code, out } = await molten("rehearse", "--json", "--data", data, "--port", String(PORT));
+  const said = JSON.parse(out);
+  assert.equal(code, 1);
+  assert.ok(said.trouble.some((line) => line.includes("chores")), said.trouble.join("\n"));
+  assert.deepEqual(files(), were);
+
+  // The copy from before that is one that the same code takes without a word.
+  const fineOne = await molten("rehearse", "--json", "--data", join(dir, "copy-c"), "--port", String(PORT));
+  assert.deepEqual(JSON.parse(fineOne.out).trouble, []);
+  assert.equal(fineOne.code, 0);
+});
+
+test("Molten runs from a copy, with the same owner", async () => {
+  data = join(dir, "copy-c");
+  await start(data);
+  assert.equal(JSON.parse((await about("status", "--json")).out).owner.id, "p-ada");
+});
+
+test("the service is this checkout's, and what somebody else put there is left alone", async () => {
+  const home = join(dir, "home");
+  mkdirSync(home);
+  const service = (...args) => new Promise((done) => execFile(process.execPath, [join(root, "bin/molten"), "service", ...args], { env: { ...env, HOME: home }, encoding: "utf8" }, (error, out) => done({ code: error ? error.code : 0, out })));
+  assert.equal((await service()).code, 0);
+  assert.equal(realpathSync(join(home, ".local/bin/molten")), realpathSync(join(root, "bin/molten")));
+  const unit = join(home, ".config/systemd/user/molten.service");
+  assert.ok(readFileSync(unit, "utf8").includes(`ExecStart=${root}/bin/molten serve`));
+  assert.equal((await service()).code, 0, "a second time is no trouble");
+  writeFileSync(unit, "[Unit]\n");
+  assert.notEqual((await service()).code, 0);
+  assert.equal(readFileSync(unit, "utf8"), "[Unit]\n");
+});
+
+/** A source with one more record type in it. */
+const grown = (source) => `${source.replace("@temper.statement(", '@temper.statement("permit role(admin) on Extra moves [make]")\n@temper.statement(')}
+pub enum ExtraStatus { Kept }
+
+@derive(temper.Entity)
+pub struct Extra { pub status: ExtraStatus, pub note: String }
+
+@derive(temper.Transitions)
+impl Extra {
+    @temper.action
+    pub fn make(note: String) -> Extra { Extra { status: ExtraStatus.Kept, note: note } }
+}
+`;

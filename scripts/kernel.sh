@@ -11,8 +11,9 @@ set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 kernel="$root/.molten/kernel"
-repo=${MOLTEN_KERNEL_REPO:?set in mise.toml}
-ref=${MOLTEN_KERNEL_REF:?set in mise.toml}
+repo=${MOLTEN_KERNEL_REPO:-https://github.com/JacobHayes/temper-blood.git}
+# `molten` plus sessions, role tokens and sandboxed pages in the gateway.
+ref=${MOLTEN_KERNEL_REF:-molten-gateway}
 src=${MOLTEN_KERNEL_SRC:-}
 commit=${MOLTEN_KERNEL_COMMIT:-}
 pin="$root/scripts/kernel.commit"
@@ -37,6 +38,11 @@ fi
 
 dest="$kernel/$commit"
 if ! { [ -x "$dest/bin/temper-blood" ] && [ -x "$dest/bin/temper-blood-gateway" ] && [ -x "$dest/bin/unikon-mcp-blood" ]; }; then
+  # The kernel is written for the Blood that mise.toml pins. Another one on the PATH would refuse it, or worse.
+  want=$(sed -n 's/^blood = "\(.*\)"$/\1/p' "$root/mise.toml")
+  if [ "$(blood --version 2>/dev/null | cut -d' ' -f2)" = "$want" ]; then blood=(blood)
+  elif command -v mise >/dev/null; then blood=(mise exec "blood@$want" -- blood)
+  else echo "kernel: building it takes Blood $want (https://blood-lang.org) on the PATH, or mise to fetch it" >&2; exit 1; fi
   rm -rf "$dest"
   mkdir -p "$dest/src" "$dest/bin"
   if [ -n "$src" ]; then
@@ -48,9 +54,9 @@ if ! { [ -x "$dest/bin/temper-blood" ] && [ -x "$dest/bin/temper-blood-gateway" 
   fi
   (
     cd "$dest/src"
-    blood build pkg/serve --release -o "$dest/bin/temper-blood"
-    blood build pkg/gateway --release -o "$dest/bin/temper-blood-gateway"
-    blood build apps/unikon-mcp --release -o "$dest/bin/unikon-mcp-blood"
+    "${blood[@]}" build pkg/serve --release -o "$dest/bin/temper-blood"
+    "${blood[@]}" build pkg/gateway --release -o "$dest/bin/temper-blood-gateway"
+    "${blood[@]}" build apps/unikon-mcp --release -o "$dest/bin/unikon-mcp-blood"
   )
   # The binaries are what is run. The source and its build store are no longer needed.
   rm -rf "$dest/src"

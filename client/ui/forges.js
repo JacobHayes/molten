@@ -47,7 +47,8 @@ async function look() {
   draw();
 }
 
-/** Every forge as something to go to, in the order that the keys count them in. A server that has said none is one too. */
+/** Every forge as something to go to, in the order that the keys count them in. A server that has said none is one too:
+ * nobody is signed in there, or it is of a version that does not say. */
 function places() {
   return now.servers.flatMap((server) => (server.forges.length > 0 ? server.forges : [null]).map((forge) => ({ server, forge, title: forge?.title ?? "Open this server" })));
 }
@@ -76,7 +77,7 @@ function draw() {
         const n = all.indexOf(place) + 1;
         const isHere = server.id === now.last && (place.forge === null || place.forge.id === server.at);
         return el("li", {}, el("button", { type: "button", className: "go", "data-forge": place.forge?.id ?? "", ...(isHere ? { "aria-current": "true" } : {}), onclick: (event) => go(place, event) },
-          el("span", {}, place.title), place.forge === null && el("small", {}, "Not signed in"), !isTouch && n < 10 && el("small", { ariaHidden: "true" }, `${isMac ? "⌘" : "Ctrl "}${n}`)));
+          el("span", {}, place.title), !isTouch && n < 10 && el("small", { ariaHidden: "true" }, `${isMac ? "⌘" : "Ctrl "}${n}`)));
       })));
   }).filter(Boolean));
   if (now.servers.length > 0 && kept.length === 0) $("servers").replaceChildren(el("p", { className: "quiet" }, "No forge has that in its name."));

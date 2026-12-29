@@ -11,16 +11,16 @@
 @temper.statement("permit role(participant) on Session moves [open]")
 @temper.statement("permit role(editor) on Session moves [open]")
 @temper.statement("permit role(admin) on Session moves [open]")
-// A row is its owner's, and theirs alone to share, rename and close. A role says nothing more: an admin of the
+// A row is its owner's, and theirs alone to share, rename, close and reopen. A role says nothing more: an admin of the
 // forge reads no session that is not theirs or shared with them.
 @temper.statement("permit role(viewer) on Session read * when is_owner")
 @temper.statement("permit role(participant) on Session read * when is_owner")
 @temper.statement("permit role(editor) on Session read * when is_owner")
 @temper.statement("permit role(admin) on Session read * when is_owner")
-@temper.statement("permit role(viewer) on Session moves [share, rename, close] when is_owner")
-@temper.statement("permit role(participant) on Session moves [share, rename, close] when is_owner")
-@temper.statement("permit role(editor) on Session moves [share, rename, close] when is_owner")
-@temper.statement("permit role(admin) on Session moves [share, rename, close] when is_owner")
+@temper.statement("permit role(viewer) on Session moves [share, rename, close, reopen] when is_owner")
+@temper.statement("permit role(participant) on Session moves [share, rename, close, reopen] when is_owner")
+@temper.statement("permit role(editor) on Session moves [share, rename, close, reopen] when is_owner")
+@temper.statement("permit role(admin) on Session moves [share, rename, close, reopen] when is_owner")
 // Whoever is on the list reads it, for as long as they are on it.
 @temper.statement("permit role(viewer) on Session read * when is_shared_with")
 @temper.statement("permit role(participant) on Session read * when is_shared_with")
@@ -95,6 +95,18 @@ impl Session {
             fail "This conversation is closed already."
         }
         self.status = SessionStatus.Closed
+    }
+
+    // The owner takes a closed conversation up again. Closing took it from everyone else, so it comes back as
+    // theirs alone, to share anew.
+    @temper.action
+    pub fn reopen(mut self) {
+        if self.status != SessionStatus.Closed {
+            fail "This conversation is open."
+        }
+        self.shared_with = Set()
+        self.askers = Set()
+        self.status = SessionStatus.Open
     }
 
     @temper.invariant("The owner is not on their own list.")

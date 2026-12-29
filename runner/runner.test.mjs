@@ -271,6 +271,57 @@ test("a run that its asker or its thread's owner stops ends at once, and the age
   assert.ok(done.status === "Done" && done.ended >= done.created, "a run that was answered says when, too");
 });
 
+test("the runs of one conversation are answered one at a time in the order asked, and one that waits takes up no room", async () => {
+  await move(ada, "Thread", "t-turns", "open", { forge: "home", app: "chores" });
+  await move(ada, "Thread", "t-turns", "share", { readers: [], askers: ["p-bob"] });
+  const asks = async (who, text, thread = "t-turns") => {
+    const id = code();
+    assert.equal((await move(who, "Run", id, "ask", { forge: "home", app: "chores", thread, wide: false, brief: "", text })).http, 200);
+    return id;
+  };
+  const fields = async (who, id) => (await read(who, "Run", id)).fields;
+  const ended = (who, id) => until("the run's end", async () => { const f = await fields(who, id); return f.status === "Done" || f.status === "Failed" ? f : null; }, 40_000);
+
+  const first = await asks(ada, "Slowly show me markdown about the heron");
+  await until("the first being taken up", async () => (await fields(ada, first)).status === "Running");
+  const second = await asks(bob, "What did they ask?");
+  const third = await asks(ada, "What did they ask?");
+  await until("the second waiting behind the first", async () => (await fields(bob, second)).behind === first);
+  await until("the third waiting behind the second", async () => (await fields(ada, third)).behind === second);
+  assert.deepEqual([(await fields(bob, second)).status, (await fields(ada, third)).status], ["Asked", "Asked"]);
+  // Two wait, and the forge still has its room for what is asked elsewhere.
+  const elsewhere = await ended(ada, await asks(ada, "Who pays?", "t-elsewhere"));
+  assert.equal(elsewhere.status, "Done");
+  assert.equal((await fields(ada, first)).status, "Running", "it was answered while the first still went on and two waited");
+  assert.equal((await fields(bob, second)).status, "Asked");
+
+  const answered = await ended(bob, second);
+  assert.match(answered.reply, /heron/, "the second is told what the first was asked, and so was taken up after it ended");
+  assert.equal((await fields(ada, first)).status, "Done");
+  assert.match((await ended(ada, third)).reply, /Bob asked: What did they ask/, "and the third what the second was");
+
+  // One that is stopped or fails lets the next go, and one that is taken back while it waits is passed over.
+  const slow = await asks(ada, "Slowly show me markdown");
+  await until("the slow one being taken up", async () => (await fields(ada, slow)).status === "Running");
+  const back = await asks(bob, "Who pays?");
+  const next = await asks(ada, "Who pays?");
+  await until("the next waiting behind the one before it", async () => (await fields(ada, next)).behind === back);
+  assert.equal((await move(bob, "Run", back, "stop")).http, 200, "a question that waits is taken back");
+  await until("the next waiting behind the slow one", async () => (await fields(ada, next)).behind === slow);
+  assert.equal((await move(ada, "Run", slow, "stop")).http, 200);
+  assert.equal((await ended(ada, next)).status, "Done", "the next goes once the one ahead was stopped");
+  assert.equal((await fields(bob, back)).reply, "Stopped.", "and what was taken back was never answered");
+
+  // What one person asks under a name that nobody keeps waits for their own, and for nobody else's.
+  const mine = await asks(ada, "Slowly show me markdown", "loose-turns");
+  await until("it being taken up", async () => (await fields(ada, mine)).status === "Running");
+  const theirs = await ended(bob, await asks(bob, "Who pays?", "loose-turns"));
+  assert.equal(theirs.status, "Done");
+  assert.equal((await fields(ada, mine)).status, "Running", "somebody else's conversation of the same name does not wait for it");
+  const after = await asks(ada, "What did they ask?", "loose-turns");
+  assert.match((await ended(ada, after)).reply, /Slowly show me markdown/);
+});
+
 test("what a provider says in its own words never becomes a run's reply, and a run that was cut off is not done", async () => {
   const { RAW } = await import("../e2e/stub-harness.mjs");
   const broke = await run(ada, { text: "This will be out of credit", wide: false });

@@ -685,21 +685,85 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
   /** The forges that have runs going, and how many each. */
   const going = new Map();
 
-  /** Take up what waits: the oldest first, but no forge has more than its share going while another waits. */
+  // ---- Whose turn it is
+  //
+  // The runs of one conversation are answered one at a time, in the order they were asked, so that each is told
+  // what the one before it came to. A conversation is a thread that somebody keeps, whoever asks in it, or else
+  // what one person asked under one name. A run that waits its turn takes up no room: it does not count as going.
+
+  const kept = new Map(); // thread id -> the Thread record, as last heard of
+  const unkept = new Set(); // names of threads that were looked for and are no record
+  const sought = new Set(); // thread ids that are being looked for just now
+  const busy = new Map(); // conversation -> the run of it that is going
+  const told = new Map(); // run id -> { behind, at, saying }: what the run was last told it waits behind, and when
+  const WAIT_MS = 45_000;
+
+  /** Whether it is known yet if a run's thread is one that somebody keeps. One that is not is looked for once. */
+  function placed(row) {
+    const id = row.fields.thread;
+    if (kept.has(id) || unkept.has(id)) return true;
+    if (!sought.has(id)) {
+      sought.add(id);
+      molten("GET", `Thread('${encodeURIComponent(id)}')`).then((thread) => { if (!kept.has(id)) kept.set(id, thread); }, () => unkept.add(id)).finally(() => { sought.delete(id); pump(); });
+    }
+    return false;
+  }
+  const conversationOf = (row) => {
+    const thread = kept.get(row.fields.thread);
+    const shared = thread && thread.fields.status === "Open" && thread.fields.forge === row.fields.forge && thread.fields.app === row.fields.app;
+    return shared ? threadOf(row) : `${threadOf(row)}/${row.fields.asker}`;
+  };
+
+  /** Say to each run that waits which run it waits behind, when that changes and now and then: a run that hears nothing fails by itself. */
+  function tellWaiting() {
+    const last = new Map(busy);
+    for (const id of told.keys()) if (!waiting.some((row) => row.id === id)) told.delete(id);
+    for (const row of waiting) {
+      if (!kept.has(row.fields.thread) && !unkept.has(row.fields.thread)) continue;
+      const conversation = conversationOf(row);
+      const behind = last.get(conversation) ?? "";
+      last.set(conversation, row.id);
+      const said = told.get(row.id) ?? told.set(row.id, { behind: null, at: 0, saying: Promise.resolve() }).get(row.id);
+      if (said.behind === behind && Date.now() - said.at < WAIT_MS) continue;
+      said.behind = behind;
+      said.at = Date.now();
+      // One after the other, so that what is said last is what stays. A run that was taken up or has ended refuses it.
+      said.saying = said.saying.then(() => move(row.id, "wait", { behind })).catch(() => {});
+      // In a thread that somebody keeps, whoever reads it sees the question wait, if its asker may ask there.
+      const thread = conversation === threadOf(row) ? kept.get(row.fields.thread) : null;
+      if (!thread || said.shown || (thread.fields.owner !== row.fields.asker && !thread.fields.askers.includes(row.fields.asker))) continue;
+      said.shown = true;
+      said.saying = said.saying.then(() => move(row.id, "show", { readers: readersOf(thread, row.fields.asker) })).catch(() => {});
+    }
+  }
+  const telling = setInterval(tellWaiting, 15_000);
+  stopping.signal.addEventListener("abort", () => clearInterval(telling));
+
+  /**
+   * Take up what waits: the oldest first, one of a conversation at a time, and no forge has more than its share
+   * going while another waits.
+   */
   function pump() {
+    waiting.sort((a, b) => (a.fields.created ?? 0) - (b.fields.created ?? 0));
     while (running < AT_ONCE) {
-      const next = waiting.findIndex((row) => (going.get(row.fields.forge) ?? 0) < AT_ONCE_IN_FORGE);
-      if (next < 0) return;
+      const next = waiting.findIndex((row) => placed(row) && !busy.has(conversationOf(row)) && (going.get(row.fields.forge) ?? 0) < AT_ONCE_IN_FORGE);
+      if (next < 0) break;
       const [row] = waiting.splice(next, 1);
       const forge = row.fields.forge;
+      const conversation = conversationOf(row);
       running++;
       going.set(forge, (going.get(forge) ?? 0) + 1);
-      run(row).finally(() => {
+      busy.set(conversation, row.id);
+      run(row).finally(async () => {
+        // How it ended is read before the next of its conversation starts, which is told what went before.
+        await molten("GET", `Run('${row.id}')`).then((now) => { if (now?.fields) take([now]); }, () => {});
         running--;
         going.set(forge, going.get(forge) - 1);
+        busy.delete(conversation);
         pump();
       });
     }
+    tellWaiting();
   }
 
   function take(rows) {
@@ -741,7 +805,12 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
   // One change of a thread at a time, in the order they were made, and each run is kept as it was written:
   // otherwise a change that is overtaken by the next leaves a run shown to somebody who was taken off.
   let sharing = Promise.resolve();
-  const reshareInTurn = (rows) => (sharing = sharing.then(() => reshare(rows)).catch((error) => log(`threads were not looked at: ${error.message}`)));
+  const reshareInTurn = (rows) => {
+    // Which threads are kept says which runs wait for which (`conversationOf`).
+    for (const row of rows) { kept.set(row.id, row); unkept.delete(row.id); }
+    pump();
+    return (sharing = sharing.then(() => reshare(rows)).catch((error) => log(`threads were not looked at: ${error.message}`)));
+  };
 
   /** A thread was shared anew, so the runs that are shown in it are shown to those people now. */
   async function reshare(rows) {

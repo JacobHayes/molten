@@ -77,7 +77,8 @@
   .under label { display: flex; align-items: center; gap: var(--space-2); font: inherit; text-transform: none; letter-spacing: inherit; color: inherit; }
   .notice { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; padding: var(--space-2) var(--space-3); margin-bottom: var(--space-2); border: var(--border-width) solid var(--color-warning); border-radius: var(--radius-sm); background: var(--color-sunken); }
   .notice > span { flex: 1 1 200px; }
-  .foot .reading { color: var(--color-muted); }
+  .foot .reading { color: var(--color-muted); display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
+  .foot .reading[hidden] { display: none; }
 
   @media (max-width: 720px) {
     .app { grid-template-columns: minmax(0, 1fr); }
@@ -87,22 +88,23 @@
   }
 
   /* ---- One exchange: who asked what, and what came of it */
-  .turn, .held { display: grid; gap: var(--space-2); min-width: 0; }
-  .held .asked .text { background: none; border: var(--border-width) dashed var(--color-edge); }
+  .turn { display: grid; gap: var(--space-2); min-width: 0; }
+  /* A question that waits its turn behind another is not asked of the model yet. */
+  .turn[data-behind] .asked .text { background: none; border: var(--border-width) dashed var(--color-edge); }
   .asked { justify-self: end; max-width: min(85%, 640px); display: grid; gap: 2px; justify-items: end; }
   .asked .by, .answer .meta { color: var(--color-muted); font: 400 var(--type-label-size) / 1.4 var(--font-label); letter-spacing: 0; }
   .asked .text { background: var(--color-band); border-radius: var(--radius-md); padding: var(--space-2) var(--space-3); white-space: pre-wrap; overflow-wrap: anywhere; }
   .answer { display: grid; gap: var(--space-2); min-width: 0; }
   .answer .meta { display: flex; gap: var(--space-1) var(--space-3); align-items: center; flex-wrap: wrap; }
-  .answer .meta button, .answer .again, .held .again { min-height: 0; height: auto; padding: 0; border: 0; background: none; color: var(--color-muted); font: inherit; letter-spacing: inherit; text-decoration: underline; text-underline-offset: 2px; }
-  .answer .meta button:hover, .answer .again:hover, .held .again:hover { color: var(--color-text); background: none; }
+  .answer .meta button, .answer .again { min-height: 0; height: auto; padding: 0; border: 0; background: none; color: var(--color-muted); font: inherit; letter-spacing: inherit; text-decoration: underline; text-underline-offset: 2px; }
+  .answer .meta button:hover, .answer .again:hover { color: var(--color-text); background: none; }
   .answer .again { color: var(--color-text); font-weight: 600; }
-  .held .row { gap: var(--space-4); }
   .answer .row { gap: var(--space-4); }
-  @media (pointer: coarse) { .answer .meta button, .answer .again, .held .again { min-height: var(--touch-target); } }
+  @media (pointer: coarse) { .answer .meta button, .answer .again { min-height: var(--touch-target); } }
   .answer .waiting { color: var(--color-muted); }
   .answer[data-status="Running"] .md > :last-child::after, .answer .waiting::after { content: "▍"; color: var(--color-accent); animation: blink 1s steps(2) infinite; margin-left: 2px; }
   @keyframes blink { 50% { opacity: 0; } }
+  .turn[data-behind] .answer .waiting::after { content: none; }
   .steps { list-style: none; margin: 0; padding: 0 0 0 var(--space-3); display: grid; gap: 2px; border-left: var(--border-width) solid var(--color-edge); font: 400 var(--type-label-size) / 1.5 var(--font-label); letter-spacing: 0; color: var(--color-muted); overflow-wrap: anywhere; }
   .steps li[data-outcome="refused"], .steps li[data-outcome="failed"] { color: var(--color-error); }
   .answer .error[data-stopped] { color: var(--color-muted); }
@@ -217,7 +219,7 @@
           <div class="stack" id="owner-acts">
             <button class="plain" id="rename-go">Rename</button>
             <button class="plain" id="close">Close this conversation</button>
-            <p class="quiet" id="close-note" hidden>It leaves your list, and the list of everyone it is shared with, for good.</p>
+            <p class="quiet" id="close-note" hidden>It leaves the list of everyone it is shared with. You keep it under Closed, and can reopen it.</p>
             <span class="row" id="close-sure" hidden><button id="close-yes">Close it</button><button class="plain" id="close-no">Keep it</button></span>
           </div>
         </div>
@@ -227,7 +229,7 @@
     <footer class="foot">
       <div class="notice" id="no-provider" role="status" hidden><span id="no-provider-words"></span><button id="connect" data-connect>Connect a model</button></div>
       <p class="error" id="error" role="alert" hidden></p>
-      <p class="reading" id="read-only" role="status" hidden></p>
+      <p class="reading" id="read-only" role="status" hidden><span id="read-only-words"></span><button type="button" id="reopen" data-reopen hidden>Reopen</button></p>
       <form class="compose" id="compose">
         <textarea name="text" rows="1" maxlength="8000" placeholder="Ask the agent" aria-label="Ask the agent"></textarea>
         <button class="primary">Ask</button>
@@ -689,6 +691,7 @@ const Rich = (() => {
   const telling = new Set(); // sessions whose sharing is being changed from here just now
   const lists = (fields, readers, askers) => JSON.stringify([[...(fields[readers] ?? [])].sort(), [...(fields[askers] ?? [])].sort()]);
   const keep = (row) => { if (row?.fields) threads.set(row.id, row); };
+  const canReopen = typeof molten.agent.thread.reopen === "function";
   async function openThread(id) {
     if (!threads.has(id)) keep(await molten.agent.thread.open(id));
   }
@@ -698,8 +701,10 @@ const Rich = (() => {
     const open = session.fields.status === "Open";
     // A conversation from before threads were kept gets its thread now.
     if (!thread) return open ? "open" : null;
-    if (thread.fields.status !== "Open") return null;
-    if (!open) return "close";
+    const threadOpen = thread.fields.status === "Open";
+    if (!open) return threadOpen ? "close" : null;
+    // A conversation that was reopened has its thread reopened, where the shell has a way to.
+    if (!threadOpen) return canReopen ? "reopen" : null;
     return lists(session.fields, "shared_with", "askers") === lists(thread.fields, "readers", "askers") ? null : "share";
   }
   const settling = (session) => mine(session) && !session.pending && !telling.has(session.id) && owed(session);
@@ -716,6 +721,7 @@ const Rich = (() => {
         if (!want) continue;
         const said = want === "open" ? openThread(session.id)
           : want === "close" ? molten.agent.thread.close(session.id).then(keep)
+          : want === "reopen" ? molten.agent.thread.reopen(session.id).then(keep)
           : molten.agent.thread.share(session.id, { readers: [...(session.fields.shared_with ?? [])], askers: [...(session.fields.askers ?? [])] }).then(keep);
         said.then(keepThreads, () => {});
       }
@@ -908,7 +914,7 @@ const Rich = (() => {
     const halt = el("button", { type: "button", "data-stop": true, onclick: () => {
       halt.disabled = true;
       molten.agent.stop(node.run.id).catch((error) => { failed.textContent = error?.why ?? "It could not be stopped."; failed.hidden = false; }).finally(() => { halt.disabled = false; });
-    } }, "Stop");
+    } });
     const copy = el("button", { type: "button", onclick: () => molten.copy(node.run.fields.reply ?? "").then(() => { copy.textContent = "Copied"; setTimeout(() => { copy.textContent = "Copy"; }, 1500); }, () => {}) }, "Copy");
     const who = el("span", { class: "who" });
     const at = el("span", { class: "at" });
@@ -937,12 +943,19 @@ const Rich = (() => {
       // Whether the viewer may ask it again is part of what is drawn: a conversation's rights change under it.
       const session = sessions.find((s) => s.id === f.thread);
       const mayRetry = f.status === "Failed" && f.asker === me.viewer.id && !!session && mayAsk(session) && !runs.some((r) => r.fields.thread === f.thread && (r.fields.created ?? 0) > (f.created ?? 0));
-      const mayStop = going(now) && typeof molten.agent.stop === "function" && (f.asker === me.viewer.id || mine(session));
-      const key = JSON.stringify([f.status, f.reply, f.steps?.length, f.model, f.tokens_in, f.tokens_out, f.ended, nameOf(f.asker), mayRetry, mayStop, appsKey]);
+      // A run that waits its turn is its asker's to take back. Whoever keeps the conversation stops it once it runs.
+      const mayStop = going(now) && typeof molten.agent.stop === "function" && (f.asker === me.viewer.id || (mine(session) && f.status === "Running"));
+      // The run of this conversation that it waits behind, as the runner says, while it has not been taken up.
+      const behind = f.status === "Asked" && f.behind ? f.behind : "";
+      const ahead = behind ? runs.find((r) => r.id === behind) : null;
+      const after = !behind ? "" : !ahead ? "Waiting its turn" : `Waiting, after ${ahead.fields.asker === me.viewer.id ? "your question above" : `${nameOf(ahead.fields.asker)}'s question`}`;
+      const key = JSON.stringify([f.status, f.reply, f.steps?.length, f.model, f.tokens_in, f.tokens_out, f.ended, nameOf(f.asker), mayRetry, mayStop, appsKey, after]);
       if (key === drawn) return;
       drawn = key;
       node.dataset.status = f.status;
       answer.dataset.status = f.status;
+      node.toggleAttribute("data-behind", behind !== "");
+      halt.textContent = behind ? "Take it back" : "Stop";
       who.textContent = nameOf(f.asker);
       at.textContent = f.created ? ` · ${when(f.created)}` : "";
       const failedNow = f.status === "Failed";
@@ -956,11 +969,12 @@ const Rich = (() => {
       steps.hidden = steps.children.length === 0;
       how.hidden = going(now) || !listed.some((step) => step.tool === "" || (step.outcome === "ok" && READS.has(step.tool)));
       waiting.hidden = failedNow || f.status === "Done" || reply !== "";
-      waiting.textContent = f.status === "Asked" ? "Waiting for the agent" : "Working";
+      waiting.textContent = f.status !== "Asked" ? "Working" : after || "Waiting for the agent";
       md.hidden = reply === "";
       Rich.draw(md, reply, f.status === "Done");
       failed.hidden = !failedNow;
-      const why = f.reply || "The run failed.";
+      // A question that was taken back while it waited was never put to the model.
+      const why = stopped(now) && !f.payer && !f.model ? "Taken back before it was asked." : f.reply || "The run failed.";
       const long = why.length > 320 && !whole;
       failed.textContent = long ? `${why.slice(0, 240).replace(/\s+\S*$/, "")}…` : why;
       failed.toggleAttribute("data-stopped", stopped(now));
@@ -994,58 +1008,11 @@ const Rich = (() => {
   }
 
 
-  // ---- What is asked while the agent is still answering in the same conversation waits its turn
-  //
-  // A run does not see one that is going beside it, so the two would answer past each other, or change one app at
-  // once. What waits is this browser tab's: it is kept with how the page was left, so a reload or a look at
-  // another app does not lose it, and whoever is in a hurry asks it now.
-  const held = new Map(); // session id -> [{ text, wide, brief }]
-  const sending = new Set(); // sessions whose next held question is being asked just now
-  // What the page or the strip does about it: `back(one, error)` gives a question back to the box, `sent(asked)`
-  // hears that one was asked, `changed()` that what waits is not what it was.
-  const waits = { back() {}, sent() {}, changed() {} };
+  // What is asked while the agent is still answering in the same conversation is a run like any other: the runner
+  // takes the runs of one conversation one at a time, in the order asked, and says to each that waits which one it
+  // waits behind (`behind`). So a question that waits is there after a reload and on another device, and is taken
+  // back by stopping it.
   const goingIn = (id) => runs.some((run) => run.fields.thread === id && going(run));
-  const lastIn = (id) => runs.filter((run) => run.fields.thread === id).reduce((last, run) => ((run.fields.created ?? 0) >= (last?.fields.created ?? 0) ? run : last), null);
-  const failedIn = (id) => { const last = lastIn(id); return last?.fields.status === "Failed" && !stopped(last); };
-  const heldOf = (id) => held.get(id) ?? [];
-  function hold(id, one) {
-    held.set(id, [...heldOf(id), one]);
-    waits.changed();
-  }
-  function unhold(id, one) {
-    held.set(id, heldOf(id).filter((other) => other !== one));
-    waits.changed();
-  }
-  function send(id, one) {
-    if (!heldOf(id).includes(one) || sending.has(id)) return;
-    unhold(id, one);
-    const into = sessions.find((s) => s.id === id);
-    if (!into || !mayAsk(into)) return redraw();
-    sending.add(id);
-    ask(one.text, into, { wide: one.wide && !!status.wide, brief: one.brief ?? "" })
-      .then((asked) => waits.sent(asked), (error) => waits.back(one, error))
-      .finally(() => { sending.delete(id); redraw(); });
-  }
-  function release() {
-    for (const [id, list] of held) {
-      if (list.length === 0 || !sessions.some((s) => s.id === id)) { held.delete(id); waits.changed(); continue; }
-      // After an answer, or a run that was stopped, the next is asked. After a failure nothing is: the next
-      // would likely fail the same way.
-      if (!goingIn(id) && !failedIn(id)) send(id, list[0]);
-    }
-  }
-  /** What waits, as it was left in this tab: `[[session id, [{ text, wide, brief }]]]`. */
-  function restore(left) {
-    for (const [id, list] of Array.isArray(left) ? left : []) {
-      const good = (Array.isArray(list) ? list : []).filter((one) => typeof one?.text === "string" && one.text).map((one) => ({ text: one.text, wide: one.wide === true, brief: typeof one.brief === "string" ? one.brief : "" }));
-      if (typeof id === "string" && good.length > 0) held.set(id, good);
-    }
-  }
-  const heldNode = (id, one) => el("article", { class: "held" },
-    el("div", { class: "asked" }, el("span", { class: "by" }, failedIn(id) && !goingIn(id) ? "You · not asked, since the one before failed" : "You · asked once the answer above is there"), el("div", { class: "text" }, one.text),
-      el("span", { class: "row" },
-        el("button", { class: "again", type: "button", "data-held": "now", onclick: () => send(id, one) }, "Ask it now"),
-        el("button", { class: "again", type: "button", "data-held": "drop", onclick: () => { unhold(id, one); waits.back(one); redraw(); } }, "Take it back"))));
 
   // ---- The strip in the ask slot
   if (asking) {
@@ -1079,7 +1046,9 @@ const Rich = (() => {
       draw();
       size();
     }
-    const remember = () => molten.keep({ hushed, shown: shownRun, held: [...held] }).catch(() => {});
+    const remember = () => molten.keep({ hushed, shown: shownRun }).catch(() => {});
+    // The runs that were still going when the shown one was asked after them, from here: shown above it.
+    const before = new Set();
     // The answer is followed to its end while it is written, and read from its start once it is there. Somebody
     // who scrolls it themselves is left where they are.
     let following = false;
@@ -1089,7 +1058,7 @@ const Rich = (() => {
     // The answer's own Open goes to its conversation, whichever is the latest by then.
     $("shown-open").onclick = () => molten.navigate({ app: me.app, page: undefined, at: runs.find((r) => r.id === shownRun)?.fields.thread ?? "" }).catch(() => {});
     // Put away, the answer is still in its conversation. Here there is the box alone again.
-    $("shown-away").onclick = () => { shownRun = null; open = false; remember(); draw(); size(); };
+    $("shown-away").onclick = () => { shownRun = null; open = false; before.clear(); remember(); draw(); size(); };
     $("strip-connect").onclick = goToSettings;
     $("strip-hush").onclick = () => {
       hushed = true;
@@ -1103,7 +1072,7 @@ const Rich = (() => {
     /** One line of an answer, for the strip at rest. */
     const lineOf = (run) => {
       const f = run.fields;
-      if (going(run)) return f.status === "Asked" ? "Waiting for the agent…" : "Working…";
+      if (going(run)) return f.status !== "Asked" ? "Working…" : f.behind ? "Waiting its turn…" : "Waiting for the agent…";
       const words = (f.reply ?? "").replace(/```[\s\S]*?(```|$)/g, " ").replace(/[#*_`>|]+/g, "").replace(/\s+/g, " ").trim();
       return words.slice(0, 200) || (f.status === "Failed" ? "It did not work." : "Answered.");
     };
@@ -1122,23 +1091,18 @@ const Rich = (() => {
       if (was !== nothing) size();
       $("shown").hidden = !run;
       $("strip-open").hidden = !!run && open;
-      // What waits is asked when its turn comes, whether or not the answer before it is still shown here.
-      release();
       if (!run) return;
       const session = sessions.find((s) => s.id === run.fields.thread);
-      const waiting = session ? heldOf(session.id) : [];
       // The conversation is called after what it began with. What is asked into it later says that it goes on.
       const began = session ? runsOf(session)[0]?.id === run.id : true;
       $("shown").toggleAttribute("data-open", open);
       $("shown-title").textContent = open ? `${session?.fields.title || "Agent"}${began ? "" : " · continued"}` : run.fields.text.replace(/\s+/g, " ").trim();
-      $("shown-line").textContent = waiting.length > 0 ? "Working… and your next question waits" : lineOf(run);
+      $("shown-line").textContent = lineOf(run);
       body.hidden = !open;
       $("shown-toggle").setAttribute("aria-expanded", String(open));
-      for (const node of body.querySelectorAll(":scope > .held")) node.remove();
-      turnsInto(body, [run]);
-      body.append(...waiting.map((one) => heldNode(session.id, one)));
+      turnsInto(body, [...runs.filter((r) => before.has(r.id) && r.id !== run.id && r.fields.thread === run.fields.thread), run]);
       if (!following) return;
-      if (going(run) || waiting.length > 0) body.scrollTop = body.scrollHeight;
+      if (going(run)) body.scrollTop = body.scrollHeight;
       else {
         // Its start, with the last line of what was asked above it.
         const answer = body.querySelector(".answer");
@@ -1150,10 +1114,6 @@ const Rich = (() => {
     await look();
     // The box comes with the answer that was left here, not ahead of it: both are there once the runs were read.
     await loaded;
-    restore(left.held);
-    waits.changed = remember;
-    waits.back = (one, error) => { if (!form.text.value) form.text.value = one.text; if (error) say($("strip-error"), error); };
-    waits.sent = (asked) => { shownRun = asked.run; open = true; following = true; remember(); };
     setInterval(() => { if (!document.hidden) look(); }, 250);
     addEventListener("focus", look);
     document.addEventListener("visibilitychange", look);
@@ -1184,12 +1144,10 @@ const Rich = (() => {
         const goesOn = latest && !(latest.fields.shared_with?.length) && Date.now() - lastOf(latest) < FRESH_MS ? latest : null;
         open = true;
         following = true;
-        // While the agent is still answering there, this waits for that answer, which is the one shown meanwhile.
-        if (goesOn && goingIn(goesOn.id)) {
-          shownRun = lastIn(goesOn.id).id;
-          hold(goesOn.id, { text, wide: !!status.wide, brief: where });
-          return draw();
-        }
+        // While the agent is still answering there, this waits its turn, under the answer that is still coming.
+        const ahead = goesOn ? runsOf(goesOn).filter(going) : [];
+        if (ahead.length === 0) before.clear();
+        for (const r of ahead) before.add(r.id);
         const asked = await ask(text, goesOn, { wide: status.wide, brief: where });
         shownRun = asked.run;
         remember();
@@ -1206,7 +1164,6 @@ const Rich = (() => {
   // It is shown once the conversations were read: before that, what is asked would start another one beside the
   // one it belongs in.
   await loaded;
-  restore(((await molten.kept().catch(() => null)) ?? {}).held);
   $("app").hidden = false;
   document.body.hidden = false;
   let current = null; // the id of the open conversation, or null for one that is not made yet
@@ -1229,8 +1186,6 @@ const Rich = (() => {
   const isOpen = (s) => s.fields.status === "Open";
 
   let showClosed = false; // whether the list also has the conversations that were closed
-  waits.changed = () => molten.keep({ held: [...held] }).catch(() => {});
-  waits.back = (one, error) => { if (!box.value) { box.value = one.text; fit(); } if (error) say($("error"), error); };
 
   function pick(id) {
     current = id;
@@ -1298,13 +1253,9 @@ const Rich = (() => {
     const shown = now ? runsOf(now) : [];
     const scroll = $("scroll");
     const pinned = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 80;
-    release();
     $("turns").querySelector(".hello")?.remove();
-    for (const node of $("turns").querySelectorAll(":scope > .held")) node.remove();
     turnsInto($("turns"), shown);
-    const waiting = now ? heldOf(now.id) : [];
-    $("turns").append(...waiting.map((one) => heldNode(now.id, one)));
-    if (shown.length === 0 && waiting.length === 0) $("turns").append(el("div", { class: "hello" }, el("h2", null, `Hello, ${me.viewer.name ?? "you"}.`),
+    if (shown.length === 0) $("turns").append(el("div", { class: "hello" }, el("h2", null, `Hello, ${me.viewer.name ?? "you"}.`),
       el("p", null, "Ask the agent to build an app for this forge, change one, or do something in one for you."),
       el("p", null, now && !mine(now) ? `${nameOf(now.fields.owner)} shared this conversation with you.` : "A conversation is yours alone until you share it."),
       // Something to start from, put in the box to be changed or sent.
@@ -1324,7 +1275,8 @@ const Rich = (() => {
     $("compose").hidden = !asks;
     $("under").hidden = !asks;
     $("read-only").hidden = asks;
-    $("read-only").textContent = asks ? "" : !isOpen(now) ? "You closed this conversation. It is here to read." : `${nameOf(now.fields.owner)} lets you read this conversation, not ask in it.`;
+    $("read-only-words").textContent = asks ? "" : !isOpen(now) ? "You closed this conversation. It is here to read." : `${nameOf(now.fields.owner)} lets you read this conversation, not ask in it.`;
+    $("reopen").hidden = asks || isOpen(now) || !mine(now) || !canReopen;
     if (!wideSet) $("wide").checked = !!status.wide;
     $("wide").disabled = !status.wide;
     $("wide-label").title = status.wide ? "" : "An admin of this forge has not let this app act in its other apps.";
@@ -1424,6 +1376,17 @@ const Rich = (() => {
       .then(() => molten.agent.thread.close(now.id).then(keep, keepThreads), (error) => say($("error"), error));
   };
 
+  // A closed conversation is its owner's to take up again: theirs alone, until they share it anew.
+  $("reopen").onclick = () => {
+    const now = session();
+    if (!now || !mine(now) || isOpen(now)) return;
+    $("error").hidden = true;
+    $("reopen").disabled = true;
+    molten.move("Session", now.id, "reopen", {}, { optimistic: (f) => ({ ...f, status: "Open", shared_with: [], askers: [] }) })
+      .then(() => molten.agent.thread.reopen(now.id).then(keep, keepThreads), (error) => say($("error"), error))
+      .finally(() => { $("reopen").disabled = false; draw(); if (matchMedia("(pointer: fine)").matches) box.focus(); });
+  };
+
   const box = $("compose").text;
   const fit = () => { box.style.height = "auto"; box.style.height = `${box.scrollHeight + 2}px`; };
   box.addEventListener("input", fit);
@@ -1457,12 +1420,6 @@ const Rich = (() => {
         }
       }
       const wide = $("wide").checked && !!status.wide;
-      if (session() && goingIn(session().id)) {
-        hold(session().id, { text, wide, brief: "" });
-        draw();
-        $("scroll").scrollTop = $("scroll").scrollHeight;
-        return;
-      }
       const asked = await ask(text, session(), { wide });
       current = asked.id;
       picked = true;

@@ -89,3 +89,15 @@ test("nobody but the owner shares, renames or closes", async () => {
   assert.equal((await read(bob, "a1")).fields.status, "Closed");
   assert.notEqual((await move(ada, "a1", "share", { people: [], askers: [] })).http, 200, "a closed conversation is shared with nobody new");
 });
+
+test("the owner reopens a closed conversation, as theirs alone, and shares it again", async () => {
+  assert.notEqual((await move(ada, "b1", "reopen")).http, 200, "one that is open is not reopened");
+  for (const other of [bob, cy]) assert.notEqual((await move(other, "a1", "reopen")).http, 200, "nobody else reopens it");
+  assert.equal((await read(ada, "a1")).fields.status, "Closed");
+  const again = (await move(ada, "a1", "reopen")).fields;
+  assert.deepEqual([again.status, again.title, again.shared_with, again.askers], ["Open", "Plans", [], []]);
+  assert.ok(!(await reads(bob, "a1")), "whoever it was shared with before is not let back in by that");
+  assert.equal((await move(ada, "a1", "share", { people: ["p-bob"], askers: ["p-bob"] })).http, 200);
+  assert.deepEqual((await read(bob, "a1")).fields.askers, ["p-bob"]);
+  assert.equal((await move(ada, "a1", "close")).http, 200, "and it is closed again like any other");
+});

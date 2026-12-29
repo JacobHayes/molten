@@ -46,12 +46,27 @@ them may ask in it (`askers`).
 - Each run says who asked it (`asker`) and who paid (`payer`), and the owner reads every run in their thread.
 - The runner keeps each run's `readers` in step with the thread, so taking somebody off the thread takes its runs
   from their view.
+- The owner closes a thread (`Thread.close`), which takes it and its runs from everybody else, and takes it up again
+  (`Thread.reopen`): open, and theirs alone until they share it anew. From a page: `molten.agent.thread.close(id)`
+  and `molten.agent.thread.reopen(id)`.
+
+## One at a time
+
+The runs of one conversation are answered one at a time, in the order they were asked, so each is told what the
+one before it came to. A conversation is a kept thread, whoever asks in it, or else what one person asked under one
+thread name. A run that is asked while another of its conversation goes on stays `Asked`, and the runner writes the
+id of the run it waits behind to `behind`, anew as the ones ahead end. In a kept thread the people it is shared
+with see it wait. A run that waits takes up none of the room the runner has for runs that go on (four at once, two
+of one forge), so other conversations are answered meanwhile. Its asker takes it back with `molten.agent.stop(id)`.
+A run that fails or is stopped lets the next go. One person has five runs waiting at most; the next fails and
+says so.
 
 ## What a run is
 
 | field | |
 |---|---|
 | `status` | `Asked`, `Running`, `Done` or `Failed` |
+| `behind` | while `Asked`: the id of the run of its conversation that it waits behind, or `""` |
 | `asker`, `forge`, `app`, `thread`, `wide`, `text`, `brief` | as asked; they never change |
 | `readers` | who else may read it: the people its thread is shared with, kept by the runner |
 | `payer` | whose provider connection paid: the thread's owner, or else the asker |
@@ -67,7 +82,8 @@ steps and the `reply` so far while a run goes on, and afterwards the `reply` wit
 writes nothing after its last tool gave its answer before it, and that is the `reply`. A run keeps 100 steps at
 most, of which 40 may be things the model said.
 
-A run that nobody takes up within a minute, or whose runner goes quiet for two, fails by itself.
+A run that nobody takes up within a minute, or whose runner goes quiet for two, fails by itself. A run that waits
+its turn hears from the runner all the while, and does not.
 
 ## Whose rights, and who pays
 

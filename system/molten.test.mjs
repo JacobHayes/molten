@@ -500,6 +500,38 @@ test("a run is stopped by its asker or by whoever pays for it, once, and says wh
   }
 });
 
+test("a run that waits its turn says behind which run, as only the runner tells it, and is still its asker's to stop", async () => {
+  await move(bob, "Run", "w1", "ask", { forge: "home", app: "chores", thread: "c1", wide: false, text: "Second.", brief: "" });
+  assert.equal((await read(bob, "Run", "w1")).fields.behind, "", "a run waits behind none until the runner says so");
+  await refused(move(bob, "Run", "w1", "wait", { behind: "st3" }), bob, "Run", "w1");
+  const waits = (await move(runner(), "Run", "w1", "wait", { behind: "st3" })).fields;
+  assert.deepEqual([waits.status, waits.behind], ["Asked", "st3"]);
+  assert.equal((await move(runner(), "Run", "w1", "wait", { behind: "" })).fields.behind, "", "what it waits behind changes as those ahead end");
+  await move(runner(), "Run", "w1", "wait", { behind: "st3" });
+  const started = (await move(runner(), "Run", "w1", "start", { connection: "k", model: "m", payer: "p-bob" })).fields;
+  assert.deepEqual([started.status, started.behind], ["Running", ""], "a run that was taken up waits no more");
+  await refused(move(runner(), "Run", "w1", "wait", { behind: "st3" }), bob, "Run", "w1");
+
+  await move(bob, "Run", "w2", "ask", { forge: "home", app: "chores", thread: "c1", wide: false, text: "Third.", brief: "" });
+  await move(runner(), "Run", "w2", "wait", { behind: "w1" });
+  assert.equal((await move(bob, "Run", "w2", "stop")).fields.status, "Failed", "whoever asked takes a waiting question back");
+  await refused(move(runner(), "Run", "w2", "wait", { behind: "w1" }), bob, "Run", "w2");
+});
+
+test("a closed thread is its owner's to reopen, as theirs alone until it is shared anew", async () => {
+  await move(bob, "Thread", "th2", "open", { forge: "home", app: "chores" });
+  await move(bob, "Thread", "th2", "share", { readers: ["p-ada"], askers: ["p-ada"] });
+  await refused(move(bob, "Thread", "th2", "reopen"), bob, "Thread", "th2");
+  await move(bob, "Thread", "th2", "close");
+  assert.equal((await read(ada, "Thread", "th2")).http, 403);
+  assert.notEqual((await move(ada, "Thread", "th2", "reopen")).http, 200, "nobody else reopens it");
+  const again = (await move(bob, "Thread", "th2", "reopen")).fields;
+  assert.deepEqual([again.status, again.owner, again.readers, again.askers], ["Open", "p-bob", [], []]);
+  assert.equal((await read(ada, "Thread", "th2")).http, 403, "reopening lets nobody back in by itself");
+  assert.equal((await move(bob, "Thread", "th2", "share", { readers: ["p-ada"], askers: [] })).http, 200);
+  assert.deepEqual((await read(ada, "Thread", "th2")).fields.readers, ["p-ada"]);
+});
+
 test("a run for somebody who is not there may be held to some moves, and only the service offers a link for somebody", async () => {
   const asks = { asker: "p-bob", forge: "home", app: "chores", thread: "auto", wide: true, text: "Do it.", brief: "", only: ["chores"] };
   assert.deepEqual((await move(runner(), "Run", "h1", "ask_for", asks)).fields.moves, [], "said without moves, it is held to none");

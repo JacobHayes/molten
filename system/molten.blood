@@ -54,13 +54,13 @@
 @temper.statement("permit person on Run moves [ask]")
 @temper.statement("permit person on Run moves [stop] when may_stop")
 @temper.statement("permit person on Thread moves [open]")
-@temper.statement("permit person on Thread moves [share, close] when is_owner")
+@temper.statement("permit person on Thread moves [share, close, reopen] when is_owner")
 @temper.statement("permit person on Thread read * when is_owner")
 @temper.statement("permit person on Thread read * when is_let_in")
 @temper.statement("permit role(runner) on Thread read *")
 @temper.statement("permit person on Run read * when is_asker")
 @temper.statement("permit person on Run read * when is_reader")
-@temper.statement("permit role(runner) on Run moves [start, show, still, note, stream, finish, abandon]")
+@temper.statement("permit role(runner) on Run moves [start, show, still, wait, note, stream, finish, abandon]")
 @temper.statement("permit role(runner) on Run moves [ask_for]")
 @temper.statement("permit role(runner) on Run read *")
 @temper.statement("permit automaton on Run moves [stall]")
@@ -1125,6 +1125,15 @@ impl Thread {
         self.status = ThreadStatus.Closed
     }
 
+    // The owner takes a closed thread up again. It is theirs alone until they share it anew.
+    @temper.action
+    pub fn reopen(mut self) {
+        if self.status != ThreadStatus.Closed {
+            fail "This thread is open."
+        }
+        self.status = ThreadStatus.Open
+    }
+
     @temper.step_rule("A thread stays its owner's, in its forge and app.")
     pub fn owner_stays(before: Thread, after: Thread) -> bool {
         after.owner == before.owner && after.forge == before.forge && after.app == before.app
@@ -1188,6 +1197,10 @@ pub struct Run {
     // When the run ended, which reads as milliseconds. Nothing while it has not.
     @temper.initial(None)
     pub ended: Option<Time>,
+    // While the run is asked and not yet taken up: the run of its conversation that it waits behind, as the runner
+    // says. Runs of one conversation are answered one at a time, in the order they were asked. "" is none.
+    @temper.initial("")
+    pub behind: String,
 }
 
 @derive(temper.Transitions)
@@ -1224,7 +1237,7 @@ impl Run {
             fail "A run says which forge, which app and which thread it is in."
         }
         temper.arm_timer("patience", seconds(60))
-        Run { status: RunStatus.Asked, asker: ctx.user(), forge: forge, app: app, thread: thread, wide: wide, text: text, brief: brief, readers: Set(), payer: "", steps: [], reply: "", connection: "", model: "", tokens_in: 0, tokens_out: 0, only: Set(), moves: Set(), ended: None }
+        Run { status: RunStatus.Asked, asker: ctx.user(), forge: forge, app: app, thread: thread, wide: wide, text: text, brief: brief, readers: Set(), payer: "", steps: [], reply: "", connection: "", model: "", tokens_in: 0, tokens_out: 0, only: Set(), moves: Set(), ended: None, behind: "" }
     }
 
     // A run for somebody who is not there: what an automation of theirs asks when it comes due. It is taken up
@@ -1249,7 +1262,7 @@ impl Run {
             fail "A run says which forge, which app and which thread it is in."
         }
         temper.arm_timer("patience", seconds(60))
-        Run { status: RunStatus.Asked, asker: asker, forge: forge, app: app, thread: thread, wide: wide, text: text, brief: brief, readers: Set(), payer: "", steps: [], reply: "", connection: "", model: "", tokens_in: 0, tokens_out: 0, only: only, moves: held, ended: None }
+        Run { status: RunStatus.Asked, asker: asker, forge: forge, app: app, thread: thread, wide: wide, text: text, brief: brief, readers: Set(), payer: "", steps: [], reply: "", connection: "", model: "", tokens_in: 0, tokens_out: 0, only: only, moves: held, ended: None, behind: "" }
     }
 
     // The runner says who else reads it: whoever the run's thread is shared with at the time.
@@ -1272,7 +1285,22 @@ impl Run {
         self.connection = connection
         self.model = model
         self.payer = payer
+        self.behind = ""
         self.status = RunStatus.Running
+        temper.arm_timer("patience", seconds(120))
+    }
+
+    // The runner has the run and will take it up when its turn comes: after `behind`, a run of the same
+    // conversation that was asked before it, or, with "", once the runner has room. It says so again while that lasts.
+    @temper.action
+    pub fn wait(mut self, behind: String) {
+        if self.status != RunStatus.Asked {
+            fail "This run was taken up already."
+        }
+        if len(behind) > 96 {
+            fail "A run waits behind one run."
+        }
+        self.behind = behind
         temper.arm_timer("patience", seconds(120))
     }
 

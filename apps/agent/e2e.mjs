@@ -9,7 +9,7 @@
 // Pictures go to MOLTEN_SHOTS if it is set.
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { chromium } from "playwright";
 import { raise, until } from "./dev.mjs";
@@ -279,11 +279,12 @@ try {
   await strip(ada).locator('.turn[data-status="Running"], .turn[data-status="Asked"]').waitFor();
   await strip(ada).getByRole("textbox", { name: "Ask the agent" }).fill("What did they ask?");
   await strip(ada).getByRole("button", { name: "Ask", exact: true }).click();
-  await strip(ada).locator(".held").waitFor();
+  const second = strip(ada).locator(".turn", { has: strip(ada).locator(".asked .text", { hasText: "What did they ask?" }) });
+  await second.waitFor();
+  await strip(ada).locator(".turn", { has: strip(ada).locator(".asked .text", { hasText: "Who pays, slowly?" }) }).waitFor();
   await shot(ada, "08a-strip-waiting");
-  await strip(ada).locator('.turn[data-status="Done"]', { hasText: "What did they ask?" }).waitFor();
-  assert.ok((await strip(ada).locator(".turn .md").textContent()).includes("Who pays, slowly?"), "and is asked after it, knowing of it");
-  assert.equal(await strip(ada).locator(".held").count(), 0);
+  await second.and(strip(ada).locator('[data-status="Done"]')).waitFor();
+  assert.ok((await second.locator(".md").textContent()).includes("Who pays, slowly?"), "and is answered after it, knowing of it");
   const tall = (await slot.boundingBox()).height;
   assert.ok(tall > resting + 60, "the strip grows to show the answer");
   await shot(ada, "08-strip-on-chores");
@@ -386,6 +387,23 @@ try {
   await stage(bo).locator("#people").click();
   step("let ask, Bo asks as himself: Ada's provider pays, and his agent is held to what a viewer may do");
 
+  // ---- Two people ask at the same moment: one after the other, in the order asked
+  const ahead = await ask(ada, "What did they ask, slowly?", { wait: false });
+  await ahead.and(stage(ada).locator('[data-status="Running"]')).waitFor();
+  const behind = await ask(bo, "What did they ask?", { wait: false });
+  await behind.and(stage(bo).locator("[data-behind]")).waitFor();
+  assert.ok((await behind.locator(".waiting").textContent()).includes("Ada"), "whoever waits is told behind whose question");
+  const seenWaiting = stage(ada).locator(".turn[data-behind]", { hasText: "What did they ask?" });
+  await seenWaiting.waitFor();
+  assert.equal(await seenWaiting.locator("[data-stop]").count(), 0, "a question that waits is its asker's to take back, and nobody else's");
+  assert.equal(await behind.locator("[data-stop]").count(), 1);
+  await shot(bo, "11a-waiting-dark");
+  await behind.and(stage(bo).locator('[data-status="Done"]')).waitFor({ timeout: 40_000 });
+  assert.equal(await ahead.getAttribute("data-status"), "Done", "the second was taken up once the first had its answer");
+  assert.ok((await behind.locator(".md").textContent()).includes("What did they ask, slowly?"), "and its agent was told what the first came to");
+  await stage(ada).locator("#people").click();
+  step("two people who ask at the same moment are answered one after the other, and the one who waits sees after whom");
+
   // ---- From the strip Bo asks in a conversation of his own, which he pays for
   await bo.goto(HOME);
   await strip(bo).getByRole("textbox", { name: "Ask the agent" }).fill("Who pays?");
@@ -484,28 +502,31 @@ try {
   const send = stage(ada).getByRole("button", { name: "Ask", exact: true });
   await box.fill("Who pays, afterwards?");
   await send.click();
+  await stage(ada).locator(".turn[data-behind]", { hasText: "Who pays, afterwards?" }).waitFor();
   await box.fill("Never mind this one");
   await send.click();
-  assert.equal(await stage(ada).locator(".held").count(), 2, "both wait on the page");
-  assert.ok(!(await runsOf(up.ada)).some((row) => /afterwards|Never mind/.test(row.fields.text)), "and neither is a run yet");
+  const dropped = stage(ada).locator(".turn", { hasText: "Never mind this one" });
+  await dropped.and(stage(ada).locator("[data-behind]")).waitFor();
+  const waitingRuns = (await runsOf(up.ada)).filter((row) => /afterwards|Never mind/.test(row.fields.text));
+  assert.deepEqual(waitingRuns.map((row) => row.fields.status), ["Asked", "Asked"], "both are runs that wait");
   assert.equal(await busy.getAttribute("data-status"), "Running");
   await ada.reload();
-  await stage(ada).locator(".held", { hasText: "Never mind this one" }).waitFor();
-  assert.equal(await stage(ada).locator(".held").count(), 2, "a reload loses neither");
-  await shot(ada, "15b-held");
-  await stage(ada).locator(".held", { hasText: "Never mind this one" }).locator('[data-held="drop"]').click();
-  assert.equal(await box.inputValue(), "Never mind this one", "one taken back is in the box again");
-  await box.fill("");
-  // A run that is going can be stopped where the shell has a way to, and the next question is then asked.
+  await stage(ada).locator(".turn[data-behind]", { hasText: "Never mind this one" }).waitFor();
+  assert.equal(await stage(ada).locator(".turn[data-behind]").count(), 2, "a reload loses neither");
+  await shot(ada, "15b-waiting");
+  await dropped.locator("[data-stop]").click();
+  await dropped.and(stage(ada).locator("[data-stopped]")).waitFor();
+  // A run that is going can be stopped where the shell has a way to, and the next question is then answered.
   const going = stage(ada).locator(".turn", { hasText: "Show me everything, very slowly" });
   await going.locator("[data-stop]").click();
   await going.and(stage(ada).locator("[data-stopped]")).waitFor();
   const after = stage(ada).locator(".turn", { hasText: "Who pays, afterwards?" });
   await after.and(stage(ada).locator('[data-status="Done"]')).waitFor({ timeout: 40_000 });
-  assert.equal(await stage(ada).locator(".held").count(), 0);
-  const order = (await runsOf(up.ada)).filter((row) => row.fields.thread === apart.thread).sort((a, b) => a.fields.created - b.fields.created).map((row) => row.fields.text);
-  assert.deepEqual(order.slice(-2), ["Show me everything, very slowly", "Who pays, afterwards?"], "it was asked after the answer before it, and the one taken back never");
-  step("a question asked while the agent answers waits for that answer through a reload, and can be taken back");
+  assert.equal(await stage(ada).locator(".turn[data-behind]").count(), 0);
+  const ends = Object.fromEntries((await runsOf(up.ada)).filter((row) => row.fields.thread === apart.thread).map((row) => [row.fields.text, row.fields]));
+  assert.equal(ends["Never mind this one"].model, "", "the one taken back was never put to a model");
+  assert.ok(ends["Who pays, afterwards?"].ended >= ends["Show me everything, very slowly"].ended, "and the other was answered after the one before it ended");
+  step("a question asked while the agent answers is a run that waits its turn, through a reload too, and can be taken back");
 
   // ---- A conversation that was closed is still its owner's to read
   await stage(ada).locator("#people").click();
@@ -519,6 +540,24 @@ try {
   assert.ok(await stage(ada).locator("#read-only").isVisible(), "and it says why");
   await shot(ada, "16-closed");
   step("a closed conversation is under a fold in its owner's list, to read");
+
+  // ---- And its owner's to reopen, where the shell has a way to
+  if (readFileSync(new URL("../../shell/bridge.js", import.meta.url), "utf8").includes("agent.reopen")) {
+    await stage(ada).locator("#reopen").click();
+    await stage(ada).locator("#compose").waitFor();
+    await stage(ada).locator(`[data-session="${apart.thread}"]:not([data-closed])`).waitFor();
+    await until("the thread being open again", async () => (await up.read(up.person(up.ada), "Thread", apart.thread)).fields.status === "Open");
+    const again = await ask(ada, "What did they ask?");
+    assert.ok((await again.locator(".md").textContent()).includes("Who pays, afterwards?"), "the agent still knows what went before");
+    await stage(ada).locator("#people").click();
+    await rights("Bo").getByLabel("Can read").check();
+    await openAgent(bo);
+    await stage(bo).locator(`[data-session="${apart.thread}"]`).click();
+    await stage(bo).locator(".asked .text", { hasText: "Who pays, afterwards?" }).waitFor();
+    await stage(bo).locator(".asked .text", { hasText: "What did they ask?" }).waitFor();
+    await shot(ada, "17-reopened");
+    step("its owner reopens it, asks in it again, and shares it again with what was said before");
+  } else console.log("--  reopening is not checked: this shell has no molten.agent.thread.reopen");
 
   console.log("\nThe Agent app works end to end.");
 } finally {

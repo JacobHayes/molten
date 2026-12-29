@@ -74,7 +74,6 @@ try {
   await ada.getByLabel("Your first forge").fill("Workshop");
   await ada.getByRole("button", { name: "Set up" }).click();
   await ada.locator(".person", { hasText: "Ada" }).waitFor();
-  const forge = new URL(ada.url()).hash.split("/")[2];
   await open(ada, "manage", "apps");
   await ada.locator('[data-template="notes"]').getByRole("button", { name: "Install Notes" }).click();
   await ada.locator('[data-template="notes"][data-state="installed"]').waitFor();
@@ -107,7 +106,7 @@ try {
   mkdirSync(folder);
   writeFileSync(join(joining.HOME, "outside.txt"), "not the workspace's\n");
   for (let i = 0; (await fetch(`${at}/apps/molten/ui/bin/molten-${version.platform}.gz`, { method: "GET" })).status !== 200; i++) { assert.ok(i < 60, "the server offers its own binary"); await new Promise((r) => setTimeout(r, 500)); }
-  await machineRun({ page: ada, forge, folder, title: "Bare box", start: async ({ address, code }) => {
+  await machineRun({ page: ada, folder, title: "Bare box", start: async ({ address, code }) => {
     const program = await start("/bin/sh", ["-c", `curl -fsSL ${address}/apps/molten/ui/install.sh | sh -s -- machine join ${address} ${code} --folder ${folder}`], joining, /Bare box: joined/);
     const lock = readdirSync(join(joining.HOME, ".config/molten-machine")).find((name) => name.endsWith(".lock"));
     // The shell that was typed into waits for the program, so it is the program that is told to end.
@@ -124,7 +123,7 @@ try {
     try {
       const bare = `env -i HOME=${there} PATH=${PATH}:/usr/sbin`;
       ssh(far, `mkdir ${there}/project && echo outside > ${there}/outside.txt`);
-      await machineRun({ page: ada, forge, folder: `${there}/project`, title: "Far away", ms: 60_000, start: async ({ code }) => {
+      await machineRun({ page: ada, folder: `${there}/project`, title: "Far away", ms: 60_000, start: async ({ code }) => {
         const address = `http://127.0.0.1:${port}`;
         const line = `curl -fsSL ${address}/apps/molten/ui/install.sh | sh -s -- machine join ${address} ${code} --folder ${there}/project`;
         const program = await start("ssh", ["-o", "BatchMode=yes", "-o", "ExitOnForwardFailure=yes", "-R", `${port}:127.0.0.1:${port}`, far, `${bare} sh -c '${line}'`], { ...process.env }, /Far away: joined/, 180_000);

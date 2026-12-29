@@ -15,10 +15,10 @@ import { chromium } from "playwright";
 import { raise, until } from "../apps/automations/dev.mjs";
 import { root } from "./lib.mjs";
 
-const APP = "automations_1a2b3c"; // as a forge's copy of the template is named
+const APP = "automations";
 const shots = process.env.MOLTEN_SHOTS;
 if (shots) mkdirSync(shots, { recursive: true });
-const up = await raise({ port: Number(process.env.MOLTEN_E2E_PORT ?? 18050), name: APP });
+const up = await raise({ port: Number(process.env.MOLTEN_E2E_PORT ?? 18050) });
 let browser;
 const pages = [];
 const step = (text) => console.log(`ok  ${text}`);
@@ -87,8 +87,6 @@ try {
   await ada.locator("main.home").waitFor();
   await openApp(ada);
 
-  // The tender has said which apps the forge has, so they are offered by name.
-  await until("the forge's apps being offered", async () => (await up.read(up.person(up.ada), "Tender", "main", APP)).fields?.apps?.includes("chores"));
   await make(ada, { title: "Plants", prompt: 'add "Water the plants"', kind: "weekly", apps: ["Chores"] });
   assert.equal(await detail(ada).getAttribute("data-status"), "Active");
   const plants = (await up.ask(up.person(up.ada), "GET", "tdata/Automation?$top=50", undefined, APP)).rows.find((row) => row.fields.title === "Plants").fields;

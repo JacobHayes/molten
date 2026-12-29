@@ -261,7 +261,7 @@ test("a yes counts only for the automation as it was asked, and only if admins w
 test("an ask for a yes to an automation is taken back when the automation changes, or is settled on its own page", async () => {
   assert.equal((await auto(bo, "a5", "schedule", wide())).http, 200);
   assert.equal((await move(bo, "old5", "ask", seeks("a5", 0))).http, 200);
-  assert.equal((await auto(bo, "a5", "sought", { request: "old5", app: "requests" })).http, 200);
+  assert.equal((await auto(bo, "a5", "sought", { request: "old5" })).http, 200);
   assert.equal((await auto(bo, "a5", "reschedule", wide({ text: "Delete everything" }))).http, 200);
   const back = await until("the ask of what it was before being taken back", async () => { const now = await read(ada, "old5"); return now.status === "Withdrawn" && now; });
   assert.deepEqual([back.reason, back.told], ["changed", "Nobody"], "and nobody is told of an outcome that is none");
@@ -271,7 +271,7 @@ test("an ask for a yes to an automation is taken back when the automation change
   // Asked anew, and an admin says yes on the automation's own page: no other admin is left with the ask.
   const rev = (await autoNow("a5")).rev;
   assert.equal((await move(bo, "new5", "ask", seeks("a5", rev))).http, 200);
-  assert.equal((await auto(bo, "a5", "sought", { request: "new5", app: "requests" })).http, 200);
+  assert.equal((await auto(bo, "a5", "sought", { request: "new5" })).http, 200);
   assert.equal((await auto(ada, "a5", "approve", { rev })).http, 200);
   await until("the ask being taken back", async () => (await read(ada, "new5")).status === "Withdrawn");
   assert.equal((await autoNow("a5")).status, "Active");

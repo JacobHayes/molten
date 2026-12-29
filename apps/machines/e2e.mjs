@@ -16,9 +16,6 @@
 //   and what ran on it fails. A machine that is removed takes
 //   its program's key with it.
 //
-//   The command holds a code where this Molten's shell gives one (`molten.key.make({ code: true })`), and the key
-//   itself where it does not. Both are driven as they come.
-//
 //   node apps/machines/e2e.mjs      ports 18050 to 18053, or MOLTEN_E2E_PORT and the three after
 //
 // Pictures at desktop and phone width, light and dark, go to MOLTEN_SHOTS or `.molten/e2e/`.
@@ -28,6 +25,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { invite, open, outsideAgent, root, start } from "../../e2e/lib.mjs";
+import { atGateway, atNode } from "../../system/address.mjs";
 
 const shots = process.env.MOLTEN_SHOTS ?? join(root, ".molten/e2e");
 mkdirSync(shots, { recursive: true });
@@ -79,7 +77,9 @@ try {
   await ada.getByRole("button", { name: "Set up" }).click();
   await ada.locator(".person", { hasText: "Ada" }).waitFor();
   const forge = new URL(ada.url()).hash.split("/")[2];
-  const name = `machines_${forge}`;
+  const name = "machines";
+  /** What the node has at a path of this app, as an admin of the forge reads it. */
+  const read = async (path) => (await fetch(`${stack.url.node}${atNode(forge, name)}/tdata/${path}`, { headers: { Authorization: `Bearer ${stack.token({ subject: "check", roles: ["admin"], tenant: forge })}` } })).json();
 
   await open(ada, "manage", "apps");
   await ada.locator('[data-template="machines"]').getByRole("button", { name: "Install Machines" }).click();
@@ -94,15 +94,12 @@ try {
   const asks = [];
   const shown = (page) => until("the command", async () => (await app(page).getByLabel("Command to run on the machine").inputValue()) || null);
   const parts = (command) => { const [, address, code] = command.match(/join (\S+) (\S+)/); return { address, code }; };
-  // A command holds the key itself (`mm1.…`), or a code that is traded for it once (`<code>.<machine>`).
-  const holdsKey = (code) => code.startsWith("mm1.");
+  // A command holds a code that is traded for the key once, and the machine: `<code>.<machine>`.
   const redeem = (code) => fetch(`${stack.url.gateway}/auth/redeem`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code: code.split(".")[0] }) });
-  const hostOf = (code) => (holdsKey(code) ? JSON.parse(Buffer.from(code.split(".")[1], "base64url").toString()).host : code.slice(code.indexOf(".") + 1));
-  /** The key of a command that was never run: the one in it, or the one its code gives whoever brings it first. */
-  const keyOf = async (code) => (holdsKey(code) ? JSON.parse(Buffer.from(code.split(".")[1], "base64url").toString()).key : (await (await redeem(code)).json()).key);
+  const hostOf = (code) => code.slice(code.indexOf(".") + 1);
   /** The key a program keeps once it has joined with a command. */
   const kept = (code) => JSON.parse(readFileSync(join(scratch, "kept", `${hostOf(code)}.json`), "utf8")).key;
-  const takes = async (key) => (await fetch(`${stack.url.gateway}/api/automatons/${name}/tdata/Job`, { headers: { Authorization: `Bearer ${key}` } })).status;
+  const takes = async (key) => (await fetch(`${stack.url.gateway}${atGateway(forge, name)}/tdata/Job`, { headers: { Authorization: `Bearer ${key}` } })).status;
 
   // Somebody who says no to the shell's question has only changed their mind.
   ada.removeAllListeners("dialog");
@@ -140,11 +137,10 @@ try {
   const command = await shown(ada);
   const { address, code } = parts(command);
   assert.notEqual(code, parts(lost).code, "a new command is another");
-  assert.ok(!holdsKey(code), "the shell gives a code, so the command holds no key");
   // Whoever finds the lost command has a key that is good for nothing.
-  const lostKey = await keyOf(parts(lost).code);
+  const lostKey = (await (await redeem(parts(lost).code)).json()).key;
   await until("the old key taken back", async () => (await takes(lostKey)) === 401);
-  if (!holdsKey(code)) assert.ok(!command.includes(lostKey.split(".")[0]) && command.length < 400, `a command with a code holds no key and is short (${command.length} characters)`);
+  assert.ok(!command.includes(lostKey.split(".")[0]) && command.length < 400, `a command with a code holds no key and is short (${command.length} characters)`);
 
   // The command fetches `install.sh` from Molten, which e2e/binary.mjs runs. Here it is the program with Node, from there too.
   assert.equal((await fetch(command.match(/(https?:\S+)/)[1])).status, 200, "Molten serves what the command fetches");
@@ -166,7 +162,7 @@ try {
   await until("the program's own word", () => box.said.text.includes("Build box: joined"));
   assert.ok(existsSync(join(scratch, "kept")), "the program keeps what it joined with once Molten has taken it");
   assert.equal(await takes(kept(code)), 200, "and its key is taken");
-  if (!holdsKey(code)) assert.equal((await redeem(code)).status, 404, "a code gives its key once");
+  assert.equal((await redeem(code)).status, 404, "a code gives its key once");
   await host.locator('[data-workspace="project"]').waitFor();
   assert.equal(await app(ada).locator("#run-panel").isVisible(), false, "a machine that is not admitted takes no command");
   await host.getByRole("button", { name: "Admit Build box" }).click();
@@ -240,8 +236,7 @@ try {
   await app(ada).locator('#hosts li[data-host="Build box"][data-status="Live"]').waitFor();
   const seen = await agent("inspect_app", { app: name });
   assert.ok(seen.ok && seen.text.includes("exec"), "an agent sees the moves it may ask with");
-  const listed = await fetch(`${stack.url.node}/automatons/${name}/tdata/Workspace`, { headers: { Authorization: `Bearer ${stack.token({ subject: "check", roles: ["admin"] })}` } }).then((r) => r.json());
-  const workspace = listed.rows[0].id;
+  const workspace = (await read("Workspace")).rows[0].id;
 
   const marker = join(folder, "made-by-agent");
   const asked = await agent("use_app", { app: name, thing: "Job", move: "exec", id: "agent-touch", input: { workspace, command: "touch made-by-agent && echo done", reason: "Ada asked for a marker file." }, why: "Ada asked for a marker." });
@@ -279,7 +274,7 @@ try {
   step("what an agent asks over MCP waits for a person's yes to exactly that command, the agent cannot answer itself, and a no means it never runs");
 
   // What the log holds can be searched by who answered, which is a field that may be empty.
-  const adaId = (await fetch(`${stack.url.node}/automatons/${name}/tdata/Job('agent-touch')`, { headers: { Authorization: `Bearer ${stack.token({ subject: "check", roles: ["admin"] })}` } }).then((r) => r.json())).fields.answered_by;
+  const adaId = (await read("Job('agent-touch')")).fields.answered_by;
   const found = await agent("inspect_app", { app: name, thing: "Job", find: adaId });
   assert.ok(found.ok && found.text.includes("agent-touch") && found.text.includes("agent-rm"), `an agent finds the jobs a person answered: ${found.text.slice(0, 200)}`);
 
@@ -463,7 +458,7 @@ try {
   const frameOf = async (page) => (await page.locator("main.stage iframe").elementHandle()).contentFrame();
   const hostId = hostOf(code);
   await (await frameOf(ada)).evaluate((id) => molten.move("Host", id, "doubt"), hostId);
-  const statusOf = async (id) => (await fetch(`${stack.url.node}/automatons/${name}/tdata/Host('${id}')`, { headers: { Authorization: `Bearer ${stack.token({ subject: "check", roles: ["admin"] })}` } }).then((r) => r.json())).fields.status;
+  const statusOf = async (id) => (await read(`Host('${id}')`)).fields.status;
   await until("the program's answer to being doubted", async () => (await statusOf(hostId)) === "Live", 5000);
   step("a machine that was taken for gone while its program is there is live again in a moment");
 
@@ -505,10 +500,9 @@ try {
     const id = molten.newId().slice(0, 12);
     const given = await molten.key.make({ name: "Machine: Quick box", moves, code: true });
     await molten.move("Host", id, "attach", { title: "Quick box", key: given.id, patience });
-    return { id, code: given.code ?? null, key: given.key ?? null, origin: given.origin };
+    return { id, code: given.code, origin: given.origin };
   }, { moves: ["Host.join", "Host.beat", "Host.leave", "Workspace.offer", "Workspace.again", "Workspace.close", "Job.take", "Job.tail", "Job.finish", "Job.fault", "Job.vouch", "Job.rekey"], patience: PATIENCE });
-  const quickCode = quick.code ? `${quick.code}.${quick.id}` : `mm1.${Buffer.from(JSON.stringify({ app: name, host: quick.id, key: quick.key })).toString("base64url")}`;
-  const quickBox = program([programFile, "join", quick.origin, quickCode, "--folder", quickFolder]);
+  const quickBox = program([programFile, "join", quick.origin, `${quick.code}.${quick.id}`, "--folder", quickFolder]);
   const quickHost = app(ada).locator('#hosts li[data-host="Quick box"]');
   await quickHost.getByRole("button", { name: "Admit Quick box" }).click();
   await app(ada).locator('#hosts li[data-host="Quick box"][data-status="Live"]').waitFor();
@@ -520,8 +514,7 @@ try {
   assert.equal(await job(ada, "echo on the quick one; sleep 300", "Running").count(), 1, "and what runs on it runs on");
   // Nobody has the page open now, so nothing but time says that the machine has gone.
   for (const page of [ada, bo]) await open(page);
-  const check = { Authorization: `Bearer ${stack.token({ subject: "check", roles: ["admin"] })}` };
-  const quickJob = async () => (await fetch(`${stack.url.node}/automatons/${name}/tdata/Job?$top=500`, { headers: check }).then((r) => r.json())).rows.find((row) => row.fields.what === "echo on the quick one; sleep 300").fields.status;
+  const quickJob = async () => (await read("Job?$top=500")).rows.find((row) => row.fields.what === "echo on the quick one; sleep 300").fields.status;
   quickBox.child.kill("SIGKILL");
   const killed = Date.now();
   // The node itself may go down and come up in between, where this stack can do that: time that ran out is not lost.

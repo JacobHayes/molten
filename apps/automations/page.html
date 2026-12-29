@@ -551,6 +551,7 @@
     fld.title.value = f?.title ?? "";
     for (const b of $("does").children) b.setAttribute("aria-pressed", String(b.dataset.does === (f?.does ?? "prompt")));
     fld.text.value = f?.text ?? "";
+    fld.app.value = "";
     offerApps(f?.apps ?? []);
     if (f?.app) fld.app.value = f.app;
     fld.record.value = f?.record ?? "";

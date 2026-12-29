@@ -10,8 +10,7 @@
 import assert from "node:assert/strict";
 import { open } from "./lib.mjs";
 
-export async function machineRun({ page, forge, start, folder, title, address, ms = 30_000 }) {
-  const name = `machines_${forge}`;
+export async function machineRun({ page, start, folder, title, address, ms = 30_000 }) {
   const app = page.frameLocator("main.stage iframe");
   const host = (status) => app.locator(`#hosts li[data-host=${JSON.stringify(title)}][data-status="${status}"]`);
   const job = (what, status) => app.locator(`#jobs li[data-status="${status}"]`, { has: app.locator("code.what", { hasText: what }) }).first();
@@ -38,7 +37,7 @@ export async function machineRun({ page, forge, start, folder, title, address, m
     await page.locator('[data-template="machines"][data-state="installed"]').waitFor();
   }
   await open(page);
-  await page.locator(`[data-app="${name}"]`).getByRole("link", { name: "Open" }).click();
+  await page.locator('[data-app="machines"]').getByRole("link", { name: "Open" }).click();
   await app.getByLabel("Attach a machine").fill(title);
   await app.getByRole("button", { name: "Get its command" }).click();
   let command = "";

@@ -29,14 +29,14 @@ processor with AVX2, as most since 2013 have) and for macOS 15 or newer on Apple
 3. **A model.** The same menu, Settings, Connect a model: an API key of any provider, a ChatGPT subscription, or for
    the owner an agent program that is on the machine, as Claude Code. A key or a program can be lent to the forge there,
    and pays for everybody then.
-4. **The agent.** Ask at the foot of any screen: for something done in an app, for a change to one, or for a new
+4. **The agent.** Message it from the chat bar at the foot of any screen: for something done in an app, for a change to one, or for a new
    app.
 
 [docs/getting-started.md](docs/getting-started.md) walks through all of it, phones included, with what to do
 when a step fails.
 
 The agent is the Agent app ([`apps/agent`](apps/agent)), which the steward installs into every new forge
-and which fills the forge's ask slot. An admin may put another app's page
+and which fills the forge's chat slot. An admin may put another app's page
 there under Manage, or none.
 
 ### Running it for good
@@ -166,10 +166,10 @@ Molten's own automaton, `system/molten_system`.
 | Gateway | `temper-blood-gateway`, from the same branch. The one address browsers and agents reach. Signs people in, mints their short-lived tokens from Molten's own records, serves the shell's files and passes everything else to the node |
 | System automaton | `system/molten.blood`. The install's owner, forges, who is in each with which role, invites, which of its apps each one uses and what fills the shell's slots there, device links, provider connections, model runs and the apps that can be installed. Its rules are checked by the node like any app's |
 | Shell | `shell/`. Static files: sign-in, the bar, settings, what waits for a yes, and the frames that pages are shown in. The rest of a screen is a page of an app. It reads and changes the system automaton through the same bridge that app pages use. [docs/shell.md](docs/shell.md) |
-| Runner | `runner/`. Takes up model runs, has a model work on each with the node's own tools as the person who asked, and writes each step and the answer back as moves. It alone opens the provider keys that browsers seal to it. [docs/model-runs.md](docs/model-runs.md) |
+| Runner | `runner/`. Takes up model runs, has a model work on each with the node's own tools as the run's user, and writes each step and the answer back as moves. It alone opens the provider keys that browsers seal to it. [docs/model-runs.md](docs/model-runs.md) |
 | Steward | `steward/`. Makes a forge's people the people of each of its apps, which are whatever the node runs in the forge's tenant: an app that somebody's agent deploys there arrives by itself. Keeps the catalog: each folder of `apps/` with an `app.json` is a template, and a forge that wants one gets a copy of its own under the same name. A new forge wants the Agent app, so it has one moments after it is made. Keeps what agents from outside are told (`Guide`). Beside it runs the courier, with a token of its own, which tells an app how what it asked of Requests ended |
 | Tender | `apps/automations/tender.mjs`. Does what comes due in a forge's automations as each one's owner, with nobody there: makes the move, or asks for the model run. [docs/automations.md](docs/automations.md) |
-| Apps | `apps/`. The templates that come with Molten: `agent` (the default agent, in the ask slot); `requests` (asks that wait for people and settle by a rule, [docs/requests.md](docs/requests.md)), `files` ([docs/files.md](docs/files.md)), `automations` ([docs/automations.md](docs/automations.md)) and `machines` ([docs/machines.md](docs/machines.md)); the starters `tasks` (a board), `notes` and `polls`, where editors put back a task that was taken off or a note that was deleted, and whoever asked opens a closed poll again; and the small demos `chores` (which editors reword and put back), `palette`, `lunch` (a poll that asks through Requests), `notify` (which calls an outside service with a key) and `triage` (a demo of decide). [docs/building-apps.md](docs/building-apps.md) says how one is put together |
+| Apps | `apps/`. The templates that come with Molten: `agent` (the default agent, in the chat slot); `requests` (requests that wait for people and settle by a rule, [docs/requests.md](docs/requests.md)), `files` ([docs/files.md](docs/files.md)), `automations` ([docs/automations.md](docs/automations.md)) and `machines` ([docs/machines.md](docs/machines.md)); the starters `tasks` (a board), `notes` and `polls`, where editors put back a task that was taken off or a note that was deleted, and whoever asked opens a closed poll again; and the small demos `chores` (which editors reword and put back), `palette`, `lunch` (a poll that asks through Requests), `notify` (which calls an outside service with a key) and `triage` (a demo of decide). [docs/building-apps.md](docs/building-apps.md) says how one is put together |
 | Client | `client/`. An app for a computer or a phone with one list of the forges you are in, on every server you use. It shows each server's own shell. What a server sends can call nothing of the app's. Early: it is built from source and is in no release. [docs/client.md](docs/client.md) |
 | Machine program | `machine/`. One file that somebody starts on a computer to attach it to a forge through the Machines app. It dials out, offers folders as workspaces and takes up jobs. [docs/machines.md](docs/machines.md) |
 
@@ -216,7 +216,7 @@ admin changes what the forge is called (`Forge.retitle`).
 
 One address, installable as a web app on a phone or a desktop. It opens on a home
 screen of widgets, with a switcher between apps and, at the foot of every
-screen, the page that fills the forge's ask slot: the agent. Agents also reach it from outside over MCP, and scripts over HTTP.
+screen, the page that fills the forge's chat slot: the agent. Agents also reach it from outside over MCP, and scripts over HTTP.
 
 ### Pages and the bridge
 
@@ -256,25 +256,25 @@ outside the forge.
 
 The shell has no agent of its own. A forge has slots that a page of one of its
 apps fills ([docs/shell.md](docs/shell.md)), and "the agent" is whatever fills
-the `ask` slot at the foot of every screen. A new forge asks for a copy of
+the `chat` slot at the foot of every screen. A new forge asks for a copy of
 the Agent app from the catalog, which the steward installs within moments,
-trusted to act forge-wide. It keeps conversations, draws answers as they are
+trusted to act forge-wide. It keeps chats, draws answers as they are
 written (Markdown, diagrams, drawings, live HTML in a sealed frame), and is an
 app like any other: an admin may put another page in the slot, or none.
 
 Such a page asks for model runs like any other
 ([docs/model-runs.md](docs/model-runs.md)). A run is a `Run` record of the
-system automaton, read by its asker and by the people its thread is shared
-with. A thread that is kept has one owner, who says who else reads it and who
-of them may ask in it. The
+system automaton, read by its user and by the people its chat is shared
+with. A chat that is kept has one owner, who says who else reads it and who
+of them may write in it. The
 runner is a process beside the node, because a model call is long work from
 outside that an automaton cannot do itself. It gives the model the node's MCP
-tools as the person who asked, with the role they have at that moment, so the
-node's policy decides what the agent may do. A run reaches the app that asked
-for it and nothing else, unless an admin let that app's agent act forge-wide;
+tools as the run's user, with the role they have at that moment, so the
+node's policy decides what the agent may do. A run reaches the app that started
+it and nothing else, unless an admin let that app's agent act forge-wide;
 then it uses every app of the forge and builds new ones. Each thing the agent
 reads or changes, and each one that is refused, is noted on the run as it
-happens. Its asker, or whoever keeps its thread, stops a run with `Run.stop`,
+happens. Its user, or whoever keeps its chat, stops a run with `Run.stop`,
 and the runner stops the agent. A run that fails says why in one plain line:
 what a provider said in its own words goes to the runner's log. The agent is
 told what each app of the forge is called and which pages and widgets it has.
@@ -286,9 +286,9 @@ message said yes, and a deleted app leaves the forge.
 **Who pays.** Each person connects a model under Settings: a provider and a
 key, which the browser seals to the runner's public key before it is sent, so
 that neither the page afterwards nor the node ever holds it in the clear. A
-run is paid for by its asker's own connection, or in a thread that somebody
-keeps by that owner's, whoever asks: one connection, one model, one cache.
-What the agent may do is still what the asker may. Somebody may lend a connection
+run is paid for by its user's own connection, or in a chat that somebody
+keeps by that owner's, whoever writes: one connection, one model, one cache.
+What the agent may do is still what the user may. Somebody may lend a connection
 to a forge, and once an admin picks it, it pays for the runs of people there
 who have none of their own. With nothing connected a run fails and says so.
 Kinds of connection that use a sign-in of the machine Molten runs on are for
@@ -334,7 +334,7 @@ agent is told too.
 runner puts that one move to the forge: which app, record and move, and with
 what input. Everyone in the forge whom the node would let make it sees it on
 the home screen. Saying yes makes the move from that person's own browser with
-their own token, and then marks the ask as answered by them, so the node's log
+their own token, and then marks the request as answered by them, so the node's log
 has them as the one who did it. The agent's token is never widened. Saying no
 marks it too. The run shows which of these happened. This covers single moves
 of an app's records; a refused change to the app itself is only shown.

@@ -1,7 +1,7 @@
 Building or changing an app:
 
-- Read `construction_manual` before your first `construct_app` or `evolve_app` in a conversation. A refusal's status says what kind it was: 422 `guard` or `rule` is the app's own check, 409 a move the record's status does not allow now, 403 `not_allowed` the person's role.
-- Write the source as this one is written, whole, and not as the manual's example is. Every app here is private and uses the forge's four roles, and says who may do what in statements at the top:
+- Read `construction_manual` before your first `construct_app` or `evolve_app` in a chat. A refusal's status says what kind it was: 422 `guard` or `rule` is the app's own check, 409 a move the record's status does not allow now, 403 `not_allowed` the person's role.
+- Write the source as this one is written, whole, not as the manual's example. Every app here is private and uses the forge's four roles, and says who may do what in statements at the top:
 
   ```blood
   @temper.automaton(name: "chores", visibility: "private", summary: "The chores of the house, and who did them.", roles: ["viewer", "participant", "editor", "admin"])
@@ -62,20 +62,20 @@ Building or changing an app:
   }
   ```
 
-- Every move has `@temper.action` above it, the one that makes a record too: a helper takes `self` and only reads. A move that no statement permits is deployed and nobody can make it: the answer names it under `advisories`, and you evolve the app in the same turn. The move that makes a record ends with the record written out, `Chore { ... }`, after whatever else it does: it is not held in a variable first. A field is a `String`, `i64`, `bool`, `User`, `Time`, `Option<T>`, `Vec<T>`, `Set<T>`, `Map<K, V>` or an enum, and the empty ones are `None`, `[]`, `Set()` and `Map()`. An `Option` is read with `.is_some()`, `.unwrap()` and `.or_else(x)`.
+- Every move has `@temper.action` above it, the one that makes a record too: a helper takes `self` and only reads. A move that no statement permits nobody can make: the answer names it under `advisories`, and you evolve the app in the same turn. The move that makes a record ends with it written out, `Chore { ... }`, never held in a variable first. A field is a `String`, `i64`, `bool`, `User`, `Time`, `Option<T>`, `Vec<T>`, `Set<T>`, `Map<K, V>` or an enum, and the empty ones are `None`, `[]`, `Set()` and `Map()`. An `Option` is read with `.is_some()`, `.unwrap()` and `.or_else(x)`.
 - A record changes by `self.field = ...`, and a list, set or map of it also by a line such as `self.log.push(line)`, `self.tags.add(x)`, `self.votes.put(k, v)` or `.remove(x)`. The lines of a move take effect in order. Put every `fail` before the first change.
 - Texts are put together with `format("{} for {} days", [self.title, as_text(days)])`, never `"${x}"` or `+`. A move knows people by id only, so the page puts in their names. `ctx.agent_name()` is the name of the agent that makes a move, `""` for a person. `ctx.origin_user()` (an `Option<User>`) and `ctx.origin_agent()` say who began what a timer or another app sets off: to show, never to allow by.
 - A timer's wait is written out, `temper.arm_timer("late", days(2))`. One that a record chooses is a field in milliseconds: `@temper.timer(name: "late", action: "lapse", wait_from_record: "self.wait")` above the struct, and `temper.arm_timer("late")`.
-- A field you add to a type that has records already needs its value for them on the line above: `@temper.initial("")`, `(0)`, `(false)`, `(None)`, `(Set())`, `(Map())`. An enum gains cases after its last, and none is renamed, moved or taken out.
+- A field you add to a type that has records already needs its value for them on the line above: `@temper.initial("")`, `(0)`, `(false)`, `(None)`, `(Set())`, `(Map())`. An enum gains cases after its last, and none is moved or taken out. To rename a record type, a field, a status or a move, write its old name on the line above, `@temper.was("by")`, and keep that line: the records follow, and their history. An input takes it in front, `fn give(@temper.was("who") to: User)`. Write the new name in the page in the same turn; other apps that use the old one go on.
 - No `@temper.invariant` is needed. Take out one that is refused, or mend the move.
-- A viewer only reads, a participant takes part in what is there, an editor decides what is there, an admin may do everything. Give each of the four roles its own read statement for each record type, and name one role in every statement for a move: never `person`, `anonymous` or everyone. `permit itself on <Record> moves [...]` is only for a move the app makes itself, from a timer, as the answer to something it sent, or as a message to its own record: what a page makes, whoever is looking makes, with their role. A move that another app sends or sets off names that app, `permit automaton(<app>) on ...`; without a name it is every app of the forge.
+- A viewer only reads, a participant takes part in what is there, an editor decides what is there, an admin may do everything. Give each of the four roles its own read statement for each record type, and name one role in every statement for a move: never `person`, `anonymous` or everyone. `permit itself on <Record> moves [...]` is only for a move the app makes itself, from a timer, as the answer to something it sent, or as a message to its own record: a page's moves are made with the role of whoever is looking. A move that another app sends or sets off names that app, `permit automaton(<app>) on ...`; without a name it is every app of the forge.
 - Pick a short lowercase name of plain words (`shopping_list`) that no app here has. It never changes, and a deleted app's name is not free again.
-- Give every app a page with `set_app_interface` (`files: { "index.html": "<the page>" }` and no more). The page's `<title>` is what people call the app. Add a widget if a glance at it is useful on the home screen: the same tool with `page: "glance"`, `kind: "widget"` and a `title`. It is small: a number, a few lines, one or two buttons.
+- Give every app a page with `set_app_interface` (`files: { "index.html": "<the page>" }` and no more). The page's `<title>` is what people call the app. Add a widget if a glance at it is useful on the home screen: the same tool with `page: "glance"`, `kind: "widget"` and a `title`. Keep it small.
 - Asking people for an approval, a vote or an answer goes through the forge's Requests app, and what happens by itself at a time through Automations: an app does not build these again.
 
 Writing a page:
 
-- A page is one HTML file with its styles and scripts in it, shown in a sandboxed frame. It has no network and no storage: it reads and changes records only through the bridge.
+- A page is one HTML file with its styles and scripts in it, shown in a sandboxed frame. It has no network and no storage, only the bridge.
 - Start it with these two lines in the head and body:
 
   ```html
@@ -145,9 +145,9 @@ Writing a page:
 
   Where rows open nothing, a search of the forge still leads to one: give each `data-id`, its record's id, take `const point = molten.pointAt()` once, and call `point()` after each draw. A record found is called by its `title` or `name`.
 
-  `molten.copy(text)` copies from a press and `molten.save({ name, data })` downloads a file: a page cannot do either itself. `molten.badge(n)` puts how many things wait for the viewer on the app's tile; say it from the widget, and 0 when none do. `molten.onPeople((now) => { me = now; draw(); })` hears when somebody joins or changes role. Anything else, such as a sort order, is `molten.keep(value)` and `await molten.kept()`. `molten.feedback.open({ about })`, from a press, opens the box in which somebody says what is off; it is on every screen already, so a page needs it only to say what `about`.
+  `molten.copy(text)` copies from a press and `molten.save({ name, data })` downloads a file: a page cannot do either itself. `molten.badge(n)` puts how many things wait for the viewer on the app's tile; say it from the widget, and 0 when none do. `molten.onPeople((now) => { me = now; draw(); })` hears when somebody joins or changes role. Anything else, such as a sort order, is `molten.keep(value)` and `await molten.kept()`. `molten.feedback.open({ about })`, from a press, opens the feedback box of every screen with what it is about.
 
-  `fields` has the record's fields and `created` and `updated` in milliseconds. A field that holds a person holds their id. Hide or disable what the viewer's role does not let them do, asking `molten.can`: its `code` is `not_allowed` when it is their role. Without an `id` it asks about a move that makes a record; a move on a record that is there is asked with that record and a real input, `{ record: "Chore", id: row.id, move: "finish", input: {} }`, or the answer is no. One call may ask about every row of a list.
+  `fields` has the record's fields and `created` and `updated` in milliseconds. A field that holds a person holds their id. Hide or disable what the viewer's role does not let them do, asking `molten.can`: its `code` is `not_allowed` when it is their role. Without an `id` it asks about a move that makes a record; a move on a record that is there is asked with that record and a real input, `{ record: "Chore", id: row.id, move: "finish", input: {} }`, or the answer is no.
 
 A picture or a file in a record:
 
@@ -172,7 +172,7 @@ A picture or a file in a record:
 
 Having a model judge something:
 
-- A page asks a model a few typed questions about some text, without a conversation, and writes down the answer with a plain move of the app, which the roles of the people looking are let make:
+- A page asks a model a few typed questions about some text, without a chat, and writes down the answer with a plain move of the app, which the roles of the people looking are let make:
 
   ```blood
   @temper.statement("permit role(participant) on Suggestion moves [add, judge]")     // and so for editor and admin
@@ -198,7 +198,7 @@ Having a model judge something:
   }
   ```
 
-  A question may also be `{ type: "choice", ask, options: { money: "A bill or a payment", home: "Repairs, the house" } }`, answered with an option's name, or `{ type: "score", ask, levels: ["None", "A few minutes", "An hour or more"] }`, answered with a level's number from 0. A question that got no answer has `{ not_answered: "why" }` and no `answer`, and `decide` rejects with `{ code, why }` when no model is connected. Neither is ever a no: write down that it is not known, show it so, and leave it to a person. Call it for every row the page lists, so that a record added from elsewhere is judged too.
+  A question may also be `{ type: "choice", ask, options: { money: "A bill or a payment", home: "Repairs, the house" } }`, answered with an option's name, or `{ type: "score", ask, levels: ["None", "A few minutes", "An hour or more"] }`, answered with a level's number from 0. A question that got no answer has `{ not_answered: "why" }` and no `answer`, and `decide` rejects with `{ code, why }` when no model is connected. Neither is ever a no: write down that it is not known, show it so, and leave it to a person. Call it for every row the page lists.
 
 One app building on another:
 
@@ -208,7 +208,7 @@ One app building on another:
   @temper.subscribe(automaton: "chores", record: "Chore", moves: ["finish"], to: "Board.count", id: "all")
   ```
 
-  Without `moves` it hears every move of that record type. With `id` it is always that record of yours that hears, and without it the record with the same id as the one that moved. If the hearing move is declared with `opening`, it makes the record when there is none yet.
+  Without `moves` it hears every move of that record type. With `id` it is always that record of yours that hears, and without it the record with the same id as the one that moved. A hearing move declared with `opening` makes the record when there is none yet.
 - The hearing move takes what it wants by the names of its inputs: `from_id: String`, `from_move: String`, `from_status: String`, and any other input is the field of that name on the record that moved.
 - Both policies have to say yes. The app that is listened to names the listener, `permit automaton(board) on Chore read [status, title]`, with the fields that are heard, so evolve it first if it lacks that. The listening app names the one it hears: `permit automaton(chores) on Board moves [count]`. Apps are named as they are here, and no app of another forge can be named.
 
@@ -242,7 +242,7 @@ Asking people something from an app:
       self.status = BillStatus.Waiting
   }
 
-  // Taking the ask back. Requests then says `Withdrawn` to `decided`; `called_off` and `not_called_off` do nothing.
+  // Taking the request back. Requests then says `Withdrawn` to `decided`; `called_off` and `not_called_off` do nothing.
   @temper.action
   pub fn cancel(mut self, ctx: temper.Context) {
       if self.status != BillStatus.Waiting { fail "This bill does not wait for an answer." }
@@ -259,24 +259,24 @@ Asking people something from an app:
   }
   ```
 
-- `kind` is `approve` (the outcome is `Approve` or `Decline`, and `about` says exactly what is approved), `yes_no` (`Yes` or `No`), `pick` (one of 2 to 8 `choices`) or `text` (their words). `rule` is `first`, `count` (with `need`), `majority` or `everyone`. `voters` is who is asked, or `Set()` for anyone in the forge. A move does not know who that is, so the page gives it, as an array of ids: `{ payee, amount, voters: Object.keys(me.people).filter((id) => id !== me.viewer.id) }` asks everybody else. `within` is seconds until it lapses to `fallback`, or 0 for no end. The request has the id it was sent with, here the bill's own.
+- `kind` is `approve` (the outcome is `Approve` or `Decline`, and `about` says exactly what is approved), `yes_no` (`Yes` or `No`), `pick` (one of 2 to 8 `choices`) or `text` (their words). `rule` is `first`, `count` (with `need`), `majority` or `everyone`. `voters` is who is asked, or `Set()` for anyone in the forge. The page gives it, as an array of ids: `{ payee, amount, voters: Object.keys(me.people).filter((id) => id !== me.viewer.id) }` is everybody else. `within` is seconds until it lapses to `fallback`, or 0 for no end. The request has the id it was sent with, here the bill's own.
 - `raise` refuses what does not fit and the app hears `not_asked` (with the reason, if it declares `why: String`), so check first in your own move, with a `fail` that says which: `title` 1 to 120 characters, each choice 1 to 60, `body` up to 2000, `about` up to 4000 (not empty for `approve`), `fallback` empty or one of the choices (any words for `text`), named `voters` for `majority` and `everyone`, `need` from 1 to their number for `count`, `within` up to 2592000.
-- `status` is `Settled`, `Lapsed` or `Withdrawn`; a hearing move that also declares `reason: Option<String>` is told why an ask lapsed, where Requests says (`time` or `unreachable`). `decided` is the only way a bill is approved: the app has no `approve` move and its page no such button, because people answer in Requests. The page shows where each record stands and links to its ask, `molten.navigate({ app: "requests", at: <the request's id> })`. Requests links back with `at` set to `on_id`, so show that record when `me.at` or `molten.onAt` names it.
+- `status` is `Settled`, `Lapsed` or `Withdrawn`; a hearing move that also declares `reason: Option<String>` is told why a request lapsed, where Requests says (`time` or `unreachable`). `decided` is the only way a bill is approved: people answer in Requests, not on the app's page. The page shows where each record stands and links to it, `molten.navigate({ app: "requests", at: <the request's id> })`. Requests links back with `at` set to `on_id`.
 
 Something that happens by itself, at a time or again and again:
 
-- Give the app a plain move, and make an Automation record in the forge's Automations app, `automations`, that makes it: people see it there and can change it. `use_app` with thing `Automation`, move `schedule`, a new id, and this as input:
+- Give the app a plain move, and make an Automation record in the forge's Automations app, `automations`, that makes it. `use_app` with thing `Automation`, move `schedule`, a new id, and this as input:
 
   ```json
   { "title": "Water the plants", "text": "", "apps": [], "every": "day", "at": "08:00", "zone": "Europe/Berlin",
     "app": "chores", "record": "Chore", "move_name": "add", "thing": "", "input": "{\"title\":\"Water the plants\"}" }
   ```
 
-  `every` is `day`, `week` (with `days`, `["mon", "thu"]`) or `once` (`at` may then be `"2027-03-01T17:30"`). `zone` is the person's time zone as you were told it, or give `offset`, the minutes their clock is ahead of UTC. `thing` is the id of the record to move, or empty for a new record each time. The move is made as the person you work for, so their role has to be let make it. To have the forge's agent asked each time instead, leave out `app` to `input` and give `text` (what it is asked) and `apps` (the apps it is held to; `[]` is the whole forge, which waits for an admin's yes). `reschedule` on the record changes it, with the same input.
+  `every` is `day`, `week` (with `days`, `["mon", "thu"]`) or `once` (`at` may then be `"2027-03-01T17:30"`). `zone` is the person's time zone as you were told it, or give `offset`, the minutes their clock is ahead of UTC. `thing` is the id of the record to move, or empty for a new record each time. The move is made as the person you work for, so their role has to be let make it. To message the forge's agent each time instead, leave out `app` to `input` and give `text` (the message) and `apps` (the apps it is held to; `[]` is the whole forge, which waits for an admin's yes). `reschedule` on the record changes it, with the same input.
 
 An app that calls an outside service:
 
-- No key is ever written in a source, a page, a record or this conversation. One given to you here you do not use. The app names its key and the one address it goes to, and an admin sets it under Manage, Secrets, where nothing reads it back. Put these above the automaton's statements:
+- No key is ever written in a source, a page, a record or this chat. One given to you here you do not use. The app names its key and the one address it goes to, and an admin sets it under Manage, Secrets, where nothing reads it back. Put these above the automaton's statements:
 
   ```blood
   @temper.secret("weather_key")
@@ -301,5 +301,5 @@ An app that calls an outside service:
   ```
 
   `got(mut self, summary: String, ctx: temper.Context)` takes what `extract` names from the JSON of the answer, and `lost(mut self, http_status: Option<i64>, ctx: temper.Context)` hears a refusal. Both start with `if !ctx.by_effect_answer() { fail "..." }`, and the policy lets the app itself make them: `permit itself on <Record> moves [got, lost]`. Give the record a status for "waiting", so the page can show it.
-- The address has to be on the public internet. A call to the server itself or its own network is not made: `lost` runs, with "address_not_allowed" as `code` if it takes `code: Option<String>`. Only whoever runs the server can allow such an address (`molten outbound`), so tell the person that.
-- The key is pinned to the address in the source when it is set. A call made before the key is set, or after you change `host`, fails (`lost`, with no status): tell the person to set it, and to set it again after a change of address.
+- The address has to be on the public internet. Else `lost` runs, with "address_not_allowed" as `code` if it takes `code: Option<String>`. Only whoever runs the server can allow such an address (`molten outbound`), so tell the person that.
+- A call made before the key is set, or after you change `host`, fails (`lost`, with no status): tell the person to set it, and again after a change of address.

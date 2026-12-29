@@ -105,7 +105,7 @@ The app's own automaton is the queue. Nothing here needed a new part of the kern
 
 A job that a person asks is `Queued` at once. One that an agent asks is `Waiting` until a person approves or
 denies it: the automaton tells the two apart (`ctx.is_agent()`), and `approve` takes a person (`ctx.is_person()`),
-so an agent cannot answer its own ask, and neither can the program. A job that no machine takes up within half a minute, or whose machine goes quiet for a minute and a half,
+so an agent cannot answer its own request, and neither can the program. A job that no machine takes up within half a minute, or whose machine goes quiet for a minute and a half,
 fails and says so.
 
 **Whose moves the program's are.** They take an agent of the kind `worker`, and of those only the one whose key the
@@ -122,22 +122,22 @@ and no key of another forge reaches this one's Machines at all: the node keeps f
 wrote, is read by editors and admins, by whoever asked for it, and by whoever attached the machine. The runner reads jobs as well, to tell an agent that one
 has ended.
 
-`exec`, `read` and `write` take an optional `reason`: one sentence on what the ask is for, kept on the job and
+`exec`, `read` and `write` take an optional `reason`: one sentence on what the request is for, kept on the job and
 shown beside the command to whoever answers. A no can carry the person's words ("No, because…"): `deny`'s `why`
 comes back in the job's `note`, which is where an agent reads it. `agent` is the name of the agent that asked, as
 the node says it (`ctx.agent_name()`) and never as the agent does: an outside agent's is a short form of what its
 person called it when they made its key with that key's id behind it (`claude-code@<key id>`, of which people are
-shown the name), and the forge's own is `<app>-agent` for the app it was asked in. The ask,
+shown the name), and the forge's own is `<app>-agent` for the app it was asked in. The request,
 the log and the widget show it: "Ada's agent Claude Code asks to run…", "Ada's agent in Chores". It is empty for
 what a person asked. `started` is when a machine took the job up,
 and the log says from it how long a command took. A command may be several lines, run as one script.
 
-**A yes that stands.** "Always allow" on an ask is `approve { always: true }`. The job is then `standing`, and
+**A yes that stands.** "Always allow" on a request is `approve { always: true }`. The job is then `standing`, and
 exactly the same thing, asked anew in the same workspace by the same agent of the same person, runs without waiting. The
 agent needs to know nothing of it: it asks with `exec`, `read` or `write` as ever. The machine's program sees the
-new ask beside the job whose yes stands and names it to that job (`vouch`); that job tells the new one what it
+new request beside the job whose yes stands and names it to that job (`vouch`); that job tells the new one what it
 was allowed, and the new one runs only if it is the same in every part (`waved`: workspace, kind, command or
-path, text, asker and agent), so a program cannot let anything else through. The new job says which yes it ran under
+path, text, requester and agent), so a program cannot let anything else through. The new job says which yes it ran under
 (`under`). That agent's `again` on the standing job runs it once more as well. What the job came to before is kept as a job of its
 own, which is only read: `past_of` names the one it was a run of. "The same agent" is the same name as
 the node says it: one key's agent, or the forge's own agent in one app. Another agent of that person asks for its own
@@ -145,8 +145,8 @@ yes, and so does the same program with a new key. A person takes the yes back wi
 allowing" (`revoke`) on the job that was allowed. It is one yes for one exact command, not a pattern, and it lasts
 until it is taken back.
 
-An ask that names a workspace that does not exist, or one that is closed, is refused when it is made. Removing a
-machine closes its workspaces. An ask that was there before that has no yes to give: it can only be dismissed, and
+A request that names a workspace that does not exist, or one that is closed, is refused when it is made. Removing a
+machine closes its workspaces. A request that was there before that has no yes to give: it can only be dismissed, and
 the agent is told why in `note`.
 
 **When a machine goes away.** A program that is stopped says so, and its machine is `Away` at once. What ran on
@@ -200,7 +200,7 @@ An agent uses these like any app's moves, with `use_app` over the MCP connector:
 What a person allowed for good ("Always allow") does not wait when it is asked again with the same `exec`,
 `read` or `write`: nothing else is needed.
 
-`reason` may be left out, and should not be: it is one sentence on what the ask is for, and the person reads it
+`reason` may be left out, and should not be: it is one sentence on what the request is for, and the person reads it
 beside the Approve button. A job that was `Denied` has the person's own words in `note`, if they gave any.
 
 The workspaces and their ids are the `Workspace` records: take `workspace` from one that is `Open`, on a `Host`
@@ -210,11 +210,11 @@ it acts forge-wide. An agent from outside reaches it with a key for the whole fo
 one that names this app.
 
 **The forge's own agent goes on by itself.** Once a job that it asked for has ended (or was turned down), it is told
-so in the same conversation and goes on from there, as whoever asked and with the reach it had:
+so in the same chat and goes on from there, as whoever asked and with the reach it had:
 [`runner/jobs.mjs`](../runner/jobs.mjs). The runner writes the model run's id on the job (`turn`), follows the jobs of each
-Machines app, and asks a run with `Run.ask_for` under the id `job-<hash>`, once for each time a job ends. The message
-says what the job came to and never what it wrote, since a conversation may be shared with people who may not read the
-job. It is not told of what it saw end in its own turn, nor where a person stopped that turn, where the conversation
+Machines app, and starts a run with `Run.start_for` under the id `job-<hash>`, once for each time a job ends. The message
+says what the job came to and never what it wrote, since a chat may be shared with people who may not read the
+job. It is not told of what it saw end in its own turn, nor where a person stopped that turn, where the chat
 was closed, or where that person left the forge. After ten such turns in a row it waits for a person to say something.
 An agent from outside is told nothing: it reads the job.
 
@@ -230,5 +230,5 @@ An agent from outside is told nothing: it reads the job.
 - **The program works as whoever attached it.** If that person stops being an editor or admin of the forge, the
   node refuses the program, and the machine shows as away.
 - No terminal you type into, no files larger than what fits a record, no sandbox, and model runs are
-  not tied to a workspace: the agent names one with each ask.
+  not tied to a workspace: the agent names one with each request.
 - A machine says it is there every two minutes, and each time is an event that the node keeps for ever.

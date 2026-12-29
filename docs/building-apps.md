@@ -111,6 +111,11 @@ Things that worked well in these apps:
   `reopen` takes exactly that back, for a tick by mistake.
 - **A field that is added later says what old records have.** `@temper.initial(...)` on the new field is what
   every record from before reads as, and what lets a forge's copy with records in it take the new source.
+- **A new name says the old one.** `@temper.was("asker")` above a record type, a field, a status or a move, or before
+  an input of a move, and the new version takes over the records, the timers, the history and the messages on their
+  way that knew it by that name. Leave it in the source. Without it the old name is gone and what was kept under it
+  is refused. An old name cannot be a name that the new version uses for something else of its kind, and a field of
+  a struct inside a record, or a case of an enum that is not the status, keeps its name.
 
 Roles are the four a forge gives, and the policy at the top of the source says what each may do:
 
@@ -141,10 +146,10 @@ and is the editors'. Where a move is for whoever a record belongs to, write a pr
 does for closing and Tasks for rewording a task of one's own:
 
 ```blood
-@temper.statement("permit role(participant) on Poll moves [close, reopen] when is_asker")
+@temper.statement("permit role(participant) on Poll moves [close, reopen] when asked_it")
 
 @temper.predicate
-pub fn is_asker(self, ctx: temper.Context) -> bool { Some(self.asked_by) == ctx.acting_for() }
+pub fn asked_it(self, ctx: temper.Context) -> bool { Some(self.asked_by) == ctx.acting_for() }
 ```
 
 The page cannot ask about such a move with `molten.can` before there is a record, so it reads the record: Tasks
@@ -173,8 +178,8 @@ and column:
 - **A call on a line of its own that changes nothing.** What does change the record is `self.log.push(line)` (or
   `append`) on a list, `add` or `insert` on a set, `put` or `insert` on a map, and `remove`. Anything else is
   refused, with what to write.
-- **A new version that takes a case out of an enum that records hold, renames it or puts one before it.** New
-  cases go after the last.
+- **A new version that takes a case out of an enum that records hold, or puts one before it.** New cases go after
+  the last.
 
 The lines of a move take effect in order: a field that is read after the move set it has its new value, in the
 helpers it calls too. One thing reads otherwise: a `fail` inside a branch still sees the old value of a field that

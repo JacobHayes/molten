@@ -112,7 +112,7 @@ app that needs one.
   the same way.
 - **Who may.** The app's own policy: its source has to say `permit role(admin) on automaton write_vault_key`.
 
-The shell has no agent, no conversation and no list of chores of its own. What it shows of a record is put on the
+The shell has no agent, no chat and no list of chores of its own. What it shows of a record is put on the
 screen as text.
 
 ## Slots
@@ -121,9 +121,9 @@ A slot is a part of the screen that a forge hands to a page of one of its apps. 
 
 | Slot | Where it is | If it is empty |
 | --- | --- | --- |
-| `ask` | At the foot of every screen of the forge. Whatever fills it is "the agent". A new forge has the Agent app there | Nothing is there. An admin sees a line that points to Manage |
+| `chat` | At the foot of every screen of the forge. Whatever fills it is "the agent". A new forge has the Agent app there | Nothing is there. An admin sees a line that points to Manage |
 | `inbox` | Behind the inbox button of the bar, on every screen of the forge: a sheet that opens over the page. The button carries the count that the page's app gives with `molten.badge` | No button |
-| `home` | In place of the people, widgets and apps of the home screen. The bar, what waits for a yes and the ask slot stay | The shell's own home screen |
+| `home` | In place of the people, widgets and apps of the home screen. The bar, what waits for a yes and the chat slot stay | The shell's own home screen |
 
 The look is the third thing a forge hands over, by the theme contract and not by a page: see
 [themes.md](themes.md). A theme that is worn from an app's Theme record (the forge's, or a person's own pick) is
@@ -137,24 +137,24 @@ followed while it is worn: when somebody revises the record, the shell and every
    `Forge.fill { slot, with: "<app>/<page>" }`. An empty `with` empties the slot. A template may name the slot
    that its copy fills when it is installed.
 3. The page is shown in the slot, in the same sandboxed frame as anywhere else, and `molten.ready` tells it its
-   `kind` (`ask`, `inbox` or `home`). It is no longer a tile or a tab as well.
+   `kind` (`chat`, `inbox` or `home`). It is no longer a tile or a tab as well.
 
 A new forge asks for a copy of the Agent app ([`apps/agent`](../apps/agent)), which the steward installs
-with its page `ask` in the ask slot. An admin may put another page there, or none. Requests
+with its page `chat` in the chat slot. An admin may put another page there, or none. Requests
 ([`apps/requests`](../apps/requests)) names the inbox in its `app.json` (`"fills": { "slot": "inbox", "page": "waiting" }`),
 so a forge that installs it while the inbox is empty has what waits for each person there. A forge that had
 Requests before has the inbox filled by an admin in Manage.
 
-A widget, and the page in the ask slot, say how tall they want to be with `molten.resize(height)`: between 60 and
-640 CSS pixels (from 28 in a slot, for a single line), and in the ask slot never most of the screen. There, `molten.resize(0)` takes the page off the screen altogether: the strip
+A widget, and the page in the chat slot, say how tall they want to be with `molten.resize(height)`: between 60 and
+640 CSS pixels (from 28 in a slot, for a single line), and in the chat slot never most of the screen. There, `molten.resize(0)` takes the page off the screen altogether: the strip
 has no height, no edge, and nothing to tab into, while the page goes on running and is back as soon as it asks
 for a height again. The Agent app does that while its own screen is open.
 
-A page in the ask slot usually asks for model runs ([model-runs.md](model-runs.md)): `molten.agent.run` and
-`watch` for the conversation, `molten.agent.thread` for a conversation that its owner shares and pays for,
-`molten.agent.attach(file)` for a file that goes with a question,
+A page in the chat slot usually asks for model runs ([model-runs.md](model-runs.md)): `molten.agent.run` and
+`watch` for the chat, `molten.agent.chat` for a chat that its owner shares and pays for,
+`molten.agent.attach(file)` for a file that goes with a message,
 `molten.agent.status()` for whether anything would pay for a run, `molten.agent.stop(id)` to end a run that is
-still going (its asker may, and the owner of its thread: the run ends `Failed`),
+still going (its user may, and the owner of its chat: the run ends `Failed`),
 `molten.navigate({ settings: true })` to send somebody to connect a model, and `molten.looking()` for what is
 open above it: `{ app, page, at, screen }`, where `at` is the place that the page says it is at, and `screen` is `""` with an app open and else `"home"`, `"settings"` or
 `"manage"`, so that a strip can keep quiet on the shell's own screens. `molten.agent.onBegin((text) => …)` hears of
@@ -265,15 +265,15 @@ much, and no page makes a move in another app:
   ([requests.md](requests.md)): it makes `Request.ask` there as the viewer, with `input` passed on as given (up to
   16 KB), and answers `{ id }`. In a forge that has no Requests app it rejects with `{ code: "no_requests" }`.
   The Requests app is the forge's app called `requests`.
-- `await molten.requests.state(id)` says how far such an ask is, for a page that shows the progress of what it
+- `await molten.requests.state(id)` says how far such a request is, for a page that shows the progress of what it
   asked: `{ status, outcome, answered, asked, waiting }`. `status` is `Open`, `Settled`, `Lapsed` or `Withdrawn`,
   `outcome` what it came to (`""` while it is open), `answered` and `asked` are counts, and `waiting` the ids of
-  those who have not answered yet, whose names `ready.people` has. An ask of nobody by name is asked of everyone
-  in the forge who holds the role it asks for (any but viewer if it asks for none), its asker left out. Nothing of
+  those who have not answered yet, whose names `ready.people` has. A request of nobody by name is asked of everyone
+  in the forge who holds the role it asks for (any but viewer if it asks for none), its requester left out. Nothing of
   what anybody said is told. `molten.requests.watch(id, fn)` says the same now and whenever it changes (`fn(null)`
-  for an ask that is not there), and answers with a way to stop. The id is the one `raise` answered, or the one a
-  move of the app's own gave `Request.raise`; the shell reads the ask with the viewer's own token for Requests, so
-  it is told only of asks that the viewer may read. An id that is none is `no_such_request`.
+  for a request that is not there), and answers with a way to stop. The id is the one `raise` answered, or the one a
+  move of the app's own gave `Request.raise`; the shell reads the request with the viewer's own token for Requests, so
+  it is told only of requests that the viewer may read. An id that is none is `no_such_request`.
 - `await molten.look.wear(id)` puts one of the page's own app's themes on for whoever is looking: its `Theme`
   record of that id ([themes.md](themes.md)), as picking it in the menu behind their name does. With
   `{ forge: true }` it becomes the forge's theme: the shell asks the person first, and only an admin is asked

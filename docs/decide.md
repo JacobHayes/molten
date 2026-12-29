@@ -144,11 +144,11 @@ and pick `openrouter` as who answers.
 
 A decide call travels as a model run. `molten.decide` asks for a run in the thread `molten.decide` whose text is
 `{"molten.decide":1,"state":…,"questions":…}`. The runner knows it by that text and answers it itself, apart from
-the runs that are conversations: it checks that the asker is in the forge, picks their connection as for any run,
+the runs that are chats: it checks that its user is in the forge, picks their connection as for any run,
 asks the provider and writes `{"molten.decide":1,"answers":…,"provider":…,"model":…}` as the run's reply. There is
 no agent in it: no guide, no tools, no history and no thread. Decide calls have a turn of their own, four at a
 time, so one never waits behind a run and no run behind one. So a decide call is refused, paid for, counted on
-the forge and readable by its asker exactly as a run is, and there is nothing new in Molten's own automaton or in
+the forge and readable by its user exactly as a run is, and there is nothing new in Molten's own automaton or in
 the shell.
 
 A provider that says it is asked too often is asked once more after a moment: a provider throws an error with
@@ -160,14 +160,14 @@ find it: Triage keeps which message it is asking about for the browser tab (`mol
 looks among its person's runs in the thread `molten.decide` (`molten.agent.watch`) for the one about that
 message, waits for it and writes its answer down. It asks again only if there is no such run.
 
-Without a page it is the same run: `Run.ask` with that text, then read `reply`
+Without a page it is the same run: `Run.start` with that text, then read `reply`
 ([model-runs.md](model-runs.md#without-a-page)).
 
 What that costs: each call is a `Run` record that stays, and 8000 characters is a run's limit and not a
 provider's. A record or a kind of run of its own would lift both without changing the call.
 
 From a move, a timer or another app there is no decide yet: a page asks, and writes down what came back with a
-move of its own, as the asker. That keeps what a model said advisory: it can sort, suggest and prefill, and what
+move of its own, as the viewer. That keeps what a model said advisory: it can sort, suggest and prefill, and what
 changes is still what the person's role lets them change.
 
 ## Checks

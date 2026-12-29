@@ -36,7 +36,7 @@ owner may make: a participant's `Chore.drop` is refused, and "What happened" say
 | Requests | `Request` | `ask` | `{ "kind": "yes_no", "title": "Bins out tonight?", "body": "", "about": "", "choices": [], "rule": "first", "need": 0, "voters": [], "fallback": "", "within": 86400 }` ([requests.md](requests.md) has the fields) |
 
 A move on a record that is already there (`Chore`, `reopen`) takes that record's id under "Which record". For an
-app the agent built, or when the names are not to hand, choose "Ask the agent" and say it in words: the agent
+app the agent built, or when the names are not to hand, choose "Message the agent" and say it in words: the agent
 finds the moves itself.
 
 ## How it works
@@ -61,7 +61,7 @@ node fires a timer as whoever armed it, with what that person holds at that mome
     the node judges it by what the owner may do then. A refusal is the firing's outcome, in the node's words.
   - A **prompt** is a model run ([model-runs.md](model-runs.md)) in a thread of the automation's own
     (`auto-<hash>`), so each run is told what the earlier ones did. The tender asks for it as the owner
-    (`Run.ask_for`, which only the runner's role may make). The run is the owner's in every way: their rights at that
+    (`Run.start_for`, which only the runner's role may make). The run is the owner's in every way: their rights at that
     moment, and their provider connection.
 - **What if the box was down.** What came due is done once, however many times it was missed, and the next run is
   on the old beat. A firing that is still open when the next comes due is not doubled: the later one is noted as
@@ -79,17 +79,17 @@ node fires a timer as whoever armed it, with what that person holds at that mome
   any change to it. An admin's own is approved as they save.
 - **The yes.** Where the forge has Requests, the owner's page asks the forge's admins there (`molten.requests.raise`): an approval of the one move `Automation.approve {"rev": n}` on this automation
   ([requests.md](requests.md), "An approval of a move"), shown by the automation's title, which waits in every admin's inbox for a week. The page
-  notes the ask (`sought`) and links to it. When it ends the courier tells `Automation.decided`, which makes the
+  notes the request (`sought`) and links to it. When it ends the courier tells `Automation.decided`, which makes the
   move itself: Approve sets it `Active` (`approved_via` is the request), Decline pauses it with the reason, and
-  an ask that lapsed or was taken back leaves it waiting, with "Ask the admins" on its page again. `decided`
+  a request that lapsed or was taken back leaves it waiting, with "Ask the admins" on its page again. `decided`
   counts only what was asked of admins about the automation as it is now: `rev` counts up with every change.
   Without Requests, and always beside it, an admin says yes or no on the automation's own page (`approve` with
   the `rev` they saw, `decline`), and the widget tells them that one waits.
-- **An ask that is out of date is taken back.** The page raises the ask, as the person, and not the automaton:
+- **A request that is out of date is taken back.** The page raises the request, as the person, and not the automaton:
   an app that sent it itself would have to import Requests, and could then not be installed in a forge without
-  it. So `sought` notes the ask, and whenever the automation is changed, approved or
-  declined on its own page, or removed, while that ask is open, the automaton makes a `Recall` record of the
-  ask's id. The courier carries it (`"tells": "Recall"` in `app.json`) as `Request.recalled`, and the ask leaves
+  it. So `sought` notes the request, and whenever the automation is changed, approved or
+  declined on its own page, or removed, while that request is open, the automaton makes a `Recall` record of the
+  request's id. The courier carries it (`"tells": "Recall"` in `app.json`) as `Request.recalled`, and the request leaves
   the admins' inboxes: nobody sees an approval for a saying of the automation that is gone.
 - **Changing one** (`edit`, `reschedule`) leaves one that its owner paused paused, and a finished one-off
   finished unless its new time is ahead. `pause` by someone other than the owner sets `why`.
@@ -110,7 +110,7 @@ one):
 
 | Input | What it is |
 | --- | --- |
-| `title`, `text`, `apps` | Its name, what the agent is asked, and the apps it is limited to (`[]` is the whole forge, which waits for an admin) |
+| `title`, `text`, `apps` | Its name, what the agent is told, and the apps it is limited to (`[]` is the whole forge, which waits for an admin) |
 | `every`, `at` | `"day"`, `"week"` or `"once"`, and the time on the wall: `"09:00"`, or for once also `"2027-03-01T17:30"` (a bare time is its next occurrence) |
 | `every`, `n` | Or `"minutes"` or `"hours"` with `n`, every how many (1 to 1000; a schedule fires at most once a minute). `at` is then optional: without it the first run is one gap from now, with it the beat starts at that time |
 | `days` | Optional, for a week: `"mon"` to `"sun"` |

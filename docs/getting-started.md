@@ -98,7 +98,7 @@ forge's own app from then on, and you or your agent can change anything about it
 | Chores | A plain list to tick off, with who did what | add chores, tick one off and untick it | reword and drop chores, and say when they are due and whose turn it is |
 | Notes | Notes in Markdown, with tables and tick boxes, saved as you type | write and edit any note | delete a note |
 | Files | Files in folders, with previews, up to 8 MiB each ([files.md](files.md)) | add files, and rename, move and delete their own | do that to anybody's, and make folders |
-| Requests | Ask people something and have it settle by a rule ([requests.md](requests.md)) | ask and answer | (an admin takes back anybody's ask) |
+| Requests | Ask people something and have it settle by a rule ([requests.md](requests.md)) | ask and answer | (an admin takes back anybody's request) |
 | Polls | A quick question with bars that move as people pick | ask, pick, close their own | close and drop anybody's |
 | Automations | Have something happen at a time or on a schedule ([automations.md](automations.md)) | make and run their own | (an admin approves one that reaches the whole forge) |
 | Lunch | A demo of one app asking through another: where to eat, asked through Requests | start a poll | |
@@ -110,7 +110,7 @@ sends a note to phones through ntfy.sh, and does nothing until an admin sets its
 
 A viewer reads everything and changes nothing, and is not among the people Requests offers to ask. Installing
 Requests puts an Inbox button on the bar of every screen, with a count of what waits for you; that is where its
-asks are, and it has no tile under "At a glance". Automations will not install until you tick the box under it,
+requests are, and it has no tile under "At a glance". Automations will not install until you tick the box under it,
 because its agent has to reach the forge's other apps to be of use.
 
 **Tasks or Chores?** Tasks if it matters whose it is and whether it is under way. Chores for a list anyone ticks off.
@@ -176,15 +176,15 @@ There are three ways, and any of them will do:
   computer only by asking for it in the Machines app. Claude Code is allowed from the start. `MOLTEN_ALLOW_KINDS`
   allows more where Molten is started: `codex`, and `acp` for the rest.
 
-A connection is yours, and pays for what you ask. To let the rest of the forge use a key or a program, tick **"Let this forge use
+A connection is yours, and pays for your runs. To let the rest of the forge use a key or a program, tick **"Let this forge use
 it"** on the connection, then pick it under **Shared with this forge** on the same page (an admin's choice).
 From then on, people with no connection of their own are paid for by yours.
 [model-runs.md](model-runs.md) has the rules for who pays.
 
-## 7. Ask the agent
+## 7. Chat with the agent
 
-The bar at the foot of every screen is the agent. Type what you want and press Ask; the answer rises over the page
-you are on, and "Open" takes you to the whole conversation. It works in the forge's apps as you, with your role.
+The chat bar at the foot of every screen is the agent. Type what you want and press Send; the answer rises over the page
+you are on, and "Open" takes you to the whole chat. It works in the forge's apps as you, with your role.
 
 Things to try, in the order a first evening goes:
 
@@ -193,18 +193,18 @@ Things to try, in the order a first evening goes:
 - *"Build us a meal planner: a week, the dinner for each day and who cooks. Add a home screen widget for
   tonight's dinner."* It writes an app, which is in the forge for everybody a minute or two later, widget and
   all. The answer says "Working" until then; leave it be.
-- Open that app and ask from there: *"Add a lunch field to each day, and keep what is there."* The page changes in
+- Open that app and message it from there: *"Add a lunch field to each day, and keep what is there."* The page changes in
   front of everybody who has it open, and nothing they entered is lost.
 
-Who may what: anybody may ask, and the agent does for them what they could do themselves. **Building and changing
+Who may what: anybody may chat with the agent, and it does for them what they could do themselves. **Building and changing
 apps takes an editor or an admin.** A participant who asks for a change is told that it could not be made, with
-the words to pass to somebody who can. When the agent wants to make a single move that the asker may not (one
+the words to pass to somebody who can. When the agent wants to make a single move that the user may not (one
 chore added, say), it is put to the people who may, at the top of their home screen under "Waiting for a yes",
 and "Do it" makes it as them. Several at once are only refused: ask for them one at a time, or ask somebody who
 may.
 
-Each ask at the foot of the screen goes on with the conversation you had last, so the agent remembers what came
-before. For a fresh one, open the Agent app, press the list button at its top left, then "New". A conversation
+Each message from the foot of the screen goes on with the chat you had last, so the agent remembers what came
+before. For a fresh one, open the Agent app, press the list button at its top left, then "New". A chat
 is yours alone until you share it ("Share", in the Agent app).
 
 ## 8. Ask each other
@@ -222,7 +222,7 @@ Open Automations and press "New automation". Say when (every day, some days of t
 hours, or once) and what. Times are in the time zone of the browser you set it up in, which the top of the page
 names, and the form says in words when the first run will be before you save.
 
-- **Ask the agent** is the one to reach for: write what you would have typed at the foot of the screen, tick the
+- **Message the agent** is the one to reach for: write what you would have typed at the foot of the screen, tick the
   apps it may touch, and it is done on the beat whether anybody has Molten open or not. *"Every Sunday at 6: read
   this week's dinners in Meals and add a task 'Shop for:' with them."* It runs as you, and your connection (or the
   forge's shared one) pays.

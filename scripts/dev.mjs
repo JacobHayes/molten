@@ -21,6 +21,10 @@
 //   MOLTEN_TAILSCALE_SOCKET  where Tailscale's own program listens, if not at /var/run/tailscale/tailscaled.sock
 //   MOLTEN_OPENAI_AT  an OpenAI to sign in at and ask instead of the real one, for the checks
 //   MOLTEN_NODE_FLAGS  more flags for the node, with spaces between
+//   MOLTEN_APPLE_APPS    the Molten apps for Apple's systems that may open this server's links, as `<team id>.<bundle
+//                        id>`, with commas between: docs/client.md
+//   MOLTEN_ANDROID_APPS  those for Android, as `<package>=<SHA-256 of its certificate>`
+//   MOLTEN_APP_URL       where a phone's browser is sent to get the app
 //   MOLTEN_BINARIES  a folder with packed binaries of this version for other systems (`molten-darwin-arm64.gz`), to
 //                   hand to machines besides the one for this system: cli/offer.mjs
 //   MOLTEN_LOGS     `inherit` sends what they all say to this process's own output, for a journal. If not given it
@@ -46,7 +50,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { agentsAt, AUDIENCE, call, DEFAULT_PORT, defaultData, ISSUER, kernel, mint, OUTBOUND, release, root } from "../cli/install.mjs";
 import { offerBinaries } from "../cli/offer.mjs";
-import { writeOutside } from "../steward/outside.mjs";
+import { clientApps, writeOutside } from "../steward/outside.mjs";
 import { OWN_AT_NODE, SYSTEM, SYSTEM_TENANT } from "../system/address.mjs";
 import { buildShell } from "./shell.mjs";
 
@@ -127,7 +131,8 @@ export async function startStack({
 
   const agents = agentsAt({ port, listen, url: process.env.MOLTEN_URL, mcp: process.env.MOLTEN_MCP_URL });
   // What agents from outside are told: by the connector when they come, and by the gateway as a skill to install.
-  const outside = writeOutside(join(dataDir, "outside"), agents);
+  const apps = clientApps();
+  const outside = writeOutside(join(dataDir, "outside"), agents, apps.files);
 
   const children = [];
   const processes = {}; // name -> pid
@@ -165,7 +170,7 @@ export async function startStack({
       "--temper", url.node, "--issuer", ISSUER, "--audience", AUDIENCE, "--listen", `${listen}:${port}`,
       "--pubkey-out", pubkeyFile,
       // The shell is served as `molten`, which is Molten's own automaton. The rules below call it that too.
-      "--dynamic", "--sandbox-pages", "--app", `molten=${SYSTEM_TENANT}/${SYSTEM}`, "--ui", `molten=${shell}`,
+      "--dynamic", "--sandbox-pages", "--ui-keep-secs", String(30 * 24 * 60 * 60), "--app", `molten=${SYSTEM_TENANT}/${SYSTEM}`, "--ui", `molten=${shell}`,
       "--sessions", "--own-role", "system",
       // Who is in a tenant: a forge is one, and its record has the tenant's name for its id.
       "--roles-from", "molten/Forge=members",
@@ -180,7 +185,7 @@ export async function startStack({
       ...(process.env.MOLTEN_TAILSCALE_SOCKET ? ["--tailscale-socket", process.env.MOLTEN_TAILSCALE_SOCKET] : []),
       "--runner", RUNNER,
       // What a client asks before anybody signs in (docs/client.md). The gateway adds the server's key and id.
-      "--well-known", 'molten={"product":"molten","shell":"/apps/molten/ui/","levels":{"client":1}}',
+      "--well-known", `molten=${JSON.stringify({ product: "molten", shell: "/apps/molten/ui/", levels: { client: 1 }, ...(apps.said && { apps: apps.said }) })}`,
       "--well-known-dir", outside.wellKnown,
     ], { TEMPER_GATEWAY_KEY_HEX: key });
     await until("the gateway", async () => readFileSync(pubkeyFile, "utf8").trim().length === 130);

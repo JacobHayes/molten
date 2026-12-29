@@ -6,6 +6,8 @@ pub fn install(_: &tauri::WebviewWindow) {}
 
 #[cfg(target_vendor = "apple")]
 pub use apple::install;
+#[cfg(target_os = "ios")]
+pub use apple::share;
 
 #[cfg(target_vendor = "apple")]
 mod apple {
@@ -96,18 +98,11 @@ mod apple {
     #[cfg(target_os = "ios")]
     fn ask(view: &AnyObject, words: &NSString, may_refuse: bool, answer: impl Fn(bool) + 'static) {
         use block2::RcBlock;
-        use objc2::rc::Retained;
-        use objc2_ui_kit::{UIAlertAction, UIAlertActionStyle, UIAlertController, UIAlertControllerStyle, UIView, UIViewController};
+        use objc2_ui_kit::{UIAlertAction, UIAlertActionStyle, UIAlertController, UIAlertControllerStyle};
         use std::{ptr::NonNull, rc::Rc};
         let main = MainThreadMarker::new().expect("WebKit asks on the main thread");
-        // SAFETY: a WKWebView is a UIView.
-        let view = unsafe { &*std::ptr::from_ref(view).cast::<UIView>() };
-        let mut top: Option<Retained<UIViewController>> = view.window().and_then(|w| w.rootViewController());
-        while let Some(over) = top.as_ref().and_then(|c| c.presentedViewController()) {
-            top = Some(over);
-        }
         // WebKit has to be answered, or it ends the app.
-        let Some(top) = top else { return answer(false) };
+        let Some(top) = top_of(view) else { return answer(false) };
         let (first, rest) = parts(words);
         let alert = UIAlertController::alertControllerWithTitle_message_preferredStyle(Some(&first), Some(&rest), UIAlertControllerStyle::Alert, main);
         let answer = Rc::new(answer);
@@ -121,6 +116,50 @@ mod apple {
         }
         button("OK", UIAlertActionStyle::Default, true);
         top.presentViewController_animated_completion(&alert, true, None);
+    }
+
+    /// What is on the screen over everything else in the window that `view`, a webview, is in.
+    #[cfg(target_os = "ios")]
+    fn top_of(view: &AnyObject) -> Option<objc2::rc::Retained<objc2_ui_kit::UIViewController>> {
+        // SAFETY: a WKWebView is a UIView.
+        let view = unsafe { &*std::ptr::from_ref(view).cast::<objc2_ui_kit::UIView>() };
+        let mut top = view.window()?.rootViewController()?;
+        while let Some(over) = top.presentedViewController() {
+            top = over;
+        }
+        Some(top)
+    }
+
+    /// Ask what is to be done with a file that was saved: the system's own sheet, with every app that takes such a file.
+    #[cfg(target_os = "ios")]
+    pub fn share(webview: &tauri::Webview, path: &std::path::Path) {
+        use objc2::MainThreadOnly;
+        use objc2_foundation::{NSArray, NSURL};
+        use objc2_ui_kit::{UIActivityViewController, UIView};
+        let path = path.to_string_lossy().into_owned();
+        let done = webview.with_webview(move |webview| {
+            let main = MainThreadMarker::new().expect("a webview is on the main thread");
+            // SAFETY: this is the live WKWebView, which is a UIView.
+            let (view, object) = unsafe { (&*webview.inner().cast::<UIView>(), &*webview.inner().cast::<AnyObject>()) };
+            let Some(top) = top_of(object) else { return };
+            let file = NSURL::fileURLWithPath(&NSString::from_str(&path));
+            let items = NSArray::from_retained_slice(&[objc2::rc::Retained::<AnyObject>::from(file)]);
+            // SAFETY: a file's address is something that the sheet takes.
+            let sheet = unsafe { UIActivityViewController::initWithActivityItems_applicationActivities(UIActivityViewController::alloc(main), &items, None) };
+            // An iPad shows it beside something, and ends the app if nobody says what.
+            if let Some(popover) = sheet.popoverPresentationController() {
+                popover.setSourceView(Some(view));
+                let whole = view.bounds();
+                popover.setSourceRect(objc2_foundation::NSRect::new(
+                    objc2_foundation::NSPoint::new(whole.size.width / 2.0, whole.size.height / 2.0),
+                    objc2_foundation::NSSize::new(1.0, 1.0),
+                ));
+            }
+            top.presentViewController_animated_completion(&sheet, true, None);
+        });
+        if let Err(error) = done {
+            eprintln!("cannot ask where the file is to go: {error}");
+        }
     }
 
     /// Links that want a window of their own. wry hands them on everywhere but on iOS, where they did nothing.

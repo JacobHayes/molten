@@ -54,8 +54,36 @@ The server has the newest copy of what follows, as the resource \`${GUIDE_URI}\`
 
 ${outsideGuide()}`;
 
-/** Write what the connector and the gateway are started with into `dir`. Answers with `{ about, wellKnown }`, where they are. */
-export function writeOutside(dir, address) {
+/**
+ * The Molten apps that this server lets open its links, from the environment (scripts/dev.mjs says what of it). A phone
+ * asks the server itself whether an app may, before it hands the app a link that somebody pressed. Answers with
+ * `said`, which is what a browser is told (`apps` of `/.well-known/molten`), and `files`, what a phone reads.
+ */
+export function clientApps(env = process.env) {
+  const listed = (name, form, like) => (env[name] ?? "").split(",").map((one) => one.trim()).filter(Boolean).map((one) => {
+    if (!form.test(one)) throw new Error(`${name} has "${one}" in it, and takes ${like}`);
+    return one;
+  });
+  const apple = listed("MOLTEN_APPLE_APPS", /^[A-Z0-9]{10}\.[\w.-]+$/, "<team id>.<bundle id>, as in ABCDE12345.dev.example.molten");
+  const android = listed("MOLTEN_ANDROID_APPS", /^[\w.]+=([\dA-F]{2}:){31}[\dA-F]{2}$/i, "<package>=<SHA-256 of the certificate it is signed with>, as keytool writes it");
+  const [get] = listed("MOLTEN_APP_URL", /^https:\/\/\S+$/, "an https address");
+  if (apple.length + android.length === 0) return { said: null, files: {} };
+  const shell = "/apps/molten/ui/";
+  return {
+    said: { ...(apple.length > 0 && { apple: true }), ...(android.length > 0 && { android: true }), ...(get && { get }) },
+    files: {
+      // `index.html` is what the app opens in the browser when the browser is to sign it in, so that one stays there.
+      ...(apple.length > 0 && { "apple-app-site-association": { applinks: { details: [{ appIDs: apple, components: [{ "/": `${shell}index.html`, exclude: true }, { "/": shell }] }] } } }),
+      ...(android.length > 0 && { "assetlinks.json": android.map((one) => one.split("=")).map(([name, print]) => ({ relation: ["delegate_permission/common.handle_all_urls"], target: { namespace: "android_app", package_name: name, sha256_cert_fingerprints: [print.toUpperCase()] } })) }),
+    },
+  };
+}
+
+/**
+ * Write what the connector and the gateway are started with into `dir`, with `files` as they are beside the skills.
+ * Answers with `{ about, wellKnown }`, where they are.
+ */
+export function writeOutside(dir, address, files = {}) {
   const [about, wellKnown] = [join(dir, "about.json"), join(dir, "well-known")];
   const text = skillFor(address);
   rmSync(wellKnown, { recursive: true, force: true });
@@ -65,6 +93,7 @@ export function writeOutside(dir, address) {
     $schema: "https://schemas.agentskills.io/discovery/0.2.0/schema.json",
     skills: [{ ...SKILL, type: "skill-md", url: `/.well-known/agent-skills/${SKILL.name}/SKILL.md`, digest: `sha256:${createHash("sha256").update(text).digest("hex")}` }],
   }));
+  for (const [name, said] of Object.entries(files)) writeFileSync(join(wellKnown, name), JSON.stringify(said));
   writeFileSync(about, JSON.stringify(aboutFor()));
   return { about, wellKnown };
 }

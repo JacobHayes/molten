@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-build="{{build}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -8,7 +8,7 @@
 <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#12171b">
 <title>Molten</title>
 <link rel="preload" href="{{css}}" as="style" data-shell>
-<script type="module" src="{{js}}" onerror="moltenEarly.lost()"></script>
+<script type="module" src="{{js}}" integrity="{{integrity}}" onerror="moltenEarly.lost()"></script>
 {{preload}}
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">

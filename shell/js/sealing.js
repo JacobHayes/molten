@@ -8,12 +8,29 @@
 
 const b64 = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes))).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
 
-/** Seal `secret` for the connection `id`, to the runner's public key as it announces it (a JWK). */
 /** Whether this page can seal at all. A browser hands out its cipher only on https, or on the machine itself. */
 export const canSeal = () => !!globalThis.crypto?.subtle;
 /** What to tell somebody whose page cannot seal: what is wrong, and what to do about it. */
 export const CANNOT_SEAL = "A key can only be sealed on a page opened over https, or on the machine Molten runs on. Open Molten at its https address and connect there.";
 
+/**
+ * Seal a text to a P-256 key that something made for this alone, given as its point in base64url. Answers with
+ * `<our point, 65 bytes><text and tag>` in base64url. Each text has a key of its own, so the nonce is always zero.
+ * `client/src/handover.rs` opens it.
+ */
+export async function sealTo(point, secret) {
+  if (!canSeal()) throw { code: "cannot_seal", why: "This can only be done on a page opened over https. In the app, use a link from “Sign in another device” instead." };
+  const { subtle } = crypto;
+  const curve = { name: "ECDH", namedCurve: "P-256" };
+  const theirs = await subtle.importKey("raw", Uint8Array.from(atob(point.replaceAll("-", "+").replaceAll("_", "/")), (c) => c.charCodeAt(0)), curve, false, []);
+  const ours = await subtle.generateKey(curve, false, ["deriveBits"]);
+  const shared = await subtle.importKey("raw", await subtle.deriveBits({ name: "ECDH", public: theirs }, ours.privateKey, 256), "HKDF", false, ["deriveKey"]);
+  const key = await subtle.deriveKey({ name: "HKDF", hash: "SHA-256", salt: new Uint8Array(), info: new TextEncoder().encode("molten app sign-in") }, shared, { name: "AES-GCM", length: 256 }, false, ["encrypt"]);
+  const sealed = await subtle.encrypt({ name: "AES-GCM", iv: new Uint8Array(12) }, key, new TextEncoder().encode(secret));
+  return b64(new Uint8Array([...new Uint8Array(await subtle.exportKey("raw", ours.publicKey)), ...new Uint8Array(sealed)]));
+}
+
+/** Seal `secret` for the connection `id`, to the runner's public key as it announces it (a JWK). */
 export async function seal(publicJwk, secret, id) {
   if (!canSeal()) throw { code: "cannot_seal", why: CANNOT_SEAL };
   const { subtle } = crypto;

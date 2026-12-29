@@ -1,13 +1,19 @@
 // What runs before the shell itself is here. It is in index.html, so it costs no request of its own: it draws the
 // frame of the screen as this browser last had it, and asks at once for what the shell will ask for first. The
 // shell takes each answer from `moltenEarly` if there is one, and asks by itself if there is not.
+//
+// The page this is in comes out of what the browser kept (the gateway's `--ui-keep-secs`), so Molten opens at once and
+// without a network. What is kept may be old, so the first thing it does is to look for the one that the server has.
 import { atGateway, OWN_AT_GATEWAY } from "../../system/address.mjs";
 
 (() => {
   const kept = (name) => { try { return JSON.parse(localStorage.getItem(name)); } catch { return null; } };
   const json = { "Content-Type": "application/json" };
+  // The Molten app opens a server from what it kept before it knows that the server is still who it was. Until it does,
+  // nothing is asked of whoever answers there.
+  const sure = window.moltenApp?.sure ?? Promise.resolve();
   const ok = (answer) => answer.then((a) => (a.ok ? a.json() : null)).catch(() => null);
-  const post = (path, body) => ok(fetch(path, { method: "POST", headers: json, body: JSON.stringify(body) }));
+  const post = (path, body) => ok(sure.then(() => fetch(path, { method: "POST", headers: json, body: JSON.stringify(body) })));
   const get = (path, signed) => early.gets.set(path, signed.then((said) => said && ok(fetch(path, { headers: { Authorization: `Bearer ${said.token}` } }))));
   const status = document.querySelector(".opening p");
   const early = window.moltenEarly = {
@@ -19,8 +25,44 @@ import { atGateway, OWN_AT_GATEWAY } from "../../system/address.mjs";
     gets: new Map(),
     /** Whether the shell is here, and asks for what it needs by itself. */
     over: false,
-    lost: () => { status.textContent = "Molten could not be loaded. Check your connection and open it again."; },
+    /** The script did not come: the server may have another one by now, which its page of today names. */
+    async lost() {
+      const answer = await sure.then(() => fetch(here, { cache: "reload" })).catch(() => null);
+      if (answer?.ok && again()) return;
+      status.textContent = `Can't reach ${location.host}. Check your connection and open it again.`;
+    },
+    /** Whether the server has a newer page than this one, and nobody was in the middle of anything to have it. */
+    isOld: false,
+    /** Look for a newer page, which then takes the place of the one that is kept. Never fails. */
+    look: () => (early.looked = sure.then(newer).catch(() => {})),
+    looked: null,
   };
+
+  const here = location.href.replace(/#.*/, "");
+  const { build } = document.documentElement.dataset;
+  const began = Date.now();
+  let isTouched = false;
+  for (const sign of ["pointerdown", "keydown", "blur"]) addEventListener(sign, () => { isTouched = true; }, { once: true, capture: true });
+  /** Load the page again, which a browser asks the server for. Not twice in a row, whatever the server says. */
+  function again() {
+    const last = Number(sessionStorage.getItem("molten.again")) || 0;
+    if (Date.now() - last < 10_000) return false;
+    sessionStorage.setItem("molten.again", String(Date.now()));
+    location.reload();
+    return true;
+  }
+  async function newer() {
+    const answer = await fetch(here, { cache: "no-cache", redirect: "manual", priority: "low" });
+    // Something in front of the server wants to know who this is first, and says so to a page that is loaded.
+    if (answer.type === "opaqueredirect" || answer.status === 401 || answer.status === 403) return again();
+    if (!answer.ok) return;
+    const now = /<html[^>]* data-build="(\w+)"/.exec(await answer.text())?.[1];
+    if (now === build) return;
+    if (!isTouched && Date.now() - began < 10_000 && again()) return;
+    early.isOld = true;
+    dispatchEvent(new Event("molten-old"));
+  }
+  early.look();
 
   // The styles come without holding up what is drawn before them.
   const { href } = document.querySelector("link[data-shell]");

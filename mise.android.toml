@@ -1,0 +1,9 @@
+# What the Android app takes beyond mise.toml, for `mise -E android run client-android` alone: nobody else is to fetch it.
+[tools]
+java = "temurin-21"
+android-sdk = "24.0"
+
+[tasks.client-android]
+description = "The app for Android, into client/target/android/. client/android.mjs says what it takes, and how to have it signed for a store"
+dir = "client"
+run = ["npm ci --silent", "npm run icons --silent", "npm run ui --silent", "node android.mjs"]

@@ -38,6 +38,10 @@ pub struct Server {
     /// led to. They are shown where the server is, and not in the system's browser.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub doors: Vec<String>,
+    /// Whether its shell asks nobody anything until it hears that the server is still who it was (`sure` in `page.js`),
+    /// so that it may be shown from what is kept here before that is known.
+    #[serde(default)]
+    pub waits: bool,
 }
 
 impl Server {
@@ -51,6 +55,7 @@ impl Server {
             forges: Vec::new(),
             at: None,
             doors: Vec::new(),
+            waits: false,
         }
     }
 
@@ -172,6 +177,8 @@ pub struct Said {
     #[serde(default)]
     pub forges: Vec<Forge>,
     pub at: Option<String>,
+    #[serde(default)]
+    pub waits: bool,
 }
 
 impl Said {
@@ -196,7 +203,7 @@ fn in_a_line(text: &str) -> Option<String> {
 }
 
 /// What somebody typed or pasted: a server, and what its shell is to be opened with.
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Address {
     pub origin: Url,
     /// What an invite, a device link or an owner link has after the `#`. The shell does what it says.
@@ -274,14 +281,16 @@ struct Descriptor {
     proof: Option<String>,
 }
 
-/// Ask who is at `origin`, as somebody with these cookies if there are any.
-pub fn look(origin: &Url, cookies: Option<&str>) -> Result<Look, String> {
-    let host = host_of(origin);
+/// Ask who is at `origin`, as somebody with these cookies if there are any. What goes wrong is said of `called`, which is
+/// what the person knows the server as, or of its host.
+pub fn look(origin: &Url, cookies: Option<&str>, called: Option<&str>) -> Result<Look, String> {
+    let host = called.map_or_else(|| host_of(origin), str::to_string);
     let not_molten = || format!("There is something at {host}, but it is not a Molten server.");
     // A phone's own list of who to trust is out of this library's reach on Android without a Java part.
     let roots = if cfg!(target_os = "android") { ureq::tls::RootCerts::WebPki } else { ureq::tls::RootCerts::PlatformVerifier };
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(10)))
+        .timeout_connect(Some(Duration::from_secs(5)))
         .http_status_as_error(false)
         // Wherever it leads would be another server than the one that was typed.
         .max_redirects(0)
@@ -316,7 +325,7 @@ pub fn look(origin: &Url, cookies: Option<&str>) -> Result<Look, String> {
         return Ok(Look::Molten(found(origin, said, key)));
     }
     if answer.status().is_server_error() {
-        return Err(format!("{host} answers, but has a problem of its own ({}). Try again in a moment.", answer.status().as_u16()));
+        return Err(format!("Can't reach {host}: it has a problem of its own ({}). Try again in a moment.", answer.status().as_u16()));
     }
     // Everybody may read what a Molten says of itself, so whoever asks for more than that stands in front of it.
     if answer.status().is_redirection() || matches!(answer.status().as_u16(), 401 | 403) {
@@ -347,7 +356,7 @@ pub fn unseen(origin: &Url) -> Server {
     Server::new(found(origin, Descriptor::default(), None))
 }
 
-fn host_of(url: &Url) -> String {
+pub fn host_of(url: &Url) -> String {
     let host = url.host_str().unwrap_or_default();
     url.port().map_or(host.into(), |port| format!("{host}:{port}"))
 }
@@ -355,8 +364,10 @@ fn host_of(url: &Url) -> String {
 fn cannot_reach(host: &str, error: &ureq::Error) -> String {
     match error {
         ureq::Error::Rustls(_) | ureq::Error::Tls(_) => format!("{host} does not prove that it is {host}: its certificate was refused."),
-        ureq::Error::HostNotFound => format!("There is no {host} to be found from here. If it is on a private network, connect to that first."),
-        _ => format!("{host} does not answer. If it is on a private network, connect to that first."),
+        ureq::Error::HostNotFound => {
+            format!("Can't reach {host}: its address is not to be found from here. If you are online and it is on a private network, connect to that first.")
+        }
+        _ => format!("Can't reach {host}: it does not answer. If it is on a private network, connect to that first."),
     }
 }
 
@@ -444,7 +455,7 @@ mod tests {
     }
 
     fn seen(url: &Url) -> Found {
-        match look(url, None).unwrap() {
+        match look(url, None, None).unwrap() {
             Look::Molten(found) => found,
             Look::Door => panic!("a door"),
         }
@@ -466,16 +477,16 @@ mod tests {
     #[test]
     fn a_server_without_a_descriptor_is_known_by_its_shell_and_anything_else_is_refused() {
         assert_eq!(seen(&saying("", "<title>Molten</title>")).shell, SHELL);
-        assert!(look(&saying("", "<title>Other</title>"), None).is_err());
-        assert!(look(&saying(r#"{"product":"other"}"#, "<title>Molten</title>"), None).is_err());
-        assert!(look(&saying("", ""), None).is_err());
+        assert!(look(&saying("", "<title>Other</title>"), None, None).is_err());
+        assert!(look(&saying(r#"{"product":"other"}"#, "<title>Molten</title>"), None, None).is_err());
+        assert!(look(&saying("", ""), None, None).is_err());
     }
 
     #[test]
     fn a_key_counts_only_with_its_proof() {
         let held = Held::new();
         assert!(seen(&holding(held.key(), held)).key.is_some());
-        assert!(look(&holding(Held::new().key(), Held::new()), None).is_err());
+        assert!(look(&holding(Held::new().key(), Held::new()), None, None).is_err());
     }
 
     #[test]
@@ -491,8 +502,8 @@ mod tests {
                     return None;
                 })
             });
-            assert_eq!(look(&url, None), Ok(Look::Door), "{refusal}");
-            assert!(matches!(look(&url, Some("pass=yes")), Ok(Look::Molten(_))), "{refusal}");
+            assert_eq!(look(&url, None, None), Ok(Look::Door), "{refusal}");
+            assert!(matches!(look(&url, Some("pass=yes"), None), Ok(Look::Molten(_))), "{refusal}");
         }
     }
 

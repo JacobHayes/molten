@@ -3,7 +3,8 @@
 //!
 //! On a Mac this presses: an event is sent to the window as the system would send it, so it is WebKit that finds what
 //! is under it. That needs neither leave to control the computer nor an unlocked screen, which tools from outside do.
-//! On the simulator `idb` presses, from outside, and this only looks.
+//! On the simulator `idb` presses, from outside, and this only looks. So does `adb` for Android, where nobody can give
+//! an app an environment, so the port is always the same one.
 #[cfg(not(debug_assertions))]
 compile_error!("`drive` lets anybody on this computer use the app, and is for debug builds alone");
 
@@ -11,19 +12,33 @@ use serde_json::{Value, json};
 use std::{
     io::{BufRead, BufReader, Write},
     net::TcpListener,
-    sync::mpsc::channel,
+    sync::{
+        Mutex,
+        atomic::{AtomicBool, Ordering},
+        mpsc::channel,
+    },
     time::Duration,
 };
 use tauri::{AppHandle, Manager};
 
 const LONG: Duration = Duration::from_secs(10);
 
+/// The last address that was for the browser of the system.
+pub static OUTSIDE: Mutex<Option<String>> = Mutex::new(None);
+static DRIVEN: AtomicBool = AtomicBool::new(false);
+
+pub fn is_driven() -> bool {
+    DRIVEN.load(Ordering::Relaxed)
+}
+
 pub fn listen(app: &AppHandle) {
-    let Some(port) = std::env::var("MOLTEN_DRIVE").ok().and_then(|port| port.parse::<u16>().ok()) else { return };
+    let port = std::env::var("MOLTEN_DRIVE").ok().and_then(|port| port.parse::<u16>().ok());
+    let Some(port) = port.or(cfg!(target_os = "android").then_some(18990)) else { return };
     let listener = TcpListener::bind(("127.0.0.1", port)).expect("the port to be driven from");
     let app = app.clone();
     std::thread::spawn(move || {
         for stream in listener.incoming().flatten() {
+            DRIVEN.store(true, Ordering::Relaxed);
             let app = app.clone();
             std::thread::spawn(move || {
                 let Ok(mut answers) = stream.try_clone() else { return };
@@ -47,7 +62,10 @@ fn obey(app: &AppHandle, asked: &Value) -> Result<Value, String> {
             let front = app.state::<crate::Client>().front.lock().unwrap().clone();
             Ok(app.webview_windows().values().map(|w| json!({ "label": w.label(), "title": w.title().unwrap_or_default(), "visible": w.is_visible().unwrap_or(false), "front": front.as_deref() == Some(w.label()) })).collect())
         }
+        "outside" => Ok(json!(OUTSIDE.lock().unwrap().take())),
         "eval" => {
+            #[cfg(target_os = "macos")]
+            mac::in_sight(&window()?)?;
             let (say, said) = channel();
             let js = format!(
                 "(() => {{ try {{ return JSON.stringify({{ ok: ({}) ?? null }}); }} catch (error) {{ return JSON.stringify({{ error: String(error) }}); }} }})()",
@@ -65,6 +83,11 @@ fn obey(app: &AppHandle, asked: &Value) -> Result<Value, String> {
         "stores" => {
             let stores = tauri::async_runtime::block_on(app.fetch_profile_identifiers()).map_err(|error| error.to_string())?;
             stores.iter().map(|store| Ok((format!("{:032x}", u128::from_be_bytes(*store)), apple::kept(*store)?))).collect()
+        }
+        #[cfg(target_os = "android")]
+        "stores" => {
+            let list = app.get_webview_window(crate::frame::MAIN).ok_or("no list")?;
+            Ok(crate::android::stores(&list).split(',').filter(|name| !name.is_empty()).map(|name| (name.replace("server-", ""), json!(["cookies"]))).collect())
         }
         #[cfg(target_os = "macos")]
         other => mac::obey(other, asked, window().ok()),
@@ -175,25 +198,26 @@ mod mac {
         }
     }
 
+    /// The webview of a window. A page under a locked screen counts as out of sight, and would be drawn and timed as
+    /// one, or put to sleep, so it is told that nothing covers it.
+    pub fn in_sight(window: &tauri::WebviewWindow) -> Result<usize, String> {
+        let (say, said) = channel();
+        window
+            .with_webview(move |webview| {
+                let _ = say.send(webview.inner() as usize);
+            })
+            .map_err(|error| error.to_string())?;
+        let view = said.recv_timeout(LONG).map_err(|_| "no webview")?;
+        on_main(move || unsafe {
+            let () = msg_send![&*(view as *const AnyObject), _setWindowOcclusionDetectionEnabled: false];
+        })?;
+        Ok(view)
+    }
+
     pub fn obey(what: &str, asked: &Value, window: Option<tauri::WebviewWindow>) -> Result<Value, String> {
         let number = |name: &str| asked[name].as_f64().ok_or(format!("no {name}"));
         let text = |name: &str| asked[name].as_str().map(str::to_string).ok_or(format!("no {name}"));
-        let view = || -> Result<usize, String> {
-            let (say, said) = channel();
-            window
-                .as_ref()
-                .ok_or("no such window")?
-                .with_webview(move |webview| {
-                    let _ = say.send(webview.inner() as usize);
-                })
-                .map_err(|error| error.to_string())?;
-            let view = said.recv_timeout(LONG).map_err(|_| "no webview")?;
-            // A page under a locked screen counts as out of sight, and would be drawn and timed as one.
-            on_main(move || unsafe {
-                let () = msg_send![&*(view as *const AnyObject), _setWindowOcclusionDetectionEnabled: false];
-            })?;
-            Ok(view)
-        };
+        let view = || in_sight(window.as_ref().ok_or("no such window")?);
         match what {
             "click" => {
                 let (view, x, y, held) = (view()?, number("x")?, number("y")?, asked["command"].as_bool().unwrap_or(false));

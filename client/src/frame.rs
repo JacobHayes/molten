@@ -6,6 +6,7 @@ use crate::{
     Client, dialogs,
     servers::{Server, is_private},
 };
+use base64::{Engine, engine::general_purpose::STANDARD as BASE64};
 use std::{
     path::PathBuf,
     sync::atomic::Ordering,
@@ -20,11 +21,8 @@ use tauri_plugin_opener::OpenerExt;
 /// The window of the client's own screen, the list of forges.
 pub const MAIN: &str = "main";
 
-/// Android has one window, so the servers' own shells are shown in that of the list.
-const ONE: bool = cfg!(target_os = "android");
-
-/// What a page asks for by going to `molten://…`: the list, or that the list has its forges. A link from outside, or a
-/// verb that gives something away, would come in here, and needs more proof than `key`.
+/// What a page asks for by going to `molten://…?key`: the list, that the list has its forges, or to be signed in by the
+/// browser. A link from outside has the same scheme, but comes by the system and never here: `come_by` in `lib.rs`.
 const SCHEME: &str = "molten";
 
 /// What a webview shows.
@@ -35,6 +33,11 @@ pub struct Shown {
     pub door: bool,
     /// What the shell is to be opened with once the door is passed. Until then it is nobody else's to see.
     pub hash: Option<String>,
+    /// Whether whoever answers there showed that it is who it was. Until then the page is what was kept of it, and
+    /// asks nobody anything.
+    pub is_proven: bool,
+    /// Whether any page has come yet. Until one has, WebKit's webview answers nothing it is asked.
+    pub has_come: bool,
 }
 
 #[derive(Debug, PartialEq)]
@@ -45,10 +48,16 @@ enum Way {
     Door(String),
     /// To the list.
     List,
+    /// To the browser of the system, for it to sign the app in here.
+    SignIn,
+    /// Nowhere, and this file of the page's is to be saved.
+    Save(String),
     /// Nowhere, and this is what the page says of its forges.
     Said(String),
     /// It is not this server's, and is for the browser of the system.
     Out,
+    /// Nowhere, and this link is to be followed out of the page.
+    Link(Url),
     /// Nowhere.
     No,
 }
@@ -64,14 +73,28 @@ fn whither(url: &Url, shown: Option<&Shown>, key: &str) -> Way {
     let at = url.origin().ascii_serialization();
     match url.scheme() {
         "about" | "blob" | "data" => Way::Stay,
+        // Android opens a link that wants a window of its own right here. The shell has but one page.
+        _ if is_web
+            && own.as_ref().is_some_and(|own| own.origin() == url.origin())
+            && cfg!(target_os = "android")
+            && shown.is_some_and(|s| !s.door && s.server.doors.is_empty() && s.server.url(None).is_some_and(|shell| shell.path() != url.path())) =>
+        {
+            Way::Out
+        }
         _ if is_web && own.is_some_and(|own| own.origin() == url.origin()) => Way::Stay,
-        // The client's own screen, which a window that shows a server never becomes, but Android's one webview does.
+        // The client's own screen, which a window that shows a server never becomes.
         "tauri" if shown.is_none() => Way::Stay,
-        _ if is_web && url.host_str() == Some("tauri.localhost") && (ONE || (cfg!(windows) && shown.is_none())) => Way::Stay,
+        _ if is_web && url.host_str() == Some("tauri.localhost") && cfg!(any(windows, target_os = "android")) && shown.is_none() => Way::Stay,
         _ if is_web && shown.is_some_and(|s| s.door || s.server.doors.contains(&at)) && (url.scheme() == "https" || is_private(url)) => Way::Door(at),
         "http" | "https" | "mailto" | "tel" => Way::Out,
         SCHEME if url.query() == Some(key) => match url.host_str() {
             Some("servers") => Way::List,
+            Some("out") if shown.is_some() => {
+                let link = BASE64.decode(url.fragment().unwrap_or_default()).ok().and_then(|link| String::from_utf8(link).ok()).and_then(|link| Url::parse(&link).ok());
+                link.map_or(Way::No, Way::Link)
+            }
+            Some("sign-in") if shown.is_some() => Way::SignIn,
+            Some("save") if shown.is_some() && cfg!(target_os = "android") => Way::Save(url.fragment().unwrap_or_default().to_string()),
             Some("forges") if shown.is_some() => Way::Said(url.fragment().unwrap_or_default().to_string()),
             _ => Way::No,
         },
@@ -96,7 +119,17 @@ fn may_go(app: &AppHandle, label: &str, url: &Url) -> bool {
         // The webview waits for this answer, and cannot be told to do anything else meanwhile.
         Way::List => drop(tauri::async_runtime::spawn(async move { show_list(&app) })),
         Way::Said(words) => drop(tauri::async_runtime::spawn(async move { crate::said(&app, &label, &words) })),
-        Way::Out => open_outside(&app, url),
+        Way::SignIn => drop(tauri::async_runtime::spawn(async move { crate::sign_in_with_browser(&app, &label) })),
+        #[cfg(target_os = "android")]
+        Way::Save(id) => drop(std::thread::spawn(move || {
+            if let Some(window) = app.get_webview_window(&label) {
+                crate::android::save(&window, &id);
+            }
+        })),
+        #[cfg(not(target_os = "android"))]
+        Way::Save(_) => {}
+        Way::Link(link) => drop(tauri::async_runtime::spawn(async move { new_window(&app, &label, &link) })),
+        Way::Out => lead_out(&app, url),
         Way::No => {}
     }
     false
@@ -115,19 +148,40 @@ pub fn new_window(app: &AppHandle, label: &str, url: &Url) -> bool {
         let url = url.clone();
         tauri::async_runtime::spawn(async move { webview.navigate(url) });
     } else if matches!(url.scheme(), "http" | "https" | "mailto" | "tel") {
-        open_outside(app, url);
+        lead_out(app, url);
     }
     false
 }
 
-fn open_outside(app: &AppHandle, url: &Url) {
-    let client = app.state::<Client>();
-    let mut last = client.opened.lock().unwrap();
-    // A frame in a page can go somewhere with nobody pressing anything, and is not to fill the browser with tabs.
-    if last.is_some_and(|at| at.elapsed() < Duration::from_millis(700)) {
+/// Follow a link that is not this server's: into another one that is in the book, or out of the app.
+fn lead_out(app: &AppHandle, url: &Url) {
+    if crate::is_ours(app, url) {
+        if is_again(app) {
+            return;
+        }
+        tauri::async_runtime::spawn(crate::come_by(app.clone(), url.clone()));
+    } else {
+        open_outside(app, url);
+    }
+}
+
+/// Whether something was opened a moment ago. A frame in a page can go somewhere with nobody pressing anything, and is
+/// not to fill the browser with tabs.
+fn is_again(app: &AppHandle) -> bool {
+    let last = app.state::<Client>().opened.lock().unwrap().replace(Instant::now());
+    last.is_some_and(|at| at.elapsed() < Duration::from_millis(700))
+}
+
+pub fn open_outside(app: &AppHandle, url: &Url) {
+    if is_again(app) {
         return;
     }
-    *last = Some(Instant::now());
+    // A script that uses the app looks at where it would have gone, and has no browser come up.
+    #[cfg(feature = "drive")]
+    if crate::drive::is_driven() {
+        *crate::drive::OUTSIDE.lock().unwrap() = Some(url.to_string());
+        return;
+    }
     if let Err(error) = app.opener().open_url(url.as_str(), None::<&str>) {
         eprintln!("cannot open {url}: {error}");
     }
@@ -136,13 +190,9 @@ fn open_outside(app: &AppHandle, url: &Url) {
 /// Show the list of forges, whatever is open.
 pub fn show_list(app: &AppHandle) {
     let done = match app.get_webview_window(MAIN) {
-        Some(window) if ONE => {
-            app.state::<Client>().show(MAIN, None);
-            window.navigate("http://tauri.localhost/".parse().expect("an address"))
-        }
         Some(window) => {
             crate::changed(app);
-            window.show().and_then(|()| focus(&window))
+            raise(&window)
         }
         None => build(app, MAIN, WebviewUrl::App("index.html".into()), None).map(|_| ()),
     };
@@ -155,15 +205,25 @@ pub fn show_list(app: &AppHandle) {
 pub fn leave_list(app: &AppHandle) -> bool {
     let front = app.state::<Client>().front.lock().unwrap().clone();
     let Some(front) = front.and_then(|label| app.get_webview_window(&label)) else { return false };
-    let _ = front.show().and_then(|()| focus(&front));
+    let _ = raise(&front);
     put_list_away(app);
     true
 }
 
 fn put_list_away(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window(MAIN).filter(|_| !ONE) {
-        let _ = if cfg!(mobile) { window.hide() } else { window.close() };
+    if let Some(window) = app.get_webview_window(MAIN) {
+        let _ = window.hide();
     }
+}
+
+/// Have a window on the screen, over the others.
+fn raise(window: &WebviewWindow) -> tauri::Result<()> {
+    #[cfg(target_os = "android")]
+    crate::android::to_front(window);
+    #[cfg(desktop)]
+    window.unminimize()?;
+    window.show()?;
+    window.set_focus()
 }
 
 /// How a server's shell is to be shown.
@@ -181,17 +241,25 @@ pub struct How {
 /// forge on one server to a forge on another is as going from one to another on the same.
 pub fn show_server(app: &AppHandle, server: &Server, how: How) -> Result<(), String> {
     let client = app.state::<Client>();
-    let label = if ONE { MAIN.to_string() } else { label_of(server) };
+    let label = label_of(server);
     let there = app.get_webview_window(&label);
-    let is_open = there.is_some() && client.shown(&label).is_some();
+    let before = client.shown(&label).filter(|_| there.is_some());
+    let is_early = before.as_ref().is_some_and(|s| !s.is_proven);
+    let before_came = before.as_ref().is_some_and(|s| s.has_come);
+    let is_open = before.is_some() && !is_early;
     // Whoever is at the door goes on from where they are.
-    let door = how.door || (is_open && client.shown(&label).is_some_and(|s| s.door));
+    let door = how.door || (is_open && before.is_some_and(|s| s.door));
     let hash = how.hash.as_deref();
     let url = server.url(if door { None } else { hash }).ok_or("This server's address cannot be read.")?;
-    client.show(&label, Some(Shown { server: server.clone(), door, hash: how.hash.clone().filter(|_| door) }));
+    client.show(&label, Some(Shown { server: server.clone(), door, hash: how.hash.clone().filter(|_| door), is_proven: true, has_come: before_came }));
     let shown = match there {
+        Some(window) if is_early => {
+            #[cfg(target_os = "android")]
+            crate::android::ask_again(&window);
+            if before_came { begin(&window, url).map(|()| window) } else { window.navigate(url).map(|()| window) }
+        }
         // What is on the screen of a window that is there stays as it is, unless there is something to do.
-        Some(window) if ONE || (is_open && hash.is_some() && !door) => window.navigate(url).map(|()| window),
+        Some(window) if is_open && hash.is_some() && !door => window.navigate(url).map(|()| window),
         Some(window) => Ok(window),
         None => build(app, &label, WebviewUrl::External(url), Some(server)),
     };
@@ -200,10 +268,76 @@ pub fn show_server(app: &AppHandle, server: &Server, how: How) -> Result<(), Str
     Ok(())
 }
 
+/// Show what is kept here of a server's shell while the server is asked who it is, so that its forge is there at once.
+/// The page comes from the cache alone, and holds all it wants to ask until `begin`. Answers whether there was a way to.
+pub fn show_early(app: &AppHandle, server: &Server, how: &How) -> Result<bool, String> {
+    if !cfg!(any(target_vendor = "apple", target_os = "android")) || server.key.is_none() || !server.waits || !server.doors.is_empty() {
+        return Ok(false);
+    }
+    let Some(url) = server.url(how.hash.as_deref()) else { return Ok(false) };
+    let label = label_of(server);
+    let shown = match app.get_webview_window(&label) {
+        Some(window) => Ok(window),
+        None => {
+            app.state::<Client>().show(&label, Some(Shown { server: server.clone(), door: false, hash: None, is_proven: false, has_come: false }));
+            build(app, &label, WebviewUrl::External("about:blank".parse().expect("an address")), Some(server))
+        }
+    };
+    let shown = shown.and_then(|window| load_kept(&window, &url).and_then(|()| bring(app, &window, how.beside)));
+    shown.map_err(|error| format!("The server could not be shown: {error}"))?;
+    put_list_away(app);
+    Ok(true)
+}
+
+#[cfg(target_vendor = "apple")]
+fn load_kept(window: &WebviewWindow, url: &Url) -> tauri::Result<()> {
+    use objc2::{msg_send, rc::Retained, runtime::AnyObject};
+    use objc2_foundation::{NSMutableURLRequest, NSString, NSURL, NSURLRequestCachePolicy};
+    let url = url.to_string();
+    window.with_webview(move |webview| {
+        let Some(url) = NSURL::URLWithString(&NSString::from_str(&url)) else { return };
+        let request = NSMutableURLRequest::requestWithURL(&url);
+        request.setCachePolicy(NSURLRequestCachePolicy::ReturnCacheDataDontLoad);
+        // SAFETY: this is the live WKWebView of the window, on the main thread.
+        let _: Option<Retained<AnyObject>> = unsafe { msg_send![webview.inner().cast::<AnyObject>(), loadRequest: &*request] };
+    })
+}
+#[cfg(target_os = "android")]
+fn load_kept(window: &WebviewWindow, url: &Url) -> tauri::Result<()> {
+    crate::android::load_kept(window, url.as_str());
+    Ok(())
+}
+#[cfg(not(any(target_vendor = "apple", target_os = "android")))]
+fn load_kept(_: &WebviewWindow, _: &Url) -> tauri::Result<()> {
+    Ok(())
+}
+
+/// The server of a window that `show_early` made is who it was, so its page may ask it. If nothing was kept, or it was of
+/// a shell that does not wait, the page is fetched now.
+fn begin(window: &WebviewWindow, url: Url) -> tauri::Result<()> {
+    let there = window.clone();
+    window.eval_with_callback("!!window.moltenEarly", move |is_there| {
+        let _ = if is_there == "true" { there.eval(SURE) } else { there.navigate(url.clone()) };
+    })
+}
+
+/// What `page.js` waits for.
+const SURE: &str = "dispatchEvent(new Event('molten-sure'))";
+
+/// Take a server off the screen that did not show that it is who it was. Its page stays out of sight, where it asks
+/// nobody anything, until the server is looked for again. `was` had the front before it.
+pub fn withdraw(app: &AppHandle, server: &Server, was: Option<String>) {
+    if let Some(window) = app.get_webview_window(&label_of(server)) {
+        *app.state::<Client>().front.lock().unwrap() = was.filter(|label| app.get_webview_window(label).is_some());
+        show_list(app);
+        let _ = window.hide();
+    }
+}
+
 /// Put a server's window in front: where the one before it was, which is then out of sight but stays as it is.
 fn bring(app: &AppHandle, window: &WebviewWindow, beside: bool) -> tauri::Result<()> {
     let was = app.state::<Client>().front.lock().unwrap().replace(window.label().to_string());
-    let was = was.filter(|label| label != window.label() && !beside && !ONE).and_then(|label| app.get_webview_window(&label));
+    let was = was.filter(|label| label != window.label() && !beside).and_then(|label| app.get_webview_window(&label));
     #[cfg(desktop)]
     let was = was.filter(|was| was.is_visible().unwrap_or(false) && !was.is_fullscreen().unwrap_or(false));
     #[cfg(desktop)]
@@ -211,8 +345,12 @@ fn bring(app: &AppHandle, window: &WebviewWindow, beside: bool) -> tauri::Result
         window.set_size(was.inner_size()?)?;
         window.set_position(was.outer_position()?)?;
     }
-    window.show()?;
-    focus(window)?;
+    raise(window)?;
+    #[cfg(target_os = "android")]
+    if let Some(was) = &was {
+        crate::android::close(was);
+        was.destroy()?;
+    }
     was.map_or(Ok(()), |was| was.hide())
 }
 
@@ -220,22 +358,14 @@ pub fn label_of(server: &Server) -> String {
     format!("server-{}", server.id)
 }
 
-#[cfg(desktop)]
-fn focus(window: &WebviewWindow) -> tauri::Result<()> {
-    window.unminimize()?;
-    window.set_focus()
-}
-#[cfg(mobile)]
-fn focus(window: &WebviewWindow) -> tauri::Result<()> {
-    if ONE { Ok(()) } else { window.set_focus() }
-}
-
 /// The script that a server's page has beside its own: `src/page.js`.
-fn page_script(key: &str, server: Option<&Server>) -> String {
+fn page_script(key: &str, server: &Server, is_early: bool) -> String {
     include_str!("page.js")
         .replace("{{version}}", env!("CARGO_PKG_VERSION"))
         .replace("{{key}}", key)
-        .replace("{{origin}}", server.map_or("", |s| &s.origin))
+        .replace("{{origin}}", &server.origin)
+        .replace("\"{{early}}\"", if is_early { "true" } else { "false" })
+        .replace("\"{{android}}\"", if cfg!(target_os = "android") { "true" } else { "false" })
         .replace("\"{{phone}}\"", if cfg!(mobile) { "true" } else { "false" })
 }
 
@@ -249,8 +379,15 @@ pub fn build(app: &AppHandle, label: &str, url: WebviewUrl, server: Option<&Serv
             move |url, _| if new_window(&app, &label, &url) { NewWindowResponse::Allow } else { NewWindowResponse::Deny }
         })
         .on_page_load(|window, load| {
-            // The shell has come, so whoever stood in front of it may have let this person in.
+            if load.url().scheme() != "about" {
+                window.state::<Client>().change_shown(window.label(), |shown| shown.has_come = true);
+            }
             let shown = window.state::<Client>().shown(window.label());
+            // Each page that comes waits anew. One that has heard it already does not mind.
+            if shown.as_ref().is_some_and(|shown| shown.is_proven) {
+                let _ = window.eval(SURE);
+            }
+            // The shell has come, so whoever stood in front of it may have let this person in.
             if let (PageLoadEvent::Finished, Some(Shown { door: true, server, .. })) = (load.event(), shown)
                 && server.url(None).is_some_and(|shell| shell.origin() == load.url().origin() && shell.path() == load.url().path())
             {
@@ -259,15 +396,22 @@ pub fn build(app: &AppHandle, label: &str, url: WebviewUrl, server: Option<&Serv
         })
         .on_download(|webview, event| {
             match event {
-                DownloadEvent::Requested { destination, .. } => {
+                DownloadEvent::Requested { destination, url } => {
                     if cfg!(mobile) {
                         match in_documents(webview.app_handle(), destination) {
                             Some(path) => *destination = path,
                             None => return false,
                         }
+                        webview.state::<Client>().saving.lock().unwrap().insert(url.into(), destination.clone());
                     }
                 }
-                DownloadEvent::Finished { success, .. } => {
+                DownloadEvent::Finished { success, url, .. } => {
+                    let path = webview.state::<Client>().saving.lock().unwrap().remove(url.as_str());
+                    #[cfg(target_os = "ios")]
+                    if let (true, Some(path)) = (success, &path) {
+                        dialogs::share(&webview, path);
+                    }
+                    let _ = path;
                     let words = match (success, cfg!(mobile)) {
                         (true, false) => "Saved in your downloads",
                         (true, true) => "Saved. The Files app has it, under Molten",
@@ -279,8 +423,14 @@ pub fn build(app: &AppHandle, label: &str, url: WebviewUrl, server: Option<&Serv
             }
             true
         });
-    if ONE || server.is_some() {
-        builder = builder.initialization_script(page_script(&client.key, server));
+    if let Some(server) = server {
+        let is_early = client.shown(label).is_some_and(|shown| !shown.is_proven);
+        builder = builder.initialization_script(page_script(&client.key, server, is_early));
+    }
+    // The first window is in the activity that the app starts with, which is that of the list.
+    #[cfg(target_os = "android")]
+    if server.is_some() || client.started.load(Ordering::SeqCst) {
+        builder = builder.activity_name(if server.is_some() { crate::android::SERVER } else { crate::android::LIST });
     }
     // What each server keeps here is its own: cookies know no ports, so without this two servers on one host would sign
     // each other out. On Linux, windows that share a place share their downloads as well, and one that was closed
@@ -328,6 +478,8 @@ pub async fn forget(app: &AppHandle, server: &Server) {
     let label = label_of(server);
     app.state::<Client>().show(&label, None);
     if let Some(window) = app.get_webview_window(&label) {
+        #[cfg(target_os = "android")]
+        crate::android::close(&window);
         // A phone goes on with the webview of a window that is destroyed, and has what it kept in use until the client
         // starts again. So that is emptied here, and only the empty place is left for `sweep` to delete then.
         #[cfg(target_os = "ios")]
@@ -343,6 +495,10 @@ pub async fn forget(app: &AppHandle, server: &Server) {
             app.state::<Client>().front.lock().unwrap().take_if(|front| *front == label);
         }
         let _ = window.destroy();
+    }
+    #[cfg(target_os = "android")]
+    if let Some(list) = app.get_webview_window(MAIN) {
+        crate::android::forget(&list, &label);
     }
     sweep(app).await;
 }
@@ -390,9 +546,14 @@ pub async fn sweep(app: &AppHandle) {
     }
 }
 
-/// Android has one place for all of them.
 #[cfg(target_os = "android")]
-pub async fn sweep(_: &AppHandle) {}
+pub async fn sweep(app: &AppHandle) {
+    if let Some(list) = app.get_webview_window(MAIN) {
+        let kept = app.state::<Client>().stores();
+        let kept: Vec<_> = kept.into_iter().map(|store| format!("server-{:032x}", u128::from_be_bytes(store))).collect();
+        crate::android::sweep(&list, &kept);
+    }
+}
 
 /// A window of ours came to the front or went.
 pub fn happened(window: &tauri::Window, event: &tauri::WindowEvent) {
@@ -436,7 +597,7 @@ mod tests {
     fn showing(door: bool, doors: &[&str]) -> Shown {
         let mut server = crate::servers::unseen(&"https://m.example".parse().unwrap());
         server.doors = doors.iter().map(ToString::to_string).collect();
-        Shown { server, door, hash: None }
+        Shown { server, door, hash: None, is_proven: true, has_come: true }
     }
 
     #[test]
@@ -472,8 +633,19 @@ mod tests {
         let shown = showing(false, &[]);
         let way = |to: &str| whither(&to.parse().unwrap(), Some(&shown), "k");
         assert_eq!(way("molten://servers?k"), Way::List);
+        assert_eq!(way("molten://sign-in?k"), Way::SignIn);
+        assert_eq!(way("molten://out?k#aHR0cHM6Ly9vLmV4YW1wbGUv"), Way::Link("https://o.example/".parse().unwrap()));
         assert_eq!(way("molten://forges?k#{}"), Way::Said("{}".into()));
-        for no in ["molten://servers", "molten://servers?x", "molten://forges?x#{}", "molten://attach?k"] {
+        for no in [
+            "molten://servers",
+            "molten://servers?x",
+            "molten://forges?x#{}",
+            "molten://attach?k",
+            "molten://out?k#x",
+            "molten://out?x#aHR0cHM6Ly9vLmV4YW1wbGUv",
+            "molten://open?u=m.example",
+            "molten://in?k=x&s=y",
+        ] {
             assert_eq!(way(no), Way::No, "{no}");
         }
         assert_eq!(whither(&"molten://forges?k#{}".parse().unwrap(), None, "k"), Way::No, "the list has none of its own");

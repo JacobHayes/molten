@@ -25,10 +25,15 @@ person goes from forge to forge; servers matter to them when they add one, remov
   shell, which does with it what it does in a browser.
 - **Looking after a server** is in the list as well, behind Manage at its name. Removing one signs this device out of
   it and deletes everything the app kept for it.
-- **Starting** opens the server that was open last. If it does not answer, the app says so and shows the list.
+- **Starting** opens the server that was open last, at once, from what the app kept of its shell (below). If the server
+  does not answer, the list says "Can't reach" at its name, with its forges still there.
 - **Links** that lead to another address open in the system's browser. One into the shell of the same server is
   followed in place.
-- **Downloads** go to the downloads folder, or on a phone into the app's documents, which the Files app shows.
+- **Downloads** go to the downloads folder. An iPhone keeps the file in the app's documents, which the Files app shows,
+  and asks at once where else it is to go. Android puts it in Downloads and says so.
+- **Pages of apps need nothing for either.** `target="_blank"`, `window.open` and `download` on a link, to a `blob:` or
+  `data:` address too, do in the app what they do in a browser. `shell/bridge.js` sees to it, which is in every page.
+  Two things it cannot catch: a page that sets its own `location` to another site, and a form with a target.
 
 The forges in the list are what each server's shell last said of itself, so a forge that somebody made elsewhere is
 there once that server has been opened again.
@@ -60,6 +65,47 @@ Plain `http` is for this computer and private networks alone.
 back its proof. So a new address is never taken without asking, and no sign-in goes along to it: people sign in there
 once more. Over `https`, being in between takes a certificate for the server's name.
 
+## Opening at once
+
+The gateway lets a browser keep `index.html` for 30 days, and what it names for good (docs/shell.md, "How it opens"). The
+app has no store of its own for this. It relies on the same one, in the webview.
+
+On Apple's systems and Android the app opens the last server's window from what is kept there, without the network, while
+it asks the server for its proof. Until the proof has come the page sends no request: `shell/js/early.js` waits for
+`moltenApp.sure`. If the server does not answer, or holds another key, the window is put away and nothing was sent.
+This is not done for a server without a key, one with a sign-in in front of it, or one whose shell does not wait yet.
+On Linux and Windows the window opens once the server has answered.
+
+A sign-out, and a cookie that the server no longer takes, make the page load anew from the server.
+
+## Links from outside
+
+The app takes two kinds. Neither does more than to show a screen of a server that is in the list, unless somebody says
+yes to it: a link that signs in, that joins a forge or that leads to a new server is a question on the list first.
+
+- **`molten://open?u=<address>`** is the app's own scheme, and works for every server. The shell in a phone's browser
+  has "Open in the app" for it, on servers that name an app.
+- **`https://<server>/apps/molten/ui/`**, which opens in the browser where there is no app. Apple's systems and Android
+  both want the app to name the server when it is built, and the server to name the app. So this is for servers that are
+  known when the app is built, and a server of your own takes an app that you build, or the scheme above.
+
+| Who says it | What | To what |
+| --- | --- | --- |
+| the app, when it is built | `MOLTEN_APP_DOMAINS=molten.example.com,...` | `client/ios.mjs`, `client/android.mjs` |
+| the server, when it starts | `MOLTEN_APPLE_APPS=<team id>.<bundle id>` | `/.well-known/apple-app-site-association` |
+| | `MOLTEN_ANDROID_APPS=<package>=<SHA-256 of the certificate>` | `/.well-known/assetlinks.json` |
+| | `MOLTEN_APP_URL=<https address>`, where the app is to be had | the browser's offer of the app |
+
+An app for iOS then needs a profile with Apple's Associated Domains. The app for a Mac has the scheme alone: macOS takes
+the other from apps that are signed with a profile, and this one is not. Apple fetches the file from the public
+internet, so a server on a private network has only the scheme on an iPhone.
+
+**Signing in with the browser.** An app that is new to a server can be signed in by the browser of the same device. The app
+makes a key pair and opens `.../ui/index.html#app=<public key>`. Once its person says yes there, the browser makes a
+device link and hands it back as `molten://in?k=...&s=...`, sealed so that only the app that asked can read it
+(`client/src/handover.rs`). Another app that took the `molten` scheme has nothing of it. The app takes what it asked for,
+once, within ten minutes. This is also how a passkey is used with the app, which makes none itself.
+
 ## A sign-in in front of a server
 
 Something may ask who you are before the server is reached at all, as Cloudflare Access does. The app shows that page
@@ -75,8 +121,8 @@ such as a code by mail.
 Cookies and storage are kept apart by server and not by host: a `WKWebsiteDataStore` of its own on Apple's systems, a
 folder of its own on Linux and a profile on Windows. So two servers on one host do not sign each other out. The app
 deletes any that belongs to no server in its list when a server is removed, and at each start. An iPhone does not let go
-of one while the app runs, so there it is emptied at once and the empty store goes at the next start. Android has one
-place for all of them.
+of one while the app runs, so there it is emptied at once and the empty store goes at the next start. On Android each
+server has a profile of the webview's own. A webview too old for those has one place for all of them.
 
 ## What a server's page can do
 
@@ -89,10 +135,21 @@ moltenApp.version           // of the app
 moltenApp.servers()         // to the list
 moltenApp.placed()          // "I show a button for that", or a phone puts one of its own at the foot of the page
 moltenApp.forges(list, at)  // the forges here, as [{ id, title }], and the id of the open one
+moltenApp.sure              // a promise, kept once the server has proven who it is
+moltenApp.signIn()          // have this device's browser sign the app in
+moltenApp.open(url)         // open a link outside, or in the window of the server it leads to
+moltenApp.file(...)         // for the app itself, on Android: a file that a page made, in parts
 ```
 
 It is in the page itself and not in the frames of apps. These go to `molten://` addresses with a key that is made at
-each start, which the app takes for itself and never loads. The app registers no such scheme with the system.
+each start, which the app takes for itself and never loads. The system hands the app `molten://open` and `molten://in`
+alone (above), and it takes neither from a page.
+
+## Machines
+
+A forge can use a computer as a machine (docs/machines.md), which `molten` attaches on the command line. The app has no part
+in that yet. Its place is a step after a server was added on a desktop: "Also let this forge use this computer as a
+machine?", which can be skipped and is off until somebody says yes. `settle` in `client/src/lib.rs` marks where.
 
 ## Building it
 
@@ -113,12 +170,24 @@ The icons are made from `shell/icon.svg` and are not in the repository, and neit
 from outside, and nothing of it is in this repository: `client/ios.mjs` has the names. `MOLTEN_MAC=<host>` does it on a
 Mac that ssh reaches.
 
+### For Android
+
+`mise -E android run client-android` makes `client/target/android/Molten.apk` on Linux or a Mac. No phone and no Android
+Studio are needed. `mise.android.toml` has Java and Android's tools, apart from `mise.toml` so that nobody else
+fetches them, and `client/android.mjs` gets the parts of the SDK, about 2.8 GB. Google's terms have to be taken once
+(`mise -E android exec -- sdkmanager --licenses`). It runs on Android 10 or later.
+
+`-- --release` also makes the `.aab` that a store takes. Without `MOLTEN_ANDROID_KEYSTORE` this computer's debug key signs
+both, and no store takes that. `client/android/Molten.kt` is all the Kotlin there is, and the project around it is made
+at each build.
+
 ### Using it as a person does
 
 `mise run client-try` builds the app, starts two servers and goes through it on a Mac and on an iPhone's simulator:
-adding servers, setting up, switching, making a forge, a dialog, a server that moved, one that is somebody else now, a
-sign-in in front of one, and removing one. `MOLTEN_MAC` works here too, `MOLTEN_CLIENT_PICTURES=<folder>` leaves a picture
-of each step, and `-- mac` or `-- iphone` does one of them. It is not in CI.
+adding servers, setting up, switching, making a forge, a page that saves and links, a dialog, a server that moved, one
+that is somebody else now, one that is slow or away, links from outside, a sign-in in front of one, and removing one.
+`MOLTEN_MAC` works here too, `MOLTEN_CLIENT_PICTURES=<folder>` leaves a picture of each step, and `-- mac`,
+`-- iphone` or `-- android` does one of them. Android is whatever phone or emulator `adb` has. It is not in CI.
 
 - The simulator is tapped from outside with `idb`, which works over ssh. `simctl` only takes pictures.
 - On a Mac, tools from outside need a screen that is unlocked and somebody's leave to control the computer. So the app
@@ -131,5 +200,8 @@ of each step, and `-- mac` or `-- iphone` does one of them. It is not in CI.
 - wry, which Tauri shows pages with, has no `alert` or `confirm` on Apple's systems: `confirm` would answer no to
   everything. `src/dialogs.rs` adds both. `prompt` is still missing there and answers `null`.
 - iOS never says that a window was destroyed, and goes on with its webview. `forget` in `src/frame.rs` has what follows.
-- The Android side compiles nowhere yet. Known to be missing there: downloads, a store for each server, and trust in
-  certificates that were added to the phone.
+- Android's webview drops a new window that a sandboxed frame opens, and wry has nothing to hear of it. So the bridge
+  hands links of app pages to the shell, which hands them to the app, on every system alike.
+- On Android one server's activity is there at a time, and the list is under it.
+- Not there on Android: trust in certificates that were added to the phone, so a server with one of its own is not
+  reached.

@@ -927,6 +927,93 @@
   }
 
   window.MoltenBridge = { create, randomId, pointed, pointedAgain };
+  /**
+   * What a page does as any page of the web does, and a sandboxed frame is not let do: save a file with
+   * `<a download>`, and follow a link. A file goes to the shell, which saves it. A link opens beside Molten and never
+   * in the frame, where it would take the page's place. The Molten app has no tabs (`tabs: false` beside the pass), so
+   * there a file is saved where a browser would show it, and the shell hands a link on to the system's browser. A page does nothing for any of this. What it cannot be done
+   * for is a page that sets its own `location`, which nothing can hear: the shell puts such a page back.
+   */
+  function letOut(transport) {
+    let hasTabs = true;
+    addEventListener("message", ({ source, data: m }) => { if (source === parent && m?.molten === 1 && m.pass) hasTabs = m.tabs !== false; });
+
+    // The bytes behind an address that the page made. Most pages take the address back right after the click.
+    const made = new Map();
+    const { createObjectURL, revokeObjectURL } = URL;
+    URL.createObjectURL = (what) => {
+      const url = createObjectURL.call(URL, what);
+      if (what instanceof Blob) made.set(url, what);
+      return url;
+    };
+    URL.revokeObjectURL = (url) => { made.delete(String(url)); revokeObjectURL.call(URL, url); };
+    const isLink = (url) => /^(https?|mailto|tel):/i.test(url);
+    const leave = (url) => { transport.call("leave", { url }).catch(() => {}); };
+    const isFile = (url) => /^(blob|data):/i.test(url);
+    function bytesOf(url) {
+      if (!/^data:/i.test(url)) return made.get(url.replace(/#.*/, "")) ?? null;
+      const [, type, packed, text] = /^data:([^,]*?)(;base64)?,([^]*)$/i.exec(url) ?? [];
+      if (text === undefined) return null;
+      const plain = decodeURIComponent(text.replace(/%(?![\da-f]{2})/gi, "%25"));
+      return new Blob([packed ? Uint8Array.from(atob(plain.replace(/\s/g, "")), (c) => c.charCodeAt(0)) : plain], { type });
+    }
+    function save(url, name) {
+      const data = bytesOf(url);
+      if (!data) return false;
+      const kind = /^[\w-]+\/([\w-]+)/.exec(data.type)?.[1] ?? "";
+      const ending = { plain: ".txt", jpeg: ".jpg", svg: ".svg", "": "", "octet-stream": "" }[kind] ?? `.${kind}`;
+      transport.call("save", { name: name || `file${ending}`, data }).catch(() => {});
+      return true;
+    }
+
+    function followed(event) {
+      if (event.defaultPrevented || event.button > 0) return;
+      const link = event.composedPath().find((node) => (node instanceof HTMLAnchorElement || node instanceof HTMLAreaElement) && node.hasAttribute("href"));
+      if (!link) return;
+      const beside = link.target && !/^_(self|parent|top)$/i.test(link.target);
+      if (isFile(link.href)) {
+        if (link.hasAttribute("download") || !beside || !hasTabs) if (save(link.href, link.download)) event.preventDefault();
+        return;
+      }
+      if (!isLink(link.href) || link.getAttribute("href").startsWith("#")) return;
+      if (!hasTabs && event.cancelable) {
+        event.preventDefault();
+        leave(link.href);
+        return;
+      }
+      if (beside || !/^https?:$/.test(link.protocol)) return;
+      // Where a link opens is read once everybody has heard the click.
+      const target = link.getAttribute("target");
+      link.target = "_blank";
+      setTimeout(() => { if (target === null) link.removeAttribute("target"); else link.target = target; });
+    }
+    addEventListener("click", followed);
+    // Many pages press a link that they never put on the page, which nothing above it hears.
+    for (const press of ["click", "dispatchEvent"]) {
+      const is = HTMLAnchorElement.prototype[press];
+      Object.defineProperty(HTMLAnchorElement.prototype, press, { configurable: true, writable: true, value(...args) {
+        const isAlone = !this.isConnected && (press === "click" || args[0]?.type === "click");
+        if (isAlone) this.addEventListener("click", followed);
+        try { return is.apply(this, args); } finally { if (isAlone) this.removeEventListener("click", followed); }
+      } });
+    }
+
+    const { open } = window;
+    window.open = (url = "", ...rest) => {
+      const to = String(url);
+      if (hasTabs) return open.call(window, url, ...rest);
+      // A page takes no window for a refusal, and some open an empty one first and say later where it goes.
+      const go = (next) => {
+        if (isFile(String(next))) return void save(String(next), "");
+        const at = new URL(next, document.baseURI).href;
+        if (isLink(at)) leave(at);
+      };
+      if (to && to !== "about:blank") go(to);
+      const location = { assign: go, replace: go, set href(next) { go(next); }, get href() { return to || "about:blank"; } };
+      return Object.defineProperty({ closed: false, opener: null, close() { this.closed = true; }, focus() {}, blur() {}, postMessage() {}, addEventListener() {}, removeEventListener() {} }, "location", { get: () => location, set: go });
+    };
+  }
+
   if (window.parent !== window) {
     const looks = followTheme();
     const transport = frameTransport();
@@ -935,6 +1022,7 @@
       onTheme: { value: looks.onTheme, enumerable: true },
     });
     window.molten.ready.then((me) => { if (me.kind === "embed") passScroll(transport); }, () => {});
+    letOut(transport);
     // Ctrl or Cmd with K opens the shell's go-to list from inside a page too, and with Shift its list of forges.
     addEventListener("keydown", (event) => {
       if (!(event.metaKey || event.ctrlKey) || event.altKey || event.key.toLowerCase() !== "k" || event.defaultPrevented) return;

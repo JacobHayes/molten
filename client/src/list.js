@@ -11,7 +11,7 @@ const isMac = /Mac/.test(navigator.platform);
 const isTouch = matchMedia("(pointer: coarse)").matches;
 const button = (words, onclick, props) => h("button", { type: "button", onclick, ...props }, words);
 
-let now = { servers: [], last: null, ask: null, is_over: false };
+let now = { servers: [], last: null, ask: null, is_over: false, unreached: [] };
 let doing = null; // what is being done, in words
 let wrong = null; // what stood in the way of it
 let opened = null; // the server that is being looked after
@@ -67,20 +67,28 @@ function listed() {
       id: server.origin,
       title: server.title,
       tools: button(isOpen ? "Done" : "Manage", change(() => { opened = isOpen ? null : server.id; isRemoving = false; }), { class: "plain", "aria-label": isOpen ? "Done" : `Manage ${server.title}`, "aria-expanded": String(isOpen) }),
-      under: isOpen && managing(server),
+      under: [now.unreached.includes(server.id) && away(server), isOpen && managing(server)],
       forges: forges.map(({ id, title }) => ({
         id, title, href: "#",
         isHere: server.id === now.last && (id === null || id === server.at),
         hint: ++n < 10 && !isTouch && `${isMac ? "⌘" : "Ctrl "}${n}`,
         onclick(event) {
           event.preventDefault();
-          const beside = !isTouch && (isMac ? event.metaKey : event.ctrlKey);
-          attempt(`Opening ${id ? title : server.title}…`, () => call("open", { id: server.id, forge: id, beside }));
+          open(server, id, title, event);
         },
       })),
     };
   });
 }
+
+function open(server, forge, title, event) {
+  const beside = !isTouch && (isMac ? event.metaKey : event.ctrlKey);
+  return attempt(`Opening ${forge ? title : server.title}…`, () => call("open", { id: server.id, forge, beside }));
+}
+
+/** A server that did not answer: its forges are on the list all the same. */
+const away = (server) => h("div", { class: "under", "data-unreached": true }, h("p", { class: "error" }, `Can't reach ${server.title}.`),
+  h("div", { class: "row" }, button("Try again", (event) => open(server, server.forges.find((forge) => forge.id === server.at)?.id ?? null, server.title, event))));
 
 function managing(server) {
   if (isRemoving) return h("div", { class: "under" },
@@ -94,13 +102,26 @@ function managing(server) {
     h("div", { class: "row" }, button("Remove this server", change(() => { isRemoving = true; }))));
 }
 
-/** What is to be said before a server that was found is opened. */
-function asked({ is_same, title, was, now: at }) {
-  return is_same
+/** What is to be said before the server that was found, or that a link leads to, is opened. */
+function asked(ask) {
+  if (ask.what === "link") return linked(ask);
+  const { title, was, now: at } = ask;
+  return ask.what === "same"
     ? card("section", `This is ${title}`, `The server at ${hostOf(at)} holds the same key as the one you have at ${hostOf(was)}, so it is that one at another address. You sign in once more at the new address.`, null,
       h("div", { class: "row" }, button("Use the new address", answer(true, "Opening it…"), { class: "primary" }), button("Keep both", answer(false))))
     : card("section", `${hostOf(was)} is not the server it was`, null, "It holds another key than before, or none. Either it was set up anew, or somebody else answers at its address. If you do not know why, ask whoever runs it first, and give this one no sign-in link.",
       h("div", { class: "row" }, button("Do not open it", answer(false), { class: "primary" }), button("It was set up anew", answer(true, "Opening it…"))));
+}
+
+/** What a link says that it does. Nobody has checked yet whether it does: only its server can. */
+function linked({ title, now: at, does, who, is_known }) {
+  const [words, said] = {
+    "sign-in": ["Sign this device in", `This link signs this device in to ${hostOf(at)} as ${who || "whoever made the link"}. Go on if you made the link yourself, on another device of yours.`],
+    invite: ["Open the invite", `This link is an invite to a forge on ${hostOf(at)}.`],
+    own: ["Go on", `This link is for whoever runs ${hostOf(at)}, to be its first owner.`],
+  }[does] ?? ["Add it", `This link leads to ${hostOf(at)}.`];
+  return card("section", `Open ${title}?`, `${said}${is_known ? "" : " That server is not on your list yet."}`, null,
+    h("div", { class: "row" }, button(words, answer(true, "Opening it…"), { class: "primary" }), button("Not now", answer(false))));
 }
 
 /** Adding a forge: on which server, and if on one that is not here, where that is. */

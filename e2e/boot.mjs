@@ -100,7 +100,8 @@ try {
     assert.ok(found.length > 0 && found.every((r) => r.packed), `${what} comes packed`);
   }
   const again = await opened(known);
-  within("the same browser once more", again, 4);
+  // The page is there already, so nothing waits for it.
+  within("the same browser once more", again, 3);
   assert.deepEqual(again.paths.filter((path) => path.includes("/ui/assets/")), [], "what was fetched once is kept for good");
   const page = await fetch(home);
   const asBefore = await fetch(home, { headers: { "If-None-Match": page.headers.get("etag") } });

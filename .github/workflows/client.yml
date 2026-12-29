@@ -37,3 +37,24 @@ jobs:
       - run: npm ci --silent && npm run icons --silent && npm run ui --silent
       - run: cargo fmt --check && cargo clippy --all-targets --locked -- -D warnings && cargo test --locked
       - run: npm run tauri --silent -- build
+
+  # With the Android tools and the Java that GitHub's machine has. The part of them that builds for phones is fetched.
+  android:
+    name: client (Android)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults:
+      run: { working-directory: client }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            client/target
+            !client/target/android
+          key: client-android-${{ hashFiles('client/Cargo.lock') }}
+      - uses: jdx/mise-action@52c224d3fd1306f28093070a2459b5ad26d3fcf7 # v5.8.0
+        with: { install_args: node }
+      - run: npm ci --silent && npm run icons --silent && npm run ui --silent
+      - run: PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$PATH" JAVA_HOME="$JAVA_HOME_21_X64" node android.mjs

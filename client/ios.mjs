@@ -10,9 +10,12 @@
 //   MOLTEN_IOS_CERTIFICATE  what signs ("Apple Distribution"), from a keychain that is open
 //   MOLTEN_IOS_METHOD       how Xcode exports it ("release-testing", which is for devices the profile names)
 //   MOLTEN_IOS_BEFORE       a line of bash for the Mac that may say any of these there, and opens the keychain
+//   MOLTEN_APP_DOMAINS      the servers whose https links open in the app, as in "molten.example.com,b.example.com". The
+//                           profile has to have Apple's "Associated Domains" (client/links.mjs)
 //   MOLTEN_MAC              the Mac to do it on, if it is not this one (client/mac.mjs)
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
+import { domains } from "./links.mjs";
 import { client, mac, quoted, xcode } from "./mac.mjs";
 
 const { values: asked } = parseArgs({ options: { hangar: { type: "string" }, app: { type: "string", default: "molten" }, notes: { type: "string", default: "" }, version: { type: "string" } } });
@@ -33,6 +36,14 @@ mac(`${xcode(dir, config)}
 npm run tauri --silent -- ios build --ci --no-sign --archive-only --config ${quoted(JSON.stringify(config))}
 rm -rf ${quoted(out)}; mkdir -p ${quoted(out)}
 mv gen/apple/build/*.xcarchive ${quoted(out)}/Molten.xcarchive`);
+// An export keeps what the archived app says that it is entitled to, and one that nobody signed says nothing.
+if (domains.length > 0) {
+  mac(`cd ${quoted(out)}
+plutil -convert xml1 -o entitlements.plist - <<'ENTITLEMENTS'
+${JSON.stringify({ "com.apple.developer.associated-domains": domains.map((host) => `applinks:${host}`) })}
+ENTITLEMENTS
+codesign --force --sign - --entitlements entitlements.plist Molten.xcarchive/Products/Applications/*.app`);
+}
 const id = mac(`plutil -extract CFBundleIdentifier raw ${quoted(out)}/Molten.xcarchive/Products/Applications/*.app/Info.plist`);
 const options = { method: sign.METHOD || "release-testing", teamID: sign.TEAM_ID, signingStyle: "manual", signingCertificate: sign.CERTIFICATE || "Apple Distribution", provisioningProfiles: { [id]: sign.PROFILE }, manageAppVersionAndBuildNumber: false };
 mac(`${before}

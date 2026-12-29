@@ -37,7 +37,10 @@ objc2-foundation = "0.3"
 objc2-app-kit = { version = "0.3", features = ["NSAlert"] }
 
 [target.'cfg(target_os = "ios")'.dependencies]
-objc2-ui-kit = { version = "0.3", features = ["UIAlertController", "UIViewController", "UIResponder", "UIView", "UIWindow", "block2"] }
+objc2-ui-kit = { version = "0.3", features = ["UIActivityViewController", "UIAlertController", "UIPopoverPresentationController", "UIViewController", "UIResponder", "UIView", "UIWindow", "block2"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.21"
 
 [profile.release]
 strip = true

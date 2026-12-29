@@ -1,8 +1,9 @@
 // Builds the shell (`shell/`) into the folder that the gateway serves at `/apps/molten/ui/`. `scripts/dev.mjs` does
 // it at every start, into the data's own `shell` folder, so a change to the shell is on the screen after a restart.
 //
-//   index.html                   small and never kept: it names the two files below, and has in it what draws the
-//                                frame of the screen and asks who this browser is (`js/early.js`, `early.css`)
+//   index.html                   small: it names the two files below, and has in it what draws the frame of the
+//                                screen, asks who this browser is, and looks for a newer one of itself
+//                                (`js/early.js`, `early.css`). A browser opens it from what it has kept
 //   assets/shell-<hash>.js       all of `js/main.js`, with the text of `bridge.js` in it
 //   assets/shell-<hash>.css      `page.css` and `shell.css`, with the fonts' own rules
 //   assets/<font>-<hash>.woff2   which are fetched as something is written in them
@@ -68,7 +69,10 @@ export async function buildShell(to) {
     style: `:root{${theme}}${await small(first + read("early.css"), "css")}`,
     script: early.text.trim(),
   };
-  writeFileSync(join(to, "index.html"), read("index.html").replace(/\{\{(\w+)\}\}/g, (_, name) => fill[name]));
+  // A script that a browser fetches again for a page it had kept is the one that the page was made with, or none.
+  fill.integrity = `sha256-${createHash("sha256").update(readFileSync(join(to, "assets", js))).digest("base64")}`;
+  const index = read("index.html").replace(/\{\{(\w+)\}\}/g, (all, name) => fill[name] ?? all);
+  writeFileSync(join(to, "index.html"), index.replace("{{build}}", createHash("sha256").update(index).digest("hex").slice(0, 16)));
 
   writeFileSync(join(to, "bridge.js"), bridge);
   writeFileSync(join(to, "page.css"), page);

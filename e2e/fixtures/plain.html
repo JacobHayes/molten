@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Plain</title>
+<link rel="stylesheet" href="/apps/molten/ui/page.css">
+<script src="/apps/molten/ui/bridge.js"></script>
+<style>
+  /* A row each, so that a check that sees no further than the frame knows where they are. */
+  body { margin: 0; padding: 0; }
+  p { margin: 0; }
+  a, button { display: block; box-sizing: border-box; width: 100%; height: 44px; min-height: 0; margin: 0 0 8px; padding: 10px; }
+</style>
+</head>
+<body>
+<!-- What a page of the web does with files and links, and nothing of `window.molten`. -->
+<p><button id="made">Made and pressed</button> <button id="sent">Sent an event</button> <a href="data:text/plain,caf%C3%A9 %26 100%" download="data.txt">A data address</a></p>
+<p><a id="plain">A plain link</a> <a id="beside" target="_blank">A link beside</a> <button id="opened">Opened</button> <a href="#still">Further down</a></p>
+<p><button id="window">Shown in a window</button> <button id="empty">Shown in an empty window</button></p>
+<p id="still">still here</p>
+<script>
+  const by = (id) => document.getElementById(id);
+  const blob = (text, type) => URL.createObjectURL(new Blob([text], { type }));
+  // The gateway that this page's bridge came from answers this to anybody.
+  const outside = `${new URL("/healthz", document.baseURI)}`;
+  by("plain").href = by("beside").href = outside;
+  by("opened").onclick = () => window.open(outside);
+  by("made").onclick = () => {
+    const link = Object.assign(document.createElement("a"), { href: blob("a,b\n1,2\n", "text/csv"), download: "molten-made.csv" });
+    link.click();
+    URL.revokeObjectURL(link.href);
+  };
+  by("sent").onclick = () => {
+    const link = Object.assign(document.createElement("a"), { href: blob("sent", "text/plain"), download: "sent.txt" });
+    link.dispatchEvent(new MouseEvent("click"));
+  };
+  by("window").onclick = () => window.open(blob("a paper", "application/pdf"), "_blank");
+  by("empty").onclick = () => { const w = window.open("", "_blank"); setTimeout(() => { w.location = blob("a paper", "application/pdf"); }, 50); };
+</script>
+</body>
+</html>

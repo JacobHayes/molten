@@ -76,8 +76,11 @@ export function waysIn({ h, form, attempt, state, me, render, session, getSys, r
     again();
   }
 
-  /** Start over as whoever this browser is now. */
-  const again = () => { history.replaceState(null, "", location.pathname); location.reload(); };
+  /** Start over as whoever this browser is now. What the app asked of it is still to be done then. */
+  const again = () => {
+    if (!location.hash.startsWith("#app=")) history.replaceState(null, "", location.pathname);
+    location.reload();
+  };
 
   /** What this person is called in a forge of theirs. */
   const nameHere = () => state.forges.map((forge) => forge.fields.names[me()]).find(Boolean) ?? null;

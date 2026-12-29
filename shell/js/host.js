@@ -225,6 +225,11 @@ export class Host {
       return {};
     };
     ops.save = (file) => save(file ?? {});
+    // A page in the Molten app follows a link out of it. In a browser the page does that itself.
+    ops.leave = ({ url }) => {
+      if (!/^(https?|mailto|tel):/i.test(url)) throw { status: 400, code: "bad_input", why: "that is no address to go to" };
+      if (window.moltenApp?.open) window.moltenApp.open(url); else window.open(url, "_blank", "noopener");
+    };
     // A record's file: a page in a frame reaches no server, so the shell sends and fetches the bytes for it, for
     // this app alone and as the viewer. `sub` hears how far it is: `{ sent, of }`.
     const far = (sub) => (sub === undefined || sub === null ? null : (sent, of) => emit({ sub, sent, of }));

@@ -78,7 +78,7 @@ addEventListener("message", async (event) => {
   if (!frame) return m.op === "move" && leaving.get(m.pass)?.call(m.op, m.args).catch(() => {});
   if (m.enter === true) {
     // A sandboxed frame's origin is opaque, so `*` is the only target there is. The window is the one made here.
-    if (!frame.entered) event.source.postMessage({ molten: 1, pass: frame.pass }, "*");
+    if (!frame.entered) event.source.postMessage({ molten: 1, pass: frame.pass, tabs: !window.moltenApp }, "*");
     frame.entered = true;
     dress(frame);
     return;

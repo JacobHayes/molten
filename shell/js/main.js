@@ -18,6 +18,7 @@ import { picture } from "./qr.js";
 import { Finder, isEnough, marked, recordsOf, since, startsIn } from "./search.js";
 import { secrets } from "./secrets.js";
 import { Session } from "./session.js";
+import { sealTo } from "./sealing.js";
 import { apply, BUILT_IN, compile, DEFAULT, message, MODES } from "./theme.js";
 import { waysIn as signingIn } from "./ways.js";
 
@@ -172,6 +173,7 @@ function route() {
   const [kind, rest] = hash.split("=");
   if (kind === "claim" && rest) return { screen: "claim", code: rest };
   if (kind === "join" && rest) return { screen: "join", forge: rest.split(".")[0], code: rest.split(".")[1] ?? "" };
+  if (kind === "app" && /^[\w-]{87}$/.test(rest ?? "")) return { screen: "app-in", key: rest };
   if (kind === "device" && rest) {
     const [id, code = "", name = ""] = rest.split(".");
     return { screen: "device", id, code, name: unwrapped(name) };
@@ -326,6 +328,8 @@ const noteForge = (forge, left = false) => {
 function waysIn() {
   const way = (id, title, ...say) => h("li", { "data-way": id }, h("strong", null, title), h("p", { class: "quiet" }, say));
   return [
+    window.moltenApp?.signIn && isSecureContext && h("div", { "data-way": "browser" }, h("p", { class: "quiet" }, `This device's browser can sign the app in, if you are signed in to ${location.host} there or have a passkey for it.`),
+      h("button", { type: "button", class: "primary", onclick: () => window.moltenApp.signIn() }, "Sign in with the browser")),
     ways.offered(),
     h("ul", { class: "ways-in" },
       way("device", "You already use this Molten on another device", "There, press your name (or initials) at the top right, then “Sign in another device”. Point this device's camera at the code, or open the link here."),
@@ -333,6 +337,70 @@ function waysIn() {
       way("owner", "You run this Molten", "On the machine it runs on, run ", h("code", null, "molten owner-link"), " and open the link it prints. Your other browsers stay signed in.")),
     pasteLink("Or paste the link here"),
   ];
+}
+
+// ---- The Molten app, seen from a browser (docs/client.md)
+
+const LATER = 30 * 24 * 60 * 60_000;
+/**
+ * Whether there is an app for this phone that opens this server, as the server says it (`apps` of
+ * `/.well-known/molten`), and where to get it. Null in the app itself, on a computer, and from a home screen.
+ */
+async function appHere() {
+  const kind = /iPhone|iPad|iPod/.test(navigator.userAgent) ? "apple" : /Android/.test(navigator.userAgent) ? "android" : null;
+  if (!kind || window.moltenApp || navigator.standalone || matchMedia("(display-mode: standalone)").matches) return null;
+  const said = await fetch("/.well-known/molten").then((a) => a.json()).catch(() => null);
+  return said?.apps?.[kind] ? { get: /^https:/.test(said.apps.get ?? "") ? said.apps.get : null } : null;
+}
+
+/** Open an address of this server in the app. A browser never says whether there was one, so a page still seen after a moment was not left. */
+async function openInApp(address, app) {
+  location.href = `molten://open?u=${encodeURIComponent(address)}`;
+  await sleep(2000);
+  if (document.hidden) return;
+  state.notice = null;
+  offer.replaceChildren(h("span", { class: "grow" }, "The app did not open. It may not be on this phone. "), app.get && h("a", { class: "button", href: app.get }, "Get it"), notNow());
+}
+
+const offer = h("aside", { class: "offer", "aria-label": "The Molten app" });
+const notNow = () => h("button", { type: "button", class: "plain", "aria-label": "Not now", title: "Not now", onclick: () => { localStorage.setItem("molten.app-later", String(Date.now())); offer.remove(); } }, icon("close"));
+/** Say on a phone that this address opens in the app, unless they said not now this month. */
+async function offerApp() {
+  if (Date.now() - (Number(localStorage.getItem("molten.app-later")) || 0) < LATER) return;
+  const app = await appHere();
+  if (!app) return;
+  offer.replaceChildren(h("span", { class: "grow" }, "Molten has an app."), h("button", { type: "button", onclick: () => openInApp(location.href, app) }, "Open in the app"), notNow());
+  document.body.append(offer);
+}
+
+/** A sign-in link works once, so on a phone that may have the app it is asked first which of the two it is for. */
+async function forTheApp() {
+  const app = await appHere();
+  if (!app) return false;
+  return new Promise((done) => {
+    show(null, single("Sign in", "This link signs one place in, once: this browser, or the Molten app.",
+      h("button", { type: "button", class: "primary", onclick: () => done(false) }, "Sign this browser in"),
+      h("button", { type: "button", onclick: () => { openInApp(location.href, app); document.body.append(offer); } }, "Open in the app")));
+  });
+}
+
+/**
+ * The app asked this device's browser to sign it in, and gave it a key it made for this alone. What signs it in is sealed
+ * to that key, so whatever else took the address in the app's place would have nothing of it.
+ */
+function appInScreen(r) {
+  const who = currentForge({})?.fields.names[me()];
+  if (state.forges.length === 0 && !state.mayFound) return single("This browser is not signed in either", `It can sign the app in to ${location.host} once it is. Sign in here, or go back to the app and use a link from a device that is signed in.`, ways.offered());
+  if (state.shown.appIn) return single("Go back to the app", `It is signed in to ${location.host}. If it did not open, press again within ten minutes.`, h("a", { class: "button", href: state.shown.appIn }, "Open the app"));
+  return single(`Sign the app in${who ? ` as ${who}` : ""}?`, `The Molten app on this device asked to be signed in to ${location.host} with everything you can do here. If you did not just press “Sign in with the browser” in it, say no.`,
+    form(async () => {
+      const [id, code] = [sys.newId(), sys.newId()];
+      const sealed = await sealTo(r.key, `${id}.${code}`);
+      await sys.move("DeviceLink", id, "offer", { code });
+      state.shown.appIn = `molten://in?k=${r.key.slice(0, 16)}&s=${sealed}`;
+      location.href = state.shown.appIn;
+      render();
+    }, h("div", { class: "row" }, h("button", { class: "primary" }, "Sign it in"), h("a", { class: "button", href: "#/" }, "No"))));
 }
 
 /**
@@ -1919,6 +1987,7 @@ function render() {
   const forge = currentForge(r);
   // The app lists the forges of every server, and hears of this one's here. An older app does not ask.
   window.moltenApp?.forges?.(state.forges.map((f) => ({ id: f.id, title: f.fields.title })), forge?.id);
+  if (r.screen === "app-in") return entitle("The app"), wear(lookOf(null)), show(null, appInScreen(r));
   if (r.screen === "new") return entitle("Add a forge"), wear(lookOf(null)), show(null, newScreen());
   if (!forge) return entitle(), wear(lookOf(null)), show(null, nowhereScreen());
   strayed(r);
@@ -1983,12 +2052,50 @@ function mayBecome(name, mine) {
   return confirm(`${now} This link signs it in ${name ? `as ${name}` : "as somebody else"} instead. Go on?`);
 }
 
+/** Say that the server does not answer, and come back after `wait` ms, or once there is a reason to try again. */
+function cannotReach(wait) {
+  show(null, [
+    h("header", { class: "bar" }, mark(), h("span", { class: "grow" }), window.moltenApp && switchButton("Forges")),
+    h("main", { class: "card-screen panel", "data-unreached": true }, h("h2", null, `Can't reach ${location.host}`),
+      h("p", { class: "quiet", role: "status" }, navigator.onLine ? "It opens here by itself as soon as it answers. If it is on a private network, connect to that first." : "This device is offline. It opens here by itself once you are back."),
+      h("button", { type: "button", "data-now": true }, "Try now")),
+  ]);
+  return new Promise((done) => {
+    const timer = setTimeout(over, wait);
+    const seen = () => { if (!document.hidden) over(); };
+    function over() {
+      clearTimeout(timer);
+      removeEventListener("online", over);
+      document.removeEventListener("visibilitychange", seen);
+      done();
+    }
+    addEventListener("online", over);
+    document.addEventListener("visibilitychange", seen);
+    document.querySelector("[data-now]").onclick = over;
+  });
+}
+
+/** The server has a newer shell than this one, which somebody was in the middle of using. */
+function sayOld() {
+  if (document.querySelector("[data-old]")) return;
+  document.body.append(h("aside", { class: "offer", "data-old": true, role: "status" }, h("span", { class: "grow" }, "Molten was updated."), h("button", { type: "button", onclick: () => location.reload() }, "Reload")));
+}
+
 async function boot() {
   early.over = true;
   wearKept();
-  await Promise.all([early.styled, session.start()]);
+  await early.styled;
+  for (let wait = 1000; ; wait = Math.min(wait * 2, 15_000)) {
+    const error = await session.start().then(() => null, (failed) => failed);
+    if (!error) break;
+    // Whoever answered and refused said why. Nobody answering, or something in front of a server that is down, passes.
+    if (error.status && error.status < 500) throw error;
+    await cannotReach(wait);
+  }
   const first = route();
-  if (first.screen === "device") {
+  // A link that works once is not used by a page that is about to be loaded anew.
+  if (first.screen === "device") await early.looked;
+  if (first.screen === "device" && !(await forTheApp())) {
     // A browser that somebody uses already is not made somebody else's by one click on a link.
     const here = await host.request("", SYSTEM, "GET", "tdata/Forge?$top=1").then((said) => said.rows, () => []);
     const go_on = here.length === 0 || mayBecome(first.name, here[0].fields?.names?.[session.subject]);
@@ -2089,6 +2196,16 @@ async function boot() {
     lookAtManage();
   });
   document.addEventListener("visibilitychange", lookAtApps);
+  // An app on a phone's home screen stays open for days.
+  let looked = Date.now();
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden || Date.now() - looked < 30 * 60_000) return;
+    looked = Date.now();
+    early.look();
+  });
+  if (early.isOld) sayOld();
+  addEventListener("molten-old", sayOld);
+  if (route().screen !== "app-in") offerApp();
   const shutMenu = () => document.querySelector(".menu[open]")?.removeAttribute("open");
   addEventListener("keydown", (event) => {
     if (event.key !== "Escape") return;

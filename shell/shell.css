@@ -296,6 +296,15 @@ main.home > section.first > header > h2 { margin: 0; flex: 1; color: var(--color
 .toast > button { flex: none; min-height: 0; height: 28px; width: 28px; padding: 0; text-decoration: none; font-size: 1.2em; line-height: 1; }
 @media (pointer: coarse) { .toast { top: calc(var(--touch-target) + var(--space-4) + env(safe-area-inset-top) + var(--space-2)); } }
 
+[data-way="browser"] button { margin-top: var(--space-2); }
+
+/* What is said beside the screen and not of it: that there is an app, or a newer Molten. */
+.offer {
+  position: fixed; z-index: 7; top: calc(env(safe-area-inset-top) + var(--space-2)); left: 50%; transform: translateX(-50%);
+  width: min(560px, calc(100vw - 2 * var(--gap))); display: flex; align-items: center; gap: var(--space-2);
+  padding: var(--space-2) var(--space-3); background: var(--color-surface); border: var(--border-width) solid var(--color-border); border-radius: var(--radius-md); box-shadow: var(--shadow-md);
+}
+
 /* What it looks like */
 .look { display: grid; gap: var(--space-3); }
 .field { display: grid; gap: var(--space-1); }

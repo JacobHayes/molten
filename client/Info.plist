@@ -8,5 +8,13 @@
     <key>NSAllowsLocalNetworking</key><true/>
     <key>NSAllowsArbitraryLoadsInWebContent</key><true/>
   </dict>
+  <!-- Links that are for the app wherever they are pressed: `molten://open?u=…`. See docs/client.md. -->
+  <key>CFBundleURLTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleURLName</key><string>dev.jacobhayes.molten</string>
+      <key>CFBundleURLSchemes</key><array><string>molten</string></array>
+    </dict>
+  </array>
 </dict>
 </plist>

@@ -44,7 +44,7 @@ const slips = (name, change = (source) => source) => change(`@temper.automaton(n
 @temper.statement("permit role(admin) on automaton deploy")
 @temper.statement("permit role(admin) on Slip read *")
 @temper.statement("permit role(admin) on Slip moves [cut, sign]")
-@temper.statement("permit automaton on Slip moves [lapse]")
+@temper.statement("permit automaton(${name}) on Slip moves [lapse]")
 
 pub enum SlipStatus { Cut, Signed, Lapsed }
 

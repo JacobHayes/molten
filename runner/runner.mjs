@@ -58,7 +58,7 @@ const ABOUT_APPS = {
 };
 /** What an agent that builds is told where the forge lacks an app of the catalog that the guide sends it to. */
 const WITHOUT_APPS = {
-  automations: "This forge has no Automations app. For something that happens at a time, a record of the app's own keeps the clock: `@temper.cron(name: \"morning\", schedule: \"0 8 * * *\", action: \"tick\")` above its struct (the hour is UTC), `temper.arm_timer(\"morning\")` in the move that makes it, and a move `tick` that begins `if !ctx.by_timer() { fail \"Only the clock does this.\" }` and makes a new record with `temper.send(Chore, ctx.mint(), \"add\", { title: self.title })`. The policy needs `permit automaton on Routine moves [tick]` and `permit automaton on Chore moves [add]`. Make that one record with `use_app` after you deploy, or nothing runs. Or tell the person that an admin can install Automations under Manage.",
+  automations: "This forge has no Automations app. For something that happens at a time, a record of the app's own keeps the clock: `@temper.cron(name: \"morning\", schedule: \"0 8 * * *\", action: \"tick\")` above its struct (the hour is UTC), `temper.arm_timer(\"morning\")` in the move that makes it, and a move `tick` that begins `if !ctx.by_timer() { fail \"Only the clock does this.\" }` and makes a new record with `temper.send(Chore, ctx.mint(), \"add\", { title: self.title })`. The policy needs `permit automaton(<this app's name>) on Routine moves [tick]` and the same for `on Chore moves [add]`. Make that one record with `use_app` after you deploy, or nothing runs. Or tell the person that an admin can install Automations under Manage.",
   requests: "This forge has no Requests app, so an app cannot ask its people for an approval or a vote yet: tell the person that an admin can install Requests under Manage.",
 };
 const copyOf = (template) => (app) => app === template || app.startsWith(`${template}_`);
@@ -348,7 +348,7 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
       Object.assign(result, withoutWalk(result));
       ctx.unlet.set(makes || about, nobody);
       const told = [
-        nobody.length > 0 ? `This is deployed and not finished: no statement lets anybody make ${nobody.map(([record, move]) => `\`${move}\` on a ${record}`).join(", or ")}, so every try is refused. Evolve the app now, with each in a \`moves [...]\` list: of every role whose people make it from the page, of \`automaton\` when the app itself makes it, of \`role(courier)\` when it hears a request's outcome. A move that nobody needs you take out of the source.` : "",
+        nobody.length > 0 ? `This is deployed and not finished: no statement lets anybody make ${nobody.map(([record, move]) => `\`${move}\` on a ${record}`).join(", or ")}, so every try is refused. Evolve the app now, with each in a \`moves [...]\` list: of every role whose people make it from the page, of \`automaton(<this app's name>)\` when the app itself makes it, of \`role(courier)\` when it hears a request's outcome. A move that nobody needs you take out of the source.` : "",
         other.length > 0 ? `The check of this version also says: ${other.join(" ")} If people do need that and cannot get there, evolve the app. If they can, leave it.` : "",
       ].filter(Boolean).join("\n");
       if (told) result.content.push({ type: "text", text: told });

@@ -127,7 +127,7 @@ leaves, and it lapses (`reason: "unreachable"`). Somebody who comes back is wait
 
 ```blood
 @temper.import(alias: "requests", automaton: "requests", moves: ["Request.raise"])
-@temper.statement("permit automaton on Poll moves [asked, not_asked]")
+@temper.statement("permit automaton(polls) on Poll moves [asked, not_asked]")   // the app itself, by its name, and no other
 @temper.statement("permit role(courier) on Poll moves [decided]")      // and "courier" among the app's roles
 
 temper.send_app(requests, Request, temper.id(Request, as_text(ctx.own_id())), "raise", {
@@ -140,6 +140,9 @@ temper.send_app(requests, Request, temper.id(Request, as_text(ctx.own_id())), "r
 pub fn decided(mut self, request: String, status: String, outcome: String, about: String, ctx: temper.Context) { ... }
 ```
 
+- The app names itself where its policy lets it hear the answer: `permit automaton` without a name lets every app
+  on the install make the move. A template's copies have other names, so a template leaves the name out and each
+  such move begins with `if !ctx.by_effect_answer() { fail "..." }`, as Lunch's do.
 - The app names the Requests app of its own forge. A forge's copy of a template is called `<template>_<forge id>`,
   so an app that an agent builds in a forge writes `automaton: "requests_<forge id>"`. A template writes
   `requests`, and the steward writes the forge's name into each copy when it installs or updates one (the same

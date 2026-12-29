@@ -25,8 +25,11 @@ Another app asks by sending it a move, and hears the outcome as a move of its ow
   automation's own page) leaves every inbox by itself and is listed under what came of them as such.
 - **An ask from an app** names the app, as a link back to the very record that asked
   (`molten.navigate({ app: from_app, at: on_id })`).
+- **An ask or an answer that an agent gave** for somebody says so, and which agent: "Bo's agent Claude Code", or
+  "Ada's agent in Chores" for the forge's own. Answering again yourself takes the place of what your agent said.
 - **An approval of a move** (`perform`) shows the one move exactly as the app that asked will make it: record
-  type and move, which record, in which app, and what it is given. Asked of a role, it is shown only to those
+  type and move, which record (by the title its asker gives it, with its id below), in which app, and what it is
+  given. Asked of a role, it is shown only to those
   who hold that role or more, and to whoever asked.
 - An ask of nobody by name does not wait for its own asker: it is under "Still open" for her, where she may
   still answer it.
@@ -71,12 +74,13 @@ which the shell passes to `ask` as given and answers with `{ id }`:
   "need": 0, "voters": [], "fallback": "", "within": 86400 }
 ```
 
-Those ten are always given. Seven more are optional and left out of most asks:
+Those ten are always given. Eight more are optional and left out of most asks:
 
 | Input | What it is |
 | --- | --- |
 | `role` | The role that is asked, as above. With it `voters` is empty |
 | `app`, `record`, `id`, `move`, `input` | Only with `kind: "perform"`, and then the first four are needed: the one move this is an approval of. `app` is the app the move is in (a forge's copy, like `automations_<forge id>`), `record` its record type, `id` the record, `move` the move, and `input` what the move is given, as the text of its JSON. `about` stays empty: Requests writes it |
+| `record_title` | Only with `perform`: what that record is called, in 120 characters at most, for whoever answers to read. It is the asker's word: the id is what counts, it is shown as well, and `about` holds only the id. A copy of Requests from before this refuses the input (`bad_input`), so a page that may meet one asks again without it, as Automations does |
 | `on_move` | Only with `perform`: the move on that same record of that app which hears how it ended, as an app that asks with `raise` names one |
 
 ### An approval of a move
@@ -94,12 +98,15 @@ record as it was before a change, counts for nothing. Automations does this: its
 ```js
 molten.requests.raise({ kind: "perform", title: 'Let "Tidy" reach the whole forge?', body: "...", about: "",
   choices: [], rule: "first", need: 0, voters: [], fallback: "", within: 604800,
-  role: "admin", app: me.app, record: "Automation", id, move: "approve", input: '{"rev":3}', on_move: "decided" })
+  role: "admin", app: me.app, record: "Automation", id, record_title: "Tidy", move: "approve", input: '{"rev":3}',
+  on_move: "decided" })
 ```
 
 and `Automation.decided` approves only on `about == format("admin approves Automation('{}').approve {}\"rev\":{}{}", [as_text(ctx.own_id()), "{", as_text(self.rev), "}"])`,
-where `rev` counts up with every change of the automation. In the records a `perform` is an `Approve` with
-`act_record`, `act_id`, `act_move` and `act_input` set, and `from_app` the app.
+where `rev` counts up with every change of the automation. In the records it is a `Perform` with
+`act_record`, `act_id`, `act_title`, `act_move` and `act_input` set, and `from_app` the app. One that was asked
+before there was that kind is an `Approve` with `act_move` set, and is shown and settled the same way: whoever
+reads the records takes both.
 
 An app takes back an approval of its move that is of something else by now, without importing Requests: it
 keeps a record that says so, and the courier makes `Request.recalled` (which only the role `courier` may). The
@@ -138,7 +145,7 @@ pub fn decided(mut self, request: String, status: String, outcome: String, about
   for `@temper.subscribe`, and for any template that names another).
 - `raise` is for apps alone and takes the ten inputs every `ask` takes and the move that is to hear the outcome,
   and optionally `role`, and for a `perform` the move it is an approval of: `record`, `id`, `move`, `input`,
-  one of the app's own. The request
+  one of the app's own, and `record_title`. The request
   notes which app sent it (`from_app`), as the node says it (`ctx.sender_automaton()`), so an app cannot ask in
   another's name. The person whose move set it off is not known over there: send their id in `voters` or in the
   text if it matters.
@@ -177,7 +184,15 @@ Voters are people. A model that votes would be one more move beside `answer`, fo
 `answers` and goes through the same check of the rule (`winner`). Nothing else in the app knows who an answer is
 from.
 
+An agent asks and answers as the person it acts for, with the role that person has. The record keeps its name as
+the node says it (`claude-code@<key id>` for one with a key, `<app>-agent` for the forge's own):
+`ask_agent` on what an agent asked, and `answer_agents`, from a person's id to the agent that gave the answer that
+stands for them. Both are empty for what people did themselves, and for asks from before they were kept.
+
 ## Not there yet
+
+- An ask that an app raises (`raise`) names no agent, even where an agent set it off: a message from one app to
+  another carries neither the person nor the agent.
 
 - A person's `perform` names the move that hears of it, so a hearing move that the courier may make should check
   what it is told (the request's id, or `about` as above) and not take any outcome as its own.

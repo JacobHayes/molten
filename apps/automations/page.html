@@ -359,12 +359,15 @@
    */
   async function seekYes(id, f) {
     if (admin()) return move(id, "approve", { rev: f.rev ?? 0 }).catch(() => {});
-    const made = await molten.requests?.raise?.({
+    const ask = {
       kind: "perform", title: `Let "${f.title}" reach the whole forge?`.slice(0, 120),
       body: `${nameOf(me.viewer.id)} wants this automation to act as them in every app of ${me.forge.title}, and to build new ones. ${saysFor(f)}, it asks the agent: ${f.text.slice(0, 600)}`,
       about: "", choices: [], rule: "first", need: 0, voters: [], fallback: "", within: 7 * 24 * 3600,
       role: "admin", app: me.app, record: "Automation", id, move: "approve", input: JSON.stringify({ rev: f.rev ?? 0 }), on_move: "decided",
-    }).catch(() => null);
+    };
+    // What this is called goes along, for the admins to read. A Requests from before it took that takes the rest.
+    const made = await molten.requests?.raise?.({ ...ask, record_title: f.title.slice(0, 120) })
+      .catch((error) => (error?.code === "bad_input" ? molten.requests.raise(ask) : null)).catch(() => null);
     // Which app the ask is in goes along, so that the automation can have it taken back when it is of something else.
     if (made?.id) await move(id, "sought", { request: made.id, app: requestsApp() ?? "" }).catch(() => move(id, "sought", { request: made.id }).catch(() => {}));
   }

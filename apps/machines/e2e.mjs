@@ -234,7 +234,7 @@ try {
   step("a job can be run again from the log");
 
   // ---- An agent asks, and waits for a person
-  const agent = await outsideAgent(ada, "Ada's agent");
+  const agent = await outsideAgent(ada, "Claude Code");
   await open(ada);
   await ada.locator(`[data-app="${name}"]`).getByRole("link", { name: "Open" }).click();
   await app(ada).locator('#hosts li[data-host="Build box"][data-status="Live"]').waitFor();
@@ -250,6 +250,9 @@ try {
   await waiting.waitFor();
   assert.equal(await waiting.getByLabel("The command").textContent(), "touch made-by-agent && echo done", "the person is shown exactly the command");
   assert.equal(await waiting.getByLabel("What the agent says it is for").textContent(), "Ada asked for a marker file.", "and what the agent says it is for");
+  assert.match(await waiting.getAttribute("data-agent"), /^claude-code(@|$)/, "the record says which agent asked");
+  await waiting.getByText("agent Claude Code asks").waitFor();
+  await ada.screenshot({ path: join(shots, "machines-agent.png"), fullPage: true });
   assert.equal(await app(ada).locator('#jobs li[data-job="agent-touch"]').count(), 0, "what waits is with its answer, not in the log as well");
   await sleep(1500);
   assert.equal(existsSync(marker), false, "and nothing has run before a yes");

@@ -23,6 +23,7 @@
   .ask .label .due { text-transform: none; letter-spacing: 0; }
   .question { font: 600 1.15rem / 1.3 var(--font-body); overflow-wrap: anywhere; }
   .body { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .about .id { overflow-wrap: anywhere; }
   .about { display: grid; gap: var(--space-1); }
   .about pre { margin: 0; padding: var(--space-2) var(--space-3); white-space: pre-wrap; overflow-wrap: anywhere; background: var(--color-sunken); border: var(--border-width) solid var(--color-border); border-left: 3px solid var(--color-text); }
   .choices { display: flex; flex-wrap: wrap; gap: var(--space-2); }
@@ -170,11 +171,25 @@
   $("who").textContent = me.forge.title;
 
   const nameOf = (id) => (id === mine ? "You" : me.people[id]?.name ?? "Somebody who left");
+  /**
+   * Which of somebody's agents it was, to be read after "agent". The forge's own is named after the app it was asked in
+   * (`<app>-agent`), and one with a key after what its person called it (`claude-code@<key>`). Nothing where no name says
+   * more than whose it is ("Ada's agent").
+   */
+  const whichAgent = (whose, name = "") => {
+    const app = (me.apps ?? []).find((a) => `${a.name}-agent`.slice(0, 64) === name);
+    if (app) return /^agent(_|$)/.test(app.name) ? " in this forge" : ` in ${app.title}`;
+    const own = name.split("@")[0].replace(/(^|-s-|-)agent$/, "");
+    if (!own || own.includes("_") || own === "my" || own === (me.people[whose]?.name ?? "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "-")) return "";
+    return ` ${own.replace(/-s(?=-|$)/g, "'s").split("-").map((word) => word.replace(/^./, (c) => c.toUpperCase())).join(" ")}`;
+  };
+  /** Somebody, or the agent of theirs that did it for them: "Bo", "Bo's agent Claude Code", "Your agent in Chores". */
+  const byOf = (id, agent) => (agent ? `${id === mine ? "Your" : `${nameOf(id)}'s`} agent${whichAgent(id, agent)}` : nameOf(id));
   /** What an app is called: a forge's copy of a template is named `<template>_<forge id>`. */
   const appOf = (name) => name.replace(/_[A-Za-z0-9]+$/, "").replace(/[-_]+/g, " ").replace(/^./, (c) => c.toUpperCase());
   const KINDS = { Approve: "Approval", YesNo: "Yes or no", Pick: "Pick one", Text: "In words" };
-  /** An approval of one exact move, which the app that asked makes once it is given. */
-  const performs = (f) => f.kind === "Approve" && Boolean(f.act_move);
+  /** An approval of one exact move, which the app that asked makes once it is given. One from before `Perform` was a kind is an `Approve` that names a move. */
+  const performs = (f) => f.kind === "Perform" || (f.kind === "Approve" && Boolean(f.act_move));
   const kindOf = (f) => (performs(f) ? "Approval of a move" : KINDS[f.kind]);
   const appTitle = (name) => (me.apps ?? []).find((app) => app.name === name)?.title ?? appOf(name);
   // An ask of a role is for whoever holds that role or more at the moment they answer: the node judges it then.
@@ -200,7 +215,7 @@
   const when = (ms) => new Date(ms).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
   /** Who asked: a person's name, or the app, as a way to the very thing in that app that asked. */
   function fromOf(f) {
-    if (f.asker) return nameOf(f.asker).replace(/^You$/, "you");
+    if (f.asker) return byOf(f.asker, f.ask_agent).replace(/^You/, (you) => (f.asker === mine ? you.toLowerCase() : you));
     const there = (me.apps ?? []).some((app) => app.name === f.from_app);
     if (!there) return appOf(f.from_app);
     return h("button", { className: "plain", type: "button", textContent: appOf(f.from_app), title: `Open ${appOf(f.from_app)}`, onclick: () => molten.navigate({ app: f.from_app, at: f.on_id || undefined }).catch(() => {}) });
@@ -209,7 +224,9 @@
   const ranOut = (f) => (f.reason ? f.reason === "time" : Boolean(f.due) && (f.updated ?? Date.now()) >= new Date(f.due).getTime() - 1500);
   /** The one exact move an approval is of, as the app that asked will make it. */
   const moveOf = (f) => h("div", { className: "about" }, h("span", { className: "label", textContent: "Exactly this move" }),
-    h("pre", {}, `${f.act_record}.${f.act_move}\non the ${f.act_record} ${f.act_id}\nin ${appTitle(f.from_app)}\nwith ${f.act_input || "{}"}`),
+    h("pre", {}, `${f.act_record}.${f.act_move}\non the ${f.act_record} ${f.act_title ? `“${f.act_title}”` : f.act_id}\nin ${appTitle(f.from_app)}\nwith ${f.act_input || "{}"}`),
+    // The title is the asker's word for the record. Its id is what the move is made on.
+    f.act_title && h("span", { className: "quiet id" }, `“${f.act_title}” is what whoever asked calls the ${f.act_record} with the id `, h("code", { textContent: f.act_id }), "."),
     h("span", { className: "quiet" }, `${appTitle(f.from_app)} makes it once this is approved. `,
       (me.apps ?? []).some((app) => app.name === f.from_app) && h("button", { className: "plain", type: "button", textContent: `See it in ${appTitle(f.from_app)}`, onclick: () => molten.navigate({ app: f.from_app, at: f.act_id }).catch(() => {}) })));
   const aboutOf = (f) => (performs(f) ? moveOf(f) : f.about && h("div", { className: "about" }, h("span", { className: "label", textContent: f.kind === "Approve" ? "Exactly this" : "About" }), h("pre", { textContent: f.about })));
@@ -259,12 +276,14 @@
   const shown = (f) => !f.role || holds(f.role) || f.asker === mine;
   // Words that are being written, by the ask they answer: a card is drawn again whenever somebody else answers.
   const drafts = new Map(Object.entries(before?.words ?? {}));
-  const say = (row, choice) => act(row, () => molten.move("Request", row.id, "answer", { choice }, { optimistic: (f) => ({ ...f, answers: { ...f.answers, [mine]: choice } }) })
+  const say = (row, choice) => act(row, () => molten.move("Request", row.id, "answer", { choice }, { optimistic: (f) => ({ ...f, answers: { ...f.answers, [mine]: choice }, answer_agents: Object.fromEntries(Object.entries(f.answer_agents ?? {}).filter(([who]) => who !== mine)) }) })
     .then(() => { if (drafts.get(row.id) === choice) { drafts.delete(row.id); remember(); } }));
   const fit = (area) => { area.style.height = "auto"; area.style.height = `${area.scrollHeight + 2}px`; };
   const list = (names) => names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+  /** The agent that gave somebody's answer for them, or "" where they gave it themselves. */
+  const agentFor = (f, who) => f.answer_agents?.[who] ?? "";
   /** Who said what, in the order they are asked or answered. */
-  const saidList = (f, but) => h("ul", { className: "said" }, Object.entries(f.answers).filter(([who]) => who !== but).map(([who, what]) => h("li", {}, h("span", { textContent: nameOf(who) }), h("span", { textContent: what }))));
+  const saidList = (f, but) => h("ul", { className: "said" }, Object.entries(f.answers).filter(([who]) => who !== but).map(([who, what]) => h("li", { data: { agent: agentFor(f, who) } }, h("span", { textContent: byOf(who, agentFor(f, who)) }), h("span", { textContent: what }))));
 
   // Taking back an ask that people have answered loses what they said, so it is asked once more on the card.
   const taking = new Set(); // request ids
@@ -281,6 +300,7 @@
     const of = f.voters.length > 0 ? ` of ${f.voters.length - gone.length}` : "";
     const still = f.voters.filter((id) => f.answers[id] === undefined && !gone.includes(id)).map((id) => (id === mine ? "you" : nameOf(id)));
     const may = mayAnswer() && asked(f);
+    const inBox = may && f.kind === "Text" && !agentFor(f, mine);
     let answer = null;
     if (may && f.kind === "Text") {
       const input = h("textarea", { maxLength: 2000, required: true, rows: 1, value: drafts.get(row.id) ?? said ?? "", ariaLabel: `Your answer to ${f.title}` });
@@ -300,15 +320,16 @@
         return li;
       }));
     }
-    return h("article", { className: "panel ask", data: { request: row.id, title: f.title, kind: f.kind, ...(row.pending ? { pending: "" } : {}) } },
+    return h("article", { className: "panel ask", data: { request: row.id, title: f.title, kind: f.kind, agent: f.ask_agent ?? "", ...(row.pending ? { pending: "" } : {}) } },
       h("div", { className: "label" }, h("span", {}, `${kindOf(f)} · from `, fromOf(f)), due && h("span", { className: "due", title: new Date(f.due).toLocaleString() }, due)),
       h("p", { className: "question", textContent: f.title }),
       f.body && h("p", { className: "body", textContent: f.body }),
       aboutOf(f),
       answer,
       troubles.has(row.id) && h("p", { className: "error", role: "alert", textContent: troubles.get(row.id) }),
-      // Words that the viewer sent are in the box they may change them in, and not once more below it.
-      answered > (may && f.kind === "Text" && said !== undefined ? 1 : 0) && saidList(f, may && f.kind === "Text" ? mine : undefined),
+      // Words that the viewer sent are in the box they may change them in, and not once more below it, unless an
+      // agent of theirs sent them.
+      answered > (inBox && said !== undefined ? 1 : 0) && saidList(f, inBox ? mine : undefined),
       h("p", { className: "foot" },
         h("span", { className: "grow" }, `${ruleOf(f)} · ${answered}${of} answered`, still.length > 0 && answered > 0 ? ` · waiting on ${list(still)}` : still.length > 0 ? ` · asked of ${list(still)}` : f.role ? ` · asked of ${ROLES[f.role] ?? f.role}` : "",
           gone.length > 0 && ` · ${gone.length === 1 ? "one who was asked has" : `${gone.length} who were asked have`} left the forge`,

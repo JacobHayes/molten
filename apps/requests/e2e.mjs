@@ -290,13 +290,13 @@ try {
   const made = await up.move(up.person("p-bo"), "Automation", "tidy", "schedule", { title: "Tidy up", text: "Tidy every app", apps: [], every: "day", at: "09:00" }, up.automations);
   assert.equal(made.http, 200, JSON.stringify(made));
   const sought = await up.move(up.person("p-bo"), "Request", "yes-tidy", "ask", { kind: "perform", title: "Let Tidy up reach the whole forge?", body: "Bo wants this automation to act as them in every app.", about: "", choices: [], rule: "first", need: 0, voters: [], fallback: "", within: 3600,
-    role: "admin", app: up.automations, record: "Automation", id: "tidy", move: "approve", input: JSON.stringify({ rev: 0 }), on_move: "decided" }, up.requests);
+    role: "admin", app: up.automations, record: "Automation", id: "tidy", move: "approve", input: JSON.stringify({ rev: 0 }), on_move: "decided", record_title: "Tidy up" }, up.requests);
   assert.equal(sought.http, 200, JSON.stringify(sought));
   await inbox(ada);
   const yes = waiting(ada, "Let Tidy up reach the whole forge?");
   await yes.waitFor();
-  const exact = await yes.locator(".about pre").innerText();
-  for (const part of ["Automation", "approve", "tidy", '{"rev":0}']) assert.ok(exact.includes(part), `the move is shown exactly: ${part}`);
+  const exact = await yes.locator(".about").innerText();
+  for (const part of ["Automation", "approve", "Tidy up", "tidy", '{"rev":0}']) assert.ok(exact.includes(part), `the move is shown exactly: ${part}`);
   await inbox(bo);
   await open(bo, "Let Tidy up reach the whole forge?").waitFor();
   assert.equal(await open(bo, "Let Tidy up reach the whole forge?").locator(".choices button").count(), 0, "whoever asked the admins does not answer for them");
@@ -312,6 +312,25 @@ try {
   await ended(ada, "Let Tidy up reach the whole forge?").getByRole("button", { name: /See it in/ }).click();
   await stage(ada).locator('#detail-view[data-automation="Tidy up"][data-status="Active"]').waitFor();
   step("an approval of one exact move is shown to the admins it is asked of and to nobody less, and the app that asked makes the move once it is given");
+
+  // ---- What somebody's agent asks and answers says that it was their agent, and which
+  const agentOf = (subject, agent) => up.stack.token({ subject, agent, agentKind: "assistant" });
+  const plain = { kind: "yes_no", title: "Order more chairs?", body: "", about: "", choices: [], rule: "count", need: 2, voters: [], fallback: "", within: 0 };
+  assert.equal((await up.move(agentOf("p-bo", "claude-code@k1"), "Request", "chairs", "ask", plain, up.requests)).http, 200);
+  assert.equal((await up.move(agentOf(up.ada, `${up.lunch}-agent`), "Request", "chairs", "answer", { choice: "Yes" }, up.requests)).http, 200);
+  await inbox(cy);
+  await waiting(cy, "Order more chairs?").locator(".label", { hasText: "Bo's agent Claude Code" }).waitFor();
+  await waiting(cy, "Order more chairs?").locator(".said li", { hasText: "Ada's agent in Lunch" }).waitFor();
+  await shot(cy, "17b-phone-dark-agents");
+  await (await home(cy)).locator('[data-title="Order more chairs?"] .from', { hasText: "Bo's agent Claude Code" }).waitFor();
+  await inbox(ada);
+  await open(ada, "Order more chairs?").locator(".said li", { hasText: "Your agent in Lunch" }).waitFor();
+  await open(ada, "Order more chairs?").getByRole("button", { name: "No", exact: true }).click();
+  await open(ada, "Order more chairs?").locator('.said li[data-agent=""]', { hasText: "No" }).waitFor();
+  await inbox(cy);
+  await waiting(cy, "Order more chairs?").getByRole("button", { name: "No", exact: true }).tap();
+  await ended(ada, "Order more chairs?").and(stage(ada).locator('[data-outcome="No"]')).waitFor();
+  step("what an agent asks or answers for somebody says so, with which agent it was, until they answer themselves");
 
   // ---- The same from the Automations page itself, which asks through the shell (`molten.requests.raise`)
   await bo.goto("about:blank");
@@ -329,6 +348,7 @@ try {
   const asked = (await up.read(up.person(up.ada), "Request", clean.fields.asked, up.requests)).fields;
   assert.equal(asked.asker, "p-bo", "the ask the page raised is made as whoever saved the automation");
   assert.deepEqual([asked.role, asked.on_id, asked.on_move], ["admin", clean.id, "decided"], "of the forge's admins, about that automation");
+  assert.deepEqual([asked.kind, asked.act_title], ["Perform", "Spring clean"], "which it names as its owner does");
   await inbox(ada);
   const cleanYes = stage(ada).locator(`#waiting [data-request="${clean.fields.asked}"]`);
   await cleanYes.waitFor();

@@ -135,7 +135,7 @@
   <details class="more">
     <summary>How an agent uses a machine</summary>
     <div class="stack">
-      <p>An agent uses this app's moves like any other app's, with <code>use_app</code> over MCP. What it asks waits here until an editor or admin says yes to exactly that command. Then it reads the job for what came of it.</p>
+      <p>An agent uses this app's moves like any other app's, with <code>use_app</code> over MCP. What it asks waits here, with whose agent it is and what that agent is called, until an editor or admin says yes to exactly that command. Then it reads the job for what came of it.</p>
       <ul class="moves">
         <li><code>Job.exec { workspace, command, reason }</code><span>Runs a shell command in the workspace's folder</span></li>
         <li><code>Job.read { workspace, path, reason }</code><span>Reads a text file of the workspace</span></li>
@@ -249,8 +249,20 @@
     const s = Math.max(0, Math.round((Date.now() - at) / 1000));
     return s < 60 ? "just now" : s < 3600 ? `${Math.floor(s / 60)} min ago` : s < 86400 ? `${Math.floor(s / 3600)} h ago` : new Date(at).toLocaleDateString();
   };
+  /**
+   * Which of somebody's agents it was, to be read after "agent". The forge's own is named after the app it was asked in
+   * (`<app>-agent`), and one with a key after what its person called it (`claude-code@<key>`). Nothing where no name says
+   * more than whose it is ("Ada's agent").
+   */
+  const whichAgent = (whose, name = "") => {
+    const app = (me.apps ?? []).find((a) => `${a.name}-agent`.slice(0, 64) === name);
+    if (app) return /^agent(_|$)/.test(app.name) ? " in this forge" : ` in ${app.title}`;
+    const own = name.split("@")[0].replace(/(^|-s-|-)agent$/, "");
+    if (!own || own.includes("_") || own === "my" || own === (me.people[whose]?.name ?? "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "-")) return "";
+    return ` ${own.replace(/-s(?=-|$)/g, "'s").split("-").map((word) => word.replace(/^./, (c) => c.toUpperCase())).join(" ")}`;
+  };
   const VERB = { Exec: "run", Read: "read", Write: "write" };
-  const asker = (job) => (job.fields.by_agent ? `${nameOf(job.fields.asker)}${job.fields.asker === me.viewer.id ? "r" : "'s"} agent` : nameOf(job.fields.asker));
+  const asker = (job) => (job.fields.by_agent ? `${nameOf(job.fields.asker)}${job.fields.asker === me.viewer.id ? "r" : "'s"} agent${whichAgent(job.fields.asker, job.fields.agent)}` : nameOf(job.fields.asker));
 
   // ---- Machines
 
@@ -362,7 +374,7 @@
         h("button", { onclick: (e) => deny(GONE[why] ?? "", e.target) }, GONE[why] ? "Dismiss" : "Deny"),
         !GONE[why] && h("button", { class: "plain", "aria-label": `Say no to ${f.what}, and why`, onclick: () => { saying.add(job.id); redraw(); } }, "No, because…"));
     }
-    return h("li", { class: "ask", dataset: { ask: job.id, ...(why ? { stuck: why } : {}) } },
+    return h("li", { class: "ask", dataset: { ask: job.id, agent: f.agent ?? "", ...(why ? { stuck: why } : {}) } },
       h("div", { class: "grow stack", style: "gap: var(--space-2)" },
         h("p", {}, `${asker(job)} asks to ${VERB[f.kind]}${f.kind === "Exec" ? "" : " a file"} in `, h("b", {}, where(job)), h("small", {}, ` · ${ago(f.created)}`)),
         f.reason && h("p", { class: "reason", "aria-label": "What the agent says it is for" }, f.reason),
@@ -422,6 +434,7 @@
         li.dataset.what = f.what;
         li.dataset.standing = String(!!f.standing);
         li.dataset.under = f.under ?? "";
+        li.dataset.agent = f.agent ?? "";
         mark.className = `badge ${kind}`;
         mark.textContent = word;
         what.textContent = f.kind === "Exec" ? f.what : `${VERB[f.kind]} ${f.what}`;

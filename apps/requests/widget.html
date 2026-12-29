@@ -38,6 +38,18 @@
   const holds = (role) => RANK.indexOf(me.viewer.role) >= RANK.indexOf(role);
   const mayAnswer = holds("participant");
   const appOf = (name) => name.replace(/_[A-Za-z0-9]+$/, "").replace(/[-_]+/g, " ").replace(/^./, (c) => c.toUpperCase());
+  /**
+   * Which of somebody's agents it was, to be read after "agent". The forge's own is named after the app it was asked in
+   * (`<app>-agent`), and one with a key after what its person called it (`claude-code@<key>`). Nothing where no name says
+   * more than whose it is ("Ada's agent").
+   */
+  const whichAgent = (whose, name = "") => {
+    const app = (me.apps ?? []).find((a) => `${a.name}-agent`.slice(0, 64) === name);
+    if (app) return /^agent(_|$)/.test(app.name) ? " in this forge" : ` in ${app.title}`;
+    const own = name.split("@")[0].replace(/(^|-s-|-)agent$/, "");
+    if (!own || own.includes("_") || own === "my" || own === (me.people[whose]?.name ?? "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "-")) return "";
+    return ` ${own.replace(/-s(?=-|$)/g, "'s").split("-").map((word) => word.replace(/^./, (c) => c.toUpperCase())).join(" ")}`;
+  };
   const open = () => molten.navigate({ app: me.app });
   $("all").onclick = open;
 
@@ -82,7 +94,7 @@
       const said = held.get(row.id)?.choice;
       const li = h("li", {},
         h("span", { className: "title", textContent: f.title }),
-        h("span", { className: "from", textContent: `from ${f.asker ? (f.asker === mine ? "you" : me.people[f.asker]?.name ?? "somebody") : appOf(f.from_app)} · ${terms(f)}` }),
+        h("span", { className: "from", textContent: `from ${f.asker ? (f.asker === mine ? (f.ask_agent ? "your" : "you") : `${me.people[f.asker]?.name ?? "somebody"}${f.ask_agent ? "'s" : ""}`) + (f.ask_agent ? ` agent${whichAgent(f.asker, f.ask_agent)}` : "") : appOf(f.from_app)} · ${terms(f)}` }),
         said !== undefined
           ? h("div", { className: "choices held" }, h("span", { textContent: `You said ${said}` }), h("button", { type: "button", className: "plain", textContent: "Undo", ariaLabel: `Undo ${said}: ${f.title}`, onclick: () => undo(row.id) }))
           : h("div", { className: "choices" }, quick

@@ -175,13 +175,30 @@ test("an approval of a move carries the move exactly, and only that kind names o
   const act = { app: up.lunch, record: "Poll", id: "p1", move: "cancel", input: "{}" };
   const id = await asked({ kind: "perform", ...act });
   const now = await read(bo, id);
-  assert.deepEqual([now.kind, now.choices, now.from_app, now.act_record, now.act_id, now.act_move, now.act_input], ["Approve", ["Approve", "Decline"], up.lunch, "Poll", "p1", "cancel", "{}"]);
+  assert.deepEqual([now.kind, now.choices, now.from_app, now.act_record, now.act_id, now.act_move, now.act_input], ["Perform", ["Approve", "Decline"], up.lunch, "Poll", "p1", "cancel", "{}"]);
   for (const part of ["Poll", "p1", "cancel", "{}"]) assert.ok(now.about.includes(part), `what goes back with the outcome names ${part}`);
   assert.equal(now.told, "Nobody", "with no move named to hear it, nobody is told");
   await refused(move(ada, "act1", "ask", asks({ kind: "perform", ...act, about: "Something else" })), "an approval of a move that words what it approves itself");
   await refused(move(ada, "act2", "ask", asks({ kind: "perform", app: up.lunch, record: "Poll" })), "a move that is not named whole");
   await refused(move(ada, "act3", "ask", asks({ kind: "perform", record: "Poll", id: "p1", move: "cancel" })), "a move in no app");
   await refused(move(ada, "act4", "ask", asks({ kind: "yes_no", ...act })), "another kind that names a move");
+  // What the record is called is for people to read, and is no part of what goes back.
+  const called = await read(bo, await asked({ kind: "perform", ...act, record_title: "Friday's lunch" }));
+  assert.deepEqual([called.act_title, called.about], ["Friday's lunch", now.about]);
+  await refused(move(ada, "act5", "ask", asks({ kind: "yes_no", record_title: "Friday's lunch" })), "another kind that titles a record");
+  await refused(move(ada, "act6", "ask", asks({ kind: "perform", ...act, record_title: "x".repeat(121) })), "a title too long to read");
+});
+
+test("an ask and an answer that somebody's agent gave say which agent, and what a person does names none", async () => {
+  const agentOf = (subject, agent) => () => up.stack.token({ subject, agent, agentKind: "assistant" });
+  const id = await asked({ rule: "count", need: 3 }, agentOf("p-ada", "claude-code@k1"));
+  await said(agentOf("p-bo", "chores_home-agent"), id, "Yes");
+  await said(cy, id, "No");
+  const now = await read(ada, id);
+  assert.deepEqual([now.asker, now.ask_agent, now.answers, now.answer_agents], ["p-ada", "claude-code@k1", { "p-bo": "Yes", "p-cy": "No" }, { "p-bo": "chores_home-agent" }]);
+  await said(bo, id, "No");
+  assert.deepEqual((await read(ada, id)).answer_agents, {}, "his own word takes the place of his agent's");
+  assert.equal((await read(ada, await asked())).ask_agent, "");
 });
 
 const poll = (who, id, name, input = {}) => up.move(who(), "Poll", id, name, input, up.lunch);

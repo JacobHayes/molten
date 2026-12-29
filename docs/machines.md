@@ -78,7 +78,12 @@ fails and says so.
 
 `exec`, `read` and `write` take an optional `reason`: one sentence on what the ask is for, kept on the job and
 shown beside the command to whoever answers. A no can carry the person's words ("No, because…"): `deny`'s `why`
-comes back in the job's `note`, which is where an agent reads it. `started` is when a machine took the job up,
+comes back in the job's `note`, which is where an agent reads it. `agent` is the name of the agent that asked, as
+the node says it (`ctx.agent_name()`) and never as the agent does: an outside agent's is a short form of what its
+person called it when they made its key with that key's id behind it (`claude-code@<key id>`, of which people are
+shown the name), and the forge's own is `<app>-agent` for the app it was asked in. The ask,
+the log and the widget show it: "Ada's agent Claude Code asks to run…", "Ada's agent in Chores". It is empty for
+what a person asked, and for jobs from before it was kept. `started` is when a machine took the job up,
 and the log says from it how long a command took. A command may be several lines, run as one script.
 
 **A yes that stands.** "Always allow" on an ask is `approve { always: true }`. The job is then `standing`, and
@@ -86,7 +91,7 @@ exactly the same thing, asked anew in the same workspace by the same person's ag
 agent needs to know nothing of it: it asks with `exec`, `read` or `write` as ever. The machine's program sees the
 new ask beside the job whose yes stands and names it to that job (`vouch`); that job tells the new one what it
 was allowed, and the new one runs only if it is the same in every part (`waved`: workspace, kind, command or
-path, text and asker), so a program cannot let anything else through. The new job says which yes it ran under
+path, text and asker; another agent of the same person counts as well), so a program cannot let anything else through. The new job says which yes it ran under
 (`under`). `again` on the standing job runs it once more as well. A person takes the yes back with "Stop
 allowing" (`revoke`) on the job that was allowed. It is one yes for one exact command, not a pattern, and it lasts
 until it is taken back. A machine attached before this (its key is not for `Job.vouch`, or its program is older)
@@ -160,8 +165,9 @@ it acts forge-wide; an agent from outside needs a key that was made after Machin
   whoever attached it gets a new command for it ("New command"). Nothing renews a key by itself.
 - **A code is the gateway's to remember**, in memory: one that was not used before Molten was started again is
   gone, and "New command" makes another.
-- **An ask says whose agent asks, not which.** The automaton is told the person an agent acts for and what kind
-  of agent it is, not the agent's name.
+- **An agent's name is what its person called it.** "Ada's agent Claude Code" says which of Ada's keys asked, not
+  which program holds that key. Two keys of one name read the same on the page, and
+  differ in the record by the key's id.
 - **The program works as whoever attached it.** If that person stops being an editor or admin of the forge, the
   node refuses the program, and the machine shows as away.
 - **Any editor's or admin's `worker` key can take up jobs**, not only the key of the machine a job is for: a move

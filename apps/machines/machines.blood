@@ -306,6 +306,8 @@ pub enum JobKind { Exec, Read, Write }
 // `text` is what `Write` puts in the file. `output` is the end of what the command wrote, or the file that was
 // read, and `cut` says that there was more. `exit` is how the command ended, and -1 before it has. `reason` is what
 // an agent said it asks this for, in a sentence, for whoever answers it. `started` is when a machine took it up.
+// `agent` is the name of the agent that asked, as the node says it (`claude-code@<key id>`, or `<app>-agent` for
+// the forge's own), and "" where a person asked or the job is from before that was kept.
 // `standing` says that a person allowed exactly this for good: the same asked anew by the same person's agent runs
 // without a new yes, and so does `again` on this job. `under` is the job whose standing yes this one ran under, if
 // it did. `quiet` is for how many seconds the machine may say nothing of it while it runs before it is taken for lost.
@@ -338,6 +340,8 @@ pub struct Job {
     pub quiet: i64,
     @temper.initial("")
     pub under: String,
+    @temper.initial("")
+    pub agent: String,
 }
 
 @derive(temper.Transitions)
@@ -359,7 +363,7 @@ impl Job {
         if !waits {
             temper.arm_timer("patience", seconds(30))
         }
-        Job { status: if waits { JobStatus.Waiting } else { JobStatus.Queued }, workspace: workspace, kind: JobKind.Exec, what: command, text: "", asker: ctx.user(), by_agent: waits, answered_by: None, output: "", cut: false, exit: -1, note: if waits { "Waiting for a person to say yes. Read this job again for what came of it." } else { "" }, stopping: false, tails: 0, reason: why, started: None, standing: false, quiet: 90, under: "" }
+        Job { status: if waits { JobStatus.Waiting } else { JobStatus.Queued }, workspace: workspace, kind: JobKind.Exec, what: command, text: "", asker: ctx.user(), by_agent: waits, answered_by: None, output: "", cut: false, exit: -1, note: if waits { "Waiting for a person to say yes. Read this job again for what came of it." } else { "" }, stopping: false, tails: 0, reason: why, started: None, standing: false, quiet: 90, under: "", agent: ctx.agent_name() }
     }
 
     // Read a text file of a workspace, by its path within the folder. `output` is what it holds.
@@ -379,7 +383,7 @@ impl Job {
         if !waits {
             temper.arm_timer("patience", seconds(30))
         }
-        Job { status: if waits { JobStatus.Waiting } else { JobStatus.Queued }, workspace: workspace, kind: JobKind.Read, what: path, text: "", asker: ctx.user(), by_agent: waits, answered_by: None, output: "", cut: false, exit: -1, note: if waits { "Waiting for a person to say yes. Read this job again for what came of it." } else { "" }, stopping: false, tails: 0, reason: why, started: None, standing: false, quiet: 90, under: "" }
+        Job { status: if waits { JobStatus.Waiting } else { JobStatus.Queued }, workspace: workspace, kind: JobKind.Read, what: path, text: "", asker: ctx.user(), by_agent: waits, answered_by: None, output: "", cut: false, exit: -1, note: if waits { "Waiting for a person to say yes. Read this job again for what came of it." } else { "" }, stopping: false, tails: 0, reason: why, started: None, standing: false, quiet: 90, under: "", agent: ctx.agent_name() }
     }
 
     // Write a text file of a workspace, whole, by its path within the folder.
@@ -402,7 +406,7 @@ impl Job {
         if !waits {
             temper.arm_timer("patience", seconds(30))
         }
-        Job { status: if waits { JobStatus.Waiting } else { JobStatus.Queued }, workspace: workspace, kind: JobKind.Write, what: path, text: text, asker: ctx.user(), by_agent: waits, answered_by: None, output: "", cut: false, exit: -1, note: if waits { "Waiting for a person to say yes. Read this job again for what came of it." } else { "" }, stopping: false, tails: 0, reason: why, started: None, standing: false, quiet: 90, under: "" }
+        Job { status: if waits { JobStatus.Waiting } else { JobStatus.Queued }, workspace: workspace, kind: JobKind.Write, what: path, text: text, asker: ctx.user(), by_agent: waits, answered_by: None, output: "", cut: false, exit: -1, note: if waits { "Waiting for a person to say yes. Read this job again for what came of it." } else { "" }, stopping: false, tails: 0, reason: why, started: None, standing: false, quiet: 90, under: "", agent: ctx.agent_name() }
     }
 
     // A person says yes to exactly what the record says. With `always` the yes stands: exactly the same, asked anew
@@ -640,6 +644,6 @@ impl Job {
 
     @temper.step_rule("What was asked, by whom and where, stays as it was.")
     pub fn asked_stays(before: Job, after: Job) -> bool {
-        after.asker == before.asker && after.by_agent == before.by_agent && after.workspace == before.workspace && after.kind == before.kind && after.what == before.what && after.text == before.text && after.reason == before.reason
+        after.asker == before.asker && after.by_agent == before.by_agent && after.agent == before.agent && after.workspace == before.workspace && after.kind == before.kind && after.what == before.what && after.text == before.text && after.reason == before.reason
     }
 }

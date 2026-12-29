@@ -44,8 +44,9 @@
 @temper.statement("permit role(courier) on Request moves [told, recount, recalled]")
 
 pub enum RequestStatus { Open, Settled, Lapsed, Withdrawn }
-// An approval of a move (`perform`) is an Approve that names one (`act_move`): the kinds of stored asks stay as they were.
-pub enum Kind { Approve, YesNo, Pick, Text }
+// `Perform` is an approval of one exact move. One that was asked before there was such a kind is an `Approve` that
+// names a move (`act_move`), and is read as the same thing.
+pub enum Kind { Approve, YesNo, Pick, Text, Perform }
 pub enum Rule { First, Count, Majority, Everyone }
 // Whether the app that asked has heard how it ended.
 pub enum Told { Nobody, Waiting, Done, Failed }
@@ -93,6 +94,9 @@ pub struct Request {
     pub act_move: String,
     @temper.initial("")
     pub act_input: String,
+    // What the record of `act_id` is called, by the word of whoever asked, for people to read beside the move.
+    @temper.initial("")
+    pub act_title: String,
     // Why it lapsed: "time" ran out, or those asked by name made its rule "unreachable". Of one that was taken
     // back, "changed" where the app whose move it approved said that move is no longer what was asked.
     @temper.initial("")
@@ -100,6 +104,11 @@ pub struct Request {
     // Who of those asked by name is no longer in the forge, as the courier last said.
     @temper.initial(Set())
     pub gone: Set<User>,
+    // Where a person's agent did it: the name of the agent that asked, and of the one that gave somebody's answer.
+    @temper.initial("")
+    pub ask_agent: String,
+    @temper.initial(Map())
+    pub answer_agents: Map<User, String>,
 }
 
 @derive(temper.Transitions)
@@ -128,7 +137,7 @@ impl Request {
     }
 
     pub fn choices_of(kind: Kind, choices: Vec<String>) -> Vec<String> {
-        if kind == Kind.Approve { ["Approve", "Decline"] }
+        if kind == Kind.Approve || kind == Kind.Perform { ["Approve", "Decline"] }
         else if kind == Kind.YesNo { ["Yes", "No"] }
         else if kind == Kind.Pick { choices }
         else { [] }
@@ -136,7 +145,7 @@ impl Request {
 
     // A kind and a rule are said by name, so that an app that asks needs none of this one's types.
     pub fn kind_of(kind: String) -> Kind {
-        if kind == "approve" || kind == "perform" { Kind.Approve } else if kind == "yes_no" { Kind.YesNo } else if kind == "pick" { Kind.Pick } else { Kind.Text }
+        if kind == "approve" { Kind.Approve } else if kind == "perform" { Kind.Perform } else if kind == "yes_no" { Kind.YesNo } else if kind == "pick" { Kind.Pick } else { Kind.Text }
     }
 
     pub fn rule_of(rule: String) -> Rule {
@@ -145,7 +154,7 @@ impl Request {
 
     // What is wrong with an ask, as the number of the one thing to put right, or 0 when it is well asked. A refusal
     // says its words as they are written, so `ask` and `raise` each turn the number into its sentence.
-    pub fn trouble(said_kind: String, title: String, body: String, about: String, choices: Vec<String>, said_rule: String, need: i64, voters: Set<User>, fallback: String, within: i64, role: String, record: String, id: String, move_name: String, input: String) -> i64 {
+    pub fn trouble(said_kind: String, title: String, body: String, about: String, choices: Vec<String>, said_rule: String, need: i64, voters: Set<User>, fallback: String, within: i64, role: String, record: String, id: String, move_name: String, input: String, act_title: String) -> i64 {
         let kind = self.kind_of(said_kind)
         let rule = self.rule_of(said_rule)
         if !(said_kind == "approve" || said_kind == "perform" || said_kind == "yes_no" || said_kind == "pick" || said_kind == "text") { 1 }
@@ -157,8 +166,8 @@ impl Request {
         else if (rule == Rule.Majority || rule == Rule.Everyone) && voters.size() < 1 { 6 }
         else if rule == Rule.Count && (need < 1 || need > 64 || (voters.size() > 0 && need > voters.size())) { 7 }
         else if kind != Kind.Text && fallback != "" && !self.choices_of(kind, choices).any({ c => c == fallback }) { 8 }
-        else if said_kind == "perform" && (about != "" || record == "" || id == "" || move_name == "" || len(record) > 64 || len(id) > 96 || len(move_name) > 64 || len(input) > 4000) { 9 }
-        else if said_kind != "perform" && (record != "" || id != "" || move_name != "" || input != "") { 9 }
+        else if said_kind == "perform" && (about != "" || record == "" || id == "" || move_name == "" || len(record) > 64 || len(id) > 96 || len(move_name) > 64 || len(input) > 4000 || len(act_title) > 120) { 9 }
+        else if said_kind != "perform" && (record != "" || id != "" || move_name != "" || input != "" || act_title != "") { 9 }
         else if !(role == "" || role == "participant" || role == "editor" || role == "admin") || (role != "" && voters.size() > 0) { 10 }
         else { 0 }
     }
@@ -205,11 +214,11 @@ impl Request {
     }
 
     // `role` asks a role in place of names. `app`, `record`, `id`, `move` and `input` are the move a `perform` is
-    // an approval of, and `on_move` the move on that same record that hears how it ended: all are left out of any
-    // other ask.
+    // an approval of, `record_title` what that record is called, and `on_move` the move on that same record that
+    // hears how it ended: all are left out of any other ask.
     @temper.action
-    pub fn ask(kind: String, title: String, body: String, about: String, choices: Vec<String>, rule: String, need: i64, voters: Set<User>, fallback: String, within: i64, role: Option<String>, app: Option<String>, record: Option<String>, id: Option<String>, move: Option<String>, input: Option<String>, on_move: Option<String>, ctx: temper.Context) -> Request {
-        let wrong = self.trouble(kind, title, body, about, choices, rule, need, voters, fallback, within, self.said(role), self.said(record), self.said(id), self.said(move), self.said(input))
+    pub fn ask(kind: String, title: String, body: String, about: String, choices: Vec<String>, rule: String, need: i64, voters: Set<User>, fallback: String, within: i64, role: Option<String>, app: Option<String>, record: Option<String>, id: Option<String>, move: Option<String>, input: Option<String>, on_move: Option<String>, record_title: Option<String>, ctx: temper.Context) -> Request {
+        let wrong = self.trouble(kind, title, body, about, choices, rule, need, voters, fallback, within, self.said(role), self.said(record), self.said(id), self.said(move), self.said(input), self.said(record_title))
         if wrong == 1 { fail "The kind of an ask is approve, perform, yes_no, pick or text, and its rule first, count, majority or everyone." }
         if wrong == 2 { fail "Say what you ask in 1 to 120 characters." }
         if wrong == 3 { fail "That is too much: more to say takes 2000 characters, what is approved 4000, at most 64 people are asked by name, and an ask waits 30 days at most." }
@@ -218,7 +227,7 @@ impl Request {
         if wrong == 6 { fail "More than half, or everyone, is counted among people who are asked by name." }
         if wrong == 7 { fail "The number that have to agree is at least 1, and no more than are asked." }
         if wrong == 8 { fail "What it falls back to is one of its choices, or nothing." }
-        if wrong == 9 { fail "An approval of a move (perform) names its record, id and move, with the input as text and nothing in about. No other kind names a move." }
+        if wrong == 9 { fail "An approval of a move (perform) names its record, id and move, with the input as text, a title for the record of 120 characters at most and nothing in about. No other kind names a move." }
         if wrong == 10 { fail "Who is asked is a role (participant, editor or admin) or people by name, not both." }
         if (kind == "perform") != (self.said(app) != "") || len(self.said(app)) > 96 || len(self.said(on_move)) > 64 || (kind != "perform" && self.said(on_move) != "") {
             fail "An approval of a move says which app the move is in, and no other ask names an app."
@@ -234,18 +243,19 @@ impl Request {
             wait: seconds(within), due: if within > 0 { Some(ctx.now() + seconds(within)) } else { None },
             asker: Some(ctx.user()), from_app: self.said(app), on_record: if self.said(on_move) == "" { "" } else { self.said(record) }, on_id: if self.said(on_move) == "" { "" } else { self.said(id) }, on_move: self.said(on_move),
             told: Told.Nobody, trouble: "", outcome: "",
-            role: self.said(role), act_record: self.said(record), act_id: self.said(id), act_move: self.said(move), act_input: self.said(input), reason: "", gone: Set(),
+            role: self.said(role), act_record: self.said(record), act_id: self.said(id), act_move: self.said(move), act_input: self.said(input), act_title: self.said(record_title), reason: "", gone: Set(),
+            ask_agent: ctx.agent_name(), answer_agents: Map(),
         }
     }
 
     // The same, from another app. `on_record`, `on_id` and `on_move` name the move of that app that hears the
     // outcome. The move a `perform` is an approval of is one of that app's own (`record`, `id`, `move`, `input`).
     @temper.action
-    pub fn raise(kind: String, title: String, body: String, about: String, choices: Vec<String>, rule: String, need: i64, voters: Set<User>, fallback: String, within: i64, on_record: String, on_id: String, on_move: String, role: Option<String>, record: Option<String>, id: Option<String>, move: Option<String>, input: Option<String>, ctx: temper.Context) -> Request {
+    pub fn raise(kind: String, title: String, body: String, about: String, choices: Vec<String>, rule: String, need: i64, voters: Set<User>, fallback: String, within: i64, on_record: String, on_id: String, on_move: String, role: Option<String>, record: Option<String>, id: Option<String>, move: Option<String>, input: Option<String>, record_title: Option<String>, ctx: temper.Context) -> Request {
         if !ctx.by_message() {
             fail "An app asks with this. A person asks with `ask`."
         }
-        let wrong = self.trouble(kind, title, body, about, choices, rule, need, voters, fallback, within, self.said(role), self.said(record), self.said(id), self.said(move), self.said(input))
+        let wrong = self.trouble(kind, title, body, about, choices, rule, need, voters, fallback, within, self.said(role), self.said(record), self.said(id), self.said(move), self.said(input), self.said(record_title))
         if wrong == 1 { fail "The kind of an ask is approve, perform, yes_no, pick or text, and its rule first, count, majority or everyone." }
         if wrong == 2 { fail "Say what you ask in 1 to 120 characters." }
         if wrong == 3 { fail "That is too much: more to say takes 2000 characters, what is approved 4000, at most 64 people are asked by name, and an ask waits 30 days at most." }
@@ -254,7 +264,7 @@ impl Request {
         if wrong == 6 { fail "More than half, or everyone, is counted among people who are asked by name." }
         if wrong == 7 { fail "The number that have to agree is at least 1, and no more than are asked." }
         if wrong == 8 { fail "What it falls back to is one of its choices, or nothing." }
-        if wrong == 9 { fail "An approval of a move (perform) names its record, id and move, with the input as text and nothing in about. No other kind names a move." }
+        if wrong == 9 { fail "An approval of a move (perform) names its record, id and move, with the input as text, a title for the record of 120 characters at most and nothing in about. No other kind names a move." }
         if wrong == 10 { fail "Who is asked is a role (participant, editor or admin) or people by name, not both." }
         if len(on_record) > 64 || len(on_id) > 96 || len(on_move) > 64 || ((on_record == "" || on_id == "") != (on_move == "")) {
             fail "The move that hears the outcome is named whole, or not at all."
@@ -269,7 +279,8 @@ impl Request {
             rule: self.rule_of(rule), need: need, voters: voters, answers: Map(), fallback: fallback,
             wait: seconds(within), due: if within > 0 { Some(ctx.now() + seconds(within)) } else { None },
             asker: None, from_app: ctx.sender_automaton(), on_record: on_record, on_id: on_id, on_move: on_move, told: Told.Nobody, trouble: "", outcome: "",
-            role: self.said(role), act_record: self.said(record), act_id: self.said(id), act_move: self.said(move), act_input: self.said(input), reason: "", gone: Set(),
+            role: self.said(role), act_record: self.said(record), act_id: self.said(id), act_move: self.said(move), act_input: self.said(input), act_title: self.said(record_title), reason: "", gone: Set(),
+            ask_agent: ctx.agent_name(), answer_agents: Map(),
         }
     }
 
@@ -291,6 +302,7 @@ impl Request {
         let of = self.counted(self.gone, answers)
         let won = self.winner(answers, choice, of)
         self.answers = answers
+        self.answer_agents = if ctx.is_agent() { self.answer_agents.put(ctx.user(), ctx.agent_name()) } else { self.answer_agents.remove(ctx.user()) }
         if won != "" {
             self.outcome = if won == "all" && self.kind == Kind.Text { "" } else { won }
             self.status = RequestStatus.Settled
@@ -413,16 +425,21 @@ impl Request {
         self.voters.size() == 0 || self.answers.keys().all({ u => self.voters.contains(u) })
     }
 
+    @temper.invariant("An agent is named only beside an answer that is there.")
+    pub fn agents_gave_answers(self) -> bool {
+        self.answer_agents.keys().all({ u => self.answers.has(u) })
+    }
+
     @temper.step_rule("What was asked, of whom, by whom and of what never changes.")
     pub fn asked_stays(old: Request, new: Request) -> bool {
         new.kind == old.kind && new.title == old.title && new.body == old.body && new.about == old.about && new.choices == old.choices
             && new.rule == old.rule && new.need == old.need && new.voters == old.voters && new.fallback == old.fallback
             && new.asker == old.asker && new.from_app == old.from_app && new.on_record == old.on_record && new.on_id == old.on_id && new.on_move == old.on_move
-            && new.role == old.role && new.act_record == old.act_record && new.act_id == old.act_id && new.act_move == old.act_move && new.act_input == old.act_input
+            && new.role == old.role && new.act_record == old.act_record && new.act_id == old.act_id && new.act_move == old.act_move && new.act_input == old.act_input && new.act_title == old.act_title && new.ask_agent == old.ask_agent
     }
 
     @temper.step_rule("An ask that has ended stays as it ended.")
     pub fn ended_stays(old: Request, new: Request) -> bool {
-        old.status == RequestStatus.Open || (new.status == old.status && new.outcome == old.outcome && new.answers == old.answers && new.reason == old.reason)
+        old.status == RequestStatus.Open || (new.status == old.status && new.outcome == old.outcome && new.answers == old.answers && new.answer_agents == old.answer_agents && new.reason == old.reason)
     }
 }

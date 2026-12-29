@@ -83,7 +83,7 @@ node fires a timer as whoever armed it, with what that person holds at that mome
   any change to it. An admin's own is approved as they save.
 - **The yes.** Where the forge has Requests and the shell has `molten.requests.raise`, the owner's page asks the
   forge's admins there: an approval of the one move `Automation.approve {"rev": n}` on this automation
-  ([requests.md](requests.md), "An approval of a move"), which waits in every admin's inbox for a week. The page
+  ([requests.md](requests.md), "An approval of a move"), shown by the automation's title, which waits in every admin's inbox for a week. The page
   notes the ask (`sought`) and links to it. When it ends the courier tells `Automation.decided`, which makes the
   move itself: Approve sets it `Active` (`approved_via` is the request), Decline pauses it with the reason, and
   an ask that lapsed or was taken back leaves it waiting, with "Ask the admins" on its page again. `decided`

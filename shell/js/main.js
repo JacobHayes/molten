@@ -289,7 +289,7 @@ function waysIn() {
     h("ul", { class: "ways-in" },
       way("device", "You already use this Molten on another device", "There, press your name (or initials) at the top right, then “Sign in another device”. Point this device's camera at the code, or open the link here."),
       way("invite", "Somebody sent you an invite", "Open that link in this browser."),
-      way("owner", "You run this Molten", "On the machine it runs on, in Molten's folder, run ", h("code", null, "mise run owner-link"), " and open the link it prints. Your other browsers stay signed in.")),
+      way("owner", "You run this Molten", "On the machine it runs on, run ", h("code", null, "molten owner-link"), " (or ", h("code", null, "node bin/molten owner-link"), " in Molten's folder) and open the link it prints. Your other browsers stay signed in.")),
     h("form", { "data-ways-in": true, onsubmit: (e) => {
       e.preventDefault();
       const hash = /#(?:device|join|claim)=[\w.-]+/.exec(new FormData(e.target).get("link"))?.[0];

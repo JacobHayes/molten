@@ -10,19 +10,18 @@
 //
 // `raise(options)` is the same for the tests: `automations.test.mjs` and `e2e.mjs`.
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { seal } from "../../runner/sealing.mjs";
-import { SYSTEM, startStack } from "../../scripts/dev.mjs";
+import { startStack } from "../../scripts/dev.mjs";
+import { atNode, SYSTEM } from "../../system/address.mjs";
 
-const here = dirname(fileURLToPath(import.meta.url));
-const root = resolve(here, "../..");
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const code = () => randomBytes(12).toString("hex");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const manifest = JSON.parse(readFileSync(join(here, "app.json"), "utf8"));
 
 export async function until(what, look, ms = 20_000) {
   for (const end = Date.now() + ms; ;) {
@@ -40,28 +39,28 @@ const free = (port) => new Promise((done) => {
 });
 
 /**
- * A stack with a forge `home` that has the Automations app in it under `name`, as a copy of the template is named
- * in a real forge, and Chores for it to act in. Answers with the stack, ways to act as a person over the node's
- * API, links for a browser, and `stop`, which also takes the data away.
+ * A stack with a forge `home` that has Automations in it, whose agent may act across the forge, and Chores for it to act
+ * in, both from the catalog. Answers with the stack, ways to act as a person over the node's API, links for a
+ * browser, and `stop`, which also takes the data away. An app is named as `home` has it, or as `<forge>/<app>`.
  *
  * `harness` is the module that stands in for a model, or "none" for no runner. The tender is the stack's own, as
- * on a real install. `tender: false` starts none, so that only a browser takes up what is due.
+ * on a real install, and `tender: false` starts none.
  */
-export async function raise({ port = Number(process.env.MOLTEN_PORT ?? 18072), name = "automations_home", harness = join(root, "e2e/stub-harness.mjs"), tender = true } = {}) {
+export async function raise({ port = Number(process.env.MOLTEN_PORT ?? 18072), harness = join(root, "e2e/stub-harness.mjs"), tender = true } = {}) {
   for (let p = port; p < port + 4; p++) if (!(await free(p))) throw new Error(`port ${p} is in use`);
   const dir = mkdtempSync(join(tmpdir(), "molten-automations-"));
-  const stack = await startStack({ dataDir: dir, port, harness, templates: join(dir, "no-templates"), tender });
+  const stack = await startStack({ dataDir: dir, port, harness, tender });
   const stop = async () => {
     await stack.stop();
     rmSync(dir, { recursive: true, force: true });
   };
   try {
-    const person = (subject) => stack.token({ subject });
-    async function ask(token, method, path, body, app = SYSTEM, type) {
+    const person = (subject, tenant = "home") => stack.token({ subject, tenant });
+    const at = (app) => (app.includes("/") ? atNode(...app.split("/")) : atNode("home", app));
+    async function ask(token, method, path, body, app = SYSTEM) {
       const headers = { Authorization: `Bearer ${token}` };
       if (method === "POST") headers["Idempotency-Key"] = code();
-      if (type) headers["Content-Type"] = type;
-      const answer = await fetch(`${stack.url.node}/automatons${app ? `/${app}` : ""}${path ? `/${path}` : ""}`, { method, headers, body: typeof body === "string" ? body : body && JSON.stringify(body) });
+      const answer = await fetch(`${stack.url.node}${at(app)}/${path}`, { method, headers, body: body && JSON.stringify(body) });
       return { ...(await answer.json().catch(() => ({}))), http: answer.status };
     }
     const move = (token, record, id, move, input = {}, app = SYSTEM) => ask(token, "POST", `${record}('${id}')/App.${move}`, input, app);
@@ -73,27 +72,29 @@ export async function raise({ port = Number(process.env.MOLTEN_PORT ?? 18072), n
 
     const ada = "p-ada";
     fine(await move(person(ada), "Install", "main", "claim", { setup_code: new URL(stack.ownerLink).hash.split("=")[1] }), "the claim");
-    await until("the owner's grant", async () => (await move(person(ada), "Forge", "home", "found", { title: "Home", name: "Ada" })).http === 200);
+    const found = (forge, title) => until("the owner's grant", async () => (await move(person(ada), "Forge", forge, "found", { title, name: "Ada" })).http === 200);
+    await found("home", "Home");
 
-    /** Deploy an app from outside, as the install's owner may, and bring it into the forge. */
-    async function install(source, app) {
-      fine(await ask(stack.builderToken(), "POST", "", source, ""), `deploying ${app}`);
-      fine(await move(person(ada), "Forge", "home", "offer", { app }), `offering ${app}`);
-      fine(await move(person(ada), "Forge", "home", "add_app", { app }), `adding ${app}`);
-      // The steward gives the app the forge's list of people a moment after it comes in.
-      await until(`the forge's list reaching ${app}`, async () => (await ask(person(ada), "GET", "surfaces", undefined, app)).http === 200);
+    /** Wait until a forge has an app in use, with the forge's people as its people. */
+    const arrival = (app, forge = "home") => until(`${app} in ${forge}`, async () => {
+      const { apps, trouble } = (await read(person(ada), "Forge", forge)).fields;
+      if (trouble) throw new Error(trouble);
+      return apps.includes(app);
+    });
+    /** Put an app of the catalog into a forge. */
+    async function install(template, { wide = false, forge = "home" } = {}) {
+      fine(await move(person(ada), "Forge", forge, "install", { template, wide }), `installing ${template}`);
+      await arrival(template, forge);
     }
-    async function setPage(app, file, { name, title, kind } = {}) {
-      const path = name ? `surfaces/${name}?title=${encodeURIComponent(title ?? "")}&kind=${kind ?? "page"}` : "surface";
-      fine(await ask(stack.builderToken(), "POST", path, readFileSync(file, "utf8"), app, "text/html; charset=utf-8"), `the page ${name ?? "main"} of ${app}`);
+    /** Deploy an app that somebody of the forge wrote. */
+    async function deploy(source, app, forge = "home") {
+      const answer = await fetch(`${stack.url.node}/tenants/${forge}/automatons`, { method: "POST", headers: { Authorization: `Bearer ${stack.builderToken(forge)}`, "Idempotency-Key": code() }, body: source });
+      if (!answer.ok) throw new Error(`deploying ${app}: ${await answer.text()}`);
+      await arrival(app, forge);
     }
 
-    await install(readFileSync(join(here, manifest.source), "utf8").replace('name: "automations"', `name: "${name}"`), name);
-    for (const page of manifest.pages) await setPage(name, join(here, page.file), page.name ? page : {});
-    fine(await move(person(ada), "Forge", "home", "trust", { app: name, wide: manifest.wide }), "the trust");
-    await install(readFileSync(join(root, "apps/chores/chores.blood"), "utf8"), "chores");
-    await setPage("chores", join(root, "apps/chores/page.html"));
-    await setPage("chores", join(root, "apps/chores/widget.html"), { name: "glance", title: "Chores to do", kind: "widget" });
+    await install("automations", { wide: true });
+    await install("chores");
 
     /** A provider connection of somebody's own, with its secret sealed as a browser seals it. */
     async function connect(subject, { id = `k-${code()}`, secret = "a-secret", title = "Stub One" } = {}) {
@@ -107,7 +108,7 @@ export async function raise({ port = Number(process.env.MOLTEN_PORT ?? 18072), n
 
     const ui = `${stack.url.gateway}/apps/molten/ui/`;
     return {
-      stack, stop, name, ada, person, ask, move, read, connect,
+      stack, stop, ada, person, ask, move, read, found, install, deploy, connect,
       /** A link that signs a browser in as somebody who is known already. It works once. */
       async deviceLink(subject) {
         const id = code();
@@ -136,7 +137,7 @@ export async function raise({ port = Number(process.env.MOLTEN_PORT ?? 18072), n
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const up = await raise();
-  console.log(`Automations is up at ${up.stack.url.gateway}/apps/molten/ui/#/f/home/${up.name}`);
+  console.log(`Automations is up at ${up.stack.url.gateway}/apps/molten/ui/#/f/home/automations`);
   console.log(`  Be Ada, the owner (works once):  ${await up.deviceLink(up.ada)}`);
   console.log(`  Join as somebody else:           ${await up.inviteLink()}`);
   let stopping = null;

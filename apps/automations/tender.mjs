@@ -1,51 +1,42 @@
-// The tender of the Automations app: does what came due while nobody was there.
+// The tender of the Automations app: does what came due, whether anybody has Molten open or not.
 //
 // An automation's own timer says that a firing is due (`apps/automations/automations.blood`). Something has to
-// take it up and do it as the automation's owner. For somebody who has Molten open that is their own browser
-// (`page.html`). This does it for everybody else, in every forge that has a copy of the app:
+// take it up and do it as the automation's owner. This does, in every forge that has the app `automations` in use:
 //
 //   - a move: it is made as the owner's agent, with a token the gateway gives for that person, that one app and
 //     that one move, so the node judges it by what the owner holds at that moment;
-//   - a prompt: it asks for a model run as the owner (`Run.ask_for`, see docs/automations.md), where Molten's own
-//     automaton has that move. Where it has not, a prompt waits for its owner's browser, and the page says so;
-//   - a prompt that somebody's browser started and left: it says how the run ended;
+//   - a prompt: it asks for a model run as the owner (`Run.ask_for`, see docs/automations.md), and says how it ended;
 //   - the clocks of an automation's zone: "every day at 9" is counted by the record from the next two times they
-//     change, which the owner's page writes. For an owner who does not look for a long time, this writes them.
-//
+//     change, and this writes the next two once those are over;
 //   - one that was said plainly (`Automation.schedule`: "every day at 09:00", "every 2 hours"): it works out the
-//     instants, in the zone that was named, or the owner's, or this machine's;
-//   - an ask in Requests for a yes that the automation has since made stale (`Recall`) is the courier's to carry.
+//     instants, in the zone that was named, or the owner's, or this machine's.
 //
-// It also tells each copy which apps its forge has, for the page to offer when an automation is limited to some.
+// An ask in Requests for a yes that the automation has since made stale (`Recall`) is the courier's to carry.
 //
-// It waits at the node for what changes, with one open request for the apps, one for the model runs and one for each
-// copy's automations (`tdata/$events`), and looks at a copy when something in it did. What no record says by changing
+// It waits at the node for what changes, with one open request for the forges, one for the model runs and one for each
+// forge's automations (`tdata/$events`), and looks at a forge when something there did. What no record says by changing
 // (the clocks of a zone) and what it may have missed it finds by looking at everything now and then.
 //
 // It is the runner's: it holds the runner's two tokens and nothing else.
 //
 //   MOLTEN_GATEWAY         where the gateway is, e.g. http://127.0.0.1:18030
 //   MOLTEN_RUNNER_TOKENS   the folder with the runner's `own.token` and `agents.token`
-//   MOLTEN_SYSTEM          the name of Molten's own automaton, `molten_system` if not given
 //   MOLTEN_TENDER_EVERY    how often it looks at everything besides, in milliseconds: a minute if not given
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { atGateway, OWN_AT_GATEWAY } from "../../system/address.mjs";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const short = (text, most = 600) => { const said = String(text ?? "").trim(); return said.length > most ? `${said.slice(0, most - 1)}…` : said; };
-/** A copy of the app in a forge is named after it, as the steward names every copy of a template. */
-const isCopy = (name) => name === "automations" || name.startsWith("automations_");
+const APP = "automations";
 const at = (record, id) => `${record}('${encodeURIComponent(id)}')`;
 
-/** The id a firing's model run has, and the thread every run of one automation is in. The page counts the same. */
-export const runId = (automation, n) => `auto-${automation}-${n}`.slice(0, 96);
-export const threadOf = (automation) => `auto-${automation}`.slice(0, 96);
-/**
- * What the model is told besides the prompt: that nobody is there, and which apps it is to keep to. A run the
- * tender starts is also held to them (`Run.only`); one that a browser starts is only told.
- */
+/** The thread that every model run of one automation is in, and the id of the run of one firing. Both are of the whole install, so the forge is in them. */
+export const threadOf = (forge, automation) => `auto-${createHash("sha256").update(`${forge}/${automation}`).digest("hex").slice(0, 24)}`;
+export const runId = (forge, automation, n) => `${threadOf(forge, automation)}-${n}`;
+/** What the model is told besides the prompt: that nobody is there, and which apps it is held to (`Run.only`). */
 export function briefFor(fields) {
   const apps = fields.apps ?? [];
   return [
@@ -142,12 +133,8 @@ export function planFor(fields, fallback, now = Date.now()) {
   return { why: "No time was found for it." };
 }
 
-export function startTender({ gateway, system = "molten_system", tokens, every = 60_000, log = () => {} }) {
+export function startTender({ gateway, tokens, every = 60_000, log = () => {} }) {
   const stopping = new AbortController();
-  let unattended = null; // whether Molten's own automaton has `Run.ask_for`: asked once, and again after a while
-  let unattendedAsked = 0;
-  let takesMoves = false; // whether `Run.ask_for` takes the moves a run is held to
-  const told = new Map(); // app -> what its Tender record was last told
 
   async function call(token, method, path, body, signal = stopping.signal) {
     const headers = { Authorization: `Bearer ${token}` };
@@ -156,30 +143,19 @@ export function startTender({ gateway, system = "molten_system", tokens, every =
     const said = await answer.json().catch(() => null);
     return { status: answer.status, ok: answer.ok, body: said, code: said?.code ?? "", why: said?.why ?? said?.error ?? `Molten answered ${answer.status}` };
   }
-  const own = (method, app, path, body) => call(tokens.own(), method, `/api/automatons/${app}/tdata/${path}`, body);
+  /** Ask an app something as the runner: `app` is where that app is (system/address.mjs). */
+  const own = (method, app, path, body) => call(tokens.own(), method, `${app}/tdata/${path}`, body);
+  const automation = (forge, row, name, input) => own("POST", atGateway(forge, APP), `${at("Automation", row.id)}/App.${name}`, input);
   async function every_(app, record) {
     const all = [];
     let page = `${record}?$top=500`;
     while (page) {
       const said = await own("GET", app, page);
-      if (!said.ok) throw new Error(`${app}/${record}: ${said.why}`);
+      if (!said.ok) throw new Error(`${record}: ${said.why}`);
       all.push(...said.body.rows);
       page = said.body.next ? `${record}${said.body.next}&$top=500` : null;
     }
     return all;
-  }
-
-  /** Whether a prompt can be started with nobody there. Molten's own automaton says, without anything being written. */
-  async function canAsk() {
-    if (unattended !== null && Date.now() - unattendedAsked < 300_000) return unattended;
-    unattendedAsked = Date.now();
-    const said = await call(tokens.own(), "POST", "/api/authorize", { app: system, moves: [{ set: "Run", id: "new", action: "ask_for", input: { asker: "nobody", forge: "f", app: "a", thread: "t", wide: false, text: "x", brief: "", only: [] } }] });
-    unattended = said.ok && said.body?.answers?.[0]?.allowed === true;
-    const held = await call(tokens.own(), "POST", "/api/authorize", { app: system, moves: [{ set: "Run", id: "new", action: "ask_for", input: { asker: "nobody", forge: "f", app: "a", thread: "t", wide: false, text: "x", brief: "", only: [], moves: [] } }] });
-    takesMoves = held.ok && held.body?.answers?.[0]?.allowed === true;
-    unattended ||= takesMoves;
-    if (!said.ok) unattendedAsked = 0; // it did not say
-    return unattended;
   }
 
   /** A token for the owner's agent in one app of their forge, held to the one move, as the gateway gives the runner. */
@@ -187,100 +163,97 @@ export function startTender({ gateway, system = "molten_system", tokens, every =
     const answer = await fetch(`${gateway}/auth/agent`, {
       method: "POST", signal: stopping.signal,
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${tokens.agents()}` },
-      body: JSON.stringify({ person, place: forge, apps: [app], agent: "automations", agent_kind: "assistant", moves }),
+      body: JSON.stringify({ person, tenant: forge, apps: [app], agent: "automations", agent_kind: "assistant", moves }),
     });
     const said = await answer.json().catch(() => ({}));
     if (!answer.ok) throw Object.assign(new Error(said.error ?? `the gateway gave no token (${answer.status})`), { status: answer.status });
     return said.token;
   }
 
-  async function settle(app, row, ok, said, lost = false) {
-    const done = await own("POST", app, `${at("Automation", row.id)}/App.settled`, { n: row.fields.n, ok, said: short(said) || (ok ? "Done." : "It failed."), lost });
-    if (!done.ok && done.status !== 409 && done.status !== 422) log(`${app}/${row.id}: its run was not settled: ${done.why}`);
+  async function settle(forge, row, ok, said, lost = false) {
+    const done = await automation(forge, row, "settled", { n: row.fields.n, ok, said: short(said) || (ok ? "Done." : "It failed."), lost });
+    if (!done.ok && done.status !== 409 && done.status !== 422) log(`${forge}/${row.id}: its run was not settled: ${done.why}`);
   }
 
-  /**
-   * Write the next clock changes of an automation's zone once the ones it has are behind it. Its owner's page does
-   * the same whenever they look, so this is for whoever does not.
-   */
-  const retuned = new Map(); // app/id -> the change that was last written over
-  async function retune(copy, row) {
-    const f = row.fields, key = `${copy.app}/${row.id}`;
+  /** Write the next clock changes of an automation's zone once the ones it has are behind it. */
+  const retuned = new Map(); // forge/id -> the change that was last written over
+  async function retune(forge, row) {
+    const f = row.fields, key = `${forge}/${row.id}`;
     if (!f.wall || !f.zone || !["Active", "Waiting"].includes(f.status) || f.s1_at > Date.now() || retuned.get(key) === f.s1_at) return;
     retuned.set(key, f.s1_at);
     let a, b;
     try { [a, b] = shiftsIn(f.zone, Date.now()); } catch { return; } // a zone this machine does not know
     if ((a.at === f.s1_at && b.at === f.s2_at) || (a.by === 0 && f.s1_by === 0 && f.s2_by === 0)) return; // as it is, or a zone without clock changes
-    await own("POST", copy.app, `${at("Automation", row.id)}/App.retune`, { s1_at: a.at, s1_by: a.by, s2_at: b.at, s2_by: b.by });
+    await automation(forge, row, "retune", { s1_at: a.at, s1_by: a.by, s2_at: b.at, s2_by: b.by });
   }
 
   /** Make the move an automation names, as its owner's agent. The node says whether the owner may. */
-  async function makeMove(copy, row) {
+  async function makeMove(forge, apps, row) {
     const f = row.fields;
-    const taken = await own("POST", copy.app, `${at("Automation", row.id)}/App.began`, { n: f.n, run: "" });
-    if (!taken.ok) return; // somebody else took it up
-    if (!copy.apps.includes(f.app)) return settle(copy.app, row, false, `There is no app ${f.app} in this forge any more.`);
+    const taken = await automation(forge, row, "began", { n: f.n, run: "" });
+    if (!taken.ok) return; // it is taken up already, or was changed
+    if (!apps.includes(f.app)) return settle(forge, row, false, `There is no app ${f.app} in this forge.`);
     let input;
-    try { input = f.input.trim() ? JSON.parse(f.input) : {}; } catch { return settle(copy.app, row, false, "What the move is given is not JSON."); }
+    try { input = f.input.trim() ? JSON.parse(f.input) : {}; } catch { return settle(forge, row, false, "What the move is given is not JSON."); }
     let token;
     try {
-      token = await agentToken(f.owner, copy.forge, f.app, [`${f.app}/${f.record}.${f.move_name}`]);
+      token = await agentToken(f.owner, forge, f.app, [`${f.app}/${f.record}.${f.move_name}`]);
     } catch (error) {
       // The gateway gives no token for somebody who is not in the forge.
-      return settle(copy.app, row, false, error.status === 403 ? "Its owner is no longer in this forge, so it stopped." : `No token for its owner: ${error.message}`, error.status === 403);
+      return settle(forge, row, false, error.status === 403 ? "Its owner is no longer in this forge, so it stopped." : `No token for its owner: ${error.message}`, error.status === 403);
     }
     // A record of its own for each firing where none is named. The key makes a firing's move once, whatever is retried.
     const id = f.thing || `auto-${row.id.slice(0, 40)}-${f.n}`;
-    const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json", "Idempotency-Key": runId(row.id, f.n) };
-    const answer = await fetch(`${gateway}/api/automatons/${f.app}/tdata/${at(f.record, id)}/App.${f.move_name}`, { method: "POST", headers, body: JSON.stringify(input), signal: stopping.signal });
+    const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json", "Idempotency-Key": runId(forge, row.id, f.n) };
+    const answer = await fetch(`${gateway}${atGateway(forge, f.app)}/tdata/${at(f.record, id)}/App.${f.move_name}`, { method: "POST", headers, body: JSON.stringify(input), signal: stopping.signal });
     const said = await answer.json().catch(() => null);
-    // The page says which app next to it, by the name people know it by: here only its id is known.
-    if (answer.ok) return settle(copy.app, row, true, `${f.record}.${f.move_name} was made.`);
+    // The page says which app next to it, by the name people know it by.
+    if (answer.ok) return settle(forge, row, true, `${f.record}.${f.move_name} was made.`);
     // The node says why in a sentence of its own, whoever reads it: that its owner may not, or what the app's rules found wrong.
-    return settle(copy.app, row, false, `${f.record}.${f.move_name} was refused: ${said?.why ?? said?.error ?? `the node answered ${answer.status}`}`);
+    return settle(forge, row, false, `${f.record}.${f.move_name} was refused: ${said?.why ?? said?.error ?? `the node answered ${answer.status}`}`);
   }
 
   /** Ask for a prompt's model run as its owner. */
-  async function askRun(copy, row) {
+  async function askRun(forge, row) {
     const f = row.fields;
-    const id = runId(row.id, f.n);
-    const taken = await own("POST", copy.app, `${at("Automation", row.id)}/App.began`, { n: f.n, run: id });
+    const id = runId(forge, row.id, f.n);
+    const taken = await automation(forge, row, "began", { n: f.n, run: id });
     if (!taken.ok) return;
-    const asked = await own("POST", system, `${at("Run", id)}/App.ask_for`, { asker: f.owner, forge: copy.forge, app: copy.app, thread: threadOf(row.id), wide: true, text: f.text, brief: briefFor(f), only: (f.apps ?? []).slice(0, 16), ...(takesMoves ? { moves: f.moves ?? [] } : {}) });
-    if (!asked.ok && asked.status !== 409) await settle(copy.app, row, false, `The run was not started: ${asked.why}`);
+    const asked = await own("POST", OWN_AT_GATEWAY, `${at("Run", id)}/App.ask_for`, { asker: f.owner, forge, app: APP, thread: threadOf(forge, row.id), wide: true, text: f.text, brief: briefFor(f), only: f.apps, moves: f.moves });
+    if (!asked.ok && asked.status !== 409) await settle(forge, row, false, `The run was not started: ${asked.why}`);
   }
 
   /** Work out the instants of one that was said plainly, in its zone, its owner's, or this machine's. */
-  const planning = new Set(); // app/id/rev that this has answered
-  async function plan(copy, row, rows) {
-    const f = row.fields, key = `${copy.app}/${row.id}/${f.rev}`;
+  const planning = new Set(); // forge/id/rev that this has answered
+  async function plan(forge, row, rows) {
+    const f = row.fields, key = `${forge}/${row.id}/${f.rev}`;
     if (!["Active", "Waiting", "Paused"].includes(f.status) || planning.has(key)) return;
     planning.add(key);
     const theirs = rows.filter((r) => r.fields.owner === f.owner && r.fields.zone && !r.fields.unplanned).sort((a, b) => b.fields.updated - a.fields.updated)[0]?.fields.zone;
     const said = planFor(f, theirs || Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC");
-    const done = said.why ? await own("POST", copy.app, `${at("Automation", row.id)}/App.unplannable`, { why: said.why }) : await own("POST", copy.app, `${at("Automation", row.id)}/App.planned`, said);
-    if (!done.ok) { planning.delete(key); log(`${copy.app}/${row.id}: its times were not written: ${done.why}`); }
+    const done = said.why ? await automation(forge, row, "unplannable", { why: said.why }) : await automation(forge, row, "planned", said);
+    if (!done.ok) { planning.delete(key); log(`${forge}/${row.id}: its times were not written: ${done.why}`); }
   }
 
-  /** Say how a run that was started for a firing ended, whoever started it. */
-  async function followRun(copy, row) {
-    awaited.set(row.fields.run, copy.app);
-    const run = await own("GET", system, at("Run", row.fields.run));
-    if (run.status === 404) return; // the page says `began` a moment before it asks
+  /** Say how the run of a firing ended. */
+  async function followRun(forge, row) {
+    awaited.set(row.fields.run, forge);
+    const run = await own("GET", OWN_AT_GATEWAY, at("Run", row.fields.run));
+    if (run.status === 404) return; // `began` is said a moment before it is asked for
     const { status, reply } = run.body?.fields ?? {};
-    if (status === "Done") await settle(copy.app, row, true, reply);
-    if (status === "Failed") await settle(copy.app, row, false, reply);
+    if (status === "Done") await settle(forge, row, true, reply);
+    if (status === "Failed") await settle(forge, row, false, reply);
   }
 
   // ---- When to look
 
-  const awaited = new Map(); // a model run that an automation waits for -> the copy it is in
-  const changed = new Set(); // the copies in which something changed since they were looked at
+  const awaited = new Map(); // a model run that an automation waits for -> its forge
+  const changed = new Set(); // the forges in which something changed since they were looked at
   let everything = true; // whether all of them are to be looked at
   let again = () => {};
-  /** Look at a copy, or at all of them, as soon as what goes on now is done. */
-  function wake(app) {
-    if (app) changed.add(app); else everything = true;
+  /** Look at a forge, or at all of them, as soon as what goes on now is done. */
+  function wake(forge) {
+    if (forge) changed.add(forge); else everything = true;
     again();
   }
 
@@ -291,7 +264,7 @@ export function startTender({ gateway, system = "molten_system", tokens, every =
     while (!ending.aborted) {
       try {
         const asked = Date.now();
-        const said = await call(tokens.own(), "GET", `/api/automatons/${app}/tdata/$events?set=${record}&${after === null ? "timeout_ms=0" : `after=${after}`}`, undefined, ending);
+        const said = await call(tokens.own(), "GET", `${app}/tdata/$events?set=${record}&${after === null ? "timeout_ms=0" : `after=${after}`}`, undefined, ending);
         if (!said.ok) throw new Error(said.why);
         // Whatever changed before it began to listen, or while it could not, is found by looking.
         each(after === null ? null : said.body.rows);
@@ -308,54 +281,45 @@ export function startTender({ gateway, system = "molten_system", tokens, every =
     }
   }
 
-  const following = new Map(); // copy -> what ends following it
-  function followCopies(copies) {
-    for (const app of copies) {
-      if (following.has(app)) continue;
+  const following = new Map(); // forge -> what ends following its automations
+  function followForges(forges) {
+    for (const forge of forges) {
+      if (following.has(forge)) continue;
       const ending = new AbortController();
-      following.set(app, ending);
-      follow(app, "Automation", (rows) => { if (rows === null || rows.length > 0) wake(app); }, AbortSignal.any([ending.signal, stopping.signal]));
+      following.set(forge, ending);
+      follow(atGateway(forge, APP), "Automation", (rows) => { if (rows === null || rows.length > 0) wake(forge); }, AbortSignal.any([ending.signal, stopping.signal]));
     }
-    for (const [app, ending] of following) if (!copies.includes(app)) { ending.abort(); following.delete(app); }
+    for (const [forge, ending] of following) if (!forges.includes(forge)) { ending.abort(); following.delete(forge); }
   }
 
-  /** Look at these copies, or at all, and do what is due there. Says whether some of it has to be tried again. */
+  /** Look at these forges, or at all, and do what is due there. Says whether some of it has to be tried again. */
   async function round(only) {
     let failed = false;
-    const apps = (await every_(system, "App")).filter((a) => a.fields.status === "Bound" && !a.fields.building);
-    followCopies(apps.filter((a) => isCopy(a.id)).map((a) => a.id));
-    for (const { id: app, fields: { forge } } of apps.filter((a) => isCopy(a.id) && (!only || only.has(a.id)))) {
+    const forges = (await every_(OWN_AT_GATEWAY, "Forge")).filter((row) => row.fields.apps.includes(APP));
+    followForges(forges.map((row) => row.id));
+    for (const { id: forge, fields: { apps } } of forges.filter((row) => !only || only.has(row.id))) {
       try {
-        const inForge = apps.filter((a) => a.fields.forge === forge).map((a) => a.id);
-        const copy = { app, forge, apps: inForge };
-        const report = JSON.stringify({ apps: inForge.filter((a) => a !== app).sort(), unattended: await canAsk() });
-        if (told.get(app) !== report) {
-          const { apps: list, unattended: can } = JSON.parse(report);
-          const said = await own("POST", app, `${at("Tender", "main")}/App.report`, { apps: JSON.stringify(list), unattended: can });
-          if (said.ok) told.set(app, report);
-          else failed = true; // the steward has not given it the forge's people yet
-        }
-        const rows = await every_(app, "Automation");
-        for (const [run, its] of awaited) if (its === app && !rows.some((row) => row.fields.run === run && row.fields.state === "Running")) awaited.delete(run);
+        const rows = await every_(atGateway(forge, APP), "Automation");
+        for (const [run, its] of awaited) if (its === forge && !rows.some((row) => row.fields.run === run && row.fields.state === "Running")) awaited.delete(run);
         for (const row of rows) {
           const f = row.fields;
-          if (f.unplanned) { await plan(copy, row, rows).catch(() => { failed = true; }); continue; }
-          await retune(copy, row).catch(() => {});
-          if (f.state === "Due" && f.does === "make_move") await makeMove(copy, row);
-          else if (f.state === "Due" && f.does === "prompt" && unattended) await askRun(copy, row);
-          else if (f.state === "Running" && f.run) await followRun(copy, row);
+          if (f.unplanned) { await plan(forge, row, rows).catch(() => { failed = true; }); continue; }
+          await retune(forge, row).catch(() => {});
+          if (f.state === "Due") await (f.does === "prompt" ? askRun(forge, row) : makeMove(forge, apps, row));
+          else if (f.state === "Running" && f.run) await followRun(forge, row);
         }
       } catch (error) {
         failed = true;
-        if (!stopping.signal.aborted) log(`${app}: ${error.message}`);
+        if (!stopping.signal.aborted) log(`${forge}: ${error.message}`);
       }
     }
     return failed;
   }
 
-  follow(system, "App", (rows) => { if (rows === null || rows.length > 0) wake(); });
+  // A forge's record changes with much that is nothing to this: what matters is whether it has the app.
+  follow(OWN_AT_GATEWAY, "Forge", (rows) => { if (rows === null || rows.some((row) => row.fields.apps.includes(APP) !== following.has(row.id))) wake(); });
   // Every model run of the install comes by here as it is written. Only the end of one that is waited for matters.
-  follow(system, "Run", (rows) => {
+  follow(OWN_AT_GATEWAY, "Run", (rows) => {
     if (rows === null) return wake();
     for (const { id, fields } of rows) if (awaited.has(id) && (fields.status === "Done" || fields.status === "Failed")) wake(awaited.get(id));
   });
@@ -385,6 +349,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const dir = process.env.MOLTEN_RUNNER_TOKENS;
   if (!process.env.MOLTEN_GATEWAY || !dir) throw new Error("set MOLTEN_GATEWAY and MOLTEN_RUNNER_TOKENS");
   const read = (file) => () => readFileSync(join(dir, file), "utf8").trim();
-  const tender = startTender({ gateway: process.env.MOLTEN_GATEWAY, system: process.env.MOLTEN_SYSTEM, tokens: { own: read("own.token"), agents: read("agents.token") }, every: Number(process.env.MOLTEN_TENDER_EVERY) || undefined, log: (line) => console.error(`tender: ${line}`) });
+  const tender = startTender({ gateway: process.env.MOLTEN_GATEWAY, tokens: { own: read("own.token"), agents: read("agents.token") }, every: Number(process.env.MOLTEN_TENDER_EVERY) || undefined, log: (line) => console.error(`tender: ${line}`) });
   for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => tender.stop().then(() => process.exit(0)));
 }

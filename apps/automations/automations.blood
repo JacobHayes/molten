@@ -3,9 +3,9 @@
 // which the node fires as the owner with whatever the owner holds then. So an owner who may no longer do this here
 // has the firing refused, and the automaton then says so on the record itself (`blocked`).
 //
-// A firing does nothing by itself: it says that the thing is due. Whoever takes it up (`began`) does it as the
-// owner and says how it went (`settled`): the owner's own browser, or the tender (`tender.mjs`), which is the
-// runner's. One firing is open at a time, so what came due while nobody could take it up is done once.
+// A firing does nothing by itself: it says that the thing is due. The tender (`tender.mjs`), which has the runner's
+// role, takes it up (`began`), does it as the owner and says how it went (`settled`). One firing is open at a time, so
+// what came due while the tender was not there is done once.
 //
 // When it is next due is counted here from what the page worked out in the person's own time zone: the first
 // instant, the gaps from each run to the next (`cycle`, which repeats), and the next two times the zone's clocks
@@ -27,32 +27,26 @@
 @temper.statement("permit role(editor) on Automation moves [create, schedule]")
 @temper.statement("permit role(admin) on Automation moves [create, schedule]")
 // An automation is its owner's to change and to run, for as long as they may make one here at all.
-@temper.statement("permit role(participant) on Automation moves [fire, run_now, edit, reschedule, resume, retune, planned, sought, began, settled] when is_owner")
-@temper.statement("permit role(editor) on Automation moves [fire, run_now, edit, reschedule, resume, retune, planned, sought, began, settled] when is_owner")
-@temper.statement("permit role(admin) on Automation moves [fire, run_now, edit, reschedule, resume, retune, planned, sought, began, settled] when is_owner")
+@temper.statement("permit role(participant) on Automation moves [fire, run_now, edit, reschedule, resume, sought] when is_owner")
+@temper.statement("permit role(editor) on Automation moves [fire, run_now, edit, reschedule, resume, sought] when is_owner")
+@temper.statement("permit role(admin) on Automation moves [fire, run_now, edit, reschedule, resume, sought] when is_owner")
 // Stopping one is always its owner's, and an admin's.
 @temper.statement("permit role(viewer) on Automation moves [pause, remove] when is_owner")
 @temper.statement("permit role(participant) on Automation moves [pause, remove] when is_owner")
 @temper.statement("permit role(editor) on Automation moves [pause, remove] when is_owner")
 @temper.statement("permit role(admin) on Automation moves [pause, remove, approve, decline]")
 // What the automaton itself makes when the node refused a firing, so that an owner who lost the right is told of.
-@temper.statement("permit automaton on Automation moves [blocked]")
-// The tender takes up what is due, and keeps the clock changes of each one's zone current while its owner is away.
+@temper.statement("permit itself on Automation moves [blocked]")
+// The tender takes up what is due, works out what was said plainly, and keeps the clock changes of each one's zone current.
 @temper.statement("permit role(runner) on Automation moves [began, settled, retune, planned, unplannable]")
 // An admin's yes may come through the forge's Requests app, whose outcome the courier carries (docs/requests.md).
 @temper.statement("permit role(courier) on Automation moves [decided]")
 // An ask in Requests for a yes to what has changed since, or was settled here, is taken back: the automation
 // notes which (`Recall`), and the courier, which carries between a forge's apps, tells Requests.
-@temper.statement("permit automaton on Recall moves [want]")
+@temper.statement("permit itself on Recall moves [want]")
 @temper.statement("permit role(courier) on Recall moves [told]")
 @temper.statement("permit role(courier) on Recall read *")
 @temper.statement("permit role(admin) on Recall read *")
-@temper.statement("permit role(runner) on Tender moves [report]")
-@temper.statement("permit role(runner) on Tender read *")
-@temper.statement("permit role(viewer) on Tender read *")
-@temper.statement("permit role(participant) on Tender read *")
-@temper.statement("permit role(editor) on Tender read *")
-@temper.statement("permit role(admin) on Tender read *")
 
 // Waiting: for an admin's yes, which one that reaches the whole forge needs. Blocked: its owner may no longer, or
 // it failed again and again. Either way its owner starts it again.
@@ -122,41 +116,26 @@ pub struct Automation {
     // The last firings, oldest first.
     pub history: Vec<Past>,
     // How many runs failed one after another since it last went well, or was changed or resumed.
-    @temper.initial(0)
     pub streak: i64,
     // Which saying of it this is: it counts up with every change, so a yes is to one saying and no later one.
-    @temper.initial(0)
     pub rev: i64,
     // The ask in the forge's Requests app that seeks an admin's yes, while one is open, and the one that gave it.
-    @temper.initial("")
     pub asked: String,
-    @temper.initial("")
     pub approved_via: String,
     // The moves a prompt's agent is held to, each as `app/Record.move`. None is whatever its owner may do.
-    @temper.initial([])
     pub moves: Vec<String>,
     // Said plainly (`schedule`) and not worked out yet: every "day", "week" or "once", at "HH:MM" or
     // "YYYY-MM-DDTHH:MM" on the wall, on which days of a week, and how many minutes ahead of UTC that wall is
     // where no zone is named (100000 for not said).
-    @temper.initial(false)
     pub unplanned: bool,
-    @temper.initial("")
     pub every: String,
-    @temper.initial("")
     pub at: String,
-    @temper.initial([])
     pub days: Vec<String>,
-    @temper.initial(0)
     pub offset: i64,
     // Every how many, where `every` is "minutes" or "hours".
-    @temper.initial(0)
     pub count: i64,
-    // The app the ask of `asked` is in: the forge's Requests app, as the page that asked said it.
-    @temper.initial("")
-    pub asked_in: String,
     // By how many ms `next` is later than the beat it is counted on: a time on the wall that a clock change
     // skipped runs that much later that once (2:30 at 3:30), and at its own time again from the day after.
-    @temper.initial(0)
     pub late: i64,
 }
 
@@ -222,7 +201,7 @@ impl Automation {
             next: first, cycle: cycle, step: 0, wall: wall, s1_at: s1_at, s1_by: s1_by, s2_at: s2_at, s2_by: s2_by,
             skip_until: first - seconds(1), wait: wait, why: "",
             n: 0, state: FiringState.Idle, firing_due: ctx.now(), by_hand: false, began: ctx.now(), run: "", history: [],
-            streak: 0, rev: 0, asked: "", approved_via: "", moves: [], unplanned: false, every: "", at: "", days: [], offset: 0, count: 0, asked_in: "", late: 0,
+            streak: 0, rev: 0, asked: "", approved_via: "", moves: [], unplanned: false, every: "", at: "", days: [], offset: 0, count: 0, late: 0,
         }
     }
 
@@ -252,7 +231,7 @@ impl Automation {
             next: ctx.now(), cycle: [], step: 0, wall: false, s1_at: ctx.now(), s1_by: 0, s2_at: ctx.now(), s2_by: 0,
             skip_until: ctx.now(), wait: seconds(3), why: "",
             n: 0, state: FiringState.Idle, firing_due: ctx.now(), by_hand: false, began: ctx.now(), run: "", history: [],
-            streak: 0, rev: 0, asked: "", approved_via: "", moves: list(moves), unplanned: true, every: every, at: at, days: list(days), offset: off, count: number(n), asked_in: "", late: 0,
+            streak: 0, rev: 0, asked: "", approved_via: "", moves: list(moves), unplanned: true, every: every, at: at, days: list(days), offset: off, count: number(n), late: 0,
         }
     }
 
@@ -273,8 +252,8 @@ impl Automation {
             fail "An automation has a title, something to do (text for the agent, or app, record and move_name), and a time: every day, week (with days) or once, at a time like 09:00, or every minutes or hours with n, how many."
         }
         let paused = self.status == AutomationStatus.Paused && (self.apps.size() > 0 || agreed(self.approved_by, self.approved_via))
-        if self.asked != "" && self.asked_in != "" {
-            temper.send(Recall, temper.id(Recall, self.asked), "want", { app: self.asked_in })
+        if self.asked != "" {
+            temper.send(Recall, temper.id(Recall, self.asked), "want", {})
         }
         self.title = title
         self.does = does
@@ -308,7 +287,7 @@ impl Automation {
         }
     }
 
-    // The instants of one that was said plainly, from the tender, or from its owner's page where no tender runs.
+    // The instants of one that was said plainly, from the tender.
     // Its clock is armed by its owner already and finds them when it next looks.
     @temper.action
     pub fn planned(mut self, plan: String, zone: String, first: Time, cycle: Vec<i64>, wall: bool, s1_at: Time, s1_by: i64, s2_at: Time, s2_by: i64) {
@@ -361,8 +340,8 @@ impl Automation {
         let wait = if first > ctx.now() { first - ctx.now() } else { 0 }
         let paused = self.status == AutomationStatus.Paused && (self.apps.size() > 0 || agreed(self.approved_by, self.approved_via))
         let over = self.status == AutomationStatus.Ended && cycle.length() == 0 && first <= ctx.now()
-        if self.asked != "" && self.asked_in != "" {
-            temper.send(Recall, temper.id(Recall, self.asked), "want", { app: self.asked_in })
+        if self.asked != "" {
+            temper.send(Recall, temper.id(Recall, self.asked), "want", {})
         }
         self.title = title
         self.does = does
@@ -399,7 +378,7 @@ impl Automation {
         }
     }
 
-    // The page keeps the clock changes of the zone current, whenever the owner looks.
+    // The next two clock changes of the zone, once those that were kept are over.
     @temper.action
     pub fn retune(mut self, s1_at: Time, s1_by: i64, s2_at: Time, s2_by: i64) {
         self.s1_at = s1_at
@@ -422,8 +401,8 @@ impl Automation {
         if seen != self.rev {
             fail "This automation was changed since. Look at it again."
         }
-        if self.asked != "" && self.asked_in != "" {
-            temper.send(Recall, temper.id(Recall, self.asked), "want", { app: self.asked_in })
+        if self.asked != "" {
+            temper.send(Recall, temper.id(Recall, self.asked), "want", {})
         }
         self.approved_by = Some(ctx.user())
         self.asked = ""
@@ -435,8 +414,8 @@ impl Automation {
         if self.status != AutomationStatus.Waiting {
             fail "This automation does not wait for a yes."
         }
-        if self.asked != "" && self.asked_in != "" {
-            temper.send(Recall, temper.id(Recall, self.asked), "want", { app: self.asked_in })
+        if self.asked != "" {
+            temper.send(Recall, temper.id(Recall, self.asked), "want", {})
         }
         self.status = AutomationStatus.Paused
         self.asked = ""
@@ -444,24 +423,20 @@ impl Automation {
         temper.cancel_timer("due")
     }
 
-    // Its owner notes the ask in Requests that seeks an admin's yes, so that the page can lead to it, and which
-    // app that is (`app`), so that the ask is taken back once it is of something else. An ask that it replaces is.
+    // Its owner notes the ask in Requests that seeks an admin's yes, so that the page can lead to it and it is
+    // taken back once it is of something else. An ask that it replaces is taken back too.
     @temper.action
-    pub fn sought(mut self, request: String, app: Option<String>) {
+    pub fn sought(mut self, request: String) {
         if self.status != AutomationStatus.Waiting {
             fail "This automation does not wait for a yes."
         }
         if request == "" || len(request) > 96 {
             fail "A request's id is short."
         }
-        if len(text(app)) > 96 {
-            fail "An app's name is short."
-        }
-        if self.asked != "" && self.asked != request && self.asked_in != "" {
-            temper.send(Recall, temper.id(Recall, self.asked), "want", { app: self.asked_in })
+        if self.asked != "" && self.asked != request {
+            temper.send(Recall, temper.id(Recall, self.asked), "want", {})
         }
         self.asked = request
-        self.asked_in = text(app)
     }
 
     // What the ask in Requests came to, from the courier. It counts only if it was the forge's admins who were
@@ -551,13 +526,10 @@ impl Automation {
         }
     }
 
-    // The node refused the clock's firing: its owner may no longer make automations run here. Nothing streak here,
+    // The node refused the clock's firing: its owner may no longer make automations run here. Nothing fails here,
     // because a firing of one that is stopped already is refused too.
     @temper.action
-    pub fn blocked(mut self, why: String, ctx: temper.Context) {
-        if ctx.sender_automaton() != "" {
-            fail "No other app stops an automation."
-        }
+    pub fn blocked(mut self, why: String) {
         let live = self.status == AutomationStatus.Active || self.status == AutomationStatus.Waiting
         self.status = if live { AutomationStatus.Blocked } else { self.status }
         self.why = if live { format("Its owner may no longer run automations in this forge, so it stopped. {}", [why]) } else { self.why }
@@ -584,7 +556,7 @@ impl Automation {
         self.run = ""
     }
 
-    // Whoever does what is due says so first, so that nobody else does it too.
+    // The tender says that it does what is due before it does, so that it is done once.
     @temper.action
     pub fn began(mut self, n: i64, run: String, ctx: temper.Context) {
         if self.state != FiringState.Due || n != self.n {
@@ -650,8 +622,8 @@ impl Automation {
         if self.status == AutomationStatus.Removed {
             fail "This automation is gone."
         }
-        if self.asked != "" && self.asked_in != "" {
-            temper.send(Recall, temper.id(Recall, self.asked), "want", { app: self.asked_in })
+        if self.asked != "" {
+            temper.send(Recall, temper.id(Recall, self.asked), "want", {})
         }
         self.asked = ""
         self.status = AutomationStatus.Removed
@@ -687,11 +659,8 @@ pub struct Recall {
 @derive(temper.Transitions)
 impl Recall {
     @temper.action
-    pub fn want(app: String, ctx: temper.Context) -> Recall {
-        if ctx.sender_automaton() != "" {
-            fail "Only an automation of this app takes its ask back."
-        }
-        Recall { status: RecallStatus.Wanted, told: "Waiting", from_app: app, on_record: "Request", on_id: as_text(ctx.own_id()), on_move: "recalled", trouble: "" }
+    pub fn want(ctx: temper.Context) -> Recall {
+        Recall { status: RecallStatus.Wanted, told: "Waiting", from_app: "requests", on_record: "Request", on_id: as_text(ctx.own_id()), on_move: "recalled", trouble: "" }
     }
 
     @temper.action
@@ -701,31 +670,5 @@ impl Recall {
         }
         self.trouble = trouble
         self.told = if trouble == "" { "Done" } else { "Failed" }
-    }
-}
-
-// What the tender says of the forge this copy is in: which apps it has, for the page to offer, and whether a prompt
-// can be started with nobody there.
-pub enum TenderStatus { Free }
-
-@derive(temper.Entity)
-@temper.initial_status(Free)
-pub struct Tender {
-    pub status: TenderStatus,
-    @temper.initial("[]")
-    pub apps: String,
-    @temper.initial(false)
-    pub unattended: bool,
-}
-
-@derive(temper.Transitions)
-impl Tender {
-    @temper.action(opening: ["Free"])
-    pub fn report(mut self, apps: String, unattended: bool) {
-        if len(apps) > 8000 {
-            fail "That is too long."
-        }
-        self.apps = apps
-        self.unattended = unattended
     }
 }

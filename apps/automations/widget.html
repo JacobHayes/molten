@@ -44,36 +44,12 @@
     if (ms < 2 * DAY) return `in ${Math.round(ms / HOUR)} h`;
     return `in ${Math.round(ms / DAY)} d`;
   }
-  let rows = [], runs = new Map(), unattended = false;
+  let rows = [];
   // To the app, and to the one that was pressed where the shell can carry that (`at`, docs/automations.md).
   const go = (id) => molten.navigate(id ? { app: me.app, at: id } : { app: me.app }).catch(() => {});
   $("all").onclick = () => go();
 
-  // A prompt that is this person's and due is run from here, as it is from the app's own page: with nobody's
-  // browser open a prompt waits, unless the tender starts them (docs/automations.md).
   const mine = (f) => f.owner === me.viewer.id;
-  const move = (id, name, input) => molten.move("Automation", id, name, input);
-  const taking = new Set();
-  async function tend() {
-    for (const row of rows) {
-      const f = row.fields;
-      if (!mine(f) || f.does !== "prompt") continue;
-      const key = `${row.id}:${f.n}`;
-      if (f.state === "Due" && !unattended && !taking.has(key)) {
-        taking.add(key);
-        const run = `auto-${row.id}-${f.n}`.slice(0, 96);
-        if (!(await move(row.id, "began", { n: f.n, run }).then(() => true, () => false))) continue;
-        const brief = [`This is the automation "${f.title}", which runs on a schedule. Nobody is watching, so ask no questions: do what is asked and say in a few sentences what you did.`, f.apps.length ? `Keep to these apps and touch no other: ${f.apps.join(", ")}.` : ""].filter(Boolean).join("\n");
-        molten.agent.run({ id: run, text: f.text, thread: `auto-${row.id}`.slice(0, 96), wide: true, brief })
-          .catch((error) => move(row.id, "settled", { n: f.n, ok: false, said: `The run was not started: ${error?.why ?? "it was refused"}`, lost: false }).catch(() => {}));
-      }
-      const run = f.state === "Running" && runs.get(f.run)?.fields;
-      if (run && (run.status === "Done" || run.status === "Failed") && !taking.has(`${key}:end`)) {
-        taking.add(`${key}:end`);
-        move(row.id, "settled", { n: f.n, ok: run.status === "Done", said: (run.reply || "It ended.").slice(0, 600), lost: false }).catch(() => {});
-      }
-    }
-  }
 
   function draw() {
     const live = rows.filter((r) => r.fields.status !== "Removed");
@@ -110,10 +86,8 @@
     molten.resize(document.body.offsetHeight);
   }
 
-  molten.watch("Automation", (now) => { rows = now; draw(); tend(); });
-  molten.watch("Tender", (now) => { unattended = now.find((r) => r.id === "main")?.fields.unattended === true; tend(); });
-  molten.agent.watch(null, (now) => { runs = new Map(now.map((r) => [r.id, r])); tend(); });
-  molten.onPeople?.((now) => { me = now; draw(); });
+  molten.watch("Automation", (now) => { rows = now; draw(); });
+  molten.onPeople((now) => { me = now; draw(); });
   setInterval(draw, 30_000);
 })();
 </script>

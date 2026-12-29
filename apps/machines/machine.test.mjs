@@ -7,7 +7,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { after, test } from "node:test";
-import { endOf, endOfKey, pace, plain, readCode, serviceFile, starting, startMachine, tellEvery, within, writeCode } from "../../machine/molten-machine.mjs";
+import { endOf, endOfKey, pace, plain, readCode, serviceFile, starting, startMachine, tellEvery, within } from "../../machine/molten-machine.mjs";
 
 const dir = realpathSync(mkdtempSync(join(tmpdir(), "molten-machine-test-")));
 const folder = join(dir, "work");
@@ -38,12 +38,9 @@ test("the end of an output is kept whole characters, and says when something was
 });
 
 test("a code is what the page made, and anything else is said to be none", () => {
-  const made = { app: "machines_f1", host: "h1", key: "a.b.c" };
-  assert.deepEqual(readCode(writeCode(made)), made);
   assert.deepEqual(readCode("0123456789abcdef.a1b2c3d4e5f6"), { code: "0123456789abcdef", host: "a1b2c3d4e5f6" }, "a code to fetch the key with, and the machine it is for");
   assert.throws(() => readCode("hello"));
   assert.throws(() => readCode("0123456789abcdef"), "a code without its machine is none");
-  assert.throws(() => readCode(`mm1.${Buffer.from("{}").toString("base64url")}`));
 });
 
 test("what a terminal would act on is left out of an output, and the words stay", () => {
@@ -125,7 +122,7 @@ test("a key that Molten refuses leaves the machine kept, with what it needs, and
   const kept = join(dir, "kept");
   const file = join(kept, "h.json");
   mkdirSync(kept);
-  const config = { url: up.url, app: "machines_f", host: "h", key: good, title: "Box", folders: [{ path: folder, title: "work" }] };
+  const config = { url: up.url, forge: "f", app: "machines", host: "h", key: good, title: "Box", folders: [{ path: folder, title: "work" }] };
   writeFileSync(file, JSON.stringify(config));
   const start = (...args) => {
     const child = spawn(process.execPath, [program, ...args], { env: { ...process.env, MOLTEN_MACHINE_HOME: kept }, stdio: ["ignore", "pipe", "pipe"] });
@@ -156,7 +153,7 @@ test("a key is changed for the next one before it ends where Molten gives one, a
   const attempt = async (given, key = old) => {
     const up = await molten({ takes: new Set([old, next]), next: given });
     const lines = [], changed = [];
-    const config = { url: up.url, app: "machines_f", host: "h", key, folders: [{ path: folder, title: "work" }] };
+    const config = { url: up.url, forge: "f", app: "machines", host: "h", key, folders: [{ path: folder, title: "work" }] };
     const machine = startMachine(config, { log: (line) => lines.push(line), renewed: (now, was) => changed.push([now.key, was]) });
     try {
       await seen("the machine joining", () => lines.some((line) => line.includes("joined")));

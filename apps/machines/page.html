@@ -115,13 +115,12 @@
         </div>
       </form>
       <div class="stack" id="attached" hidden>
-        <p>Run this on <b id="attached-name"></b>, in a terminal. It puts one file there, <code>~/.local/bin/molten</code>, and joins with it. <span id="attached-how"></span></p>
+        <p>Run this on <b id="attached-name"></b>, in a terminal. It puts one file there, <code>~/.local/bin/molten</code>, and joins with it. The code in it works once, within ten minutes: the program trades it for a key of yours, which lasts 30 days and is listed under Settings, where you can take it back. If the code has run out, "New command" on the machine's row makes another.</p>
         <label>Command<textarea class="snippet" id="command" readonly aria-label="Command to run on the machine"></textarea></label>
         <div class="row"><button type="button" class="primary" id="copy">Copy</button><button type="button" id="shown">Done</button><small id="copied" role="status"></small></div>
         <p class="quiet" id="service-how">To have the machine come back by itself after that computer restarts, add <code>--service</code> to the end of the line, or run <code id="service-line"></code> there later. That keeps the program going as a service of that user (Linux with systemd, macOS).</p>
         <p class="note">Every <code>--folder</code> becomes a workspace. A command runs in a shell as the user who started the program and reaches everything that user can: their files, their keys, the network. The folder is where a command starts, not a fence. Use a user or a container that has only what you would hand over.</p>
       </div>
-      <p class="quiet" id="no-keys" hidden>This Molten's shell cannot hand out a machine's key yet, so no machine can be attached from here.</p>
     </div>
   </section>
 
@@ -183,8 +182,7 @@
   $("who").textContent = mayRun
     ? `${me.forge.title} · you run commands directly, and say yes or no to what an agent asks`
     : `${me.forge.title} · you are watching. Editors and admins run commands, and see what they wrote`;
-  $("attach").hidden = !mayAttach || !molten.key;
-  $("no-keys").hidden = !mayAttach || !!molten.key;
+  $("attach").hidden = !mayAttach;
 
   const fail = (error) => {
     $("error").textContent = error?.why ?? error?.message ?? "That did not work.";
@@ -233,7 +231,7 @@
   const orphaned = new Set(); // the jobs this page said were left behind
   /** For how long a job that runs on this machine may say nothing before the machine is asked whether it is there. */
   // Its program says so four times in what a job may be quiet for, and every half minute at the latest (`pace` there).
-  const silentFor = (host) => Math.max(3500, Math.min(40_000, (host.fields.patience ?? 250) * 120));
+  const silentFor = (host) => Math.max(3500, Math.min(40_000, host.fields.patience * 120));
   const answers = (host) => host?.fields.status === "Live" && silence(host) < QUIET && !isDeaf(host);
   /** Why a job in this workspace would not run now, or null when it would. */
   const stuck = (id) => {
@@ -256,8 +254,8 @@
    * more than whose it is ("Ada's agent").
    */
   const whichAgent = (whose, name = "") => {
-    const app = (me.apps ?? []).find((a) => `${a.name}-agent`.slice(0, 64) === name);
-    if (app) return /^agent(_|$)/.test(app.name) ? " in this forge" : ` in ${app.title}`;
+    const app = me.apps.find((a) => `${a.name}-agent`.slice(0, 64) === name);
+    if (app) return app.name === "agent" ? " in this forge" : ` in ${app.title}`;
     const own = name.split("@")[0].replace(/(^|-s-|-)agent$/, "");
     if (!own || own.includes("_") || own === "my" || own === (me.people[whose]?.name ?? "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "-")) return "";
     return ` ${own.replace(/-s(?=-|$)/g, "'s").split("-").map((word) => word.replace(/^./, (c) => c.toUpperCase())).join(" ")}`;
@@ -296,7 +294,7 @@
       ),
       mayAttach && h("div", { class: "actions" },
         f.status === "Joined" && h("button", { class: "primary", "aria-label": `Admit ${f.title}`, onclick: (e) => act(() => molten.move("Host", host.id, "admit"), e.target) }, "Admit"),
-        mine && molten.key && (["Offered", "Away"].includes(f.status) || quiet || left < ENDING) && h("button", { "aria-label": `New command for ${f.title}`, onclick: (e) => act(() => renew(host), e.target) }, "New command"),
+        mine && (["Offered", "Away"].includes(f.status) || quiet || left < ENDING) && h("button", { "aria-label": `New command for ${f.title}`, onclick: (e) => act(() => renew(host), e.target) }, "New command"),
         h("button", { class: "plain", "aria-label": `Remove ${f.title}`, onclick: (e) => act(async () => {
           const theirs = (job) => workspaceOf(job.fields.workspace)?.fields.host === host.id;
           const busy = () => jobs.some((j) => j.fields.status === "Running" && theirs(j));
@@ -307,7 +305,7 @@
           // Its program says what it cut short with the key it has, so the key is good for a moment longer.
           for (let i = 0; i < 25 && busy(); i++) await new Promise((r) => setTimeout(r, 200));
           // The key is its keeper's to take back. Somebody else removing the machine leaves it, good for nothing here.
-          if (f.keeper === me.viewer.id && f.key && molten.key) await molten.key.revoke(f.key).catch(() => {});
+          if (f.keeper === me.viewer.id && f.key) await molten.key.revoke(f.key).catch(() => {});
         }, e.target) }, "Remove"),
       ),
     );
@@ -318,7 +316,7 @@
     $("hosts").replaceChildren(...there.map(hostRow));
     $("no-hosts").hidden = there.length > 0;
     $("ask-admin").hidden = mayAttach || there.length > 0;
-    $("attach-how").hidden = !mayAttach || !molten.key || there.length > 0;
+    $("attach-how").hidden = !mayAttach || there.length > 0;
     // Where a command can be run now: the open folders of machines that are live.
     const select = $("run").workspace;
     const was = select.value;
@@ -379,13 +377,12 @@
         // A yes to what cannot run would only sit there and fail, so there is none to give.
         !why && h("button", { class: "primary", onclick: (e) => settled() && act(() => { open.add(job.id); return answerIt("approve"); }, e.target) }, "Approve"),
         // A yes that stands: the agent may run exactly this again in this workspace without asking.
-        // Not where the ask is from before it was kept which agent asked: there is nobody to give it to.
-        !why && f.agent !== "" && h("button", { "aria-label": `Always allow ${f.what} in ${where(job)} for ${itsAgent(job)}`, title: `Yes, and whenever ${itsAgent(job)} asks exactly this here again, it runs without waiting`, onclick: (e) => settled() && act(() => { open.add(job.id); return answerIt("approve", { always: true }); }, e.target) }, "Always allow"),
+        !why && h("button", { "aria-label": `Always allow ${f.what} in ${where(job)} for ${itsAgent(job)}`, title: `Yes, and whenever ${itsAgent(job)} asks exactly this here again, it runs without waiting`, onclick: (e) => settled() && act(() => { open.add(job.id); return answerIt("approve", { always: true }); }, e.target) }, "Always allow"),
         // What can never run is only cleared away, and the agent is told why it could not.
         h("button", { onclick: (e) => deny(GONE[why] ?? "", e.target) }, GONE[why] ? "Dismiss" : "Deny"),
         !GONE[why] && h("button", { class: "plain", "aria-label": `Say no to ${f.what}, and why`, onclick: () => { saying.add(job.id); redraw(); } }, "No, because…"));
     }
-    return h("li", { class: "ask", dataset: { ask: job.id, agent: f.agent ?? "", ...(why ? { stuck: why } : {}) } },
+    return h("li", { class: "ask", dataset: { ask: job.id, agent: f.agent, ...(why ? { stuck: why } : {}) } },
       h("div", { class: "grow stack", style: "gap: var(--space-2)" },
         h("p", {}, `${asker(job)} asks to ${VERB[f.kind]}${f.kind === "Exec" ? "" : " a file"} in `, h("b", {}, where(job)), h("small", {}, ` · ${ago(f.created)}`)),
         f.reason && h("p", { class: "reason", "aria-label": "What the agent says it is for" }, f.reason),
@@ -393,7 +390,7 @@
         f.kind === "Write" && f.text !== "" && h("pre", { class: "mono out", "aria-label": "What the file would hold" }, f.text),
         f.kind === "Write" && f.text === "" && h("small", {}, "The file would be empty."),
         why && h("small", {}, WHY[why]),
-        mayRun && !why && f.agent !== "" && !saying.has(job.id) && h("small", {}, `Always allow is for exactly this, asked here by ${itsAgent(job)}. Any other agent still asks.`),
+        mayRun && !why && !saying.has(job.id) && h("small", {}, `Always allow is for exactly this, asked here by ${itsAgent(job)}. Any other agent still asks.`),
         answer,
       ),
     );
@@ -465,8 +462,7 @@
           : f.status === "Running" && stuck(f.workspace) === "away" ? "Its machine is not answering. If it stays quiet for a few seconds more, this is marked as failed."
           : f.status === "Denied" && f.note ? `${nameOf(f.answered_by)} said: ${f.note}`
           // What the record says there is for the agent. A person is told what it means for them.
-          : f.standing ? f.agent === "" ? `This was allowed for good before Machines kept which agent asks, so it lets nothing through any more. The next time an agent asks this, press "Always allow" for that agent.`
-          : `Always allowed for ${itsAgent(now)}: exactly this, in this workspace, runs without asking. Any other agent still asks.`
+          : f.standing ? `Always allowed for ${itsAgent(now)}: exactly this, in this workspace, runs without asking. Any other agent still asks.`
           : f.under ? `It did not wait: exactly this was always allowed for ${itsAgent(now)}.` : f.note;
         note.hidden = !note.textContent;
         text.hidden = f.kind !== "Write" || f.text === "";
@@ -582,7 +578,7 @@
       if (heard.get(host.id)?.[0] === host.fields.seen) continue;
       heard.set(host.id, [host.fields.seen, loaded.has("Host") ? Date.now() : 0]);
       if (loaded.has("Host")) spoke.set(host.id, Date.now());
-      // Its program has started with the command that is shown, so the command, and the key in it, leave the screen.
+      // Its program has started with the command that is shown, so the command leaves the screen.
       if (loaded.has("Host") && shownFor === host.id) hideCommand();
     }
     loaded.add("Host");
@@ -681,27 +677,19 @@
   // ---- Attaching a machine
 
   const quote = (text) => (/^~?[\w@%+=:,./-]+$/.test(text) ? text : `'${text.replaceAll("'", "'\\''")}'`);
-  /** The key of a machine and the two lines that start its program with it. The shell asks the person first. */
-  async function keyFor(title) {
-    // A code in place of the key where this Molten gives one, so that the command is short and holds no key.
-    return molten.key.make({ name: `Machine: ${title}`, moves: MOVES, code: true });
-  }
+  /** A code for a machine's key, which is held to this app and to the program's own moves. The shell asks the person first. */
+  const keyFor = (title) => molten.key.make({ name: `Machine: ${title}`, moves: MOVES, code: true });
   function hideCommand() {
     shownFor = null;
     $("command").value = "";
     $("attached").hidden = true;
-    $("attach").hidden = !mayAttach || !molten.key;
+    $("attach").hidden = !mayAttach;
   }
   function show(title, id, given, folders) {
-    const code = given.code ? `${given.code}.${id}` : `mm1.${btoa(JSON.stringify({ app: me.app, host: id, key: given.key })).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "")}`;
     $("attached-name").textContent = title;
-    $("attached-how").textContent = given.code
-      ? "The code in it works once, within ten minutes: the program trades it for a key of yours, which lasts 30 days and is listed under Settings, where you can take it back. If the code has run out, \"New command\" on the machine's row makes another."
-      : "It holds a key: treat it as a password. The key is yours, lasts 30 days, and is listed under Settings, where you can take it back. If you lose the command, \"New command\" on the machine's row makes another.";
-    $("attached").dataset.holds = given.code ? "code" : "key";
     $("service-line").textContent = `${PROGRAM} service`;
     // Fetched from this Molten, so the two are of one version. Where there is no binary for that computer the line runs the program with Node.
-    $("command").value = `curl -fsSL ${given.origin}/apps/molten/ui/install.sh | sh -s -- machine join ${given.origin} ${code} ${folders.map((path) => `--folder ${quote(path)}`).join(" ")}`;
+    $("command").value = `curl -fsSL ${given.origin}/apps/molten/ui/install.sh | sh -s -- machine join ${given.origin} ${given.code}.${id} ${folders.map((path) => `--folder ${quote(path)}`).join(" ")}`;
     shownFor = id;
     $("copied").textContent = "";
     // The command takes the form's place until the person is done with it, and comes into sight.
@@ -721,7 +709,6 @@
       if (hosts.some((x) => x.fields.status !== "Gone" && x.fields.title.toLowerCase() === title.toLowerCase())) throw { why: `A machine here is called ${title} already. Give this one another name.` };
       // A short id: it is part of the command, after the code.
       const id = molten.newId().slice(0, 12);
-      // The shell asks the person, and gives a key that is held to this app and to the program's own moves.
       const given = await keyFor(title);
       try {
         await molten.move("Host", id, "attach", { title, key: given.id });

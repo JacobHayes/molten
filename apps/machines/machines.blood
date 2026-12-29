@@ -15,8 +15,8 @@
 // back. Each machine works with the key that it joined with and no other: `Host.program_key` is the name the node
 // gives that key's agent, a workspace has it from its machine, and a job from its workspace.
 //
-// Other apps of the install can send here too, since any may import this one. Nothing here is moved by them: what
-// comes by message has to come from a record of this app (`ctx.sender_automaton() == ""`).
+// What a timer or another record of this app moves here is let to this app alone (`permit itself`), so an app of the
+// forge that imports this one lets no job through and ends none.
 @temper.automaton(name: "machines", visibility: "private", summary: "Computers attached to the forge: run a command or read and write a file in one of their folders. An agent's ask waits for a person's yes.", roles: ["viewer", "participant", "editor", "admin", "runner"])
 @temper.statement("permit role(admin) on automaton propose")
 @temper.statement("permit role(admin) on automaton deploy")
@@ -39,17 +39,17 @@
 // An admin attaches, admits and removes a machine. `join`, `beat` and `leave` are its program's.
 @temper.statement("permit role(admin) on Host moves [attach, renew, admit, retire, join, beat, leave, doubt, orphan]")
 @temper.statement("permit role(editor) on Host moves [join, beat, leave, doubt, orphan]")
-@temper.statement("permit automaton on Host moves [lapse]")
+@temper.statement("permit itself on Host moves [lapse]")
 // A workspace is offered by the machine's program, from the folders it was started with.
 @temper.statement("permit role(editor) on Workspace moves [offer, again, close]")
 @temper.statement("permit role(admin) on Workspace moves [offer, again, close]")
-@temper.statement("permit automaton on Workspace moves [pass]")
+@temper.statement("permit itself on Workspace moves [pass]")
 // Editors and admins ask, and say yes or no to what an agent asked. `take`, `tail`, `finish` and `fault` are the
 // machine's program's, and so is `vouch`, which passes a yes that stands on to the same thing asked anew. Each move
 // says in itself whether a person, an agent or the program may make it.
 @temper.statement("permit role(editor) on Job moves [exec, read, write, approve, deny, stop, again, revoke, vouch, rekey, take, tail, finish, fault]")
 @temper.statement("permit role(admin) on Job moves [exec, read, write, approve, deny, stop, again, revoke, vouch, rekey, take, tail, finish, fault]")
-@temper.statement("permit automaton on Job moves [stall, waved, orphaned, keep]")
+@temper.statement("permit itself on Job moves [stall, waved, orphaned, keep]")
 
 pub enum HostStatus { Offered, Joined, Live, Away, Gone }
 
@@ -73,13 +73,9 @@ pub struct Host {
     pub user: String,
     pub version: String,
     pub seen: Time,
-    @temper.initial(250)
     pub patience: i64,
-    @temper.initial("")
     pub program: String,
-    @temper.initial("")
     pub program_key: String,
-    @temper.initial(None)
     pub key_ends: Option<Time>,
 }
 
@@ -121,7 +117,7 @@ impl Host {
     // The program says it is there and what it runs on. A machine that was admitted before is live again. From here
     // on it works with the key it joined with, until whoever attached it gives it another (`renew`).
     @temper.action
-    pub fn join(mut self, name: String, os: String, user: String, version: String, program: Option<String>, key_ends: Option<Time>, ctx: temper.Context) {
+    pub fn join(mut self, name: String, os: String, user: String, version: String, program: String, key_ends: Time, ctx: temper.Context) {
         if !ctx.agent_kind_is("worker") {
             fail "Only a machine's own program joins."
         }
@@ -134,13 +130,12 @@ impl Host {
         if self.status == HostStatus.Gone {
             fail "This machine was removed. Attach it again."
         }
-        let file = program.or_else("")
-        if len(name) > 120 || len(os) > 120 || len(user) > 120 || len(version) > 40 || len(file) > 300 {
+        if len(name) > 120 || len(os) > 120 || len(user) > 120 || len(version) > 40 || len(program) > 300 {
             fail "Say what the machine is in short."
         }
         self.program_key = ctx.agent_name()
-        self.key_ends = key_ends
-        self.program = file
+        self.key_ends = Some(key_ends)
+        self.program = program
         self.name = name
         self.os = os
         self.user = user
@@ -175,7 +170,7 @@ impl Host {
         if !ctx.agent_kind_is("worker") {
             fail "Only a machine's own program says it is there."
         }
-        if self.program_key != "" && ctx.agent_name() != self.program_key {
+        if ctx.agent_name() != self.program_key {
             fail "This is not the key that the machine works with."
         }
         if self.status != HostStatus.Live && self.status != HostStatus.Away {
@@ -192,7 +187,7 @@ impl Host {
         if !ctx.agent_kind_is("worker") {
             fail "Only a machine's own program says it is going."
         }
-        if self.program_key != "" && ctx.agent_name() != self.program_key {
+        if ctx.agent_name() != self.program_key {
             fail "This is not the key that the machine works with."
         }
         if self.status != HostStatus.Live {
@@ -231,10 +226,7 @@ impl Host {
     }
 
     @temper.action
-    pub fn lapse(mut self, ctx: temper.Context) {
-        if !ctx.by_timer() {
-            fail "Only time running out says a machine is away."
-        }
+    pub fn lapse(mut self) {
         if self.status == HostStatus.Live {
             self.status = HostStatus.Away
         }
@@ -269,9 +261,7 @@ pub struct Workspace {
     pub host: String,
     pub title: String,
     pub path: String,
-    @temper.initial(None)
-    pub keeper: Option<User>,
-    @temper.initial("")
+    pub keeper: User,
     pub program_key: String,
 }
 
@@ -285,7 +275,7 @@ impl Workspace {
         if title == "" || len(title) > 80 || path == "" || len(path) > 400 {
             fail "A workspace has a machine, a title of up to 80 characters and a folder."
         }
-        Workspace { status: WorkspaceStatus.Open, host: as_text(host.id), title: title, path: path, keeper: Some(ctx.user()), program_key: host.program_key }
+        Workspace { status: WorkspaceStatus.Open, host: as_text(host.id), title: title, path: path, keeper: ctx.user(), program_key: host.program_key }
     }
 
     // The folder is offered again: after it was closed, or once the machine has another key.
@@ -294,7 +284,7 @@ impl Workspace {
         if !ctx.agent_kind_is("worker") || as_text(host.id) != self.host || host.program_key != ctx.agent_name() {
             fail "Only a machine's own program offers a folder."
         }
-        self.keeper = Some(ctx.user())
+        self.keeper = ctx.user()
         self.program_key = host.program_key
         self.status = WorkspaceStatus.Open
     }
@@ -304,7 +294,7 @@ impl Workspace {
         if !ctx.agent_kind_is("worker") && !ctx.is_person() {
             fail "A person or the machine's own program closes a workspace."
         }
-        if ctx.agent_kind_is("worker") && self.program_key != "" && ctx.agent_name() != self.program_key {
+        if ctx.agent_kind_is("worker") && ctx.agent_name() != self.program_key {
             fail "This is not the key that the machine works with."
         }
         if self.status != WorkspaceStatus.Open {
@@ -316,7 +306,7 @@ impl Workspace {
     // Its machine went away for good while a job ran here: the job is told (`Host.orphan`).
     @temper.action
     pub fn pass(mut self, job: temper.Id<Job>, ctx: temper.Context) {
-        if !ctx.by_message() || ctx.sender_automaton() != "" || as_text(ctx.sender()) != self.host {
+        if as_text(ctx.sender()) != self.host {
             fail "Only a workspace's own machine says that it has gone."
         }
         temper.send(Job, job, "orphaned", {})
@@ -336,11 +326,10 @@ pub enum JobKind { Exec, Read, Write }
 // read, and `cut` says that there was more. `exit` is how the command ended, and -1 before it has. `reason` is what
 // an agent said it asks this for, in a sentence, for whoever answers it. `started` is when a machine took it up.
 // `agent` is the name of the agent that asked, as the node says it (`claude-code@<key id>`, or `<app>-agent` for
-// the forge's own), and "" where a person asked or the job is from before that was kept.
+// the forge's own), and "" where a person asked.
 // `standing` says that a person allowed exactly this for good: the same asked anew by the same agent of the same person
-// (`asker` and `agent`) runs without a new yes, and so does that agent's `again` on this job. A standing job with no
-// `agent`, from before that was kept, lets nothing through until a person allows it again. `under` is the job whose standing yes this one ran under, if
-// it did. `quiet` is for how many seconds the machine may say nothing of it while it runs before it is taken for lost.
+// (`asker` and `agent`) runs without a new yes, and so does that agent's `again` on this job. `under` is the job whose
+// standing yes this one ran under, if it did. `quiet` is for how many seconds the machine may say nothing of it while it runs before it is taken for lost.
 // `ended` is when it ended. `turn` is the model run that asked for it, where the forge's own agent did: the runner
 // writes it, and goes on with that conversation once the job has ended. `past_of` is the job that this was a run of
 // before that was run `again`: such a record is only read. `keeper` and `program_key` are its workspace's.
@@ -363,27 +352,16 @@ pub struct Job {
     pub note: String,
     pub stopping: bool,
     pub tails: i64,
-    @temper.initial("")
     pub reason: String,
-    @temper.initial(None)
     pub started: Option<Time>,
-    @temper.initial(false)
     pub standing: bool,
-    @temper.initial(90)
     pub quiet: i64,
-    @temper.initial("")
     pub under: String,
-    @temper.initial("")
     pub agent: String,
-    @temper.initial(None)
     pub ended: Option<Time>,
-    @temper.initial("")
     pub turn: String,
-    @temper.initial("")
     pub past_of: String,
-    @temper.initial(None)
-    pub keeper: Option<User>,
-    @temper.initial("")
+    pub keeper: User,
     pub program_key: String,
 }
 
@@ -391,12 +369,12 @@ pub struct Job {
 impl Job {
     @temper.predicate
     pub fn is_theirs(self, ctx: temper.Context) -> bool {
-        Some(self.asker) == ctx.acting_for() || self.keeper != None && self.keeper == ctx.acting_for()
+        Some(self.asker) == ctx.acting_for() || Some(self.keeper) == ctx.acting_for()
     }
 
-    // Whether whoever this is has a job of this machine to work on. One from before keys were kept has none to hold to.
+    // Whether whoever this is is the program of the machine that this job is for.
     pub fn is_its_program(self, ctx: temper.Context) -> bool {
-        ctx.agent_kind_is("worker") && (self.program_key == "" || ctx.agent_name() == self.program_key)
+        ctx.agent_kind_is("worker") && ctx.agent_name() == self.program_key
     }
 
     // Run a shell command in a workspace: `workspace` is the id of a Workspace record that is Open. `reason` is one sentence on what it is for, which the person who answers reads beside the command. Read the record afterwards for `status`, `exit` and `output`. What a person has allowed you for good (exactly this command in this workspace) runs without waiting for a yes.
@@ -476,9 +454,6 @@ impl Job {
         if self.status != JobStatus.Waiting {
             fail "This is not waiting for an answer."
         }
-        if always.or_else(false) && self.agent == "" {
-            fail "This ask does not say which agent it is from, so it can be allowed once and not for good."
-        }
         self.answered_by = Some(ctx.user())
         self.standing = always.or_else(false)
         self.note = if self.standing { "Allowed for good: exactly this, asked again in this workspace by the same agent, runs without waiting for a yes." } else { "" }
@@ -492,7 +467,7 @@ impl Job {
         if !self.standing {
             fail "Nobody allowed this for good. Ask for it anew with exec, read or write."
         }
-        if ctx.is_agent() && (self.agent == "" || ctx.agent_name() != self.agent || ctx.user() != self.asker) {
+        if ctx.is_agent() && (ctx.agent_name() != self.agent || ctx.user() != self.asker) {
             fail "This was allowed for good for another agent. Ask for it yourself with exec, read or write."
         }
         if self.status != JobStatus.Done && self.status != JobStatus.Failed && self.status != JobStatus.Stopped {
@@ -517,10 +492,7 @@ impl Job {
 
     // What a job came to before it was run `again`: the job itself hands it over, and it stays as it is.
     @temper.action
-    pub fn keep(status: JobStatus, workspace: String, kind: JobKind, what: String, text: String, asker: User, answered_by: Option<User>, output: String, cut: bool, exit: i64, note: String, reason: String, started: Option<Time>, ended: Time, agent: String, keeper: Option<User>, ctx: temper.Context) -> Job {
-        if !ctx.by_message() || ctx.sender_automaton() != "" {
-            fail "Only a job that is run again hands over what it came to."
-        }
+    pub fn keep(status: JobStatus, workspace: String, kind: JobKind, what: String, text: String, asker: User, answered_by: Option<User>, output: String, cut: bool, exit: i64, note: String, reason: String, started: Option<Time>, ended: Time, agent: String, keeper: User, ctx: temper.Context) -> Job {
         if status == JobStatus.Waiting || status == JobStatus.Queued || status == JobStatus.Running {
             fail "This has not ended yet."
         }
@@ -537,18 +509,12 @@ impl Job {
         if !self.standing {
             fail "Nobody allowed this for good."
         }
-        if self.agent == "" {
-            fail "This was allowed before it was kept which agent asks. A person allows it again when it is next asked."
-        }
         temper.send(Job, job, "waved", { workspace: self.workspace, exec: self.kind == JobKind.Exec, read: self.kind == JobKind.Read, what: self.what, text: self.text, asker: self.asker, agent: self.agent, by: self.answered_by })
     }
 
     // A yes that stands, for exactly this: it runs without waiting.
     @temper.action
     pub fn waved(mut self, workspace: String, exec: bool, read: bool, what: String, text: String, asker: User, agent: String, by: Option<User>, ctx: temper.Context) {
-        if !ctx.by_message() || ctx.sender_automaton() != "" {
-            fail "Only a yes that stands lets a job through."
-        }
         if self.status != JobStatus.Waiting {
             fail "This is not waiting for an answer."
         }
@@ -595,7 +561,7 @@ impl Job {
     // Take back what has not started, or have the machine end what runs: a person does, and the agent that asked.
     @temper.action
     pub fn stop(mut self, ctx: temper.Context) {
-        if !ctx.is_person() && (self.agent == "" || ctx.agent_name() != self.agent || ctx.user() != self.asker) {
+        if !ctx.is_person() && (ctx.agent_name() != self.agent || ctx.user() != self.asker) {
             fail "Another agent asked for this. A person stops it, or the agent that asked."
         }
         if self.status != JobStatus.Waiting && self.status != JobStatus.Queued && self.status != JobStatus.Running {
@@ -623,18 +589,17 @@ impl Job {
     }
 
     @temper.action
-    pub fn take(mut self, quiet: Option<i64>, ctx: temper.Context) {
+    pub fn take(mut self, quiet: i64, ctx: temper.Context) {
         if !self.is_its_program(ctx) {
             fail "Only the machine's own program takes a job up."
         }
         if self.status != JobStatus.Queued {
             fail "This is not waiting for a machine."
         }
-        let wait = quiet.or_else(90)
-        if wait < 5 || wait > 600 {
+        if quiet < 5 || quiet > 600 {
             fail "What a machine runs may be quiet for 5 to 600 seconds."
         }
-        self.quiet = wait
+        self.quiet = quiet
         self.status = JobStatus.Running
         self.started = Some(ctx.now())
         temper.arm_timer("patience")
@@ -702,18 +667,9 @@ impl Job {
 
     @temper.action
     pub fn stall(mut self, ctx: temper.Context) {
-        if !ctx.by_timer() {
-            fail "Only time running out stalls a job."
-        }
         if self.status == JobStatus.Queued || self.status == JobStatus.Running {
+            self.note = if self.status == JobStatus.Queued { "No machine took this up. Its program may not be running." } else { "The machine went quiet while this ran." }
             self.ended = Some(ctx.now())
-        }
-        if self.status == JobStatus.Queued {
-            self.note = "No machine took this up. Its program may not be running."
-            self.status = JobStatus.Failed
-        }
-        if self.status == JobStatus.Running {
-            self.note = "The machine went quiet while this ran."
             self.status = JobStatus.Failed
         }
     }
@@ -721,7 +677,7 @@ impl Job {
     // Its machine went away and stayed away (`Host.orphan`, by way of the workspace).
     @temper.action
     pub fn orphaned(mut self, ctx: temper.Context) {
-        if !ctx.by_message() || ctx.sender_automaton() != "" || as_text(ctx.sender()) != self.workspace {
+        if as_text(ctx.sender()) != self.workspace {
             fail "Only a job's own machine says that it has gone."
         }
         if self.status != JobStatus.Running {

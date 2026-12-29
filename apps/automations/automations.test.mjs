@@ -6,11 +6,11 @@ import { raise, until } from "./dev.mjs";
 import { runId, threadOf } from "./tender.mjs";
 
 let up, ada, bob, cy;
-const APP = "automations_home";
+const APP = "automations";
 const MINUTE = 60_000;
 
 before(async () => {
-  up = await raise({ port: Number(process.env.MOLTEN_TEST_PORT ?? 18034), name: APP, harness: "none" });
+  up = await raise({ port: Number(process.env.MOLTEN_TEST_PORT ?? 18034), harness: "none" });
   await up.join("p-bob", "Bob", "editor");
   await up.join("p-cy", "Cy", "participant");
   [ada, bob, cy] = ["p-ada", "p-bob", "p-cy"].map((who) => () => up.person(who));
@@ -208,15 +208,15 @@ test("a prompt that comes due is asked for its owner with nobody there, once, an
   assert.notEqual((await move(bob, "sort", "run_now")).http, 200);
   // Nobody has a page open: the tender takes it up and asks for the run as Bob.
   const taken = await until("the tender taking it up", async () => { const f = await read(bob, "sort"); return f.state === "Running" && f; });
-  assert.equal(taken.run, runId("sort", 1));
+  assert.equal(taken.run, runId("home", "sort", 1));
   const run = await until("the run being asked", async () => { const r = await up.read(bob(), "Run", taken.run); return r.http === 200 && r.fields; });
-  assert.deepEqual([run.asker, run.forge, run.app, run.thread, run.wide, run.text], ["p-bob", "home", APP, threadOf("sort"), true, "Sort the chores"]);
+  assert.deepEqual([run.asker, run.forge, run.app, run.thread, run.wide, run.text], ["p-bob", "home", APP, threadOf("home", "sort"), true, "Sort the chores"]);
   assert.deepEqual(run.only, ["chores"], "the apps it is limited to are what the run is held to");
   assert.notEqual((await up.read(cy(), "Run", taken.run)).http, 200, "it is Bob's run, and nobody else reads it");
-  assert.equal((await up.read(ada(), "Tender", "main", APP)).fields.unattended, true, "and the app's pages are told that they need not start it");
-  assert.notEqual((await move(cy, "sort", "began", { n: 1, run: "r1" })).http, 200, "it is not Cy's");
-  assert.notEqual((await move(bob, "sort", "began", { n: 1, run: "r2" })).http, 200, "a browser takes up nothing that is taken");
-  assert.equal((await move(bob, "sort", "settled", { n: 1, ok: true, said: "Sorted.", lost: false })).http, 200);
+  // How it went is the runner's to say, also of what is Bob's own.
+  const settled = { n: 1, ok: true, said: "Sorted.", lost: false };
+  assert.notEqual((await move(bob, "sort", "settled", settled)).http, 200);
+  assert.equal((await move(() => up.stack.token({ subject: "molten-runner", roles: ["runner"] }), "sort", "settled", settled)).http, 200);
   const f = await read(cy, "sort");
   assert.deepEqual([f.state, f.history.length, f.history[0].by_hand, f.history[0].run], ["Idle", 1, true, taken.run]);
 });
@@ -281,4 +281,63 @@ test("one that repeats and keeps failing stops, and starts again when its owner 
   assert.equal((await ended("mends", 2)).history[1].outcome, "ok");
   assert.equal((await read(bob, "mends")).status, "Active");
   for (const id of ["stuck", "mends"]) assert.equal((await move(ada, id, "remove")).http, 200);
+});
+
+/** An app that sends to Automations what only Automations itself may. */
+const HOSTILE = `@temper.automaton(name: "hostile", visibility: "private", summary: "Sends to Automations what is not its to send.", roles: ["viewer", "participant", "editor", "admin"])
+@temper.import(alias: "a", automaton: "automations", moves: ["Automation.blocked", "Recall.want"])
+@temper.statement("permit role(admin) on automaton propose")
+@temper.statement("permit role(admin) on automaton deploy")
+@temper.statement("permit role(admin) on Try moves [block, recall]")
+@temper.statement("permit role(admin) on Try read *")
+@temper.statement("permit itself on Try moves [yes, no]")
+pub enum TryStatus { Sent, Yes, No }
+@derive(temper.Entity)
+pub struct Try { pub status: TryStatus }
+@derive(temper.Transitions)
+impl Try {
+    @temper.action
+    pub fn block(id: String) -> Try {
+        temper.send_app(a, Automation, temper.id(Automation, id), "blocked", { why: "Because." }, applied: "yes", failed: "no")
+        Try { status: TryStatus.Sent }
+    }
+    @temper.action
+    pub fn recall(id: String) -> Try {
+        temper.send_app(a, Recall, temper.id(Recall, id), "want", {}, applied: "yes", failed: "no")
+        Try { status: TryStatus.Sent }
+    }
+    @temper.action
+    pub fn yes(mut self) { self.status = TryStatus.Yes }
+    @temper.action
+    pub fn no(mut self) { self.status = TryStatus.No }
+}
+`;
+
+test("another app of the forge stops no automation and takes back none of its asks", async () => {
+  assert.equal((await move(bob, "mine", "create", plan(Date.now() + 60 * MINUTE))).http, 200);
+  await up.deploy(HOSTILE, "hostile");
+  for (const [id, tries, of] of [["t1", "block", "mine"], ["t2", "recall", "an-ask"]]) {
+    assert.equal((await up.move(ada(), "Try", id, tries, { id: of }, "hostile")).http, 200);
+    assert.equal(await until("the answer", async () => { const { status } = (await up.read(ada(), "Try", id, "hostile")).fields; return status !== "Sent" && status; }), "No");
+  }
+  assert.equal((await read(bob, "mine")).status, "Active");
+  assert.equal((await up.read(ada(), "Recall", "an-ask", APP)).http, 404);
+  assert.equal((await move(bob, "mine", "remove")).http, 200);
+});
+
+test("two forges that each have Automations have theirs done apart, each in its own forge", async () => {
+  await up.found("other", "Other");
+  await up.install("automations", { wide: true, forge: "other" });
+  await up.install("chores", { forge: "other" });
+  const there = up.person("p-ada", "other");
+  // One of the same id in each, so that nothing of one is taken for the other's.
+  const first = Date.now() + 500;
+  assert.equal((await move(ada, "twin", "create", plan(first, { input: JSON.stringify({ title: "At home" }) }))).http, 200);
+  assert.equal((await up.move(there, "Automation", "twin", "create", plan(first, { input: JSON.stringify({ title: "Elsewhere" }) }), "other/automations")).http, 200);
+  await ended("twin");
+  await until("the other's run", async () => (await up.read(there, "Automation", "twin", "other/automations")).fields.history.length === 1);
+  const titles = (await up.ask(there, "GET", "tdata/Chore?$top=500", undefined, "other/chores")).rows.map((row) => row.fields.title);
+  assert.deepEqual(titles, ["Elsewhere"]);
+  const home = await chores();
+  assert.ok(home.includes("At home") && !home.includes("Elsewhere"));
 });

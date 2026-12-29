@@ -7,7 +7,7 @@ import { release, root, short, Trouble, which } from "./install.mjs";
 
 export const about = "make this computer a machine of a forge: join <address> <code> [--folder <path>]…, run, service, list, forget";
 
-/** Refuse a server that talks to machines in another way. One from before it said which is taken at its word. */
+/** Refuse a server that talks to machines in another way. One that does not say which is left for `join` to find out. */
 async function understood(address) {
   let said;
   try { said = await (await fetch(new URL("/apps/molten/ui/machine.json", address), { signal: AbortSignal.timeout(10_000) })).json(); } catch { return; }

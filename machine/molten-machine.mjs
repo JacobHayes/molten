@@ -12,8 +12,8 @@
 // The address and the code come from the Machines app of the forge ("Attach a machine"). The code is good once,
 // for ten minutes: the program trades it for a key, which is kept in ~/.config/molten-machine (or
 // $MOLTEN_MACHINE_HOME), in a file that only you read, so `run` needs nothing more. A key ends after thirty days.
-// The program asks Molten for the next one ten days before, and where Molten gives none it says from seven days before
-// that the machine needs "New command". What was kept stays kept when a key is refused: only a machine that was
+// The program asks Molten for the next one ten days before, and if none has come it says from seven days before that
+// the machine needs "New command". What was kept stays kept when a key is refused: only a machine that was
 // removed from its forge is forgotten.
 //
 // One program at a time works for a machine. Where the service is installed, `join` gives it the new key and ends.
@@ -31,20 +31,19 @@
 //
 // One file, no packages, Node 20 or newer.
 import { execFileSync, spawn } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { constants, homedir, hostname, release, userInfo } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
-import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 
-export const VERSION = "0.5";
+export const VERSION = "0.6";
 /**
  * The number of the way a machine and the Machines app talk: the code and what it is traded for, the moves below with
  * their inputs, and what this program sends when. It goes up when a program of the old number would not work any more.
  * Whatever is a machine in place of this program keeps to it, and passes `e2e/machine-run.mjs`.
  */
-export const PROTOCOL = 1;
+export const PROTOCOL = 2;
 /** How much of a command's output, or of a file, goes back: the automaton keeps records small. */
 const KEEP_BYTES = 8000;
 /** The moves a machine's key is for. The Machines page asks for a key that is held to these. */
@@ -54,37 +53,25 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const home = () => process.env.MOLTEN_MACHINE_HOME ?? join(homedir(), ".config", "molten-machine");
 const stamp = () => new Date().toTimeString().slice(0, 8);
 
-/**
- * What the Machines page hands over. Now a code to fetch the key with, and which machine it is for:
- * `<code>.<machine>`, answered as `{ code, host }`. Before, and where Molten gives no codes, the key itself with
- * the app and the machine (`mm1.…`), answered as `{ app, host, key }`.
- */
-export function readCode(code) {
-  const [kind, body, ...more] = String(code).trim().split(".");
-  if (kind !== "mm1" && /^[A-Za-z0-9_-]{8,64}$/.test(kind) && body && /^[A-Za-z0-9_.~-]{1,96}$/.test([body, ...more].join("."))) return { code: kind, host: [body, ...more].join(".") };
-  try {
-    if (kind !== "mm1") throw new Error("another kind of code");
-    const said = JSON.parse(Buffer.from(body, "base64url").toString("utf8"));
-    if (typeof said.app !== "string" || typeof said.host !== "string" || typeof said.key !== "string") throw new Error("not whole");
-    return { app: said.app, host: said.host, key: said.key };
-  } catch {
-    throw new Error("This is not a code from the Machines app. Copy the whole command from its page.");
-  }
+/** What the Machines page hands over: a code to fetch the key with, and which machine it is for, `<code>.<machine>`. */
+export function readCode(said) {
+  const [, code, host] = /^([A-Za-z0-9_-]{8,64})\.([A-Za-z0-9_.~-]{1,96})$/.exec(String(said).trim()) ?? [];
+  if (!code) throw new Error("This is not a code from the Machines app. Copy the whole command from its page.");
+  return { code, host };
 }
-export const writeCode = ({ app, host, key }) => `mm1.${Buffer.from(JSON.stringify({ app, host, key })).toString("base64url")}`;
 
-/** Trade a code for the key it stands for. Molten gives it once, to whoever brings the code within ten minutes. */
+/**
+ * Trade a code for the key it stands for, as `{ forge, app, key }`: the key is for the Machines app of one forge. Molten
+ * gives it once, to whoever brings the code within ten minutes.
+ */
 export async function redeem(url, code) {
   const answer = await fetch(`${url}/auth/redeem`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code }) }).catch(() => null);
   if (!answer) throw new Error(`Nothing answers at ${url}. Copy the whole command from the Machines app.`);
   const said = await answer.json().catch(() => null);
   if (answer.status === 404) throw new Error("This code was used already, or is more than ten minutes old. \"New command\" on the machine's row in the Machines app makes another.");
   if (!answer.ok || typeof said?.key !== "string") throw new Error(`Molten did not give a key for this code (${said?.error ?? answer.status}).`);
-  // Which app the key is for is said beside it, and in the key itself.
-  let app = Array.isArray(said.apps) ? said.apps[0] : undefined;
-  try { app ??= JSON.parse(Buffer.from(said.key.split(".")[1], "base64url").toString("utf8")).only_automatons[0]; } catch { /* said below */ }
-  if (typeof app !== "string") throw new Error("Molten gave a key that does not say which app it is for.");
-  return { app, key: said.key };
+  if (typeof said.tenant !== "string" || typeof said.apps?.[0] !== "string") throw new Error("Molten gave a key that does not say which forge's Machines it is for.");
+  return { forge: said.tenant, app: said.apps[0], key: said.key };
 }
 
 /**
@@ -139,7 +126,7 @@ export const pace = (patience = 250) => ({ beat: Math.round(patience * 480), qui
 const DAY = 86_400_000;
 const RENEW_DAYS = 10; // so long before a key ends the next one is asked for
 const WARN_DAYS = 7; // and so long before it is said that it ends, where there is no next one
-/** When a key ends, as it says itself, or null for a key that does not say. */
+/** When a key ends, as it says itself, or null for what is no key. */
 export function endOfKey(key) {
   try { return JSON.parse(Buffer.from(key.split(".")[1], "base64url").toString("utf8")).exp * 1000 || null; } catch { return null; }
 }
@@ -149,13 +136,13 @@ export const tellEvery = (told) => (told < 60 ? 2000 : told < 200 ? 10_000 : 30_
 class Ended extends Error {}
 
 /**
- * One attached machine at work until `stop()`. `config` is `{ url, app, host, key, folders: [{ path, title }],
+ * One attached machine at work until `stop()`. `config` is `{ url, forge, app, host, key, folders: [{ path, title }],
  * name?, timeout? }`. `log` hears what happens, a line at a time, `refused` that Molten does not take the key any more,
  * `removed` that the forge has no such machine any more, and `renewed` the key that this one had before.
  */
 export function startMachine(config, { log = (line) => console.log(`${stamp()} ${line}`), joined = () => {}, refused = () => {}, removed = () => {}, renewed = () => {} } = {}) {
   config.title ??= "This machine"; // until Molten has said what it is called there
-  const base = `${config.url.replace(/\/+$/, "")}/api/automatons/${config.app}`;
+  const base = `${config.url.replace(/\/+$/, "")}/api/tenants/${config.forge}/automatons/${config.app}`;
   const stopping = new AbortController();
   const running = new Map(); // job id -> { child, stopped }
   const workspaces = new Map(); // workspace id -> folder
@@ -232,14 +219,7 @@ export function startMachine(config, { log = (line) => console.log(`${stamp()} $
         // Nothing answered there at all: say where, since a mistyped address is the usual reason.
         return { ok: false, why: error.message === "fetch failed" ? `nothing answers at ${config.url}` : error.message };
       });
-      const ends = endOfKey(config.key);
-      const all = { ...about(config.name), program: place().slice(0, 300), ...(ends ? { key_ends: ends } : {}) };
-      let said = await sayIt(all);
-      // A Machines app from before it took the key's end, or the program's place, is told the rest.
-      for (const newer of ["key_ends", "program"]) if (!said.ok && said.status >= 400 && said.status < 500 && (said.why ?? "").includes(`\`${newer}\``)) {
-        delete all[newer];
-        said = await sayIt(all);
-      }
+      const said = await sayIt({ ...about(config.name), program: place().slice(0, 300), key_ends: endOfKey(config.key) });
       if (said.ok) return said.body.fields;
       // A machine that was removed from the forge while this program was not running is not tried for ever.
       if (said.status < 500 && /was removed/.test(said.why ?? "")) { removed(config); throw new Ended("This machine was removed from the forge. Attach it again from the Machines app."); }
@@ -256,34 +236,38 @@ export function startMachine(config, { log = (line) => console.log(`${stamp()} $
       const was = have.get(id);
       have.delete(id);
       const said = !was ? await move("Workspace", id, "offer", { host: config.host, title: folder.title, path: folder.path })
-        : was.fields.status === "Closed" || was.fields.program_key !== programKey ? await move("Workspace", id, "again", programKey === undefined ? {} : { host: config.host }) : { ok: true };
+        : was.fields.status === "Closed" || was.fields.program_key !== programKey ? await move("Workspace", id, "again", { host: config.host }) : { ok: true };
       if (said.ok) workspaces.set(id, folder.path);
       else log(`${config.title}: ${folder.path} was not offered (${said.why}).`);
     }
     // A folder this program was not started with this time is no longer offered.
     for (const [id, was] of have) if (was.fields.status === "Open") {
       // One that was offered with the key before this one is this one's to close once it has been offered with it.
-      if (programKey !== undefined && was.fields.program_key && was.fields.program_key !== programKey) await move("Workspace", id, "again", { host: config.host });
+      if (was.fields.program_key !== programKey) await move("Workspace", id, "again", { host: config.host });
       await move("Workspace", id, "close");
     }
   }
 
   // ---- The key's end
 
-  let warned = 0;
-  async function lookAtKey() {
-    const ends = endOfKey(config.key);
-    const days = ends === null ? Infinity : (ends - Date.now()) / DAY;
-    if (days > RENEW_DAYS) return;
+  /** Ask Molten for the key after this one, and go on with it. Says whether it gave one. */
+  async function renew() {
     const was = config.key;
     const answer = await fetch(`${config.url.replace(/\/+$/, "")}/auth/renew`, { method: "POST", headers: { Authorization: `Bearer ${was}` }, signal: stopping.signal }).catch(() => null);
     const said = answer?.ok ? await answer.json().catch(() => null) : null;
-    if (typeof said?.key === "string" && config.key === was) {
-      config.key = said.key;
-      renewed(config, was);
-      log(`${config.title}: has its next key, which lasts until ${new Date(endOfKey(said.key) ?? said.expiresAt).toDateString()}.`);
-      await join();
-    } else if (days < WARN_DAYS && Date.now() - warned > DAY) {
+    if (typeof said?.key !== "string" || config.key !== was) return false;
+    config.key = said.key;
+    renewed(config, was);
+    log(`${config.title}: has its next key, which lasts until ${new Date(said.expiresAt).toDateString()}.`);
+    await join(); // which says when the machine's key ends now
+    return true;
+  }
+  let warned = 0;
+  async function lookAtKey() {
+    const ends = endOfKey(config.key);
+    const days = (ends - Date.now()) / DAY;
+    if (days > RENEW_DAYS || (await renew())) return;
+    if (days < WARN_DAYS && Date.now() - warned > DAY) {
       warned = Date.now();
       log(`${config.title}: ITS KEY ENDS ${days < 1 ? "WITHIN A DAY" : `IN ${Math.floor(days)} DAY${days < 2 ? "" : "S"}`} (${new Date(ends).toLocaleString()}). Whoever attached this machine presses "New command" on its row in the Machines app before that.`);
     }
@@ -293,7 +277,7 @@ export function startMachine(config, { log = (line) => console.log(`${stamp()} $
 
   /** Hold a job to the key that this machine has now, where it was asked while it had another. */
   const mine = async (row) => {
-    if (programKey !== undefined && row.fields.program_key && row.fields.program_key !== programKey) await move("Job", row.id, "rekey", { workspace: row.fields.workspace });
+    if (row.fields.program_key !== programKey) await move("Job", row.id, "rekey", { workspace: row.fields.workspace });
   };
 
   function end(job) {
@@ -350,7 +334,7 @@ export function startMachine(config, { log = (line) => console.log(`${stamp()} $
     const { workspace, kind, what, text } = row.fields;
     const folder = workspaces.get(workspace);
     await mine(row);
-    const took = await move("Job", row.id, "take", quiet === 90 ? {} : { quiet });
+    const took = await move("Job", row.id, "take", { quiet });
     // Somebody took it back, or it ran out of time, between the reading and the taking.
     if (!took.ok) return;
     try {
@@ -403,8 +387,7 @@ export function startMachine(config, { log = (line) => console.log(`${stamp()} $
   async function jobs(rows) {
     for (const row of rows) {
       if (!row.fields) continue;
-      // A yes from before it was kept which agent asks is a yes to none.
-      if (row.fields.standing && row.fields.agent !== "") { standing.set(same(row.fields), row.id); standingRows.set(row.id, row.fields); }
+      if (row.fields.standing) { standing.set(same(row.fields), row.id); standingRows.set(row.id, row.fields); }
       else if (standing.get(same(row.fields)) === row.id) standing.delete(same(row.fields));
     }
     for (const row of rows) {
@@ -510,6 +493,7 @@ export function startMachine(config, { log = (line) => console.log(`${stamp()} $
 
   return {
     done,
+    renew,
     /** End what runs, say that the machine is going, and stop. */
     async stop({ quietly = false } = {}) {
       if (stopping.signal.aborted) return;
@@ -755,16 +739,14 @@ export async function main(args, as = null) {
     let address;
     try { address = new URL(url).origin; } catch { throw new Error(`${url} is not an address. It starts with http:// or https://, as in the command from the Machines app.`); }
     if (!/^https?:/.test(url)) throw new Error(`${url} is not an address. It starts with http:// or https://, as in the command from the Machines app.`);
-    const given = readCode(code);
+    const { code: once, host } = readCode(code);
     // A code is good once, so the key it gives is kept the moment it is given.
-    const config = { url: address, ...(given.code ? { host: given.host, ...(await redeem(address, given.code)) } : given), folders, ...(said.name ? { name: said.name } : {}), ...(said.timeout > 0 ? { timeout: said.timeout } : {}) };
+    const config = { url: address, host, ...(await redeem(address, once)), folders, ...(said.name ? { name: said.name } : {}), ...(said.timeout > 0 ? { timeout: said.timeout } : {}) };
     // The service works for every machine that is kept here, so it takes this one as well, and nothing runs twice.
     if (said.service || serviced()) {
       save(config);
       let runs = false;
       try { runs = await service(false); } catch (error) { if (said.service) throw error; console.error(error.message); }
-      // A service of a version before this one forgets a machine whose old key is refused, also when that has a new one.
-      if (!existsSync(fileOf(config.host))) save(config);
       if (runs) return taken(config, "The service");
       if (said.service) return;
       // The service is installed and does not run now. This run does the work, and the service waits while it does.

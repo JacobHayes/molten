@@ -29,8 +29,7 @@ The computer needs `curl` and somebody who pastes a command into a terminal ther
    the line keeps the program's file in `~/.config/molten-machine` and starts it with the Node.js that is there, 20 or
    newer. Wherever this page says `molten machine`, it is `node ~/.config/molten-machine/molten-machine.mjs` then. `<code>` is sixteen characters, a dot and the machine's id. It
    works once, within ten minutes: the program trades it for the key at `<address>/auth/redeem`. So the command
-   is short and holds no key. (A Molten whose shell gives no codes yet puts the key itself there, as `mm1.…`,
-   and the page says so.) The command leaves the screen once its program has started. If the code has run out,
+   is short and holds no key. Beside the key the program is told which forge it is for. The command leaves the screen once its program has started. If the code has run out,
    the command is lost, or the key runs out later, whoever attached the machine presses "New command" on its
    row: that makes a new key, takes the old one back and keeps the machine, its workspaces and its log.
 2. They run that on the computer, with one `--folder` for each folder to offer. The key is kept in
@@ -63,7 +62,6 @@ the `node` on the PATH it was set up with. Running `service` once more writes it
 
 A program that was killed leaves a lock that holds nothing. Where the service is installed and cannot run now (on a
 Mac with nobody signed in at its screen), `join` does the work itself, and the service takes over when that ends.
-Programs from before version 0.4 keep no lock: end one that was started by hand before starting a new one.
 
 On macOS the service runs while its user is signed in at the Mac's screen. Signing out ends it, and after a restart
 it starts when that user signs in. `service` can be run over SSH; if nobody is signed in at the screen, the service
@@ -75,9 +73,9 @@ Removing a machine ends its program and takes its key back, if whoever removes i
 key is also under Settings, with "Take back".
 
 **When a key ends or is refused.** A key lasts thirty days, and `Host.key_ends` says when it ends. Ten days before,
-the program asks Molten for the next one (`POST /auth/renew`) and goes on with it. A Molten that has no such page
-gives none: then the machine's row says from seven days before that its key ends, the program says so once a day, and
-"New command" is on the row while the machine is still live. A program whose key is refused stops and says that it
+the program asks Molten for the next one (`POST /auth/renew`, with the key it has) and goes on with it, so a machine
+that is on now and then never needs a new command. If none has come, the machine's row says from seven days before that
+its key ends, the program says so once a day, and "New command" is on the row while the machine is still live. A program whose key is refused stops and says that it
 needs "New command". It forgets nothing: what it was joined with stays kept, `list` says what it needs, `run` tries it
 again, and the service does so every ten minutes and takes up a new command at once. Only a machine that was removed
 from its forge is forgotten.
@@ -116,13 +114,12 @@ machine and a job from its workspace. No other machine's program, of whomever, c
 it. "New command" empties it, and the next `join` sets it. The program then offers its folders again and takes the jobs
 that are still open over (`Job.rekey`).
 
-**What other apps cannot do.** An app may import any other of the install, also one in another forge, and send to its
-moves. So the moves that come by message here (`pass`, `waved`, `orphaned`, `keep`) take none from outside:
-`ctx.sender_automaton()` names the sending app, and is empty for one's own.
+**What other apps cannot do.** An app may import any other of its forge and send to its moves. What a timer or a message
+moves here (`lapse`, `stall`, `pass`, `waved`, `orphaned`, `keep`) is let to this app alone, with `permit itself`. No app
+and no key of another forge reaches this one's Machines at all: the node keeps forges apart.
 
 **Who reads what.** Everybody in the forge sees the machines and their folders. A job, with its command and what that
-wrote, is read by editors and admins, by whoever asked for it, and by whoever attached the machine. Jobs from before
-this have no `keeper`, so for them it is the first two. The runner reads jobs as well, to tell an agent that one
+wrote, is read by editors and admins, by whoever asked for it, and by whoever attached the machine. The runner reads jobs as well, to tell an agent that one
 has ended.
 
 `exec`, `read` and `write` take an optional `reason`: one sentence on what the ask is for, kept on the job and
@@ -132,7 +129,7 @@ the node says it (`ctx.agent_name()`) and never as the agent does: an outside ag
 person called it when they made its key with that key's id behind it (`claude-code@<key id>`, of which people are
 shown the name), and the forge's own is `<app>-agent` for the app it was asked in. The ask,
 the log and the widget show it: "Ada's agent Claude Code asks to run…", "Ada's agent in Chores". It is empty for
-what a person asked, and for jobs from before it was kept. `started` is when a machine took the job up,
+what a person asked. `started` is when a machine took the job up,
 and the log says from it how long a command took. A command may be several lines, run as one script.
 
 **A yes that stands.** "Always allow" on an ask is `approve { always: true }`. The job is then `standing`, and
@@ -144,11 +141,9 @@ path, text, asker and agent), so a program cannot let anything else through. The
 (`under`). That agent's `again` on the standing job runs it once more as well. What the job came to before is kept as a job of its
 own, which is only read: `past_of` names the one it was a run of. "The same agent" is the same name as
 the node says it: one key's agent, or the forge's own agent in one app. Another agent of that person asks for its own
-yes, and so does the same program with a new key. A job that was allowed for good before `agent` was kept has none,
-and lets nothing through any more: the page says so on it, and the next ask can be allowed anew. A person takes the yes back with "Stop
+yes, and so does the same program with a new key. A person takes the yes back with "Stop
 allowing" (`revoke`) on the job that was allowed. It is one yes for one exact command, not a pattern, and it lasts
-until it is taken back. A machine attached before this (its key is not for `Job.vouch`, or its program is older)
-keeps asking each time until "New command" gives it a new key and program.
+until it is taken back.
 
 An ask that names a workspace that does not exist, or one that is closed, is refused when it is made. Removing a
 machine closes its workspaces. An ask that was there before that has no yes to give: it can only be dismissed, and
@@ -225,8 +220,8 @@ An agent from outside is told nothing: it reads the job.
 
 ## Limits of this version
 
-- **A key lasts 30 days**, as every agent key does, and the gateway has no `/auth/renew` yet. Until it does, whoever
-  attached a machine presses "New command" once a month.
+- **A machine that is off for the last ten days of its key** comes back with none, and whoever attached it presses "New
+  command".
 - **A code is the gateway's to remember**, in memory: one that was not used before Molten was started again is
   gone, and "New command" makes another.
 - **An agent's name is what its person called it.** "Ada's agent Claude Code" says which of Ada's keys asked, not
@@ -234,7 +229,6 @@ An agent from outside is told nothing: it reads the job.
   differ in the record by the key's id.
 - **The program works as whoever attached it.** If that person stops being an editor or admin of the forge, the
   node refuses the program, and the machine shows as away.
-- **A program from before 0.5 cannot open a folder again** that it had closed. A new command brings the new program.
 - No terminal you type into, no files larger than what fits a record, no sandbox, and model runs are
   not tied to a workspace: the agent names one with each ask.
 - A machine says it is there every two minutes, and each time is an event that the node keeps for ever.

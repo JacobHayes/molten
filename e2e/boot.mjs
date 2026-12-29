@@ -79,7 +79,8 @@ try {
   }
   const within = (what, took, chain) => {
     assert.ok(took.chain <= chain, `${what}: ${took.chain} requests waited for one another before home could be used, and it should take ${chain}`);
-    assert.ok(took.requests <= ALWAYS + 2 * apps, `${what}: ${took.requests} requests before home could be used`);
+    // Of each app its token, what it shows and, for one that is there before the last, the page of it.
+    assert.ok(took.requests <= ALWAYS + 3 * apps, `${what}: ${took.requests} requests before home could be used`);
     assert.equal(took.early, 0, `${what}: a socket was opened before home could be used`);
     assert.deepEqual(took.paths.filter((path) => /\/(bridge\.js|page\.css)$/.test(path)), [], `${what}: a page in a frame is given the bridge and its styles, and fetches neither`);
   };

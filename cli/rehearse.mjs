@@ -12,8 +12,7 @@ import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { inUse, startStack } from "../scripts/dev.mjs";
 import { backup, databases } from "./backup.mjs";
-import { SYSTEM, SYSTEM_TENANT } from "../system/address.mjs";
-import { call, root, startAnew, tooOld, Trouble } from "./install.mjs";
+import { root, startAnew, tooOld, Trouble } from "./install.mjs";
 import { lastLines, troubles } from "./logs.mjs";
 import { reason as ASKS_NONE } from "./rehearsal-harness.mjs";
 
@@ -69,7 +68,6 @@ export async function rehearse(install, { port, keep = false, say = () => {}, qu
     const copied = await backup(install, data);
     say(`copied ${copied.files} databases of ${install.data}`);
     const nodeFlags = sealed(data).flatMap((name) => ["--egress-override", `${name}=${NOWHERE}`]);
-    const versions = async () => new Map((await call(stack.url.node, stack.token({ subject: "molten-setup", roles: ["system"] }), "GET", "/status")).body.automatons.map((a) => [called(a), a.version]));
     const before = versionsIn(data);
     say(`starting this code on 127.0.0.1:${port} to ${port + 3}`);
     try {
@@ -82,21 +80,20 @@ export async function rehearse(install, { port, keep = false, say = () => {}, qu
     if (!stack) read();
     else {
       // The steward goes through every forge's copies, one after another, and says nothing when it is through. It is
-      // when no version and no log has moved for a while.
+      // when no log has moved for a while.
       let was = "", since = Date.now();
       const end = Date.now() + longestMs;
       while (!stopped.signal.aborted) {
-        after = await versions().catch(() => after);
-        const now = JSON.stringify([[...after], ["steward", "node"].map((name) => lastLines({ data }, name).length)]);
+        const now = JSON.stringify(["steward", "node"].map((name) => lastLines({ data }, name)));
         if (now !== was) { was = now; since = Date.now(); }
         if (Date.now() - since > quietMs) break;
         if (Date.now() > end) { trouble.push(`the steward was not through after ${longestMs / 1000} seconds`); break; }
         await sleep(200);
       }
-      if (!after.has(called({ tenant: SYSTEM_TENANT, name: SYSTEM })) && !trouble.length) trouble.push(`the node does not list ${SYSTEM}`);
       read(); // before the stop, which each of them has something to say about
       await stack.stop();
       stack = null;
+      after = versionsIn(data); // from the records: the node lists a forge's private apps for nobody outside it
     }
     const moved = [...after].filter(([app, to]) => before.get(app) !== to).map(([app, to]) => ({ app, from: before.get(app) ?? null, to }));
     if (stopped.signal.aborted && !trouble.length) trouble.push("the rehearsal was stopped before it was over");

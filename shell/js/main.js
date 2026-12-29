@@ -508,7 +508,9 @@ function frameContext(forge, app, kind, page) {
       looking: () => lookingAt,
       // The box to write feedback in, over the screen. The keys for it are of the whole screen, and a page that opens
       // it by itself is what it is about.
-      "feedback.open": ({ about, keys }) => saying.open(keys ? { near: { app, page } } : { about, from: { app, page, here } }),
+      "feedback.open": ({ about, keys }) => saying.write(keys ? { near: { app, page } } : { about, from: { app, page, here } }),
+      // What this page has at a point that the shell asked about.
+      "feedback.pointed": ({ n, found }) => saying.pointed(n, found, { app, page, here }),
     },
     // A page has one of its own app's themes put on (`molten.look.wear`): for whoever is looking, as their own
     // pick is, or for the whole forge, which an admin is asked about here and nobody else is offered.
@@ -845,7 +847,7 @@ function meMenu(forge, inApp = false) {
       state.notice && h("p", { class: "error in-sheet", role: "alert" }, state.notice),
       h("nav", { class: "ways" },
         h("a", { class: "button", href: at(forge, SETTINGS) }, "Settings"),
-        h("a", { class: "button", href: at(forge, FEEDBACK) }, "Feedback"),
+        h("a", { class: "button", href: at(forge, FEEDBACK) }, "Feedback", saying.waiting() > 0 && ` (${saying.waiting()})`),
         isAdmin(forge) && h("a", { class: "button", href: at(forge, MANAGE) }, "Manage this forge")),
       form(({ name: next }) => sys.move("Forge", forge.id, "rename", { name: next }),
         h("div", { class: "row" }, h("label", { class: "grow" }, "Your name here", h("input", { name: "name", required: true, maxlength: 40, value: name })), h("button", null, "Save"))),
@@ -1802,7 +1804,7 @@ async function boot() {
     render();
     // What is followed from here on waits until the first screen is drawn with its apps, and what was asked for ahead of time
     // is good for that screen alone.
-    lookAtApps().finally(() => { setTimeout(host.settle, 100); early.gets.clear(); early.tokens.clear(); });
+    lookAtApps().finally(() => { setTimeout(host.settle, 100); early.gets.clear(); early.tokens.clear(); saying.follow(); });
     lookAtAsks();
     lookAtManage();
     andThen();

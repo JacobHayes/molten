@@ -39,7 +39,7 @@ run = "node --test --test-concurrency=1 system/ runner/ steward/ apps/"
 [tasks.e2e]
 description = "End to end, headless: fresh install, two people, one app"
 depends = ["kernel"]
-run = ["npm ci --silent", "node e2e/e2e.mjs", "node e2e/boot.mjs", "node apps/agent/e2e.mjs", "node apps/notify/e2e.mjs", "node apps/files/e2e.mjs", "node apps/requests/e2e.mjs", "node e2e/starters.mjs", "node e2e/decide.mjs", "node e2e/automations.mjs", "node apps/machines/e2e.mjs", "node apps/triage/e2e.mjs"]
+run = ["npm ci --silent", "node e2e/e2e.mjs", "node e2e/boot.mjs", "node e2e/feedback.mjs", "node apps/agent/e2e.mjs", "node apps/notify/e2e.mjs", "node apps/files/e2e.mjs", "node apps/requests/e2e.mjs", "node e2e/starters.mjs", "node e2e/decide.mjs", "node e2e/automations.mjs", "node apps/machines/e2e.mjs", "node apps/triage/e2e.mjs"]
 
 [tasks.page]
 description = "A page for the owner on what is new and how to try it, with pictures and recordings of the real screens, into MOLTEN_PAGE_DIR"

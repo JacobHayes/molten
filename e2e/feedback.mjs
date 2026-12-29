@@ -79,6 +79,32 @@ try {
   await inside.evaluate(() => molten.feedback.open({ about: "The row Buy milk" }));
   await box(bo).getByText("The row Buy milk").waitFor();
   await write(bo, "This row is too tall.");
+
+  // He points at a thing in the app's page. The press does nothing in the page itself.
+  const point = async (page, target, press) => {
+    await button(page)[press]();
+    await box(page).getByRole("button", { name: "Point at something" })[press]();
+    await page.locator("[data-feedback-point]").waitFor();
+    const { x, y, width, height } = await target.boundingBox();
+    await (press === "tap" ? page.touchscreen.tap(x + width / 2, y + height / 2) : page.mouse.click(x + width / 2, y + height / 2));
+    await box(page).locator("[data-feedback-element]").waitFor();
+  };
+  await inside.evaluate((body) => {
+    body.insertAdjacentHTML("afterbegin", '<button id="tall" onclick="this.dataset.pressed = true">Buy milk</button>');
+  });
+  const tall = bo.frameLocator("main.stage iframe").locator("#tall");
+  await point(bo, tall, "tap");
+  await shot(bo, "phone-dark-pointed");
+  await write(bo, "This button is odd.");
+  assert.equal(await tall.getAttribute("data-pressed"), null, "pointing at a button does not press it");
+  await inside.evaluate(() => document.getElementById("tall").remove());
+
+  // On the home screen what is pointed at may be the shell's own.
+  await bo.getByRole("link", { name: "Home" }).tap();
+  await bo.locator("main.home").waitFor();
+  await point(bo, bo.locator(`[data-app="${chores}"]`).getByRole("link", { name: "Open" }), "tap");
+  await write(bo, "Open is a big word.");
+  assert.equal(new URL(bo.url()).hash.includes(chores), false, "nor does it follow a link");
   step("somebody on a phone says something from the home screen and from inside an app, in the shell's own box");
 
   // ---- Read by those it is for, with where he was
@@ -89,8 +115,11 @@ try {
     await item(admin, "This row is too tall").getByText("The row Buy milk").waitFor();
   }
   const rows = JSON.parse(command("--json"));
-  assert.deepEqual(rows.map((r) => r.text), ["The first screen has a lot on it.", "The list jumps when I add one.", "This row is too tall."], "the command lists what is open, the oldest first");
-  const [home, jumps, row] = rows;
+  assert.deepEqual(rows.map((r) => r.text), ["The first screen has a lot on it.", "The list jumps when I add one.", "This row is too tall.", "This button is odd.", "Open is a big word."], "the command lists what is open, the oldest first");
+  const [home, jumps, row, odd, big] = rows;
+  assert.ok(odd.seen.app === chores && odd.seen.element.includes("Buy milk") && odd.seen.element.includes("#tall"), odd.seen.element);
+  assert.ok(big.seen.app === "" && big.seen.element.includes("Open"), big.seen.element);
+  assert.equal(home.seen.element, "");
   assert.deepEqual([home.seen.screen, home.seen.app, home.name, home.seen.forge_title], ["home", "", "Bo", "Hayes house"]);
   assert.deepEqual([jumps.seen.screen, jumps.seen.app, jumps.seen.at, jumps.seen.about], ["app", chores, "shelf", ""]);
   assert.deepEqual([jumps.seen.width, jumps.seen.height, jumps.seen.device, jumps.seen.mode], [390, 844, "phone", "dark"]);
@@ -101,6 +130,10 @@ try {
   await cy.waitForFunction((to) => location.hash === to, new URL(jumps.address).hash);
   await cy.frameLocator("main.stage iframe").locator("body").waitFor();
   step("the owner and an admin read it with where it was written, and go there");
+
+  // How much is open is on the button of those who may do something about it, and falls as they do.
+  const open_ = (page) => page.locator(".bar .feedback-open").textContent();
+  assert.deepEqual([await open_(cy), await button(bo).locator(".feedback-open").count()], [String(rows.length), 0]);
 
   await list(bo);
   await item(bo, "The list jumps").waitFor();
@@ -113,6 +146,7 @@ try {
   await item(cy, "The first screen").getByLabel("A note").fill("Two parts went.");
   await item(cy, "The first screen").getByRole("button", { name: /^Done/ }).click();
   await item(cy, "The first screen").waitFor({ state: "detached" });
+  await cy.locator(".bar .feedback-open", { hasText: String(rows.length - 1) }).waitFor();
   await tab(bo, "Done").tap();
   await item(bo, "The first screen").getByText("Two parts went.").waitFor();
   await shot(bo, "phone-dark-list");

@@ -351,6 +351,21 @@ main.home.filled > [data-ask-hint] { margin-bottom: var(--space-4); }
 .feedback-box footer .grow { flex: 1; min-width: 0; }
 .feedback-box [data-feedback-about] { overflow-wrap: anywhere; }
 @media (max-width: 560px) { .feedback-away { padding-top: calc(var(--gap) + env(safe-area-inset-top)); } }
+.feedback-away[hidden] { display: none; }
+.feedback-box { position: relative; }
+.feedback-picked { min-height: var(--control-h); align-items: center; }
+.feedback-picked .grow { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.feedback-button { position: relative; }
+.feedback-open { position: absolute; top: 2px; right: 2px; font: 500 var(--type-label-size) / 1 var(--font-mono); }
+/* The sheet that takes the press at what the feedback is about, and the outline of that. The line that says so lets a
+   press through, so that nothing on the screen is out of reach. */
+.feedback-point { position: fixed; inset: 0; z-index: 9; cursor: crosshair; }
+.feedback-point p {
+  position: absolute; bottom: calc(var(--space-4) + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: var(--space-3); white-space: nowrap; pointer-events: none;
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4); background: var(--color-surface); border: var(--border-width) solid var(--color-frame); border-radius: var(--radius-md); box-shadow: var(--shadow-md);
+}
+.feedback-point p button { pointer-events: auto; }
+.feedback-outline { position: fixed; pointer-events: none; outline: 2px solid var(--color-primary); outline-offset: 1px; border-radius: var(--radius-sm); }
 .feedback-sent {
   position: fixed; z-index: 9; top: calc(var(--touch-target) + var(--space-4) + env(safe-area-inset-top) + var(--space-2)); left: 50%; transform: translateX(-50%);
   padding: var(--space-2) var(--space-4); background: var(--color-surface); border: var(--border-width) solid var(--color-frame); border-radius: var(--radius-md); box-shadow: var(--shadow-md); white-space: nowrap;

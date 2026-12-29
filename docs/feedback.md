@@ -9,6 +9,11 @@ The button with a speech bubble is on the bar of every screen, over an open app 
 same, in the shell and inside an app's page. Type, press Send (or Ctrl or Cmd with Enter), and carry on. What was
 not sent stays in this browser until it is.
 
+"Point at something" in the box takes the next press anywhere on the screen, in an app's page or widget too, and adds
+what is there: its role, the words on it and a selector. The press does nothing else, so a button can be pointed at
+without being pressed. What somebody typed in a field is not read. Pointed at in an app's widget, the feedback is on
+that app.
+
 The box is the shell's, over everything, so it works whatever the app beneath does. An app's page can open it with
 `molten.feedback.open({ about })`, where `about` is up to 200 characters on what the person is looking at. The page
 does not learn what they write.
@@ -16,7 +21,8 @@ does not learn what they write.
 Each piece of feedback carries, without being asked: the forge, the screen, the app with its page, version and place
 (`at`), the size of the window, phone, tablet or computer, the browser, the theme, light or dark, the shell's build,
 and the commits that Molten and its kernel ran at. There is no screenshot: the shell cannot see into an app's
-sandboxed frame, so a picture would leave out what it is about.
+sandboxed frame, so a picture would leave out what it is about. A page that draws itself onto a canvas loses its styles
+and fonts, and the browser's own screen capture asks each time and is not there on a phone.
 
 ## Who reads it
 
@@ -28,7 +34,8 @@ It is written in a forge and read by
 
 The list is behind your name, under Feedback (`#/f/<forge>/-/feedback`): what is open and what is done, the way to
 where each was written, notes, Done and Reopen. The author can add notes and cannot say that it is done. The words
-and where they were written never change.
+and where they were written never change. How much is open is on the feedback button and in the menu, for those who
+may say that it is done.
 
 A policy sees one record at a time, so the steward keeps each record's `readers` in step with its forge's admins,
 which takes about a second after one of them comes or goes.

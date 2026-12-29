@@ -263,6 +263,8 @@ A page in a frame cannot reach past it, so the shell does a few things for it. T
 - `molten.keep(what)` and `await molten.kept()`: how the page was left, for this browser tab alone, up to 64 KB.
   Notes keeps what is typed and not yet saved, so a reload in the middle of a word loses nothing. A shell that
   takes less refuses, and Notes then keeps only what was typed since the last save.
+- `molten.feedback.open({ about })`, from a press, opens the box in which somebody says what is off or missing
+  ([feedback.md](feedback.md)). It is on every screen already, so a page needs it only to say what `about`.
 - `molten.navigate({ settings: true })` goes to the person's own settings, and
   `molten.navigate({ manage: true, section: "secrets" })` to a part of Manage (`"people"`, `"apps"`, `"look"`,
   `"secrets"`). Notify leads an admin to Secrets when a note went out with no key. A page only leads there:

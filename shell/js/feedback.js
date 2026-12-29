@@ -28,11 +28,15 @@ export function feedback(ui) {
 
   function shut() {
     if (!box.el) return;
+    box.unpoint?.();
     box.el.remove();
     box.el = null;
     box.back?.isConnected ? box.back.focus() : document.querySelector("[data-feedback]")?.focus();
     box.back = null;
   }
+
+  /** What was pointed at without the selector, which is for whoever looks for it in the code. */
+  const inShort = (element) => (element.includes(" (") ? element.slice(0, element.lastIndexOf(" (")) : element);
 
   /** Where it is about, in a few words. */
   const placed = (seen) => (seen.app ? `${seen.app_title}${seen.page_title ? `: ${seen.page_title}` : ""}` : { home: "the home screen", settings: "Settings", feedback: "this list", join: "the invite", claim: "setting up", nowhere: "this screen" }[seen.screen] ?? (seen.screen.startsWith("manage") ? "Manage" : "this screen"));
@@ -45,11 +49,18 @@ export function feedback(ui) {
     gone = setTimeout(() => said.remove(), 5000);
   }
 
-  function open(asked = {}) {
+  function write(asked = {}) {
     if (box.el || !ui.sys) return;
     ui.clear();
     // Where the person is now, whatever changes behind the box while they write.
-    const { forge, page_title, ...seen } = ui.where(asked);
+    const was_at = ui.where(asked);
+    const { forge } = was_at;
+    // What they pointed at, as `{ element, rect, from }`. In an app's page or widget, it is that app they mean.
+    let picked = null;
+    const seenNow = () => {
+      const { forge: _, page_title, ...seen } = picked?.from ? ui.where({ from: picked.from }) : was_at;
+      return { seen, page_title };
+    };
     const about = text(asked.about, 200);
     const was = draft();
     const id = was.id ?? ui.sys.newId();
@@ -57,10 +68,31 @@ export function feedback(ui) {
     const wrong = h("p", { class: "error", role: "alert", hidden: true });
     const words = h("textarea", { rows: 4, maxlength: MOST, required: true, "aria-label": "Your feedback", placeholder: "What is off, missing or good here?",
       oninput: () => keep(words.value.trim() ? { id, text: words.value } : null),
-      onkeydown: (event) => { if ((event.metaKey || event.ctrlKey) && event.key === "Enter") { event.preventDefault(); write.requestSubmit(); } } });
+      onkeydown: (event) => { if ((event.metaKey || event.ctrlKey) && event.key === "Enter") { event.preventDefault(); paper.requestSubmit(); } } });
     words.value = was.text ?? "";
     const send = h("button", { class: "primary" }, "Send");
-    const write = h("form", { onsubmit: async (event) => {
+    const place = h("span", { "data-feedback-place": true });
+    const chosen = h("div", { class: "row feedback-picked" });
+    const outline = h("div", { class: "feedback-outline", hidden: true });
+    const choose = (what) => {
+      picked = what;
+      const { seen, page_title } = seenNow();
+      place.textContent = placed({ ...seen, page_title });
+      frameOn(outline, picked?.rect);
+      chosen.replaceChildren(...(picked
+        ? [h("span", { class: "quiet grow", "data-feedback-element": true }, inShort(picked.element)), h("button", { type: "button", class: "plain", "aria-label": "Point at nothing", onclick: () => { choose(null); words.focus(); } }, "×")]
+        : [h("button", { type: "button", class: "plain", onclick: async () => {
+          const mine = box.el;
+          mine.hidden = true;
+          const what = await point();
+          if (box.el !== mine) return;
+          mine.hidden = false;
+          if (what) choose(what);
+          words.focus();
+        } }, "Point at something")]));
+    };
+    choose(null);
+    const paper = h("form", { onsubmit: async (event) => {
       event.preventDefault();
       if (!words.value.trim() || send.disabled) return;
       send.disabled = true;
@@ -69,7 +101,7 @@ export function feedback(ui) {
       try {
         await ui.sys.move("Feedback", id, "send", {
           forge: forge?.id ?? "", name: forge?.fields.names[me()] ?? "", text: words.value.trim(),
-          seen: { ...seen, forge_title: forge?.fields.title ?? "", about, element: "", browser: navigator.userAgent.slice(0, 300), shell: BUILD, width: innerWidth, height: innerHeight, device: device() },
+          seen: { ...seenNow().seen, forge_title: forge?.fields.title ?? "", about, element: picked?.element ?? "", browser: navigator.userAgent.slice(0, 300), shell: BUILD, width: innerWidth, height: innerHeight, device: device() },
         }).catch((error) => { if (error?.code !== "record_exists") throw error; /* the first try arrived, and its answer did not */ });
         keep(null);
         if (box.el === mine) shut();
@@ -80,9 +112,9 @@ export function feedback(ui) {
         send.disabled = false;
       }
     } },
-      h("header", null, h("h2", null, "Feedback on ", h("span", { "data-feedback-place": true }, placed({ ...seen, page_title }))), h("button", { type: "button", class: "plain", "aria-label": "Close", onclick: shut }, "×")),
+      h("header", null, h("h2", null, "Feedback on ", place), h("button", { type: "button", class: "plain", "aria-label": "Close", onclick: shut }, "×")),
       about && h("p", { class: "quiet", "data-feedback-about": true }, about),
-      words, wrong,
+      words, chosen, wrong,
       h("footer", null, h("p", { class: "hint grow" }, forge ? "The admins here and whoever runs this Molten read it, with where you are and what you see it on." : "Whoever runs this Molten reads it, with where you are and what you see it on."), send));
     box.el = h("div", { class: "feedback-away", "data-feedback-open": true,
       onpointerdown: (event) => { if (event.target === box.el) shut(); },
@@ -93,23 +125,91 @@ export function feedback(ui) {
         const stops = [...box.el.querySelectorAll("button:not([disabled]), textarea")];
         const [from, to] = event.shiftKey ? [stops[0], stops.at(-1)] : [stops.at(-1), stops[0]];
         if (document.activeElement === from) { event.preventDefault(); to.focus(); }
-      } }, h("div", { class: "feedback-box", role: "dialog", "aria-modal": "true", "aria-label": "Send feedback" }, write));
+      } }, outline, h("div", { class: "feedback-box", role: "dialog", "aria-modal": "true", "aria-label": "Send feedback" }, paper));
     document.body.append(box.el);
     words.focus();
     words.setSelectionRange(words.value.length, words.value.length);
   }
 
-  /** The button on every bar. */
+  // ---- Pointing at what it is about
+  //
+  // A sheet lies over the whole screen, so a press reaches neither the shell nor a page: a menu does not open, and
+  // nothing is done. What is under the press the shell finds itself, and in an app's frame, which it cannot see into,
+  // it asks the page's bridge.
+
+  const OURS = ".feedback-point, .feedback-away";
+  const questions = new Map(); // number -> what to do with the answer
+  let asked = 0;
+  const frameOn = (el, rect) => {
+    el.hidden = !rect;
+    if (rect) Object.assign(el.style, { left: `${rect.x}px`, top: `${rect.y}px`, width: `${rect.width}px`, height: `${rect.height}px` });
+  };
+
+  /** What is at a point of the screen, as `{ element, rect, from }`, or null. */
+  async function lookAt(x, y) {
+    const el = document.elementsFromPoint(x, y).find((one) => !one.closest(OURS));
+    if (el?.tagName !== "IFRAME") return MoltenBridge.pointed(x, y, OURS);
+    const box = el.getBoundingClientRect();
+    const [left, top] = [box.left + el.clientLeft, box.top + el.clientTop];
+    const n = ++asked;
+    const said = await new Promise((done) => {
+      questions.set(n, done);
+      setTimeout(done, 1000, null);
+      el.contentWindow?.postMessage({ molten: 1, point: { n, x: x - left, y: y - top } }, "*");
+    });
+    questions.delete(n);
+    if (!said) return null;
+    const { found, from } = said;
+    const [rx, ry, width, height] = ["x", "y", "width", "height"].map((k) => Number(found?.rect?.[k]) || 0);
+    // Only what shows of it through the frame is outlined, so a page draws on nothing but itself.
+    const [l, t] = [Math.max(left + rx, box.left), Math.max(top + ry, box.top)];
+    const rect = { x: l, y: t, width: Math.max(0, Math.min(left + rx + width, box.right) - l), height: Math.max(0, Math.min(top + ry + height, box.bottom) - t) };
+    return found ? { element: text(found.element, 400), rect, from } : { element: "", rect: null, from };
+  }
+  /** A page's answer to what is at a point of it. */
+  const pointed = (n, found, from) => questions.get(n)?.({ found, from });
+
+  /** Have the person press something, and answer with it, or null if they let it be. */
+  function point() {
+    return new Promise((done) => {
+      const outline = h("div", { class: "feedback-outline", hidden: true });
+      let looking = false;
+      const end = (what) => { box.unpoint = null; sheet.remove(); removeEventListener("keydown", keys, true); done(what); };
+      const keys = (event) => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); end(null); } };
+      const stop = h("button", { type: "button", onclick: (event) => { event.stopPropagation(); end(null); } }, "Never mind");
+      const sheet = h("div", { class: "feedback-point", "data-feedback-point": true,
+        onclick: async (event) => {
+          const what = await lookAt(event.clientX, event.clientY);
+          if (sheet.isConnected && what?.element) end(what);
+        },
+        onpointermove: async (event) => {
+          if (event.pointerType !== "mouse" || looking) return;
+          looking = true;
+          const what = await lookAt(event.clientX, event.clientY);
+          looking = false;
+          frameOn(outline, what?.rect);
+        },
+      }, outline, h("p", { role: "status" }, "Press what it is about.", stop));
+      box.unpoint = () => end(null);
+      addEventListener("keydown", keys, true);
+      document.body.append(sheet);
+      stop.focus();
+    });
+  }
+
+  /** The button on every bar, with how much is open for whoever may say that it is done. */
   function button() {
-    const el = h("button", { type: "button", class: "plain feedback-button", "data-feedback": true, "aria-label": "Send feedback", "aria-haspopup": "dialog", title: `Send feedback (${KEYS})`, onclick: () => open() });
+    const open = waiting();
+    const el = h("button", { type: "button", class: "plain feedback-button", "data-feedback": true, "aria-label": open > 0 ? `Send feedback, ${open} open` : "Send feedback", "aria-haspopup": "dialog", title: `Send feedback (${KEYS})`, onclick: () => write() });
     el.innerHTML = '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" d="M2 2.5h12v8.500H7.500L4 14v-3H2z"/></svg>';
+    if (open > 0) el.append(h("span", { class: "feedback-open", "aria-hidden": "true" }, open > 99 ? "99+" : String(open)));
     return el;
   }
 
   addEventListener("keydown", (event) => {
     if (!(event.metaKey || event.ctrlKey) || event.altKey || event.key !== "/" || event.defaultPrevented) return;
     event.preventDefault();
-    if (box.el) shut(); else open();
+    if (box.el) shut(); else write();
   });
   addEventListener("hashchange", () => {
     shut();
@@ -122,9 +222,14 @@ export function feedback(ui) {
   const list = { rows: null, tab: "Open" };
   function follow() {
     if (followed) return;
+    if (!ui.sys) return;
     followed = true;
     ui.sys.watch("Feedback", (rows) => { list.rows = rows.filter((r) => !r.pending); ui.render(); });
   }
+
+  const mayAct = (f) => f.readers.includes(me()) || state.mayFound;
+  /** How much is open that this person may say is done. */
+  const waiting = () => (list.rows ?? []).filter((r) => r.fields.status === "Open" && mayAct(r.fields)).length;
 
   /** The address of where it was written, for somebody who is in that forge, or null. */
   function placeOf({ forge: id, seen }) {
@@ -138,7 +243,7 @@ export function feedback(ui) {
   function item(here, { id, fields: f }) {
     const { seen } = f;
     const names = ui.forgeOf(f.forge)?.fields.names ?? {};
-    const mayAct = f.readers.includes(me()) || state.mayFound;
+    const may = mayAct(f);
     const to = placeOf(f);
     const place = placed({ ...seen, page_title: seen.page && ui.worded(seen.page) });
     const by = (n) => (names[n.by] ? `${names[n.by]}${n.agent ? `'s agent ${n.agent}` : ""}` : n.agent || (n.by === f.author ? f.name : "Whoever runs this Molten"));
@@ -147,14 +252,14 @@ export function feedback(ui) {
       h("p", { class: "words" }, f.text),
       h("p", { class: "quiet" }, `${names[f.author] ?? (f.name || "Somebody in no forge")}, ${when(f.created)}, on `, to ? h("a", { href: to, "data-feedback-way": true }, place) : place, f.forge !== here.id && seen.forge_title && ` in ${seen.forge_title}`),
       seen.about && h("p", { class: "quiet" }, "About: ", seen.about),
-      seen.element && h("p", { class: "quiet" }, "Picked: ", seen.element),
+      seen.element && h("p", { class: "quiet" }, "Pointing at: ", inShort(seen.element)),
       f.notes.length > 0 && h("ul", { class: "notes" }, f.notes.map((n) => h("li", null, h("p", { class: "words" }, n.text), h("p", { class: "quiet" }, `${by(n)}, ${when(n.at)}`)))),
       h("details", { class: "more" }, h("summary", null, "Seen on"),
-        h("p", { class: "quiet" }, [`${seen.device}, ${seen.width} × ${seen.height}`, `${seen.mode} (${seen.theme || "default"})`, seen.at && `at ${seen.at}`, seen.app && `${seen.app}, page version ${seen.page_version}`, f.molten && `Molten ${f.molten.slice(0, 8)}`, seen.shell && `shell ${seen.shell}`, f.kernel && `kernel ${f.kernel.slice(0, 8)}`, seen.browser].filter(Boolean).join(" · "))),
-      (mayAct || f.author === me()) && ui.form(({ note }) => note.trim() && ui.sys.move("Feedback", id, "note", { text: note.trim() }),
-        h("div", { class: "row" }, h("input", { name: "note", class: "grow", maxlength: 4000, "aria-label": "A note", placeholder: f.status === "Open" && mayAct ? "What came of it, if you like" : "A note" }),
+        h("p", { class: "quiet" }, [`${seen.device}, ${seen.width} × ${seen.height}`, `${seen.mode} (${seen.theme || "default"})`, seen.at && `at ${seen.at}`, seen.element, seen.app && `${seen.app}, page version ${seen.page_version}`, f.molten && `Molten ${f.molten.slice(0, 8)}`, seen.shell && `shell ${seen.shell}`, f.kernel && `kernel ${f.kernel.slice(0, 8)}`, seen.browser].filter(Boolean).join(" · "))),
+      (may || f.author === me()) && ui.form(({ note }) => note.trim() && ui.sys.move("Feedback", id, "note", { text: note.trim() }),
+        h("div", { class: "row" }, h("input", { name: "note", class: "grow", maxlength: 4000, "aria-label": "A note", placeholder: f.status === "Open" && may ? "What came of it, if you like" : "A note" }),
           h("button", null, "Add note"),
-          mayAct && (f.status === "Open"
+          may && (f.status === "Open"
             ? h("button", { type: "button", class: "primary", "aria-label": `Done: ${f.text.slice(0, 60)}`, onclick: (e) => { const note = written(e.target); const typed = e.target.form; ui.attempt(async () => { await ui.sys.move("Feedback", id, "done", note ? { note } : {}); typed.reset(); }, e.target); } }, "Done")
             : h("button", { type: "button", onclick: (e) => ui.attempt(() => ui.sys.move("Feedback", id, "reopen"), e.target) }, "Reopen")))));
   }
@@ -169,11 +274,11 @@ export function feedback(ui) {
     return h("main", { class: "home", "data-screen": "feedback" },
       h("div", { class: "row feedback-head" },
         h("div", { class: "segments", role: "group", "aria-label": "Which feedback" }, ["Open", "Done"].map((tab) => h("button", { type: "button", "aria-pressed": String(list.tab === tab), onclick: () => { list.tab = tab; ui.render(); } }, `${tab} (${of(tab).length})`))),
-        h("button", { type: "button", onclick: () => open() }, "Write some")),
+        h("button", { type: "button", onclick: () => write() }, "Write some")),
       list.rows === null ? h("p", { class: "quiet" }, "Reading…")
         : rows.length === 0 ? h("p", { class: "empty" }, list.tab === "Open" ? "Nothing is open. The button at the top of every screen is where to say something." : "Nothing is done yet.")
           : h("ul", { class: "feedback-list" }, rows.map((row) => item(forge, row))));
   }
 
-  return { open, shut, button, screenOf };
+  return { write, pointed, follow, waiting, shut, button, screenOf };
 }

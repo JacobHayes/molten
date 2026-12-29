@@ -764,7 +764,32 @@
     }, { passive: true });
   }
 
-  window.MoltenBridge = { create, randomId };
+  /**
+   * What is at a point of this document, for feedback to say: `{ element, rect }`, or null for nothing. `element` is
+   * its role, the words on it and a selector. What somebody typed in a field is not read. `skip` is what lies over it.
+   */
+  function pointed(x, y, skip = "") {
+    const hit = document.elementsFromPoint(x, y).find((el) => !skip || !el.closest(skip));
+    if (!hit) return null;
+    // Beside everything it is the page as a whole.
+    if (hit === document.documentElement || hit === document.body) return { element: "the page (body)", rect: { x: 0, y: 0, width: innerWidth, height: innerHeight } };
+    const el = hit.closest("button, a[href], summary, select, input, textarea, [role=button]") ?? hit.closest("svg") ?? hit;
+    const tag = el.tagName.toLowerCase();
+    const role = el.getAttribute("role") || { a: "link", img: "picture", svg: "picture", input: `${el.type} field`, textarea: "text field", select: "choice", p: "text", span: "text", div: "box", li: "line" }[tag] || (/^h[1-6]$/.test(tag) ? "heading" : tag);
+    const words = [el.getAttribute("aria-label"), el.getAttribute("alt"), el.getAttribute("placeholder"), el.labels?.[0]?.textContent, /^(input|textarea|select)$/.test(tag) ? "" : el.innerText]
+      .map((t) => (t ?? "").replace(/\s+/g, " ").trim()).find(Boolean) ?? "";
+    const path = [];
+    for (let up = el; up && up !== document.body && path.length < 5; up = up.parentElement) {
+      const mark = up.id ? `#${CSS.escape(up.id)}` : up.dataset?.testid ? `[data-testid="${CSS.escape(up.dataset.testid)}"]` : null;
+      const alike = [...(up.parentElement?.children ?? [])].filter((one) => one.tagName === up.tagName);
+      path.unshift(mark ?? `${up.tagName.toLowerCase()}${alike.length > 1 ? `:nth-of-type(${alike.indexOf(up) + 1})` : ""}`);
+      if (mark) break;
+    }
+    const { left, top, width, height } = el.getBoundingClientRect();
+    return { element: `${role}${words ? ` "${words.length > 80 ? `${words.slice(0, 79)}…` : words}"` : ""} (${path.join(" > ")})`.slice(0, 400), rect: { x: left, y: top, width, height } };
+  }
+
+  window.MoltenBridge = { create, randomId, pointed };
   if (window.parent !== window) {
     const looks = followTheme();
     const transport = frameTransport();
@@ -778,6 +803,11 @@
       if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== "k" || event.defaultPrevented) return;
       event.preventDefault();
       transport.call("go-to", {}).catch(() => {});
+    });
+    // While somebody points at what their feedback is about, the shell asks what is at that point of this page.
+    addEventListener("message", ({ source, data: m }) => {
+      if (source !== parent || m?.molten !== 1 || !m.point) return;
+      transport.call("feedback.pointed", { n: m.point.n, found: pointed(m.point.x, m.point.y) }).catch(() => {});
     });
     // And with / the box for feedback. A page that has the keys for something of its own keeps them.
     addEventListener("keydown", (event) => {

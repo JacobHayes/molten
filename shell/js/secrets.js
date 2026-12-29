@@ -9,16 +9,18 @@
 // it elsewhere. There is no way here to set a key without one: `setKey` is the only write, and it sends the pin.
 // Every call goes through the gateway as the person, so the app's own policy says whether they may.
 
+import { atGateway } from "../../system/address.mjs";
+
 const VERSION = "x-temper-vault-version";
 const FOR = "x-temper-vault-for";
 /** How long what was read about an app's keys is shown before it is read again. */
 const FRESH_MS = 20_000;
 
-/** app -> { at, loading, keys: [{ handle, version, for }] | null, refused, declared: Map<handle, { uses, ingress }> } */
+/** `<forge>/<app>` -> { at, loading, keys: [{ handle, version, for }] | null, refused, declared: Map<handle, { uses, ingress }> } */
 const known = new Map();
 
-async function call(ui, app, method, path, headers = {}, body) {
-  const answer = await fetch(`/api/automatons/${app}/${path}`, { method, headers: { Authorization: `Bearer ${await ui.tokenFor(app)}`, ...headers }, body });
+async function call(ui, forge, app, method, path, headers = {}, body) {
+  const answer = await fetch(`${atGateway(forge, app)}/${path}`, { method, headers: { Authorization: `Bearer ${await ui.tokenFor(forge, app)}`, ...headers }, body });
   const said = await answer.json().catch(() => null);
   if (!answer.ok) throw { status: answer.status, code: said?.code ?? "refused", why: said?.why ?? said?.error ?? `the node answered ${answer.status}` };
   return said;
@@ -70,14 +72,15 @@ export function declaredIn(source) {
 }
 
 /** Read an app's keys anew: what its source names, and the names and pins of those the node holds. */
-async function load(ui, app) {
-  const was = known.get(app) ?? { at: 0, keys: null, refused: null, declared: new Map() };
+async function load(ui, forge, app) {
+  const name = `${forge}/${app}`;
+  const was = known.get(name) ?? { at: 0, keys: null, refused: null, declared: new Map() };
   if (was.loading) return;
-  known.set(app, { ...was, loading: true });
+  known.set(name, { ...was, loading: true });
   const [described, versions, vault] = await Promise.all([
-    call(ui, app, "GET", "openapi").catch(() => null),
-    call(ui, app, "GET", "versions").catch(() => null),
-    call(ui, app, "GET", "vault").then((v) => ({ keys: Array.isArray(v?.keys) ? v.keys : [] }), (refused) => ({ refused })),
+    call(ui, forge, app, "GET", "openapi").catch(() => null),
+    call(ui, forge, app, "GET", "versions").catch(() => null),
+    call(ui, forge, app, "GET", "vault").then((v) => ({ keys: Array.isArray(v?.keys) ? v.keys : [] }), (refused) => ({ refused })),
   ]);
   const source = versions?.versions?.at(-1)?.source;
   const declared = typeof source === "string" ? declaredIn(source) : new Map();
@@ -89,7 +92,7 @@ async function load(ui, app) {
   }
   const now = { at: Date.now(), loading: false, declared, keys: vault.keys?.map((k) => ({ handle: String(k.handle), version: Number(k.version) || 0, for: String(k.for ?? "") })) ?? null, refused: vault.refused ?? null };
   const changed = JSON.stringify([was.keys, was.refused?.status, [...was.declared]]) !== JSON.stringify([now.keys, now.refused?.status, [...now.declared]]);
-  known.set(app, now);
+  known.set(name, now);
   if (changed || was.at === 0) ui.render();
 }
 
@@ -118,12 +121,12 @@ export async function setKey(ask, handle, uses, value) {
   throw { why: "The node did not pin the key to what was asked, so it was not kept." };
 }
 
-function keyRow(ui, app, handle, held, declared) {
+function keyRow(ui, forge, app, handle, held, declared) {
   const { h, form, attempt, state } = ui;
   const pinned = usesOf(held?.for);
   // A pin may name a module after `#`. The address before it is what the source's egress has to match.
   const fits = !held || !declared || declared.uses.length === 0 || declared.uses.some((use) => pinned.some((p) => p.split("#")[0] === use));
-  const open = `secret:${app}/${handle}`;
+  const open = `secret:${forge}/${app}/${handle}`;
   const showing = !held || state.shown.secret === open;
   const suggested = held?.for || declared?.uses.join(", ") || "";
   return h("li", { class: "stack", "data-secret": handle, "data-secret-state": !held ? "needed" : pinned.length === 0 ? "unpinned" : "set" },
@@ -132,8 +135,8 @@ function keyRow(ui, app, handle, held, declared) {
       !held ? h("span", { class: "badge warn" }, "Needed, not set") : pinned.length === 0 ? h("span", { class: "badge warn" }, "Set, goes anywhere") : h("span", { class: "badge good" }, "Set"),
       held && h("button", { class: "plain", type: "button", "aria-expanded": String(showing), "aria-label": `Replace ${handle}`, onclick: () => { state.shown.secret = showing ? null : open; ui.render(); } }, "Replace"),
       held && h("button", { class: "plain", type: "button", "aria-label": `Delete ${handle}`, onclick: (e) => confirm(`Delete ${handle}? What the app does with it stops working until it is set again.`) && attempt(async () => {
-        await call(ui, app, "DELETE", `vault/${handle}`, { [VERSION]: String(held.version) });
-        await load(ui, app);
+        await call(ui, forge, app, "DELETE", `vault/${handle}`, { [VERSION]: String(held.version) });
+        await load(ui, forge, app);
       }, e.target) }, "Delete")),
     held && pinned.length > 0 && h("p", { class: "quiet", "data-secret-for": held.for }, "Sent only to ", h("span", { class: "mono" }, pinned.join(", ")), "."),
     held && pinned.length === 0 && h("p", { class: "note" }, "This key was set without saying where it may go, so any version of the app may send it anywhere. Replace it to say where."),
@@ -144,10 +147,10 @@ function keyRow(ui, app, handle, held, declared) {
       const value = el.elements.value.value;
       el.elements.value.value = "";
       try {
-        await setKey((...asked) => call(ui, app, ...asked), handle, typed.uses, value);
+        await setKey((...asked) => call(ui, forge, app, ...asked), handle, typed.uses, value);
         state.shown.secret = null;
       } finally {
-        await load(ui, app).catch(() => {});
+        await load(ui, forge, app).catch(() => {});
       }
     },
     h("div", { class: "fields", "data-keep": open },
@@ -163,19 +166,20 @@ function keyRow(ui, app, handle, held, declared) {
 /** The keys of every app of a forge that names or holds one, for the forge's admins. */
 export function secrets(ui, forge) {
   const { h, state } = ui;
-  const apps = forge.fields.apps.filter((app) => { const c = state.catalog.get(app); return c && !c.missing && !c.building; });
-  for (const app of [...known.keys()]) if (!state.forges.some((f) => f.fields.apps.includes(app))) known.delete(app);
-  for (const app of apps) if (Date.now() - (known.get(app)?.at ?? 0) > FRESH_MS) load(ui, app).catch(() => {});
-  const withKeys = apps.map((app) => ({ app, ...known.get(app) })).filter((a) => a.declared && (a.declared.size > 0 || (a.keys?.length ?? 0) > 0));
+  const read = (app) => known.get(`${forge.id}/${app}`);
+  const apps = forge.fields.apps.filter((app) => { const c = ui.shows(forge, app); return c && !c.missing && !c.coming; });
+  for (const name of [...known.keys()]) if (!state.forges.some((f) => f.fields.apps.some((app) => `${f.id}/${app}` === name))) known.delete(name);
+  for (const app of apps) if (Date.now() - (read(app)?.at ?? 0) > FRESH_MS) load(ui, forge.id, app).catch(() => {});
+  const withKeys = apps.map((app) => ({ app, ...read(app) })).filter((a) => a.declared && (a.declared.size > 0 || (a.keys?.length ?? 0) > 0));
   return h("section", { class: "wide", "data-manage": "secrets" }, h("h3", null, "Secrets"),
     h("p", { class: "quiet" }, "Keys that apps here call outside services with. A key is kept where no page, person or agent reads it back. It goes only where you say."),
-    withKeys.length === 0 && h("p", { class: "quiet", "data-secrets": "none" }, apps.some((app) => !known.get(app)?.at) ? "Looking…" : "No app here uses a key."),
+    withKeys.length === 0 && h("p", { class: "quiet", "data-secrets": "none" }, apps.some((app) => !read(app)?.at) ? "Looking…" : "No app here uses a key."),
     withKeys.map(({ app, keys, refused, declared }) => {
       const handles = [...new Set([...declared.keys(), ...(keys ?? []).map((k) => k.handle)])].sort();
       return h("div", { class: "field", "data-secrets-app": app },
-        h("h4", { class: "label" }, ui.titled(app)),
+        h("h4", { class: "label" }, ui.titled(forge, app)),
         refused
           ? h("p", { class: "note" }, refused.status === 403 ? "Your role may not see or set this app's keys. Its policy has to let admins write_vault_key." : "This app's keys could not be read.")
-          : h("ul", null, handles.map((handle) => keyRow(ui, app, handle, keys.find((k) => k.handle === handle), declared.get(handle)))));
+          : h("ul", null, handles.map((handle) => keyRow(ui, forge.id, app, handle, keys.find((k) => k.handle === handle), declared.get(handle)))));
     }));
 }

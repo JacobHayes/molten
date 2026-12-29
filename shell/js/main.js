@@ -5,6 +5,7 @@
 //
 // It reads and changes Molten's own records the way any app's page does: through the bridge (`bridge.js`) and the
 // host behind it, with moves on the `molten_system` automaton. Nothing here is asked of a server of Molten's own.
+import { SYSTEM } from "../../system/address.mjs";
 import { BRIDGE, early } from "./built.js";
 import { feedback } from "./feedback.js";
 import { mountFrame, setLook } from "./frames.js";
@@ -39,9 +40,9 @@ const state = {
   service: null,
   /** The apps that a forge can have a copy of. */
   templates: [],
-  /** The themes that each app of the forge on screen keeps: app -> its Theme records. */
+  /** The themes that each app of the forge on screen keeps: `<forge>/<app>` -> its Theme records. */
   appThemes: new Map(),
-  /** The pages of each app in the forge on screen. */
+  /** What the apps of each forge that was on screen show: `<forge>/<app>` -> `{ coming, main, pages }` (`shows`). */
   catalog: new Map(),
   /** Who was heard in the forge on screen, and when. */
   here: new Map(),
@@ -53,8 +54,6 @@ const state = {
   runs: [],
   /** The links this person made to sign another device in, where the node lets them be read. */
   devices: [],
-  /** What the node says this person may do about a forge that not every Molten has: "forge|move|what" -> whether. */
-  mayAlso: new Map(),
   notice: null,
   /** Whether this person was ever seen in a forge, of which they may be in none now. */
   wasIn: false,
@@ -78,20 +77,10 @@ function h(tag, props, ...kids) {
 }
 
 const worded = (name) => name.replace(/[-_]+/g, " ").replace(/^./, (c) => c.toUpperCase());
-/** What an app is called. A forge's copy of a template is named `<template>_<forge id>`, and is called as the template is. */
-function titled(name) {
-  // A title an agent gave the app in its forge comes first.
-  for (const forge of state.forges) {
-    const given = forge.fields.titles?.[name];
-    if (typeof given === "string" && given) return given;
-  }
-  for (const forge of state.forges) {
-    if (!name.endsWith(`_${forge.id}`)) continue;
-    const template = name.slice(0, -forge.id.length - 1);
-    return state.templates.find((t) => t.id === template)?.fields.title || worded(template);
-  }
-  return worded(name);
-}
+/** What an app is called in its forge: by the title it was given there, or else by its name. */
+const titled = (forge, app) => forge.fields.titles?.[app] || worded(app);
+/** What an app of a forge shows, as far as it was looked at. `coming`: it is in the forge, and the node does not show it yet. */
+const shows = (forge, app) => state.catalog.get(`${forge.id}/${app}`);
 const count = (n) => Number(n).toLocaleString("en");
 const initials = (name) => name.trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() ?? "").join("") || "?";
 const words = (error) => error?.why ?? error?.message ?? "That did not work.";
@@ -332,19 +321,18 @@ async function lookAtApps() {
   const apps = forge?.fields.apps ?? [];
   let changed = false;
   await Promise.all(apps.map(async (app) => {
-    // Asked with the viewer's token for the app: a private app is there for the people of its forge alone. The
-    // node refuses whoever asks about an app that an agent is still building, or that has not been given its
-    // forge's list of people yet, which is a moment after it comes in.
-    const said = await host.request(app, "GET", "surfaces").catch((error) => (error.status === 404 ? { missing: true } : error.status === 403 ? { building: true } : null));
+    // Asked with the viewer's token for the app: a private app is there for the people of its forge alone, and one
+    // that was just brought back is given them again a moment after.
+    const said = await host.request(forge.id, app, "GET", "surfaces").catch((error) => (error.status === 404 || error.status === 403 ? { coming: true } : null));
     if (!said) return;
-    const now = { missing: !!said.missing, building: !!said.building, main: said.surface_version ?? 0, pages: said.pages ?? [] };
-    if (JSON.stringify(state.catalog.get(app)) === JSON.stringify(now)) return;
-    state.catalog.set(app, now);
+    const now = { coming: !!said.coming, main: said.surface_version ?? 0, pages: said.pages ?? [] };
+    if (JSON.stringify(shows(forge, app)) === JSON.stringify(now)) return;
+    state.catalog.set(`${forge.id}/${app}`, now);
     changed = true;
   }));
   // An app that is on its way is looked at again soon, a few times, and not only when the clock comes round.
   clearTimeout(sooner);
-  const coming = apps.some((app) => !state.catalog.get(app) || state.catalog.get(app).building);
+  const coming = apps.some((app) => shows(forge, app)?.coming !== false);
   looks = coming ? looks + 1 : 0;
   if (coming && looks < 12) sooner = setTimeout(lookAtApps, 600);
   if (changed) render();
@@ -416,10 +404,10 @@ const mounted = new Map(); // key -> { el, unmount }
 /** The apps of a forge that this person can open, with their pages, as a page is told them. */
 function openApps(forge) {
   return forge.fields.apps.flatMap((app) => {
-    const known = state.catalog.get(app);
-    if (!known || known.missing || known.building) return [];
-    const pages = [known.main > 0 && { name: null, title: titled(app), kind: "page" }, ...known.pages.map((p) => ({ name: p.name, title: p.title || worded(p.name), kind: p.kind }))].filter(Boolean);
-    return [{ name: app, title: titled(app), pages }];
+    const known = shows(forge, app);
+    if (!known || known.coming) return [];
+    const pages = [known.main > 0 && { name: null, title: titled(forge, app), kind: "page" }, ...known.pages.map((p) => ({ name: p.name, title: p.title || worded(p.name), kind: p.kind }))].filter(Boolean);
+    return [{ name: app, title: titled(forge, app), pages }];
   });
 }
 
@@ -439,7 +427,7 @@ function tellFrames() {
 }
 
 /** Models write an app's main page as `index`. It is that, unless the app has a page of that very name. */
-const mainIfIndex = (app, page) => (page === "index" && !state.catalog.get(app)?.pages.some((p) => p.name === "index") ? undefined : page);
+const mainIfIndex = (forge, app, page) => (page === "index" && !shows(forge, app)?.pages.some((p) => p.name === "index") ? undefined : page);
 
 function frameContext(forge, app, kind, page) {
   const current = () => forgeOf(forge.id) ?? forge;
@@ -483,7 +471,7 @@ function frameContext(forge, app, kind, page) {
         return go(at(now, section && Object.hasOwn(MANAGING, section) ? `${MANAGE}/${section}` : MANAGE));
       }
       if (to && !now.fields.apps.includes(to)) throw { status: 404, code: "no_such_app", why: "there is no such app in this forge" };
-      go(to ? pageAt(now, to, mainIfIndex(to, named), where) : at(now));
+      go(to ? pageAt(now, to, mainIfIndex(now, to, named), where) : at(now));
     },
     // A page says where the person now is in it. That is a step in the browser's history, so Back undoes it.
     setAt: (where, replace) => {
@@ -518,12 +506,13 @@ function frameContext(forge, app, kind, page) {
       const now = current();
       const ref = `${app}/${id}`;
       if (wide && !isAdmin(now)) throw { status: 403, code: "not_allowed", why: "Only an admin picks the theme of a forge." };
-      const read = await host.request(app, "GET", `tdata/Theme('${encodeURIComponent(id)}')`).catch(() => null);
+      const read = await host.request(forge.id, app, "GET", `tdata/Theme('${encodeURIComponent(id)}')`).catch(() => null);
       const [kept] = keptThemes(read?.fields ? [{ id, fields: read.fields }] : []);
       if (!kept) throw { status: 404, code: "no_such_theme", why: "This app keeps no theme of that id." };
-      if (wide && !confirm(`Make "${kept.fields.title}" the theme of ${now.fields.title}?\n\nEveryone here sees it, unless they picked one for themselves. ${titled(app)} asks for this.`)) throw { status: 403, code: "not_worn", why: "You did not change the forge's theme." };
+      if (wide && !confirm(`Make "${kept.fields.title}" the theme of ${now.fields.title}?\n\nEveryone here sees it, unless they picked one for themselves. ${titled(now, app)} asks for this.`)) throw { status: 403, code: "not_worn", why: "You did not change the forge's theme." };
       // The theme is known here before the move is answered, so that it is on the screen with the answer.
-      if (!state.appThemes.get(app)?.some((t) => t.id === id && t.fields.tokens === kept.fields.tokens)) state.appThemes.set(app, [...(state.appThemes.get(app) ?? []).filter((t) => t.id !== id), kept].sort((a, b) => a.id.localeCompare(b.id)));
+      const themes = state.appThemes.get(`${forge.id}/${app}`) ?? [];
+      if (!themes.some((t) => t.id === id && t.fields.tokens === kept.fields.tokens)) state.appThemes.set(`${forge.id}/${app}`, [...themes.filter((t) => t.id !== id), kept].sort((a, b) => a.id.localeCompare(b.id)));
       if (wide) await sys.move("Forge", now.id, "set_theme", { theme: ref });
       else await sys.move("Forge", now.id, "look", { theme: ref, mode: now.fields.looks?.[me()]?.mode ?? "system" });
       render();
@@ -533,12 +522,12 @@ function frameContext(forge, app, kind, page) {
     // then given as themselves. With no page named it is the app's widget, or else its main page.
     // `main` asks for the main page even of an app that has a widget, and the page `index` is the main page too.
     embed: ({ app: to, page: asked, main }) => {
-      const known = (forgeOf(forge.id) ?? forge).fields.apps.includes(to) ? state.catalog.get(to) : null;
-      const page = mainIfIndex(to, asked);
+      const known = (forgeOf(forge.id) ?? forge).fields.apps.includes(to) ? shows(forge, to) : null;
+      const page = mainIfIndex(forge, to, asked);
       const whole = known?.main ? { kind: "page" } : null;
-      const found = !known || known.building || known.missing ? null : page ? known.pages.find((p) => p.name === page) : main || asked === "index" ? whole : known.pages.find((p) => p.kind === "widget") ?? whole;
+      const found = !known || known.coming ? null : page ? known.pages.find((p) => p.name === page) : main || asked === "index" ? whole : known.pages.find((p) => p.kind === "widget") ?? whole;
       if (!found) throw { status: 404, code: "no_such_page", why: "this forge has no such page" };
-      return { ctx: frameContext(forge, to, "embed", found.name), page: found.name, kind: found.kind, title: found.title || titled(to) };
+      return { ctx: frameContext(forge, to, "embed", found.name), page: found.name, kind: found.kind, title: found.title || titled(forge, to) };
     },
     hello: async () => {
       const now = place.who();
@@ -636,8 +625,8 @@ function themeChoices(forge) {
   const { apps } = forge.fields;
   return [
     ...Object.entries(BUILT_IN).map(([ref, theme]) => ({ ref, title: theme.title })),
-    ...Object.entries(forge.fields.themes ?? {}).map(([id, t]) => ({ ref: `molten_system/${id}`, title: t.title, kept: { id, by: t.by } })),
-    ...apps.flatMap((app) => (state.appThemes.get(app) ?? []).map((t) => ({ ref: `${app}/${t.id}`, title: `${t.fields.title} (${titled(app)})` }))),
+    ...Object.entries(forge.fields.themes ?? {}).map(([id, t]) => ({ ref: `${SYSTEM}/${id}`, title: t.title, kept: { id, by: t.by } })),
+    ...apps.flatMap((app) => (state.appThemes.get(`${forge.id}/${app}`) ?? []).map((t) => ({ ref: `${app}/${t.id}`, title: `${t.fields.title} (${titled(forge, app)})` }))),
   ];
 }
 
@@ -647,11 +636,11 @@ function themeNamed(ref, forge) {
   if (Object.hasOwn(BUILT_IN, ref)) return { ref, title: BUILT_IN[ref].title, source: BUILT_IN[ref] };
   const cut = ref.indexOf("/");
   const [app, id] = [ref.slice(0, cut), ref.slice(cut + 1)];
-  if (app === "molten_system") {
+  if (app === SYSTEM) {
     const kept = Object.hasOwn(forge.fields.themes ?? {}, id) ? forge.fields.themes[id] : null;
     return kept ? { ref, title: kept.title, source: kept.tokens } : null;
   }
-  const row = forge.fields.apps.includes(app) && state.appThemes.get(app)?.find((t) => t.id === id);
+  const row = forge.fields.apps.includes(app) && state.appThemes.get(`${forge.id}/${app}`)?.find((t) => t.id === id);
   return row ? { ref, title: row.fields.title, source: row.fields.tokens } : null;
 }
 
@@ -681,7 +670,7 @@ function wear({ mode, compiled }) {
 const keptThemes = (rows) => rows.filter((t) => t.fields?.status === "Kept" && typeof t.fields.title === "string" && typeof t.fields.tokens === "string")
   .map((t) => ({ id: t.id, fields: { title: t.fields.title.slice(0, 60), tokens: t.fields.tokens } })).sort((a, b) => a.id.localeCompare(b.id));
 
-const worn = new Map(); // app -> stop(): the apps whose Theme records this person is wearing one of
+const worn = new Map(); // `<forge>/<app>` -> stop(): the apps whose Theme records this person is wearing one of
 
 /**
  * A theme that is worn from an app's records (the person's own pick, or the forge's) is followed, so that it is on
@@ -690,18 +679,18 @@ const worn = new Map(); // app -> stop(): the apps whose Theme records this pers
 function followWorn(forge) {
   const apps = new Set([forge?.fields.looks?.[me()]?.theme, forge?.fields.theme].flatMap((ref) => {
     const app = typeof ref === "string" && ref.includes("/") ? ref.slice(0, ref.indexOf("/")) : "";
-    return app && app !== "molten_system" && forge.fields.apps.includes(app) ? [app] : [];
+    return app && app !== SYSTEM && forge.fields.apps.includes(app) ? [`${forge.id}/${app}`] : [];
   }));
-  for (const [app, stop] of worn) if (!apps.has(app)) stop(), worn.delete(app);
-  for (const app of apps) {
-    if (worn.has(app)) continue;
+  for (const [name, stop] of worn) if (!apps.has(name)) stop(), worn.delete(name);
+  for (const name of apps) {
+    if (worn.has(name)) continue;
     const rows = new Map();
-    worn.set(app, host.follow(app, "Theme", (changed, gone = []) => {
+    worn.set(name, host.follow(...name.split("/"), "Theme", (changed, gone = []) => {
       for (const id of gone) rows.delete(id);
       for (const row of changed) rows.set(row.id, row);
       const themes = keptThemes([...rows.values()]);
-      if (JSON.stringify(state.appThemes.get(app)) === JSON.stringify(themes)) return;
-      state.appThemes.set(app, themes);
+      if (JSON.stringify(state.appThemes.get(name)) === JSON.stringify(themes)) return;
+      state.appThemes.set(name, themes);
       render();
     }));
   }
@@ -739,18 +728,19 @@ async function lookAtThemes(again = false) {
   const forge = currentForge(route());
   if (!picking || !forge || !state.loaded) return;
   let changed = false;
-  for (const app of state.appThemes.keys()) if (!forge.fields.apps.includes(app)) changed = state.appThemes.delete(app) || changed;
-  await Promise.all(forge.fields.apps.map(async (app) => {
-    if (state.appThemes.has(app) && !again) return;
-    const known = state.catalog.get(app);
-    if (!known || known.missing || known.building) return;
+  const here = new Map(forge.fields.apps.map((app) => [`${forge.id}/${app}`, app]));
+  for (const name of state.appThemes.keys()) if (!here.has(name)) changed = state.appThemes.delete(name) || changed;
+  await Promise.all([...here].map(async ([name, app]) => {
+    if (state.appThemes.has(name) && !again) return;
+    const known = shows(forge, app);
+    if (!known || known.coming) return;
     // Most apps keep no themes. What an app's records are called is asked first, so that none is asked for records
     // it does not have.
-    const described = await host.request(app, "GET", "openapi").catch(() => null);
-    const rows = described?.paths?.["/tdata/Theme"] ? await door(app).call("list", { record: "Theme", query: { top: 50 } }).catch(() => []) : [];
+    const described = await host.request(forge.id, app, "GET", "openapi").catch(() => null);
+    const rows = described?.paths?.["/tdata/Theme"] ? await door(forge, app).call("list", { record: "Theme", query: { top: 50 } }).catch(() => []) : [];
     const themes = keptThemes(rows);
-    if (JSON.stringify(state.appThemes.get(app)) === JSON.stringify(themes)) return;
-    state.appThemes.set(app, themes);
+    if (JSON.stringify(state.appThemes.get(name)) === JSON.stringify(themes)) return;
+    state.appThemes.set(name, themes);
     changed = true;
   }));
   if (!changed) return;
@@ -904,11 +894,11 @@ function widgetTiles(forge) {
   const elsewhere = inSlots(forge);
   for (const app of forge.fields.apps) {
     // A page that fills a slot is on the screen already, and is no tile as well.
-    for (const page of state.catalog.get(app)?.pages.filter((p) => p.kind === "widget" && !elsewhere.has(`${app}/${p.name}`)) ?? []) {
+    for (const page of shows(forge, app)?.pages.filter((p) => p.kind === "widget" && !elsewhere.has(`${app}/${p.name}`)) ?? []) {
       wanted.push({
         key: `${app}|${page.name}|${page.version}|${forge.fields.members[me()]}`,
         make: () => h("article", { class: "tile card", "data-widget": `${app}/${page.name}` },
-          h("header", null, h("h3", null, page.title || worded(page.name)), h("a", { href: at(forge, `/${app}`) }, titled(app), " →"))),
+          h("header", null, h("h3", null, page.title || worded(page.name)), h("a", { href: at(forge, `/${app}`) }, titled(forge, app), " →"))),
         mount: (el) => mountFrame(el, host, frameContext(forge, app, "widget", page.name), {
           page: page.name, title: page.title || page.name,
           onResize: (height) => { el.querySelector("iframe").style.height = `${height}px`; },
@@ -921,7 +911,7 @@ function widgetTiles(forge) {
 
 /** The pages of an app that are opened by themselves: not the ones that fill a slot. */
 function pagesOf(forge, app) {
-  const known = state.catalog.get(app);
+  const known = shows(forge, app);
   const elsewhere = inSlots(forge);
   return {
     known,
@@ -935,17 +925,16 @@ function appTiles(forge) {
   return forge.fields.apps.map((app) => {
     const { known, main, pages, fills } = pagesOf(forge, app);
     // An app that is on the screen in a slot, and has nothing else to open, is no tile as well.
-    if (known && !known.missing && !known.building && !main && pages.length === 0 && fills.length > 0) return null;
+    if (known && !known.coming && !main && pages.length === 0 && fills.length > 0) return null;
     const waits = state.badges.get(`${forge.id}/${app}`) ?? 0;
     // The whole tile opens the app: its Open link is stretched over it, and the other pages lie on top.
     return h("article", { class: "tile app card", "data-app": app },
-      h("h3", null, titled(app), waits > 0 && h("span", { class: "count", "data-badge": waits, "aria-label": `${waits} waiting` }, String(waits))),
-      known?.missing && h("p", { class: "quiet" }, "This app is not running on the node."),
-      known?.building && h("p", { class: "quiet" }, "Being built…"),
+      h("h3", null, titled(forge, app), waits > 0 && h("span", { class: "count", "data-badge": waits, "aria-label": `${waits} waiting` }, String(waits))),
+      known?.coming && h("p", { class: "quiet" }, "On its way…"),
       h("div", { class: "pages" },
         main && h("a", { class: "button whole", href: at(forge, `/${app}`) }, "Open"),
         pages.map((p) => h("a", { class: "button", href: at(forge, `/${app}/${p.name}`) }, p.title || worded(p.name))),
-        known && !known.missing && !known.building && !main && pages.length === 0
+        known && !known.coming && !main && pages.length === 0
           && h("span", { class: "quiet" }, "No page yet")));
   }).filter(Boolean);
 }
@@ -957,12 +946,12 @@ function appTiles(forge) {
 function waitingTile(forge) {
   const filled = slotOf(forge, "inbox");
   if (!filled?.page || (state.badges.get(`${forge.id}/${filled.app}`) ?? 0) === 0) return [];
-  const page = state.catalog.get(filled.app).pages.find((p) => p.name === filled.page);
+  const page = shows(forge, filled.app).pages.find((p) => p.name === filled.page);
   if (page.kind !== "widget") return [];
   return [{
     key: `waiting|${filled.app}|${page.name}|${page.version}|${forge.fields.members[me()]}`,
     make: () => h("article", { class: "tile card", "data-home-inbox": `${filled.app}/${page.name}` },
-      h("header", null, h("h3", null, page.title || "Waiting for you"), h("a", { href: at(forge, `/${filled.app}`) }, titled(filled.app), " →"))),
+      h("header", null, h("h3", null, page.title || "Waiting for you"), h("a", { href: at(forge, `/${filled.app}`) }, titled(forge, filled.app), " →"))),
     mount: (el) => mountFrame(el, host, frameContext(forge, filled.app, "widget", page.name), {
       page: page.name, title: page.title || "Waiting for you",
       onResize: (height) => { el.querySelector("iframe").style.height = `${height}px`; },
@@ -984,13 +973,13 @@ function firstSteps(forge) {
   const asks = slotOf(forge, "ask");
   const pays = connectionFor(state.connections, forge, me());
   // The steward gives a new forge the Agent app. Installing one is having another.
-  const own = apps.filter((app) => app !== `agent_${forge.id}`);
+  const own = apps.filter((app) => app !== "agent");
   const steps = [
     { id: "model", title: "Connect a model", done: !!pays,
       say: pays ? `${pays.fields.title} pays for what you ask here.` : "The agent needs one to think with: a key from Anthropic or OpenAI, or a program on this machine.",
       act: h("a", { class: "button", href: at(forge, SETTINGS) }, "Connect") },
     { id: "app", title: "Install an app", done: own.length > 0,
-      say: own.length > 0 ? `${forge.fields.title} has ${own.slice(0, 3).map(titled).join(", ")}${own.length > 3 ? " and more" : ""}.` : Object.keys(wanted).length > 0 ? "One is on its way." : "Tasks, notes, files, polls: pick what this forge is for.",
+      say: own.length > 0 ? `${forge.fields.title} has ${own.slice(0, 3).map((app) => titled(forge, app)).join(", ")}${own.length > 3 ? " and more" : ""}.` : Object.keys(wanted).length > 0 ? "One is on its way." : "Tasks, notes, files, polls: pick what this forge is for.",
       act: h("a", { class: "button", href: at(forge, `${MANAGE}/apps`) }, "See the apps") },
     { id: "invite", title: "Invite somebody", done: Object.keys(members).length > 1,
       say: Object.keys(members).length > 1 ? `${Object.keys(members).length} people are here.` : Object.keys(invites).length > 0 ? "A link is made. It is done when they have opened it." : "A link lets one person in. No account is needed.",
@@ -1064,7 +1053,7 @@ function homeScreen(forge) {
 // ---- Your own settings in a forge: provider connections, and agents of your own
 
 /** What `models.js` draws with. */
-const ui = { h, form, attempt, state, me, isAdmin, titled, tokenFor: (app) => session.tokenFor(app), render: () => render(), get sys() { return sys; } };
+const ui = { h, form, attempt, state, me, isAdmin, titled, shows, tokenFor: (forge, app) => session.tokenFor(forge, app), render: () => render(), get sys() { return sys; } };
 
 /**
  * Where an agent that runs somewhere else reaches Molten, and what it is told to send. This is the one place that
@@ -1081,7 +1070,7 @@ const wideWords = (whose, they) => `use and change every app here as ${whose}, t
 /** Give an agent that runs somewhere else a key to this forge's apps, with the role its person has. */
 function connect(forge) {
   const given = state.shown.key?.forge === forge.id && state.shown.key;
-  const apps = forge.fields.apps.filter((app) => !state.catalog.get(app)?.building).slice(0, 16);
+  const apps = forge.fields.apps.filter((app) => !shows(forge, app)?.coming).slice(0, 16);
   // A key that an admin ended is out of its person's sight, which no socket tells. The forge's own list does.
   const keys = state.keys.filter((k) => k.fields.forge === forge.id && k.fields.status === "Live" && (!k.fields.wide || forge.fields.keys?.[k.id]));
   const address = outside.address();
@@ -1118,7 +1107,7 @@ function connect(forge) {
       h("span", { class: "quiet" }, `For the whole forge: this agent can ${wideWords("you", "you are")}. An admin of ${forge.fields.title} approves it first.`))),
     given && [
       h("h4", { class: "label", "data-key-shown": given.id }, `The key of ${given.name}`),
-      h("p", null, given.wide ? "The agent sends the key as its Bearer token with each POST to the address. Among its tools it finds Molten's own guide to building apps here." : "This is shown once. The agent sends the key as its Bearer token with each POST to the address."),
+      h("p", null, given.wide ? "The agent sends the key as its Bearer token with each POST to the address. It reaches every app of this forge, and builds a new one with one call. Among its tools it finds Molten's own guide to building apps here." : "This is shown once. The agent sends the key as its Bearer token with each POST to the address."),
       h("label", null, "Address", linkField(address)),
       h("label", { "data-secret": "" }, "Key", linkField(given.key)),
       h("label", null, "For an MCP client's settings", h("textarea", { class: "snippet", readonly: true, rows: 10, "aria-label": "MCP settings", onfocus: (e) => e.target.select() }, config)),
@@ -1152,81 +1141,60 @@ function settingsScreen(forge) {
 
 // ---- Managing a forge, for its admins
 
-/** Whether an app has an agent of its own to trust: its template says, where templates say that at all. */
-function hasAgent(app, forge) {
-  const template = app.endsWith(`_${forge.id}`) && state.templates.find((t) => t.id === app.slice(0, -forge.id.length - 1));
-  // An app that came from no template, or from a Molten whose templates do not say, may have one.
-  return typeof template?.fields?.agent === "boolean" ? template.fields.agent : true;
-}
+/** Whether an app has an agent of its own to trust, which its template says. One that came from no template may have one. */
+const hasAgent = (app) => state.templates.find((t) => t.id === app)?.fields.agent !== false;
 
-/** What the node lets this person do in a forge, of the moves that not every Molten has: asked once, and kept. */
-const mayAlso = (forge, move, what = "") => state.mayAlso.get(`${forge.id}|${move}|${what}`) === true;
-
-async function lookAtManage() {
+function lookAtManage() {
   const r = route();
   const forge = currentForge(r);
-  if (r.screen !== "manage" || !forge || !isAdmin(forge)) return;
-  pickThemes();
-  const asked = [{ move: "retitle", what: "", input: { title: forge.fields.title } }, ...forge.fields.offered.map((app) => ({ move: "withdraw", what: app, input: { app } }))]
-    .filter((a) => !state.mayAlso.has(`${forge.id}|${a.move}|${a.what}`));
-  if (asked.length === 0) return;
-  // A node that does not know a move says no to it, or refuses the question: either way it is not offered.
-  const said = await sys.can(asked.map((a) => ({ record: "Forge", id: forge.id, move: a.move, input: a.input }))).catch(() => asked.map(() => ({ allowed: false })));
-  asked.forEach((a, i) => state.mayAlso.set(`${forge.id}|${a.move}|${a.what}`, said[i]?.allowed === true));
-  render();
+  if (r.screen === "manage" && forge && isAdmin(forge)) pickThemes();
 }
 
-/** What a forge is called, for its admins to change. Only where the node has a move for it. */
+/** What a forge is called, for its admins to change. */
 function forgeName(forge) {
-  if (!mayAlso(forge, "retitle")) return null;
   return h("section", { "data-manage": "name", "data-keep": "name" }, h("h3", null, "Name"),
     form(({ title }) => sys.move("Forge", forge.id, "retitle", { title: title.trim() }),
       h("div", { class: "row" }, h("label", { class: "grow" }, "What this forge is called", h("input", { name: "title", required: true, maxlength: 60, value: forge.fields.title })), h("button", null, "Rename"))));
 }
 
 function appsOf(forge) {
-  const { apps, offered, adding, refused, refused_why: why, wide = [], used = {} } = forge.fields;
-  const trusted = apps.filter((app) => wide.includes(app) || hasAgent(app, forge));
+  const { apps, away: gone, wide = [], used = {} } = forge.fields;
+  const trusted = apps.filter((app) => wide.includes(app) || hasAgent(app));
   return h("section", { "data-manage": "apps", "data-keep": "apps" }, h("h3", null, "Apps"),
-    apps.length + offered.length === 0 && h("p", { class: "quiet" }, "There is none yet. Install one, or ask an agent to build one: it lands here by itself."),
-    adding && h("p", { class: "quiet" }, `Adding ${titled(adding)}…`),
-    // The node says why in its own words.
-    refused && h("p", { class: "error", "data-refused": refused }, `${titled(refused)} was not added. ${why || "It belongs to another forge."}`),
+    apps.length + gone.length === 0 && h("p", { class: "quiet" }, "There is none yet. Install one, or ask an agent to build one: it lands here by itself."),
     trusted.length > 0 && h("p", { class: "hint" }, "An agent that acts forge-wide may use and change every app here, and build new ones, as whoever asks it."),
     h("ul", null,
       apps.map((app) => h("li", { class: "stack", "data-app-row": app, "data-wide": wide.includes(app) },
         h("div", { class: "row" },
-          h("span", { class: "grow" }, titled(app)),
+          h("span", { class: "grow" }, titled(forge, app)),
           used[app] > 0 && h("span", { class: "quiet num", "data-used": used[app] }, `${count(used[app])} tokens`),
-          h("button", { class: "plain", "aria-label": `Remove ${titled(app)}`, onclick: (e) => attempt(() => sys.move("Forge", forge.id, "remove_app", { app }), e.target) }, "Remove")),
+          h("button", { class: "plain", "aria-label": `Put away ${titled(forge, app)}`, onclick: (e) => attempt(() => sys.move("Forge", forge.id, "put_away", { app }), e.target) }, "Put away")),
         trusted.includes(app) && h("label", { class: "check" },
-          h("input", { type: "checkbox", checked: wide.includes(app), "aria-label": `Let the agent of ${titled(app)} act in every app of this forge`, onchange: (e) => attempt(() => sys.move("Forge", forge.id, "trust", { app, wide: e.target.checked })) }),
-          h("span", { class: "quiet" }, "Its agent acts forge-wide")))),
-      offered.map((app) => h("li", { "data-offered": app }, h("span", { class: "quiet" }, titled(app), ", not in this forge"),
-        h("span", { class: "row" },
-          h("button", { disabled: adding !== null, "aria-label": `Add ${titled(app)}`, onclick: (e) => attempt(() => sys.move("Forge", forge.id, "add_app", { app }), e.target) }, "Add"),
-          // A name that was offered by mistake is taken back, where the node has a move for that.
-          mayAlso(forge, "withdraw", app) && h("button", { class: "plain", "aria-label": `Take ${titled(app)} off this list`, onclick: (e) => attempt(() => sys.move("Forge", forge.id, "withdraw", { app }), e.target) }, "Not this one"))))),
-    // Whoever owns the install may name an app that an agent of their own deployed. Nobody else names one.
-    state.mayFound && form(({ app }) => sys.move("Forge", forge.id, "offer", { app: app.trim() }),
-      h("div", { class: "row" }, h("label", { class: "grow" }, "An app deployed from outside, by name", h("input", { name: "app", required: true, maxlength: 64, pattern: "[a-z][a-z0-9_\\-]*", title: "The app's name as it was deployed: small letters, digits, _ and -, with a letter first", autocapitalize: "none", spellcheck: "false" })), h("button", null, "Offer"))));
+          h("input", { type: "checkbox", checked: wide.includes(app), "aria-label": `Let the agent of ${titled(forge, app)} act in every app of this forge`, onchange: (e) => attempt(() => sys.move("Forge", forge.id, "trust", { app, wide: e.target.checked })) }),
+          h("span", { class: "quiet" }, "Its agent acts forge-wide"))))),
+    gone.length > 0 && [
+      h("h4", { class: "label" }, "Put away"),
+      h("p", { class: "hint" }, "Nobody can open or use these. What is in them is kept, and is there again when you bring one back."),
+      h("ul", null, gone.map((app) => h("li", { "data-away": app }, h("span", { class: "quiet" }, titled(forge, app)),
+        h("button", { "aria-label": `Bring back ${titled(forge, app)}`, onclick: (e) => attempt(() => sys.move("Forge", forge.id, "bring_back", { app }), e.target) }, "Bring back"))))]);
 }
 
 /** The apps that a forge can have a copy of, and the copies that are on their way. */
 function catalogOf(forge) {
-  const { apps, wanted = {} } = forge.fields;
+  const { apps, away: gone, trouble, wanted = {} } = forge.fields;
   const templates = state.templates.filter((t) => t.fields.title).sort((a, b) => a.fields.title.localeCompare(b.fields.title));
   const unlisted = Object.keys(wanted).filter((id) => !templates.some((t) => t.id === id));
   return h("section", { class: "wide", "data-manage": "catalog" }, h("h3", null, "Install an app"),
     templates.length + unlisted.length === 0 && h("p", { class: "quiet" }, "This install has no apps to offer yet."),
+    trouble && h("p", { class: "error", role: "alert", "data-trouble": true }, trouble),
     h("ul", null,
       templates.map((t) => {
-        const has = apps.includes(`${t.id}_${forge.id}`);
+        const has = apps.includes(t.id) || gone.includes(t.id);
         const coming = Object.hasOwn(wanted, t.id);
         return h("li", { class: "stack", "data-template": t.id, "data-state": has ? "installed" : coming ? "wanted" : "offered", "data-keep": `template-${t.id}` },
           h("div", { class: "row" },
             h("strong", { class: "grow" }, t.fields.title),
-            has && h("span", { class: "badge good" }, "Installed"),
+            has && h("span", { class: apps.includes(t.id) ? "badge good" : "badge" }, apps.includes(t.id) ? "Installed" : "Put away"),
             coming && h("span", { class: "badge ring" }, "Being installed")),
           t.fields.summary && h("p", { class: "quiet" }, t.fields.summary),
           !has && !coming && form(() => sys.move("Forge", forge.id, "install", { template: t.id, wide: t.fields.wide === true }),
@@ -1242,11 +1210,11 @@ function catalogOf(forge) {
 /** What fills each slot of the shell here: a page of one of the forge's apps, or nothing. */
 function slotsOf(forge) {
   const choices = forge.fields.apps.flatMap((app) => {
-    const known = state.catalog.get(app);
-    if (!known || known.missing || known.building) return [];
+    const known = shows(forge, app);
+    if (!known || known.coming) return [];
     return [
-      known.main > 0 && { value: app, title: titled(app) },
-      ...known.pages.map((p) => ({ value: `${app}/${p.name}`, title: `${titled(app)}: ${p.title || worded(p.name)}` })),
+      known.main > 0 && { value: app, title: titled(forge, app) },
+      ...known.pages.map((p) => ({ value: `${app}/${p.name}`, title: `${titled(forge, app)}: ${p.title || worded(p.name)}` })),
     ].filter(Boolean);
   });
   return h("section", { "data-manage": "slots", "data-keep": "slots" }, h("h3", null, "What fills the shell"),
@@ -1257,7 +1225,7 @@ function slotsOf(forge) {
         h("select", { "data-slot-pick": slot, onchange: (e) => attempt(() => sys.move("Forge", forge.id, "fill", { slot, with: e.target.value })) },
           h("option", { value: "", selected: now === "" }, "Nothing"),
           choices.map((c) => h("option", { value: c.value, selected: c.value === now }, c.title)),
-          now !== "" && !choices.some((c) => c.value === now) && h("option", { value: now, selected: true }, `${titled(now.split("/")[0])} (not there now)`))),
+          now !== "" && !choices.some((c) => c.value === now) && h("option", { value: now, selected: true }, `${titled(forge, now.split("/")[0])} (not there now)`))),
         h("p", { class: "hint" }, where));
     }));
 }
@@ -1318,7 +1286,7 @@ function manageScreen(forge, r) {
     apps: () => [
       h("div", { class: "manage-body" }, catalogOf(forge)),
       h("div", { class: "manage-cols" }, h("div", { class: "manage-body" }, appsOf(forge)), h("div", { class: "manage-body" }, slotsOf(forge)))],
-    look: () => h("div", { class: "manage-cols" }, h("div", { class: "manage-body" }, forgeLook(forge)), forgeName(forge) && h("div", { class: "manage-body" }, forgeName(forge))),
+    look: () => h("div", { class: "manage-cols" }, h("div", { class: "manage-body" }, forgeLook(forge)), h("div", { class: "manage-body" }, forgeName(forge))),
     secrets: () => h("div", { class: "manage-body" }, secrets(ui, forge)),
   };
   const shown = r.section ? [r.section] : Object.keys(MANAGING);
@@ -1341,23 +1309,23 @@ function manageScreen(forge, r) {
 const waysTo = (forge, app) => forge.fields.apps.flatMap((name) => {
   const { known, main, pages } = pagesOf(forge, name);
   if (name === app) return [{ name, to: at(forge, `/${name}`) }];
-  if (!known || known.missing || known.building || (!main && pages.length === 0)) return [];
+  if (!known || known.coming || (!main && pages.length === 0)) return [];
   return [{ name, to: at(forge, `/${name}${main ? "" : `/${pages[0].name}`}`) }];
-}).sort((a, b) => titled(a.name).localeCompare(titled(b.name)));
+}).sort((a, b) => titled(forge, a.name).localeCompare(titled(forge, b.name)));
 
 /** On a home screen that a page fills, which shows no tiles: the way to each app that has something to open. */
 function appsWay(forge) {
   const ways = waysTo(forge, null);
   if (ways.length === 0) return null;
   return h("select", { class: "app-switch", "aria-label": "Open an app", "data-apps-way": true, onchange: (e) => { if (e.target.value) go(e.target.value); } },
-    h("option", { value: "", selected: true }, "Apps"), ways.map((o) => h("option", { value: o.to }, titled(o.name))));
+    h("option", { value: "", selected: true }, "Apps"), ways.map((o) => h("option", { value: o.to }, titled(forge, o.name))));
 }
 
 function appSwitch(forge, app) {
   const others = waysTo(forge, app);
-  if (others.length < 2 || !others.some((o) => o.name === app)) return h("h1", null, titled(app));
+  if (others.length < 2 || !others.some((o) => o.name === app)) return h("h1", null, titled(forge, app));
   return h("select", { class: "app-switch", "aria-label": "App", "data-app-switch": app, onchange: (e) => go(e.target.value) },
-    others.map((o) => h("option", { value: o.to, selected: o.name === app }, titled(o.name))));
+    others.map((o) => h("option", { value: o.to, selected: o.name === app }, titled(forge, o.name))));
 }
 
 function appScreen(forge, r) {
@@ -1366,12 +1334,12 @@ function appScreen(forge, r) {
   const tabs = [main && { name: null, title: "Main" }, ...pages.map((p) => ({ name: p.name, title: p.title || worded(p.name) }))].filter(Boolean);
   const version = r.page ? page?.version : known?.main;
   const stage = h("main", { class: "stage" });
-  const gone = !forge.fields.apps.includes(r.app) ? "This app is not in this forge." : !known ? "Opening…" : known.building ? "This app is being built…" : !version ? "This app has no such page." : null;
+  const gone = !forge.fields.apps.includes(r.app) ? "This app is not in this forge." : !known ? "Opening…" : known.coming ? "This app is on its way…" : !version ? "This app has no such page." : null;
   if (gone) stage.append(h("p", { class: "frame-gone" }, gone));
   stage.append(...syncFrames(`app:${forge.id}`, gone ? [] : [{
     key: `${r.app}|${r.page ?? ""}|${version}|${forge.fields.members[me()]}`,
     make: () => h("div", { class: "stage", style: "flex:1;display:flex" }),
-    mount: (el) => mountFrame(el, host, frameContext(forge, r.app, "page", r.page), { page: r.page, title: titled(r.app) }),
+    mount: (el) => mountFrame(el, host, frameContext(forge, r.app, "page", r.page), { page: r.page, title: titled(forge, r.app) }),
   }]));
   return [
     h("header", { class: "bar" }, h("a", { class: "button plain", href: at(forge), "aria-label": "Home" }, "←"), appSwitch(forge, r.app),
@@ -1393,11 +1361,11 @@ function appScreen(forge, r) {
 function placesIn(forge) {
   const waits = (app) => state.badges.get(`${forge.id}/${app}`) ?? 0;
   const places = [{ title: "Home", kind: `People, and what is new in ${forge.fields.title}`, to: at(forge) }];
-  for (const app of [...forge.fields.apps].sort((a, b) => titled(a).localeCompare(titled(b)))) {
+  for (const app of [...forge.fields.apps].sort((a, b) => titled(forge, a).localeCompare(titled(forge, b)))) {
     const { known, main, pages } = pagesOf(forge, app);
-    if (!known || known.missing || known.building) continue;
+    if (!known || known.coming) continue;
     // What waits in an app is said once, on the first of its pages.
-    const all = [main && { title: titled(app), kind: "App", to: at(forge, `/${app}`) }, ...pages.map((p) => ({ title: `${titled(app)}: ${p.title || worded(p.name)}`, kind: "Page", to: at(forge, `/${app}/${p.name}`) }))].filter(Boolean);
+    const all = [main && { title: titled(forge, app), kind: "App", to: at(forge, `/${app}`) }, ...pages.map((p) => ({ title: `${titled(forge, app)}: ${p.title || worded(p.name)}`, kind: "Page", to: at(forge, `/${app}/${p.name}`) }))].filter(Boolean);
     if (all.length > 0) all[0].waits = waits(app);
     places.push(...all);
   }
@@ -1517,8 +1485,11 @@ addEventListener("hashchange", () => { launcher.back = null; shutLauncher(); });
 // ---- What an agent was not allowed, put to the people who are
 
 const doors = new Map();
-/** The way to one app as this person, the same one its own pages have. */
-const door = (app) => doors.get(app) ?? doors.set(app, host.serve({ app })).get(app);
+/** The way to one app of a forge as this person, the same one its own pages have. */
+const door = (forge, app) => {
+  const name = `${forge.id}/${app}`;
+  return doors.get(name) ?? doors.set(name, host.serve({ app, forge: () => forgeOf(forge.id) ?? forge })).get(name);
+};
 const waiting = (forge) => Object.entries(forge.fields.asks ?? {}).filter(([, ask]) => ask.state === "Waiting" && forge.fields.apps.includes(ask.app));
 const inputOf = (ask) => { try { return JSON.parse(ask.input); } catch { return {}; } };
 
@@ -1529,7 +1500,7 @@ async function lookAtAsks() {
   const unknown = waiting(forge).filter(([id]) => !state.mayDo.has(id));
   if (unknown.length === 0) return;
   await Promise.all(unknown.map(async ([id, ask]) => {
-    const [said] = await door(ask.app).call("can", { moves: [{ record: ask.thing, id: ask.record || undefined, move: ask.move_name, input: inputOf(ask) }] }).catch(() => [{ allowed: false }]);
+    const [said] = await door(forge, ask.app).call("can", { moves: [{ record: ask.thing, id: ask.record || undefined, move: ask.move_name, input: inputOf(ask) }] }).catch(() => [{ allowed: false }]);
     state.mayDo.set(id, said.allowed);
   }));
   render();
@@ -1537,12 +1508,12 @@ async function lookAtAsks() {
 
 /** Say yes by making the move as oneself, and then say that it was made. The ask's id makes it at most once. */
 async function approve(forge, id, ask) {
-  await door(ask.app).call("move", { record: ask.thing, id: ask.record || id, name: ask.move_name, input: inputOf(ask), key: id });
+  await door(forge, ask.app).call("move", { record: ask.thing, id: ask.record || id, name: ask.move_name, input: inputOf(ask), key: id });
   await sys.move("Forge", forge.id, "answer", { id, approve: true });
 }
 
 /** Whether an ask is for something that runs on somebody's machine: a job of the Machines app, which a person's own move starts. */
-const runs = (ask) => /^machines(_|$)/.test(ask.app) && ask.thing === "Job" && ["exec", "read", "write", "again"].includes(ask.move_name);
+const runs = (ask) => ask.app === "machines" && ask.thing === "Job" && ["exec", "read", "write", "again"].includes(ask.move_name);
 
 function asksSection(forge) {
   const mine = waiting(forge).filter(([id]) => state.mayDo.get(id));
@@ -1550,7 +1521,7 @@ function asksSection(forge) {
   return h("section", { "data-asks": true }, h("h2", null, "Waiting for a yes"),
     h("ul", { class: "asks" }, mine.map(([id, ask]) => h("li", { "data-ask": id },
       h("div", { class: "grow" },
-        h("p", null, `${forge.fields.names[ask.by] ?? "Somebody"}'s agent was not allowed to: ${ask.thing} ${ask.move_name} in ${titled(ask.app)}`),
+        h("p", null, `${forge.fields.names[ask.by] ?? "Somebody"}'s agent was not allowed to: ${ask.thing} ${ask.move_name} in ${titled(forge, ask.app)}`),
         h("p", { class: "quiet" }, [ask.record && `on ${ask.record}`, ...Object.entries(inputOf(ask)).map(([k, v]) => `${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`)].filter(Boolean).join(" · ")),
         h("p", null, runs(ask) ? "If you say yes, this runs on the machine at once, as you. Nobody is asked again." : "If you say yes, it is done at once, as you.")),
       h("button", { class: "primary", onclick: (e) => attempt(() => approve(forge, id, ask), e.target) }, runs(ask) ? "Run it" : "Do it"),
@@ -1569,12 +1540,12 @@ function whereNow({ from, near } = {}) {
   const shown = forge && !(r.screen === "join" && !forgeOf(r.forge));
   const screen = !shown ? (r.screen === "claim" || r.screen === "join" ? r.screen : "nowhere") : r.screen === "manage" ? `manage/${r.section || "all"}` : r.screen;
   const it = !shown ? null : from ?? (r.screen === "app" ? { app: r.app, page: r.page, here: () => true } : near) ?? null;
-  const known = it && state.catalog.get(it.app);
+  const known = it && shows(forge, it.app);
   const page = it?.page ? known?.pages.find((p) => p.name === it.page) : null;
   const wears = lookOf(shown ? forge : null);
   return {
     forge: shown ? forge : null, screen,
-    app: it?.app ?? "", app_title: it ? titled(it.app).slice(0, 120) : "", page: it?.page ?? "", page_title: it?.page ? page?.title || worded(it.page) : "",
+    app: it?.app ?? "", app_title: it ? titled(forge, it.app).slice(0, 120) : "", page: it?.page ?? "", page_title: it?.page ? page?.title || worded(it.page) : "",
     at: it?.here?.() ? r.at ?? "" : "",
     page_version: (it?.page ? page?.version : known?.main) ?? 0,
     theme: wears.ref, mode: wears.mode === "system" ? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light") : wears.mode,
@@ -1592,8 +1563,8 @@ const saying = feedback({
 function slotOf(forge, slot) {
   const [app, page] = (forge.fields.slots?.[slot] ?? "").split("/");
   if (!app || !forge.fields.apps.includes(app)) return null;
-  const known = state.catalog.get(app);
-  if (!known || known.building || known.missing) return null;
+  const known = shows(forge, app);
+  if (!known || known.coming) return null;
   if (page && !known.pages.some((p) => p.name === page)) return null;
   if (!page && !known.main) return null;
   return { app, page: page || undefined, version: page ? known.pages.find((p) => p.name === page).version : known.main };
@@ -1638,7 +1609,7 @@ function inboxSlot(forge) {
   const [frame] = syncFrames(`inbox:${forge.id}`, [{
     key,
     make: () => h("aside", { class: "inbox", "data-slot-inbox": filled.app, "aria-label": "Inbox" },
-      h("header", null, h("h3", null, "Inbox"), h("a", { href: at(forge, `/${filled.app}`) }, titled(filled.app), " →"))),
+      h("header", null, h("h3", null, "Inbox"), h("a", { href: at(forge, `/${filled.app}`) }, titled(forge, filled.app), " →"))),
     mount: (el) => mountFrame(el, host, frameContext(forge, filled.app, "inbox", filled.page), {
       page: filled.page, title: "Inbox", mayVanish: true,
       onResize: (height) => { el.querySelector("iframe").style.height = `${Math.max(height, 60)}px`; },
@@ -1710,7 +1681,7 @@ function render() {
   lookingAt = { app: r.screen === "app" ? r.app : null, page: r.page ?? null, screen: r.screen === "app" ? "" : r.screen === "manage" && !isAdmin(forge) ? "home" : r.screen };
   // Managing is an admin's. Anyone else who comes by its address is at home, and the address says so.
   if (r.screen === "manage" && !isAdmin(forge)) history.replaceState(history.state, "", at(forge));
-  if (r.screen === "app") entitle(`${waitsIn(forge)} ${titled(r.app)}`.trim(), forge.fields.title), show(`app:${forge.id}`, appScreen(forge, r));
+  if (r.screen === "app") entitle(`${waitsIn(forge)} ${titled(forge, r.app)}`.trim(), forge.fields.title), show(`app:${forge.id}`, appScreen(forge, r));
   else if (r.screen === "settings") entitle("Settings", forge.fields.title), show(`settings:${forge.id}`, settingsScreen(forge));
   else if (r.screen === "feedback") entitle("Feedback", forge.fields.title), show(`feedback:${forge.id}`, [barOf(forge, "Feedback"), saying.screenOf(forge), askSlot(forge), toast()]);
   else if (r.screen === "manage" && isAdmin(forge)) entitle("Manage", forge.fields.title), show(`manage:${forge.id}`, manageScreen(forge, r));
@@ -1765,7 +1736,7 @@ async function boot() {
   const first = route();
   if (first.screen === "device") {
     // A browser that somebody uses already is not made somebody else's by one click on a link.
-    const here = await host.request("molten_system", "GET", "tdata/Forge?$top=1").then((said) => said.rows.length > 0, () => false);
+    const here = await host.request("", SYSTEM, "GET", "tdata/Forge?$top=1").then((said) => said.rows.length > 0, () => false);
     const go_on = !here || confirm("This browser is signed in already. Opening this link signs it in as whoever made the link instead, and what this browser was signed in as is gone from it. Go on?");
     const failed = go_on ? await session.useDeviceLink(first.id, first.code).then(() => null, words) : null;
     history.replaceState(null, "", location.pathname);
@@ -1773,7 +1744,7 @@ async function boot() {
     if (go_on && !failed) localStorage.setItem("molten.linked", session.subject);
     if (failed) state.notice = "This link does not sign anyone in. It may have been used, or have run out.";
   }
-  sys = MoltenBridge.create(host.serve({ app: "molten_system", hello: async () => ({ app: "molten_system", viewer: { id: me() } }) }));
+  sys = MoltenBridge.create(host.serve({ app: SYSTEM, hello: async () => ({ app: SYSTEM, viewer: { id: me() } }) }));
   // Whether this person owns the install, which is what lets them make forges. It is asked again when their
   // forges change, since claiming the install is what makes the first one.
   const askOwner = () => sys.can([{ record: "Forge", move: "found", input: { title: "x", name: "x" } }]).then(([found_]) => {
@@ -1783,7 +1754,10 @@ async function boot() {
   }).catch(() => {});
   let andThen;
   const appsAsked = new Promise((done) => {
-    andThen = () => Promise.all((currentForge(route())?.fields.apps ?? []).map((app) => session.tokenFor(app).catch(() => null))).then(() => done());
+    andThen = () => {
+      const forge = currentForge(route());
+      return Promise.all((forge?.fields.apps ?? []).map((app) => session.tokenFor(forge.id, app).catch(() => null))).then(() => done());
+    };
     setTimeout(done, 5000);
   });
   sys.watch("Forge", (rows) => {
@@ -1793,7 +1767,7 @@ async function boot() {
     for (const now of rows) {
       const was = forgeOf(now.id);
       if (was && was.fields.members[me()] !== now.fields.members?.[me()]) {
-        host.refresh(was.fields.apps);
+        host.refresh(was.id);
         state.mayDo.clear();
       }
     }

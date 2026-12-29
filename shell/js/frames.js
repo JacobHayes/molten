@@ -366,7 +366,7 @@ function mountOnce(container, host, ctx, { page, title, onResize, onGone, onLeft
   // the frame now gets none of the app's records: the app's own page is put up again in a frame of its own.
   iframe.addEventListener("load", () => { if (++loads > 1 && !gone && !onLeft?.()) say("This page left Molten. Open it again to carry on."); });
 
-  Promise.all([host.page(ctx.app, page), pageCss]).then(([html, css]) => {
+  Promise.all([host.page(ctx.forge().id, ctx.app, page), pageCss]).then(([html, css]) => {
     if (gone) return;
     iframe.srcdoc = dressed(whole(html, css));
     frames.add(frame);

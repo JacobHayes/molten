@@ -12,7 +12,8 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
-import { SYSTEM, startStack } from "../scripts/dev.mjs";
+import { startStack } from "../scripts/dev.mjs";
+import { atNode, OWN_AT_NODE } from "../system/address.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 export const root = resolve(here, "..");
@@ -88,23 +89,25 @@ export async function start(port, { templates = [], harness = join(here, "stub-h
       return join(dir, "failure.txt");
     },
     /**
-     * Put an app on the node as an agent of the owner's own would, from outside any forge: its source under
-     * `name`, its main page, and its named pages as `{ name, title, kind, html }`.
+     * Put an app in a forge as an agent of the owner's own would, from outside: its source, under `name` if another
+     * than its own is given, its main page, and its named pages as `{ name, title, kind, html }`. The forge has it a
+     * moment later by itself. Answers with the app's name.
      */
-    async deploy({ source, name, main, pages = [] }) {
-      const builder = stack.builderToken();
-      fine(await node(builder, "POST", "/automatons", name ? source.replace(/(@temper\.automaton\(name: ")[^"]+/, `$1${name}`) : source), "the node did not take the app");
+    async deploy({ forge, source, name, main, pages = [] }) {
+      const builder = stack.builderToken(forge);
       const app = name ?? source.match(/@temper\.automaton\(name: "([^"]+)"/)[1];
+      const at = atNode(forge, app);
+      fine(await node(builder, "POST", `/tenants/${forge}/automatons`, source.replace(/(@temper\.automaton\(name: ")[^"]+/, `$1${app}`)), "the node did not take the app");
       const html = { "Content-Type": "text/html; charset=utf-8" };
-      if (main) fine(await node(builder, "POST", `/automatons/${app}/surface`, main, html), "the node did not take the app's page");
+      if (main) fine(await node(builder, "POST", `${at}/surface`, main, html), "the node did not take the app's page");
       for (const page of pages) {
         const query = new URLSearchParams({ title: page.title ?? "", kind: page.kind ?? "page" });
-        fine(await node(builder, "POST", `/automatons/${app}/surfaces/${page.name}?${query}`, page.html, html), `the node did not take the page ${page.name}`);
+        fine(await node(builder, "POST", `${at}/surfaces/${page.name}?${query}`, page.html, html), `the node did not take the page ${page.name}`);
       }
       return app;
     },
     /** A move on one of Molten's own records as the steward, which is who lists templates and reports installs. */
-    asSteward: async (record, id, move, input) => fine(await node(stack.token({ subject: "molten-steward", roles: ["steward"] }), "POST", `/automatons/${SYSTEM}/${record}('${id}')/App.${move}`, input), `the steward's ${move} was refused`),
+    asSteward: async (record, id, move, input) => fine(await node(stack.token({ subject: "molten-steward", roles: ["steward"] }), "POST", `${OWN_AT_NODE}/${record}('${id}')/App.${move}`, input), `the steward's ${move} was refused`),
     /** A browser of somebody's own. Anything a page throws fails whatever is waited for next. */
     async person(options = {}) {
       const context = await browser.newContext({ viewport: { width: 1180, height: 820 }, ...options });
@@ -124,7 +127,8 @@ export async function start(port, { templates = [], harness = join(here, "stub-h
 // ---- What a person does on a screen
 
 const hashOf = (page) => new URL(page.url()).hash;
-const forgeIn = (page) => hashOf(page).split("/")[2];
+/** The id of the forge that is open. */
+export const forgeIn = (page) => hashOf(page).split("/")[2];
 
 /**
  * Go to a screen of the shell's own in the forge that is open: `""` for home, `settings` or `manage`. Manage has

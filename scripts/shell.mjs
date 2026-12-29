@@ -57,6 +57,7 @@ export async function buildShell(to) {
     bundle: true, format: "esm", minify: true, target: TARGET, legalComments: "none",
     define: { __BRIDGE__: JSON.stringify(bridge), __FONTS__: JSON.stringify(fonts), __CUT__: JSON.stringify(CUT) },
   });
+  const { outputFiles: [early] } = await esbuild.build({ entryPoints: [join(from, "js/early.js")], write: false, bundle: true, format: "iife", minify: true, target: TARGET, legalComments: "none" });
   const js = asset("shell.js", Buffer.from(bundle.contents));
 
   const theme = Object.entries(variables(compile(BUILT_IN[DEFAULT]))).map(([name, value]) => `${name}:${value}`).join(";");
@@ -65,7 +66,7 @@ export async function buildShell(to) {
     css: `assets/${css}`, js: `assets/${js}`,
     preload: FIRST_FONTS.map((name) => `<link rel="preload" href="assets/${fonts[name]}" as="font" type="font/woff2" crossorigin>`).join("\n"),
     style: `:root{${theme}}${await small(first + read("early.css"), "css")}`,
-    script: await small(read("js/early.js"), "js"),
+    script: early.text.trim(),
   };
   writeFileSync(join(to, "index.html"), read("index.html").replace(/\{\{(\w+)\}\}/g, (_, name) => fill[name]));
 

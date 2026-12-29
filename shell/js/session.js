@@ -1,10 +1,11 @@
 // Who this browser is signed in as, and the short-lived tokens it asks the node with.
 //
 // The gateway keeps the sign-in itself in a cookie that no script reads. What is here lasts minutes and stays in
-// memory: a token that says who the person is, for Molten's own automaton, and for each app one that counts for
-// that app alone. Neither says a role. The node reads a person's role in an app from the list of the app's forge
+// memory: a token that says who the person is, for Molten's own automaton, and for each app of a forge
+// one that counts for that app there alone. Neither says a role. The node reads a person's role in an app from the list of the app's forge
 // at every request, so a role that changes needs no new token, and one that is lost is refused by the node.
 
+import { SYSTEM } from "../../system/address.mjs";
 import { early, take } from "./built.js";
 
 /** How long before its end a token is no longer handed out. */
@@ -21,7 +22,7 @@ export class Session {
   subject = null;
   #identity = null; // { token, expiresAt }
   #asking = null; // Promise<{ token, expiresAt }>, while it is asked for
-  #tokens = new Map(); // app -> Promise<{ token, expiresAt }>
+  #tokens = new Map(); // `<forge>/<app>` -> Promise<{ token, expiresAt }>
 
   /** Sign in as whoever this browser was, or as somebody new. */
   async start() {
@@ -57,7 +58,7 @@ export class Session {
    * pastes somewhere else need not carry the key. A gateway that is started again has forgotten its codes.
    */
   agentKey(key, forge, apps, agent, { code = false } = {}) {
-    return post("/auth/key", { key, place: forge, apps, agent, ...(code ? { as_code: true } : {}) });
+    return post("/auth/key", { key, tenant: forge, apps, agent, ...(code ? { as_code: true } : {}) });
   }
 
   /**
@@ -65,7 +66,7 @@ export class Session {
    * gateway gives it only once an admin of the forge approved the key's record, and again whenever it is asked.
    */
   forgeKey(key, forge, agent, { code = false } = {}) {
-    return post("/auth/key", { key, place: forge, agent, wide: true, agent_kind: "builder", ...(code ? { as_code: true } : {}) });
+    return post("/auth/key", { key, tenant: forge, agent, wide: true, agent_kind: "builder", ...(code ? { as_code: true } : {}) });
   }
 
   /**
@@ -73,7 +74,7 @@ export class Session {
    * to that app and to these of its moves (`<app>/<Record>.<move>`).
    */
   workerKey(key, forge, app, agent, moves, { code = false } = {}) {
-    return post("/auth/key", { key, place: forge, apps: [app], agent, agent_kind: "worker", moves, ...(code ? { as_code: true } : {}) });
+    return post("/auth/key", { key, tenant: forge, apps: [app], agent, agent_kind: "worker", moves, ...(code ? { as_code: true } : {}) });
   }
 
   async leave() {
@@ -87,21 +88,22 @@ export class Session {
   }
 
   /**
-   * The token to ask about `app` with. The gateway gives one for an app to whoever is in its forge (403 if not),
+   * The token to ask about an app of a forge with. The gateway gives one for an app to whoever is in its forge (403 if not),
    * and Molten's own automaton takes the token that says who the person is.
    */
-  async tokenFor(app) {
-    if (app === "molten_system") return this.identity();
-    const held = await this.#tokens.get(app)?.catch(() => null);
+  async tokenFor(forge, app) {
+    if (app === SYSTEM) return this.identity();
+    const name = `${forge}/${app}`;
+    const held = await this.#tokens.get(name)?.catch(() => null);
     if (held && held.expiresAt - Date.now() >= MARGIN_MS) return held.token;
-    const asked = Promise.resolve(take("tokens", app)).then((said) => said ?? post("/auth/token", { app }));
-    this.#tokens.set(app, asked);
+    const asked = Promise.resolve(take("tokens", name)).then((said) => said ?? post("/auth/token", { tenant: forge, app }));
+    this.#tokens.set(name, asked);
     return (await asked).token;
   }
 
   /** Have the next call ask the gateway again, after the node said a token has ended. */
-  forget(app) {
-    if (app === "molten_system") this.#identity = null;
-    else this.#tokens.delete(app);
+  forget(forge, app) {
+    if (app === SYSTEM) this.#identity = null;
+    else this.#tokens.delete(`${forge}/${app}`);
   }
 }

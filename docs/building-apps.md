@@ -21,7 +21,7 @@ else's copy moves.
 One name is taken in every forge: an app called `molten_system` is never listed, since that is Molten's own automaton.
 
 An app that is built and not installed takes one deploy into the forge's tenant (`construct_app` for an agent). The
-steward sees it within half a second, gives it the forge's people and lists it (`Forge.apps`). A name that an app of
+steward hears of it at once, gives it the forge's people and lists it (`Forge.apps`). A name that an app of
 the forge has, or had before it was deleted, is refused.
 
 ## app.json

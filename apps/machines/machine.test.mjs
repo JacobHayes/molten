@@ -95,8 +95,8 @@ test("the service starts with the Node it was set up with, and once that is gone
 const DAY = 86_400_000;
 const program = resolve(import.meta.dirname, "../../machine/molten-machine.mjs");
 const keyUntil = (at, name = "k") => `x.${Buffer.from(JSON.stringify({ exp: Math.floor(at / 1000), name })).toString("base64url")}.y`;
-/** A Molten that takes the keys in `takes`, has one machine and no jobs, and gives `next` for a key that is renewed. */
-async function molten({ takes, next = null }) {
+/** A Molten that takes the keys in `takes`, has one machine and no jobs, and gives `next` for a key that is renewed. While `hides` it has no Machines app for them. */
+async function molten({ takes, next = null, hides = () => false }) {
   const asked = [];
   const server = createServer((request, response) => {
     const key = request.headers.authorization?.slice(7);
@@ -105,6 +105,7 @@ async function molten({ takes, next = null }) {
     asked.push({ key, path });
     if (path === "/auth/renew") return next ? say(200, { key: next, expiresAt: endOfKey(next) }) : say(404, { error: "no such page" });
     if (!takes.has(key)) return say(401, { error: "not taken" });
+    if (hides()) return say(404, { code: "no_such_automaton", why: "there is no automaton" });
     const host = { status: "Live", title: "Box", patience: 250, program_key: "machine@k" };
     if (path.includes("$events")) return path.includes("timeout_ms=0") ? say(200, { after: 1, rows: [] }) : setTimeout(() => say(200, { after: 1, rows: [] }), 300);
     if (request.method === "GET") return say(200, { rows: [] });
@@ -118,7 +119,8 @@ const seen = async (what, look) => { for (const end = Date.now() + 10_000; ; awa
 test("a key that Molten refuses leaves the machine kept, with what it needs, and `run` goes back to it", async () => {
   const good = keyUntil(Date.now() + 20 * DAY);
   const takes = new Set();
-  const up = await molten({ takes });
+  let left = false;
+  const up = await molten({ takes, hides: () => left });
   const kept = join(dir, "kept");
   const file = join(kept, "h.json");
   mkdirSync(kept);
@@ -143,8 +145,10 @@ test("a key that Molten refuses leaves the machine kept, with what it needs, and
     takes.add(good);
     const back = start("run");
     await seen("the machine being back", () => JSON.parse(readFileSync(file, "utf8")).needs === undefined);
-    back.child.kill("SIGTERM");
-    await back.ended;
+    // Its person leaves the forge while it runs: it ends, and is kept with what it needs.
+    left = true;
+    assert.notEqual(await back.ended, 0);
+    assert.ok(JSON.parse(readFileSync(file, "utf8")).needs);
   } finally { await up.close(); }
 });
 

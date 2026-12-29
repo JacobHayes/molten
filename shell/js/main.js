@@ -5,7 +5,7 @@
 //
 // It reads and changes Molten's own records the way any app's page does: through the bridge (`bridge.js`) and the
 // host behind it, with moves on the `molten_system` automaton. Nothing here is asked of a server of Molten's own.
-import { SYSTEM } from "../../system/address.mjs";
+import { SYSTEM, SYSTEM_TENANT } from "../../system/address.mjs";
 import { BRIDGE, early } from "./built.js";
 import { feedback } from "./feedback.js";
 import { mountFrame, setLook } from "./frames.js";
@@ -1070,7 +1070,8 @@ const wideWords = (whose, they) => `use and change every app here as ${whose}, t
 /** Give an agent that runs somewhere else a key to this forge's apps, with the role its person has. */
 function connect(forge) {
   const given = state.shown.key?.forge === forge.id && state.shown.key;
-  const apps = forge.fields.apps.filter((app) => !shows(forge, app)?.coming).slice(0, 16);
+  // The gateway takes 16 names. One is Molten's own automaton, where the agent finds the guide and reads feedback.
+  const apps = forge.fields.apps.filter((app) => !shows(forge, app)?.coming).slice(0, 15);
   // A key that an admin ended is out of its person's sight, which no socket tells. The forge's own list does.
   const keys = state.keys.filter((k) => k.fields.forge === forge.id && k.fields.status === "Live" && (!k.fields.wide || forge.fields.keys?.[k.id]));
   const address = outside.address();
@@ -1097,7 +1098,7 @@ function connect(forge) {
       if (apps.length === 0) throw new Error("There is no app here yet for a key to be for. A key for the whole forge needs none.");
       await sys.move("AgentKey", id, "make", { name, forge: forge.id });
       try {
-        state.shown.key = { forge: forge.id, id, name, key: (await session.agentKey(id, forge.id, apps, slugOf(name))).key };
+        state.shown.key = { forge: forge.id, id, name, key: (await session.agentKey(id, forge.id, [...apps, `${SYSTEM_TENANT}/${SYSTEM}`], slugOf(name))).key };
       } catch (error) {
         await sys.move("AgentKey", id, "revoke").catch(() => {});
         throw error;

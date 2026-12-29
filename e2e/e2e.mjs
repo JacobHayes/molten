@@ -550,7 +550,8 @@ try {
   await widget(ada).locator('li[data-chore="Buy stamps"]').waitFor();
   const repaged = await cys("set_app_interface", { app: "chores", files: { "index.html": "<p>Mine now</p>" }, why: "Trying." });
   assert.equal(repaged.ok, false, "an editor's agent changes no more of the app than an editor may");
-  assert.equal((await cys("inspect_app", { app: "system/molten_system" })).ok, false, "and reaches nothing but the apps its key is for");
+  assert.ok((await cys("inspect_app", { app: "system/molten_system", thing: "Guide", id: "building" })).ok, "it finds how things are done here");
+  assert.equal((await cys("use_app", { app: "system/molten_system", thing: "Forge", id: forge, move: "invite", input: { code: "0123456789abcdef", role: "viewer" } })).ok, false, "and does nothing else in Molten's own records");
 
   const adas = await outsideAgent(ada, "Ada's desktop");
   const surface = async () => (await node(checkAdmin(), "GET", `${atNode(forge, "chores")}/surfaces`)).body.surface_version;

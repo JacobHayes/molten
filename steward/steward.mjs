@@ -112,9 +112,9 @@ export function commits() {
 
 /**
  * `kernel` says which kernel the node is, and `noted` is the file that keeps the last one whose reading every copy was
- * brought to: without either, no app is sent its source again. `lookMs` is how often it looks at what the node runs.
+ * brought to: without either, no app is sent its source again.
  */
-export async function startSteward({ node, token, templates: folder, kernel = "", noted = "", lookMs = 400, log = () => {} }) {
+export async function startSteward({ node, token, templates: folder, kernel = "", noted = "", log = () => {} }) {
   const stopping = new AbortController();
 
   /** A way to ask the node as whoever a token says. The steward's own is `call`. */
@@ -157,54 +157,93 @@ export async function startSteward({ node, token, templates: folder, kernel = ""
     return true;
   }
 
-  /** What the node runs, as the names in each tenant. */
-  async function running() {
-    const said = (await must("the node's apps were not read", "GET", "/status")).body;
+  let running = null; // the names of what the node runs in each tenant, as it last said
+
+  /** What the node said it runs, as the names in each tenant. */
+  function names({ automatons }) {
     const by = new Map();
-    for (const { tenant, name } of said.automatons) (by.get(tenant) ?? by.set(tenant, new Set()).get(tenant)).add(name);
+    for (const { tenant, name } of automatons) (by.get(tenant) ?? by.set(tenant, new Set()).get(tenant)).add(name);
     return by;
   }
 
-  /** Keep each forge's list of apps true to what the node runs in its tenant, for as long as this runs. */
+  /** Hear of every app that is built or deleted. The node holds the question until its list is another. */
   async function look() {
-    let trouble = "";
+    let after = null;
+    let wait = 500;
     while (!stopping.signal.aborted) {
-      // As they were before the node is asked: what a forge has by then, and the node does not say, was deleted.
-      const known = [...forges];
       try {
-        const now = await running();
-        for (const [forge, { apps, away }] of known) {
-          const here = now.get(forge) ?? new Set();
-          for (const app of here) {
-            // The name of Molten's own automaton means that one wherever it is said, so no app of a forge goes by it.
-            if (app === SYSTEM || apps.includes(app) || away.includes(app) || installing.has(`${forge}/${app}`)) continue;
-            if (!(await letIn(forge, app, true))) continue;
-            const said = await call("POST", `${one("Forge", forge)}/App.arrived`, { app });
-            if (said.ok) log(`${app} was built in ${forge}`);
-          }
-          for (const app of [...apps, ...away]) {
-            if (here.has(app)) continue;
-            held.delete(`${forge}/${app}`);
-            const said = await call("POST", `${one("Forge", forge)}/App.gone`, { app });
-            if (said.ok) log(`${app} of ${forge} was deleted at the node, and left the forge`);
-          }
-          await people(forge);
-        }
-        trouble = "";
+        const asked = Date.now();
+        const said = (await must("what the node runs was not read", "GET", `/status${after === null ? "" : `?after=${after}`}`)).body;
+        const news = said.at !== after;
+        after = said.at;
+        running = names(said);
+        if (news) tidy();
+        else if (Date.now() - asked < 1000) await sleep(1000);
+        wait = 500;
       } catch (error) {
         if (stopping.signal.aborted) return;
-        if (trouble !== error.message) log(`what the node runs was not looked at: ${error.message}`);
-        trouble = error.message;
+        log(error.message);
+        after = null;
+        await sleep(wait);
+        wait = Math.min(wait * 2, 15_000);
       }
-      await sleep(lookMs);
     }
   }
 
-  /** What a forge has in use is its people's, and what an admin put away is nobody's. */
+  let due = false; // whether something changed since `tidy` last went through the forges
+  let tidying = false;
+
+  /** Keep each forge's list of apps true to what the node runs in its tenant. Called whenever either changes. */
+  async function tidy() {
+    due = true;
+    if (tidying || !running) return;
+    tidying = true;
+    for (let wait = 500; due && !stopping.signal.aborted; ) {
+      due = false;
+      let whole = true;
+      for (const forge of [...forges.keys()]) {
+        whole = (await compare(forge).catch((error) => { if (!stopping.signal.aborted) log(`the apps of ${forge} were not looked at: ${error.message}`); return false; })) && whole;
+      }
+      if (whole) { wait = 500; continue; }
+      await sleep(wait);
+      wait = Math.min(wait * 2, 15_000);
+      due = true;
+    }
+    tidying = false;
+  }
+
+  /** Whether everything about one forge's list went as it should. */
+  async function compare(forge) {
+    const { apps, away } = forges.get(forge);
+    const here = running.get(forge) ?? new Set();
+    let whole = true;
+    for (const app of here) {
+      // The name of Molten's own automaton means that one wherever it is said, so no app of a forge goes by it.
+      if (app === SYSTEM || apps.includes(app) || away.includes(app) || installing.has(`${forge}/${app}`)) continue;
+      const said = (await letIn(forge, app, true)) && (await call("POST", `${one("Forge", forge)}/App.arrived`, { app }));
+      if (said?.ok) log(`${app} was built in ${forge}`);
+      else whole = false;
+    }
+    const missing = [...apps, ...away].filter((app) => !here.has(app));
+    // The forge may have heard of an app before this heard of it from the node, so the node is asked once more.
+    const now = missing.length > 0 && (names((await must("what the node runs was not read", "GET", "/status")).body).get(forge) ?? new Set());
+    for (const app of missing) {
+      if (now.has(app)) continue;
+      held.delete(`${forge}/${app}`);
+      const said = await call("POST", `${one("Forge", forge)}/App.gone`, { app });
+      if (said.ok) log(`${app} of ${forge} was deleted at the node, and left the forge`);
+      else whole = false;
+    }
+    return (await people(forge)) && whole;
+  }
+
+  /** What a forge has in use is its people's, and what an admin put away is nobody's. Whether it is so now. */
   async function people(forge) {
     const { apps, away } = forges.get(forge);
-    for (const app of apps) await letIn(forge, app, true);
-    for (const app of away) await letIn(forge, app, false);
+    let whole = true;
+    for (const app of apps) whole = (await letIn(forge, app, true)) && whole;
+    for (const app of away) whole = (await letIn(forge, app, false)) && whole;
+    return whole;
   }
 
   async function every(record) {
@@ -409,6 +448,7 @@ export async function startSteward({ node, token, templates: folder, kernel = ""
     const made = trouble ? { title: "", made: "", slot: "", page: "" } : { title: t.title, made: t.made, slot: t.slot, page: t.slot ? `${name}/${t.page}` : "" };
     const said = await call("POST", `${one("Forge", forge)}/App.installed`, { template: name, trouble, ...made });
     installing.delete(key);
+    tidy(); // what was made and is not the forge's yet, because the rest of it failed
     if (!said.ok) log(`${forge} was not told about ${name}: ${said.why}`);
     return said.ok;
   }
@@ -464,7 +504,7 @@ export async function startSteward({ node, token, templates: folder, kernel = ""
     await follow("Forge", async (rows) => {
       wants(rows);
       for (const { id, fields } of rows) forges.set(id, fields);
-      for (const { id } of rows) await people(id);
+      tidy();
       await showAgain(rows).catch((error) => { if (!stopping.signal.aborted) log(`who reads the forges' feedback was not looked at: ${error.message}`); });
     });
   }

@@ -155,6 +155,12 @@ export function startMachine(config, { log = (line) => console.log(`${stamp()} $
     if (method === "POST") Object.assign(headers, { "Content-Type": "application/json", "Idempotency-Key": randomBytes(12).toString("hex") });
     const answer = await fetch(`${base}/${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: method === "GET" ? stopping.signal : undefined });
     const said = await answer.json().catch(() => null);
+    // A key reaches what its person reaches, so it finds no Machines app once they left the forge or the app was put away.
+    if ((answer.status === 403 && said?.code === "not_a_member") || (answer.status === 404 && said?.code === "no_such_automaton")) {
+      const why = "Whoever attached this machine is not in its forge any more, or the Machines app was put away there. What is kept here stays, and `run` tries again.";
+      refused(config, why);
+      throw new Ended(why);
+    }
     // The key was taken back, or it ran out: nothing more can be done with it until there is another.
     if (answer.status === 401) {
       const why = `${said?.code === "delegation_ended" ? "The key of this machine was taken back." : (endOfKey(config.key) ?? Infinity) < Date.now() ? "The key of this machine has ended." : "Molten does not take this machine's key any more."} "New command" on its row in the Machines app starts it again. What is kept here stays.`;

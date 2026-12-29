@@ -339,7 +339,7 @@ Known limits:
   Only a key for the whole forge follows the forge's apps and builds new ones.
 - For a moment after an agent from outside has built an app, the node says
   that there is no such app: the forge's people become its people when the
-  steward has seen it, within half a second.
+  steward has seen it.
 - A change that takes a record out of a viewer's sight is not told to their
   socket as a change. The page reads again when something is refused, and when
   its socket comes again.

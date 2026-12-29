@@ -256,11 +256,31 @@ main.home > section.first > header > h2 { margin: 0; flex: 1; color: var(--color
 .switcher { margin: min(14vh, 120px) auto auto; padding: 0; color: inherit; }
 .switcher:not([open]) { display: none; }
 .switcher::backdrop { background: color-mix(in srgb, var(--color-ground) 70%, transparent); }
-.switcher li { padding: 0; }
-.switcher li > a { flex: 1; min-width: 0; padding: var(--space-3) var(--space-4); color: inherit; text-decoration: none; overflow: hidden; text-overflow: ellipsis; }
-.switcher li > a:is(:hover, :focus-visible) { background: var(--color-band); outline: 0; }
-.switcher li > a[aria-current] { font-weight: 600; box-shadow: inset 2px 0 0 var(--color-brand); }
-.switcher > .button { margin: var(--space-2) var(--space-4) var(--space-3); align-self: flex-start; }
+.switcher > .forge-list { overflow-y: auto; min-height: 0; }
+.switcher > .forge-list > input { margin: var(--space-3) var(--space-4) var(--space-2); width: calc(100% - 2 * var(--space-4)); }
+.switcher > .button { flex: none; margin: var(--space-2) var(--space-4) var(--space-3); align-self: flex-start; }
+/* The forges, by server where there are several (js/parts.js). */
+.forge-list ul { list-style: none; margin: 0; padding: var(--space-1) 0; }
+.forge-list li { display: block; padding: 0; }
+.forge-list li > a { display: flex; align-items: center; gap: var(--space-3); min-height: var(--control-h); padding: var(--space-3) var(--space-4); color: inherit; text-decoration: none; }
+.forge-list li > a:focus-visible { background: var(--color-band); outline: 0; }
+/* A finger would leave it on whatever was touched last. */
+@media (hover: hover) { .forge-list li > a:hover { background: var(--color-band); } }
+.forge-list li > a[aria-current] { font-weight: 600; box-shadow: inset 2px 0 0 var(--color-brand); }
+.forge-list li .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.forge-list kbd { flex: none; font-weight: 400; color: var(--color-muted); }
+.forge-list input { appearance: none; width: 100%; }
+.forge-list .none { padding: var(--space-3) var(--space-4); }
+.forge-list section > header { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-1) var(--space-2) var(--space-1) var(--space-4); background: var(--color-band); border-bottom: var(--border-width) solid var(--color-border); }
+.forge-list section > header h3 { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+
+/* The Molten app's own screen: the forges of every server (client/src/list.js). */
+.all-forges { width: min(560px, 100%); margin: 0 auto; padding: var(--space-5) max(var(--gap), env(safe-area-inset-right)) calc(var(--space-5) + env(safe-area-inset-bottom)) max(var(--gap), env(safe-area-inset-left)); display: grid; gap: var(--space-4); }
+.all-forges > .button, .all-forges > button { justify-self: start; }
+.all-forges > .card-screen { width: auto; margin: 0; padding: var(--space-4); box-shadow: var(--shadow-sm); }
+.all-forges .forge-list, .all-forges .forge-list > div { display: grid; gap: var(--space-4); }
+.all-forges .forge-list .panel { padding: 0; }
+.all-forges .under { display: grid; gap: var(--space-3); padding: var(--space-3) var(--space-4); background: var(--color-sunken); border-bottom: var(--border-width) solid var(--color-border); overflow-wrap: anywhere; }
 
 /* What a provider said itself, for whoever unfolds it. */
 .said { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 12em; overflow-y: auto; padding: var(--space-2); background: var(--color-sunken); color: var(--color-muted); }

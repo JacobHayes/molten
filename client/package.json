@@ -4,9 +4,11 @@
   "license": "Apache-2.0",
   "scripts": {
     "icons": "tauri icon ../shell/icon.svg -o icons --ios-color '#14110e'",
+    "ui": "node ui.mjs",
     "tauri": "tauri"
   },
   "devDependencies": {
-    "@tauri-apps/cli": "2.13.1"
+    "@tauri-apps/cli": "2.13.1",
+    "esbuild": "0.28.2"
   }
 }

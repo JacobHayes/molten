@@ -125,7 +125,7 @@ it before any of it is shown (`compile` in `shell/js/theme.js`):
 
 Whatever the theme, the shell keeps to itself where things are and in which order, every word it says, the shape
 of the mark, and what a button does. The screens before a forge is known (setting up, an invite, a device link)
-are always in the default theme.
+are always in the default theme, and so is the list of forges in the app (docs/client.md).
 
 ## Into the frames
 

@@ -12,6 +12,7 @@ import { mountFrame, setLook } from "./frames.js";
 import { connectionFor, Host } from "./host.js";
 import { icon } from "./icons.js";
 import { models } from "./models.js";
+import { bar, card, forgeList, h, linkForm, switchButton as opensSwitch } from "./parts.js";
 import { FILES, pickFiles } from "./pick-files.js";
 import { picture } from "./qr.js";
 import { Finder, isEnough, marked, recordsOf, since, startsIn } from "./search.js";
@@ -64,20 +65,6 @@ const state = {
 };
 
 // ---- Small things
-
-function h(tag, props, ...kids) {
-  const el = document.createElement(tag);
-  for (const [name, value] of Object.entries(props ?? {})) {
-    if (value === false || value === null || value === undefined) continue;
-    if (name.startsWith("on")) el.addEventListener(name.slice(2), value);
-    else if (name === "class") el.className = value;
-    // What a field starts with is also what it is when nobody has typed in it (`show` tells the two apart).
-    else if (name === "value") { el.value = value; if ("defaultValue" in el) el.defaultValue = value; }
-    else el.setAttribute(name, value === true ? "" : value);
-  }
-  el.append(...kids.flat(Infinity).filter((k) => k !== null && k !== undefined && k !== false));
-  return el;
-}
 
 const worded = (name) => name.replace(/[-_]+/g, " ").replace(/^./, (c) => c.toUpperCase());
 /** What an app is called in its forge: by the title it was given there, or else by its name. */
@@ -225,7 +212,7 @@ const switchKeys = /Mac|iPhone|iPad/.test(navigator.platform) ? "⇧⌘K" : "Ctr
 function switchButton(said, props) {
   // The app shows a button of its own on a phone, unless there is one on the screen.
   window.moltenApp?.placed();
-  return h("button", { type: "button", class: "switch", "data-switch": true, title: `Switch forge (${switchKeys})`, "aria-haspopup": "dialog", onclick: openSwitch, ...props }, icon("forges"), said && h("span", null, said));
+  return opensSwitch(said, { title: `Switch forge (${switchKeys})`, onclick: openSwitch, ...props });
 }
 
 let switching = null;
@@ -241,7 +228,7 @@ function openSwitch() {
   shutLauncher();
   const now = currentForge(route());
   const list = switching = h("dialog", { class: "launcher switcher", "aria-label": "Forges", onclose: () => { switching = null; list.remove(); }, onclick: (event) => { if (event.target === list || event.target.closest("a")) shutSwitch(); } },
-    state.forges.length > 0 && h("ul", null, state.forges.map((forge) => h("li", null, h("a", { href: at(forge), "data-forge": forge.id, "aria-current": forge === now ? "true" : null }, forge.fields.title)))),
+    state.forges.length > 0 && forgeList([{ forges: state.forges.map((forge) => ({ id: forge.id, title: forge.fields.title, href: at(forge), isHere: forge === now })) }]),
     h("a", { class: "button", href: "#/new" }, "Add a forge"));
   document.body.append(list);
   list.showModal();
@@ -250,7 +237,7 @@ function openSwitch() {
 /** Making a forge on this server, or being let into one. Which server that is, the Molten app has asked already. */
 function newScreen() {
   const now = currentForge({});
-  const [bar, main] = single("Add a forge", "A forge holds apps and the people who use them.",
+  return single("Add a forge", "A forge holds apps and the people who use them.",
     state.mayFound ? form(({ title, name }) => found(title, name),
       h("label", null, "Its name", h("input", { name: "title", required: true, maxlength: 60, placeholder: "Trip to Lisbon" })),
       h("label", null, "Your name there", h("input", { name: "name", required: true, maxlength: 40, autocomplete: "name", value: now?.fields.names[me()] ?? "" })),
@@ -258,24 +245,17 @@ function newScreen() {
       : h("p", null, "Only the owner of this server makes forges on it. Ask them for one, or for an invite to one there is."),
     pasteLink("Or paste an invite you were given"),
     now && h("a", { class: "button plain", href: at(now) }, `Back to ${now.fields.title}`));
-  return [bar, main];
 }
 
 /** For whoever has a link and no address bar to open it in, as in the app or on a phone's home screen. */
-const pasteLink = (label) => h("form", { "data-ways-in": true, onsubmit: (e) => {
-  e.preventDefault();
-  const hash = /#(?:device|join|claim)=[\w.-]+/.exec(new FormData(e.target).get("link"))?.[0];
+const pasteLink = (label) => linkForm(label, "Open", (link) => {
+  const hash = /#(?:device|join|claim)=[\w.-]+/.exec(link)?.[0];
   if (hash) return go(hash);
   state.notice = "That is not one of Molten's links. It has #device=, #join= or #claim= in it.";
   render();
-} }, h("div", { class: "row" }, h("label", { class: "grow" }, label, h("input", { name: "link", required: true, autocomplete: "off", autocapitalize: "none", spellcheck: "false" })), h("button", null, "Open")));
+});
 
-function single(title, lead, ...kids) {
-  return [
-    h("header", { class: "bar" }, mark(), h("span", { class: "grow" }), window.moltenApp && switchButton("Forges"), saying.button()),
-    h("main", { class: "card-screen panel" }, h("h2", null, title), lead && h("p", { class: "quiet" }, lead), state.notice && h("p", { class: "error", role: "alert" }, state.notice), kids),
-  ];
-}
+const single = (title, lead, ...kids) => [bar(mark(), window.moltenApp && switchButton("Forges"), saying.button()), card("main", title, lead, state.notice, kids)];
 
 const nameField = () => h("label", null, "Your name", h("input", { name: "name", required: true, maxlength: 40, autocomplete: "name", autofocus: true }));
 

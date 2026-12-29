@@ -252,7 +252,7 @@ const dialog = () => until("a dialog", () => DEVICE.dialog());
 async function openList() {
   const window = await front();
   if (window) await press(window, await look(window, `document.querySelector("[data-switch] span, [data-switch]").textContent.trim()`), { scope: "h1, .bar" });
-  await until("the list", () => look(LIST, `!document.body.inert && !!document.querySelector("#more button")`));
+  await until("the list", () => look(LIST, `!document.body.inert && !!document.querySelector(".all-forges button")`));
 }
 /** The list, as `{ [server]: [forges] }`. */
 const listed = () => look(LIST, `Object.fromEntries([...document.querySelectorAll("[data-server]")].map((s) => [s.dataset.server, [...s.querySelectorAll("[data-forge] span")].map((f) => f.textContent)]))`);
@@ -318,7 +318,7 @@ async function tryOut(one, two, moves, door) {
   await openList();
   await press(LIST, "Add a forge");
   await press(LIST, "On a server I already use");
-  await press(LIST, `127.0.0.1:${PORT.one}`, { scope: "#more" });
+  await press(LIST, `127.0.0.1:${PORT.one}`, { scope: ".all-forges > .card-screen" });
   await until("the screen to make a forge on", () => look(windowOne, `location.hash === "#/new"`));
   await fill(windowOne, "Its name", "Trip");
   await press(windowOne, "Make it");
@@ -335,7 +335,7 @@ async function tryOut(one, two, moves, door) {
     assert.equal(await ask({ do: "keys", key: "1" }), true);
     await isAt("Home");
     assert.equal(await ask({ do: "keys", key: "k", shift: true }), true);
-    await until("the list", () => look(LIST, `!!document.querySelector("#more button")`));
+    await until("the list", () => look(LIST, `!!document.querySelector(".all-forges button")`));
     await press(LIST, "Close");
     await until("the list is away", async () => !(await windows()).some((w) => w.label === LIST));
     step("the keys go to a forge by its number and open the list");
@@ -389,7 +389,7 @@ async function tryOut(one, two, moves, door) {
   assert.ok(!(await front()), "nothing of it is shown");
   await picture("changed");
   await press(LIST, "Do not open it");
-  await until("the question is away", () => look(LIST, `document.querySelector("#ask").hidden`));
+  await until("the question is away", () => look(LIST, `!document.querySelector(".all-forges > .card-screen")`));
   moves.to = PORT.one;
   step("another key at an address that is known is a warning, and nothing of it is opened");
 

@@ -11,10 +11,15 @@ person goes from forge to forge; servers matter to them when they add one, remov
 
 ## What it does
 
-- **One list of forges** (`client/ui/`), of every server you use, grouped by server. Ctrl or Cmd with Shift and K opens
+- **One list of forges** (`client/src/list.js`), of every server you use, grouped by server. Ctrl or Cmd with Shift and K opens
   it, as does the icon with the stacked sheets that every such list has, in the shell too. Ctrl or Cmd with 1 to 9 goes
   to a forge. Going to one on another server takes the place of the window in front; with Ctrl or Cmd held, it opens
   beside it. The Forges menu has the same list.
+  It is the shell's own list: the rows, cards, fields and buttons are `shell/js/parts.js`, which the shell's switcher and
+  sign-in screens are made of too, in the shell's styles and fonts and the default theme, light or dark as the device is.
+  `client/ui.mjs` builds them into the app (`client/ui/`, which is generated). What only the app has is where the
+  servers come from and what is done about one. Switching between forges of one server, making a forge, joining one and
+  signing in are the server's own shell's, and the app has none of them.
 - **Adding a forge** asks where: on a server you already use (its shell has the form for that), or on another server,
   by its host, its address, or an invite, sign-in or owner link. The part of a link after the `#` goes to that server's
   shell, which does with it what it does in a browser.
@@ -96,7 +101,7 @@ runs on macOS 14 and iOS 17 or later.
 
 ```
 mise run client                          # the app for this computer, into client/target/release/bundle/
-cd client && npm run tauri -- dev        # run it from source, after `npm ci` and `npm run icons`
+cd client && npm run tauri -- dev        # run it from source, after `npm ci`, `npm run icons` and `npm run ui`
 ```
 
 The icons are made from `shell/icon.svg` and are not in the repository, and neither are the Xcode and Android projects.

@@ -4,7 +4,7 @@ name: Client
 on:
   push:
     branches: [main]
-    paths: ["client/**", "shell/icon.svg", ".github/workflows/client.yml"]
+    paths: ["client/**", "shell/icon.svg", "shell/fonts/**", "shell/*.css", "shell/js/parts.js", "shell/js/icons.js", ".github/workflows/client.yml"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -34,6 +34,6 @@ jobs:
         with: { install_args: node }
       - if: runner.os == 'Linux'
         run: sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends libwebkit2gtk-4.1-dev librsvg2-dev libxdo-dev
-      - run: npm ci --silent && npm run icons --silent
+      - run: npm ci --silent && npm run icons --silent && npm run ui --silent
       - run: cargo fmt --check && cargo clippy --all-targets --locked -- -D warnings && cargo test --locked
       - run: npm run tauri --silent -- build

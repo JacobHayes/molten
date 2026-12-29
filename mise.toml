@@ -58,7 +58,7 @@ run = ["npm ci --silent", "node release/release.mjs"]
 [tasks.client]
 description = "The app for a desktop that shows Molten servers, into client/target/release/bundle/. Takes Rust, and on Linux the packages that docs/client.md names"
 dir = "client"
-run = ["npm ci --silent", "npm run icons --silent", "npm run tauri --silent -- build"]
+run = ["npm ci --silent", "npm run icons --silent", "npm run ui --silent", "npm run tauri --silent -- build"]
 
 [tasks.client-try]
 description = "The app used as a person does, on a Mac and an iPhone's simulator, against servers of its own. MOLTEN_MAC names a Mac that ssh reaches"

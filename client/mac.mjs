@@ -18,18 +18,18 @@ export function mac(lines, { quiet = false } = {}) {
   return done.stdout.trim();
 }
 
-/** The folder of the client on the Mac, as it is here, with its packages and icons. */
+/** The folder of the client on the Mac, as it is here, with its packages, icons and own screen. */
 export function client() {
   if (!far && process.platform !== "darwin") throw new Error("This needs a Mac: run it on one, or name one that ssh reaches in MOLTEN_MAC.");
   let dir = join(root, "client");
   if (far) {
     const there = mac('mkdir -p "$HOME/Library/Caches/molten-client/shell"; cd "$HOME/Library/Caches/molten-client"; pwd');
     const copy = (from, to, ...more) => { const done = spawnSync("rsync", ["-a", "--delete", ...more, from, `${far}:${to}`], { encoding: "utf8" }); if (done.status !== 0) throw new Error(done.stderr); };
-    copy(`${dir}/`, `${there}/client/`, ...["gen", "icons", "target", "node_modules", "permissions"].flatMap((name) => ["--exclude", `/${name}`]));
-    copy(join(root, "shell/icon.svg"), `${there}/shell/`);
+    copy(`${dir}/`, `${there}/client/`, ...["gen", "icons", "target", "node_modules", "permissions", "ui"].flatMap((name) => ["--exclude", `/${name}`]));
+    copy(join(root, "shell/"), `${there}/shell/`);
     dir = `${there}/client`;
   }
-  mac(`cd ${quoted(dir)}; npm ci --silent; npm run icons --silent >/dev/null`);
+  mac(`cd ${quoted(dir)}; npm ci --silent; npm run icons --silent >/dev/null; npm run ui --silent`);
   return dir;
 }
 

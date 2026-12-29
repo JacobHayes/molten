@@ -140,11 +140,24 @@ try {
   step("a task taken off the board is gone for everyone, and Undo puts it back in its column, still whose it was");
 
   // What was taken off stays findable for whoever may put it back, after the Undo is gone.
+  // This one is taken off before the node has heard of it, over a slow line, and the two moves arrive in their order.
+  const arrived = [];
+  let through;
+  const slow = new Promise((done) => { through = done; });
+  await ada.route(/App\.(add|drop)$/, async (route) => {
+    arrived.push(new URL(route.request().url()).pathname.split("App.")[1]);
+    if (arrived.length === 1) await slow;
+    await route.continue();
+  });
   await add(ada, "Mow the lawn");
-  // Seen there first, or its being gone there says nothing of the move that took it off.
-  await task(cy, "Mow the lawn").waitFor();
   await task(ada, "Mow the lawn").getByRole("button", { name: "Mow the lawn" }).click();
   await task(ada, "Mow the lawn").getByRole("button", { name: "Take off the board" }).click();
+  await stage(ada).locator('#off [data-off="Mow the lawn"][data-pending]').waitFor({ state: "attached" });
+  assert.deepEqual(arrived, ["add"], "a move on a record waits for the one before it");
+  through();
+  // Its line stops being faint once the node has it. A page that goes before that takes what it had not sent with it.
+  await stage(ada).locator('#off [data-off="Mow the lawn"]:not([data-pending])').waitFor({ state: "attached" });
+  await ada.unroute(/App\.(add|drop)$/);
   await task(cy, "Mow the lawn").waitFor({ state: "detached" });
   await ada.reload();
   await stage(ada).locator("#off > summary").click();

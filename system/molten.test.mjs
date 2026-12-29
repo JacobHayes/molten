@@ -417,6 +417,9 @@ test("an admin says what a forge looks like and keeps themes for it, which only 
   const looked = await move(cat, "Forge", "home", "look", { theme: "ember", mode: "dark" });
   assert.deepEqual(looked.fields.looks, { "p-cat": { theme: "ember", mode: "dark" } });
   assert.equal(looked.fields.theme, "/t1", "their own look leaves the forge's as it was");
+  await move(cat, "Forge", "home", "look", { mode: "light" });
+  const again = await move(cat, "Forge", "home", "look", { theme: "" });
+  assert.deepEqual(again.fields.looks, { "p-cat": { theme: "", mode: "light" } }, "what a look says nothing of stays as it was");
 
   await refused(move(cat, "Forge", "home", "drop_theme", { id: "t1" }), ada, "Forge", "home");
   assert.equal((await move(ada, "Forge", "home", "drop_theme", { id: "t1" })).fields.themes.t1, undefined);

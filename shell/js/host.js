@@ -133,6 +133,7 @@ export class Host {
   #rooms = new Map(); // "forge/app/Record/id" -> Room
   #arrivals = new Map(); // "forge/app" -> Set<fn(what)>: the pages of an app that are open and hear what comes
   #arriving = new Map(); // "forge/app" -> { what, at }: what was brought to an app that no page of it has heard yet
+  #moving = new Map(); // "forge/app/Record/id" -> the last move on a record that has no answer yet
 
   /**
    * Resolves once the first screen is up. Until then no socket is opened, so that what is on the screen comes first.
@@ -505,7 +506,24 @@ export class Host {
     return (await this.request(forge, app, "GET", `tdata/${record}?${query}`)).rows.map(row);
   }
 
-  async #move(forge, app, { record, id, name, input, key }) {
+  /**
+   * The moves on one record are sent in the order they were made in, each once the one before it is answered. Requests
+   * that are under way together may arrive in any order, and one would find a record that is not made yet.
+   */
+  async #move(forge, app, move) {
+    const name = `${forge}/${app}/${move.record}/${move.id}`;
+    const before = this.#moving.get(name);
+    const made = before ? before.then(() => this.#send(forge, app, move)) : this.#send(forge, app, move);
+    const over = made.then(() => {}, () => {});
+    this.#moving.set(name, over);
+    try {
+      return await made;
+    } finally {
+      if (this.#moving.get(name) === over) this.#moving.delete(name);
+    }
+  }
+
+  async #send(forge, app, { record, id, name, input, key }) {
     check("the record", RECORD, record);
     check("the move", MOVE, name);
     const path = `${at(record, check("the id", ID, id))}/App.${name}`;

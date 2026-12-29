@@ -189,6 +189,8 @@ that is somebody else now, one that is slow or away, links from outside, a sign-
 `MOLTEN_MAC` works here too, `MOLTEN_CLIENT_PICTURES=<folder>` leaves a picture of each step, and `-- mac`,
 `-- iphone` or `-- android` does one of them. Android is whatever phone or emulator `adb` has. It is not in CI.
 
+- A panic fails it, also one that the app went on after. What it said, with where, is printed from `crashed.txt`, which
+  every build keeps beside the list of servers (`src/crash.rs`): a phone shows nobody what an app prints.
 - The simulator is tapped from outside with `idb`, which works over ssh. `simctl` only takes pictures.
 - On a Mac, tools from outside need a screen that is unlocked and somebody's leave to control the computer. So the app
   presses its own window: `src/drive.rs`, a feature that no release build can have, hands WebKit the events of a mouse and

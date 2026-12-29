@@ -12,7 +12,10 @@ export function program() {
   if (!built) {
     const dir = mkdtempSync(join(tmpdir(), "runner-blood-"));
     process.on("exit", () => rmSync(dir, { recursive: true, force: true }));
-    execFileSync("blood", ["build", "-o", join(dir, "runner")], { cwd: import.meta.dirname, stdio: ["ignore", "ignore", "inherit"] });
+    const blood = (...words) => execFileSync("blood", words, { cwd: import.meta.dirname, stdio: ["ignore", "ignore", "inherit"] });
+    // A machine that has built nothing with these packages yet has none of them.
+    blood("pkg", "fetch");
+    blood("build", "-o", join(dir, "runner"));
     built = join(dir, "runner");
   }
   return built;

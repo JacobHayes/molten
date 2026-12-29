@@ -25,7 +25,7 @@ const person = (subject) => ({ own: stack.token({ subject, ttl: 3600 }), home: s
 async function call(who, method, path, body, app = SYSTEM) {
   const headers = { Authorization: `Bearer ${app === SYSTEM ? who.own : who.home}` };
   if (method === "POST") headers["Idempotency-Key"] = code();
-  const answer = await fetch(`${stack.url.node}${atNode("home", app)}/${path}`, { method, headers, body: typeof body === "string" ? body : body && JSON.stringify(body) });
+  const answer = await fetch(`${stack.url.node}${atNode(app === SYSTEM ? "" : "home", app)}/${path}`, { method, headers, body: typeof body === "string" ? body : body && JSON.stringify(body) });
   return { ...(await answer.json().catch(() => ({}))), http: answer.status };
 }
 async function move(who, record, id, name, input = {}) {

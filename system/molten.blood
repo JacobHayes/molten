@@ -636,16 +636,22 @@ impl Forge {
         self.themes = self.themes.remove(id)
     }
 
-    // Anyone in the forge says what it looks like for them alone.
+    // Anyone in the forge says what it looks like for them alone. What is left out stays as it was, so that a theme and
+    // a mode that are picked at the same time are both kept.
     @temper.action
-    pub fn look(mut self, theme: String, mode: Mode, ctx: temper.Context) {
+    pub fn look(mut self, theme: Option<String>, mode: Option<Mode>, ctx: temper.Context) {
         if !self.members.has(ctx.user()) {
             fail "You are not in this forge."
         }
-        if !self.good_theme(theme) {
+        let was = match self.looks.get(ctx.user()) {
+            Some(look) => look,
+            None => Look { theme: "", mode: Mode.system },
+        }
+        let now = Look { theme: theme.or_else(was.theme), mode: mode.or_else(was.mode) }
+        if !self.good_theme(now.theme) {
             fail "A theme is named in 162 characters or fewer."
         }
-        self.looks = self.looks.put(ctx.user(), Look { theme: theme, mode: mode })
+        self.looks = self.looks.put(ctx.user(), now)
     }
 
     @temper.action

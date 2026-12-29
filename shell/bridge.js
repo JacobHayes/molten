@@ -89,23 +89,16 @@
 
     const of = (map, key, make) => map.get(key) ?? map.set(key, make()).get(key);
 
-    /** A watcher's rows with every move that waits for its answer shown as if it were made. */
+    /** A watcher's rows with every move that waits for its answer shown as if it were made, on a record that is new as well. */
     function view(record, watcher) {
-      const waiting = [...(overlays.get(record)?.values() ?? [])];
-      const rows = [...watcher.rows.values()].map((row) => {
-        let fields = row.fields;
-        let pending = false;
-        for (const o of waiting) {
-          if (o.id !== row.id || typeof o.change !== "function") continue;
-          fields = o.change(fields);
-          pending = true;
-        }
-        return pending ? { ...row, fields, pending } : row;
-      });
-      for (const o of waiting) {
-        if (typeof o.change !== "function" && !watcher.rows.has(o.id)) rows.push({ id: o.id, position: -1, fields: o.change, pending: true });
+      const rows = new Map(watcher.rows);
+      for (const { id, change } of overlays.get(record)?.values() ?? []) {
+        const row = rows.get(id);
+        if (typeof change !== "function") {
+          if (!row) rows.set(id, { id, position: -1, fields: change, pending: true });
+        } else if (row) rows.set(id, { ...row, fields: change(row.fields), pending: true });
       }
-      return rows;
+      return [...rows.values()];
     }
 
     function redraw(record) {

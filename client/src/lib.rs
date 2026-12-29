@@ -1,6 +1,8 @@
 //! The Molten client: a frame around the screens that Molten servers serve themselves. See `docs/client.md`.
 #[cfg(target_os = "android")]
 mod android;
+mod cookies;
+mod crash;
 mod dialogs;
 #[cfg(feature = "drive")]
 mod drive;
@@ -164,10 +166,7 @@ async fn arrived(app: AppHandle, label: String) {
     let client = app.state::<Client>();
     let (Some(shown), Some(window)) = (client.shown(&label), app.get_webview_window(&label)) else { return };
     let Ok(origin) = Url::parse(&shown.server.origin) else { return };
-    #[cfg(target_os = "android")]
-    let cookies = android::cookies(&window, origin.as_str());
-    #[cfg(not(target_os = "android"))]
-    let cookies = window.cookies_for_url(origin.clone()).unwrap_or_default().iter().map(|c| format!("{}={}", c.name(), c.value())).collect::<Vec<_>>().join("; ");
+    let cookies = cookies::sent_to(&window, &origin).await;
     let done = match look(&origin, Some(cookies), None).await {
         // It was the door that showed itself at the shell's address.
         Ok(Look::Door) => return,
@@ -484,7 +483,9 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![start, list, add, open, make, answer, remove, leave])
         .on_window_event(frame::happened)
         .setup(|app| {
-            let path = app.path().app_data_dir()?.join("servers.json");
+            let dir = app.path().app_data_dir()?;
+            crash::keep(dir.join(crash::FILE));
+            let path = dir.join("servers.json");
             let book = Book::read(&path).map_err(|error| format!("cannot read {}: {error}", path.display()))?;
             app.manage(Client {
                 path,

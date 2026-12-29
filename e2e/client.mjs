@@ -166,7 +166,7 @@ async function find(window, name, scope) {
 /** Until a page says something. */
 const sees = (window, text) => until(`“${text}” in ${window}`, () => look(window, `document.body.innerText.toLowerCase().includes(${JSON.stringify(text.toLowerCase())})`));
 
-/** The two ways to use the app: each presses, types, answers a dialog and takes a picture. */
+/** The two ways to use the app: each presses, types, answers a dialog, takes a picture and has what a panic said (client/src/crash.rs). */
 const DEVICES = {
   mac: () => {
     let app;
@@ -194,6 +194,7 @@ const DEVICES = {
       type: (window, text) => ask({ do: "type", window, text }),
       dialog: async () => { const said = await ask({ do: "dialog" }); return said && { words: said.words.join("\n"), press: (title) => ask({ do: "press", title }) }; },
       picture: async (window) => Buffer.from(await ask({ do: "picture", window }), "base64"),
+      crashed: () => mac(`cat "$HOME/Library/Application Support/${ID}/crashed.txt"`, { quiet: true }),
       end() {},
     };
   },
@@ -255,6 +256,7 @@ const DEVICES = {
         } };
       },
       picture: async () => Buffer.from(mac(`xcrun simctl io ${udid} screenshot --type=png /tmp/${udid}.png >/dev/null 2>&1 && base64 -i /tmp/${udid}.png; rm -f /tmp/${udid}.png`), "base64"),
+      crashed: () => udid ? mac(`cat "$(xcrun simctl get_app_container ${udid} ${ID} data)/Library/Application Support/${ID}/crashed.txt"`, { quiet: true }) : "",
       end: () => udid && mac(`xcrun simctl shutdown ${udid}; xcrun simctl delete ${udid}`, { quiet: true }),
     };
   },
@@ -287,6 +289,7 @@ DEVICES.android = () => {
       scale = Number(shell("wm density").match(/(\d+)\s*$/)[1]) / 160;
     },
     forget: () => shell(`pm clear ${ID}`),
+    crashed: () => shell(`run-as ${ID} cat crashed.txt 2>/dev/null || true`),
     start: () => { shell(`monkey -p ${ID} -c android.intent.category.LAUNCHER 1`); },
     // As a person leaves an app: Android ends it later, without a word.
     quit: async () => { shell("input keyevent HOME"); await sleep(1500); shell(`am force-stop ${ID}`); await sleep(500); },
@@ -656,7 +659,10 @@ try {
       Object.assign(moves, { to: PORT.one, asked: [], holds: null, isDown: false });
       door.signedIn = 0;
       await tryOut(...stacks, moves, door);
+      assert.equal(DEVICE.crashed(), "", "nothing in the app panicked, also where it went on");
     } catch (error) {
+      const crash = DEVICE.crashed();
+      if (crash) console.error(`${what}: the app panicked:\n${crash}`);
       if (pictures) await picture("failed").catch(() => {});
       throw error;
     } finally {

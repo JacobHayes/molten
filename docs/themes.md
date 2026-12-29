@@ -95,7 +95,7 @@ A forge's theme and a person's are names:
   in the picker, and when the app is put away its themes are too.
 
 An admin picks the forge's with the move `Forge.set_theme`, and anyone in the forge picks their own theme and
-light, dark or as their device has it with `Forge.look`. The forge's is under Manage, and a person's own in the
+light, dark or as their device has it with `Forge.look`, which leaves whichever it is not given as it was. The forge's is under Manage, and a person's own in the
 menu behind their name.
 
 Two more ways lead to the same two moves:

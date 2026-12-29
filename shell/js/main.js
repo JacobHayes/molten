@@ -639,7 +639,7 @@ function frameContext(forge, app, kind, page) {
       const themes = state.appThemes.get(`${forge.id}/${app}`) ?? [];
       if (!themes.some((t) => t.id === id && t.fields.tokens === kept.fields.tokens)) state.appThemes.set(`${forge.id}/${app}`, [...themes.filter((t) => t.id !== id), kept].sort((a, b) => a.id.localeCompare(b.id)));
       if (wide) await sys.move("Forge", now.id, "set_theme", { theme: ref });
-      else await sys.move("Forge", now.id, "look", { theme: ref, mode: now.fields.looks?.[me()]?.mode ?? "system" });
+      else await sys.move("Forge", now.id, "look", { theme: ref });
       render();
       return { theme: ref, forge: wide };
     },
@@ -901,7 +901,7 @@ function themeSelect(forge, label, current, first, pick) {
 function myLook(forge) {
   const mine = forge.fields.looks?.[me()] ?? { theme: "", mode: "system" };
   const theirs = themeNamed(forge.fields.theme, forge)?.title ?? BUILT_IN[DEFAULT].title;
-  const set = (next) => sys.move("Forge", forge.id, "look", { theme: mine.theme, mode: mine.mode, ...next });
+  const set = (next) => sys.move("Forge", forge.id, "look", next);
   return h("div", { class: "look", "data-look": "mine" },
     h("div", { class: "field" }, h("span", { class: "label", id: "mode-label" }, "Light or dark"),
       h("div", { class: "segments", role: "group", "aria-labelledby": "mode-label" },
@@ -1551,7 +1551,7 @@ function placesIn(forge) {
 function themesIn(forge) {
   const mine = forge.fields.looks?.[me()] ?? { theme: "", mode: "system" };
   const on = themeNamed(mine.theme, forge)?.ref ?? "";
-  const put = (theme) => () => attempt(() => sys.move("Forge", forge.id, "look", { theme, mode: mine.mode }));
+  const put = (theme) => () => attempt(() => sys.move("Forge", forge.id, "look", { theme }));
   const theirs = themeNamed(forge.fields.theme, forge)?.title ?? BUILT_IN[DEFAULT].title;
   return [
     ...themeChoices(forge).map((c) => ({ title: c.title, kind: c.ref === on ? "Theme, on for you now" : "Theme: put it on for you", theme: c.ref, act: put(c.ref) })),
@@ -1562,7 +1562,7 @@ function themesIn(forge) {
 /** What there is to do from the same list, found by what is typed as themes are, each as `{ title, kind, does, act }` or with a `to`. */
 function actionsIn(forge) {
   const mine = forge.fields.looks?.[me()] ?? { theme: "", mode: "system" };
-  const look = (mode) => () => attempt(() => sys.move("Forge", forge.id, "look", { theme: mine.theme, mode }));
+  const look = (mode) => () => attempt(() => sys.move("Forge", forge.id, "look", { mode }));
   return [
     ...MODES.map((mode) => ({ title: mode === "system" ? "Light or dark as my device" : `${worded(mode)} mode`, kind: mine.mode === mode ? "On for you now" : "Put it on for you", does: `mode-${mode}`, act: look(mode) })),
     { title: "Give feedback", kind: "Do it", does: "feedback", act: () => saying.write() },

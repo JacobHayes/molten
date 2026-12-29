@@ -1,7 +1,7 @@
 # The runner, tried in Blood
 
-A prototype of `runner/` in Blood 0.0.25. It is not part of the product: nothing starts it, no release has it, and
-CI does not run its tests. It is here to answer one question: can the part of Molten that runs models be written
+A prototype of `runner/` in Blood 0.0.25. It is not part of the product: nothing starts it and no release has
+it, though `mise run test` runs its tests, so that it keeps up with the rest. It is here to answer one question: can the part of Molten that runs models be written
 in Blood? It was written in JavaScript because Blood was thought to lack two things, talking to a child process while it
 runs and reading an HTTP answer while it arrives. Blood has both, and they work.
 

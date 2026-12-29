@@ -34,7 +34,7 @@ run = "node bin/molten token"
 [tasks.test]
 description = "Behavioural tests of the system automaton, against a real node"
 depends = ["setup"]
-run = "node --test --test-concurrency=1 system/ runner/ steward/ cli/ release/ apps/"
+run = "node --test --test-concurrency=1 system/ runner/ steward/ cli/ release/ runner-blood/ apps/"
 
 [tasks.e2e]
 description = "End to end, headless: fresh install, two people, one app"

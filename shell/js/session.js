@@ -2,7 +2,7 @@
 //
 // The gateway keeps the sign-in itself in a cookie that no script reads. What is here lasts minutes and stays in
 // memory: a token that says who the person is, for Molten's own automaton, and for each app of a forge
-// one that counts for that app there alone. Neither says a role. The node reads a person's role in an app from the list of the app's forge
+// one that counts for that app there alone, and one that reads all of them, to search with. None of them says a role. The node reads a person's role in an app from the list of the app's forge
 // at every request, so a role that changes needs no new token, and one that is lost is refused by the node.
 
 import { SYSTEM } from "../../system/address.mjs";
@@ -89,14 +89,15 @@ export class Session {
 
   /**
    * The token to ask about an app of a forge with. The gateway gives one for an app to whoever is in its forge (403 if not),
-   * and Molten's own automaton takes the token that says who the person is.
+   * and Molten's own automaton takes the token that says who the person is. With no app it is for all of the forge's, and
+   * reads only.
    */
   async tokenFor(forge, app) {
     if (app === SYSTEM) return this.identity();
     const name = `${forge}/${app}`;
     const held = await this.#tokens.get(name)?.catch(() => null);
     if (held && held.expiresAt - Date.now() >= MARGIN_MS) return held.token;
-    const asked = Promise.resolve(take("tokens", name)).then((said) => said ?? post("/auth/token", { tenant: forge, app }));
+    const asked = Promise.resolve(take("tokens", name)).then((said) => said ?? post("/auth/token", app === "" ? { tenant: forge, read_only: true } : { tenant: forge, app }));
     this.#tokens.set(name, asked);
     return (await asked).token;
   }

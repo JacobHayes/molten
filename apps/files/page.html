@@ -1832,6 +1832,7 @@
   const before = await molten.kept().catch(() => null);
   if (before?.order === "new") { order = "new"; $("by-name").setAttribute("aria-pressed", "false"); $("by-new").setAttribute("aria-pressed", "true"); }
   /** A place as the address has it, as what is to be shown. */
+  // An id alone is a folder's, or a file's where somebody was sent to a record of this app that they searched for.
   const placed_at = (place, quiet) => (place.startsWith("file:") ? { file: place.slice(5), quiet } : { folder: place, quiet });
   let wanted = me.at ? placed_at(me.at, true) : null; // { file } or { folder }, until the records that say where it is have come
   function arrive() {
@@ -1845,7 +1846,7 @@
     tell(quiet);
   }
   function land(file, folder, quiet) {
-    const row = typeof file === "string" ? rowOf(file) : null;
+    const row = typeof file === "string" ? rowOf(file) : folder && !folderOf(folder) ? rowOf(folder) : null;
     if (row) {
       go(row.fields.status === "Trashed" ? (mayChange(row) ? TRASH : "") : placed(row.fields.folder));
       return view(row.id, true);
@@ -1871,7 +1872,7 @@
   });
   // Another page hands a file or a folder over (`navigate({ app, with: { file } })`).
   molten.onArrive((what) => {
-    if (!what || typeof what !== "object") return;
+    if (!what || typeof what !== "object" || (what.file === undefined && what.folder === undefined)) return;
     wanted = { file: what.file, folder: what.folder };
     arrive();
   });

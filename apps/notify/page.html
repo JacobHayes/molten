@@ -76,15 +76,17 @@
   });
 
   const WORDS = { Sending: ["ring", "Sending"], Sent: ["good", "Sent"], Lost: ["bad", "Not sent"] };
+  const point = molten.pointAt();
   let offered = false; // the box is filled once, and is the person's own from then on
   molten.watch("Note", (rows) => {
-    const notes = [...rows].sort((a, b) => (b.fields.created ?? 0) - (a.fields.created ?? 0)).slice(0, 50);
+    const notes = [...rows].sort((a, b) => (b.fields.created ?? 0) - (a.fields.created ?? 0)).filter((row, i) => i < 50 || row.id === point.at);
     $("none").hidden = notes.length > 0;
     keyless(notes[0]?.fields.status === "Lost" && !notes[0].fields.answered);
     $("notes").replaceChildren(...notes.map((row) => {
       const { status, topic, text, by, answered } = row.fields;
       const li = document.createElement("li");
       li.dataset.status = status;
+      li.dataset.id = row.id;
       if (row.pending) li.dataset.pending = "";
       const [kind, word] = WORDS[status] ?? ["ring", status];
       const words = document.createElement("span");
@@ -99,6 +101,7 @@
       li.append(words, small, badge);
       return li;
     }));
+    point();
     // The topic that was used last is the likeliest next.
     if (!offered && notes[0]) { offered = true; if (!$("send").topic.value) $("send").topic.value = notes[0].fields.topic; }
   });

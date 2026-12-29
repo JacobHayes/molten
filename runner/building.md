@@ -143,6 +143,8 @@ Writing a page:
   molten.navigate({ app: me.app, at: row.id });    // from a widget, or to another app of the forge: me.apps has their names
   ```
 
+  Where rows open nothing, a search of the forge still leads to one: give each `data-id`, its record's id, take `const point = molten.pointAt()` once, and call `point()` after each draw. A record found is called by its `title` or `name`.
+
   `molten.copy(text)` copies from a press and `molten.save({ name, data })` downloads a file: a page cannot do either itself. `molten.badge(n)` puts how many things wait for the viewer on the app's tile; say it from the widget, and 0 when none do. `molten.onPeople((now) => { me = now; draw(); })` hears when somebody joins or changes role. Anything else, such as a sort order, is `molten.keep(value)` and `await molten.kept()`. `molten.feedback.open({ about })`, from a press, opens the box in which somebody says what is off; it is on every screen already, so a page needs it only to say what `about`.
 
   `fields` has the record's fields and `created` and `updated` in milliseconds. A field that holds a person holds their id. Hide or disable what the viewer's role does not let them do, asking `molten.can`: its `code` is `not_allowed` when it is their role. Without an `id` it asks about a move that makes a record; a move on a record that is there is asked with that record and a real input, `{ record: "Chore", id: row.id, move: "finish", input: {} }`, or the answer is no. One call may ask about every row of a list.

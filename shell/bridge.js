@@ -18,6 +18,8 @@
 // Where somebody is, in three kinds (docs/shell.md, "A place in an app"):
 //   molten.navigate({ app, page, at: id });                // `at`: a place in an app, such as a record's id. It is in the
 //   molten.setAt(id); molten.onAt((at) => show(at));       //   address, so Back, a reload and a link all find it: me.at
+//   const point = molten.pointAt();                         // for a list whose rows have data-id: call point() after each draw, and the
+//                                                          // row of the record that the address names is in view and marked
 //   molten.navigate({ app, with: { file: id } });          // `with`: something handed over once, to the page gone to,
 //   molten.onArrive((what) => show(what.file));            //   which hears it and nobody else
 //   molten.keep({ tab: "done" }); await molten.kept();     // `keep`: how the page was left, for this browser tab alone
@@ -233,6 +235,43 @@
        */
       setAt: (at, { replace = false } = {}) => transport.call("at", { at: String(at ?? ""), replace }),
       onAt: (fn) => follow("at", fn),
+
+      /**
+       * For a page that shows its records in a list: bring the one that the address names (`me.at`, as when somebody
+       * searched for it) into view, and mark it (`data-pointed`). A row says whose it is by `data-id`, or `find(id, first)`
+       * answers its element, after it did what puts the row on the page if `first`: until then it was not there.
+       * Answers with what to call after each time the list is drawn, whose `at` is the id that is named now, or "".
+       */
+      pointAt(find = (id) => document.querySelector(`[data-id="${CSS.escape(id)}"]`)) {
+        let shown = false;
+        const point = () => {
+          const row = point.at ? find(point.at, !shown) : null;
+          for (const other of document.querySelectorAll("[data-pointed]")) if (other !== row) other.removeAttribute("data-pointed");
+          if (!row) return;
+          row.setAttribute("data-pointed", "");
+          if (shown) return;
+          shown = true;
+          for (let fold = row.closest("details"); fold; fold = fold.parentElement.closest("details")) fold.open = true;
+          row.scrollIntoView({ block: "center" });
+          stay();
+        };
+        // What the page still puts above it would push it out of view again, so it is held there for a moment, or
+        // until the person does something.
+        const stay = () => {
+          const hold = new ResizeObserver(() => document.querySelector("[data-pointed]")?.scrollIntoView({ block: "center" }));
+          hold.observe(document.body);
+          const done = () => { hold.disconnect(); clearTimeout(timer); for (const what of ["wheel", "touchstart", "pointerdown", "keydown"]) removeEventListener(what, done, true); };
+          const timer = setTimeout(done, 2000);
+          for (const what of ["wheel", "touchstart", "pointerdown", "keydown"]) addEventListener(what, done, { capture: true, passive: true });
+        };
+        const go = (at) => { point.at = at; shown = false; point(); };
+        point.at = "";
+        api.ready.then((me) => { if (me.at) go(me.at); }, () => {});
+        api.onAt(go);
+        // Somebody who is sent to the same record again, and has gone elsewhere on the page since.
+        api.onArrive((what) => { if (what?.id && what.id === point.at) go(what.id); });
+        return point;
+      },
 
       /**
        * How many things of this app wait for whoever is looking: a whole number, 0 for none. The shell shows it

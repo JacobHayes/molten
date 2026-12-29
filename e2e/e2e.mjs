@@ -1107,7 +1107,7 @@ try {
   // The go-to list takes a theme's name too, and Enter puts it on for this person alone.
   const goTo = async (typed) => {
     await ada.locator("[data-launcher]").first().click();
-    await ada.getByRole("combobox", { name: "Go to an app or a page" }).fill(typed);
+    await ada.getByRole("combobox", { name: "Go to an app, a page or a record" }).fill(typed);
   };
   await goTo("");
   assert.equal(await ada.locator("[data-launcher-open] [data-theme-place]").count(), 0, "with nothing typed the list is one of places");

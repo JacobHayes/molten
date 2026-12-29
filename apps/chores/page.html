@@ -200,6 +200,7 @@
     const li = document.createElement("li");
     li.dataset.status = status;
     li.dataset.chore = title;
+    li.dataset.id = row.id;
     if (due) li.dataset.due = ymd(due);
     if (row.pending) li.dataset.pending = "";
     const tick = document.createElement("button");
@@ -293,6 +294,7 @@
     $("off").lastElementChild.replaceChildren(...off.map((row) => {
       const li = document.createElement("li");
       li.dataset.off = row.fields.title;
+      li.dataset.id = row.id;
       if (row.pending) li.dataset.pending = "";
       const back = Object.assign(document.createElement("button"), { type: "button", textContent: "Put back" });
       back.setAttribute("aria-label", `Put ${row.fields.title} back`);
@@ -304,7 +306,9 @@
       return li;
     }));
     drawing = false;
+    point();
   }
+  const point = molten.pointAt();
   molten.watch("Chore", (now) => { rows = now; draw(); });
 })();
 </script>

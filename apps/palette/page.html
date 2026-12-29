@@ -265,6 +265,7 @@
     $("themes").replaceChildren(...kept.map((row) => {
       const li = document.createElement("li");
       li.dataset.theme = row.fields.title;
+      li.dataset.id = row.id;
       if (row.pending) li.dataset.pending = "";
       if (row.id === editing) li.dataset.editing = "";
       const does = Object.assign(document.createElement("span"), { className: "does" });
@@ -296,7 +297,9 @@
       }
       return li;
     }));
+    point();
   }
+  const point = molten.pointAt();
 
   fresh();
   molten.watch("Theme", (now) => { rows = now; draw(); });

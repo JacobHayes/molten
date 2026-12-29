@@ -18,6 +18,8 @@ export const tenantOf = (forge, app) => (app === SYSTEM ? SYSTEM_TENANT : forge)
 /** An app at the node, at the gateway's API, and where the gateway has its pages (`ui/`, `pages/<page>`) and sockets (`ws/...`). */
 export const atNode = (forge, app) => `/tenants/${tenantOf(forge, app)}/automatons/${app}`;
 export const atGateway = (forge, app) => `/api/tenants/${tenantOf(forge, app)}/automatons/${app}`;
+/** What is asked of all the apps of a forge at once. */
+export const atForge = (forge) => `/api/tenants/${forge}`;
 export const atPages = (forge, app) => `/tenants/${tenantOf(forge, app)}/apps/${app}`;
 
 /** Molten's own automaton, at the node and at the gateway. */

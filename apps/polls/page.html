@@ -161,6 +161,7 @@
       el("ul", { className: "options" }, ...buttons.map((button) => el("li", {}, button))),
       el("div", { className: "row" }, hint, close, reopen, drop));
     node.dataset.poll = first.fields.question;
+    node.dataset.id = first.id;
 
     function update(now) {
       row = now;
@@ -195,6 +196,7 @@
     return { node, update };
   }
 
+  const point = molten.pointAt();
   const cards = new Map(); // id -> { node, update }
   function fill(list, nodes) {
     if (nodes.length !== list.children.length || nodes.some((node, i) => list.children[i] !== node)) list.replaceChildren(...nodes);
@@ -216,6 +218,7 @@
     fill($("closed"), closed);
     $("closed-section").hidden = closed.length === 0;
     $("none").hidden = open.length > 0;
+    point();
     $("none").textContent = mayAsk ? "No poll is open. Ask something." : "No poll is open.";
     // What waits for whoever is looking: the open polls they may pick in and have not. The app's tile says how many.
     const waiting = mayVote ? shown.filter((r) => r.fields.status === "Open" && !r.pending && picksOf(r.fields, me.viewer.id).length === 0).length : 0;

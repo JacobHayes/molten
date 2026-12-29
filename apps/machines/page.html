@@ -280,7 +280,7 @@
     const left = f.status === "Offered" ? Infinity : endsIn(host);
     const said = f.name ? `${f.name} · ${f.os} · runs as ${f.user}` : "Waiting for its program to start, with the command that was shown when it was attached.";
     const again = mine ? "\"New command\" makes another" : `${nameOf(f.keeper)} attached it and can get a new command, or remove it and attach it again`;
-    return h("li", { dataset: { host: f.title, status: f.status, answers: String(answers(host)) } },
+    return h("li", { dataset: { id: host.id, host: f.title, status: f.status, answers: String(answers(host)) } },
       h("div", { class: "grow stack", style: "gap: var(--space-1)" },
         h("div", { class: "line" }, h("span", { class: "name" }, f.title), h("span", { class: `badge ${mark}` }, word)),
         h("small", {}, said),
@@ -290,7 +290,7 @@
         quiet && h("small", {}, `${isDeaf(host) ? "It has not taken up what was asked of it, and was" : "Called live, but"} last heard ${ago(f.seen)}: its computer may be asleep, off or without network. Nothing runs on it until it speaks again. If its program has stopped, start it there with "${programOf(host)} run".`),
         f.status === "Away" && h("small", {}, `Its program is not running, or cannot reach Molten. Last heard ${ago(f.seen)}. Start it there with "${programOf(host)} run", or with "service" in place of "run" to have it start by itself from now on. If its key ran out or was taken back, ${again}.`),
         left < ENDING && h("small", { class: "note", dataset: { ending: f.title } }, `${left <= 0 ? "Its key has ended" : `Its key ends ${left < 86_400_000 ? "within a day" : `in ${Math.floor(left / 86_400_000)} ${left < 2 * 86_400_000 ? "day" : "days"}`}, and it stops working then`}. ${mine ? "\"New command\" gives it another" : `${nameOf(f.keeper)} attached it and can give it another with "New command"`}. Its folders and log stay.`),
-        folders.length > 0 && h("ul", { class: "folders" }, folders.map((w) => h("li", { dataset: { workspace: w.fields.title } }, h("span", {}, w.fields.title), h("code", { class: "quiet" }, w.fields.path)))),
+        folders.length > 0 && h("ul", { class: "folders" }, folders.map((w) => h("li", { dataset: { id: w.id, workspace: w.fields.title } }, h("span", {}, w.fields.title), h("code", { class: "quiet" }, w.fields.path)))),
       ),
       mayAttach && h("div", { class: "actions" },
         f.status === "Joined" && h("button", { class: "primary", "aria-label": `Admit ${f.title}`, onclick: (e) => act(() => molten.move("Host", host.id, "admit"), e.target) }, "Admit"),
@@ -382,7 +382,7 @@
         h("button", { onclick: (e) => deny(GONE[why] ?? "", e.target) }, GONE[why] ? "Dismiss" : "Deny"),
         !GONE[why] && h("button", { class: "plain", "aria-label": `Say no to ${f.what}, and why`, onclick: () => { saying.add(job.id); redraw(); } }, "No, because…"));
     }
-    return h("li", { class: "ask", dataset: { ask: job.id, agent: f.agent, ...(why ? { stuck: why } : {}) } },
+    return h("li", { class: "ask", dataset: { id: job.id, ask: job.id, agent: f.agent, ...(why ? { stuck: why } : {}) } },
       h("div", { class: "grow stack", style: "gap: var(--space-2)" },
         h("p", {}, `${asker(job)} asks to ${VERB[f.kind]}${f.kind === "Exec" ? "" : " a file"} in `, h("b", {}, where(job)), h("small", {}, ` · ${ago(f.created)}`)),
         f.reason && h("p", { class: "reason", "aria-label": "What the agent says it is for" }, f.reason),
@@ -438,7 +438,7 @@
         const f = now.fields;
         last = now;
         const [kind, word] = badge(f);
-        li.dataset.job = now.id;
+        li.dataset.job = li.dataset.id = now.id;
         li.dataset.status = f.status;
         li.dataset.what = f.what;
         li.dataset.standing = String(!!f.standing);
@@ -552,7 +552,7 @@
 
     // What waits for a yes is above, with its answer. The log has what was answered or needed none.
     const sorted = jobs.filter((j) => j.fields.status !== "Waiting").sort((a, b) => at(b) - at(a));
-    const shown = sorted.slice(0, SHOWN);
+    const shown = sorted.filter((job, i) => i < SHOWN || job.id === point.at);
     const keep = new Set(shown.map((j) => j.id));
     for (const [id, row] of rows) if (!keep.has(id)) { row.li.remove(); rows.delete(id); }
     let before = null;
@@ -568,10 +568,17 @@
     $("no-jobs").hidden = sorted.length > 0;
     $("no-jobs").textContent = !mayRun ? "You see what you asked for yourself, and what runs on a machine that you attached. Editors and admins see the rest."
       : jobs.length > 0 ? "Nothing has run yet." : "Nothing was asked of a machine yet.";
-    $("older").hidden = sorted.length <= SHOWN;
-    $("older").textContent = `and ${sorted.length - SHOWN} older`;
+    $("older").hidden = sorted.length <= shown.length;
+    $("older").textContent = `and ${sorted.length - shown.length} older`;
+    point();
   }
 
+  // What the address names: a machine, one of its folders, or something that was run, which is unfolded.
+  const point = molten.pointAt((id, first) => {
+    const row = document.querySelector(`[data-id="${CSS.escape(id)}"]`);
+    if (row && first && row.dataset.job) row.querySelector("details").open = true;
+    return row;
+  });
   molten.watch("Host", (all) => {
     hosts = all;
     for (const host of all) {

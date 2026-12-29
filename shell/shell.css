@@ -204,6 +204,11 @@ main.home > section.first > header > h2 { margin: 0; flex: 1; color: var(--color
 .launcher li .quiet { font-size: var(--type-label-size); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 45%; }
 .launcher li[aria-selected="true"] { background: var(--color-band); box-shadow: inset 2px 0 0 var(--color-brand); }
 .launcher li.none { cursor: default; }
+/* A record is its title, with the words around what was typed under it, below the name of its app. */
+.launcher li.heading { cursor: default; padding-top: var(--space-3); padding-bottom: var(--space-1); font: 500 var(--type-label-size) / 1.4 var(--font-label); text-transform: var(--type-label-case); letter-spacing: var(--type-label-spacing); color: var(--color-muted); }
+.launcher li .title, .launcher li .words { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.launcher li .words { font-size: var(--type-label-size); color: var(--color-muted); }
+.launcher li .words b { color: var(--color-text); }
 .launcher .keys { margin: 0; padding: var(--space-2) var(--space-4); border-top: var(--border-width) solid var(--color-border); color: var(--color-muted); }
 @media (pointer: coarse) { .launcher .keys { display: none; } .launcher li { min-height: var(--touch-target); } }
 

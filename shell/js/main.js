@@ -12,6 +12,7 @@ import { mountFrame, setLook } from "./frames.js";
 import { connectionFor, Host } from "./host.js";
 import { models } from "./models.js";
 import { picture } from "./qr.js";
+import { byApp, findRecords, isEnough, marked, since } from "./search.js";
 import { secrets } from "./secrets.js";
 import { Session } from "./session.js";
 import { apply, BUILT_IN, compile, DEFAULT, message, MODES } from "./theme.js";
@@ -1364,7 +1365,7 @@ function appScreen(forge, r) {
   ];
 }
 
-// ---- Going anywhere in a forge: a list of its apps and their pages to type in, from any screen
+// ---- Going anywhere in a forge: a list of its apps, their pages and their records to type in, from any screen
 //
 // It is drawn over the screen and is no part of it, so that a screen which is drawn again while somebody types
 // takes nothing from them.
@@ -1409,10 +1410,26 @@ const launcher = { el: null, back: null, draw: null };
 function shutLauncher() {
   if (!launcher.el) return;
   launcher.el.remove();
+  launcher.stop();
   launcher.el = launcher.draw = null;
   // Whoever closes it without going anywhere is back at the button that opened it.
   launcher.back?.isConnected ? launcher.back.focus() : document.querySelector("[data-launcher]")?.focus();
   launcher.back = null;
+}
+
+/** How many records of one app are listed, and how many once somebody asks for more of them. */
+const FEW = 5;
+const MANY = 50;
+/** How long nothing is typed before the node is asked. */
+const PAUSE_MS = 100;
+
+/** The apps of a forge whose records can be opened, each with the page that opens them. */
+function searchedIn(forge) {
+  return new Map(forge.fields.apps.flatMap((app) => {
+    const { known } = pagesOf(forge, app);
+    const own = known && !known.coming && (known.main > 0 ? "" : known.pages.find((p) => p.kind === "page")?.name);
+    return own === undefined || own === null || own === false || forge.fields.away?.includes(app) ? [] : [[app, own]];
+  }));
 }
 
 function openLauncher() {
@@ -1421,10 +1438,70 @@ function openLauncher() {
   saying.shut();
   launcher.back = document.activeElement?.matches?.("[data-launcher]") ? document.activeElement : null;
   document.querySelector(".menu[open]")?.removeAttribute("open");
-  const list = h("ul", { role: "listbox", id: "launcher-list", "aria-label": "Places" });
+  const list = h("ul", { role: "listbox", id: "launcher-list", "aria-label": "Places and records" });
   let found = [];
+  let options = [];
   let on = 0;
+  // The records that hold what is typed. Those of the last words stay until the next come, and nobody is taken to one
+  // of them meanwhile: Enter waits for the ones that were asked for (`eager`).
+  const searched = searchedIn(forge);
+  const openApp = route().screen === "app" ? route().app : null;
+  const records = { of: "", hits: [], more: new Set(), whole: new Set(), busy: false, failed: false, eager: false, asking: null, timer: null };
+  const ask = async (typed) => {
+    records.asking?.abort();
+    const asking = records.asking = new AbortController();
+    const { signal } = asking;
+    const whole = [...records.whole];
+    try {
+      const take = ({ hits, more, done }) => {
+        if (signal.aborted) return;
+        Object.assign(records, { of: typed, hits: [...hits, ...theirs.hits], more: new Set([...more, ...theirs.more]), busy: !done, failed: false });
+        draw();
+        if (done && records.eager && found[on]) pick(found[on]);
+        if (done) records.eager = false;
+      };
+      // An app that more is wanted of is asked by itself, so that it takes no other's place in the answer.
+      const theirs = { hits: [], more: new Set() };
+      for (const app of whole) await findRecords(host, forge.id, { typed, apps: [app], first: app, each: MANY, signal }, ({ hits, more }) => { theirs.hits.push(...hits); for (const one of more) theirs.more.add(one); });
+      const rest = [...searched.keys()].filter((app) => !whole.includes(app));
+      if (rest.length === 0) take({ hits: [], more: [], done: true });
+      await findRecords(host, forge.id, { typed, apps: rest, first: openApp, each: FEW, signal }, take);
+    } catch (error) {
+      if (signal.aborted) return;
+      Object.assign(records, { of: typed, hits: [], more: new Set(), busy: false, failed: true, eager: false });
+      draw();
+    }
+  };
+  const look = () => {
+    clearTimeout(records.timer);
+    records.asking?.abort();
+    records.whole.clear();
+    records.eager = false;
+    const typed = input.value.trim();
+    records.busy = isEnough(typed) && searched.size > 0;
+    if (records.busy) records.timer = setTimeout(() => ask(typed), PAUSE_MS);
+    else Object.assign(records, { of: "", hits: [], more: new Set(), failed: false });
+  };
+  /** The found records under the name of their app, each as something to pick, and what is said between them. */
+  const recordRows = () => byApp(records.hits, openApp).flatMap(({ app, hits }) => {
+    const title = titled(forge, app);
+    // What a record is, where the name of its app does not say it.
+    const kindOf = (hit) => (title.toLowerCase().startsWith(hit.record.toLowerCase()) ? null : worded(hit.record.replace(/(?<=[a-z])(?=[A-Z])/g, " ")));
+    return [{ heading: title }, ...hits.map((hit) => ({ hit, to: pageAt(forge, app, searched.get(app), hit.id) })), records.more.has(app) && (records.whole.has(app) ? { heading: null, said: `There are more in ${title}. Another word finds fewer.` } : { more: app, title: `More in ${title}` })]
+      .filter(Boolean).map((row) => (row.hit ? { ...row, kind: [kindOf(row.hit), row.hit.status && worded(row.hit.status), since(row.hit.updated)].filter(Boolean).join(" · ") } : row));
+  });
+  const stand = (text) => marked(text, records.of).map(([part, typed]) => (typed ? h("b", null, part) : part));
   const pick = (place) => {
+    if (place.more) {
+      records.whole.add(place.more);
+      records.busy = true;
+      input.focus();
+      return ask(input.value.trim());
+    }
+    if (place.hit) {
+      if (records.of !== input.value.trim()) { records.eager = true; return; }
+      host.bring(`${forge.id}/${place.hit.app}`, { record: place.hit.record, id: place.hit.id });
+    }
     launcher.back = null;
     shutLauncher();
     // A theme is put on where the person is. Going to where one already is changes nothing, and the list is
@@ -1433,22 +1510,36 @@ function openLauncher() {
     else go(place.to);
   };
   const mark_ = () => {
-    [...list.children].forEach((li, i) => li.setAttribute("aria-selected", String(i === on)));
-    list.children[on]?.scrollIntoView({ block: "nearest" });
+    options.forEach((li, i) => li.setAttribute("aria-selected", String(i === on)));
+    // The first of an app's records has the app's name over it.
+    if (on > 0 && options[on]?.previousElementSibling?.matches(".heading")) options[on].previousElementSibling.scrollIntoView({ block: "nearest" });
+    options[on]?.scrollIntoView({ block: "nearest" });
     input.setAttribute("aria-activedescendant", found.length > 0 ? `launcher-${on}` : "");
   };
   const draw = () => {
     const asked = input.value.toLowerCase().split(/\s+/).filter(Boolean);
     const matches = (place) => asked.every((word) => `${place.title} ${place.kind}`.toLowerCase().includes(word));
-    found = [...placesIn(forge).filter(matches), ...(asked.length > 0 ? themesIn(forgeOf(forge.id) ?? forge).filter(matches) : [])];
+    const rows = [...placesIn(forge).filter(matches), ...(asked.length > 0 ? themesIn(forgeOf(forge.id) ?? forge).filter(matches) : []), ...recordRows()];
+    found = rows.filter((row) => row.to || row.act || row.more);
     on = Math.min(on, Math.max(found.length - 1, 0));
-    list.replaceChildren(...found.map((place, i) => h("li", { role: "option", id: `launcher-${i}`, "data-place": place.to ?? null, "data-theme-place": place.act ? place.theme : null, onclick: () => pick(place), onpointermove: () => { if (on !== i) { on = i; mark_(); } } },
-      h("span", { class: "grow" }, place.title), place.waits > 0 && h("span", { class: "count", "aria-label": `${place.waits} waiting` }, String(place.waits)), h("span", { class: "quiet" }, place.kind))));
-    if (found.length === 0) list.append(h("li", { class: "quiet none" }, "Nothing here is called that."));
+    options = [];
+    list.replaceChildren(...rows.map((place) => {
+      if (!found.includes(place)) return h("li", { role: "presentation", class: place.heading ? "heading" : "quiet none" }, place.heading ?? place.said);
+      const i = options.length;
+      const { hit } = place;
+      const li = h("li", { role: "option", id: `launcher-${i}`, "data-place": hit ? null : place.to ?? null, "data-theme-place": place.act ? place.theme : null, "data-found": hit ? `${hit.app}/${hit.record}/${hit.id}` : null, "data-more": place.more ?? null, onclick: () => pick(place), onpointermove: () => { if (on !== i) { on = i; mark_(); } } },
+        hit ? h("span", { class: "grow" }, h("span", { class: "title" }, hit.title ? stand(hit.title) : "Untitled"), hit.words && h("span", { class: "words" }, stand(hit.words))) : h("span", { class: "grow" }, place.title),
+        place.waits > 0 && h("span", { class: "count", "aria-label": `${place.waits} waiting` }, String(place.waits)), h("span", { class: "quiet" }, place.kind));
+      options.push(li);
+      return li;
+    }));
+    list.setAttribute("aria-busy", String(records.busy));
+    if (records.failed) list.append(h("li", { role: "presentation", class: "quiet none" }, "The records could not be searched just now."));
+    else if (found.length === 0) list.append(h("li", { role: "presentation", class: "quiet none" }, records.busy ? "Looking…" : "Nothing here has that in it."));
     mark_();
   };
-  const input = h("input", { type: "text", role: "combobox", "aria-expanded": "true", "aria-controls": "launcher-list", "aria-autocomplete": "list", "aria-label": "Go to an app or a page", placeholder: "Go to, or put on a theme…", autocomplete: "off", autocapitalize: "none", spellcheck: "false", enterkeyhint: "go",
-    oninput: () => { on = 0; draw(); },
+  const input = h("input", { type: "text", role: "combobox", "aria-expanded": "true", "aria-controls": "launcher-list", "aria-autocomplete": "list", "aria-label": "Go to an app, a page or a record", placeholder: "Find anything, or go to it…", autocomplete: "off", autocapitalize: "none", spellcheck: "false", enterkeyhint: "go",
+    oninput: () => { on = 0; look(); draw(); },
     onkeydown: (event) => {
       if (event.key === "ArrowDown" || event.key === "ArrowUp") {
         event.preventDefault();
@@ -1457,6 +1548,7 @@ function openLauncher() {
       } else if (event.key === "Enter") {
         event.preventDefault();
         if (found[on]) pick(found[on]);
+        else if (records.busy) records.eager = true;
       } else if (event.key === "Escape") {
         event.preventDefault();
         event.stopPropagation();
@@ -1464,20 +1556,21 @@ function openLauncher() {
       }
     } });
   launcher.el = h("div", { class: "launcher-away", "data-launcher-open": true, onpointerdown: (event) => { if (event.target === launcher.el) shutLauncher(); } },
-    h("div", { class: "launcher", role: "dialog", "aria-modal": "true", "aria-label": `Go somewhere in ${forge.fields.title}` }, input, list,
+    h("div", { class: "launcher", role: "dialog", "aria-modal": "true", "aria-label": `Find something in ${forge.fields.title}` }, input, list,
       h("p", { class: "hint keys" }, "↑ ↓ to move, Enter to go, Esc to close")));
   document.body.append(launcher.el);
   launcher.draw = draw;
+  launcher.stop = () => { clearTimeout(records.timer); records.asking?.abort(); };
   draw();
   input.focus();
   pickThemes();
 }
 
-/** The button on every bar that opens the list of where to go. Ctrl or Cmd with K does the same. */
+/** The button on every bar that opens the list to find things and places in. Ctrl or Cmd with K does the same. */
 function launcherButton() {
-  const button = h("button", { type: "button", class: "plain launcher-button", "data-launcher": true, "aria-label": "Go to an app or a page", "aria-haspopup": "dialog", title: `Go to an app or a page (${/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl "}K)`, onclick: openLauncher });
-  button.innerHTML = '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M1 1h4v4H1zm5 0h4v4H6zm5 0h4v4h-4zM1 6h4v4H1zm5 0h4v4H6zm5 0h4v4h-4zM1 11h4v4H1zm5 0h4v4H6zm5 0h4v4h-4z"/></svg>';
-  button.append(h("span", { class: "launcher-word" }, "Go to"), h("kbd", { "aria-hidden": "true" }, /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘K" : "Ctrl K"));
+  const button = h("button", { type: "button", class: "plain launcher-button", "data-launcher": true, "aria-label": "Find or go to an app, a page or a record", "aria-haspopup": "dialog", title: `Find or go to an app, a page or a record (${/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl "}K)`, onclick: openLauncher });
+  button.innerHTML = '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M10.5 10.5 14.5 14.5M12 7A5 5 0 1 1 2 7a5 5 0 0 1 10 0z"/></svg>';
+  button.append(h("span", { class: "launcher-word" }, "Find"), h("kbd", { "aria-hidden": "true" }, /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘K" : "Ctrl K"));
   return button;
 }
 

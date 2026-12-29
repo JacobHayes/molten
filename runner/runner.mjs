@@ -244,6 +244,13 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
     const refuse = (why) => { note("refused", why); return text(message.id, why, true); };
 
     if (name === "find_app") return text(message.id, JSON.stringify({ forge: ctx.forge.title, apps: [...ctx.apps].map((app) => ({ name: app, title: ctx.title(app) })) }));
+    if (name === "search") {
+      if (args.app && !ctx.apps.has(String(args.app))) return refuse(`There is no app \`${args.app}\` here. This agent reaches: ${[...ctx.apps].join(", ") || "none yet"}.`);
+      if (ctx.apps.size === 0) return text(message.id, JSON.stringify({ records: [] }));
+      const said = await forward();
+      note(said?.result && !said.result.isError ? "ok" : "failed", String(args.ask ?? ""));
+      return said;
+    }
     if (!ABOUT[name] && name !== "construct_app") {
       // Who the agent is, as the node sees it. A run with no app has nothing to ask it.
       if (ctx.apps.size === 0) return text(message.id, JSON.stringify({ subject: ctx.asker, forge: ctx.forge.title, apps: [] }));

@@ -10,7 +10,7 @@
 // by their token. The node refuses them (403, or 404 for an app that is not there for them), and a socket is told
 // ERROR when the node next lists them nothing.
 
-import { atGateway, atPages, SYSTEM } from "../../system/address.mjs";
+import { atForge, atGateway, atPages, SYSTEM } from "../../system/address.mjs";
 import { take } from "./built.js";
 
 const RECORD = /^[A-Z][A-Za-z0-9_]{0,63}$/;
@@ -143,17 +143,19 @@ export class Host {
   }
 
   /**
-   * One request about an app of a forge, or about Molten's own automaton (`"", SYSTEM`), with the viewer's token for it. A token that has ended (401) is asked for again,
+   * One request about an app of a forge, or about Molten's own automaton (`"", SYSTEM`), with the viewer's token for it.
+   * With no app it is about all of the forge's (`search?…`), with a token that only reads. A token that has ended (401) is asked for again,
    * once. Whatever else the node refuses is the caller's to hear, as `{ status, code, why }`.
    */
   async request(forge, app, method, path, { body, key, signal } = {}) {
-    const asked = method === "GET" && await take("gets", `${atGateway(forge, app)}/${path}`);
+    const about = app === "" ? atForge(forge) : atGateway(forge, app);
+    const asked = method === "GET" && await take("gets", `${about}/${path}`);
     if (asked) return asked;
     for (let attempt = 0; ; attempt++) {
       const headers = { Authorization: `Bearer ${await this.#session.tokenFor(forge, app)}` };
       if (body !== undefined) headers["Content-Type"] = "application/json";
       if (key) headers["Idempotency-Key"] = key;
-      const url = path === "authorize" ? "/api/authorize" : `${atGateway(forge, app)}/${path}`;
+      const url = path === "authorize" ? "/api/authorize" : `${about}/${path}`;
       const answer = await fetch(url, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal });
       if (answer.status === 401 && attempt === 0) {
         this.#session.forget(forge, app);
@@ -427,7 +429,7 @@ export class Host {
           };
           if (to?.section !== undefined && to.section !== null && !target.section) throw { status: 400, code: "bad_name", why: `A part of Manage is one of ${SECTIONS.join(", ")}.` };
           // What the page that is gone to should show, such as a file: it is told once it is there.
-          if (to?.with !== undefined && target.app) this.#bring(`${forge}/${target.app}`, to.with);
+          if (to?.with !== undefined && target.app) this.bring(`${forge}/${target.app}`, to.with);
           return ctx.navigate?.(target);
         },
         arrivals: ({ sub }) => {
@@ -467,7 +469,7 @@ export class Host {
   }
 
   /** Bring something to an app of a forge: a page of it that is open hears it now, and else the next one to ask. */
-  #bring(place, what) {
+  bring(place, what) {
     if (JSON.stringify(what ?? null).length > 2048) throw { status: 400, code: "bad_input", why: "what goes with a page is 2 KB at most" };
     const open = this.#arrivals.get(place);
     if (open?.size) for (const hear of open) hear(what);

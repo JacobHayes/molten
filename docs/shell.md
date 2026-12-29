@@ -18,9 +18,19 @@ So the shell keeps only what a page could not be trusted with, and what has to b
   browser (`js/qr.js`). A form sends once: a second press waits for the first to be answered. The browser's tab
   is called after the screen, with how many things the forge's apps say wait for the person. What goes wrong is
   said over the screen, wherever on it the person is, until they put it away.
-- **The go-to list** (the button on every bar, Ctrl or Cmd with K): the forge's apps, pages and the shell's own
-  screens to type in and go to. It takes a theme's name too: Enter puts that theme on for the person, where they
-  are.
+- **The go-to list** (the button on every bar, Ctrl or Cmd with K): the forge's apps, pages, the shell's own
+  screens and the records of its apps to type in and go to. It takes a theme's name too: Enter puts that theme on
+  for the person, where they are.
+  - Records are asked for from two letters on, a tenth of a second after the last key, with
+    `GET /api/tenants/<forge>/search` (`js/search.js`). Each word has to be the start of a word in one of the
+    record's texts. The node finds them by what the viewer may read, field by field, and in no other forge. The shell
+    names the forge's apps that have a page, so one that was put away is not searched.
+  - They are listed by app: the open one first, then those with the words in a title, then the last changed. An app
+    has five, and more on asking. The node answers within about 50 ms and says which apps it did not get to, and the
+    shell asks for those next.
+  - A record opens in its app at `?at=<its id>`, and the page hears `{ record, id }` as `with`, since an id does not
+    say what it is of. A page that does not look at `at` shows what it always does.
+  - The token is one for the whole forge that makes no moves (`POST /auth/token {"tenant","read_only":true}`).
 - **Servers**, in the Molten app only ([client.md](client.md)): the way to its list of servers, in the menu behind your
   name and on the screens from before there is one.
 - **Feedback** (the button on every bar, Ctrl or Cmd with /, and the list at `#/f/<forge>/-/feedback`): what a
@@ -190,6 +200,8 @@ Where somebody is comes in three kinds, and a page uses each for what it is.
   and the browser's Back are the same thing.
 - When the address changes under an open page (Back, Forward, a link, another page's `navigate` to it) the page is
   not made anew. It hears the new place with `molten.onAt((at) => ...)`. It is not told of a place it set itself.
+- A page that shows its records in a list and opens none can still be sent to one: `molten.pointAt()` brings the row
+  with that `data-id` into view and marks it.
 - Only a page that is open by itself has a place. A widget or a page in a slot calls `navigate` with `at` to open
   its app there. A page sets only its own place, and `navigate` stays within the forge.
 - A link to a thing in another app is `at`. `with` is for what does not belong in an address, up to 2 KB of JSON.

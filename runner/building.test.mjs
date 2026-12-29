@@ -304,6 +304,11 @@ test("an agent in one forge neither reads, uses nor builds on an app of another,
   assert.equal((await slip("hears")).status, "Cut", "and what happens there is not heard here");
   assert.deepEqual([(await slip("notes")).title, (await slip("notes", "cabin")).title], ["The home's", "The cabin's"]);
 
+  const looked = await agent([["search", { ask: "home" }], ["search", { ask: "cabin" }], ["search", { ask: "cabin", app: "cabin/notes" }]]);
+  const records = looked.answers.slice(0, 2).map((a) => JSON.parse(a.texts[0]).records.map((r) => [r.app, r.id, r.title]));
+  assert.deepEqual(records, [[["notes", "same", "The home's"]], []], "a search of every app is one of this forge's");
+  assert.equal(looked.answers[2].ok, false);
+
   // The name is free here, as no app of this forge has it. Once one has, it is the one that is meant.
   const own = await agent([builds(secrets), makes("secrets", "Our own"), signs("sends"), builds(slips("secrets"))]);
   assert.deepEqual(own.answers.map((a) => a.ok), [true, true, true, false], own.run.reply);

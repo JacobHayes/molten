@@ -449,7 +449,7 @@ try {
     assert.equal(await stage(ada).getByRole("button", { name: "Put Harbour on the forge" }).count(), 1, "an admin is offered the forge's look too");
     // Their own pick is taken off again from the go-to list, so that what follows is the forge's look.
     await ada.locator("[data-launcher]").first().click();
-    await ada.getByRole("combobox", { name: "Go to an app or a page" }).fill("forge's theme");
+    await ada.getByRole("combobox", { name: "Go to an app, a page or a record" }).fill("forge's theme");
     await ada.locator('[data-launcher-open] [data-theme-place=""][aria-selected="true"]').waitFor();
     await ada.keyboard.press("Enter");
     for (let i = 0; i < 100 && (await ada.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--color-accent").toLowerCase())).includes("#0a7a5a"); i++) await ada.waitForTimeout(50);

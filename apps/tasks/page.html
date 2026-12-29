@@ -267,6 +267,7 @@
     const { status, title, assignee, due, about } = row.fields;
     const li = el("li", { className: "task card" });
     li.dataset.task = title;
+    li.dataset.id = row.id;
     li.dataset.status = status;
     if (due) li.dataset.due = ymd(due);
     const said = () => {
@@ -335,14 +336,25 @@
       back.setAttribute("aria-label", `Put ${row.fields.title} back`);
       const li = el("li", {}, el("span", { className: "grow" }, row.fields.title), back);
       li.dataset.off = row.fields.title;
+      li.dataset.id = row.id;
       if (row.pending) li.dataset.pending = "";
       return li;
     }));
     const left = on.filter((r) => r.fields.status !== "Done").length;
     const mine = on.filter((r) => r.fields.status !== "Done" && r.fields.assignee === me.viewer.id).length;
     $("summary").textContent = `${me.forge.title} · ${left} open${mine > 0 ? `, ${mine} of them yours` : ""}`;
+    point();
   }
 
+  // The task that the address names is on the board whatever was shown of it: everyone's, and its own column on a phone.
+  const point = molten.pointAt((id, first) => {
+    const row = first && rows.find((r) => r.id === id && !r.fields.off);
+    if (row) {
+      show(row.fields.status);
+      if (whose === "mine" && row.fields.assignee !== me.viewer.id) document.querySelector('[data-whose="all"]').click();
+    }
+    return document.querySelector(`[data-id="${CSS.escape(id)}"]`);
+  });
   molten.watch("Task", async (now) => {
     rows = now;
     // Somebody who joined the forge after this page was opened: ask who is here again.

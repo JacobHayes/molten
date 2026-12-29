@@ -1,0 +1,268 @@
+// Finding a record in whichever app it is, in a real browser without a head: from the go-to list by the keys and on a
+// phone, and by an agent through the MCP connector. Everybody finds what they may read, and nobody anything else.
+//
+//   node e2e/search.mjs
+//
+// MOLTEN_E2E_PORT is the first of four ports. Pictures go to MOLTEN_SHOTS if it is set. With MOLTEN_SEARCH_MANY=20000
+// the forge is given that many notes as well, and how long a search of it takes is said.
+import assert from "node:assert/strict";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { atForge, atGateway } from "../system/address.mjs";
+import { forgeIn, inView, invite, menu, open, outsideAgent, start } from "./lib.mjs";
+
+const port = Number(process.env.MOLTEN_E2E_PORT ?? 18050);
+const many = Number(process.env.MOLTEN_SEARCH_MANY ?? 0);
+const shots = process.env.MOLTEN_SHOTS;
+if (shots) mkdirSync(shots, { recursive: true });
+const step = (text) => console.log(`ok  ${text}`);
+const shot = (page, name) => (shots ? page.screenshot({ path: join(shots, `search-${name}.png`) }) : null);
+
+/** A diary, which each person reads their own pages of. */
+const DIARY = `@temper.automaton(name: "diary", visibility: "private", roles: ["viewer", "participant", "editor", "admin"])
+@temper.statement("permit role(participant) on Page moves [write]")
+@temper.statement("permit role(admin) on Page moves [write]")
+@temper.statement("permit person on Page read * when is_writer")
+@temper.statement("permit person on Page read [status, title] when is_open")
+
+pub enum PageStatus {
+    Written,
+}
+
+@derive(temper.Entity)
+pub struct Page {
+    pub status: PageStatus,
+    pub title: String,
+    pub text: String,
+    pub open: bool,
+    pub writer: User,
+}
+
+@derive(temper.Transitions)
+impl Page {
+    @temper.predicate
+    pub fn is_writer(self, ctx: temper.Context) -> bool {
+        Some(self.writer) == ctx.acting_for()
+    }
+
+    @temper.predicate
+    pub fn is_open(self) -> bool {
+        self.open
+    }
+
+    @temper.action
+    pub fn write(title: String, text: String, open: bool, ctx: temper.Context) -> Page {
+        Page { status: PageStatus.Written, title: title, text: text, open: open, writer: ctx.user() }
+    }
+}
+`;
+const DIARY_PAGE = `<!doctype html><title>Diary</title><script src="/apps/molten/ui/bridge.js"></script><ul id="all"></ul>
+<script>const point = molten.pointAt(); molten.watch("Page", (rows) => { all.replaceChildren(...rows.map((r) => { const li = document.createElement("li"); li.dataset.id = r.id; li.textContent = r.fields.title; return li; })); point(); });</script>`;
+
+const up = await start(port);
+const { stack, person } = up;
+
+/** What somebody's own browser is answered: a move, or a search by the token that it has for the whole forge. */
+const asks = (page, call) => page.evaluate(async ({ token, method, path, body, key }) => {
+  const given = await (await fetch("/auth/token", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(token) })).json();
+  if (!given.token) return { status: 403, body: given };
+  const answer = await fetch(path, { method, headers: { Authorization: `Bearer ${given.token}`, "Content-Type": "application/json", ...(key ? { "Idempotency-Key": key } : {}) }, body: body && JSON.stringify(body) });
+  return { status: answer.status, body: await answer.json().catch(() => null) };
+}, call);
+async function make(page, forge, app, record, id, move, input) {
+  const made = await asks(page, { token: { tenant: forge, app }, method: "POST", path: `${atGateway(forge, app)}/tdata/${record}('${id}')/App.${move}`, body: input, key: `${id}-${move}-made` });
+  assert.equal(made.status, 200, `${app} ${move}: ${JSON.stringify(made.body)}`);
+}
+const search = (page, forge, query, token = { tenant: forge, read_only: true }) => asks(page, { token, method: "GET", path: `${atForge(forge)}/search?${new URLSearchParams(query)}` });
+
+const box = (page) => page.getByRole("combobox", { name: "Go to an app, a page or a record" });
+const list = (page) => page.locator("[data-launcher-open]");
+const found = (page, app) => list(page).locator(app ? `[data-found^="${app}/"]` : "[data-found]");
+const idsIn = (rows) => rows.evaluateAll((all) => all.map((li) => li.dataset.found.split("/")[2]));
+/** Type into the list, and wait until the records for that are there. */
+async function finds(page, typed) {
+  if (!(await list(page).isVisible())) await page.keyboard.press("Control+k");
+  await box(page).fill(typed);
+  await list(page).locator('ul[aria-busy="false"]').waitFor();
+}
+const stage = (page) => page.frameLocator("main.stage iframe");
+const hash = (page) => new URL(page.url()).hash;
+
+try {
+  const ada = await person();
+  await ada.goto(stack.ownerLink);
+  await ada.getByLabel("Your name").fill("Ada");
+  await ada.getByLabel("Your first forge").fill("Hayes house");
+  await ada.getByRole("button", { name: "Set up" }).click();
+  await ada.locator(".person", { hasText: "Ada" }).waitFor();
+  const forge = forgeIn(ada);
+  const adaId = await ada.evaluate(async () => (await (await fetch("/auth/session", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })).json()).subject);
+  await open(ada, "manage", "apps");
+  const apps = ["chores", "files", "machines", "notes", "notify", "palette", "polls", "tasks", "triage"];
+  for (const app of apps) await ada.locator(`[data-template="${app}"]`).getByRole("button", { name: /^Install / }).click();
+  for (const app of apps) await ada.locator(`[data-template="${app}"][data-state="installed"]`).waitFor({ timeout: 60_000 });
+  await up.deploy({ forge, source: DIARY, main: DIARY_PAGE });
+  await open(ada);
+  await ada.locator('[data-app="diary"]').waitFor();
+
+  const bob = await person({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  await bob.goto(await invite(ada, "participant"));
+  await bob.getByLabel("Your name").fill("Bob");
+  await bob.getByRole("button", { name: "Join" }).click();
+  await bob.locator(".person", { hasText: "Bob" }).waitFor();
+  await open(ada);
+
+  // ---- A record with the same word in each app
+  await make(ada, forge, "notes", "Note", "trip", "write", { title: "Boat trip", body: `${"First we pack. ".repeat(30)}The budget for the harbour is small.` });
+  await make(ada, forge, "notes", "Note", "fees", "write", { title: "Harbour fees", body: "Forty a night." });
+  for (let i = 0; i < 9; i++) await make(ada, forge, "chores", "Chore", `scrub${i}`, "add", { title: `Scrub the harbour steps ${i}` });
+  await make(ada, forge, "tasks", "Task", "book", "add", { title: "Book the harbour berth" });
+  await make(ada, forge, "tasks", "Task", "book", "start", {});
+  await make(ada, forge, "polls", "Poll", "which", "ask", { question: "Which harbour?", options: ["North", "South"] });
+  await make(ada, forge, "triage", "Note", "message", "add", { text: "The harbour master called." });
+  await make(ada, forge, "notify", "Note", "sent", "send", { topic: "boat", text: "Harbour closes at nine" });
+  await make(ada, forge, "palette", "Theme", "look", "add", { title: "Harbour", tokens: JSON.stringify({ "color-accent": "#0a7a5a" }) });
+  await make(ada, forge, "machines", "Host", "pi", "attach", { title: "Harbour pi", key: "a-key" });
+  await make(ada, forge, "files", "Folder", "maps", "add", { name: "Harbour maps", parent: "" });
+  await make(ada, forge, "files", "File", "log", "write", { name: "Harbour log.txt", folder: "maps", kind: "text", text: "Calm all day." });
+  await make(ada, forge, "diary", "Page", "mine", "write", { title: "What the harbour cost us", text: "Never tell Bob.", open: false });
+  await make(ada, forge, "diary", "Page", "half", "write", { title: "A fine day", text: "The harbour was full.", open: true });
+  await make(bob, forge, "diary", "Page", "bobs", "write", { title: "Harbour walk", text: "On my own.", open: false });
+  await menu(ada);
+  await ada.getByLabel("A new forge").fill("Trip to Lisbon");
+  await ada.getByRole("button", { name: "Make it" }).click();
+  await ada.waitForFunction((was) => location.hash.startsWith("#/f/") && !location.hash.includes(was), forge);
+  const other = forgeIn(ada);
+  await open(ada, "manage", "apps");
+  await ada.locator('[data-template="notes"]').getByRole("button", { name: "Install Notes" }).click();
+  await ada.locator('[data-template="notes"][data-state="installed"]').waitFor({ timeout: 60_000 });
+  await make(ada, other, "notes", "Note", "lisbon", "write", { title: "Lisbon harbour", body: "Far away." });
+
+  // ---- By the keys
+  await ada.goto(`${stack.url.gateway}/apps/molten/ui/#/f/${forge}`);
+  await ada.locator('[data-app="notes"]').first().waitFor();
+  await finds(ada, "harbour");
+  const all = await idsIn(found(ada));
+  for (const id of ["trip", "fees", "book", "which", "message", "sent", "look", "pi", "maps", "log", "mine", "half"]) assert.ok(all.includes(id), `${id} is found: ${all}`);
+  assert.ok(!all.includes("bobs") && !all.includes("lisbon"), "but nothing of Bob's own, and nothing of another forge");
+  assert.deepEqual(await idsIn(found(ada, "notes")), ["fees", "trip"], "one with the word in its title is before one that has it elsewhere");
+  assert.match(await found(ada, "notes").nth(1).locator(".words").textContent(), /budget for the harbour is small/);
+  assert.equal(await found(ada, "chores").count(), 5, "an app takes no more than a few places");
+  await shot(ada, "desk");
+  await list(ada).locator('[data-more="chores"]').click();
+  await found(ada, "chores").nth(8).waitFor();
+  assert.equal(await list(ada).locator('[data-more="chores"]').count(), 0);
+  step("what is typed finds the records of every app of the forge, some of each app and the rest on asking");
+
+  await finds(ada, "budg harb");
+  assert.deepEqual(await idsIn(found(ada)), ["trip"], "each word is the start of one in the record");
+  // Enter is for what is typed by then, also before its records are there.
+  await box(ada).fill("");
+  await box(ada).pressSequentially("boat trip");
+  await ada.keyboard.press("Enter");
+  await ada.waitForURL((url) => url.hash === `#/f/${forge}/notes?at=trip`);
+  await stage(ada).getByText("The budget for the harbour is small.").first().waitFor();
+  // From an app's own page the same keys open the list, with that app's records first.
+  await stage(ada).locator("body").press("Control+k");
+  await finds(ada, "harbour");
+  assert.equal((await found(ada).first().getAttribute("data-found")).split("/")[0], "notes");
+  // The theme of that name is a place to go to, and places are before records.
+  await ada.keyboard.press("ArrowDown");
+  await ada.keyboard.press("ArrowDown");
+  assert.equal(await list(ada).locator('[aria-selected="true"]').getAttribute("data-found"), "notes/Note/trip");
+  await ada.keyboard.press("Escape");
+  await list(ada).waitFor({ state: "detached" });
+  step("the arrows and Enter open a record in its app");
+
+  // ---- Where a record opens, in each app that shows its own in a list
+  for (const [app, record, id] of [["chores", "Chore", "scrub8"], ["tasks", "Task", "book"], ["polls", "Poll", "which"], ["triage", "Note", "message"], ["notify", "Note", "sent"], ["palette", "Theme", "look"], ["machines", "Host", "pi"], ["diary", "Page", "mine"]]) {
+    await finds(ada, app === "chores" ? "steps 8" : "harbour");
+    await list(ada).locator(`[data-found="${app}/${record}/${id}"]`).click();
+    await stage(ada).locator(`[data-id="${id}"][data-pointed], [data-note="${id}"][data-pointed]`).waitFor();
+    const row = stage(ada).locator("[data-pointed]");
+    assert.equal(await row.count(), 1, app);
+    assert.match(await row.textContent(), /harbour/i, app);
+    assert.ok(await inView(row), `the record is in view in ${app}`);
+    assert.equal(hash(ada), `#/f/${forge}/${app}?at=${id}`);
+  }
+  // A file is one of two kinds of record there, and opens as when it is pressed in its folder.
+  await finds(ada, "harbour log");
+  await ada.keyboard.press("Enter");
+  await stage(ada).getByText("Calm all day.").waitFor();
+  await finds(ada, "harbour maps");
+  await ada.keyboard.press("Enter");
+  await stage(ada).getByText("Harbour log.txt").filter({ visible: true }).first().waitFor();
+  step("each app of the catalog brings the record that it is sent to into view");
+
+  // ---- What somebody may not read is not there for them, whatever they ask
+  const ids = (answer) => answer.body.hits.map((hit) => hit.id).sort();
+  const bobs = await search(bob, forge, { q: "harbour", apps: "diary" });
+  assert.deepEqual(ids(bobs), ["bobs"], "a page that is not his is not found, nor one by a field of it that is not");
+  assert.deepEqual(ids(await search(bob, forge, { q: "fine", apps: "diary" })), ["half"], "one that he may read the title of is");
+  assert.ok(!JSON.stringify((await search(bob, forge, { q: "fine", apps: "diary" })).body).includes("full"));
+  assert.deepEqual((await search(bob, forge, { q: "never tell" })).body.hits, []);
+  assert.equal((await search(bob, other, { q: "harbour" })).status, 403, "he gets no token for a forge that he is not in");
+  assert.equal((await search(bob, other, { q: "harbour" }, { tenant: forge, read_only: true })).status, 403, "and the one he has is for no other");
+  const wrote = await asks(ada, { token: { tenant: forge, read_only: true }, method: "POST", path: `${atGateway(forge, "notes")}/tdata/Note('evil')/App.write`, body: { title: "x", body: "" }, key: "a-move-by-search" });
+  assert.equal(wrote.status, 403, "and it changes nothing");
+  step("nobody finds a record, or a word of one, that they may not read, and nothing of another forge");
+
+  // ---- On a phone, where there are no such keys
+  await bob.locator("[data-launcher]").first().tap();
+  await box(bob).fill("harbour");
+  await found(bob, "tasks").first().waitFor();
+  await list(bob).locator('ul[aria-busy="false"]').waitFor();
+  assert.ok(await list(bob).evaluate((el) => el.scrollWidth <= innerWidth), "it fits");
+  await shot(bob, "phone");
+  await found(bob, "tasks").first().tap();
+  const task = stage(bob).locator('[data-task="Book the harbour berth"][data-pointed]');
+  await task.waitFor();
+  assert.ok(await inView(task), "the task is in view, in the column that a phone shows one of at a time");
+  await shot(bob, "phone-task");
+  step("on a phone the button on the bar finds them too");
+
+  // ---- By an agent
+  const agent = await outsideAgent(ada, "Ada's desktop");
+  const told = await agent("search", { ask: "harbour budget" });
+  assert.ok(told.ok, told.text);
+  const [{ app, thing, id }] = JSON.parse(told.text).records;
+  assert.deepEqual([app, thing, id], ["notes", "Note", "trip"]);
+  assert.match((await agent("inspect_app", { app, thing, id })).text, /Boat trip/);
+  assert.deepEqual(JSON.parse((await agent("search", { ask: "lisbon" })).text).records, [], "an agent finds nothing of another forge");
+  step("an agent finds a record with one call, and reads it with the next");
+
+  if (many > 0) {
+    await ada.goto(`${stack.url.gateway}/apps/molten/ui/#/f/${forge}`);
+    const writer = stack.token({ subject: adaId, tenant: forge, roles: ["admin"], ttl: 3600 });
+    const words = "we walk along the quay and talk of the weather with whoever is there until it gets dark and cold ".split(" ");
+    for (let i = 0; i < many; i += 50) {
+      await Promise.all(Array.from({ length: 50 }, (_, k) => up.node(writer, "POST", `/tenants/${forge}/automatons/notes/tdata/Note('many${i + k}')/App.write`, { title: `Day ${i + k}`, body: Array.from({ length: 50 }, (_, w) => words[(w * 5 + i + k) % words.length]).join(" ") + (i + k === 17 ? " seldomword" : "") }).then((a) => assert.equal(a.status, 200, JSON.stringify(a.body)))));
+    }
+    const time = async (what, query) => {
+      const took = await ada.evaluate(async ({ path, forge }) => {
+        const { token } = await (await fetch("/auth/token", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tenant: forge, read_only: true }) })).json();
+        const all = [];
+        for (let i = 0; i < 60; i++) { const from = performance.now(); const said = await (await fetch(path, { headers: { Authorization: `Bearer ${token}` } })).json(); all.push([performance.now() - from, said.unread.length, said.hits.length]); }
+        return all;
+      }, { forge, path: `${atForge(forge)}/search?${new URLSearchParams(query)}` });
+      const ms = took.map(([t]) => t).sort((a, b) => a - b);
+      console.log(`    ${what}: median ${ms[30].toFixed(1)} ms, 95th ${ms[56].toFixed(1)} ms, ${took[0][2]} hits, ${took[0][1]} apps left unread`);
+    };
+    await time(`${many} notes, a word in no record`, { q: "nowhereatall", top: "30", each: "5" });
+    await time(`${many} notes, a word in one`, { q: "seldomword", top: "30", each: "5" });
+    await time(`${many} notes, words in all`, { q: "quay weather", top: "30", each: "5" });
+    await time(`${many} notes, two letters`, { q: "we", top: "30", each: "5" });
+    await finds(ada, "");
+    const from = Date.now();
+    await box(ada).fill("seldomword");
+    await found(ada, "notes").first().waitFor();
+    console.log(`    from the last key to the record on the screen: ${Date.now() - from} ms, 100 of them waited for more keys`);
+  }
+  for (const page of [ada, bob]) assert.deepEqual(page.failures, []);
+  console.log("search: all of it works");
+} catch (error) {
+  if (shots) console.error(`what the pages showed is in ${await up.record(shots, error)}`);
+  throw error;
+} finally {
+  await up.stop();
+}

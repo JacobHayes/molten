@@ -275,6 +275,9 @@ A page in a frame cannot reach past it, so the shell does a few things for it. T
   counts the open polls the viewer may pick in and has not, from its page and from its widget.
 - `molten.setAt(id)`, `molten.onAt(fn)` and `me.at`: where somebody is in the app, in the address. Notes keeps
   the open note there, so Back, a reload, a link and a row of its widget all find it.
+- `molten.pointAt(find)`: for a page that shows its records in a list, the row of the one that the address names,
+  in view and marked, as when somebody searched for it. Chores gives each row `data-id` and calls what it answers
+  after each draw. Tasks also has it show the column that the task is in first.
 - `molten.keep(what)` and `await molten.kept()`: how the page was left, for this browser tab alone, up to 64 KB.
   Notes keeps what is typed and not yet saved, so a reload in the middle of a word loses nothing. A shell that
   takes less refuses, and Notes then keeps only what was typed since the last save.

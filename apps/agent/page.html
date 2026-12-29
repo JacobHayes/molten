@@ -1065,9 +1065,9 @@ const Rich = (() => {
   // What the agent did, in a person's words: a plain verb and the app by its title. A tool that is not known here
   // is said by its name.
   const DID = { construct_app: "Built", evolve_app: "Changed", set_app_interface: "Wrote a page of", use_app: "Used", inspect_app: "Read", app_history: "Read the history of", delete_app: "Removed", set_app_hook: "Set up" };
-  const ALONE = { find_app: "Looked at the forge's apps", construction_manual: "Read how apps are built", whoami: "Checked who is asking" };
+  const ALONE = { find_app: "Looked at the forge's apps", search: "Searched the forge's apps", construction_manual: "Read how apps are built", whoami: "Checked who is asking" };
   // What it only read is, like what it said on its way, there while it works and behind "How it got there" after.
-  const READS = new Set(["inspect_app", "find_app", "construction_manual", "whoami", "app_history", "read_file"]);
+  const READS = new Set(["inspect_app", "find_app", "search", "construction_manual", "whoami", "app_history", "read_file"]);
   /** Why a step did not go through, as one sentence: what the node said, without the body it came in. */
   function reason(said) {
     const text = String(said ?? "").trim();

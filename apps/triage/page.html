@@ -135,6 +135,7 @@
     return node;
   };
   const me = await molten.ready;
+  const point = molten.pointAt((id) => document.querySelector(`li[data-note="${CSS.escape(id)}"]`));
   let notes = [];
 
   // ---- What is asked about every message. The whole of the app's use of decide is these and `ask` below.
@@ -531,7 +532,7 @@
     }
     $("none-yes").hidden = of("yes").length > 0;
     $("none-yes").textContent = open.length === 0 ? "Nothing here yet. Add a message above." : "Nothing needs you.";
-    const done = notes.filter((r) => r.fields.status === "Done").sort((a, b) => b.fields.updated - a.fields.updated).slice(0, 20);
+    const done = notes.filter((r) => r.fields.status === "Done").sort((a, b) => b.fields.updated - a.fields.updated).filter((r, i) => i < 20 || r.id === point.at);
     $("done").replaceChildren(...done.map(item));
     $("sec-done").hidden = done.length === 0;
     $("examples").hidden = missing().length === 0;
@@ -543,6 +544,7 @@
     // The cut-off sorts nothing that came without a probability, and the panel says so while there is any.
     $("cut-none").hidden = !open.some((r) => r.fields.judged && r.fields.urgent && r.fields.sure < 0 && !r.fields.called);
     drawLatest();
+    point();
   }
 
   molten.watch("Note", (rows) => {

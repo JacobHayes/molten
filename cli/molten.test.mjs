@@ -130,6 +130,20 @@ test("a second start on the same ports leaves the first alone", async () => {
   assert.equal((await about("status")).code, 0);
 });
 
+test("a second start on the same records is refused on any port, and also when the first was killed", async () => {
+  const again = () => molten("start", "--data", data, "--port", String(PORT + 10));
+  assert.notEqual((await again()).code, 0);
+  assert.equal(JSON.parse((await about("status", "--json")).out).processes.find((one) => one.name === "node").port, PORT + 1, "the first is still the one that is found");
+
+  const { processes } = JSON.parse(readFileSync(join(data, "running.json"), "utf8"));
+  await new Promise((done) => { started.once("exit", done); started.kill("SIGKILL"); });
+  assert.notEqual((await again()).code, 0);
+  assert.equal(JSON.parse((await about("doctor", "--json")).out).find((one) => one.what === "molten").state, "fail");
+  for (const pid of Object.values(processes)) try { process.kill(pid); } catch { /* it ended with the others */ }
+  await until("the end of what was left", async () => Object.values(processes).every((pid) => { try { process.kill(pid, 0); return false; } catch { return true; } }));
+  await start();
+});
+
 test("a rehearsal says what the node refuses, and changes nothing in the install", async () => {
   // Somebody gave a template's app a record that the template does not have, and it is in use.
   const source = readFileSync(join(root, "apps/chores/chores.blood"), "utf8");

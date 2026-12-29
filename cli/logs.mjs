@@ -41,15 +41,16 @@ export function lastLines(install, name, { count = 200, fresh = false } = {}) {
   return all.subarray(fresh ? Math.min(install.logFrom?.[name] ?? 0, all.length) : 0).toString("utf8").split("\n").filter(Boolean).slice(-count).map(clean);
 }
 
-/** A person being told that they may not read something is what the gateway asked, and not trouble. */
-const ORDINARY = /"code":"not_allowed"/;
+/** Not trouble: a person being told that they may not read something, and what systemd says of a stop and a start. */
+const ORDINARY = /"code":"not_allowed"|^(Started|Starting|Stopped|Stopping) \S+\.service\b/;
 const TROUBLE = /\b(error|failed|fails|refused|panic|panicked|cannot|could not|did not|was not|not offered|not ready|stopped)\b/i;
 export const troubles = (lines) => lines.filter((line) => TROUBLE.test(line) && !ORDINARY.test(line));
 
 /** Print the logs, and go on with what is said if they are followed. */
 export async function showLogs(install, name, { count, follow, say }) {
   const names = logNames(install);
-  if (name && !names.includes(name)) throw new Trouble(names.length ? `there is no log called ${name}. There are: ${names.join(", ")}` : `there are no logs of ${install.data}`);
+  if (name && !names.includes(name)) throw new Trouble(names.length ? `there is no log called ${name}. There are: ${names.join(", ")}`
+    : inJournal(install) ? `the Molten of ${install.data} did not note which process is which. \`molten logs\` shows all of them` : `there are no logs of ${install.data}`);
   if (follow) {
     const [command, args] = inJournal(install) ? ["journalctl", [...journal(install, name), "-n", String(count), "-f"]]
       : ["tail", ["-n", String(count), "-F", ...(name ? [name] : names).map((one) => join(folder(install), `${one}.log`))]];

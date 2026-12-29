@@ -102,7 +102,7 @@ export async function startStack({
   const { bin, commit } = kernel();
   // Said here, in words: a gateway that finds its port taken stops with nothing a person can read.
   for (const [at, host] of [[port, listen], [port + 1, "127.0.0.1"], [port + 2, listen], [port + 3, "127.0.0.1"]]) {
-    if (await inUse(at, host)) throw new Error(`port ${at} is in use, probably by a Molten that is already running. Stop that one, or set MOLTEN_PORT to the first of four free ports for a second one`);
+    if (await inUse(at, host)) throw new Error(`port ${at} is in use, probably by a Molten that is already running. Stop that one, or start this one with --port and the first of four free ports, and with --data and a folder of its own`);
   }
   mkdirSync(dataDir, { recursive: true, mode: 0o700 });
   mkdirSync(join(dataDir, "logs"), { recursive: true });

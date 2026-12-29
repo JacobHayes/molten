@@ -74,10 +74,12 @@ export const newer = (one, other) => { const [a, b] = [numbers(one), numbers(oth
 export function installSelf({ to = dirname(commandAt()), say = () => {} } = {}) {
   const file = join(resolve(to), "molten");
   const done = () => {
-    if (which("molten") !== file) say(`${short(resolve(to))} is not on your PATH${which("molten") ? ` before ${short(dirname(which("molten")))}` : ""}. Call it as ${short(file)}, or add it:  export PATH="${resolve(to).replace(homedir(), "$HOME")}:$PATH"`);
+    // Another folder was asked for, as for a version that is only tried: how to call it is all there is to say.
+    if (resolve(to) !== dirname(commandAt())) say(`Call it as ${short(file)}.`);
+    else if (which("molten") !== file) say(`${short(resolve(to))} is not on your PATH${which("molten") ? ` before ${short(dirname(which("molten")))}` : ""}. Call it as ${short(file)}, or add it:  export PATH="${resolve(to).replace(homedir(), "$HOME")}:$PATH"`);
     return file;
   };
-  if (resolve(process.execPath) === file) return done();
+  if (resolve(process.execPath) === file) { say(`molten ${release.version} is at ${short(file)}, which is this very file.`); return done(); }
   const there = lstatSync(file, { throwIfNoEntry: false });
   if (there) {
     if (there.isDirectory()) throw new Trouble(`${file} is a folder`);

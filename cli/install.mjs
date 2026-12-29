@@ -88,6 +88,9 @@ const put = (path, value) => { writeFileSync(`${path}.new`, `${JSON.stringify(va
 function startedFrom(at) {
   const said = json(checkoutList(at));
   const all = said?.installs ?? (said?.data ? [said] : []);
+  // The list may be gone, or a service with another home wrote it. What is in the usual place says so itself.
+  const usual = defaultData(at);
+  if (existsSync(join(usual, "running.json")) && !all.some((one) => one.data === usual)) all.push({ data: usual });
   return all.map((one) => ({ ...one, ...json(join(one.data, "running.json")) })).filter((one) => existsSync(one.data));
 }
 
@@ -97,6 +100,23 @@ export function noteRunning(record, at = root) {
   mkdirSync(dirname(checkoutList(at)), { recursive: true });
   const others = startedFrom(at).filter((one) => one.data !== record.data).map(({ data, port, url }) => ({ data, port, url }));
   put(checkoutList(at), { installs: [{ data: record.data, port: record.port, url: record.url }, ...others] });
+}
+
+/** The Molten that has a data folder open right now, as its start noted it, or null. Two on one folder would each write over the other. */
+export async function runsOn(data) {
+  const one = json(join(resolve(data), "running.json"));
+  // Its processes may outlive the start that was killed, and it is the node that has the records open.
+  return one && alive(one.processes?.node ?? one.pid) && await answers(`http://127.0.0.1:${one.port + 1}/healthz`) ? one : null;
+}
+
+/** What a start that was killed left running, as the line that ends it. Null while the start itself lives. */
+export const leftBehind = (one) => (alive(one.pid) ? null : `kill ${Object.values(one.processes).filter(alive).join(" ")}`);
+
+/** A port that somebody named. Four in a row are taken from it. */
+export function portOf(said) {
+  const port = Number(said);
+  if (!Number.isInteger(port) || port < 1 || port > 65532) throw new Trouble(`${said} is no port to start at. Name one from 1 to 65532`);
+  return port;
 }
 
 /** The unit that systemd started this very process for: `{ name, user }`, or null. A shell inside some service is none. */
@@ -136,6 +156,7 @@ const runs = async (one) => (one.pid ? alive(one.pid) : true) && answers(`http:/
 export async function findInstall({ data, port, env = process.env, at = root, service = serviceInstall } = {}) {
   data ??= env.MOLTEN_DATA;
   port ??= env.MOLTEN_PORT;
+  if (port !== undefined) port = portOf(port);
   const full = async (one, from) => {
     const base = { listen: "127.0.0.1", root: at, ...one, data: resolve(one.data), port: Number(one.port ?? DEFAULT_PORT), from };
     const host = base.listen === "0.0.0.0" ? "127.0.0.1" : base.listen;

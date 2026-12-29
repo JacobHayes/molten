@@ -1,7 +1,7 @@
 // What `status` and `doctor` look at.
 import { accessSync, constants, existsSync, readdirSync, statfsSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { alive, answers, call, COMMAND, KERNEL_PROGRAMS, kernelOf, moltenCommit, nameOf, ownership, packagesBehind, release, root, short, SYSTEM } from "./install.mjs";
+import { alive, answers, call, COMMAND, KERNEL_PROGRAMS, kernelOf, leftBehind, moltenCommit, nameOf, ownership, packagesBehind, release, root, runsOn, short, SYSTEM } from "./install.mjs";
 import { lastLines, logNames, troubles } from "./logs.mjs";
 
 /** The processes of a stack, what each listens on, and how to tell that it works. */
@@ -107,7 +107,9 @@ export async function doctor(install, { inUse }) {
   if (!install.running) {
     const taken = [];
     for (let port = install.port; port < install.port + 4; port++) if (await inUse(port, "127.0.0.1")) taken.push(port);
-    if (taken.length) add("fail", "ports", `Molten is not running, and something else listens on ${taken.join(", ")}`, "stop that, or start on other ports with --port");
+    const left = await runsOn(install.data);
+    if (left && leftBehind(left)) add("fail", "molten", "was killed, and its processes still run", `${leftBehind(left)}, and start Molten again`);
+    else if (taken.length) add("fail", "ports", `Molten is not running, and something else listens on ${taken.join(", ")}`, "stop that, or start on other ports with --port");
     else add("fail", "molten", "is not running", install.unit ? `systemctl ${install.unit.user ? "--user " : ""}start ${install.unit.name}` : `${COMMAND} serve`);
   } else {
     const now = await status(install);

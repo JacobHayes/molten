@@ -7,7 +7,7 @@ import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { bytes, doctor, doctorLines, status, statusLines } from "./checks.mjs";
 import {
-  call, COMMAND, DEFAULT_PORT, defaultData, findInstall, KERNEL_PROGRAMS, kernelOf, keyOf, mint, moltenCommit, noteRunning, ownership, packagesBehind, packagesElsewhere, packagesInstalled, release, root, short, SYSTEM, Trouble, unitOfThis,
+  call, COMMAND, DEFAULT_PORT, defaultData, findInstall, KERNEL_PROGRAMS, kernelOf, keyOf, leftBehind, mint, moltenCommit, noteRunning, ownership, packagesBehind, packagesElsewhere, packagesInstalled, portOf, release, root, runsOn, short, SYSTEM, Trouble, unitOfThis,
 } from "./install.mjs";
 import { showLogs } from "./logs.mjs";
 
@@ -45,7 +45,10 @@ const HELP = () => [
   line("--data <folder>", "where its records are (or MOLTEN_DATA)"),
   line("--port <port>", "its first port (or MOLTEN_PORT)"),
   line("--json", "for status, doctor, rehearse and version: the same as JSON"),
-  "", `What a start reads from the environment is listed at the top of ${release ? "https://github.com/JacobHayes/molten/blob/main/scripts/dev.mjs" : "scripts/dev.mjs"}.`,
+  "", "What `molten serve` reads from the environment:",
+  line("MOLTEN_URL", "the address people open, which every link starts with"),
+  line("MOLTEN_LISTEN", "the address to listen on: 127.0.0.1, or 0.0.0.0 for other computers to reach it"),
+  `The rest is listed at the top of ${release ? "https://github.com/JacobHayes/molten/blob/main/scripts/dev.mjs" : "scripts/dev.mjs"}.`,
 ].join("\n");
 
 const OPTIONS = {
@@ -69,7 +72,10 @@ const COMMANDS = {
     const { pinned, built } = kernelOf();
     if (built && built !== pinned && !process.env.MOLTEN_KERNEL_COMMIT) console.error(`molten: the kernel that is built is ${built.slice(0, 12)}, and this code names ${pinned?.slice(0, 12)}. \`molten setup\` builds that one`);
     const dataDir = resolve(data ?? process.env.MOLTEN_DATA ?? defaultData());
-    const first = Number(port ?? process.env.MOLTEN_PORT ?? DEFAULT_PORT);
+    const first = portOf(port ?? process.env.MOLTEN_PORT ?? DEFAULT_PORT);
+    const there = await runsOn(dataDir);
+    if (there && leftBehind(there)) throw new Trouble(`the last start on ${short(dataDir)} was killed, and its processes still run. End them first:  ${leftBehind(there)}`);
+    if (there) throw new Trouble(`Molten runs on ${short(dataDir)} already, at ${there.url ?? `http://${there.listen === "0.0.0.0" ? "127.0.0.1" : there.listen}:${there.port}`} (\`molten status\`). For a second one name another folder with --data, and another --port`);
     const stack = await startStack({ dataDir, port: first }).catch((error) => {
       console.error(`molten: ${error.message}`);
       process.exit(1);
@@ -218,7 +224,8 @@ export async function main(args) {
   try {
     ({ values: options, positionals: words } = parseArgs({ args, options: OPTIONS, allowPositionals: true }));
   } catch (error) {
-    console.error(`molten: ${error.message}`);
+    // Node says after the first sentence how to pass it as a word, which no command here takes.
+    console.error(`molten: ${error.message.split(". ")[0]}. \`molten help\` lists what there is`);
     return 2;
   }
   const [name = "help", ...rest] = words;
@@ -227,7 +234,7 @@ export async function main(args) {
   try {
     return (await command(options, rest)) ?? 0;
   } catch (error) {
-    if (error instanceof Trouble) { console.error(`molten: ${error.message}`); return 1; }
+    if (error instanceof Trouble || error.syscall) { console.error(`molten: ${error.message}`); return 1; }
     throw error;
   }
 }

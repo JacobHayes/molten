@@ -65,6 +65,13 @@ test("the service's is found where this checkout runs none", async () => {
   assert.equal((await find({ service: () => ({ ...served, port: 1 }) })).data, join(at, "mine"));
 });
 
+test("one in the usual place is found without the list of what was started", async () => {
+  const data = folder(".molten/data");
+  writeFileSync(join(data, "running.json"), JSON.stringify(up(data)));
+  const found = await find();
+  assert.deepEqual([found.data, found.port, found.running], [data, PORT, true]);
+});
+
 test("the file that a start before this wrote is understood", async () => {
   const data = folder("old");
   mkdirSync(join(at, ".molten"));

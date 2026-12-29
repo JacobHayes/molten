@@ -8,9 +8,10 @@ import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { bytes, doctor, doctorLines, status, statusLines } from "./checks.mjs";
 import {
-  agentsAt, call, COMMAND, DEFAULT_PORT, defaultData, findInstall, KERNEL_PROGRAMS, kernelOf, keyOf, leftBehind, mint, moltenCommit, noteRunning, ownership, packagesBehind, packagesElsewhere, packagesInstalled, portOf, release, root, runsOn, short, SYSTEM, Trouble, unitOfThis,
+  agentsAt, call, COMMAND, DEFAULT_PORT, defaultData, findInstall, forgesOf, KERNEL_PROGRAMS, kernelOf, keyOf, leftBehind, mint, moltenCommit, noteRunning, ownership, packagesBehind, packagesElsewhere, packagesInstalled, portOf, release, root, runsOn, short, startAnew, tooOld, Trouble, unitOfThis,
 } from "./install.mjs";
 import { showLogs } from "./logs.mjs";
+import { OWN_AT_NODE } from "../system/address.mjs";
 
 const say = (line = "") => console.log(line);
 
@@ -53,7 +54,7 @@ const HELP = () => [
   line("", "--keep leaves the copy there"),
   line("service", "keep Molten running as a service of this user. --print only shows what is written,"),
   line("", "--force replaces one that is there"),
-  line("token", "print a token, good for an hour, for an agent of your own that builds apps"),
+  line("token --forge <id>", "print a token, good for an hour, for an agent of your own that builds apps in that forge"),
   ...Object.entries(OWN).filter(([name]) => own(name)).map(([name, { what }]) => line(name, what)),
   ...(release ? [line("install", "put this file at ~/.local/bin/molten. --to <folder> names another")] : [
     line("setup", "what an upgrade needs before a start: the packages and the kernel, if either is behind"),
@@ -74,7 +75,7 @@ const HELP = () => [
 const OPTIONS = {
   data: { type: "string" }, port: { type: "string" }, json: { type: "boolean" }, help: { type: "boolean", short: "h" },
   follow: { type: "boolean", short: "f" }, lines: { type: "string", short: "n" }, keep: { type: "boolean" }, print: { type: "boolean" }, force: { type: "boolean" },
-  to: { type: "string" }, yes: { type: "boolean", short: "y" }, short: { type: "boolean" }, version: { type: "boolean" },
+  to: { type: "string" }, forge: { type: "string" }, yes: { type: "boolean", short: "y" }, short: { type: "boolean" }, version: { type: "boolean" },
 };
 
 /** Run a program with this terminal, and say so when it fails. */
@@ -96,6 +97,8 @@ const COMMANDS = {
     const there = await runsOn(dataDir);
     if (there && leftBehind(there)) throw new Trouble(`the last start on ${short(dataDir)} was killed, and its processes still run. End them first:  ${leftBehind(there)}`);
     if (there) throw new Trouble(`Molten runs on ${short(dataDir)} already, at ${there.url ?? `http://${there.listen === "0.0.0.0" ? "127.0.0.1" : there.listen}:${there.port}`} (\`molten status\`). For a second one name another folder with --data, and another --port`);
+    const old = await tooOld(dataDir);
+    if (old) throw new Trouble(`${old}. So ${startAnew(dataDir)}`);
     const stack = await startStack({ dataDir, port: first }).catch((error) => {
       console.error(`molten: ${error.message}`);
       process.exit(1);
@@ -131,7 +134,7 @@ const COMMANDS = {
     if (own.status === "Unclaimed") return say(`Nobody owns this install yet. Open this once to become its owner:\n  ${at}#claim=${own.setup_code}`);
     const id = randomBytes(12).toString("hex");
     const code = randomBytes(24).toString("hex");
-    const made = await call(install.at.node, own.system, "POST", `/automatons/${SYSTEM}/DeviceLink('${id}')/App.offer_for`, { who: own.owner, code });
+    const made = await call(install.at.node, own.system, "POST", `${OWN_AT_NODE}/DeviceLink('${id}')/App.offer_for`, { who: own.owner, code });
     if (made.status !== 200) throw new Trouble(`the link was not made: ${made.body?.why ?? made.status}`);
     say(`Open this within ten minutes to sign that browser in as the install's owner. It works once:\n  ${at}#device=${id}.${code}`);
   },
@@ -216,8 +219,14 @@ const COMMANDS = {
   },
 
   async token(options) {
-    const install = await agreed(options, "gives a token that builds and changes its apps");
-    say(mint(keyOf(install), { subject: "builder", agent: "builder", agentKind: "builder", roles: ["admin"], ttl: 3600 }));
+    const install = await agreed(options, "gives a token that builds and changes a forge's apps");
+    await ownership(install); // says it when nothing runs there
+    const forges = await forgesOf(install);
+    if (!forges.some((forge) => forge.id === options.forge)) {
+      if (!forges.length) throw new Trouble("a token is for the apps of one forge, and there is none yet. `molten owner-link` prints the link that makes the first");
+      throw new Trouble(`${options.forge === undefined ? "a token is for the apps of one forge. Say which" : `there is no forge ${options.forge}. There ${forges.length > 1 ? "are" : "is"}`}:\n${forges.map(({ id, title }) => `  --forge ${id.padEnd(16)} ${title}`).join("\n")}`);
+    }
+    say(mint(keyOf(install), { subject: "builder", tenant: options.forge, agent: "builder", agentKind: "builder", roles: ["admin"], ttl: 3600 }));
   },
 
   async help() { say(HELP()); },

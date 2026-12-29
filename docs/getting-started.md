@@ -38,6 +38,7 @@ signed in. Everything it keeps is under `~/.local/share/molten` (or `$MOLTEN_DAT
 | `molten backup <folder>` | a copy of the records and keys, taken while people use it. `molten serve --data <folder>` runs from one |
 | `molten rehearse` | before an upgrade: the new version on a copy of your records, and what it refuses ([how](../README.md#running-it-for-good)) |
 | `molten owner-link` | a way in for the owner (below) |
+| `molten token --forge <id>` | an hour's token for an agent of your own that builds apps in that forge. Without `--forge` it lists the forges |
 | `molten service` | have Molten start by itself and stay up: it writes a service for this user and says the line that starts it |
 | `molten machine` | make this computer one that a forge can work on ([machines.md](machines.md)) |
 
@@ -49,6 +50,7 @@ It finds the Molten that runs by itself, so none of them needs the data folder o
 | `port 18030 is in use` | Something else has the port, most often a Molten that is already running (`molten status` says). The one that was running is unharmed. Use it, or give this one ports and data of its own with `molten serve --port 18130 --data <folder>` (it takes four ports in a row) |
 | `Molten runs on … already` | A start on the same data while one runs is refused, whatever the port. Use the one that runs |
 | `the last start on … was killed` | Its processes went on without it. The message has the `kill` line that ends them. Then start again |
+| `… is from before each forge had its apps to itself` | The data is of an early Molten, which this one cannot read. Start on a new folder with `--data`, or move the old one aside |
 | nothing about an owner link | Somebody has used it already. It is printed at each start until then. `molten owner-link` prints one for the owner |
 
 Somebody who wants to change Molten itself runs it from a checkout instead: [the README](../README.md#working-on-it)
@@ -57,7 +59,8 @@ says how. There the command is `node bin/molten`.
 ## 2. Become the owner
 
 Open the owner link. It asks for your name and the name of your first forge ("Home" unless you say otherwise). A
-forge is a group of people with the apps they share: a household, a team, a trip. You are its admin.
+forge is a group of people with the apps they share: a household, a team, a trip. You are its admin. Forges know
+nothing of each other: each has its own copy of an app, with its own records.
 
 The menu this guide keeps sending you to is the button with your name, at the top right of the home screen. An
 app's page has no such button: its arrow at the top left goes back to the home screen.

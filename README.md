@@ -49,7 +49,7 @@ molten logs [name]  # what the processes said, from files or the journal; -f fol
 molten backup <dir> # a copy of the records and keys that belongs together, taken while Molten runs
 molten rehearse     # start this version on a copy of the records and say what the node or the steward refuses
 molten service      # keep it running as a service of this user: a systemd unit, or a launchd agent on macOS
-molten token        # a token for the install's owner's own agent, to deploy apps from outside any forge
+molten token --forge <id>  # a token for an agent of the operator's own, to build apps in that forge
 molten machine      # make this computer a machine of a forge
 molten version      # which Molten and which kernel
 ```
@@ -90,7 +90,7 @@ newest). The rest is for whoever changes Molten:
 
 ```sh
 mise run dev     # `molten setup` and `molten serve`
-mise run test    # what the system automaton allows and refuses, against a real node
+mise run test    # what each part does and refuses, against a real node
 mise run e2e     # everything in headless browsers, with a stand-in for the model; pictures of a failure land in .molten/e2e
 mise run page    # a page on what is new and how to try it, with pictures and recordings of the real screens, into $MOLTEN_PAGE_DIR
 mise run binary  # the `molten` binary for this machine, .molten/bin/molten
@@ -147,14 +147,21 @@ over MCP). It is self-hosted. Its kernel and its automatons are written in
 State lives in a Temper node. Molten adds no second store and no second
 permission system.
 
+A forge is a tenant of the node, with the forge's id as the tenant's name. The
+node keeps tenants apart: an app reaches the other apps of its forge and none of
+another's, and a person comes to it only with a token of its forge. So an app has
+a plain name that is taken in its own forge alone (two forges each have a
+`notes`), and its whole address is `<forge>/<name>`. What an install has one of is
+Molten's own automaton, `system/molten_system`.
+
 | Piece | What it is |
 | --- | --- |
 | Node | `temper-blood serve`, from the [`molten` branch](https://github.com/JacobHayes/temper-blood/tree/molten) of a fork of [temper-blood](https://github.com/nerdsane/temper-blood). Keeps every app's records, checks each app before it is deployed, runs moves, timers, webhooks and messages between apps |
 | Gateway | `temper-blood-gateway`, from the fork's `molten-gateway` branch. The one address browsers and agents reach. Signs people in, mints their short-lived tokens from Molten's own records, serves the shell's files and passes everything else to the node |
-| System automaton | `system/molten.blood`. The install's owner, forges, who is in each with which role, invites, which forge each app is in and what fills the shell's slots there, device links, provider connections, model runs and the apps that can be installed. Its rules are checked by the node like any app's |
+| System automaton | `system/molten.blood`. The install's owner, forges, who is in each with which role, invites, which of its apps each one uses and what fills the shell's slots there, device links, provider connections, model runs and the apps that can be installed. Its rules are checked by the node like any app's |
 | Shell | `shell/`. Static files: sign-in, the bar, settings, what waits for a yes, and the frames that pages are shown in. The rest of a screen is a page of an app. It reads and changes the system automaton through the same bridge that app pages use. [docs/shell.md](docs/shell.md) |
 | Runner | `runner/`. Takes up model runs, has a model work on each with the node's own tools as the person who asked, and writes each step and the answer back as moves. It alone opens the provider keys that browsers seal to it. [docs/model-runs.md](docs/model-runs.md) |
-| Steward | `steward/`. Makes a forge's people the people of each of its apps. Keeps the catalog: each folder of `apps/` with an `app.json` is a template, and a forge that wants one gets a copy of its own, named `<template>_<forge id>`. A new forge wants the Agent app, so it has one moments after it is made. Says that an app is built when an agent from outside built it, and keeps what such agents are told (`Guide`). Beside it runs the courier, with a token of its own, which tells an app how what it asked of Requests ended |
+| Steward | `steward/`. Makes a forge's people the people of each of its apps, which are whatever the node runs in the forge's tenant: an app that somebody's agent deploys there arrives by itself. Keeps the catalog: each folder of `apps/` with an `app.json` is a template, and a forge that wants one gets a copy of its own under the same name. A new forge wants the Agent app, so it has one moments after it is made. Keeps what agents from outside are told (`Guide`). Beside it runs the courier, with a token of its own, which tells an app how what it asked of Requests ended |
 | Tender | `apps/automations/tender.mjs`. Does what comes due in a forge's automations as each one's owner, with nobody there: makes the move, or asks for the model run. [docs/automations.md](docs/automations.md) |
 | Apps | `apps/`. The templates that come with Molten: `agent` (the default agent, in the ask slot); `requests` (asks that wait for people and settle by a rule, [docs/requests.md](docs/requests.md)), `files` ([docs/files.md](docs/files.md)), `automations` ([docs/automations.md](docs/automations.md)) and `machines` ([docs/machines.md](docs/machines.md)); the starters `tasks` (a board), `notes` and `polls`, where editors put back a task that was taken off or a note that was deleted, and whoever asked opens a closed poll again; and the small demos `chores` (which editors reword and put back), `palette`, `lunch` (a poll that asks through Requests), `notify` (which calls an outside service with a key) and `triage` (a demo of decide). [docs/building-apps.md](docs/building-apps.md) says how one is put together |
 | Machine program | `machine/`. One file that somebody starts on a computer to attach it to a forge through the Machines app. It dials out, offers folders as workspaces and takes up jobs. [docs/machines.md](docs/machines.md) |
@@ -183,21 +190,18 @@ a message another app relies on.
 
 A forge holds apps and people (a household, a project, a trip). Each person has a
 role in a forge: viewer, participant, editor or admin. For each app the gateway
-mints a five-minute token that says who the person is and names that one app.
+mints a five-minute token that says who the person is and names the forge and that one app.
 It carries no role: the node reads the person's role from the forge's list of
 its people with every request, and the app honours it through its own policy.
 So a role that changes or is taken away counts from the next request, with the
 same token, and what an open socket follows is refused there and then. The
 node takes a token for no app but the one it names, whichever way it is
-reached. An app is in one forge at a time, and
-a forge takes in only apps that were built for it, taken out of it, or named by
-the install's owner. Agents are callers of their own, never a person in
-disguise.
+reached. An app is in the forge it was built in, for good. An admin may put it
+away: then nobody has a role in it, its records stay, and an admin brings it
+back. Agents are callers of their own, never a person in disguise.
 
 Others join by an invite link. A second device joins by a one-time link. An
-admin changes what the forge is called (`Forge.retitle`). A name that the
-install's owner offers and that no app on the node has is taken back with the
-reason, and an admin takes any offered name back (`Forge.withdraw`).
+admin changes what the forge is called (`Forge.retitle`).
 
 ### Using it
 
@@ -293,14 +297,13 @@ discovery.
 A key may instead be for the whole forge: every app in it, the ones to come
 included. Anyone asks for one under Settings, and it is good for nothing until
 an admin approves it under Manage; taking the approval back ends it. Such an
-agent also builds new apps, if its person is an editor or an admin. Nobody
-stands between it and the node, so it takes the name for the forge itself
-(`Forge.begin_app`, the one thing it may do in Molten's own records), builds
-the app, and the steward, which sees the name wait, tells the forge that it is
-built. What such an agent has to know is among its tools, where an MCP client
+agent also builds new apps, if its person is an editor or an admin. That takes
+one call, `construct_app`: the app is in the forge because the key is, and the
+forge's people have it a moment later. A name that the forge has already is
+refused. What such an agent has to know is among its tools, where an MCP client
 that was told nothing finds it: `find_app` lists Molten's own automaton, whose
-summary points to the record `Guide('building')`, which says how a name is
-taken and how apps and pages are written here.
+summary points to the record `Guide('building')`, which says how apps and pages
+are written here.
 
 **Approvals.** When the node refuses the agent a move for lack of rights, the
 runner puts that one move to the forge: which app, record and move, and with
@@ -336,16 +339,14 @@ Known limits:
   Only a key for the whole forge follows the forge's apps and builds new ones.
 - For a moment after an agent from outside has built an app, the node says
   that there is no such app: the forge's people become its people when the
-  steward has seen it, a fraction of a second later.
+  steward has seen it, within half a second.
 - A change that takes a record out of a viewer's sight is not told to their
   socket as a change. The page reads again when something is refused, and when
   its socket comes again.
-- An app that was deployed from outside is offered to a forge by typing its
-  name, by the install's owner.
 
 ## What the fork adds to temper-blood
 
-Each is its own branch. All but the last are meant to be offered upstream:
+Each has its own branch or branches. All but the last two are meant to be offered upstream:
 
 - `named-surfaces`: several named pages per automaton, each a page or a widget.
 - `subscriptions`: an automaton listens to another's moves, with the source's
@@ -355,7 +356,9 @@ Each is its own branch. All but the last are meant to be offered upstream:
 - `creator-policy`: a node can say who may create automatons.
 - `private-pages`: an automaton that is not there for callers its policy names
   nowhere.
-- `tenant-sends`: messages between automatons stay within a tenant.
+- `tenant-sends`, `tenants-apart`, `tenants-as-namespaces`: messages between automatons stay within a tenant, a
+  token is of one tenant, and an automaton's name is its tenant's own.
+- `gateway-by-tenant`: the gateway's addresses, sign-in and tokens, tenant by tenant.
 - `molten-gateway`: sign-in, role tokens for one automaton, tokens for a
   runner's agents, keys for people's own agents, device links and
   sandboxed pages in the gateway. Built on

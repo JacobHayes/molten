@@ -13,6 +13,7 @@
 // is: with it a token of the service's own is made, as `owner-link` does, and all of the install's feedback is read.
 import { randomBytes } from "node:crypto";
 import { parseArgs } from "node:util";
+import { OWN_AT_NODE } from "../system/address.mjs";
 import { keyOf, mint } from "./install.mjs";
 
 const USAGE = 'feedback [--done | --all] [--json]          what is open, done, or both\nfeedback done <id> [--note "what came of it"]\nfeedback note <id> --note "..."\nfeedback reopen <id>\n\nAn id may be cut short. --as <name> is who a note is from, "molten feedback" if not given.';
@@ -48,7 +49,7 @@ export async function feedback(args, { install }) {
   if (!["list", "done", "note", "reopen"].includes(what) || more.length > 0 || (what === "list") !== (asked === undefined)) throw new Error(`that is no way to ask. There is:\n${USAGE}`);
 
   const token = mint(keyOf(install), { subject: "molten-feedback", roles: ["system"], agent: said.as, ttl: 60 });
-  const node = `http://127.0.0.1:${Number(install.port) + 1}/automatons/molten_system/tdata/`;
+  const node = `http://127.0.0.1:${Number(install.port) + 1}${OWN_AT_NODE}/tdata/`;
   const call = async (path, body) => {
     const answer = await fetch(node + path, { method: body ? "POST" : "GET", headers: { Authorization: `Bearer ${token}`, ...(body ? { "Idempotency-Key": randomBytes(12).toString("hex") } : {}) }, body: body && JSON.stringify(body) })
       .catch(() => { throw new Error(`Molten does not answer on port ${install.port}. Is it running?`); });

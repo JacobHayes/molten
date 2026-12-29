@@ -79,7 +79,7 @@ try {
   await ada.locator('[data-template="notes"]').getByRole("button", { name: "Install Notes" }).click();
   await ada.locator('[data-template="notes"][data-state="installed"]').waitFor();
   await open(ada);
-  await ada.locator(`[data-app="notes_${forge}"]`).getByRole("link", { name: "Open" }).click();
+  await ada.locator('[data-app="notes"]').getByRole("link", { name: "Open" }).click();
   await ada.frameLocator("main.stage iframe").getByRole("button").first().waitFor();
   step("its link makes an owner of a browser, who installs an app and opens it");
 

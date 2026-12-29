@@ -214,6 +214,24 @@ export function mint(key, { subject, tenant = SYSTEM_TENANT, roles = [], agent, 
   return execFileSync(join(kernel().bin, "temper-blood-gateway"), args, { env: { ...process.env, TEMPER_GATEWAY_KEY_HEX: key }, encoding: "utf8" }).trim();
 }
 
+/**
+ * Why this kernel cannot use the records of a data folder, or null: the node begins on no database whose apps have
+ * their names for the whole install and not by forge.
+ */
+export async function tooOld(data) {
+  const registry = join(data, "sql/_registry.db");
+  if (!existsSync(registry)) return null;
+  const { DatabaseSync } = await import("node:sqlite");
+  let db;
+  try {
+    db = new DatabaseSync(registry, { readOnly: true, timeout: 5000 });
+    const columns = db.prepare('PRAGMA table_info("__temper_automatons")').all();
+    return columns.length && !columns.some((one) => one.name === "tenant" && one.pk) ? `what is in ${short(data)} is from before each forge had its apps to itself, and this Molten cannot read it` : null;
+  } catch { return null; /* what else is wrong with it is the node's to say */ } finally { db?.close(); }
+}
+/** What there is to do about it. */
+export const startAnew = (data) => `start on a new folder with --data, or move this one aside first:  mv ${data} ${data}.old`;
+
 /** The key an install signs tokens with, read from its data. */
 export function keyOf(install) {
   const key = text(join(install.data, "gateway.key"));
@@ -238,13 +256,22 @@ export async function ownership(install) {
   return { ...said.body.fields, system };
 }
 
-/** What a person is called in the forges they are in, or null. */
-export async function nameOf(install, who) {
-  // Of the roles that Molten's own programs have, it is the runner's that reads names.
+/** The forges of an install that runs: `[{ id, title, names, apps }]`. */
+export async function forgesOf(install) {
+  // Of the roles that Molten's own programs have, it is the runner's that reads titles and names.
   const runner = mint(keyOf(install), { subject: "molten-setup", roles: ["runner"], ttl: 60 });
-  const forges = await call(install.at.node, runner, "GET", `${OWN_AT_NODE}/tdata/Forge?$top=500`).catch(() => null);
-  return forges?.body?.rows?.map((row) => row.fields.names?.[who]).find(Boolean) ?? null;
+  const forges = [];
+  for (let page = "?$top=500"; page;) {
+    const said = await call(install.at.node, runner, "GET", `${OWN_AT_NODE}/tdata/Forge${page}`);
+    if (said.status !== 200) throw new Trouble(`the forges were not read: ${said.body?.why ?? said.status}`);
+    forges.push(...said.body.rows.map(({ id, fields: { title, names = {}, apps = [] } }) => ({ id, title, names, apps })));
+    page = said.body.next ? `${said.body.next}&$top=500` : null;
+  }
+  return forges;
 }
+
+/** What a person is called in the forges they are in, or null. */
+export const nameOf = async (install, who) => (await forgesOf(install).catch(() => [])).map((forge) => forge.names[who]).find(Boolean) ?? null;
 
 /** A path as a person reads it. */
 export const short = (path) => (path.startsWith(`${homedir()}/`) ? `~${path.slice(homedir().length)}` : path);

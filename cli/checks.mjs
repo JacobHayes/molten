@@ -1,7 +1,7 @@
 // What `status` and `doctor` look at.
 import { accessSync, constants, existsSync, readdirSync, statfsSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { agentsAt, alive, answers, call, COMMAND, KERNEL_PROGRAMS, kernelOf, leftBehind, moltenCommit, nameOf, ownership, packagesBehind, release, root, runsOn, short, SYSTEM } from "./install.mjs";
+import { agentsAt, alive, answers, COMMAND, forgesOf, KERNEL_PROGRAMS, kernelOf, leftBehind, moltenCommit, nameOf, ownership, packagesBehind, release, root, runsOn, short, startAnew, tooOld } from "./install.mjs";
 import { lastLines, logNames, troubles } from "./logs.mjs";
 
 /** The processes of a stack, what each listens on, and how to tell that it works. */
@@ -99,6 +99,8 @@ export async function doctor(install, { inUse }) {
     check(writable, "data", `${short(install.data)}, ${bytes(size(join(install.data, "sql")))} of records${existsSync(join(install.data, "logs")) ? `, ${bytes(size(join(install.data, "logs")))} of logs` : ""}`, `${short(install.data)} cannot be written by this user`, `run this as the user Molten runs as, or give that user the folder`);
     const open = ["gateway.key", "vault.key", "runner/sealing.key"].filter((name) => { const at = statSync(join(install.data, name), { throwIfNoEntry: false }); return at && at.mode & 0o077; });
     if (open.length) add("warn", "keys", `others on this machine can read ${open.join(", ")}`, `chmod 600 ${open.map((name) => join(install.data, name)).join(" ")}`);
+    const old = writable && await tooOld(install.data);
+    if (old) add("fail", "records", old, startAnew(install.data));
     const disk = statfsSync(install.data);
     const free = disk.bavail * disk.bsize;
     add(free < 200e6 ? "fail" : free < 2e9 ? "warn" : "ok", "disk", `${bytes(free)} free`, "make room: the node refuses every change once the disk is full");
@@ -121,10 +123,8 @@ export async function doctor(install, { inUse }) {
     if (now.owner) check(now.owner.claimed, "owner", now.owner.name ?? now.owner.id, "nobody owns this install yet", "molten owner-link", "warn");
     else add("fail", "records", now.why);
     if (now.owner) {
-      const { system } = await ownership(install);
-      const listed = await call(install.at.node, system, "GET", "/status").catch(() => null);
-      const apps = listed?.body?.automatons?.length ?? 0;
-      check(apps > 0, "apps", `${apps} on the node`, `the node lists none, not even ${SYSTEM}`, "read `molten logs node`");
+      const forges = await forgesOf(install).catch(() => null);
+      check(forges, "forges", forges?.map(({ id, apps }) => `${id} with ${apps.length} app${apps.length === 1 ? "" : "s"}`).join(", ") || "none yet", "could not be read", "read `molten logs node`");
     }
     if (install.url !== install.at.gateway) {
       const public_ = await answers(`${install.url}/apps/molten/ui/`, (code) => code === 200, 8000);

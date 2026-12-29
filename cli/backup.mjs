@@ -1,11 +1,11 @@
 // A copy of an install's data that belongs together, taken while it runs or not.
 //
-// The node keeps one SQLite file for each app and one that lists them, and a single move may touch several. So the
+// The node keeps one SQLite file for each app, in a folder for each forge, and one that lists them, and a single move may touch several. So the
 // copy first takes SQLite's shared lock on every file, which leaves all of them as they are at one instant, and only
 // then copies. The node waits up to five seconds for a file that somebody else reads, so what people do meanwhile
 // is late by as long as the copying takes, and nothing is refused.
 import { constants, cpSync, copyFileSync, existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
-import { basename, join, resolve, sep } from "node:path";
+import { basename, dirname, join, resolve, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { Trouble } from "./install.mjs";
 
@@ -13,6 +13,9 @@ const REGISTRY = "_registry.db";
 /** What a start makes anew, or what is only good for the process that wrote it. */
 const LEFT = (name) => ["sql", "shell", "logs", "running.json"].includes(name) || /\.(token|new)$/.test(name);
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+
+/** The databases in a folder and the folders in it, by their paths there. */
+export const databases = (dir) => readdirSync(dir, { recursive: true }).filter((name) => name.endsWith(".db"));
 
 /** Every database of a folder open and held as it is, the list of apps first, since no app is made without it. */
 function hold(dir, readOnly) {
@@ -24,9 +27,8 @@ function hold(dir, readOnly) {
     db.prepare("SELECT count(*) FROM sqlite_master").get();
   };
   try {
-    const files = readdirSync(dir).filter((name) => name.endsWith(".db"));
-    if (files.includes(REGISTRY)) take(REGISTRY);
-    for (const name of readdirSync(dir).filter((f) => f.endsWith(".db") && f !== REGISTRY)) take(name);
+    if (existsSync(join(dir, REGISTRY))) take(REGISTRY);
+    for (const name of databases(dir).filter((f) => f !== REGISTRY)) take(name);
     return held;
   } catch (error) {
     letGo(held);
@@ -55,7 +57,10 @@ export async function backup(install, to) {
     const from = Date.now();
     try {
       // A clone of the file where the disk has them, which takes no time however large it is.
-      for (const { name } of held) copyFileSync(join(dir, name), join(to, "sql", name), constants.COPYFILE_FICLONE);
+      for (const { name } of held) {
+        mkdirSync(dirname(join(to, "sql", name)), { recursive: true });
+        copyFileSync(join(dir, name), join(to, "sql", name), constants.COPYFILE_FICLONE);
+      }
     } finally { letGo(held); }
     const heldMs = Date.now() - from;
     let bytes = 0;

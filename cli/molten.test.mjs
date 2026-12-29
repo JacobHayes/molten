@@ -1,12 +1,15 @@
 // The `molten` command as an operator runs it, against a Molten of its own.
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { after, before, test } from "node:test";
 import { DatabaseSync } from "node:sqlite";
-import { call, keyOf, mint, root, SYSTEM } from "./install.mjs";
+import { readTemplates } from "../steward/steward.mjs";
+import { atNode, OWN_AT_NODE } from "../system/address.mjs";
+import { databases } from "./backup.mjs";
+import { call, keyOf, mint, root } from "./install.mjs";
 
 const PORT = Number(process.env.MOLTEN_TEST_PORT ?? 18034);
 const NODE = `http://127.0.0.1:${PORT + 1}`;
@@ -40,9 +43,10 @@ async function stop() {
 }
 
 const as = (subject, ...roles) => mint(keyOf({ data }), { subject, roles });
+const forge = async (id = "home") => (await call(NODE, as("p-ada"), "GET", `${OWN_AT_NODE}/Forge('${id}')`)).body.fields;
 const fine = (answer) => { assert.equal(answer.status, 200, JSON.stringify(answer.body)); return answer.body; };
 const until = async (what, look) => { for (const end = Date.now() + 60_000; ;) { if (await look()) return; if (Date.now() > end) throw new Error(`${what} did not happen`); await new Promise((r) => setTimeout(r, 100)); } };
-const catalog = async () => (await call(NODE, as("molten-steward", "steward"), "GET", `/automatons/${SYSTEM}/tdata/Template?$top=100`)).body?.rows ?? [];
+const catalog = async () => (await call(NODE, as("molten-steward", "steward"), "GET", `${OWN_AT_NODE}/tdata/Template?$top=100`)).body?.rows ?? [];
 const offered = () => readdirSync(join(root, "apps")).filter((name) => existsSync(join(root, "apps", name, "app.json")));
 
 before(async () => {
@@ -70,8 +74,9 @@ test("status says where it runs and that every process answers, and who owns it 
   // The link that is printed for an install that nobody owns makes an owner.
   const link = new URL((await about("owner-link")).out.match(/https?:\S+/)[0]);
   const [, setup_code] = link.hash.split("=");
-  fine(await call(NODE, as("p-ada"), "POST", `/automatons/${SYSTEM}/Install('main')/App.claim`, { setup_code }));
-  fine(await call(NODE, as("p-ada"), "POST", `/automatons/${SYSTEM}/Forge('home')/App.found`, { title: "Home", name: "Ada" }));
+  fine(await call(NODE, as("p-ada"), "POST", `${OWN_AT_NODE}/Install('main')/App.claim`, { setup_code }));
+  fine(await call(NODE, as("p-ada"), "POST", `${OWN_AT_NODE}/Forge('home')/App.found`, { title: "Home", name: "Ada" }));
+  await until("the forge's first app", async () => (await forge()).apps.length > 0);
   assert.deepEqual(JSON.parse((await about("status", "--json")).out).owner, { claimed: true, id: "p-ada", name: "Ada" });
 });
 
@@ -80,9 +85,9 @@ test("the owner's link signs in as the owner, once", async () => {
   const code = new URL(out.match(/https?:\S+/)[0]).hash.split("=")[1];
   const [id, secret] = code.split(".");
   const gateway = as("temper-gateway", "system");
-  const redeem = () => call(NODE, gateway, "POST", `/automatons/${SYSTEM}/DeviceLink('${id}')/App.redeem`, { code: secret });
+  const redeem = () => call(NODE, gateway, "POST", `${OWN_AT_NODE}/DeviceLink('${id}')/App.redeem`, { code: secret });
   fine(await redeem());
-  assert.equal((await call(NODE, gateway, "GET", `/automatons/${SYSTEM}/DeviceLink('${id}')`)).body.fields.who, "p-ada");
+  assert.equal((await call(NODE, gateway, "GET", `${OWN_AT_NODE}/DeviceLink('${id}')`)).body.fields.who, "p-ada");
   assert.notEqual((await redeem()).status, 200);
 });
 
@@ -92,9 +97,16 @@ test("doctor finds nothing wrong with what works", async () => {
   assert.equal(code, 0);
 });
 
-test("a token of the operator's deploys an app", async () => {
-  const token = (await about("token")).out.trim();
-  fine(await call(NODE, token, "POST", "/automatons", readFileSync(join(root, "apps/chores/chores.blood"), "utf8").replace('name: "chores"', 'name: "mine"')));
+test("a token of the operator's builds in the forge that is named, and in no other", async () => {
+  const mine = readFileSync(join(root, "apps/chores/chores.blood"), "utf8").replace('name: "chores"', 'name: "mine"');
+  const none = await about("token");
+  assert.notEqual(none.code, 0);
+  assert.ok(none.err.includes("--forge home"), none.err);
+  assert.notEqual((await about("token", "--forge", "nowhere")).code, 0);
+  const token = (await about("token", "--forge", "home")).out.trim();
+  assert.notEqual((await call(NODE, token, "POST", "/tenants/other/automatons", mine)).status, 200);
+  fine(await call(NODE, token, "POST", "/tenants/home/automatons", mine));
+  await until("its arrival in the forge", async () => (await forge()).apps.includes("mine"));
 });
 
 test("logs are of the process that is named, and none that is not there", async () => {
@@ -106,15 +118,18 @@ test("logs are of the process that is named, and none that is not there", async 
 
 test("a copy taken while people write has whole moves in it, and what they write is not refused", async () => {
   const ada = as("p-ada");
+  const there = databases(join(data, "sql"));
   const answers = [];
   let writing = true;
-  const writers = [1, 2, 3].map(async (w) => { for (let i = 0; writing; i++) answers.push((await call(NODE, ada, "POST", `/automatons/${SYSTEM}/Forge('w${w}-${i}')/App.found`, { title: `Forge ${i}`, name: "Ada" })).status); });
+  const writers = [1, 2, 3].map(async (w) => { for (let i = 0; writing; i++) answers.push((await call(NODE, ada, "POST", `${OWN_AT_NODE}/Forge('w${w}-${i}')/App.found`, { title: `Forge ${i}`, name: "Ada" })).status); });
   const copies = ["a", "b", "c"].map((name) => join(dir, `copy-${name}`));
   try { for (const to of copies) { const made = await about("backup", to); assert.equal(made.code, 0, made.err); } } finally { writing = false; await Promise.all(writers); }
   assert.deepEqual(answers.filter((status) => status !== 200), []);
   for (const to of copies) {
     assert.equal(readFileSync(join(to, "gateway.key"), "utf8"), readFileSync(join(data, "gateway.key"), "utf8"));
-    for (const file of readdirSync(join(to, "sql"))) {
+    const files = databases(join(to, "sql"));
+    assert.deepEqual(there.filter((name) => !files.includes(name)), []);
+    for (const file of files) {
       const db = new DatabaseSync(join(to, "sql", file), { readOnly: true });
       assert.equal(Object.values(db.prepare("PRAGMA integrity_check").get())[0], "ok");
       db.close();
@@ -145,15 +160,23 @@ test("a second start on the same records is refused on any port, and also when t
 });
 
 test("a rehearsal says what the node refuses, and changes nothing in the install", async () => {
-  // Somebody gave a template's app a record that the template does not have, and it is in use.
-  const source = readFileSync(join(root, "apps/chores/chores.blood"), "utf8");
+  // The forge has its copy from a template that had a record more than this checkout's has, and it is in use.
+  fine(await call(NODE, as("p-ada"), "POST", `${OWN_AT_NODE}/Forge('home')/App.install`, { template: "chores", wide: false }));
+  await until("the install", async () => (await forge()).apps.includes("chores"));
   const steward = as("molten-steward", "steward", "admin");
-  const now = fine(await call(NODE, steward, "GET", "/automatons/chores/versions"));
-  fine(await call(NODE, steward, "POST", "/automatons/chores/evolve", { base_version: now.current_version, source: grown(source) }));
-  fine(await call(NODE, steward, "POST", "/automatons/chores/Extra('one')/App.make", { note: "kept" }));
+  const chores = atNode("home", "chores");
+  const earlier = join(dir, "templates/chores");
+  mkdirSync(dirname(earlier));
+  cpSync(join(root, "apps/chores"), earlier, { recursive: true });
+  writeFileSync(join(earlier, "chores.blood"), grown(readFileSync(join(earlier, "chores.blood"), "utf8")));
+  const template = readTemplates(dirname(earlier)).get("chores");
+  const now = fine(await call(NODE, steward, "GET", `${chores}/versions`));
+  fine(await call(NODE, steward, "POST", `${chores}/evolve`, { base_version: now.current_version, source: template.source }));
+  fine(await call(NODE, steward, "POST", `${chores}/Extra('one')/App.make`, { note: "kept" }));
+  fine(await call(NODE, steward, "POST", `${OWN_AT_NODE}/Forge('home')/App.renewed`, { app: "chores", made: template.made }));
   await stop();
   assert.notEqual((await about("status")).code, 0);
-  const files = () => readdirSync(join(data, "sql")).map((name) => [name, readFileSync(join(data, "sql", name)).toString("base64").length, lstatSync(join(data, "sql", name)).mtimeMs]);
+  const files = () => databases(join(data, "sql")).map((name) => [name, readFileSync(join(data, "sql", name)).toString("base64").length, lstatSync(join(data, "sql", name)).mtimeMs]);
   const were = files();
 
   const { code, out } = await molten("rehearse", "--json", "--data", data, "--port", String(PORT));
@@ -172,6 +195,17 @@ test("Molten runs from a copy, with the same owner", async () => {
   data = join(dir, "copy-c");
   await start(data);
   assert.equal(JSON.parse((await about("status", "--json")).out).owner.id, "p-ada");
+});
+
+test("records from before forges had their apps to themselves are named as such, and left as they are", async () => {
+  const old = join(dir, "old");
+  mkdirSync(join(old, "sql"), { recursive: true });
+  const db = new DatabaseSync(join(old, "sql/_registry.db"));
+  db.exec(`CREATE TABLE "__temper_automatons" ("name" TEXT PRIMARY KEY, "version" BIGINT NOT NULL, "deleted" INTEGER NOT NULL, "tenant" TEXT NOT NULL DEFAULT '')`);
+  db.close();
+  for (const command of [["start", "--port", String(PORT)], ["rehearse"]]) assert.equal((await molten(...command, "--data", old)).code, 1);
+  assert.equal(JSON.parse((await molten("doctor", "--json", "--data", old)).out).find((one) => one.what === "records")?.state, "fail");
+  assert.deepEqual(readdirSync(old), ["sql"]);
 });
 
 test("the service is this checkout's, and what somebody else put there is left alone", async () => {

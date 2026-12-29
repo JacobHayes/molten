@@ -6,6 +6,10 @@
 //   { type: "text", text, message? }   { type: "thought", text }      (`message`: which message of the agent's, where it says)
 //   { type: "tool_call", id, title, status, input }   { type: "tool_call_update", id, status, output }
 //   { type: "usage", ... }   { type: "stop", stopReason, error }
+//   { type: "note", text }                                           (what a person should know of a file that did not go in as it is)
+//
+// Any connection may say in `takes` which files its model takes, `{ pdf: true, audio: false }`, over what is found out about
+// it (`takes.mjs`).
 //
 // The stop reasons are ACP's (`end_turn`, `max_tokens`, `max_turn_requests`, `refusal`, `cancelled`) and `error`.
 // An error that is about the provider account also says which kind it is (`errorCode`: `no_credit`, `key_refused`
@@ -14,6 +18,7 @@ import { checkAcp, runAcp } from "./acp.mjs";
 import { profiles } from "./agents.mjs";
 import { listModels, providerOf, runNative, wireNames } from "./native.mjs";
 import * as chatgpt from "./openai-chatgpt.mjs";
+import { shortly, takesOf } from "./takes.mjs";
 
 export { registerWire } from "./native.mjs";
 export { hostPrograms } from "./programs.mjs";
@@ -131,8 +136,9 @@ const PROBE_MS = 20_000;
  * Whether a connection works: `{ ok, reason, models: [{ id, name }], model }`. A wrapped agent is started and
  * asked for a session, which spends nothing. A native provider is asked for its models, and then, with a key and
  * a model, one question of a few tokens, sent as a run sends its own: a list of models says nothing about whether
- * the account can pay, and many providers list them for any key. A provider that turns that question down fails
- * the check, with which kind of refusal it is in `code` and its sentence in `plain` where `failure.mjs` knows it.
+ * the account can pay, and many providers list them for any key. A provider that turns that
+ * question down fails the check, with which kind of refusal it is in `code` and its sentence in `plain` where
+ * `failure.mjs` knows it. `takes` says which sorts of file its model takes, and who says so (`takes.mjs`).
  */
 export async function checkConnection(connection) {
   try {
@@ -146,7 +152,9 @@ export async function checkConnection(connection) {
     }
     const provider = providerOf(connection, key);
     const models = await listModels(provider, AbortSignal.timeout(15_000));
-    const found = { ok: true, models, model: connection.model ?? null };
+    // Whoever signs in is not asked for a model first, and has the first one until they pick.
+    const model = connection.model ?? (connection.auth === "openai-chatgpt" ? models[0]?.id : undefined);
+    const found = { ok: true, models, model: connection.model ?? null, ...(model ? { takes: shortly(await takesOf(provider, model, { anew: true })) } : {}) };
     if (!key || !connection.model || connection.auth === "openai-chatgpt") return found;
     const asking = AbortSignal.timeout(PROBE_MS);
     try {

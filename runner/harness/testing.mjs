@@ -1,6 +1,6 @@
 // Stand-ins for tests: an MCP endpoint that speaks plain JSON-RPC over POST like the runner's gate, with one tool.
 import { createServer } from "node:http";
-import { crc32, deflateSync } from "node:zlib";
+import { crc32, deflateRawSync, deflateSync } from "node:zlib";
 
 /** Read a request's body as JSON. */
 export async function bodyOf(request) {
@@ -76,4 +76,72 @@ export function aPdf(pages) {
   const table = out.length;
   out += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${at.map((n) => `${String(n).padStart(10, "0")} 00000 n \n`).join("")}trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${table}\n%%EOF\n`;
   return Buffer.from(out, "latin1");
+}
+
+/** A PDF of one scanned page: a gray picture `width` by `height` whose shades are `pixels`, turned by `turn` degrees when shown. */
+export function aScan(width, height, pixels, turn = 0) {
+  const shown = "612 0 0 792 0 0 cm /I Do";
+  const bodies = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
+    `<< /Type /Page /Parent 2 0 R /Rotate ${turn} /MediaBox [0 0 612 792] /Resources << /XObject << /I 5 0 R >> >> /Contents 4 0 R >>`,
+    `<< /Length ${shown.length} >>\nstream\n${shown}\nendstream`,
+    `<< /Type /XObject /Subtype /Image /Width ${width} /Height ${height} /ColorSpace /DeviceGray /BitsPerComponent 8 /Length ${pixels.length} >>\nstream\n${Buffer.from(pixels).toString("latin1")}\nendstream`,
+  ];
+  let out = "%PDF-1.4\n";
+  const at = bodies.map((body, i) => { const from = out.length; out += `${i + 1} 0 obj\n${body}\nendobj\n`; return from; });
+  const table = out.length;
+  out += `xref\n0 6\n0000000000 65535 f \n${at.map((n) => `${String(n).padStart(10, "0")} 00000 n \n`).join("")}trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${table}\n%%EOF\n`;
+  return Buffer.from(out, "latin1");
+}
+
+/** A zip of `files`, a path and what is in it each, some of it packed. */
+export function aZip(files) {
+  const [bodies, index] = [[], []];
+  let at = 0;
+  for (const [path, said] of Object.entries(files)) {
+    const [name, plain] = [Buffer.from(path), Buffer.from(said)];
+    const body = plain.length > 20 ? deflateRawSync(plain) : plain;
+    const about = Buffer.alloc(26);
+    about.writeUInt16LE(20, 0);
+    about.writeUInt16LE(0x800, 2);
+    about.writeUInt16LE(body === plain ? 0 : 8, 4);
+    about.writeUInt32LE(crc32(plain), 10);
+    about.writeUInt32LE(body.length, 14);
+    about.writeUInt32LE(plain.length, 18);
+    about.writeUInt16LE(name.length, 22);
+    const place = Buffer.alloc(14);
+    place.writeUInt32LE(at, 10);
+    bodies.push(Buffer.from("PK\x03\x04"), about, name, body);
+    index.push(Buffer.from("PK\x01\x02\x14\0"), about, place, name);
+    at += 30 + name.length + body.length;
+  }
+  const list = Buffer.concat(index);
+  const end = Buffer.alloc(18);
+  end.writeUInt16LE(Object.keys(files).length, 4);
+  end.writeUInt16LE(Object.keys(files).length, 6);
+  end.writeUInt32LE(list.length, 8);
+  end.writeUInt32LE(at, 12);
+  return Buffer.concat([...bodies, list, Buffer.from("PK\x05\x06"), end]);
+}
+
+/** A Word document with these paragraphs, and `more` files in it. */
+export const aDocx = (paragraphs, more = {}) => aZip({ "[Content_Types].xml": "<Types/>", "word/document.xml": `<w:document><w:body>${paragraphs.map((words) => `<w:p><w:r><w:t>${words}</w:t></w:r></w:p>`).join("")}</w:body></w:document>`, ...more });
+
+/** A second of silence. */
+export function aWav() {
+  const sound = Buffer.alloc(44 + 16_000);
+  sound.write("RIFF", 0, "latin1");
+  sound.writeUInt32LE(sound.length - 8, 4);
+  sound.write("WAVEfmt ", 8, "latin1");
+  sound.writeUInt32LE(16, 16);
+  sound.writeUInt16LE(1, 20);
+  sound.writeUInt16LE(1, 22);
+  sound.writeUInt32LE(8000, 24);
+  sound.writeUInt32LE(16_000, 28);
+  sound.writeUInt16LE(2, 32);
+  sound.writeUInt16LE(16, 34);
+  sound.write("data", 36, "latin1");
+  sound.writeUInt32LE(16_000, 40);
+  return sound;
 }

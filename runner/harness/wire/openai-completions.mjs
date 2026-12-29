@@ -1,22 +1,25 @@
 // The OpenAI Chat Completions API, streamed. Many other providers and local servers speak it too.
-import { providerName, refusal } from "../failure.mjs";
-import { PICTURE_MOST } from "../files.mjs";
+import { refusal } from "../failure.mjs";
+import { SOUND } from "../files.mjs";
 import { postForEvents } from "../sse.mjs";
 
 export const defaults = { baseUrl: "https://api.openai.com/v1", headers: (secret) => (secret ? { Authorization: `Bearer ${secret}` } : {}) };
 
 const STOPS = { stop: "end_turn", tool_calls: "end_turn", function_call: "end_turn", length: "max_tokens", content_filter: "refusal" };
 
-/** The most bytes of one picture and one PDF that go in as they are. Of the many that speak this, only OpenAI is known to take a PDF. */
-export const takes = (baseUrl) => {
-  const own = providerName(baseUrl) === "OpenAI";
-  return { image: own ? 8 * 1024 * 1024 : PICTURE_MOST, document: own ? 20 * 1024 * 1024 : 0 };
-};
-
 const image = (p) => ({ type: "image_url", image_url: { url: `data:${p.mime};base64,${p.data}` } });
-const partOf = (p) => (p.type === "image" ? image(p) : p.type === "document" ? { type: "file", file: { filename: p.name, file_data: `data:${p.mime};base64,${p.data}` } } : { type: "text", text: p.text });
+const dataUrl = (p) => `data:${p.mime};base64,${p.data}`;
+/** A part as this API has it. `as` says how a provider wants one that it has another way (`takes.mjs`). */
+function partOf(p, as) {
+  if (p.type === "image") return image(p);
+  if (p.type === "audio") return { type: "input_audio", input_audio: as.audio === "bare" ? p.data : { data: p.data, format: SOUND[p.mime] ?? p.mime.split("/")[1] } };
+  if (p.type === "video") return as.video === "input_video" ? { type: "input_video", input_video: { data: p.data } } : { type: "video_url", video_url: { url: dataUrl(p) } };
+  if (p.type === "pdf" && as.pdf === "document_url") return { type: "document_url", document_url: dataUrl(p) };
+  if (p.type === "pdf" || p.type === "office") return { type: "file", file: { filename: p.name, file_data: dataUrl(p) } };
+  return { type: "text", text: p.text };
+}
 
-function toWire(system, messages) {
+function toWire(system, messages, as) {
   const out = system ? [{ role: "system", content: system }] : [];
   // A tool's answer is text alone here, so the pictures it gave follow all the answers of its turn.
   let seen = [];
@@ -28,7 +31,7 @@ function toWire(system, messages) {
     if (m.role !== "tool") show();
     else seen.push(...(m.images ?? []));
     if (m.role === "tool") out.push({ role: "tool", tool_call_id: m.id, content: m.text });
-    else if (m.role === "user") out.push({ role: "user", content: m.parts?.some((p) => p.type !== "text") ? m.parts.map(partOf) : m.parts ? m.parts.map((p) => p.text).join("\n\n") : m.text });
+    else if (m.role === "user") out.push({ role: "user", content: m.parts?.some((p) => p.type !== "text") ? m.parts.map((p) => partOf(p, as)) : m.parts ? m.parts.map((p) => p.text).join("\n\n") : m.text });
     else if (m.raw) out.push(m.raw);
     else if (m.text) out.push({ role: "assistant", content: m.text });
   }
@@ -37,8 +40,8 @@ function toWire(system, messages) {
 }
 
 /** One request to the model. Same contract as the other wire adapters. */
-export async function stream({ baseUrl, headers, model, system, messages, tools, signal, onEvent }) {
-  const body = { model, messages: toWire(system, messages), stream: true, stream_options: { include_usage: true } };
+export async function stream({ baseUrl, headers, model, system, messages, tools, as = {}, signal, onEvent }) {
+  const body = { model, messages: toWire(system, messages, as), stream: true, stream_options: { include_usage: true } };
   if (tools.length) body.tools = tools.map((t) => ({ type: "function", function: { name: t.name, description: t.description ?? "", parameters: t.inputSchema ?? { type: "object", properties: {} } } }));
   const calls = [];
   const usage = { inputTokens: 0, outputTokens: 0 };

@@ -90,7 +90,7 @@ async function provider(api, script) {
       response.writeHead(200, { "Content-Type": "application/json" });
       return response.end(JSON.stringify({ data: [{ id: "model-a" }, { id: "model-b" }] }));
     }
-    assert.equal(request.url, wire.path);
+    if (request.url !== wire.path) return response.writeHead(404).end();
     const body = await bodyOf(request);
     bodies.push(body);
     const events = await script(body, bodies.length, response);

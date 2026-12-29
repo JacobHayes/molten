@@ -43,6 +43,17 @@ const read = (text, otherwise) => {
 };
 const label = (name) => LABELS[name] ?? name.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/^./, (c) => c.toUpperCase());
 
+/** The sorts of file that a model may take as they are, and what becomes of one that it does not. */
+const SORTS = [
+  { sort: "image", title: "Pictures", else: "left out" },
+  { sort: "pdf", title: "PDFs", else: "as their text" },
+  { sort: "office", title: "Office documents", else: "as their text" },
+  { sort: "audio", title: "Sound", else: "left out" },
+  { sort: "video", title: "Video", else: "left out" },
+];
+/** Who says whether a model takes a sort of file (`by`, from runner/harness/takes.mjs), as the end of a sentence. */
+const SAID_BY = { provider: "the provider says so", table: "from what is known of this kind of connection", refused: "it turned one down", owner: "you say so" };
+
 /** What a person typed for a field, as the kind takes it: a list or an object as JSON, a count as a number. */
 function valueOf(name, typed) {
   const text = typed.trim();
@@ -250,6 +261,12 @@ function connectionRow(ui, c, kinds, running) {
   // Who answers the short typed questions that apps ask (docs/decide.md), where this kind of connection lets one say.
   const decides = kinds.find((k) => k.kind === c.fields.kind)?.fields.find((f) => f.name === "decide" && Array.isArray(f.values));
   const change = (said) => attempt(() => sys.move("Connection", c.id, "set", { title, settings: JSON.stringify(Object.fromEntries(Object.entries({ ...settings, ...said }).filter(([, v]) => v !== ""))) }));
+  const takes = checked?.takes && typeof checked.takes === "object" ? checked.takes : null;
+  const setTake = (sort, said) => {
+    const { [sort]: _, ...rest } = settings.takes ?? {};
+    const now = said === "" ? rest : { ...rest, [sort]: said === "yes" };
+    return change({ takes: Object.keys(now).length > 0 ? now : "" });
+  };
   return h("li", { class: "stack", "data-connection": c.id, "data-checked": found, "data-lent": c.fields.lent },
     h("div", { class: "row" },
       h("strong", { class: "grow" }, title),
@@ -283,6 +300,19 @@ function connectionRow(ui, c, kinds, running) {
           decides.description && h("p", { class: "hint" }, String(decides.description))),
         h("div", { class: "field" }, h("label", null, label("decideModel"),
           h("input", { "aria-label": `${label("decideModel")} with ${title}`, value: String(settings.decideModel ?? ""), maxlength: 120, autocapitalize: "none", autocomplete: "off", spellcheck: "false", placeholder: "liquid/d1.3", onchange: (e) => change({ decideModel: e.target.value.trim() }) }))))),
+    // Which files go to the model as they are. Where the provider does not say, or says it wrong, its owner does.
+    (takes || !checked) && h("details", { class: "more", "data-fold": `takes-${c.id}` }, h("summary", null, "Files it takes"),
+      h("p", { class: "hint" }, "What goes to the model as it is. If a provider turns one down after all, the model is asked again without it and the answer says so."),
+      h("div", { class: "fields" }, SORTS.map((one) => {
+        const said = settings.takes?.[one.sort];
+        const { yes = false, by = "" } = takes?.[one.sort] ?? {};
+        return h("div", { class: "field", "data-takes": one.sort, "data-yes": takes && yes, "data-by": by || null }, h("label", null, one.title,
+          h("select", { "aria-label": `${one.title} with ${title}`, onchange: (e) => setTake(one.sort, e.target.value) },
+            h("option", { value: "", selected: typeof said !== "boolean" }, "Automatic"),
+            h("option", { value: "yes", selected: said === true }, "Send as they are"),
+            h("option", { value: "no", selected: said === false }, one.else === "left out" ? "Leave out" : "Send their text"))),
+          h("p", { class: "hint" }, !takes ? "Being found out." : `${yes ? "Sent as they are" : one.else === "left out" ? "Left out" : "Sent as their text"}${SAID_BY[by] ? `: ${SAID_BY[by]}` : ""}.`));
+      }))),
     // A subscription is one person's own.
     !plan && h("label", { class: "check" },
       h("input", { type: "checkbox", checked: c.fields.lent, "aria-label": `Let this forge use ${title}`, onchange: (e) => attempt(() => sys.move("Connection", c.id, "lend", { lent: e.target.checked })) }),

@@ -35,7 +35,6 @@ function agentOf(command, comesWith) {
 function claudeCode({ home, executable }) {
   executable ??= agentOf("claude", COMES_WITH["claude-code"]);
   return {
-    documents: true,
     command: process.execPath,
     args: adapter("@agentclientprotocol/claude-agent-acp", "claude-agent-acp"),
     env: { ...(home ? { CLAUDE_CONFIG_DIR: home } : {}), ...(executable ? { CLAUDE_CODE_EXECUTABLE: executable } : {}) },
@@ -123,7 +122,8 @@ function anyAcp({ command, args = [], env = {}, mcp }) {
   if (!command) throw new Error("an acp connection needs a command");
   // Agents name an MCP tool as `mcp__<server>__<tool>`, `<server>: <tool>` or `<server>/<tool>`.
   const named = new RegExp(`^(mcp__${MCP_NAME}__|${MCP_NAME}(: |[./]))`);
-  return { command, args, env, mcp, signIn: "sign in to the agent on this host", allowTool: (call) => named.test(String(call.title ?? "")) };
+  return { command, args, env, mcp, opensFiles: true, signIn: "sign in to the agent on this host", allowTool: (call) => named.test(String(call.title ?? "")) };
 }
 
-export const profiles = { "claude-code": claudeCode, codex, acp: anyAcp };
+const made = (kind, profile) => (connection) => ({ kind, takes: connection.takes, ...profile(connection) });
+export const profiles = { "claude-code": made("claude-code", claudeCode), codex: made("codex", codex), acp: made("acp", anyAcp) };

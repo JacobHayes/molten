@@ -5,7 +5,7 @@ export const checkConnection = async () => ({ ok: true, models: [], model: null 
 export const createBackend = () => ({
   async run({ system = "", prompt, mcpUrl, onEvent = () => {} }) {
     // What is no script was not written by the test: it is said back, with what else the model was told.
-    if (!prompt.startsWith("[")) return { stopReason: "end_turn", text: JSON.stringify({ prompt, system }), usage: { inputTokens: 1, outputTokens: 1 } };
+    if (!prompt.startsWith("[")) return { stopReason: "end_turn", text: JSON.stringify({ prompt, system: system.slice(-12_000) }), usage: { inputTokens: 1, outputTokens: 1 } };
     const got = [];
     for (const [name, args] of JSON.parse(prompt)) {
       onEvent({ type: "tool_call", id: `call-${got.length}`, title: name, status: "in_progress", input: args });

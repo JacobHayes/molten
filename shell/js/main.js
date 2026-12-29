@@ -11,6 +11,7 @@ import { feedback } from "./feedback.js";
 import { mountFrame, setLook } from "./frames.js";
 import { connectionFor, Host } from "./host.js";
 import { models } from "./models.js";
+import { FILES, pickFiles } from "./pick-files.js";
 import { picture } from "./qr.js";
 import { byApp, findRecords, isEnough, marked, since } from "./search.js";
 import { secrets } from "./secrets.js";
@@ -513,6 +514,14 @@ function frameContext(forge, app, kind, page) {
       "feedback.open": ({ about, keys }) => saying.write(keys ? { near: { app, page } } : { about, from: { app, page, here } }),
       // What this page has at a point that the shell asked about.
       "feedback.pointed": ({ n, found }) => saying.pointed(n, found, { app, page, here }),
+    },
+    // Somebody picks files of the forge for this page, in a list that is the shell's (`molten.files.pick`).
+    pickFiles: (most) => {
+      const now = current();
+      if (!openApps(now).some((one) => one.name === FILES.app)) throw { status: 404, code: "no_files", why: "This forge has no Files app for you to open." };
+      if (!navigator.userActivation.isActive) throw { status: 403, code: "no_press", why: "a page asks for files only when somebody presses something in it" };
+      if (document.querySelector("[data-pick-files]")) return [];
+      return pickFiles({ h, follow: (record, fn) => host.follow(forge.id, FILES.app, record, fn), asks: titled(now, app), most });
     },
     // A page has one of its own app's themes put on (`molten.look.wear`): for whoever is looking, as their own
     // pick is, or for the whole forge, which an admin is asked about here and nobody else is offered.

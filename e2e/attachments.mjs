@@ -13,7 +13,7 @@ import { createServer } from "node:http";
 import { join, resolve } from "node:path";
 import { chromium, devices } from "playwright";
 import { raise, until } from "../apps/agent/dev.mjs";
-import { aPdf, aPng, bodyOf } from "../runner/harness/testing.mjs";
+import { aDocx, aPdf, aPng, aWav, aZip, bodyOf } from "../runner/harness/testing.mjs";
 import { atNode, OWN_AT_NODE } from "../system/address.mjs";
 
 const port = Number(process.env.MOLTEN_E2E_PORT ?? 18050);
@@ -25,13 +25,16 @@ const step = (text) => console.log(`ok  ${text}`);
 const bodies = [];
 const provider = createServer(async (request, response) => {
   if (request.url.endsWith("/models")) return response.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ data: [{ id: "stub-1" }] }));
+  if (!request.url.endsWith("/chat/completions")) return response.writeHead(404).end();
   const body = await bodyOf(request);
   bodies.push(body);
   const said = body.messages.findLast((m) => m.role === "user");
   const words = typeof said.content === "string" ? said.content : said.content.map((part) => part.text ?? "").join("\n");
-  const ref = /read the file (\S+)/i.exec(words)?.[1];
+  // It hears nothing, and says so as a provider does.
+  if (body.messages.some((m) => Array.isArray(m.content) && m.content.some((part) => part.type === "input_audio"))) return response.writeHead(400, { "Content-Type": "application/json" }).end(JSON.stringify({ error: { message: "audio input is not supported" } }));
+  const [, ref, inside] = /read the file (\S+)(?: at (\S+))?/i.exec(words) ?? [];
   const last = body.messages.at(-1);
-  const delta = ref && last.role !== "tool" ? { tool_calls: [{ index: 0, id: "c1", type: "function", function: { name: "read_file", arguments: JSON.stringify({ ref }) } }] } : { content: "I have it." };
+  const delta = ref && last.role !== "tool" ? { tool_calls: [{ index: 0, id: "c1", type: "function", function: { name: "read_file", arguments: JSON.stringify({ ref, ...(inside ? { inside } : {}) }) } }] } : { content: "I have it." };
   response.writeHead(200, { "Content-Type": "text/event-stream" });
   response.end(`data: ${JSON.stringify({ choices: [{ index: 0, delta, finish_reason: delta.content ? "stop" : "tool_calls" }] })}\n\ndata: [DONE]\n\n`);
 });
@@ -107,7 +110,7 @@ try {
   await stage(ada).getByRole("button", { name: "Ask", exact: true }).click();
   const second = await sent("And these?");
   const now = JSON.stringify(second.messages.at(-1));
-  for (const words of ["7319", "print(40 + 2)"]) assert.ok(now.includes(words), words);
+  for (const words of [pdf.buffer.toString("base64"), "print(40 + 2)"]) assert.ok(now.includes(words), words.slice(0, 40));
   assert.ok(!now.includes("Miso"), "what was taken off stays out");
   assert.ok(JSON.stringify(second.messages.slice(0, -1)).includes("attachment/"), "and the files from before are named, to be read again");
   step("files pasted and dropped on the page go too, and one that was taken off does not");
@@ -175,6 +178,81 @@ try {
   const read = await until("the provider being told what the file says", () => bodies.find((body) => body.messages.at(-1).role === "tool" && JSON.stringify(body.messages.at(-1)).includes("paint it green")));
   assert.ok(read.tools.some((tool) => tool.function.name === "read_file"));
   step("an agent reads a file of the Files app by its ref");
+
+  // ---- The same file picked from a list instead of named, on the home screen and in the page
+  const [mapId, folderId] = [randomBytes(8).toString("hex"), randomBytes(8).toString("hex")];
+  await up.ask(up.person(up.ada), "POST", `tdata/Folder('${folderId}')/App.add`, { name: "House", parent: "" }, "files");
+  await up.ask(up.person(up.ada), "POST", `tdata/File('${mapId}')/App.write`, { name: "rooms.md", folder: folderId, kind: "text/markdown", text: "The study faces north." }, "files");
+  const picking = ada.getByRole("dialog", { name: /^Pick files/ });
+  await stage(ada).getByRole("button", { name: "Choose from Files" }).click();
+  await picking.getByRole("checkbox", { name: /plan\.pdf/ }).check();
+  await picking.getByRole("button", { name: "House" }).click();
+  await picking.getByRole("checkbox", { name: /rooms\.md/ }).check();
+  await shot(ada, "files-05-choose");
+  await picking.getByRole("button", { name: "Add 2 files" }).click();
+  await stage(ada).locator("#files .chip").nth(1).waitFor();
+  const asked = async (words) => (await up.ask(up.person(up.ada), "GET", "tdata/Run?$top=50")).rows.find((run) => run.fields.text === words).fields.files;
+  await stage(ada).locator("#wide").check();
+  await box.fill("What of these, across the forge?");
+  await stage(ada).getByRole("button", { name: "Ask", exact: true }).click();
+  let got = JSON.stringify((await sent("What of these, across the forge?")).messages.at(-1));
+  for (const words of [aPdf(["The plan is to paint it green"]).toString("base64"), "The study faces north."]) assert.ok(got.includes(words), words.slice(0, 40));
+  assert.deepEqual((await asked("What of these, across the forge?")).map((file) => file.app), ["files", "files"], "an agent that reaches Files is told where they are");
+  await stage(ada).locator("#wide").uncheck();
+  await stage(ada).getByRole("button", { name: "Choose from Files" }).click();
+  await picking.getByRole("searchbox").fill("room");
+  await picking.getByRole("checkbox", { name: /rooms\.md/ }).check();
+  await picking.getByRole("button", { name: "Add", exact: true }).click();
+  await box.fill("And in here alone?");
+  await stage(ada).getByRole("button", { name: "Ask", exact: true }).click();
+  assert.ok(JSON.stringify((await sent("And in here alone?")).messages.at(-1)).includes("The study faces north."), "an agent that does not reach Files has a copy");
+  assert.deepEqual((await asked("And in here alone?")).map((file) => file.app), [""]);
+  const refused = await stage(ada).locator("body").evaluate((_, unpicked) => molten.files.bytes({ id: unpicked }).then(() => "", (no) => no.code), folderId);
+  assert.equal(refused, "not_picked", "a page reads no file that nobody picked for it");
+  step("files that the forge keeps are picked from a list, and the page reads no other");
+
+  const phone = await browserOf(await up.deviceLink(up.ada), devices["iPhone 15"]);
+  await strip(phone).getByRole("button", { name: "Choose from Files" }).click();
+  const onPhone = phone.getByRole("dialog", { name: /^Pick files/ });
+  await onPhone.getByRole("checkbox", { name: /plan\.pdf/ }).check();
+  await shot(phone, "files-06-choose-phone");
+  assert.equal(await phone.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, "nothing is wider than the phone");
+  await onPhone.getByRole("button", { name: "Add", exact: true }).click();
+  await strip(phone).locator("#strip-files .chip", { hasText: "plan.pdf" }).waitFor();
+  await shot(phone, "files-07-strip-phone");
+  step("and on a phone, from the strip");
+
+  // ---- What a model does not take is left out, and the person is told; what is inside a file is read
+  await paste(box, [{ name: "memo.wav", mimeType: "audio/wav", buffer: aWav() }, { name: "guide.docx", mimeType: "", buffer: aDocx(["The valve is behind the panel"]) }, { name: "all.zip", mimeType: "application/zip", buffer: aZip({ "notes/today.txt": "Call the plumber at nine" }) }]);
+  await stage(ada).locator('#files .chip[data-state="there"]').nth(2).waitFor();
+  await box.fill("What do these say?");
+  await stage(ada).getByRole("button", { name: "Ask", exact: true }).click();
+  await stage(ada).locator("li[data-note]", { hasText: "memo.wav" }).waitFor();
+  await shot(ada, "files-08-left-out");
+  const said = bodies.findLast((body) => JSON.stringify(body.messages.at(-1)).includes("What do these say?"));
+  got = JSON.stringify(said.messages.at(-1));
+  assert.ok(!got.includes("input_audio") && got.includes("The valve is behind the panel") && got.includes("notes/today.txt"));
+  const zip = (await asked("What do these say?")).find((file) => file.name === "all.zip");
+  await box.fill(`Read the file attachment/${zip.id} at notes/today.txt`);
+  await stage(ada).getByRole("button", { name: "Ask", exact: true }).click();
+  await until("the provider being told what is in the zip", () => bodies.find((body) => body.messages.at(-1).role === "tool" && JSON.stringify(body.messages.at(-1)).includes("Call the plumber at nine")));
+  step("sound that the model turns down is left out and said to be, and office files and zips are read");
+
+  // ---- What it takes is found out, and its owner says otherwise in Settings
+  await ada.goto(`${HOME}/-/settings`);
+  await ada.getByText("Files it takes").click();
+  await ada.locator('[data-takes="pdf"][data-yes]').waitFor();
+  await shot(ada, "files-09-takes");
+  await ada.locator('[data-takes="pdf"] select').selectOption("no");
+  await ada.locator('[data-takes="pdf"][data-by="owner"]').waitFor();
+  await ada.goto(`${HOME}/agent`);
+  await box.waitFor();
+  await paste(box, [pdf]);
+  await box.fill("And as words?");
+  await stage(ada).getByRole("button", { name: "Ask", exact: true }).click();
+  got = JSON.stringify((await sent("And as words?")).messages.at(-1));
+  assert.ok(got.includes("7319") && !got.includes(pdf.buffer.toString("base64")));
+  step("what a model takes is shown in Settings, and its owner's word counts");
 
   console.log("\nFiles go into model runs, end to end.");
 } finally {

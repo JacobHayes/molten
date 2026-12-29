@@ -63,18 +63,31 @@ A file is up to 8 MiB, and the files of one question up to 24 MiB together (`mol
 makes a picture that is larger than models take smaller, and turns one of a kind they do not take (HEIC, BMP, TIFF)
 into a JPEG if the browser can draw it.
 
-What a model is given of a file, whichever model or agent answers:
+A page gets files that the forge keeps in its Files app with `molten.files.pick` ([shell.md](shell.md#files-of-the-forge)):
+what it answers goes into `files` as it is, where the run reaches the Files app (`wide`). For any other run the page
+attaches a copy, from `molten.files.bytes`.
 
-| the file | what the model gets |
-|---|---|
-| a picture (PNG, JPEG, GIF, WebP) | the picture. A model that takes none is told so, and says it |
-| a PDF | the PDF itself where the model takes one, or else its words |
-| text, code, CSV, JSON and the like | the text: up to 32,000 characters of each and 96,000 together, and how to read on |
-| anything else | its name, kind and size, and that it cannot be read here |
+What a model is given of a file:
 
-Every agent of a run also has the tool `read_file { ref, from }`, the runner's own. `attachment/<id>` is a file that was
+| the file | as it is, where the model takes one | or else |
+|---|---|---|
+| a picture (PNG, JPEG, GIF, WebP) | the picture | it is left out |
+| a PDF | the PDF | its words, or pictures of its pages if it was scanned (the first 12) |
+| Word, Excel, PowerPoint, OpenDocument, RTF | the document | its words, and a list of the pictures in it |
+| sound, video | the sound or the video | it is left out |
+| a zip | | the list of what is in it |
+| text, code, CSV, JSON and the like | | the text: up to 32,000 characters of each and 96,000 together, and how to read on |
+| anything else | | its name, kind and size, and that it cannot be read here |
+
+Which of these a model takes, Molten asks the provider where it says so, knows from a table where not, and otherwise
+tries ([the harness](../runner/harness/README.md#files)). A model that turns a file down is asked again without it.
+Whoever pays for the connection sees what was found, and says otherwise, under "Files it takes" in Settings. What was
+left out is told to the model, and to the person as a step of the run.
+
+Every agent of a run also has the tool `read_file { ref, from, inside }`, the runner's own. `attachment/<id>` is a file that was
 attached in this conversation, and `<app>/<Record>/<id>` the file of a record, such as `files/File/3f2a`, read as
-the asker's agent. Text comes 30,000 characters at a time, a PDF as its words, a picture as a picture. The model is told
+the asker's agent. Text comes 30,000 characters at a time, a document as its words, a picture as a picture, and a scanned
+PDF as pictures of its pages. `inside` reads one file of a zip, or a picture of an office document. The model is told
 the `ref` of each file that came with this question and the ones before it. An agent from outside, which comes to
 the connector with a key, does not have this tool.
 
@@ -116,7 +129,7 @@ says so.
 | `readers` | who else may read it: the people its thread is shared with, kept by the runner |
 | `payer` | whose provider connection paid: the thread's owner, or else the asker |
 | `reply` | while `Running`, what the model is writing now: the text since its last tool, which starts anew at each tool. The answer when `Done`: what it wrote after its last tool. Why when `Failed` |
-| `steps` | what the agent did, in order: `{ tool, app, outcome, said, ask }`. A step with a `tool` is a tool it used that changed or was refused something, with `outcome` one of `ok`, `refused`, `failed`. A step whose `tool` is `""` is something the model said on its way, before a tool: `said` holds it, up to 400 characters |
+| `steps` | what the agent did, in order: `{ tool, app, outcome, said, ask }`. A step with a `tool` is a tool it used that changed or was refused something, with `outcome` one of `ok`, `refused`, `failed`. A step whose `tool` is `""` is something the model said on its way, before a tool: `said` holds it, up to 400 characters. With `outcome` `failed` it is Molten's word to the person on a file that was not given to the model as it is |
 | `connection`, `model` | which provider connection paid and which model answered |
 | `only` | the apps a wide run is held to, of the forge's. Empty, as for every run a person asks, is all of them |
 | `tokens_in`, `tokens_out` | what it used, where the provider says |

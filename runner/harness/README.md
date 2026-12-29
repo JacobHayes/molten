@@ -11,7 +11,7 @@ const { stopReason, text, usage, error } = await backend.run({ system, prompt, f
 
 `run` does not throw for what a model, provider or agent does: it resolves with `stopReason: "error"` and `error`.
 `onEvent` gets `text`, `thought`, `tool_call`, `tool_call_update`, `usage` and a last `stop`, in the words of ACP's
-`session/update`. The model has no tools but those at `mcpUrl`.
+`session/update`, and `note` for what a person should know of their files. The model has no tools but those at `mcpUrl`.
 
 ## Kinds of connection
 
@@ -32,22 +32,40 @@ any key, and no list says whether the account can pay.
 
 ## Files
 
-`files` are what `look` (`files.mjs`) made of the bytes: each is a picture, a PDF, a text or something that no model
-reads, by what is in it and not by what it is called. `partsOf` turns them into what one model is given, by what that
-model takes:
+`files` are what `look` (`files.mjs`) made of the bytes: a picture, a PDF, an office document, sound, video, a zip, a
+text, or something that no model reads, by what is in it and not by what it is called. `partsOf` turns them into what
+one model is given. A model gets each file as it is where it takes that, and what can be had of it as text where not
+(`extract.mjs`: the words of a PDF, of Word, Excel, PowerPoint, OpenDocument and RTF, the list of a zip, and the
+pages of a scanned PDF as pictures).
 
-| | pictures | a PDF | a picture that a tool answers with |
-| --- | --- | --- | --- |
-| `anthropic-messages` | yes | the document | yes |
-| `openai-responses` | yes | the file at OpenAI itself, its words elsewhere | yes |
-| `openai-completions` | yes | the file at OpenAI itself, its words elsewhere | yes, in a message after it |
-| `claude-code` | yes | the document | yes |
-| `codex` | yes | its words | yes |
-| `acp` | if the agent says it takes them | its words | as the agent does it |
+What a model takes, `takes.mjs` finds out, each word over the one before:
 
-Nothing says beforehand whether a model behind a provider sees pictures. If one turns a request down before it
-began, `native.mjs` asks again with the words of the PDFs, and then without the pictures, and has the model tell the person.
-Text goes in as text everywhere.
+1. The table `WAYS` in it, by wire API and provider, with the page each row was checked against and the date.
+   Where nothing is known, a sort is a yes: it is tried.
+2. What the provider or the agent says itself. An ACP agent says it when it starts. Of a model, asked once an hour:
+
+   | who says | where | of |
+   | --- | --- | --- |
+   | Anthropic | `GET /v1/models/{id}`, `capabilities` | pictures, PDFs |
+   | OpenRouter, llama.cpp | `/models`, `architecture.input_modalities` | pictures, sound, video, and PDFs or files at OpenRouter |
+   | a ChatGPT plan | `/models`, `input_modalities` | pictures, sound |
+   | Mistral, Moonshot, Fireworks | `/models` | pictures, and video at Moonshot |
+   | xAI | `/language-models`, `input_modalities` | pictures |
+   | Ollama, LM Studio | `/api/show`, `/api/v1/models` | pictures, and sound at Ollama |
+   | OpenAI, Google, Groq, vLLM | nowhere | |
+
+3. What the model turned down in the last hour. If a request with files is refused before it began, and the refusal
+   is not about something else, `native.mjs` and `acp.mjs` ask again once without what the refusal names, or without
+   all but the pictures if it names nothing, and then without any.
+4. What the owner of the connection says: `takes: { pdf: false }`, set under "Files it takes" in Settings.
+
+The model is told of every file it does not see as it is, and `onEvent` gets a `note` for the person of every one that
+was left out or turned down. `checkConnection` answers `takes`, with who said so of each.
+
+Of the wrapped agents, Claude Code's adapter makes a PDF a document for the model and drops office files without a
+word, and Codex's writes any embedded file into the prompt in base64. So Codex is given the words of a PDF. Another
+ACP agent (`acp`) has files that it does not take in the prompt put in `files/` of its empty folder, and gets links to
+them, which every ACP agent takes.
 
 ## What a provider's refusal comes to
 

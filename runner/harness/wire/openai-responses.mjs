@@ -1,14 +1,18 @@
 // The OpenAI Responses API, streamed. Nothing is stored with the provider: each request carries the whole turn.
-import { providerName, refusal } from "../failure.mjs";
+import { refusal } from "../failure.mjs";
 import { postForEvents } from "../sse.mjs";
 
 export const defaults = { baseUrl: "https://api.openai.com/v1", headers: (secret) => ({ Authorization: `Bearer ${secret}` }) };
 
-/** The most bytes of one picture and one PDF that go in as they are. A PDF is only sure to be taken by OpenAI itself. */
-export const takes = (baseUrl) => ({ image: 8 * 1024 * 1024, document: providerName(baseUrl) === "OpenAI" ? 20 * 1024 * 1024 : 0 });
-
 const image = (p) => ({ type: "input_image", image_url: `data:${p.mime};base64,${p.data}`, detail: "auto" });
-const partOf = (p) => (p.type === "image" ? image(p) : p.type === "document" ? { type: "input_file", filename: p.name, file_data: `data:${p.mime};base64,${p.data}` } : { type: "input_text", text: p.text });
+const dataUrl = (p) => `data:${p.mime};base64,${p.data}`;
+function partOf(p) {
+  if (p.type === "image") return image(p);
+  if (p.type === "audio") return { type: "input_audio", audio_url: dataUrl(p) };
+  if (p.type === "video") return { type: "input_video", video_url: dataUrl(p) };
+  if (p.type === "pdf" || p.type === "office") return { type: "input_file", filename: p.name, file_data: dataUrl(p) };
+  return { type: "input_text", text: p.text };
+}
 
 function toWire(messages) {
   const out = [];

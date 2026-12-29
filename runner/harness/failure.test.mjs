@@ -29,6 +29,7 @@ async function provider(api, refuse) {
   let asked = 0;
   const server = await serve(async (request, response) => {
     if (request.url === "/models") return response.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ data: [{ id: "model-a" }] }));
+    if (!/\/(messages|responses|completions)$/.test(request.url)) return response.writeHead(404).end();
     await bodyOf(request);
     const no = refuse(++asked);
     if (no) return response.writeHead(no.status, { "Content-Type": "application/json", ...no.headers }).end(JSON.stringify(no.body));

@@ -316,6 +316,15 @@ img.src = URL.createObjectURL(blob);                  // shown in the page, or m
   not be fetched (no connection, or one that broke off) it rejects with `{ code: "offline", why }`, as `upload`
   and a move do, with a `why` that is fit to show a person. A file that is not there is the node's 404.
 
+## Files of the forge
+
+`await molten.files.pick({ most })` has whoever is looking pick files that the forge's Files app keeps, in a list that
+the shell draws over the screen: folders, a search, up to `most` of them. It works only after a press in the page. It
+answers `[{ app, thing, id, name, kind, size }]`, or `[]` if they closed it, and in a forge with no Files app that they
+can open it rejects with `{ code: "no_files" }`. Such an entry goes into the `files` of a model run as it is
+([model-runs.md](model-runs.md#files)). `await molten.files.bytes(entry)` gives the file as a Blob. A page reads the files
+that were picked in it, for as long as it is open, and no other: anything else is `not_picked`.
+
 ## A key for a program of the app's own
 
 `molten.key.make({ name, moves })` asks the person, through the shell, for a key that a program of this app holds

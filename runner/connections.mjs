@@ -74,12 +74,13 @@ export async function open(row, { unseal, allowed, local }) {
   if (kind === "native") {
     // A person says where the provider is and which model, and nothing about this machine.
     // `decide` and `decideModel` say who answers decide calls with this connection (`decide/index.mjs`).
-    const { api, auth, baseUrl, model, maxTokens, maxTurns, decide, decideModel } = said;
+    // `takes` is what they say of the files its model takes (`harness/takes.mjs`).
+    const { api, auth, baseUrl, model, maxTokens, maxTurns, decide, decideModel, takes } = said;
     // What somebody signed in with goes to the provider they signed in at and to no address of their choosing.
     // `signins.mjs` puts the token in.
-    if (auth === "openai-chatgpt") return { kind, api: "openai-responses", auth, model, maxTurns, decideModel };
+    if (auth === "openai-chatgpt") return { kind, api: "openai-responses", auth, model, maxTurns, decideModel, takes };
     await reachable(baseUrl, { local });
-    return { kind, api, baseUrl, model, maxTokens, maxTurns, decide, decideModel, secret: unseal(sealed, row.id) || undefined };
+    return { kind, api, baseUrl, model, maxTokens, maxTurns, decide, decideModel, takes, secret: unseal(sealed, row.id) || undefined };
   }
   return { ...said, kind };
 }

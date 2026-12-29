@@ -232,6 +232,17 @@ main.home > section.first > header > h2 { margin: 0; flex: 1; color: var(--color
 .launcher li .title, .launcher li .words { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .launcher li .words { font-size: var(--type-label-size); color: var(--color-muted); }
 .launcher li .words b { color: var(--color-text); }
+.launcher.files:focus { outline: 0; }
+.launcher.files .crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); padding: var(--space-2) var(--space-4) 0; font-size: var(--type-label-size); color: var(--color-muted); }
+.launcher.files .crumbs[hidden] { display: none; }
+.launcher.files li:not(.none) { padding: 0; }
+.launcher.files li > :is(label, button) { flex: 1; display: flex; align-items: center; justify-content: flex-start; gap: var(--space-3); min-width: 0; height: auto; min-height: var(--touch-target); margin: 0; padding: var(--space-2) var(--space-4); border: 0; font: inherit; letter-spacing: inherit; text-transform: none; text-align: left; text-decoration: none; color: inherit; cursor: pointer; }
+.launcher.files li > :is(label, button):is(:hover, :focus-within, :focus-visible) { background: var(--color-band); }
+.launcher.files li:has(input:disabled) label { cursor: default; color: var(--color-muted); }
+.launcher.files li input { flex: none; margin: 0; }
+.launcher.files li img { flex: none; width: 32px; height: 32px; object-fit: cover; border-radius: var(--radius-md); }
+.launcher.files footer { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-4); border-top: var(--border-width) solid var(--color-border); }
+.launcher.files footer .hint { flex: 1; margin: 0; }
 .launcher .keys { margin: 0; padding: var(--space-2) var(--space-4); border-top: var(--border-width) solid var(--color-border); color: var(--color-muted); }
 @media (pointer: coarse) { .launcher .keys { display: none; } .launcher li { min-height: var(--touch-target); } }
 

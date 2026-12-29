@@ -6,6 +6,7 @@
 import { partsOf } from "./files.mjs";
 import { callTool, listTools } from "./mcp.mjs";
 import { failure } from "./sse.mjs";
+import { aboutFiles, leftOut, remember, SORTS, takesOf } from "./takes.mjs";
 import * as anthropicMessages from "./wire/anthropic-messages.mjs";
 import * as openaiCompletions from "./wire/openai-completions.mjs";
 import * as openaiResponses from "./wire/openai-responses.mjs";
@@ -21,7 +22,7 @@ const RETRY_S = 2;
 const RETRY_MOST_S = 20;
 /** The statuses with which a provider says that it does not take what was sent. */
 const TURNED_DOWN = new Set([400, 404, 413, 415, 422]);
-const turnedDown = (error) => TURNED_DOWN.has(error?.status) || (error?.status >= 500 && /\b(images?|vision|multimodal|mmproj)\b/i.test(String(error.message)));
+const turnedDown = (error) => TURNED_DOWN.has(error?.status) || ((!error?.status || error.status >= 500) && aboutFiles(error?.message));
 
 /**
  * Add a wire API. `stream({ baseUrl, headers, model, system, messages, tools, signal, onEvent, ...options })`
@@ -30,12 +31,12 @@ const turnedDown = (error) => TURNED_DOWN.has(error?.status) || (error?.status >
  * when the provider fails. `messages` are `{ role: "user", text, parts }` (`parts`, where
  * files came with it, is the list that `partsOf` in `files.mjs` gives, `text` included), `{ role: "assistant", text, raw }` (`raw`
  * is what this adapter gave before) and `{ role: "tool", id, name, text, images: [{ mime, data }], isError }`. `defaults` may hold
- * `baseUrl` and `headers(secret)`. `takes(baseUrl)` says what goes in besides text, as `{ image, document }`: the
- * most bytes of one picture and of one PDF. Without it nothing does.
+ * `baseUrl` and `headers(secret)`. What of files goes in as it is, `takes.mjs` says: a wire that is not in its table
+ * is given only words, unless the connection's `takes` says more.
  */
-export function registerWire(name, { stream, defaults = {}, takes }) {
+export function registerWire(name, { stream, defaults = {} }) {
   if (typeof stream !== "function") throw new Error("a wire adapter needs a stream function");
-  wires.set(name, { stream, defaults, takes });
+  wires.set(name, { stream, defaults });
 }
 
 export const wireNames = () => [...wires.keys()];
@@ -49,7 +50,8 @@ export function providerOf(connection, secret = connection.secret) {
   const sign = wire.defaults?.headers ?? ((key) => (key ? { Authorization: `Bearer ${key}` } : {}));
   return {
     stream: wire.stream,
-    takes: wire.takes?.(baseUrl) ?? { image: 0, document: 0 },
+    api: connection.api,
+    set: connection.takes,
     baseUrl,
     headers: { ...sign(secret ?? ""), ...connection.headers },
     model: connection.model,
@@ -72,15 +74,17 @@ export async function listModels(provider, signal) {
 export async function runNative(provider, { system = "", prompt, files = [], history = [], mcpUrl, model, signal, onEvent = () => {} }) {
   let text = "";
   const usage = { inputTokens: 0, outputTokens: 0 };
-  /** What this model takes besides text, as far as is known: less, once the provider turned some of it down. */
-  let takes = { ...provider.takes };
+  /** What this model takes besides text, as far as is known, and what it turned down since. */
+  let takes = await takesOf(provider, model ?? provider.model, { ask: files.length > 0, signal });
+  let without = [];
+  let refusal = "";
   let written = null; // the prompt with its files, kept: they are large and go with every request
   const dressed = (messages) => messages.map((m) => {
-    if (m.files?.length) return { ...m, files: undefined, parts: written ??= partsOf(m.text, m.files, takes) };
+    if (m.files?.length) return { ...m, files: undefined, parts: written ??= partsOf(m.text, m.files, takes, { without }) };
     if (m.images?.length && !takes.image) return { ...m, images: [], text: `${m.text}\n(The model that answers here did not take the picture, so you do not see it. Tell the person so plainly.)` };
     return m;
   });
-  const bytesIn = (messages, type) => messages.some((m) => m.parts?.some((p) => p.type === type) || (type === "image" && m.images?.length));
+  const sentIn = (messages) => SORTS.filter((sort) => messages.some((m) => m.parts?.some((p) => p.type === sort) || (sort === "image" && m.images?.length)));
   const emit = (event) => { try { onEvent(event); } catch { /* A listener's fault is not the run's. */ } };
   // An error of one of the kinds that `failure.mjs` knows also says which (`errorCode`) and its sentence (`plain`).
   const end = (stopReason, error, kind) => {
@@ -95,17 +99,20 @@ export async function runNative(provider, { system = "", prompt, files = [], his
       let begun = false;
       const messages = dressed(request.messages);
       try {
-        return await provider.stream({ ...request, messages, onEvent: (event) => { begun = true; request.onEvent(event); } });
+        const said = await provider.stream({ ...request, as: takes.as, messages, onEvent: (event) => { begun = true; request.onEvent(event); } });
+        if (refusal) remember(provider, request.model, without, refusal);
+        refusal = "";
+        return said;
       } catch (error) {
-        // No list says which models take a PDF or a picture. One that turns the question down is asked again with the
-        // PDF as its words, and then with a line that says which picture it was not shown.
-        if (!begun && !error?.kind && turnedDown(error) && !signal?.aborted) {
-          const without = bytesIn(messages, "document") ? "document" : bytesIn(messages, "image") ? "image" : null;
-          if (without) {
-            takes = { ...takes, [without]: 0 };
-            written = null;
-            continue;
-          }
+        // Not every provider says what a model takes. One that turns the question down is asked again without what it
+        // did not take: with the words of it, or with a line that says what it was not shown.
+        const sent = !begun && !error?.kind && turnedDown(error) && !signal?.aborted ? sentIn(messages) : [];
+        if (sent.length > 0) {
+          refusal = String(error.message);
+          without = [...without, ...leftOut(refusal, sent)];
+          takes = { ...takes, ...Object.fromEntries(without.map((sort) => [sort, 0])) };
+          written = null;
+          continue;
         }
         const wait = error?.retryAfter ?? RETRY_S;
         if (waited || begun || error?.kind !== "too_many" || wait > RETRY_MOST_S || signal?.aborted) throw error;
@@ -126,6 +133,7 @@ export async function runNative(provider, { system = "", prompt, files = [], his
         baseUrl: provider.baseUrl, headers: provider.headers, model: model ?? provider.model, system, messages, tools, signal, ...provider.options,
         onEvent: (event) => { if (event.type === "text") text += event.text; emit(event); },
       });
+      for (const note of written?.notes?.splice(0) ?? []) emit({ type: "note", text: note });
       usage.inputTokens += said.usage?.inputTokens ?? 0;
       usage.outputTokens += said.usage?.outputTokens ?? 0;
       emit({ type: "usage", ...usage });

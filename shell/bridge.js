@@ -520,6 +520,20 @@
        * new request's id. Rejects with `{ code: "no_requests" }` in a forge that has no Requests app, and with the
        * node's refusal otherwise.
        */
+      /** The files that the forge's Files app keeps, as somebody picks them for this page (docs/shell.md, "Files"). */
+      files: {
+        /**
+         * Have whoever is looking pick up to `most` files, in a list that the shell shows over the screen. Only after
+         * a press in this page. Answers with `[{ app, thing, id, name, kind, size }]`, or with none if they closed it.
+         * Such an entry goes into `files` of `molten.agent.run` as it is, where the agent reaches the Files app.
+         */
+        pick: ({ most = 1 } = {}) => transport.call("files.pick", { most }),
+        /** The bytes of a file that was picked here, as a Blob. The page can read no other file of that app. */
+        async bytes({ id, kind }) {
+          const blob = await transport.call("files.bytes", { id });
+          return new Blob([blob], { type: String(kind ?? "") });
+        },
+      },
       requests: {
         raise: (input = {}) => transport.call("requests.raise", { id: randomId(), input }),
         /**

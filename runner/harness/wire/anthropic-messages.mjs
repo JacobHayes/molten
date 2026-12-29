@@ -1,17 +1,13 @@
 // The Anthropic Messages API, streamed.
 import { refusal } from "../failure.mjs";
-import { PICTURE_MOST } from "../files.mjs";
 import { postForEvents } from "../sse.mjs";
 
 export const defaults = { baseUrl: "https://api.anthropic.com/v1", headers: (secret) => ({ "x-api-key": secret, "anthropic-version": "2023-06-01" }) };
 
-/** The most bytes of one picture and one PDF that go in as they are. */
-export const takes = () => ({ image: PICTURE_MOST, document: 20 * 1024 * 1024 });
-
 const STOPS = { end_turn: "end_turn", stop_sequence: "end_turn", max_tokens: "max_tokens", refusal: "refusal", tool_use: "end_turn", pause_turn: "end_turn" };
 
 const image = (p) => ({ type: "image", source: { type: "base64", media_type: p.mime, data: p.data } });
-const blockOf = (p) => (p.type === "image" ? image(p) : p.type === "document" ? { type: "document", source: { type: "base64", media_type: p.mime, data: p.data }, title: p.name } : { type: "text", text: p.text });
+const blockOf = (p) => (p.type === "image" ? image(p) : p.type === "pdf" ? { type: "document", source: { type: "base64", media_type: p.mime, data: p.data }, title: p.name } : { type: "text", text: p.text });
 
 function toWire(messages) {
   const out = [];

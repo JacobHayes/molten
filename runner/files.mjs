@@ -14,12 +14,13 @@ export const TOGETHER_MOST = 24 * 1024 * 1024;
 
 export const READ_FILE = {
   name: "read_file",
-  description: "Read a file: one that the person attached in this conversation, or one that a record of an app here keeps, such as a File of the Files app. Text and the words of a PDF come as text, a long one in parts, and a picture comes as a picture.",
+  description: "Read a file: one that the person attached in this conversation, or one that a record of an app here keeps, such as a File of the Files app. Text, and what is written in a PDF, a Word document, a spreadsheet or a presentation, comes as text, a long one in parts. A picture comes as a picture, and so do the pages of a scanned PDF. A zip comes as the list of what is in it, and `inside` reads one of those.",
   inputSchema: {
     type: "object",
     properties: {
       ref: { type: "string", description: "`attachment/<id>` as you were told it, or `<app>/<Record>/<id>`, as in `files/File/3f2a`." },
-      from: { type: "integer", description: "The character to start at, to go on in a long text. 0 if not given." },
+      from: { type: "integer", description: "The character to start at, to go on in a long text, or the page in a scanned PDF. 0 if not given." },
+      inside: { type: "string", description: "For a zip or an office document: the path of the file in it to read, as its list has it. For a zip in a zip, both paths with `!/` between them." },
     },
     required: ["ref"],
   },
@@ -106,10 +107,10 @@ export function fileReader({ gateway, molten, tokens, agentToken }) {
     },
 
     /** What `read_file` answers: the result of an MCP tool, and what the step of the run says. */
-    async read(ctx, { ref = "", from = 0 } = {}) {
+    async read(ctx, { ref = "", from = 0, inside = "" } = {}) {
       try {
         const file = await fetched(ctx, String(ref).trim());
-        return { result: readOut(file, from), said: file.name };
+        return { result: await readOut(file, { from, inside: String(inside) }), said: inside ? `${String(inside).slice(0, 200)} in ${file.name}` : file.name };
       } catch (error) {
         const words = why(error, "This file");
         return { result: { content: [{ type: "text", text: words }], isError: true }, said: words };

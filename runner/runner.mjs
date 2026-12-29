@@ -57,7 +57,7 @@ const NAMED_MOST = 16;
 const ABOUT_APPS = {
   requests: `\`requests\` is this forge's Requests app. What an app asks of people (an approval, a vote, an answer) it asks through it, by that name, as "Asking people something from an app" shows.`,
   automations: `\`automations\` is this forge's Automations app. What should happen at a time or on a schedule is an Automation record in it: \`use_app\` with thing \`Automation\`, move \`schedule\` and a new id. Its input is { title, text, apps, every: "day" | "week" | "once", at: "09:00" (for once also "2027-03-01T17:30"), days: ["mon", "thu"] for a week, zone }, or for every so many minutes or hours { title, text, apps, every: "minutes" | "hours", n: 30, at: "" } where \`at\` may instead be the time the beat starts, where \`text\` is what the forge's agent is asked each time and \`apps\` the apps it is held to (\`[]\` is the whole forge, which waits for an admin's yes); or, to make a move each time in place of asking the agent, { title, text: "", apps: [], every, at, zone, app, record, move_name, thing, input } with \`input\` as a JSON text and \`thing\` the record's id or "" for a new one. \`zone\` is the person's time zone as you were told it; with none known give \`offset\`, the minutes their clock is ahead of UTC.`,
-  files: `\`files\` is this forge's Files app, and \`read_file\` with the ref \`files/File/<id>\` reads any file in it: text, the words of a PDF, a picture. A small text file is a File record with its whole text in \`text\`: File.write { name, folder, kind, text } makes one under a new id, and File.rewrite { text } changes what it says. File.trash keeps a file thirty days (File.restore brings it back); File.purge, an editor's or an admin's, deletes it for good, and a file that is \`Gone\` has nothing left to read.`,
+  files: `\`files\` is this forge's Files app, and \`read_file\` with the ref \`files/File/<id>\` reads any file in it: text, a picture, what is written in a PDF or an office document, and what is in a zip. A small text file is a File record with its whole text in \`text\`: File.write { name, folder, kind, text } makes one under a new id, and File.rewrite { text } changes what it says. File.trash keeps a file thirty days (File.restore brings it back); File.purge, an editor's or an admin's, deletes it for good, and a file that is \`Gone\` has nothing left to read.`,
   machines: `In \`machines\` a Job you ask for (exec, read, write) comes back \`Waiting\` until a person approves it. Give each a \`reason\`, one sentence on what it is for, which they read beside Approve. Say that it waits, and end your turn there: do not ask again, and do not wait or look again in the same turn for one that still waits or runs long. Once the job has ended, however long that takes, you are told so in this conversation and go on from there. A job that comes back \`Denied\` has the person's words in \`note\`. Where a job from before with exactly the same ask has \`standing\` true, a person allowed it for good: make \`again\` on that job and it runs without waiting. Its \`workspace\` is the id of a Workspace record that is Open, on a Host that is Live: look those up first, since any other id is refused. \`stop\` on a job takes back what you asked for yourself.`,
 };
 /** What an agent that builds is told where the forge lacks an app of the catalog that the guide sends it to. */
@@ -575,6 +575,9 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
           before = words;
           if (kept++ < SAID_MOST) ctx.note({ tool: "", app: "", outcome: "ok", said: short(words, 400), ask: "" });
           flush();
+        } else if (event.type === "note") {
+          // A file that did not go to the model as it is: the person has it said beside the answer, by Molten itself.
+          ctx.note({ tool: "", app: "", outcome: "failed", said: short(event.text, 400), ask: "" });
         } else if (event.type === "usage") {
           usage.in = Number(event.inputTokens ?? usage.in) || 0;
           usage.out = Number(event.outputTokens ?? usage.out) || 0;
@@ -876,7 +879,7 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
           const said = await harness.checkConnection(opened);
           // Whoever signs in is not asked for a model first: the one their account lists first is it until they pick.
           const first = signsIn(row) ? said.models?.[0]?.id : undefined;
-          result = { ok: !!said.ok, reason: said.reason ?? "", ...(said.plain ? { code: String(said.code ?? ""), plain: String(said.plain) } : {}), ...(opened.account ? { account: opened.account } : {}), model: said.model ?? opened.model ?? first ?? "", models: (said.models ?? []).slice(0, 150).map((m) => ({ id: String(m.id), name: String(m.name ?? m.id).slice(0, 60) })) };
+          result = { ok: !!said.ok, reason: said.reason ?? "", ...(said.plain ? { code: String(said.code ?? ""), plain: String(said.plain) } : {}), ...(opened.account ? { account: opened.account } : {}), model: said.model ?? opened.model ?? first ?? "", models: (said.models ?? []).slice(0, 150).map((m) => ({ id: String(m.id), name: String(m.name ?? m.id).slice(0, 60) })), ...(said.takes ? { takes: said.takes } : {}) };
         } catch (error) {
           result = { ok: false, reason: String(error.message ?? error), models: [] };
         }

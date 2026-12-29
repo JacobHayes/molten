@@ -517,8 +517,10 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
       };
       gates.set(secret, ctx);
       // What went before: in a thread that somebody keeps, all of it; otherwise what this asker asked themselves.
+      // Whoever may ask in a kept thread reads all that its owner paid for, so this does not wait for each run to be
+      // shown to them after a change of who it is shared with.
       const history = [...(threads.get(threadOf(row))?.values() ?? [])]
-        .filter((t) => t.id !== id && t.fields.status === "Done" && (thread ? t.fields.asker === asker || t.fields.readers.includes(asker) : t.fields.asker === asker))
+        .filter((t) => t.id !== id && t.fields.status === "Done" && (thread ? t.fields.asker === asker || t.fields.payer === thread.fields.owner : t.fields.asker === asker))
         .sort((a, b) => a.fields.created - b.fields.created).slice(-12)
         .flatMap((t) => [
           { role: "user", text: t.fields.asker === asker ? t.fields.text : `${forge.fields.names[t.fields.asker] ?? "Somebody else"} asked: ${t.fields.text}` },

@@ -1334,8 +1334,9 @@ function appScreen(forge, r) {
   const tabs = [main && { name: null, title: "Main" }, ...pages.map((p) => ({ name: p.name, title: p.title || worded(p.name) }))].filter(Boolean);
   const version = r.page ? page?.version : known?.main;
   const stage = h("main", { class: "stage" });
-  const gone = !forge.fields.apps.includes(r.app) ? "This app is not in this forge." : !known ? "Opening…" : known.coming ? "This app is on its way…" : !version ? "This app has no such page." : null;
-  if (gone) stage.append(h("p", { class: "frame-gone" }, gone));
+  const away = forge.fields.away?.includes(r.app);
+  const gone = away ? `This app was put away.${isAdmin(forge) ? "" : " An admin can bring it back."}` : !forge.fields.apps.includes(r.app) ? "This app is not in this forge." : !known ? "Opening…" : known.coming ? "This app is on its way…" : !version ? "This app has no such page." : null;
+  if (gone) stage.append(h("p", { class: "frame-gone" }, gone, away && isAdmin(forge) && [" ", h("a", { href: at(forge, "/-/manage/apps") }, "Bring it back")]));
   stage.append(...syncFrames(`app:${forge.id}`, gone ? [] : [{
     key: `${r.app}|${r.page ?? ""}|${version}|${forge.fields.members[me()]}`,
     make: () => h("div", { class: "stage", style: "flex:1;display:flex" }),

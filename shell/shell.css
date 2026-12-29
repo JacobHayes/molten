@@ -311,7 +311,8 @@ main.home.filled > [data-ask-hint] { margin-bottom: var(--space-4); }
 @media (max-width: 560px) {
   .bar { gap: var(--space-2); }
   .mark span { display: none; }
-  /* The initials stand for the name, which is in the menu they open. */
+  /* The initials stand for the name, which is in the menu they open. What gives way is the name of the app. */
+  .bar > .menu { flex: none; }
   .menu > summary { padding-right: 3px; }
   .menu .me-name { display: none; }
   .person small { display: none; }

@@ -39,10 +39,17 @@ Three parts:
 
 To have a machine come back by itself after its computer restarts, add `--service` to the `join` line, or run
 `node ~/.config/molten-machine/molten-machine.mjs service` later. That keeps `run` going as a service of that
-user: a systemd user unit on Linux (`~/.config/systemd/user/molten-machine.service`), a launchd agent on macOS.
+user: a systemd user unit on Linux (`~/.config/systemd/user/molten-machine.service`), a launchd agent on macOS
+(`~/Library/LaunchAgents/dev.molten.molten-machine.plist`, which writes to `~/.config/molten-machine/service.log`).
 On Linux a user's services run while that user is signed in unless `loginctl enable-linger <user>` is set, and
 the program says so. `service off` takes it away again. Windows has neither, and `run` is started there by
-whatever starts programs.
+whatever starts programs. A service whose machines were all removed waits for the next `join`.
+
+On macOS the service runs while its user is signed in at the Mac's screen. Signing out ends it, and after a restart
+it starts when that user signs in. `service` can be run over SSH; if nobody is signed in at the screen, the service
+starts when that user next is. A Mac that should be there with nobody signed in needs a launch daemon instead: a
+plist in `/Library/LaunchDaemons`, owned by root, with a `UserName`. This program does not write one. With FileVault
+on, nothing starts after a restart until somebody has unlocked the disk.
 
 Removing a machine ends its program and takes its key back, if whoever removes it is who attached it. Anybody's
 key is also under Settings, with "Take back".

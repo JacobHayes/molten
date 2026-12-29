@@ -118,7 +118,9 @@ export function within(folder, path) {
 }
 
 const system = () => ({ linux: "Linux", darwin: "macOS", win32: "Windows" }[process.platform] ?? process.platform);
-const about = (name) => ({ name: name ?? hostname(), os: `${system()} ${release()} (${process.arch})`, user: userInfo().username, version: VERSION });
+/** What people call the system's version. On macOS the kernel's own number is another one. */
+const systemVersion = () => { try { return process.platform === "darwin" ? execFileSync("/usr/bin/sw_vers", ["-productVersion"], { encoding: "utf8" }).trim() : release(); } catch { return release(); } };
+const about = (name) => ({ name: name ?? hostname(), os: `${system()} ${systemVersion()} (${process.arch})`, user: userInfo().username, version: VERSION });
 /** How often the program says it is there, and for how long a job may be quiet, from how long the forge waits for a machine. */
 export const pace = (patience = 250) => ({ beat: Math.round(patience * 480), quiet: Math.max(5, Math.min(600, Math.round(patience * 0.36))) });
 
@@ -403,7 +405,7 @@ export function startMachine(config, { log = (line) => console.log(`${stamp()} $
       const host = await join();
       if (host === null) return;
       status = host.status;
-      const { beat: every, quiet: mayBeQuiet } = pace(host.patience);
+      const { beat: between, quiet: mayBeQuiet } = pace(host.patience);
       quiet = mayBeQuiet;
       keepAlive = quiet >= 90 ? 30_000 : quiet * 250;
       // It goes by the name it was given in the forge, and is kept on this computer once Molten has taken it.
@@ -430,7 +432,7 @@ export function startMachine(config, { log = (line) => console.log(`${stamp()} $
         if (status === "Live" && was !== "Live") await jobs(await every("Job")).catch(() => {});
       });
       follow("Job", jobs);
-      const beating = setInterval(beat, every);
+      const beating = setInterval(beat, between);
       stopping.signal.addEventListener("abort", () => clearInterval(beating));
     } catch (error) {
       finish(error instanceof Ended ? error.message : `stopped: ${error.message}`);
@@ -473,15 +475,18 @@ export function serviceFile({ platform = process.platform, node = process.execPa
   if (platform === "linux") {
     return {
       path: join(homedir(), ".config/systemd/user", `${name}.service`),
-      text: `[Unit]\nDescription=molten-machine: this computer's folders for a Molten forge\nAfter=network-online.target\n\n[Service]\nExecStart="${node}" "${program}" run\nRestart=always\nRestartSec=10\nEnvironment="PATH=${path}"\n${kept ? `Environment="MOLTEN_MACHINE_HOME=${kept}"\n` : ""}\n[Install]\nWantedBy=default.target\n`,
+      text: `[Unit]\nDescription=molten-machine: this computer's folders for a Molten forge\nAfter=network-online.target\n\n[Service]\nExecStart="${node}" "${program}" run --service\nRestart=always\nRestartSec=10\nEnvironment="PATH=${path}"\n${kept ? `Environment="MOLTEN_MACHINE_HOME=${kept}"\n` : ""}\n[Install]\nWantedBy=default.target\n`,
     };
   }
   if (platform === "darwin") {
     const xml = (text) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;");
+    // Homebrew and version managers keep each Node in a folder named after its version, which goes away with an
+    // upgrade. Then whichever Node is on the PATH takes its place.
+    const args = ["/bin/sh", "-c", '[ -x "$0" ] || exec node "$@"; exec "$0" "$@"', node, program, "run", "--service"];
     const env = { PATH: path, ...(kept ? { MOLTEN_MACHINE_HOME: kept } : {}) };
     return {
       path: join(homedir(), "Library/LaunchAgents", `dev.molten.${name}.plist`),
-      text: `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict>\n<key>Label</key><string>dev.molten.${xml(name)}</string>\n<key>ProgramArguments</key><array><string>${xml(node)}</string><string>${xml(program)}</string><string>run</string></array>\n<key>EnvironmentVariables</key><dict>${Object.entries(env).map(([k, v]) => `<key>${k}</key><string>${xml(v)}</string>`).join("")}</dict>\n<key>RunAtLoad</key><true/>\n<key>KeepAlive</key><true/>\n<key>StandardOutPath</key><string>${xml(join(home(), "service.log"))}</string>\n<key>StandardErrorPath</key><string>${xml(join(home(), "service.log"))}</string>\n</dict></plist>\n`,
+      text: `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict>\n<key>Label</key><string>dev.molten.${xml(name)}</string>\n<key>ProgramArguments</key><array>${args.map((a) => `<string>${xml(a)}</string>`).join("")}</array>\n<key>EnvironmentVariables</key><dict>${Object.entries(env).map(([k, v]) => `<key>${k}</key><string>${xml(v)}</string>`).join("")}</dict>\n<key>RunAtLoad</key><true/>\n<key>KeepAlive</key><true/>\n<key>ExitTimeOut</key><integer>20</integer>\n<key>StandardOutPath</key><string>${xml(join(home(), "service.log"))}</string>\n<key>StandardErrorPath</key><string>${xml(join(home(), "service.log"))}</string>\n</dict></plist>\n`,
     };
   }
   return null;
@@ -494,10 +499,20 @@ function service(off) {
   const sh = (command, args) => execFileSync(command, args, { stdio: ["ignore", "pipe", "pipe"], encoding: "utf8" });
   const quietly = (command, args) => { try { sh(command, args); } catch { /* it was not there */ } };
   const linux = process.platform === "linux";
+  // On macOS: the session of this user at the screen, and this service in it.
+  const session = `gui/${userInfo().uid}`;
+  const label = basename(file.path, ".plist");
+  const there = (what) => { try { sh("launchctl", ["print", what]); return true; } catch { return false; } };
+  /** Take the service out of the session, and wait until what ran has ended: it cannot be put in again before. */
+  const takeOut = () => {
+    quietly("launchctl", ["bootout", `${session}/${label}`]);
+    for (let i = 0; i < 100 && there(`${session}/${label}`); i++) sh("/bin/sleep", ["0.25"]);
+  };
   if (off) {
     if (linux) quietly("systemctl", ["--user", "disable", "--now", `${SERVICE}.service`]);
-    else quietly("launchctl", ["unload", file.path]);
+    else takeOut();
     rmSync(file.path, { force: true });
+    if (!linux) rmSync(join(home(), "service.log"), { force: true });
     if (linux) quietly("systemctl", ["--user", "daemon-reload"]);
     console.log(`The service is gone. What was joined from here is still kept: node ${here()} run starts it by hand.`);
     return;
@@ -505,26 +520,33 @@ function service(off) {
   if (saved().length === 0) throw new Error("Nothing was joined from here yet. Use `join` with the address and code from the Machines app first.");
   mkdirSync(dirname(file.path), { recursive: true });
   writeFileSync(file.path, file.text);
+  let started = true;
   try {
     if (linux) {
       sh("systemctl", ["--user", "daemon-reload"]);
       sh("systemctl", ["--user", "enable", `${SERVICE}.service`]);
       sh("systemctl", ["--user", "restart", `${SERVICE}.service`]);
-    } else {
-      quietly("launchctl", ["unload", file.path]);
-      sh("launchctl", ["load", "-w", file.path]);
-    }
+    } else if (there(session)) {
+      takeOut();
+      const putIn = () => sh("launchctl", ["bootstrap", session, file.path]);
+      // One that was switched off before is refused until it is switched on.
+      try { putIn(); } catch { sh("launchctl", ["enable", `${session}/${label}`]); putIn(); }
+    } else started = false; // Nobody is signed in at the screen. launchd finds the file when somebody is.
   } catch (error) {
     throw new Error(`${file.path} is written, but this system did not start it: ${String(error.stderr || error.message).trim()}`);
   }
-  console.log(`molten-machine now runs as a service of ${userInfo().username}, and starts again by itself (${file.path}).`);
+  console.log(started ? `molten-machine now runs as a service of ${userInfo().username}, and starts again by itself (${file.path}).`
+    : `molten-machine is a service of ${userInfo().username} from the next time they sign in at this Mac's screen (${file.path}).`);
   if (linux) {
     console.log(`  What it says:  journalctl --user -u ${SERVICE} -f`);
     // Without this a user's services run only while that user is signed in.
     let lingers = false;
     try { lingers = /Linger=yes/.test(sh("loginctl", ["show-user", userInfo().username, "--property=Linger"])); } catch { /* no loginctl */ }
     if (!lingers) console.log(`  It runs while ${userInfo().username} is signed in. For it to start with the computer:  loginctl enable-linger ${userInfo().username}`);
-  } else console.log(`  What it says:  tail -f ${join(home(), "service.log")}`);
+  } else {
+    console.log(`  What it says:  tail -f ${join(home(), "service.log")}`);
+    console.log(`  It runs while ${userInfo().username} is signed in at this Mac's screen: signing out ends it, and signing in starts it again.`);
+  }
   console.log(`  To take it away:  node ${here()} service off`);
 }
 
@@ -592,7 +614,12 @@ async function main(args) {
     });
   }
   if (command === "run") {
-    const all = saved();
+    let all = saved();
+    // A service would only be started again to say the same: it waits until something is joined.
+    if (all.length === 0 && said.service) {
+      console.log("Nothing is joined from here any more. Waiting for a `join`.");
+      while (all.length === 0) { await sleep(5000); all = saved(); }
+    }
     if (all.length === 0) throw new Error("Nothing was joined from here yet. Use `join` with the address and code from the Machines app.");
     return serve(all);
   }

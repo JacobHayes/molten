@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { startStack } from "../scripts/dev.mjs";
+import { atPages, OWN_AT_NODE, SYSTEM } from "./address.mjs";
 
 let stack, dir, setupCode;
 const code = () => randomBytes(12).toString("hex");
@@ -29,7 +30,7 @@ const steward = () => stack.token({ subject: "molten-steward", roles: ["steward"
 async function ask(token, method, path, body) {
   const headers = { Authorization: `Bearer ${token}` };
   if (method === "POST") headers["Idempotency-Key"] = code();
-  const answer = await fetch(`${stack.url.node}/automatons/molten_system/${path}`, { method, headers, body: body && JSON.stringify(body) });
+  const answer = await fetch(`${stack.url.node}${OWN_AT_NODE}/${path}`, { method, headers, body: body && JSON.stringify(body) });
   return { ...(await answer.json()), http: answer.status };
 }
 const move = (token, record, id, name, input = {}) => ask(token, "POST", `${record}('${id}')/App.${name}`, input);
@@ -40,16 +41,6 @@ async function refused(answer, reader, record, id) {
   const was = await read(reader, record, id);
   assert.notEqual((await answer).http, 200);
   assert.deepEqual((await read(reader, record, id)).fields, was.fields);
-}
-
-/** A person who can read a forge settles after its messages to App records have come back. */
-async function settled(token, forge) {
-  for (let i = 0; i < 100; i++) {
-    const now = await read(token, "Forge", forge);
-    if (now.fields.adding === null && !(await read(runner(), "Forge", forge)).fields.dropping) return now.fields;
-    await new Promise((r) => setTimeout(r, 20));
-  }
-  throw new Error("the forge never heard back about its app");
 }
 
 let ada, bob, cat;
@@ -68,6 +59,8 @@ test("the setup code makes one person the owner, once", async () => {
 
   assert.equal((await move(ada, "Forge", "home", "found", { title: "Home", name: "Ada" })).http, 200);
   assert.notEqual((await move(bob, "Forge", "bobs", "found", { title: "Bob's", name: "Bob" })).http, 200, "only the owner founds forges");
+  // A forge's id is the name of its tenant at the node, and this one is Molten's own.
+  assert.notEqual((await move(ada, "Forge", "system", "found", { title: "All of it", name: "Ada" })).http, 200);
 });
 
 test("an invite lets one person in, with its role, and only an admin makes one", async () => {
@@ -87,7 +80,7 @@ test("an invite lets one person in, with its role, and only an admin makes one",
 
   // A member may follow the forge over the gateway's socket. Whatever comes down it, an invite's code does not.
   const heard = [];
-  const socket = new WebSocket(`${stack.url.gateway.replace("http", "ws")}/apps/molten_system/ws/Forge/home?token=${bob}`);
+  const socket = new WebSocket(`${stack.url.gateway.replace("http", "ws")}${atPages("", SYSTEM)}/ws/Forge/home?token=${bob}`);
   socket.onmessage = ({ data }) => heard.push(String(data));
   for (let i = 0; i < 100 && !heard.some((said) => said.includes("SNAPSHOT")); i++) await new Promise((r) => setTimeout(r, 20));
   const second = code();
@@ -116,70 +109,45 @@ test("a forge keeps an admin, and whoever is removed is out", async () => {
   assert.equal((await read(cat, "Forge", "home")).http, 403, "and whoever was never in it sees nothing");
 });
 
-test("an app is in one forge at a time, and only one that was offered is added", async () => {
+test("a forge has the apps that the steward finds in its tenant, and an admin puts one away and brings it back", async () => {
   assert.equal((await move(ada, "Forge", "second", "found", { title: "Second", name: "Ada" })).http, 200);
-  await refused(move(ada, "Forge", "home", "add_app", { app: "lists" }), ada, "Forge", "home");
-  assert.equal((await move(ada, "Forge", "home", "offer", { app: "lists" })).http, 200);
-  assert.equal((await move(ada, "Forge", "second", "offer", { app: "lists" })).http, 200);
-  await move(ada, "Forge", "home", "add_app", { app: "lists" });
-  assert.deepEqual((await settled(ada, "home")).apps, ["lists"]);
-  assert.deepEqual((await settled(ada, "home")).offered, [], "an app that is in the forge is no longer on offer");
-  assert.equal((await read(system(), "App", "lists")).fields.forge, "home");
-  assert.equal((await read(ada, "App", "lists")).http, 403, "people read where an app is from their forge, not from the app");
-
-  await move(ada, "Forge", "second", "add_app", { app: "lists" });
-  const turned_away = await settled(ada, "second");
-  assert.deepEqual(turned_away.apps, []);
-  assert.equal(turned_away.refused, "lists");
-  assert.equal((await read(system(), "App", "lists")).fields.forge, "home");
-
-  assert.equal((await move(ada, "Forge", "home", "remove_app", { app: "lists" })).http, 200);
-  assert.deepEqual((await settled(ada, "home")).offered, ["lists"], "an app that was taken out can be added again");
-  await move(ada, "Forge", "second", "add_app", { app: "lists" });
-  assert.deepEqual((await settled(ada, "second")).apps, ["lists"]);
-  assert.equal((await read(system(), "App", "lists")).fields.forge, "second");
-});
-
-test("an admin who does not own the install offers nothing, and the runner puts what an agent built in its forge", async () => {
   const invite = code();
-  await move(ada, "Forge", "home", "invite", { code: invite, role: "admin" });
+  await move(ada, "Forge", "home", "invite", { code: invite, role: "editor" });
   assert.equal((await move(bob, "Forge", "home", "join", { code: invite, name: "Bob" })).http, 200);
-  await refused(move(bob, "Forge", "home", "offer", { app: "ledger" }), ada, "Forge", "home");
-  await refused(move(bob, "Forge", "home", "add_app", { app: "ledger" }), ada, "Forge", "home");
-  await refused(move(bob, "Forge", "home", "built", { app: "ledger" }), ada, "Forge", "home");
+  for (const who of [ada, bob, runner()]) await refused(move(who, "Forge", "home", "arrived", { app: "ledger" }), ada, "Forge", "home");
+  for (const app of ["ledger", "notes"]) assert.equal((await move(steward(), "Forge", "home", "arrived", { app })).http, 200);
+  assert.deepEqual((await read(ada, "Forge", "home")).fields.apps.sort(), ["ledger", "notes"]);
+  assert.deepEqual((await read(ada, "Forge", "second")).fields.apps, [], "and another forge has them not");
 
-  assert.equal((await move(runner(), "Forge", "home", "built", { app: "ledger" })).http, 200);
-  assert.deepEqual((await settled(ada, "home")).apps, ["ledger"]);
+  await move(ada, "Forge", "home", "trust", { app: "notes", wide: true });
+  await refused(move(bob, "Forge", "home", "put_away", { app: "notes" }), ada, "Forge", "home");
+  await refused(move(ada, "Forge", "home", "put_away", { app: "nothing" }), ada, "Forge", "home");
+  const put = (await move(ada, "Forge", "home", "put_away", { app: "notes" })).fields;
+  assert.deepEqual([put.apps, put.away, put.wide], [["ledger"], ["notes"], []], "an app that is put away acts nowhere");
+  await refused(move(steward(), "Forge", "home", "arrived", { app: "notes" }), ada, "Forge", "home");
+  await refused(move(bob, "Forge", "home", "bring_back", { app: "notes" }), ada, "Forge", "home");
+  const back = (await move(ada, "Forge", "home", "bring_back", { app: "notes" })).fields;
+  assert.deepEqual([back.apps.sort(), back.away, back.wide], [["ledger", "notes"], [], []]);
+
   assert.equal((await read(runner(), "Forge", "home")).fields.invites, undefined, "the runner reads no invites");
   assert.notEqual((await move(runner(), "Forge", "home", "invite", { code: code(), role: "admin" })).http, 200);
 });
 
-test("the runner takes for an agent only a name that no forge has had, and lets go of one that was not built", async () => {
-  // `lists` was an app of a forge before, and `molten` is the system's own.
-  await move(runner(), "Forge", "home", "built", { app: "lists" });
-  const turned_away = await settled(ada, "home");
-  assert.equal(turned_away.refused, "lists");
-  assert.ok(!turned_away.apps.includes("lists"));
-  await refused(move(runner(), "Forge", "home", "built", { app: "molten" }), ada, "Forge", "home");
-
-  await move(runner(), "Forge", "home", "built", { app: "notes" });
-  assert.ok((await settled(ada, "home")).apps.includes("notes"));
-  assert.equal((await read(system(), "App", "notes")).fields.building, true, "the gateway is told that there is no app of this name yet");
-  await refused(move(bob, "Forge", "home", "unbuilt", { app: "notes" }), ada, "Forge", "home");
-  assert.equal((await move(runner(), "Forge", "home", "unbuilt", { app: "notes" })).http, 200);
-  assert.ok(!(await settled(ada, "home")).apps.includes("notes"));
-  // The name is as free as it was, for this forge or another.
-  await move(runner(), "Forge", "second", "built", { app: "notes" });
-  assert.ok((await settled(ada, "second")).apps.includes("notes"));
-
-  // Once the app is built, the forge says so, and from then on the name is not let go of this way.
-  await refused(move(bob, "Forge", "second", "settled", { app: "notes" }), ada, "Forge", "second");
-  assert.equal((await move(runner(), "Forge", "second", "settled", { app: "notes" })).http, 200);
-  for (let i = 0; i < 100 && (await read(system(), "App", "notes")).fields.building; i++) await new Promise((r) => setTimeout(r, 20));
-  assert.equal((await read(system(), "App", "notes")).fields.building, false);
-  await move(runner(), "Forge", "second", "unbuilt", { app: "notes" });
-  assert.ok((await settled(ada, "second")).apps.includes("notes"), "an app that was built stays in its forge");
-  assert.equal((await read(system(), "App", "notes")).fields.forge, "second");
+test("an app that was deleted at the node leaves its forge with all that was said of it, whether it was in use or put away", async () => {
+  for (const app of ["doomed", "stowed"]) {
+    await move(steward(), "Forge", "home", "arrived", { app });
+    await move(ada, "Forge", "home", "trust", { app, wide: true });
+    await move(ada, "Forge", "home", "entitle", { app, title: "Doomed" });
+  }
+  await move(ada, "Forge", "home", "put_away", { app: "stowed" });
+  for (const app of ["doomed", "stowed"]) {
+    for (const who of [ada, runner()]) await refused(move(who, "Forge", "home", "gone", { app }), ada, "Forge", "home");
+    const now = (await move(steward(), "Forge", "home", "gone", { app })).http;
+    assert.equal(now, 200);
+    const { apps, away, wide, titles } = (await read(ada, "Forge", "home")).fields;
+    assert.ok(![...apps, ...away, ...wide, ...Object.keys(titles)].includes(app));
+  }
+  await refused(move(steward(), "Forge", "home", "gone", { app: "doomed" }), ada, "Forge", "home");
 });
 
 test("a key for an agent is its maker's to read and to take back, and the gateway reads whose it is", async () => {
@@ -244,26 +212,17 @@ test("a key for a whole forge counts only while an admin's approval of it stands
   for (const id of ["w3", "w4", "n1"]) await move(ada, "Forge", "home", "end_key", { key: id });
 });
 
-test("an agent with a key for a whole forge takes a name there if its person may build, and does nothing else of Molten's own", async () => {
+test("an agent with a key for a whole forge reads what the forge is called and has, and does nothing else of Molten's own", async () => {
   // As the node sees an agent that came with such a key: its person, and that it is an agent that builds.
   const agentOf = (subject) => stack.token({ subject, agent: "outside", agentKind: "builder" });
-  const cy = person("p-cy");
-  const invite = code();
-  await move(ada, "Forge", "home", "invite", { code: invite, role: "participant" });
-  await move(cy, "Forge", "home", "join", { code: invite, name: "Cy" });
-
-  await refused(move(agentOf("p-cy"), "Forge", "home", "begin_app", { app: "errands" }), ada, "Forge", "home");
-  await refused(move(agentOf("p-cat"), "Forge", "home", "begin_app", { app: "errands" }), ada, "Forge", "home");
-  assert.equal((await move(agentOf("p-kim"), "Forge", "home", "begin_app", { app: "errands" })).http, 200, "an editor's agent takes a name");
-  assert.ok((await settled(ada, "home")).apps.includes("errands"));
-  assert.equal((await read(system(), "App", "errands")).fields.building, true);
-  await refused(move(agentOf("p-kim"), "Forge", "home", "settled", { app: "errands" }), ada, "Forge", "home");
-  await move(runner(), "Forge", "home", "unbuilt", { app: "errands" });
-  await settled(ada, "home");
-
-  assert.equal((await read(agentOf("p-kim"), "Forge", "home")).fields.members, undefined, "such an agent reads what the forge is called and its apps, and not its people");
+  const seen = (await read(agentOf("p-kim"), "Forge", "home")).fields;
+  assert.ok(seen.apps.includes("ledger"));
+  assert.equal(seen.members, undefined, "and not its people");
+  assert.equal((await read(agentOf("p-cat"), "Forge", "home")).http, 403, "the agent of somebody outside the forge reads nothing");
   assert.notEqual((await move(agentOf("p-ada"), "Forge", "agents", "found", { title: "Agent's", name: "Ada" })).http, 200, "the owner's agent founds no forge");
+  await refused(move(agentOf("p-ada"), "Forge", "home", "arrived", { app: "errands" }), ada, "Forge", "home");
   await refused(move(agentOf("p-ada"), "Forge", "home", "invite", { code: code(), role: "admin" }), ada, "Forge", "home");
+  await refused(move(agentOf("p-ada"), "Forge", "home", "put_away", { app: "ledger" }), ada, "Forge", "home");
   await refused(move(agentOf("p-ada"), "Forge", "home", "approve_key", { key: "w1" }), ada, "Forge", "home");
   assert.notEqual((await move(agentOf("p-ada"), "AgentKey", "a1", "make_wide", { name: "More", forge: "home" })).http, 200, "and makes no key");
   assert.notEqual((await move(agentOf("p-ada"), "Connection", "c-agent", "add_on_host", { forge: "home", kind: "claude-code", title: "Host", settings: "{}", sealed: "" })).http, 200);
@@ -376,6 +335,8 @@ test("only an admin says which app's agent acts in the whole forge, what fills a
   for (const [name, input] of [["trust", { app: "chores", wide: true }], ["fill", { slot: "ask", with: "chores/ask" }], ["install", { template: "agent", wide: true }]]) {
     await refused(move(person("p-dee"), "Forge", "home", name, input), ada, "Forge", "home");
   }
+  await refused(move(ada, "Forge", "home", "trust", { app: "chores", wide: true }), ada, "Forge", "home");
+  await move(steward(), "Forge", "home", "arrived", { app: "chores" });
   assert.deepEqual((await move(ada, "Forge", "home", "trust", { app: "chores", wide: true })).fields.wide, ["chores"]);
   assert.equal((await move(ada, "Forge", "home", "fill", { slot: "ask", with: "chores/ask" })).fields.slots.ask, "chores/ask");
   assert.deepEqual((await move(ada, "Forge", "home", "trust", { app: "chores", wide: false })).fields.wide, []);
@@ -428,7 +389,7 @@ test("an admin says what a forge looks like and keeps themes for it, which only 
   assert.deepEqual((await move(ada, "Forge", "home", "remove", { who: "p-cat" })).fields.looks, {}, "whoever is out leaves no look behind");
 });
 
-test("an admin says what a forge and its apps are called, and takes an offered name back", async () => {
+test("an admin says what a forge and its apps are called", async () => {
   // Cat is a viewer of `home`, Ada its admin.
   await refused(move(cat, "Forge", "home", "retitle", { title: "Cat's" }), ada, "Forge", "home");
   await refused(move(ada, "Forge", "home", "retitle", { title: "" }), ada, "Forge", "home");
@@ -439,40 +400,6 @@ test("an admin says what a forge and its apps are called, and takes an offered n
   await refused(move(ada, "Forge", "home", "entitle", { app: "not_here", title: "Stray" }), ada, "Forge", "home");
   assert.deepEqual((await move(ada, "Forge", "home", "entitle", { app, title: "Money" })).fields.titles, { [app]: "Money" });
   assert.deepEqual((await move(runner(), "Forge", "home", "entitle", { app, title: "" })).fields.titles, {}, "an app with no title goes by its name");
-
-  assert.equal((await move(ada, "Forge", "home", "offer", { app: "typo" })).http, 200);
-  await refused(move(cat, "Forge", "home", "withdraw", { app: "typo" }), ada, "Forge", "home");
-  assert.ok(!(await move(ada, "Forge", "home", "withdraw", { app: "typo" })).fields.offered.includes("typo"));
-  await refused(move(ada, "Forge", "home", "withdraw", { app: "typo" }), ada, "Forge", "home");
-});
-
-test("a name that no app has is offered no longer once the steward says so, and the forge says why", async () => {
-  await move(ada, "Forge", "home", "offer", { app: "mistyped" });
-  await refused(move(ada, "Forge", "home", "not_there", { app: "mistyped" }), ada, "Forge", "home");
-  await refused(move(steward(), "Forge", "home", "not_there", { app: "never_offered" }), ada, "Forge", "home");
-  assert.equal((await move(steward(), "Forge", "home", "not_there", { app: "mistyped" })).http, 200);
-  const now = (await read(ada, "Forge", "home")).fields;
-  assert.ok(!now.offered.includes("mistyped") && now.refused === "mistyped" && now.refused_why.length > 0);
-  assert.equal((await move(ada, "Forge", "home", "offer", { app: "another" })).fields.refused_why, "", "the next offer starts clean");
-  await move(ada, "Forge", "home", "withdraw", { app: "another" });
-});
-
-test("an app that was deleted leaves its forge for good, and one that is still being built does not", async () => {
-  await move(runner(), "Forge", "home", "built", { app: "doomed" });
-  await settled(ada, "home");
-  assert.equal((await move(steward(), "Forge", "home", "lost", { app: "doomed" })).http, 200);
-  assert.ok((await settled(ada, "home")).apps.includes("doomed"), "a name whose app is not built yet is not lost");
-  await move(runner(), "Forge", "home", "settled", { app: "doomed" });
-  await until(async () => (await read(system(), "App", "doomed")).fields.building === false);
-  await move(ada, "Forge", "home", "trust", { app: "doomed", wide: true });
-  await move(ada, "Forge", "home", "entitle", { app: "doomed", title: "Doomed" });
-  await refused(move(ada, "Forge", "home", "lost", { app: "doomed" }), ada, "Forge", "home");
-  assert.equal((await move(runner(), "Forge", "home", "lost", { app: "doomed" })).http, 200);
-  const now = await settled(ada, "home");
-  assert.ok(!now.apps.includes("doomed") && !now.offered.includes("doomed") && !now.wide.includes("doomed") && now.titles.doomed === undefined);
-  assert.equal((await read(system(), "App", "doomed")).fields.status, "Free");
-  await move(runner(), "Forge", "home", "built", { app: "doomed" });
-  assert.ok(!(await settled(ada, "home")).apps.includes("doomed"), "the node gives a deleted app's name to no other, so no forge takes it again");
 });
 
 test("a run is stopped by its asker or by whoever pays for it, once, and says when it ended", async () => {
@@ -533,8 +460,8 @@ test("a closed thread is its owner's to reopen, as theirs alone until it is shar
 });
 
 test("a run for somebody who is not there may be held to some moves, and only the service offers a link for somebody", async () => {
-  const asks = { asker: "p-bob", forge: "home", app: "chores", thread: "auto", wide: true, text: "Do it.", brief: "", only: ["chores"] };
-  assert.deepEqual((await move(runner(), "Run", "h1", "ask_for", asks)).fields.moves, [], "said without moves, it is held to none");
+  const asks = { asker: "p-bob", forge: "home", app: "chores", thread: "auto", wide: true, text: "Do it.", brief: "", only: ["chores"], moves: [] };
+  assert.deepEqual((await move(runner(), "Run", "h1", "ask_for", asks)).fields.moves, []);
   assert.deepEqual((await move(runner(), "Run", "h2", "ask_for", { ...asks, moves: ["chores/Chore.add"] })).fields.moves, ["chores/Chore.add"]);
   assert.notEqual((await move(runner(), "Run", "h3", "ask_for", { ...asks, moves: Array.from({ length: 33 }, (_, i) => `chores/Chore.m${i}`) })).http, 200);
 
@@ -543,9 +470,8 @@ test("a run for somebody who is not there may be held to some moves, and only th
   assert.equal((await move(system(), "DeviceLink", "o1", "offer_for", { who: "p-ada", code: secret })).http, 200);
   assert.equal((await move(system(), "DeviceLink", "o1", "redeem", { code: secret })).fields.who, "p-ada");
 
-  await refused(move(ada, "Template", "t1", "list", { title: "Mine", summary: "", wide: false, fills: "" }), ada, "Template", "t1");
+  await refused(move(ada, "Template", "t1", "list", { title: "Mine", summary: "", wide: false, fills: "", agent: false }), ada, "Template", "t1");
   assert.equal((await move(steward(), "Template", "t1", "list", { title: "One", summary: "", wide: false, fills: "", agent: true })).fields.agent, true);
-  assert.equal((await move(steward(), "Template", "t1", "list", { title: "One", summary: "", wide: false, fills: "" })).fields.agent, false);
 });
 
 test("feedback is read by its author, the install's owner and the forge's admins, and nobody else", async () => {
@@ -586,11 +512,3 @@ test("feedback is read by its author, the install's owner and the forge's admins
   await move(steward(), "Feedback", "f1", "take", { readers: [], molten: "", kernel: "" });
   assert.equal((await read(eve, "Feedback", "f1")).http, 403, "whoever is no admin any more reads it no more");
 });
-
-async function until(look) {
-  for (let i = 0; i < 200; i++) {
-    if (await look()) return;
-    await new Promise((r) => setTimeout(r, 20));
-  }
-  throw new Error("it never happened");
-}

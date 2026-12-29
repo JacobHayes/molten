@@ -5,7 +5,8 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, write
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { after, before, test } from "node:test";
-import { SYSTEM, startStack } from "../scripts/dev.mjs";
+import { startStack } from "../scripts/dev.mjs";
+import { atNode, SYSTEM } from "../system/address.mjs";
 import { outsideGuide } from "./steward.mjs";
 
 const apps = resolve(import.meta.dirname, "../apps");
@@ -13,7 +14,7 @@ const port = Number(process.env.MOLTEN_TEST_PORT ?? 18034);
 let stack, dir, templates;
 const code = () => randomBytes(12).toString("hex");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const start = async () => { stack = await startStack({ dataDir: join(dir, "data"), port, harness: "none", templates }); };
+const start = async (more = {}) => { stack = await startStack({ dataDir: join(dir, "data"), port, harness: "none", templates, ...more }); };
 
 before(async () => {
   dir = mkdtempSync(join(tmpdir(), "molten-steward-"));
@@ -40,18 +41,26 @@ after(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-const person = (subject) => stack.token({ subject });
-/** Somebody who may deploy an app, as an agent that works for an admin of its forge. */
-const deployer = () => stack.token({ subject: "p-ada", roles: ["admin"] });
-async function ask(token, method, path, body, app = SYSTEM, type) {
-  const headers = { Authorization: `Bearer ${token}` };
+/** Somebody, by a token for Molten's own records and one for the apps of each of the two forges. */
+const person = (subject) => ({ "": stack.token({ subject }), a1: stack.token({ subject, tenant: "a1" }), b2: stack.token({ subject, tenant: "b2" }) });
+/** An agent that builds in each forge, as `molten token` makes one. */
+const deployer = () => ({ a1: stack.builderToken("a1"), b2: stack.builderToken("b2") });
+/** Ask an app as somebody. An app is said as `<forge>/<app>`, and Molten's own automaton by its name. */
+async function ask(who, method, path, body, app = SYSTEM, type) {
+  const [forge, name] = app === SYSTEM ? ["", app] : app.split("/");
+  const headers = { Authorization: `Bearer ${who[forge]}` };
   if (method !== "GET") headers["Idempotency-Key"] = code();
   if (type) headers["Content-Type"] = type;
-  const answer = await fetch(`${stack.url.node}/automatons/${app}/${path}`, { method, headers, body: typeof body === "string" ? body : body && JSON.stringify(body) });
+  const answer = await fetch(`${stack.url.node}${atNode(forge, name)}${path && `/${path}`}`, { method, headers, body: typeof body === "string" ? body : body && JSON.stringify(body) });
   const text = await answer.text();
   let said = {};
   try { said = JSON.parse(text); } catch { /* a page */ }
   return { ...said, text, http: answer.status };
+}
+/** Deploy an app in a forge as an agent of somebody's, under another name than its source has. */
+async function build(forge, source, name) {
+  const answer = await fetch(`${stack.url.node}/tenants/${forge}/automatons`, { method: "POST", headers: { Authorization: `Bearer ${deployer()[forge]}`, "Idempotency-Key": code() }, body: source.replace(/name: "[a-z]+"/, `name: "${name}"`) });
+  return answer.status;
 }
 const move = (token, record, id, name, input = {}) => ask(token, "POST", `${record}('${id}')/App.${name}`, input);
 const read = (token, record, id) => ask(token, "GET", `${record}('${id}')`);
@@ -80,7 +89,7 @@ async function install(id, template, wide = false) {
 async function automatons() {
   const status = await fetch(`${stack.url.node}/status`, { headers: { Authorization: `Bearer ${stack.token({ subject: "test", roles: ["system", "admin"] })}` } });
   assert.equal(status.status, 200);
-  return Object.fromEntries((await status.json()).automatons.map((a) => [a.name, { version: a.version, surface: a.surface_version, pages: a.pages }]));
+  return Object.fromEntries((await status.json()).automatons.map((a) => [`${a.tenant}/${a.name}`, { version: a.version, surface: a.surface_version, pages: a.pages }]));
 }
 const pageOf = async (app, name) => (await ask(deployer(), "GET", name ? `surfaces/${name}` : "surface", undefined, app)).text;
 const file = (path) => readFileSync(join(templates, path), "utf8");
@@ -99,6 +108,7 @@ test("a forge that is founded wants a template that is not there, and the want i
   assert.deepEqual(now.apps, []);
   assert.deepEqual(now.wide, []);
   assert.deepEqual(now.slots, {});
+  assert.ok(now.trouble.length > 0, "and the forge is told why");
 });
 
 test("the catalog lists what is a template, with what it wants, and nothing else", async () => {
@@ -110,58 +120,55 @@ test("the catalog lists what is a template, with what it wants, and nothing else
   assert.equal((await read(ada, "Template", "chores")).fields.agent, false, "and one whose pages ask for no model run has none");
   assert.equal((await read(ada, "Template", "chores")).fields.fills, "");
   assert.ok(!(await read(ada, "Template", "draft")).fields?.title);
-  const there = await automatons();
-  assert.ok("helper" in there && "chores" in there && "palette" in there);
-  assert.ok(!("draft" in there));
+  assert.deepEqual(Object.keys(await automatons()), [`system/${SYSTEM}`], "and the node runs none of them before a forge wants one");
 });
 
 test("a forge gets what it wants as a copy of its own, with the template's pages, and its people are the copy's", async () => {
   const now = await install("a1", "chores");
-  assert.deepEqual(now.apps, ["chores_a1"]);
-  assert.equal(await pageOf("chores_a1", null), file("chores/page.html"));
-  assert.equal(await pageOf("chores_a1", "glance"), file("chores/widget.html"));
-  const glance = (await ask(deployer(), "GET", "surfaces", undefined, "chores_a1")).pages.find((p) => p.name === "glance");
+  assert.deepEqual(now.apps, ["chores"]);
+  assert.equal(await pageOf("a1/chores", null), file("chores/page.html"));
+  assert.equal(await pageOf("a1/chores", "glance"), file("chores/widget.html"));
+  const glance = (await ask(deployer(), "GET", "surfaces", undefined, "a1/chores")).pages.find((p) => p.name === "glance");
   assert.equal(glance.kind, "widget");
   assert.equal(glance.title, JSON.parse(file("chores/app.json")).pages[1].title);
 
-  await until("the forge's list reaching the copy", async () => (await ask(ada, "POST", "Chore('c1')/App.add", { title: "Bins" }, "chores_a1")).http === 200);
-  assert.equal((await ask(bob, "GET", "Chore('c1')", undefined, "chores_a1")).fields.title, "Bins", "a viewer reads");
-  assert.notEqual((await ask(bob, "POST", "Chore('c2')/App.add", { title: "Mine" }, "chores_a1")).http, 200, "and adds nothing");
-  assert.notEqual((await ask(person("p-eve"), "GET", "Chore('c1')", undefined, "chores_a1")).http, 200, "somebody outside the forge reads nothing");
-  for (const who of [ada, bob]) assert.notEqual((await ask(who, "GET", "Chore", undefined, "chores")).http, 200, "nobody has a role in the template itself");
+  await until("the forge's list reaching the copy", async () => (await ask(ada, "POST", "Chore('c1')/App.add", { title: "Bins" }, "a1/chores")).http === 200);
+  assert.equal((await ask(bob, "GET", "Chore('c1')", undefined, "a1/chores")).fields.title, "Bins", "a viewer reads");
+  assert.notEqual((await ask(bob, "POST", "Chore('c2')/App.add", { title: "Mine" }, "a1/chores")).http, 200, "and adds nothing");
+  assert.notEqual((await ask(person("p-eve"), "GET", "Chore('c1')", undefined, "a1/chores")).http, 200, "somebody outside the forge reads nothing");
 });
 
 test("two forges have a copy each, and what one keeps the other does not", async () => {
   await until("a second forge", async () => (await move(ada, "Forge", "b2", "found", { title: "Work", name: "Ada" })).http === 200);
   const now = await install("b2", "chores");
-  assert.deepEqual(now.apps, ["chores_b2"]);
-  assert.deepEqual((await forge("a1")).apps, ["chores_a1"]);
-  await until("the forge's list reaching the copy", async () => (await ask(ada, "POST", "Chore('w1')/App.add", { title: "Report" }, "chores_b2")).http === 200);
-  assert.equal((await ask(ada, "GET", "Chore('c1')", undefined, "chores_b2")).http, 404);
-  assert.equal((await ask(ada, "GET", "Chore('w1')", undefined, "chores_a1")).http, 404);
-  assert.notEqual((await ask(bob, "GET", "Chore('w1')", undefined, "chores_b2")).http, 200, "somebody of the other forge reads nothing here");
+  assert.deepEqual(now.apps, ["chores"]);
+  assert.deepEqual((await forge("a1")).apps, ["chores"]);
+  await until("the forge's list reaching the copy", async () => (await ask(ada, "POST", "Chore('w1')/App.add", { title: "Report" }, "b2/chores")).http === 200);
+  assert.equal((await ask(ada, "GET", "Chore('c1')", undefined, "b2/chores")).http, 404);
+  assert.equal((await ask(ada, "GET", "Chore('w1')", undefined, "a1/chores")).http, 404);
+  assert.notEqual((await ask(bob, "GET", "Chore('w1')", undefined, "b2/chores")).http, 200, "somebody of the other forge reads nothing here");
 });
 
 test("a copy's agent acts in every app only where the admin agreed, and it fills its slot only where nothing is there", async () => {
   const first = await install("a1", "helper", true);
-  assert.ok(first.apps.includes("helper_a1"));
-  assert.deepEqual(first.wide, ["helper_a1"]);
-  assert.deepEqual(first.slots, { ask: "helper_a1/ask" });
-  assert.equal(await pageOf("helper_a1", "ask"), file("helper/ask.html"));
+  assert.ok(first.apps.includes("helper"));
+  assert.deepEqual(first.wide, ["helper"]);
+  assert.deepEqual(first.slots, { ask: "helper/ask" });
+  assert.equal(await pageOf("a1/helper", "ask"), file("helper/ask.html"));
 
-  await move(ada, "Forge", "b2", "fill", { slot: "ask", with: "chores_b2/glance" });
+  await move(ada, "Forge", "b2", "fill", { slot: "ask", with: "chores/glance" });
   const second = await install("b2", "helper", false);
-  assert.ok(second.apps.includes("helper_b2"));
+  assert.ok(second.apps.includes("helper"));
   assert.deepEqual(second.wide, []);
-  assert.deepEqual(second.slots, { ask: "chores_b2/glance" });
+  assert.deepEqual(second.slots, { ask: "chores/glance" });
 });
 
 test("a want for what is no template is answered with nothing", async () => {
   const before = await automatons();
   for (const name of ["nope", "draft", "notes"]) {
     const now = await install("a1", name, true);
-    assert.deepEqual(now.apps.sort(), ["chores_a1", "helper_a1"]);
-    assert.deepEqual(now.wide, ["helper_a1"]);
+    assert.deepEqual(now.apps.sort(), ["chores", "helper"]);
+    assert.deepEqual(now.wide, ["helper"]);
   }
   assert.deepEqual(await automatons(), before);
 });
@@ -169,65 +176,71 @@ test("a want for what is no template is answered with nothing", async () => {
 test("asking again for what the forge has makes no other copy and changes nothing in the one it has", async () => {
   const before = await automatons();
   const now = await install("a1", "chores");
-  assert.deepEqual(now.apps.sort(), ["chores_a1", "helper_a1"]);
+  assert.deepEqual(now.apps.sort(), ["chores", "helper"]);
   assert.deepEqual(await automatons(), before);
-  assert.equal((await ask(ada, "GET", "Chore('c1')", undefined, "chores_a1")).fields.title, "Bins");
+  assert.equal((await ask(ada, "GET", "Chore('c1')", undefined, "a1/chores")).fields.title, "Bins");
 });
 
-test("a name that was taken and never built, as after a fall in the middle, becomes the copy", async () => {
-  const steward = stack.token({ subject: "molten-steward", roles: ["steward", "admin"] });
-  assert.equal((await move(steward, "Forge", "a1", "built", { app: "palette_a1" })).http, 200);
-  await until("the name being the forge's", async () => (await forge("a1")).apps.includes("palette_a1"));
-  const now = await install("a1", "palette");
-  assert.deepEqual(now.apps.sort(), ["chores_a1", "helper_a1", "palette_a1"]);
-  assert.equal(await pageOf("palette_a1", null), file("palette/page.html"));
-  await until("the forge's list reaching the copy", async () => (await ask(ada, "POST", "Theme('t1')/App.add", { title: "Moss", tokens: "{}" }, "palette_a1")).http === 200);
+test("a copy that is on the node and that its forge does not know of, as after a fall in the middle, becomes the copy", async () => {
+  await stack.stop();
+  await start({ steward: false });
+  assert.equal(await build("a1", file("palette/palette.blood"), "palette"), 200);
+  await move(ada, "Forge", "a1", "install", { template: "palette", wide: false });
+  await stack.stop();
+  await start();
+  const now = await until("the answer", async () => { const f = await forge("a1"); return "palette" in f.wanted ? null : f; });
+  assert.equal(now.trouble, "");
+  assert.deepEqual(now.apps.sort(), ["chores", "helper", "palette"]);
+  assert.equal(await pageOf("a1/palette", null), file("palette/page.html"));
+  await until("the forge's list reaching the copy", async () => (await ask(ada, "POST", "Theme('t1')/App.add", { title: "Moss", tokens: "{}" }, "a1/palette")).http === 200);
 });
 
 test("an app of the copy's name that somebody built is not taken for the copy", async () => {
-  // Built outside any forge, under the name a copy for b2 would have.
-  const built = await fetch(`${stack.url.node}/automatons`, { method: "POST", headers: { Authorization: `Bearer ${stack.builderToken()}`, "Idempotency-Key": code() }, body: file("chores/chores.blood").replace('name: "chores"', 'name: "palette_b2"') });
-  assert.equal(built.status, 200);
+  assert.equal(await build("b2", file("chores/chores.blood"), "palette"), 200);
+  await until("the app arriving", async () => (await forge("b2")).apps.includes("palette"));
   const before = await automatons();
   const now = await install("b2", "palette");
-  assert.ok(!now.apps.includes("palette_b2"));
-  assert.equal(now.adding, null);
+  assert.ok(now.trouble.length > 0);
   assert.deepEqual(await automatons(), before);
 });
 
-test("a name that an agent from outside took is the forge's app once the agent has built it, with the forge's people", async () => {
+test("what an agent builds in a forge is the forge's app by itself, with the forge's people, and of no other forge", async () => {
+  assert.equal(await build("a1", file("chores/chores.blood"), "errands"), 200);
+  await until("the forge having it", async () => (await forge("a1")).apps.includes("errands"));
+  assert.equal((await ask(ada, "POST", "Chore('e1')/App.add", { title: "Post office" }, "a1/errands")).http, 200, "once the forge says that it has the app, its people are in it");
+  assert.equal((await ask(bob, "GET", "Chore('e1')", undefined, "a1/errands")).fields.title, "Post office", "a viewer of the forge reads it");
+  assert.ok(!(await forge("b2")).apps.includes("errands"));
   // As the node sees an agent that came with a key for the whole forge: its person, and that it is an agent that builds.
-  const agent = stack.token({ subject: "p-ada", agent: "outside", agentKind: "builder" });
-  assert.equal((await move(agent, "Forge", "a1", "begin_app", { app: "errands" })).http, 200);
-  await until("the name being the forge's", async () => (await forge("a1")).apps.includes("errands"));
-  assert.notEqual((await ask(ada, "GET", "Chore", undefined, "errands")).http, 200, "there is no app of the name yet");
-  const built = await fetch(`${stack.url.node}/automatons`, { method: "POST", headers: { Authorization: `Bearer ${agent}`, "Idempotency-Key": code() }, body: file("chores/chores.blood").replace('name: "chores"', 'name: "errands"') });
-  assert.equal(built.status, 200);
-  await until("the forge's list reaching what the agent built", async () => (await ask(ada, "POST", "Chore('e1')/App.add", { title: "Post office" }, "errands")).http === 200);
-  assert.equal((await ask(bob, "GET", "Chore('e1')", undefined, "errands")).fields.title, "Post office", "a viewer of the forge reads it");
+  const agent = { "": stack.token({ subject: "p-ada", agent: "outside", agentKind: "builder" }) };
   assert.equal((await ask(agent, "GET", "Guide('building')")).fields.text, outsideGuide(), "and such an agent reads how apps are built here");
-  assert.equal((await move(ada, "Forge", "a1", "remove_app", { app: "errands" })).http, 200);
 });
 
-test("a name that no app on the node has is offered no longer, and an app that was deleted there leaves its forge", async () => {
-  assert.equal((await move(ada, "Forge", "a1", "offer", { app: "no_such_app" })).http, 200);
-  const told = await until("the forge saying that there is no such app", async () => { const now = await forge("a1"); return now.offered.includes("no_such_app") ? null : now; });
-  assert.equal(told.refused, "no_such_app");
-  assert.ok(told.refused_why.length > 0, "and it says why");
-  assert.ok(told.offered.includes("errands"), "an app that is there stays on offer");
+test("an app of a forge that has the name of Molten's own automaton is no app of the forge, and gives its people nothing of Molten's", async () => {
+  assert.equal(await build("a1", file("chores/chores.blood"), SYSTEM), 200);
+  assert.equal(await build("a1", file("chores/chores.blood"), "after"), 200);
+  await until("the next app arriving", async () => (await forge("a1")).apps.includes("after"));
+  assert.ok(!(await forge("a1")).apps.includes(SYSTEM));
+  const grants = await ask({ "": stack.token({ subject: "test", roles: ["system", "admin"] }) }, "GET", "grants");
+  assert.equal(grants.http, 200);
+  assert.ok(!grants.text.includes("Forge/a1"), "the forge's list was given to nothing of Molten's own");
+});
 
-  const agent = stack.token({ subject: "p-ada", agent: "outside", agentKind: "builder" });
-  await move(agent, "Forge", "a1", "begin_app", { app: "scrap" });
-  await until("the name being the forge's", async () => (await forge("a1")).apps.includes("scrap"));
-  const source = file("chores/chores.blood").replace('name: "chores"', 'name: "scrap"').replace("@temper.statement(", '@temper.statement("permit role(admin) on automaton delete")\n@temper.statement(');
-  assert.equal((await fetch(`${stack.url.node}/automatons`, { method: "POST", headers: { Authorization: `Bearer ${agent}`, "Idempotency-Key": code() }, body: source })).status, 200);
-  await until("the forge's list reaching it", async () => (await ask(ada, "GET", "Chore", undefined, "scrap")).http === 200);
-  assert.equal((await fetch(`${stack.url.node}/automatons/scrap`, { method: "DELETE", headers: { Authorization: `Bearer ${deployer()}`, "Idempotency-Key": code() } })).status, 200);
-  // The steward looks at a forge's lists when the forge changes.
-  await move(ada, "Forge", "a1", "prefer", { connection: "" });
+test("an app that an admin puts away is closed to the forge's people until it is brought back, with what it had", async () => {
+  const seen = async (who = bob) => (await ask(who, "GET", "Chore('e1')", undefined, "a1/errands")).http;
+  assert.equal((await move(ada, "Forge", "a1", "put_away", { app: "errands" })).http, 200);
+  await until("the app closing", async () => (await seen()) !== 200 && (await seen(ada)) !== 200);
+  await sleep(1000);
+  assert.ok(!(await forge("a1")).apps.includes("errands"), "it does not arrive again");
+  assert.equal((await move(ada, "Forge", "a1", "bring_back", { app: "errands" })).http, 200);
+  await until("the app opening", async () => (await seen()) === 200);
+});
+
+test("an app that was deleted at the node leaves its forge", async () => {
+  assert.equal(await build("a1", file("chores/chores.blood").replace("@temper.statement(", '@temper.statement("permit role(admin) on automaton delete")\n@temper.statement('), "scrap"), 200);
+  await until("the forge having it", async () => (await forge("a1")).apps.includes("scrap"));
+  assert.equal((await ask(deployer(), "DELETE", "", undefined, "a1/scrap")).http, 200);
   const after = await until("the deleted app leaving the forge", async () => { const now = await forge("a1"); return now.apps.includes("scrap") ? null : now; });
-  assert.ok(!after.offered.includes("scrap"));
-  assert.ok(after.apps.includes("chores_a1"), "and every other app stays");
+  assert.ok(after.apps.includes("chores"), "and every other app stays");
 });
 
 test("a start on what is there already makes and changes nothing", async () => {
@@ -249,14 +262,14 @@ test("a start on what is there already makes and changes nothing", async () => {
   assert.deepEqual((await forge("b2")).apps, before.b2.apps);
   assert.deepEqual((await forge("a1")).slots, before.a1.slots);
   assert.deepEqual((await read(person("p-ada"), "Template", "helper")).fields, before.listed);
-  assert.equal((await ask(person("p-ada"), "GET", "Chore('c1')", undefined, "chores_a1")).fields.title, "Bins");
-  assert.notEqual((await ask(person("p-bob"), "POST", "Chore('c3')/App.add", { title: "Mine" }, "chores_a1")).http, 200);
+  assert.equal((await ask(person("p-ada"), "GET", "Chore('c1')", undefined, "a1/chores")).fields.title, "Bins");
+  assert.notEqual((await ask(person("p-bob"), "POST", "Chore('c3')/App.add", { title: "Mine" }, "a1/chores")).http, 200);
 });
 
 test("when a template changes, a copy that is still the template's is brought along, and one that its forge changed is left", async () => {
   // In b2 somebody gave the copy a page of their own.
   const theirs = "<!doctype html><title>Ours</title><p>ours</p>";
-  assert.equal((await ask(deployer(), "POST", "surface", theirs, "helper_b2", "text/html; charset=utf-8")).http, 200);
+  assert.equal((await ask(deployer(), "POST", "surface", theirs, "b2/helper", "text/html; charset=utf-8")).http, 200);
   await stack.stop();
   writeFileSync(join(templates, "helper/helper.blood"), file("helper/helper.blood").replace('summary: "', 'summary: "Second. '));
   writeFileSync(join(templates, "helper/ask.html"), "<!doctype html><title>Ask</title><p>ask, second</p>");
@@ -265,35 +278,32 @@ test("when a template changes, a copy that is still the template's is brought al
   const before = await (async () => { await start(); await install("a1", "nope"); return automatons(); })();
 
   assert.equal((await read(person("p-ada"), "Template", "helper")).fields.summary, "Answers more.");
-  assert.equal(await pageOf("helper", "ask"), file("helper/ask.html"));
-  assert.equal(await pageOf("helper_a1", "ask"), file("helper/ask.html"));
-  assert.equal(await pageOf("helper_a1", null), file("helper/page.html"));
+  assert.equal(await pageOf("a1/helper", "ask"), file("helper/ask.html"));
+  assert.equal(await pageOf("a1/helper", null), file("helper/page.html"));
   const sourceOf = async (app) => (await ask(deployer(), "GET", "versions", undefined, app)).versions.at(-1).source;
-  assert.ok((await sourceOf("helper")).includes('summary: "Second. ') && (await sourceOf("helper_a1")).includes('summary: "Second. '), "the copy has the template's new source");
-  assert.equal(before.helper_a1.version, before.helper.version);
+  assert.equal(await sourceOf("a1/helper"), file("helper/helper.blood"), "the copy has the template's new source");
+  assert.equal(before["a1/helper"].version, 2);
 
-  assert.equal(await pageOf("helper_b2", null), theirs);
-  assert.notEqual(await pageOf("helper_b2", "ask"), file("helper/ask.html"));
-  assert.equal(before.helper_b2.version, 1);
+  assert.equal(await pageOf("b2/helper", null), theirs);
+  assert.notEqual(await pageOf("b2/helper", "ask"), file("helper/ask.html"));
+  assert.equal(before["b2/helper"].version, 1);
   // What a forge gets from now on is the template as it is now.
-  assert.equal(before.chores_a1.version, 1, "a template that did not change moves no copy");
+  assert.equal(before["a1/chores"].version, 1, "a template that did not change moves no copy");
 });
 
-test("a template that works with another one works, in a forge's copy, with that forge's copy of it, and is still brought along", async () => {
+test("a template that works with another one is made once the forge has that one, and is still brought along", async () => {
   await stack.stop();
   for (const name of ["requests", "lunch"]) cpSync(join(apps, name), join(templates, name), { recursive: true });
   await start();
+  const without = await install("a1", "lunch");
+  assert.ok(without.trouble.length > 0 && !without.apps.includes("lunch"), "the forge is told what is missing");
   await install("a1", "requests");
-  await install("a1", "lunch");
-  const sourceOf = async (app) => (await ask(deployer(), "GET", "versions", undefined, app)).versions.at(-1).source;
-  assert.match(await sourceOf("lunch_a1"), /automaton: "requests_a1"/, "the copy sends to the forge's own Requests");
-  assert.match(await sourceOf("lunch"), /automaton: "requests"/, "and the template to the template");
+  const now = await install("a1", "lunch");
+  assert.ok(now.trouble === "" && now.apps.includes("lunch"));
 
   await stack.stop();
   writeFileSync(join(templates, "lunch/lunch.blood"), file("lunch/lunch.blood").replace("2 to 8 places", "two to eight places"));
   await start();
   await install("a1", "nope");
-  const now = await sourceOf("lunch_a1");
-  assert.match(now, /two to eight places/, "the copy has the template's new source");
-  assert.match(now, /automaton: "requests_a1"/, "and still sends to its forge's Requests");
+  assert.equal((await ask(deployer(), "GET", "versions", undefined, "a1/lunch")).versions.at(-1).source, file("lunch/lunch.blood"), "the copy has the template's new source");
 });

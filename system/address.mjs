@@ -1,0 +1,28 @@
+// Where things are, for every part of Molten that asks the node or the gateway for something.
+//
+// An app's address at the node is `<tenant>/<name>`. A forge is a tenant, whose name is the forge's id, so an app of a
+// forge is `<forge>/<name>` and has the name alone in its own forge. What an install has one of is in the tenant
+// `system`, which is Molten's own automaton (`molten.blood`) and nothing else.
+
+/** The tenant of what an install has one of. No forge has this id. */
+export const SYSTEM_TENANT = "system";
+/** The name of Molten's own automaton there. */
+export const SYSTEM = "molten_system";
+
+/** What a forge's id has to be, since it is the name of its tenant. */
+export const isForgeId = (id) => /^[a-z0-9][a-z0-9_-]{0,63}$/.test(id) && id !== SYSTEM_TENANT;
+
+/** The tenant an app is in, for something said about `app` in `forge`: Molten's own automaton is in no forge. */
+export const tenantOf = (forge, app) => (app === SYSTEM ? SYSTEM_TENANT : forge);
+
+/** An app at the node, at the gateway's API, and where the gateway has its pages (`ui/`, `pages/<page>`) and sockets (`ws/...`). */
+export const atNode = (forge, app) => `/tenants/${tenantOf(forge, app)}/automatons/${app}`;
+export const atGateway = (forge, app) => `/api/tenants/${tenantOf(forge, app)}/automatons/${app}`;
+export const atPages = (forge, app) => `/tenants/${tenantOf(forge, app)}/apps/${app}`;
+
+/** Molten's own automaton, at the node and at the gateway. */
+export const OWN_AT_NODE = atNode("", SYSTEM);
+export const OWN_AT_GATEWAY = atGateway("", SYSTEM);
+
+/** The list of a forge's people, as a grant to an app names it (`{ "listed": ... }`). */
+export const peopleOf = (forge) => `${SYSTEM_TENANT}/${SYSTEM}/Forge/${forge}.members`;

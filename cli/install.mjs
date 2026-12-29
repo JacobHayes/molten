@@ -13,13 +13,12 @@ import { existsSync, lstatSync, mkdirSync, readFileSync, renameSync, writeFileSy
 import { homedir } from "node:os";
 import { basename, delimiter, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { OWN_AT_NODE, SYSTEM_TENANT } from "../system/address.mjs";
 
 /** The checkout this file is in, whose code every command runs. */
 export const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 export const ISSUER = "molten";
 export const AUDIENCE = "records";
-/** The name of Molten's own automaton. */
-export const SYSTEM = "molten_system";
 export const DEFAULT_PORT = 18030;
 /** The systemd user unit that `deploy/molten.service` is. */
 export const UNIT = "molten";
@@ -202,9 +201,13 @@ export function agentsAt({ port, listen = "127.0.0.1", url, mcp }) {
 
 // ---- Talking to it
 
-/** A token signed with a gateway's key. Whoever holds the key may say anything, so this stays on this machine. */
-export function mint(key, { subject, roles = [], agent, agentKind, audience = AUDIENCE, ttl = 300 }) {
-  const args = ["token", "--issuer", ISSUER, "--audience", audience, "--subject", subject, "--ttl-secs", String(ttl)];
+/**
+ * A token signed with a gateway's key. Whoever holds the key may say anything, so this stays on this machine. It is of
+ * one tenant: a forge, or, if none is named, the one of what the install has for everyone. Its roles count there alone,
+ * and those of the node's installers (scripts/dev.mjs) in every forge.
+ */
+export function mint(key, { subject, tenant = SYSTEM_TENANT, roles = [], agent, agentKind, audience = AUDIENCE, ttl = 300 }) {
+  const args = ["token", "--issuer", ISSUER, "--audience", audience, "--subject", subject, "--tenant", tenant, "--ttl-secs", String(ttl)];
   for (const role of roles) args.push("--role", role);
   if (agent) args.push("--agent", agent);
   if (agentKind) args.push("--agent-kind", agentKind);
@@ -228,7 +231,7 @@ export async function call(base, token, method, path, body) {
 /** The record of who owns an install that runs: `{ status, owner, setup_code }`, with the token it was read with. */
 export async function ownership(install) {
   const system = mint(keyOf(install), { subject: "molten-setup", roles: ["system"], ttl: 60 });
-  const said = await call(install.at.node, system, "GET", `/automatons/${SYSTEM}/Install('main')`).catch(() => null);
+  const said = await call(install.at.node, system, "GET", `${OWN_AT_NODE}/Install('main')`).catch(() => null);
   if (!said) throw new Trouble(`Molten is not running at ${install.at.node}, where ${install.data} was last served. Start it first (\`molten serve\`)`);
   if (said.status === 401) throw new Trouble(`what runs at ${install.at.node} is not the Molten of ${install.data}. Name the data folder of the one you mean with --data`);
   if (said.status !== 200) throw new Trouble(`the install was not read: ${said.body?.why ?? said.status}`);
@@ -239,7 +242,7 @@ export async function ownership(install) {
 export async function nameOf(install, who) {
   // Of the roles that Molten's own programs have, it is the runner's that reads names.
   const runner = mint(keyOf(install), { subject: "molten-setup", roles: ["runner"], ttl: 60 });
-  const forges = await call(install.at.node, runner, "GET", `/automatons/${SYSTEM}/tdata/Forge?$top=500`).catch(() => null);
+  const forges = await call(install.at.node, runner, "GET", `${OWN_AT_NODE}/tdata/Forge?$top=500`).catch(() => null);
   return forges?.body?.rows?.map((row) => row.fields.names?.[who]).find(Boolean) ?? null;
 }
 

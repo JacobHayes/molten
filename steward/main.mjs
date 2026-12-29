@@ -1,7 +1,6 @@
 // Runs the steward as a process of its own:
 //
 //   MOLTEN_NODE           the node's address
-//   MOLTEN_SYSTEM         the name of Molten's own automaton
 //   MOLTEN_STEWARD_TOKEN  the file its token is kept fresh in
 //   MOLTEN_COURIER_TOKEN  the file the courier's token is kept fresh in. Without it no outcome is carried
 //   MOLTEN_TEMPLATES      the folder of the apps that forges can have copies of
@@ -17,7 +16,6 @@ const need = (name) => process.env[name] ?? (() => { throw new Error(`${name} is
 const built = join(dirname(fileURLToPath(import.meta.url)), "../.molten/kernel/current");
 const steward = await startSteward({
   node: need("MOLTEN_NODE"),
-  system: need("MOLTEN_SYSTEM"),
   token: () => readFileSync(need("MOLTEN_STEWARD_TOKEN"), "utf8").trim(),
   templates: need("MOLTEN_TEMPLATES"),
   kernel: process.env.MOLTEN_KERNEL ?? (existsSync(built) ? readFileSync(built, "utf8").trim() : ""),

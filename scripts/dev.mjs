@@ -42,8 +42,9 @@ import { chmodSync, cpSync, existsSync, fstatSync, mkdirSync, openSync, readFile
 import { createServer } from "node:net";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { agentsAt, AUDIENCE, call, DEFAULT_PORT, defaultData, ISSUER, kernel, mint, release, root, SYSTEM } from "../cli/install.mjs";
+import { agentsAt, AUDIENCE, call, DEFAULT_PORT, defaultData, ISSUER, kernel, mint, release, root } from "../cli/install.mjs";
 import { offerBinaries } from "../cli/offer.mjs";
+import { OWN_AT_NODE, SYSTEM, SYSTEM_TENANT } from "../system/address.mjs";
 import { buildShell } from "./shell.mjs";
 
 export { SYSTEM };
@@ -153,23 +154,28 @@ export async function startStack({
       "temper-blood-gateway", "serve",
       "--temper", url.node, "--issuer", ISSUER, "--audience", AUDIENCE, "--listen", `${listen}:${port}`,
       "--pubkey-out", pubkeyFile,
-      "--dynamic", "--sandbox-pages", "--ui", `molten=${shell}`,
+      // The shell is served as `molten`, which is Molten's own automaton. The rules below call it that too.
+      "--dynamic", "--sandbox-pages", "--app", `molten=${SYSTEM_TENANT}/${SYSTEM}`, "--ui", `molten=${shell}`,
       "--sessions", "--own-role", "system",
-      "--roles-from", `${SYSTEM}/App=forge,Forge,members`, "--building-field", "building",
-      "--agent-key", `${SYSTEM}/AgentKey=who`,
-      // A key for a whole forge: good once an admin approved it, for what the forge reaches at each request.
-      "--agent-key-wide", "wide,approved_by,reach",
+      // Who is in a tenant: a forge is one, and its record has the tenant's name for its id.
+      "--roles-from", "molten/Forge=members",
+      "--agent-key", "molten/AgentKey=who",
+      // A key for a whole forge: good once an admin approved it, for every app of the forge and for building more.
+      "--agent-key-wide", "wide,approved_by",
       // What a person may say their own key's agent is: one that builds, or a program of an app that works elsewhere.
       "--agent-key-kinds", "builder,worker",
-      "--device-link", `${SYSTEM}/DeviceLink=redeem,who`,
+      "--device-link", "molten/DeviceLink=redeem,who",
       "--runner", RUNNER,
     ], { TEMPER_GATEWAY_KEY_HEX: key });
     await until("the gateway", async () => readFileSync(pubkeyFile, "utf8").trim().length === 130);
 
     run("node", [
       "temper-blood", "serve", "--node", "molten", "--port", String(port + 1), "--data", dataDir,
-      // Who deploys a new app: an agent of your own with `molten token`, the runner's agent when it works for an
-      // editor or an admin of a forge, and the steward, which copies templates in.
+      // Who acts in every forge, with the roles their tokens say: the gateway and the setup, and the steward, the
+      // courier and the runner, which work in the forges' apps as far as each app lets their role.
+      "--installers", "role(system),role(steward),role(courier),role(runner)",
+      // Who deploys a new app: an agent of your own with `molten token`, an agent that works for an editor or an admin
+      // of a forge, in that forge alone, and the steward, which copies templates in.
       "--creators", "role(system),agent_kind(builder),role(steward)",
       ...nodeFlags,
     ], {
@@ -185,7 +191,6 @@ export async function startStack({
 
     const system = token({ subject: "molten-setup", roles: ["system"], ttl: 120 });
     await deploySystem(url.node, system);
-    await carryOver(url.node, system);
     const code = await setupCode(url.node, system);
     const ownerLink = code ? `${process.env.MOLTEN_URL ?? url.gateway}/apps/molten/ui/#claim=${code}` : null;
     // Nothing that runs beside the node holds the key. Each has tokens that last ten minutes and are written anew
@@ -202,8 +207,8 @@ export async function startStack({
     const steward = hold("steward");
     const runner = hold("runner");
     const renew = () => {
-      // The steward gives each app of a forge the grant that makes the forge's people its people, which takes a
-      // role that the app lets give grants.
+      // The steward deploys to the forges and gives each app the grant that makes the forge's people its people,
+      // which an app lets its admins do.
       steward.write("own.token", token({ subject: STEWARD, roles: ["steward", "admin"], ttl: 600 }));
       // The courier tells apps how what they asked of another app ended, and holds nothing but the role that
       // such apps let make that one move.
@@ -217,12 +222,12 @@ export async function startStack({
     stop = async () => { clearInterval(renewing); await stopStack(); };
     if (withSteward) {
       run("steward", ["node", join(root, "steward/main.mjs")], {
-        MOLTEN_NODE: url.node, MOLTEN_SYSTEM: SYSTEM, MOLTEN_STEWARD_TOKEN: join(steward.dir, "own.token"), MOLTEN_COURIER_TOKEN: join(steward.dir, "courier.token"), MOLTEN_TEMPLATES: templates,
+        MOLTEN_NODE: url.node, MOLTEN_STEWARD_TOKEN: join(steward.dir, "own.token"), MOLTEN_COURIER_TOKEN: join(steward.dir, "courier.token"), MOLTEN_TEMPLATES: templates,
       });
     }
     if (harness !== "none") {
       run("runner", ["node", join(root, "runner/main.mjs")], {
-        MOLTEN_GATEWAY: url.gateway, MOLTEN_MCP: url.mcp, MOLTEN_MCP_URL: agentsAt({ port, listen, url: process.env.MOLTEN_URL, mcp: process.env.MOLTEN_MCP_URL }), MOLTEN_RUNNER_PORT: String(port + 3), MOLTEN_SYSTEM: SYSTEM,
+        MOLTEN_GATEWAY: url.gateway, MOLTEN_MCP: url.mcp, MOLTEN_MCP_URL: agentsAt({ port, listen, url: process.env.MOLTEN_URL, mcp: process.env.MOLTEN_MCP_URL }), MOLTEN_RUNNER_PORT: String(port + 3),
         MOLTEN_RUNNER_TOKENS: runner.dir, MOLTEN_RUNNER_KEY: join(runner.dir, "sealing.key"), MOLTEN_HARNESS: resolve(harness),
       });
       await until("the runner", async () => (await fetch(`http://127.0.0.1:${port + 3}/`)).status === 404);
@@ -230,10 +235,10 @@ export async function startStack({
     // What comes due in a forge's automations is done whether anybody has Molten open or not.
     if (tender) {
       run("tender", ["node", join(root, "apps/automations/tender.mjs")], {
-        MOLTEN_GATEWAY: url.gateway, MOLTEN_SYSTEM: SYSTEM, MOLTEN_RUNNER_TOKENS: runner.dir, ...(tender.every ? { MOLTEN_TENDER_EVERY: String(tender.every) } : {}),
+        MOLTEN_GATEWAY: url.gateway, MOLTEN_RUNNER_TOKENS: runner.dir, ...(tender.every ? { MOLTEN_TENDER_EVERY: String(tender.every) } : {}),
       });
     }
-    return { url, ownerLink, token, processes, logFrom, kernel: commit, offering, stop: () => stop(), system: SYSTEM, builderToken: () => token({ subject: "builder", agent: "builder", agentKind: "builder", roles: ["admin"], ttl: 3600 }) };
+    return { url, ownerLink, token, processes, logFrom, kernel: commit, offering, stop: () => stop(), builderToken: (forge) => token({ subject: "builder", tenant: forge, agent: "builder", agentKind: "builder", roles: ["admin"], ttl: 3600 }) };
   } catch (error) {
     await stop();
     throw error;
@@ -244,66 +249,24 @@ export async function startStack({
 async function deploySystem(node, system) {
   const source = readFileSync(join(root, "system/molten.blood"), "utf8");
   const status = await call(node, system, "GET", "/status");
-  const running = status.body.automatons.find((a) => a.name === SYSTEM);
+  const running = status.body.automatons.find((a) => a.tenant === SYSTEM_TENANT && a.name === SYSTEM);
   let answer;
   if (!running) {
-    answer = await call(node, system, "POST", "/automatons", source);
+    answer = await call(node, system, "POST", `/tenants/${SYSTEM_TENANT}/automatons`, source);
   } else {
-    const versions = await call(node, system, "GET", `/automatons/${SYSTEM}/versions`);
+    const versions = await call(node, system, "GET", `${OWN_AT_NODE}/versions`);
     if (versions.body.versions.at(-1).source === source) return;
-    answer = await call(node, system, "POST", `/automatons/${SYSTEM}/evolve`, { base_version: running.version, source });
+    answer = await call(node, system, "POST", `${OWN_AT_NODE}/evolve`, { base_version: running.version, source });
   }
   if (answer.status !== 200) throw new Error(`the node refused system/molten.blood: ${JSON.stringify(answer.body)}`);
 }
 
-/**
- * An install from before forges kept its records in an automaton called `molten`, whose record types the node
- * renames for nobody. So who owns the install, and each place with its people and the names of its apps, are
- * brought over into forges of the same ids, and the old automaton is retired. What people asked the agent,
- * invites, device links and agents' keys stay behind. Every step may be made again after a start that fell.
- */
-async function carryOver(node, system) {
-  const old = "molten";
-  const status = await call(node, system, "GET", "/status");
-  const running = status.body.automatons.find((a) => a.name === old);
-  if (!running) return;
-  const fine = (answer, what) => { if (answer.status !== 200) throw new Error(`bringing the install over: ${what}: ${JSON.stringify(answer.body)}`); return answer.body; };
-  // The old policy let nobody read every place or retire the automaton. Its next version lets the service.
-  const versions = fine(await call(node, system, "GET", `/automatons/${old}/versions`), "the old source was not read");
-  const was = versions.versions.at(-1).source;
-  const lets = '@temper.statement("permit role(system) on Place read *")\n@temper.statement("permit role(system) on automaton delete")\n';
-  if (!was.includes(lets)) {
-    const first = was.indexOf("@temper.statement(");
-    fine(await call(node, system, "POST", `/automatons/${old}/evolve`, { base_version: running.version, source: was.slice(0, first) + lets + was.slice(first) }), "the old automaton did not take its last version");
-  }
-  const made = (answer) => answer.status === 200 || answer.status === 409;
-  const install = await call(node, system, "GET", `/automatons/${old}/Install('main')`);
-  if (install.status === 200 && install.body.fields.status === "Claimed") {
-    const kept = await call(node, system, "GET", `/automatons/${SYSTEM}/Install('main')`);
-    if (kept.status !== 200) fine(await call(node, system, "POST", `/automatons/${SYSTEM}/Install('main')/App.restore`, { owner: install.body.fields.owner }), "the owner was not kept");
-  }
-  let page = "Place?$top=500";
-  while (page) {
-    const said = fine(await call(node, system, "GET", `/automatons/${old}/tdata/${page}`), "the places were not read");
-    for (const place of said.rows) {
-      const { title, members, names, apps = [], offered = [] } = place.fields;
-      const at = `/automatons/${SYSTEM}/Forge('${encodeURIComponent(place.id)}')`;
-      if ((await call(node, system, "GET", at)).status === 200) continue;
-      const carried = await call(node, system, "POST", `${at}/App.carry`, { title, members, names, offered: [...new Set([...apps, ...offered])] });
-      if (!made(carried)) fine(carried, `${title} was not brought over`);
-    }
-    page = said.next ? `Place${said.next}&$top=500` : null;
-  }
-  fine(await call(node, system, "DELETE", `/automatons/${old}`), "the old automaton was not retired");
-  console.error("molten: brought the install over from places to forges");
-}
-
 /** The setup code of an install that nobody owns yet, made now if there is none. Null once it has an owner. */
 async function setupCode(node, system) {
-  const install = await call(node, system, "GET", `/automatons/${SYSTEM}/Install('main')`);
+  const install = await call(node, system, "GET", `${OWN_AT_NODE}/Install('main')`);
   if (install.status === 200) return install.body.fields.status === "Unclaimed" ? install.body.fields.setup_code : null;
   const code = randomBytes(16).toString("hex");
-  const made = await call(node, system, "POST", `/automatons/${SYSTEM}/Install('main')/App.prepare`, { setup_code: code });
+  const made = await call(node, system, "POST", `${OWN_AT_NODE}/Install('main')/App.prepare`, { setup_code: code });
   if (made.status !== 200) throw new Error(`the node did not prepare the install: ${JSON.stringify(made.body)}`);
   return code;
 }

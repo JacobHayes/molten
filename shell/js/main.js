@@ -212,9 +212,16 @@ function currentForge(r) {
 
 // ---- Screens for one thing
 
+/** In the Molten app, the way to its list of servers. The app leaves `moltenApp` in this window: docs/client.md. */
+function serversButton() {
+  if (!window.moltenApp) return null;
+  window.moltenApp.placed();
+  return h("button", { type: "button", "data-servers": true, onclick: () => window.moltenApp.servers() }, "Servers");
+}
+
 function single(title, lead, ...kids) {
   return [
-    h("header", { class: "bar" }, mark(), h("span", { class: "grow" }), saying.button()),
+    h("header", { class: "bar" }, mark(), h("span", { class: "grow" }), serversButton(), saying.button()),
     h("main", { class: "card-screen panel" }, h("h2", null, title), lead && h("p", { class: "quiet" }, lead), state.notice && h("p", { class: "error", role: "alert" }, state.notice), kids),
   ];
 }
@@ -840,7 +847,8 @@ function meMenu(forge, inApp = false) {
       h("nav", { class: "ways" },
         h("a", { class: "button", href: at(forge, SETTINGS) }, "Settings"),
         h("a", { class: "button", href: at(forge, FEEDBACK) }, "Feedback", saying.waiting() > 0 && ` (${saying.waiting()})`),
-        isAdmin(forge) && h("a", { class: "button", href: at(forge, MANAGE) }, "Manage this forge")),
+        isAdmin(forge) && h("a", { class: "button", href: at(forge, MANAGE) }, "Manage this forge"),
+        serversButton()),
       form(({ name: next }) => sys.move("Forge", forge.id, "rename", { name: next }),
         h("div", { class: "row" }, h("label", { class: "grow" }, "Your name here", h("input", { name: "name", required: true, maxlength: 40, value: name })), h("button", null, "Save"))),
       myLook(forge),

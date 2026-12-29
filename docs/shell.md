@@ -21,6 +21,8 @@ So the shell keeps only what a page could not be trusted with, and what has to b
 - **The go-to list** (the button on every bar, Ctrl or Cmd with K): the forge's apps, pages and the shell's own
   screens to type in and go to. It takes a theme's name too: Enter puts that theme on for the person, where they
   are.
+- **Servers**, in the Molten app only ([client.md](client.md)): the way to its list of servers, in the menu behind your
+  name and on the screens from before there is one.
 - **Feedback** (the button on every bar, Ctrl or Cmd with /, and the list at `#/f/<forge>/-/feedback`): what a
   person has to say about what they see, with where they were. See [feedback.md](feedback.md).
 - **The screen of somebody who is in no forge.** It says which of three things happened: they left the forge they

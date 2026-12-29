@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>Molten</title>
+<link rel="stylesheet" href="servers.css">
+<script type="module" src="servers.js"></script>
+</head>
+<body>
+<main>
+  <h1><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2c4.6 5.9 8 9.700 8 14a8 8 0 0 1-16 0c0-4.300 3.400-8.100 8-14z" fill="currentColor"/></svg>Servers</h1>
+  <p id="said" role="status" hidden></p>
+  <ul id="servers"></ul>
+  <form id="add">
+    <label for="typed">Add a server</label>
+    <p id="how" class="quiet">Its address, or an invite or sign-in link you were given.</p>
+    <div class="row">
+      <input id="typed" name="typed" required autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="molten.example.com" aria-describedby="how">
+      <button>Add</button>
+    </div>
+  </form>
+</main>
+</body>
+</html>

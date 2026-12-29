@@ -1,0 +1,7 @@
+{
+  "identifier": "servers",
+  "description": "The client's own servers screen, and nothing that comes from a server: there is no `remote` here, and there must never be.",
+  "windows": ["main"],
+  "local": true,
+  "permissions": ["allow-start", "allow-servers", "allow-add", "allow-open", "allow-remove"]
+}

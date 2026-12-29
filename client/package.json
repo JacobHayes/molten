@@ -1,0 +1,12 @@
+{
+  "name": "molten-client",
+  "private": true,
+  "license": "Apache-2.0",
+  "scripts": {
+    "icons": "tauri icon ../shell/icon.svg -o icons",
+    "tauri": "tauri"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.13.1"
+  }
+}

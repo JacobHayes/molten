@@ -163,9 +163,9 @@ const nameIn = (source) => {
  * `tokens.own()` is the runner's token for Molten's own records, and `tokens.agents()` the one it asks the gateway
  * for agents' tokens with. `harness` is `runner/harness/index.mjs` or something that stands in for it, `sealing`
  * the runner's key, `allow` the kinds of connection that are on besides the harness's defaults, `refused` a folder
- * that every source the node refuses is written to. `openai` and `signInPort` are for `signins.mjs`.
+ * that every source the node refuses is written to, `outbound` what `outbound.mjs` makes, and `reaches` gives the list it goes by. `openai` and `signInPort` are for `signins.mjs`.
  */
-export async function startRunner({ gateway, mcp, port, tokens, harness, sealing, tools = mcp, allow = [], localProviders = false, openai, signInPort, refused = "", log = () => {} }) {
+export async function startRunner({ gateway, mcp, port, tokens, harness, sealing, tools = mcp, allow = [], outbound, openai, signInPort, refused = "", reaches = () => "", log = () => {} }) {
   const stopping = new AbortController();
   const gates = new Map(); // secret -> run context
   const threads = new Map(); // "forge/app/thread" -> Map<run id, row>
@@ -851,7 +851,7 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
 
   /** What the harness takes for a connection, signed in where it is one of those. */
   async function ready(row) {
-    const opened = await open(row, { unseal: sealing.unseal, allowed, local: localProviders });
+    const opened = await open(row, { unseal: sealing.unseal, allowed, outbound });
     return signsIn(row) ? signIns.ready(row, opened) : opened;
   }
   /** The same for one that is about to answer: it needs a model, its own or the one that was found when it was tried. */
@@ -917,15 +917,23 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
     }
   }
 
-  // Which agent programs are on this machine, now and as that changes. One that is not switched on here is said to be that.
-  if (harness.hostPrograms) (async () => {
-    let told = "";
+  /** Say something about this machine on the runner's own record, now and whenever it is another. */
+  async function keepSaying(move, input, look, every = LOOK_MS) {
+    let told = null;
     while (!stopping.signal.aborted) {
-      const programs = JSON.stringify(harness.hostPrograms().map((one) => ({ ...one, on: allowed.has(one.kind) })));
-      if (programs !== told) await molten("POST", "Service('runner')/App.look_around", { programs }).then(() => { told = programs; }, (error) => log(`the runner could not say which programs are here: ${error.message}`));
-      await new Promise((done) => setTimeout(done, told === programs ? LOOK_MS : 2000).unref());
+      let now = null;
+      try {
+        now = look();
+        if (now !== told) { await molten("POST", `Service('runner')/App.${move}`, { [input]: now }); told = now; }
+      } catch (error) { log(`the runner could not say its ${input}: ${error.message}`); }
+      await new Promise((done) => setTimeout(done, told === now ? every : 2000).unref());
     }
-  })();
+  }
+
+  // Which agent programs are on this machine, now and as that changes. One that is not switched on here is said to be that.
+  if (harness.hostPrograms) keepSaying("look_around", "programs", () => JSON.stringify(harness.hostPrograms().map((one) => ({ ...one, on: allowed.has(one.kind) }))));
+  // What may be reached besides the public internet, without what is written beside it, as the owner's Settings show it.
+  keepSaying("say_reach", "reaches", () => reaches().split("\n").map((line) => line.split("#")[0].trim().replace(/\s+/, " ")).filter(Boolean).join("\n").slice(0, 8000), 2000);
 
   // What a browser seals secrets to, and the kinds of connection there are here.
   (async () => {

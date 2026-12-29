@@ -45,7 +45,7 @@ export default {
   async decide({ connection, state, questions, model = DEFAULT_MODEL, signal }) {
     const base = String(connection.baseUrl ?? "").replace(/\/+$/, "");
     if (!base) throw new Error("this connection has no base address to ask for decisions at");
-    const response = await fetch(`${base}/decisions`, {
+    const response = await (connection.fetch ?? fetch)(`${base}/decisions`, {
       method: "POST",
       redirect: "error",
       headers: { "Content-Type": "application/json", ...(connection.secret ? { Authorization: `Bearer ${connection.secret}` } : {}), ...connection.headers },

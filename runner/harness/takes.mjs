@@ -95,7 +95,7 @@ const ASKING_MS = 5_000;
 const KEPT_MS = 60 * 60 * 1000;
 
 /** Ask a provider what a model takes: `{ image, pdf, audio, video, as }`, each only where it says, or null. */
-async function discover({ api, baseUrl, headers }, model, signal) {
+async function discover({ api, baseUrl, headers, fetch = globalThis.fetch }, model, signal) {
   const until = AbortSignal.any([AbortSignal.timeout(ASKING_MS), ...(signal ? [signal] : [])]);
   const ask = async (address, body) => {
     try {

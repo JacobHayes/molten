@@ -25,10 +25,10 @@ const TURNED_DOWN = new Set([400, 404, 413, 415, 422]);
 const turnedDown = (error) => TURNED_DOWN.has(error?.status) || ((!error?.status || error.status >= 500) && aboutFiles(error?.message));
 
 /**
- * Add a wire API. `stream({ baseUrl, headers, model, system, messages, tools, signal, onEvent, ...options })`
+ * Add a wire API. `stream({ baseUrl, headers, model, system, messages, tools, signal, fetch, onEvent, ...options })`
  * makes one request, calls `onEvent` with `{ type: "text" | "thought", text }` as the answer comes, and gives
  * `{ text, toolCalls: [{ id, name, input }], stopReason, usage: { inputTokens, outputTokens }, raw }`. It throws
- * when the provider fails. `messages` are `{ role: "user", text, parts }` (`parts`, where
+ * when the provider fails. It sends with the `fetch` it is given, which goes only where a request may go. `messages` are `{ role: "user", text, parts }` (`parts`, where
  * files came with it, is the list that `partsOf` in `files.mjs` gives, `text` included), `{ role: "assistant", text, raw }` (`raw`
  * is what this adapter gave before) and `{ role: "tool", id, name, text, images: [{ mime, data }], isError }`. `defaults` may hold
  * `baseUrl` and `headers(secret)`. What of files goes in as it is, `takes.mjs` says: a wire that is not in its table
@@ -51,6 +51,7 @@ export function providerOf(connection, secret = connection.secret) {
   return {
     stream: wire.stream,
     api: connection.api,
+    fetch: connection.fetch ?? fetch,
     set: connection.takes,
     baseUrl,
     headers: { ...sign(secret ?? ""), ...connection.headers },
@@ -62,7 +63,7 @@ export function providerOf(connection, secret = connection.secret) {
 
 /** The models a provider lists, as `[{ id, name }]`. */
 export async function listModels(provider, signal) {
-  const response = await fetch(`${provider.baseUrl}/models`, { headers: provider.headers, redirect: "error", signal });
+  const response = await (provider.fetch ?? fetch)(`${provider.baseUrl}/models`, { headers: provider.headers, redirect: "error", signal });
   if (!response.ok) throw await failure(response, provider.baseUrl);
   const said = await response.json();
   // The ChatGPT plan route lists `models` by `slug`, and marks those that are meant to be shown.
@@ -130,7 +131,7 @@ export async function runNative(provider, { system = "", prompt, files = [], his
     const messages = [...history.map((h) => ({ role: h.role, text: h.text })), { role: "user", text: prompt, files }];
     for (let turn = 0; turn < provider.maxTurns; turn++) {
       const said = await ask({
-        baseUrl: provider.baseUrl, headers: provider.headers, model: model ?? provider.model, system, messages, tools, signal, ...provider.options,
+        baseUrl: provider.baseUrl, headers: provider.headers, model: model ?? provider.model, system, messages, tools, signal, fetch: provider.fetch, ...provider.options,
         onEvent: (event) => { if (event.type === "text") text += event.text; emit(event); },
       });
       for (const note of written?.notes?.splice(0) ?? []) emit({ type: "note", text: note });

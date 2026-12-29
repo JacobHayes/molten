@@ -6,7 +6,7 @@
 // `data-status` on a run, `data-outcome` on a step, and `role="status"` on what it says when no provider is
 // connected. What else that app does is checked by its own `apps/agent/e2e.mjs`.
 import { randomBytes } from "node:crypto";
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
@@ -14,6 +14,7 @@ import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { chromium } from "playwright";
+import { OUTBOUND } from "../cli/install.mjs";
 import { startStack } from "../scripts/dev.mjs";
 import { atNode, OWN_AT_NODE } from "../system/address.mjs";
 
@@ -32,9 +33,10 @@ const listening = (port) => new Promise((done) => {
  * A stack on `port` and the three after it, with the stand-in for the model, and a browser. Says so if something
  * listens there already, since the stack would otherwise start half and fail somewhere less clear. `templates`
  * are folders that the catalog offers besides the apps that come with Molten, each as `apps/<name>` is, and
- * `harness` is another stand-in for the model than `stub-harness.mjs`.
+ * `harness` is another stand-in for the model than `stub-harness.mjs`. `reaches` are addresses that this stack lists as ones
+ * its apps and model connections may reach, for a stand-in on this machine.
  */
-export async function start(port, { templates = [], harness = join(here, "stub-harness.mjs") } = {}) {
+export async function start(port, { templates = [], harness = join(here, "stub-harness.mjs"), reaches = [] } = {}) {
   for (let p = port; p < port + 4; p++) if (await listening(p)) throw new Error(`something listens on 127.0.0.1:${p} already, and this needs ${port} to ${port + 3}`);
   const dir = mkdtempSync(join(tmpdir(), "molten-e2e-"));
   let stack, browser;
@@ -50,6 +52,8 @@ export async function start(port, { templates = [], harness = join(here, "stub-h
     const offered = join(dir, "templates");
     cpSync(join(root, "apps"), offered, { recursive: true });
     for (const folder of templates) cpSync(folder, join(offered, basename(folder)), { recursive: true });
+    mkdirSync(join(dir, "data"), { mode: 0o700 });
+    writeFileSync(join(dir, "data", OUTBOUND), reaches.map((address) => `${address}\n`).join(""));
     stack = await startStack({ dataDir: join(dir, "data"), port, harness, templates: offered });
     browser = await chromium.launch();
   } catch (error) {

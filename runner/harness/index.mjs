@@ -1,6 +1,6 @@
 // The harness: one way to have a model answer a prompt with Molten's tools, whichever model or agent it is.
 //
-// A connection is plain data, `{ kind, ...settings, secret }`. `createBackend(connection).run(...)` runs one
+// A connection is plain data, `{ kind, ...settings, secret }`, and for a provider also `fetch`, which sends what goes there. `createBackend(connection).run(...)` runs one
 // prompt and reports what happens as events in the words of ACP's `session/update`:
 //
 //   { type: "text", text, message? }   { type: "thought", text }      (`message`: which message of the agent's, where it says)
@@ -158,7 +158,7 @@ export async function checkConnection(connection) {
     if (!key || !connection.model || connection.auth === "openai-chatgpt") return found;
     const asking = AbortSignal.timeout(PROBE_MS);
     try {
-      await provider.stream({ baseUrl: provider.baseUrl, headers: provider.headers, model: provider.model, system: "", messages: [{ role: "user", text: "Say ok." }], tools: [], signal: asking, ...provider.options, onEvent: () => {} });
+      await provider.stream({ baseUrl: provider.baseUrl, headers: provider.headers, model: provider.model, system: "", messages: [{ role: "user", text: "Say ok." }], tools: [], signal: asking, fetch: provider.fetch, ...provider.options, onEvent: () => {} });
     } catch (error) {
       // Only what the provider itself said counts: no answer in time, or one that broke off, is not a refusal.
       if (!error?.status && !error?.kind) return found;

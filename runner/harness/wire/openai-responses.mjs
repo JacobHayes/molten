@@ -29,7 +29,7 @@ function toWire(messages) {
  * One request to the model. Same contract as the other wire adapters. `namespace`, when given, groups the tools
  * under that name, which the ChatGPT plan route asks for.
  */
-export async function stream({ baseUrl, headers, model, system, messages, tools, namespace, signal, onEvent }) {
+export async function stream({ baseUrl, headers, model, system, messages, tools, namespace, signal, fetch, onEvent }) {
   const functions = tools.map((t) => ({ type: "function", name: t.name, description: t.description ?? "", parameters: t.inputSchema ?? { type: "object", properties: {} }, strict: false }));
   const body = { model, input: toWire(messages), stream: true, store: false, include: ["reasoning.encrypted_content"] };
   if (system) body.instructions = system;
@@ -37,7 +37,7 @@ export async function stream({ baseUrl, headers, model, system, messages, tools,
   const raw = [];
   let text = "";
   let done = null;
-  for await (const { data } of postForEvents(`${baseUrl}/responses`, { headers, body, signal })) {
+  for await (const { data } of postForEvents(`${baseUrl}/responses`, { headers, body, signal, fetch })) {
     if (data.type === "response.output_text.delta") { text += data.delta; onEvent({ type: "text", text: data.delta }); }
     else if (data.type === "response.reasoning_summary_text.delta" || data.type === "response.reasoning_text.delta") onEvent({ type: "thought", text: data.delta });
     else if (data.type === "response.output_item.done") raw.push(data.item);

@@ -18,7 +18,6 @@ const step = (text) => console.log(`ok  ${text}`);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const SLOW = 5000;
 
-process.env.MOLTEN_ALLOW_LOCAL_PROVIDERS = "1";
 const provider = await standIn(0);
 // The provider, a few seconds late for a message that says "slow-one". What it was asked is counted.
 const decisions = [];
@@ -34,7 +33,7 @@ const door = createServer(async (request, response) => {
   response.end(Buffer.from(await answer.arrayBuffer()));
 });
 await new Promise((done) => door.listen(0, "127.0.0.1", done));
-const up = await start(port, { harness: join(root, "runner/harness/index.mjs") });
+const up = await start(port, { harness: join(root, "runner/harness/index.mjs"), reaches: ["127.0.0.1"] });
 const { stack, person } = up;
 
 try {

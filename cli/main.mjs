@@ -54,6 +54,8 @@ const HELP = () => [
   line("", "--keep leaves the copy there"),
   line("service", "keep Molten running as a service of this user. --print only shows what is written,"),
   line("", "--force replaces one that is there"),
+  line("outbound", "which private addresses apps and model connections may reach: none, unless listed."),
+  line("", "add <address> and remove <address> change it at once, --forge <id> for one forge alone"),
   line("token --forge <id>", "print a token, good for an hour, for an agent of your own that builds apps in that forge"),
   ...Object.entries(OWN).filter(([name]) => own(name)).map(([name, { what }]) => line(name, what)),
   ...(release ? [line("install", "put this file at ~/.local/bin/molten. --to <folder> names another")] : [
@@ -64,8 +66,8 @@ const HELP = () => [
   "", "Every command finds the Molten that runs by itself. These name another:",
   line("--data <folder>", "where its records are (or MOLTEN_DATA)"),
   line("--port <port>", "its first port (or MOLTEN_PORT)"),
-  line("--json", "for status, doctor, rehearse and version: the same as JSON"),
-  line("--yes", "for owner-link, token, backup and rehearse --keep: do it to the one that was found, without asking"),
+  line("--json", "for status, doctor, rehearse, outbound and version: the same as JSON"),
+  line("--yes", "for owner-link, token, outbound, backup and rehearse --keep: do it to the one that was found, without asking"),
   "", "What `molten serve` reads from the environment:",
   line("MOLTEN_URL", "the address people open, which every link starts with"),
   line("MOLTEN_LISTEN", "the address to listen on: 127.0.0.1, or 0.0.0.0 for other computers to reach it"),
@@ -216,6 +218,17 @@ const COMMANDS = {
     const unit = service.writeUnit({ force: options.force });
     say(`${short(command)} is the command, and ${short(unit)} the service.`);
     for (const line of service.next(unit)) say(line);
+  },
+
+  async outbound(options, [what, address]) {
+    const { change, listed } = await import("./outbound.mjs");
+    if (what && (!["add", "remove"].includes(what) || !address)) throw new Trouble("`molten outbound` shows what is listed, and `molten outbound add <address>` and `remove <address>` change it");
+    const install = await agreed(options, what && (what === "add" ? "lets its apps reach a private address" : "keeps its apps from an address"));
+    if (what) await change(install, what, address, options.forge);
+    const all = listed(install.data);
+    if (options.json) return say(JSON.stringify(all, null, 2));
+    say(all.length ? "Apps and model connections reach the public internet, and besides it:" : "Apps and model connections reach the public internet and nothing else.");
+    for (const { address: at, forge } of all) say(`  ${at.padEnd(28)} ${forge ? `the forge ${forge}` : "every forge"}`);
   },
 
   async token(options) {

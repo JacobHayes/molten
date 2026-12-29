@@ -17,7 +17,6 @@
 //                   runs no runner
 //   MOLTEN_DECIDE_PROVIDERS       modules that each add a provider of decide calls, with commas between: docs/decide.md
 //   MOLTEN_ALLOW_KINDS            kinds of connection besides the ones that are on by default, as in `codex,acp`
-//   MOLTEN_ALLOW_LOCAL_PROVIDERS  `1` lets a connection name a provider on this machine or its network
 //   MOLTEN_SIGN_IN_PORT  the port of 127.0.0.1 that a subscription's sign-in comes back to, 1455 if not given
 //   MOLTEN_OPENAI_AT  an OpenAI to sign in at and ask instead of the real one, for the checks
 //   MOLTEN_NODE_FLAGS  more flags for the node, with spaces between
@@ -44,7 +43,7 @@ import { chmodSync, cpSync, existsSync, fstatSync, mkdirSync, openSync, readFile
 import { createServer } from "node:net";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { agentsAt, AUDIENCE, call, DEFAULT_PORT, defaultData, ISSUER, kernel, mint, release, root } from "../cli/install.mjs";
+import { agentsAt, AUDIENCE, call, DEFAULT_PORT, defaultData, ISSUER, kernel, mint, OUTBOUND, release, root } from "../cli/install.mjs";
 import { offerBinaries } from "../cli/offer.mjs";
 import { writeOutside } from "../steward/outside.mjs";
 import { OWN_AT_NODE, SYSTEM, SYSTEM_TENANT } from "../system/address.mjs";
@@ -119,6 +118,9 @@ export async function startStack({
   } else await buildShell(shell);
   const offering = offerBinaries(shell);
   const key = kept(join(dataDir, "gateway.key"), newSigningKey);
+  // What apps and model connections may reach besides the public internet: `molten outbound`, or by hand.
+  const allow = join(dataDir, OUTBOUND);
+  if (!existsSync(allow)) writeFileSync(allow, "");
   const vaultKey = kept(join(dataDir, "vault.key"), () => randomBytes(32).toString("hex"));
   const url = { gateway: `http://${listen === "0.0.0.0" ? "127.0.0.1" : listen}:${port}`, node: `http://127.0.0.1:${port + 1}`, mcp: `http://${listen === "0.0.0.0" ? "127.0.0.1" : listen}:${port + 2}/mcp` };
 
@@ -189,6 +191,9 @@ export async function startStack({
       "--creators", "role(system),agent_kind(builder),role(steward)",
       // And whoever the agent works for has to be an editor or an admin of the forge when it does.
       "--maker-roles", `${SYSTEM_TENANT}/${SYSTEM}/Forge.members=editor,admin`,
+      "--outbound-allow", allow,
+      // Nobody outside a forge is told of its apps, whatever an app's source says of itself.
+      "--all-private",
       ...nodeFlags,
     ], {
       TEMPER_JWT_ES256_PUBLIC_KEY: readFileSync(pubkeyFile, "utf8").trim(),
@@ -241,6 +246,7 @@ export async function startStack({
       run("runner", ["node", join(root, "runner/main.mjs")], {
         MOLTEN_GATEWAY: url.gateway, MOLTEN_MCP: url.mcp, MOLTEN_MCP_URL: agents, MOLTEN_RUNNER_PORT: String(port + 3),
         MOLTEN_RUNNER_TOKENS: runner.dir, MOLTEN_RUNNER_KEY: join(runner.dir, "sealing.key"), MOLTEN_HARNESS: resolve(harness),
+        MOLTEN_OUTBOUND: join(bin, "temper-blood"), MOLTEN_OUTBOUND_ALLOW: allow,
       });
       await until("the runner", async () => (await fetch(`http://127.0.0.1:${port + 3}/`)).status === 404);
     }

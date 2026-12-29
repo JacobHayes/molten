@@ -30,14 +30,14 @@ function toWire(messages) {
  * One request to the model. Calls `onEvent` with text and thought chunks as they come and gives
  * `{ text, toolCalls: [{ id, name, input }], stopReason, usage, raw }`. Throws when the provider fails.
  */
-export async function stream({ baseUrl, headers, model, system, messages, tools, maxTokens = 16000, signal, onEvent }) {
+export async function stream({ baseUrl, headers, model, system, messages, tools, maxTokens = 16000, signal, fetch, onEvent }) {
   const body = { model, max_tokens: maxTokens, messages: toWire(messages), stream: true };
   if (system) body.system = system;
   if (tools.length) body.tools = tools.map((t) => ({ name: t.name, description: t.description ?? "", input_schema: t.inputSchema ?? { type: "object" } }));
   const blocks = [];
   const usage = { inputTokens: 0, outputTokens: 0 };
   let stopReason = null;
-  for await (const { data } of postForEvents(`${baseUrl}/messages`, { headers, body, signal })) {
+  for await (const { data } of postForEvents(`${baseUrl}/messages`, { headers, body, signal, fetch })) {
     if (data.type === "error") throw refusal({ error: data.error, address: baseUrl });
     if (data.type === "message_start") {
       const u = data.message?.usage ?? {};

@@ -42,7 +42,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { mint } from "../cli/install.mjs";
+import { mint, OUTBOUND } from "../cli/install.mjs";
 import { seal } from "../runner/sealing.mjs";
 import { SYSTEM, startStack } from "../scripts/dev.mjs";
 import { atNode, tenantOf } from "../system/address.mjs";
@@ -127,8 +127,9 @@ async function up(again) {
   process.env.TMPDIR = join(dir, "tmp");
   // Every source the node refuses an agent is kept, with why: that is what the guide is mended from.
   process.env.MOLTEN_RUNNER_REFUSED = join(dir, "refused");
-  // The stand-in is on this machine, which a connection may name only where that is switched on.
-  process.env.MOLTEN_ALLOW_LOCAL_PROVIDERS = "1";
+  // The stand-in is on this machine, which a connection may name only where it is listed.
+  mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+  writeFileSync(join(dataDir, OUTBOUND), "127.0.0.1\n");
   const provider = await standIn(standInPort);
   const stack = await startStack({ dataDir, port, tender: { every: 1000 } });
   let stopping = null;

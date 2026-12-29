@@ -25,6 +25,9 @@ export const UNIT = "molten";
 /** The programs a kernel build has. */
 export const KERNEL_PROGRAMS = ["temper-blood", "temper-blood-gateway", "unikon-mcp-blood"];
 
+/** The file in the data folder that says what may be reached besides the public internet: `cli/outbound.mjs`. */
+export const OUTBOUND = "outbound-allow";
+
 /** What a person did or has to do, said without a stack trace. */
 export class Trouble extends Error {}
 

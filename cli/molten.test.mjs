@@ -109,6 +109,30 @@ test("a token of the operator's builds in the forge that is named, and in no oth
   await until("its arrival in the forge", async () => (await forge()).apps.includes("mine"));
 });
 
+test("a private address is listed and taken off by the command, for one forge or all, and the owner reads it in Molten", async () => {
+  const listed = async () => JSON.parse((await about("outbound", "--json")).out);
+  const file = join(data, "outbound-allow");
+  assert.deepEqual(await listed(), []);
+  writeFileSync(file, "# the heating\n10.1.0.0/16   # all of it\n");
+  for (const more of [["192.168.1.20:8123"], ["home.lan", "--forge", "home"]]) assert.equal((await about("outbound", "add", ...more)).code, 0);
+  for (const bad of [["http://192.168.1.20/"], ["10.0.0.0/99"], ["192.168.1.20 home"], ["home.lan", "--forge", "nobody"]]) assert.notEqual((await about("outbound", "add", ...bad)).code, 0, bad[0]);
+  const all = [{ address: "10.1.0.0/16", forge: "" }, { address: "192.168.1.20:8123", forge: "" }, { address: "home.lan", forge: "home" }];
+  assert.deepEqual(await listed(), all);
+  const shown = async (who) => (await call(NODE, as(who), "GET", `${OWN_AT_NODE}/Service('runner')`)).body?.fields?.reaches;
+  await until("the list on the runner's record", async () => (await shown("p-ada"))?.split("\n").length === 3);
+  assert.equal(await shown("p-bob"), undefined);
+
+  assert.notEqual((await about("outbound", "remove", "home.lan")).code, 0, "that one is listed for a forge");
+  assert.equal((await about("outbound", "remove", "home.lan", "--forge", "home")).code, 0);
+  assert.equal((await about("outbound", "remove", "192.168.1.20:8123")).code, 0);
+  assert.equal(readFileSync(file, "utf8"), "# the heating\n10.1.0.0/16   # all of it\n", "what somebody wrote by hand stays as it is");
+
+  // What nobody can read is found before a start trips over it.
+  writeFileSync(file, "http://10.1.0.1/\n");
+  assert.equal(JSON.parse((await about("doctor", "--json")).out).find((one) => one.what === "outbound").state, "fail");
+  writeFileSync(file, "");
+});
+
 test("logs are of the process that is named, and none that is not there", async () => {
   const { code, out } = await about("logs", "node");
   assert.equal(code, 0);

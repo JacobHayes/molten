@@ -33,10 +33,9 @@ for (const name of readdirSync(out)) if (OURS.test(name)) rmSync(join(out, name)
 
 // One address stands in for the services outside: the provider of decide calls, and whatever Notify sends to.
 const servicePort = Number(process.env.MOLTEN_PAGE_SERVICE_PORT ?? 18039);
-process.env.MOLTEN_ALLOW_LOCAL_PROVIDERS = "1";
 process.env.MOLTEN_NODE_FLAGS = `${process.env.MOLTEN_NODE_FLAGS ?? ""} --egress-override ntfy=http://127.0.0.1:${servicePort}`.trim();
 const provider = await standIn(servicePort, { other: () => ({}) });
-const { stack, stop, person, browser, record } = await start(Number(process.env.MOLTEN_PAGE_PORT ?? 18056), { harness: join(root, "e2e/page-harness.mjs") })
+const { stack, stop, person, browser, record } = await start(Number(process.env.MOLTEN_PAGE_PORT ?? 18056), { harness: join(root, "e2e/page-harness.mjs"), reaches: ["127.0.0.1"] })
   .catch(async (error) => { await provider.stop(); throw error; });
 const scratch = mkdtempSync(join(tmpdir(), "molten-page-"));
 const programs = [];

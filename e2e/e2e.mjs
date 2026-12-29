@@ -23,8 +23,9 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { OUTBOUND } from "../cli/install.mjs";
 import { BUILT_IN, compile } from "../shell/js/theme.js";
 import { atGateway, atNode, atPages, OWN_AT_GATEWAY, OWN_AT_NODE } from "../system/address.mjs";
 import { ask, askBox, asked, asking, askForgeKey, connectModel, file, forgeAgent, forgeIn, inView, invite, menu, noForge, noProvider, open, outsideAgent, root, start, steps, wayToConnect } from "./lib.mjs";
@@ -865,6 +866,17 @@ try {
   await ada.getByRole("button", { name: "Remove Mistyped" }).click();
   await broken.waitFor({ state: "detached" });
   await ada.locator('[data-pays=""]').waitFor();
+
+  // Where apps may reach is said to the owner of the server, as whoever runs it lists it.
+  const reaches = ada.locator("[data-reaches]");
+  await reaches.waitFor();
+  assert.equal(await reaches.locator("li").count(), 0);
+  writeFileSync(join(data, OUTBOUND), `192.168.1.20:8123\n10.1.0.0/16 ${second}   # the workshop\n`);
+  await reaches.locator("li", { hasText: "10.1.0.0/16" }).waitFor();
+  assert.equal(await reaches.locator("li").count(), 2);
+  writeFileSync(join(data, OUTBOUND), "");
+  await reaches.locator("li").first().waitFor({ state: "detached" });
+  step("the owner reads in Settings which private addresses apps may reach, as they are listed");
   step("the owner makes a second forge and is in it, with an agent of its own and nothing to pay for it yet; a connection that did not work is said to be what would pay, and that it does not work");
 
   // With no model there is one line at the foot, which a phone can put away for good and which gives way the

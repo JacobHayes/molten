@@ -1191,12 +1191,25 @@ function connect(forge) {
     })));
 }
 
+/** What this server's apps may reach besides the public internet, for its owner. It is changed where the server runs, and by nobody here. */
+function reachOf(forge) {
+  const reaches = state.service?.fields?.reaches;
+  if (typeof reaches !== "string") return null;
+  const all = reaches.split("\n").filter(Boolean).map((line) => line.split(" "));
+  const whose = (id) => (id ? state.forges.find((one) => one.id === id)?.fields.title ?? id : "every forge");
+  return h("section", { "data-reaches": true }, h("h2", null, "What apps can reach"), h("div", { class: "manage-body" }, h("section", { class: "wide" },
+    h("p", null, all.length ? "Apps and model connections on this server reach the public internet, and these private addresses:" : "Apps and model connections on this server reach the public internet, and nothing on your own network or on the server itself."),
+    all.length > 0 && h("ul", null, all.map(([address, id]) => h("li", null, h("code", null, address), h("span", { class: "quiet" }, `for ${whose(id)}`)))),
+    h("p", { class: "quiet" }, "To let them reach something on your network, run ", h("code", null, "molten outbound add 192.168.1.20:8123"), " on the server, with that thing's address."))));
+}
+
 function settingsScreen(forge) {
   return [
     barOf(forge, "Settings"),
     h("main", { class: "home", "data-screen": "settings" },
       h("section", null, h("h2", null, `Models in ${forge.fields.title}`), models(ui, forge)),
-      h("section", null, h("h2", null, "Agents from outside"), h("div", { class: "manage-body" }, connect(forge)))),
+      h("section", null, h("h2", null, "Agents from outside"), h("div", { class: "manage-body" }, connect(forge))),
+      reachOf(forge)),
     askSlot(forge),
     toast(),
   ];

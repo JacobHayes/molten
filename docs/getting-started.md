@@ -39,6 +39,7 @@ signed in. Everything it keeps is under `~/.local/share/molten` (or `$MOLTEN_DAT
 | `molten rehearse` | before an upgrade: the new version on a copy of your records, and what it refuses ([how](../README.md#running-it-for-good)) |
 | `molten owner-link` | a way in for the owner (below) |
 | `molten token --forge <id>` | an hour's token for an agent of your own that builds apps in that forge. Without `--forge` it lists the forges |
+| `molten outbound` | which private addresses apps may reach. There are none until you add one: [below](#what-apps-can-reach) |
 | `molten service` | have Molten start by itself and stay up: it writes a service for this user and says the line that starts it |
 | `molten machine` | make this computer one that a forge can work on ([machines.md](machines.md)) |
 
@@ -226,6 +227,29 @@ names, and the form says in words when the first run will be before you save.
 
 "Run now" on an automation's page tries it at once, and "What happened" below it says how each run went. The home
 screen's "Coming up" shows the next few.
+
+## What apps can reach
+
+An app calls services outside only at the addresses in its source, and a model connection only its provider's. Those
+have to be on the public internet. The server itself, your home or office network, a tailnet and what a cloud tells
+its machines are refused, whatever name leads there, and the app is told so.
+
+For something on your own network, such as a home automation or a model of your own, add its address where Molten runs:
+
+```sh
+molten outbound add 192.168.1.20:8123            # for every forge
+molten outbound add ollama.lan --forge home      # for one forge, on any port
+molten outbound                                  # what is listed
+molten outbound remove 192.168.1.20:8123
+```
+
+A line may also be a range (`10.0.0.0/8`). It counts from the next request on, with no restart. The list is the file
+`outbound-allow` in Molten's data folder, and the install's owner sees it in Settings under "What apps can reach".
+Whoever is in a forge can build an app that calls what is listed for it, so list the one address and port that is
+meant.
+
+The other way round, nobody without a way into a forge is told which apps it has: a request that brings no key of the
+forge gets the answer it would get for an app that is not there.
 
 ## Where to go from here
 

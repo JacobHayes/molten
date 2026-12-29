@@ -26,12 +26,10 @@ if (shots) mkdirSync(shots, { recursive: true });
 const step = (text) => console.log(`ok  ${text}`);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// The stand-in is on this machine, which a person's connection may name only where that is switched on.
-if (!live) process.env.MOLTEN_ALLOW_LOCAL_PROVIDERS = "1";
 const provider = live ? null : await standIn(Number(process.env.MOLTEN_E2E_SERVICE_PORT ?? port + 4));
 const key = live ? readFileSync(process.env.MOLTEN_OPENROUTER_ENV ?? join(homedir(), ".config/codemap/openrouter.env"), "utf8").match(/sk-or-[A-Za-z0-9_-]+/)?.[0] : "a-key-for-the-stand-in";
 if (!key) throw new Error("there is no OpenRouter key in that file");
-const up = await start(port, { harness: join(root, "runner/harness/index.mjs") });
+const up = await start(port, { harness: join(root, "runner/harness/index.mjs"), reaches: live ? [] : ["127.0.0.1"] });
 const { stack, person } = up;
 
 /** Connect a model with a key under Settings: OpenRouter itself, or the stand-in for it. */

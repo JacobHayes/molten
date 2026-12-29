@@ -77,7 +77,7 @@ export async function raise({ port = Number(process.env.MOLTEN_PORT ?? 18068), a
     async function install(template, forge = "home") {
       await until(`the catalog offering ${template}`, async () => (await read(person(ada), "Template", template)).http === 200);
       fine(await move(person(ada), "Forge", forge, "install", { template, wide: false }), `asking for ${template}`);
-      await until(`${template} coming into the forge`, async () => (await ask(person(ada, forge), "GET", "surfaces", undefined, template)).http === 200, 30_000);
+      await until(`${template} coming into the forge`, async () => (await read(person(ada), "Forge", forge)).fields.apps.includes(template), 30_000);
     }
     for (const template of ["requests", "lunch", ...(automations ? ["automations"] : [])]) await install(template);
 

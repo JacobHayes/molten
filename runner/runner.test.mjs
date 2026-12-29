@@ -7,7 +7,7 @@ import { join, resolve } from "node:path";
 import { after, before, test } from "node:test";
 import { SYSTEM, startStack } from "../scripts/dev.mjs";
 import { atNode, OWN_AT_NODE } from "../system/address.mjs";
-import { pick, reachable } from "./connections.mjs";
+import { pick } from "./connections.mjs";
 import { aPdf, aPng } from "./harness/testing.mjs";
 import { followJobs } from "./jobs.mjs";
 import { aboutApp, aboutApps, plainly, titleOf } from "./runner.mjs";
@@ -494,14 +494,6 @@ test("whatever a provider says, people get one line without its addresses and id
   const lines = raws.map((raw) => plainly(raw, "Mine"));
   for (const line of lines) assert.ok(line.startsWith('The model connection "Mine"') && !/https?:|req_|sk-|[{}]|\n/.test(line) && line.length < 200, line);
   assert.equal(new Set(lines.slice(0, 5)).size, 5, "each kind of trouble has its own line");
-});
-
-test("a person's connection names no address on this machine or its network", async () => {
-  for (const bad of ["http://api.example.com/v1", "https://127.0.0.1/v1", "https://10.10.10.6:8083/v1", "https://[::1]/v1", "https://169.254.169.254/latest", "https://localhost/v1", "not an address"]) {
-    await assert.rejects(reachable(bad), bad);
-  }
-  await reachable("https://127.0.0.1/v1", { local: true });
-  await reachable("https://1.1.1.1/v1");
 });
 
 test("what is sealed opens only with the runner's key and for the connection it was sealed for", async () => {

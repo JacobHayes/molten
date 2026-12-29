@@ -301,4 +301,5 @@ An app that calls an outside service:
   ```
 
   `got(mut self, summary: String, ctx: temper.Context)` takes what `extract` names from the JSON of the answer, and `lost(mut self, http_status: Option<i64>, ctx: temper.Context)` hears a refusal. Both start with `if !ctx.by_effect_answer() { fail "..." }`, and the policy lets the app itself make them: `permit itself on <Record> moves [got, lost]`. Give the record a status for "waiting", so the page can show it.
+- The address has to be on the public internet. A call to the server itself or its own network is not made: `lost` runs, with "address_not_allowed" as `code` if it takes `code: Option<String>`. Only whoever runs the server can allow such an address (`molten outbound`), so tell the person that.
 - The key is pinned to the address in the source when it is set. A call made before the key is set, or after you change `host`, fails (`lost`, with no status): tell the person to set it, and to set it again after a change of address.

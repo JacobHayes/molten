@@ -77,7 +77,7 @@
 @temper.statement("permit person on Connection read [status, owner, forge, kind, title, lent, checked] when is_lent")
 @temper.statement("permit role(runner) on Connection read *")
 @temper.statement("permit role(runner) on Connection moves [checked, sign_in_at, signed_in, not_signed_in, keep]")
-@temper.statement("permit role(runner) on Service moves [announce, look_around]")
+@temper.statement("permit role(runner) on Service moves [announce, look_around, say_reach]")
 @temper.statement("permit person on Service read [status, sealing_key, kinds, tools]")
 @temper.statement("permit role(owner) on Service read *")
 @temper.statement("permit person on Feedback moves [send]")
@@ -1492,6 +1492,10 @@ pub struct Service {
     // the install's owner, who alone can connect one, reads it.
     @temper.initial("")
     pub programs: String,
+    // What apps and model connections may reach besides the public internet, a line each with an address and, if it is for
+    // one forge alone, its id. Whoever runs the server keeps the list (`molten outbound`), and only the owner reads it here.
+    @temper.initial("")
+    pub reaches: String,
 }
 
 @derive(temper.Transitions)
@@ -1512,6 +1516,14 @@ impl Service {
             fail "That is too long."
         }
         self.programs = programs
+    }
+
+    @temper.action(opening: ["Free"])
+    pub fn say_reach(mut self, reaches: String) {
+        if len(reaches) > 8000 {
+            fail "That is too long."
+        }
+        self.reaches = reaches
     }
 }
 

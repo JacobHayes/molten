@@ -183,7 +183,8 @@ An app is one Temper automaton with its pages:
   embedded in the home screen or in another app.
 - **Controls.** A move is a button for a person and a tool for an agent, with the
   same permission check for both.
-- **Automations.** Timers, schedules, webhooks in, declared calls out, and
+- **Automations.** Timers, schedules, webhooks in, declared calls out (to the public
+  internet, and to what `molten outbound` lists), and
   standing prompts that wake an agent.
 - **Interface.** The moves other apps may send it, and the moves of its own that
   other apps may listen to.

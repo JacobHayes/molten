@@ -1,7 +1,8 @@
 // What `status` and `doctor` look at.
 import { accessSync, constants, existsSync, readdirSync, statfsSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { agentsAt, alive, answers, COMMAND, forgesOf, KERNEL_PROGRAMS, kernelOf, leftBehind, moltenCommit, nameOf, ownership, packagesBehind, release, root, runsOn, short, startAnew, tooOld } from "./install.mjs";
+import { agentsAt, alive, answers, COMMAND, forgesOf, KERNEL_PROGRAMS, kernelOf, leftBehind, moltenCommit, nameOf, OUTBOUND, ownership, packagesBehind, release, root, runsOn, short, startAnew, tooOld } from "./install.mjs";
+import { listed, wrongIn } from "./outbound.mjs";
 import { lastLines, logNames, troubles } from "./logs.mjs";
 
 /** The processes of a stack, what each listens on, and how to tell that it works. */
@@ -99,6 +100,11 @@ export async function doctor(install, { inUse }) {
     check(writable, "data", `${short(install.data)}, ${bytes(size(join(install.data, "sql")))} of records${existsSync(join(install.data, "logs")) ? `, ${bytes(size(join(install.data, "logs")))} of logs` : ""}`, `${short(install.data)} cannot be written by this user`, `run this as the user Molten runs as, or give that user the folder`);
     const open = ["gateway.key", "vault.key", "runner/sealing.key"].filter((name) => { const at = statSync(join(install.data, name), { throwIfNoEntry: false }); return at && at.mode & 0o077; });
     if (open.length) add("warn", "keys", `others on this machine can read ${open.join(", ")}`, `chmod 600 ${open.map((name) => join(install.data, name)).join(" ")}`);
+    if (built && !missing.length) {
+      const wrong = wrongIn(install.data);
+      const more = listed(install.data).length;
+      check(!wrong, "outbound", more ? `apps reach the public internet and ${more} listed address${more === 1 ? "" : "es"}` : "apps reach the public internet alone", `the list of private addresses cannot be read: ${wrong}`, `mend ${join(install.data, OUTBOUND)}: Molten does not start with it`);
+    }
     const old = writable && await tooOld(install.data);
     if (old) add("fail", "records", old, startAnew(install.data));
     const disk = statfsSync(install.data);

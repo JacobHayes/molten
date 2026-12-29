@@ -39,8 +39,7 @@ const provider = createServer(async (request, response) => {
   response.end(`data: ${JSON.stringify({ choices: [{ index: 0, delta, finish_reason: delta.content ? "stop" : "tool_calls" }] })}\n\ndata: [DONE]\n\n`);
 });
 await new Promise((done) => provider.listen(Number(process.env.MOLTEN_E2E_SERVICE_PORT ?? port + 4), "127.0.0.1", done));
-process.env.MOLTEN_ALLOW_LOCAL_PROVIDERS = "1";
-const up = await raise({ port, files: true, connected: false, harness: resolve(import.meta.dirname, "../runner/harness/index.mjs") });
+const up = await raise({ port, files: true, reaches: ["127.0.0.1"], connected: false, harness: resolve(import.meta.dirname, "../runner/harness/index.mjs") });
 let browser;
 const HOME = `${up.stack.url.gateway}/apps/molten/ui/#/f/home`;
 const shot = async (page, name) => { if (shots) await page.screenshot({ path: join(shots, `${name}.png`) }); };

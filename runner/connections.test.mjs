@@ -2,14 +2,9 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { test } from "node:test";
-import { isNear, unfit } from "./connections.mjs";
+import { unfit } from "./connections.mjs";
 import { listModels } from "./harness/native.mjs";
 import { postForEvents } from "./harness/sse.mjs";
-
-test("an address on this machine's own networks is told as one, however it is written", () => {
-  for (const near of ["127.0.0.1", "10.1.2.3", "172.31.0.1", "192.168.1.1", "100.100.0.1", "169.254.169.254", "0.0.0.0", "::1", "::", "fd00::1", "fe80::1", "::ffff:10.0.0.1", "::ffff:7f00:1", "0:0:0:0:0:ffff:c0a8:101", "64:ff9b::a00:1"]) assert.ok(isNear(near), near);
-  for (const far of ["1.1.1.1", "172.32.0.1", "100.128.0.1", "2606:4700::1111", "::ffff:1.1.1.1", "64:ff9b::101:101"]) assert.ok(!isNear(far), far);
-});
 
 test("a connection is for others than its owner only where its owner cannot answer in the provider's place", () => {
   const forge = { fields: { members: { ada: "admin", bob: "viewer", cat: "editor" } } };

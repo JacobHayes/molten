@@ -40,14 +40,14 @@ function toWire(system, messages, as) {
 }
 
 /** One request to the model. Same contract as the other wire adapters. */
-export async function stream({ baseUrl, headers, model, system, messages, tools, as = {}, signal, onEvent }) {
+export async function stream({ baseUrl, headers, model, system, messages, tools, as = {}, signal, fetch, onEvent }) {
   const body = { model, messages: toWire(system, messages, as), stream: true, stream_options: { include_usage: true } };
   if (tools.length) body.tools = tools.map((t) => ({ type: "function", function: { name: t.name, description: t.description ?? "", parameters: t.inputSchema ?? { type: "object", properties: {} } } }));
   const calls = [];
   const usage = { inputTokens: 0, outputTokens: 0 };
   let text = "";
   let finish = null;
-  for await (const { data } of postForEvents(`${baseUrl}/chat/completions`, { headers, body, signal })) {
+  for await (const { data } of postForEvents(`${baseUrl}/chat/completions`, { headers, body, signal, fetch })) {
     if (data.error) throw refusal({ error: data.error, address: baseUrl });
     if (data.usage) Object.assign(usage, { inputTokens: data.usage.prompt_tokens ?? 0, outputTokens: data.usage.completion_tokens ?? 0 });
     const choice = data.choices?.[0];

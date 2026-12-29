@@ -12,11 +12,12 @@
 //
 // `raise(options)` is the same for the tests: `agent.test.mjs` and `e2e.mjs`.
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { OUTBOUND } from "../../cli/install.mjs";
 import { seal } from "../../runner/sealing.mjs";
 import { startStack } from "../../scripts/dev.mjs";
 import { atNode, SYSTEM, SYSTEM_TENANT, tenantOf } from "../../system/address.mjs";
@@ -48,12 +49,13 @@ const free = (port) => new Promise((done) => {
  *
  * `harness` is the module that stands in for a model, or "none" for no runner. `chores` adds the Chores app, for
  * an agent to act in, `palette` the Palette app, which has a page and no widget, and `files`
- * the Files app. `connected` gives Ada a
+ * the Files app. `reaches` are addresses that this stack lists as ones its connections may reach. `connected` gives Ada a
  * provider connection.
  */
-export async function raise({ port = Number(process.env.MOLTEN_PORT ?? 18060), harness = join(here, "dev-harness.mjs"), chores = false, palette = false, files = false, connected = true } = {}) {
+export async function raise({ port = Number(process.env.MOLTEN_PORT ?? 18060), harness = join(here, "dev-harness.mjs"), chores = false, palette = false, files = false, reaches = [], connected = true } = {}) {
   for (let p = port; p < port + 4; p++) if (!(await free(p))) throw new Error(`port ${p} is in use`);
   const dir = mkdtempSync(join(tmpdir(), "molten-agent-"));
+  writeFileSync(join(dir, OUTBOUND), reaches.map((address) => `${address}\n`).join(""));
   const stack = await startStack({ dataDir: dir, port, harness });
   const stop = async () => {
     await stack.stop();
@@ -85,7 +87,7 @@ export async function raise({ port = Number(process.env.MOLTEN_PORT ?? 18060), h
     for (const template of [...(palette ? ["palette"] : []), ...(chores ? ["chores"] : []), ...(files ? ["files"] : [])]) {
       await until(`the catalog listing ${template}`, async () => (await read(person(ada), "Template", template)).http === 200);
       fine(await move(person(ada), "Forge", "home", "install", { template, wide: false }), `asking for ${template}`);
-      await until(`${template} coming into the forge`, async () => (await ask(person(ada), "GET", "surfaces", undefined, template)).http === 200);
+      await until(`${template} coming into the forge`, async () => (await read(person(ada), "Forge", "home")).fields.apps.includes(template));
     }
 
     /** A provider connection of somebody's own, with its secret sealed as a browser seals it. The stand-in model says the secret when it is asked who pays. */

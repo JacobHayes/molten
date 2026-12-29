@@ -88,13 +88,15 @@
     const waiting = mineToAnswer.filter((r) => !held.has(r.id));
     $("count").textContent = waiting.length;
     $("unit").textContent = waiting.length === 1 ? "ask waits for you" : "asks wait for you";
+    /** Somebody, or the agent of theirs that did it for them. */
+    const byOf = (id, agent) => (id === mine ? (agent ? "your" : "you") : `${me.people[id]?.name ?? "somebody"}${agent ? "'s" : ""}`) + (agent ? ` agent${whichAgent(id, agent)}` : "");
     $("waiting").replaceChildren(...mineToAnswer.slice(0, 3).map((row) => {
       const f = row.fields;
       const quick = f.kind !== "Text" && f.choices.length === 2 && !f.about;
       const said = held.get(row.id)?.choice;
       const li = h("li", {},
         h("span", { className: "title", textContent: f.title }),
-        h("span", { className: "from", textContent: `from ${f.asker ? (f.asker === mine ? (f.ask_agent ? "your" : "you") : `${me.people[f.asker]?.name ?? "somebody"}${f.ask_agent ? "'s" : ""}`) + (f.ask_agent ? ` agent${whichAgent(f.asker, f.ask_agent)}` : "") : appOf(f.from_app)} · ${terms(f)}` }),
+        h("span", { className: "from", textContent: `from ${f.asker ? byOf(f.asker, f.ask_agent) : `${appOf(f.from_app)}${f.raised_by ? `, by ${byOf(f.raised_by, f.ask_agent)}` : ""}`} · ${terms(f)}` }),
         said !== undefined
           ? h("div", { className: "choices held" }, h("span", { textContent: `You said ${said}` }), h("button", { type: "button", className: "plain", textContent: "Undo", ariaLabel: `Undo ${said}: ${f.title}`, onclick: () => undo(row.id) }))
           : h("div", { className: "choices" }, quick

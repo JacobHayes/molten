@@ -119,8 +119,7 @@ const noAnswer = (text) => /^\s*(?:API Error\b|Error: \d{3}\b|\{\s*"type"\s*:\s*
 
 /**
  * What the node advises about a version it took, out of the answer to `construct_app` or `evolve_app`: `nobody`, the
- * moves that no statement permits anybody as `[record, move]`, and `other`, what else is worth a look. That its
- * walk stopped at a limit is no fault of the source and is left out.
+ * moves that no statement permits anybody as `[record, move]`, and `other`, what else is worth a look.
  */
 export function advised(answer) {
   let all = [];
@@ -129,9 +128,27 @@ export function advised(answer) {
   for (const said of all) {
     const unlet = said.match(/^(\w+): no policy statement permits the move `(\w+)`/);
     if (unlet) nobody.push([unlet[1], unlet[2]]);
-    else if (!/the walk stopped|more mixes of input values/.test(said)) other.push(said);
+    else other.push(said);
   }
   return { nobody, other };
+}
+
+/**
+ * The result of `construct_app` or `evolve_app` without how the checker got on: what it walked (`proofs`) and where
+ * it stopped (`limits`). Nobody can mend that in the source, and a model that reads it tries to. What the walk says
+ * of the source itself is under `advisories`, which stays.
+ */
+export function withoutWalk(result) {
+  const less = (all) => {
+    if (!all?.proof) return all;
+    const { proofs: _walked, limits: _stopped, unbounded: _solved, admit_ms: _took, ...proof } = all.proof;
+    return { ...all, proof };
+  };
+  const content = result.content.map((part) => {
+    if (part.type !== "text") return part;
+    try { return { ...part, text: JSON.stringify(less(JSON.parse(part.text))) }; } catch { return part; }
+  });
+  return { ...result, content, ...(result.structuredContent ? { structuredContent: less(result.structuredContent) } : {}) };
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -324,6 +341,7 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
     // The node admits some things that a person would call unfinished, and says so only deep in its answer.
     if (name === "construct_app" || name === "evolve_app") {
       const { nobody, other } = advised(words);
+      Object.assign(result, withoutWalk(result));
       ctx.unlet.set(makes || about, nobody);
       const told = [
         nobody.length > 0 ? `This is deployed and not finished: no statement lets anybody make ${nobody.map(([record, move]) => `\`${move}\` on a ${record}`).join(", or ")}, so every try is refused. Evolve the app now, with each in a \`moves [...]\` list: of every role whose people make it from the page, of \`automaton\` when the app itself makes it, of \`role(courier)\` when it hears a request's outcome. A move that nobody needs you take out of the source.` : "",

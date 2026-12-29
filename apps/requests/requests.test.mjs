@@ -338,6 +338,18 @@ test("an app asks through its import, the request says which app that was, and t
   await refused(poll(ada, "l1", "decided", { request: "l1", status: "Settled", outcome: "Tacos", about: "" }), "a person saying what was decided");
 });
 
+test("an ask that an app raises says whose move there set it off, and by which agent, and gives them no right over it", async () => {
+  const agent = () => up.stack.token({ subject: "p-bo", agent: "claude-code@k1", agentKind: "assistant" });
+  for (const [id, who, name] of [["by1", agent, "claude-code@k1"], ["by2", bo, ""]]) {
+    assert.equal((await poll(who, id, "start", { question: "Where to?", places: ["Tacos", "Ramen"], voters: ["p-ada"], within: 0 })).http, 200);
+    await until("the poll being asked", async () => (await pollNow(id)).status === "Open");
+    const request = await read(ada, id);
+    assert.deepEqual([request.from_app, request.asker, request.raised_by, request.ask_agent], [up.lunch, null, "p-bo", name]);
+    await refused(move(bo, id, "withdraw"), "whom an app names is not its asker");
+  }
+  assert.equal((await read(ada, await asked())).raised_by, null, "a person's own ask has its asker");
+});
+
 test("an app hears of an ask that lapsed or was taken back, too", async () => {
   await poll(ada, "l2", "start", { question: "And tomorrow?", places: ["Tacos", "Ramen"], voters: ["p-ada", "p-bo"], within: 0 });
   await until("the poll being asked", async () => (await pollNow("l2")).status === "Open");

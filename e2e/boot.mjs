@@ -5,6 +5,7 @@
 //   Somebody in a forge opens Molten in a browser that remembers it but has none of its files, once more in one that
 //   has them, and in one that is signed in and remembers nothing. Then with the shell's script held back, where the
 //   frame of the screen has to be there all the same.
+//   And what of it is text comes packed: the page, the shell's script and its stylesheet.
 //
 // MOLTEN_BOOT_SAY=1 prints each request there was before home could be used, with its place in the chain.
 import assert from "node:assert/strict";
@@ -54,9 +55,14 @@ try {
     await cdp.send("Network.enable");
     // Long enough that whatever begins within one answer's time of another did not wait for it.
     await cdp.send("Network.emulateNetworkConditions", { offline: false, latency: 250, downloadThroughput: -1, uploadThroughput: -1 });
-    cdp.on("Network.requestWillBeSent", (e) => { skew = e.wallTime - e.timestamp; asked.set(e.requestId, { path: new URL(e.request.url).pathname, from: e.wallTime * 1000, to: Infinity, cached: false }); });
+    cdp.on("Network.requestWillBeSent", (e) => { skew = e.wallTime - e.timestamp; asked.set(e.requestId, { path: new URL(e.request.url).pathname, from: e.wallTime * 1000, to: Infinity, cached: false, packed: false }); });
     cdp.on("Network.requestServedFromCache", (e) => { if (asked.has(e.requestId)) asked.get(e.requestId).cached = true; });
-    cdp.on("Network.responseReceived", (e) => { if (e.response.fromDiskCache && asked.has(e.requestId)) asked.get(e.requestId).cached = true; });
+    cdp.on("Network.responseReceived", (e) => {
+      const r = asked.get(e.requestId);
+      if (!r) return;
+      if (e.response.fromDiskCache) r.cached = true;
+      r.packed = Object.entries(e.response.headers).some(([name, value]) => name.toLowerCase() === "content-encoding" && value === "gzip");
+    });
     cdp.on("Network.loadingFinished", (e) => { if (asked.has(e.requestId)) asked.get(e.requestId).to = (e.timestamp + skew) * 1000; });
     cdp.on("Network.webSocketWillSendHandshakeRequest", (e) => sockets.push(e.wallTime * 1000));
     await page.goto(home);
@@ -69,7 +75,7 @@ try {
     for (const r of before) r.depth = 1 + Math.max(0, ...before.filter((o) => o.to <= r.from).map((o) => o.depth));
     await page.close();
     if (process.env.MOLTEN_BOOT_SAY) for (const r of before) console.log(`${r.depth} ${Math.round(r.from - before[0].from)}-${Math.round(r.to - before[0].from)} ${r.path}`);
-    return { requests: before.length, chain: Math.max(...before.map((r) => r.depth)), early: sockets.filter((at) => at < usable).length, paths: sent.map((r) => r.path) };
+    return { requests: before.length, chain: Math.max(...before.map((r) => r.depth)), early: sockets.filter((at) => at < usable).length, paths: sent.map((r) => r.path), sent };
   }
   const within = (what, took, chain) => {
     assert.ok(took.chain <= chain, `${what}: ${took.chain} requests waited for one another before home could be used, and it should take ${chain}`);
@@ -86,14 +92,22 @@ try {
   const known = await fresh(remembered);
   // The page, then the session and each app's token, then the forge and each app's pages. One more, here and below,
   // is for a browser having six connections at most to an address without TLS, so that some of those take turns.
-  within("a browser that remembers the forge", await opened(known), 4);
+  const first = await opened(known);
+  within("a browser that remembers the forge", first, 4);
+  for (const [what, is] of [["the page", /\/ui\/$/], ["the shell's script", /\/assets\/shell-[^/]*\.js$/], ["the shell's stylesheet", /\/assets\/shell-[^/]*\.css$/]]) {
+    const found = first.sent.filter((r) => is.test(r.path));
+    assert.ok(found.length > 0 && found.every((r) => r.packed), `${what} comes packed`);
+  }
   const again = await opened(known);
   within("the same browser once more", again, 4);
   assert.deepEqual(again.paths.filter((path) => path.includes("/ui/assets/")), [], "what was fetched once is kept for good");
+  const page = await fetch(home);
+  const asBefore = await fetch(home, { headers: { "If-None-Match": page.headers.get("etag") } });
+  assert.equal(asBefore.status, 304, "a page that did not change is not sent again");
   const bare = await fresh({ ...remembered, origins: [] });
   // Which forge, and then which apps, has to be heard first.
   within("a browser that is signed in and remembers nothing", await opened(bare), 6);
-  step("home is there after a short chain of requests, and a second visit fetches no file again");
+  step("home is there after a short chain of requests, its text comes packed, and a second visit fetches no file again");
 
   const slow = await known.newPage();
   let let_ = () => {};

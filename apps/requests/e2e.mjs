@@ -331,6 +331,16 @@ try {
   await waiting(cy, "Order more chairs?").getByRole("button", { name: "No", exact: true }).tap();
   await ended(ada, "Order more chairs?").and(stage(ada).locator('[data-outcome="No"]')).waitFor();
   step("what an agent asks or answers for somebody says so, with which agent it was, until they answer themselves");
+  assert.equal((await up.move(agentOf("p-bo", "claude-code@k1"), "Poll", "brunch", "start", { question: "Where for brunch?", places: ["Tacos", "Ramen"], voters: ["p-cy"], within: 0 }, up.lunch)).http, 200);
+  await inbox(cy);
+  await waiting(cy, "Where for brunch?").locator(".label", { hasText: "Lunch, by Bo's agent Claude Code" }).waitFor();
+  await shot(cy, "17c-phone-dark-app-agent");
+  await (await home(cy)).locator('[data-title="Where for brunch?"] .from', { hasText: "Bo's agent Claude Code" }).waitFor();
+  await shot(cy, "17d-phone-dark-app-agent-home");
+  await inbox(bo);
+  await open(bo, "Where for brunch?").locator(".label", { hasText: "your agent Claude Code" }).waitFor();
+  await shot(bo, "17e-desk-light-app-agent");
+  step("an ask that an app raises names the app and whose agent's move there set it off");
 
   // ---- The same from the Automations page itself, which asks through the shell (`molten.requests.raise`)
   await bo.goto("about:blank");

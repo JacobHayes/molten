@@ -107,6 +107,10 @@ pub struct Request {
     // Where a person's agent did it: the name of the agent that asked, and of the one that gave somebody's answer.
     @temper.initial("")
     pub ask_agent: String,
+    // Whose move in the app that asked set the ask off, as that app says: `ask_agent` is then that person's agent. It
+    // is told to people and counts for nothing else, since a message from an app carries no person of its own.
+    @temper.initial(None)
+    pub raised_by: Option<User>,
     @temper.initial(Map())
     pub answer_agents: Map<User, String>,
 }
@@ -179,37 +183,37 @@ impl Request {
     }
 
     // How many of those asked by name still count: all but who left without answering.
-    pub fn counted(self, gone: Set<User>, answers: Map<User, String>) -> i64 {
-        self.voters.size() - gone.filter({ u => !answers.has(u) }).size()
+    pub fn counted(self) -> i64 {
+        self.voters.size() - self.gone.filter({ u => !self.answers.has(u) }).size()
     }
 
-    // How many answers the rule waits for, among `of` people who count.
-    pub fn needed(self, of: i64) -> i64 {
+    // How many answers the rule waits for.
+    pub fn needed(self) -> i64 {
         if self.rule == Rule.First { 1 }
         else if self.rule == Rule.Count { self.need }
-        else if self.rule == Rule.Majority { of / 2 + 1 }
-        else if of < 1 { 1 }
-        else { of }
+        else if self.rule == Rule.Majority { self.counted() / 2 + 1 }
+        else if self.counted() < 1 { 1 }
+        else { self.counted() }
     }
 
-    pub fn votes_for(answers: Map<User, String>, choice: String) -> i64 {
-        answers.keys().filter({ u => answers.get(u) == Some(choice) }).size()
+    pub fn votes_for(self, choice: String) -> i64 {
+        self.answers.keys().filter({ u => self.answers.get(u) == Some(choice) }).size()
     }
 
     // Whether the rule can still be met, among people asked by name: by the choice that leads, if all the rest
     // said the same. Words are met by enough answers, which the rest can always still give.
-    pub fn reachable(self, answers: Map<User, String>, of: i64) -> bool {
-        let rest = of - answers.keys().size()
+    pub fn reachable(self) -> bool {
+        let rest = self.counted() - self.answers.keys().size()
         if self.kind == Kind.Text { rest > 0 }
-        else { self.choices.any({ c => self.votes_for(answers, c) + rest >= self.needed(of) }) }
+        else { self.choices.any({ c => self.votes_for(c) + rest >= self.needed() }) }
     }
 
     // The choice that enough agree on, or "" while there is none. Words are not compared: enough of them is enough.
-    pub fn winner(self, answers: Map<User, String>, last: String, of: i64) -> String {
+    pub fn winner(self, last: String) -> String {
         if self.kind == Kind.Text {
-            if answers.keys().size() >= self.needed(of) { if self.rule == Rule.First { last } else { "all" } } else { "" }
+            if self.answers.keys().size() >= self.needed() { if self.rule == Rule.First { last } else { "all" } } else { "" }
         } else {
-            self.choices.fold("", { best, c => if best == "" && self.votes_for(answers, c) >= self.needed(of) { c } else { best } })
+            self.choices.fold("", { best, c => if best == "" && self.votes_for(c) >= self.needed() { c } else { best } })
         }
     }
 
@@ -244,14 +248,15 @@ impl Request {
             asker: Some(ctx.user()), from_app: self.said(app), on_record: if self.said(on_move) == "" { "" } else { self.said(record) }, on_id: if self.said(on_move) == "" { "" } else { self.said(id) }, on_move: self.said(on_move),
             told: Told.Nobody, trouble: "", outcome: "",
             role: self.said(role), act_record: self.said(record), act_id: self.said(id), act_move: self.said(move), act_input: self.said(input), act_title: self.said(record_title), reason: "", gone: Set(),
-            ask_agent: ctx.agent_name(), answer_agents: Map(),
+            ask_agent: ctx.agent_name(), raised_by: None, answer_agents: Map(),
         }
     }
 
     // The same, from another app. `on_record`, `on_id` and `on_move` name the move of that app that hears the
     // outcome. The move a `perform` is an approval of is one of that app's own (`record`, `id`, `move`, `input`).
+    // `by` and `agent` are who set it off over there: `by: Some(ctx.user()), agent: Some(ctx.agent_name())`.
     @temper.action
-    pub fn raise(kind: String, title: String, body: String, about: String, choices: Vec<String>, rule: String, need: i64, voters: Set<User>, fallback: String, within: i64, on_record: String, on_id: String, on_move: String, role: Option<String>, record: Option<String>, id: Option<String>, move: Option<String>, input: Option<String>, record_title: Option<String>, ctx: temper.Context) -> Request {
+    pub fn raise(kind: String, title: String, body: String, about: String, choices: Vec<String>, rule: String, need: i64, voters: Set<User>, fallback: String, within: i64, on_record: String, on_id: String, on_move: String, role: Option<String>, record: Option<String>, id: Option<String>, move: Option<String>, input: Option<String>, record_title: Option<String>, by: Option<User>, agent: Option<String>, ctx: temper.Context) -> Request {
         if !ctx.by_message() {
             fail "An app asks with this. A person asks with `ask`."
         }
@@ -280,7 +285,7 @@ impl Request {
             wait: seconds(within), due: if within > 0 { Some(ctx.now() + seconds(within)) } else { None },
             asker: None, from_app: ctx.sender_automaton(), on_record: on_record, on_id: on_id, on_move: on_move, told: Told.Nobody, trouble: "", outcome: "",
             role: self.said(role), act_record: self.said(record), act_id: self.said(id), act_move: self.said(move), act_input: self.said(input), act_title: self.said(record_title), reason: "", gone: Set(),
-            ask_agent: ctx.agent_name(), answer_agents: Map(),
+            ask_agent: if by == None { "" } else { self.said(agent) }, raised_by: by, answer_agents: Map(),
         }
     }
 
@@ -298,17 +303,19 @@ impl Request {
         if self.kind != Kind.Text && !self.choices.any({ c => c == choice }) {
             fail "That is not one of the choices."
         }
-        let answers = self.answers.put(ctx.user(), choice)
-        let of = self.counted(self.gone, answers)
-        let won = self.winner(answers, choice, of)
-        self.answers = answers
-        self.answer_agents = if ctx.is_agent() { self.answer_agents.put(ctx.user(), ctx.agent_name()) } else { self.answer_agents.remove(ctx.user()) }
+        self.answers.put(ctx.user(), choice)
+        if ctx.is_agent() {
+            self.answer_agents.put(ctx.user(), ctx.agent_name())
+        } else {
+            self.answer_agents.remove(ctx.user())
+        }
+        let won = self.winner(choice)
         if won != "" {
             self.outcome = if won == "all" && self.kind == Kind.Text { "" } else { won }
             self.status = RequestStatus.Settled
             self.told = if self.on_move != "" { Told.Waiting } else { Told.Nobody }
             temper.cancel_timer("deadline")
-        } else if self.voters.size() > 0 && !self.reachable(answers, of) {
+        } else if self.voters.size() > 0 && !self.reachable() {
             // Those who have not answered yet could no longer make the rule be met, whatever they said.
             self.outcome = self.fallback
             self.status = RequestStatus.Lapsed
@@ -364,16 +371,14 @@ impl Request {
         if self.status != RequestStatus.Open {
             fail "This is not open any more."
         }
-        let left = gone.filter({ u => self.voters.contains(u) })
-        let of = self.counted(left, self.answers)
-        let won = if of < 1 { "" } else { self.winner(self.answers, "", of) }
-        self.gone = left
+        self.gone = gone.filter({ u => self.voters.contains(u) })
+        let won = if self.counted() < 1 { "" } else { self.winner("") }
         if won != "" {
             self.outcome = if won == "all" && self.kind == Kind.Text { "" } else { won }
             self.status = RequestStatus.Settled
             self.told = if self.on_move != "" { Told.Waiting } else { Told.Nobody }
             temper.cancel_timer("deadline")
-        } else if self.voters.size() > 0 && (of < 1 || !self.reachable(self.answers, of)) {
+        } else if self.voters.size() > 0 && (self.counted() < 1 || !self.reachable()) {
             self.outcome = self.fallback
             self.status = RequestStatus.Lapsed
             self.reason = "unreachable"
@@ -435,7 +440,7 @@ impl Request {
         new.kind == old.kind && new.title == old.title && new.body == old.body && new.about == old.about && new.choices == old.choices
             && new.rule == old.rule && new.need == old.need && new.voters == old.voters && new.fallback == old.fallback
             && new.asker == old.asker && new.from_app == old.from_app && new.on_record == old.on_record && new.on_id == old.on_id && new.on_move == old.on_move
-            && new.role == old.role && new.act_record == old.act_record && new.act_id == old.act_id && new.act_move == old.act_move && new.act_input == old.act_input && new.act_title == old.act_title && new.ask_agent == old.ask_agent
+            && new.role == old.role && new.act_record == old.act_record && new.act_id == old.act_id && new.act_move == old.act_move && new.act_input == old.act_input && new.act_title == old.act_title && new.ask_agent == old.ask_agent && new.raised_by == old.raised_by
     }
 
     @temper.step_rule("An ask that has ended stays as it ended.")

@@ -160,9 +160,23 @@ test("texts are joined with format, a move knows its agent's name, and an enum g
   assert.equal(slip.kind, "Lined");
 });
 
-test("what the node advises is told apart: moves nobody may make, what is worth a look, and the limits of its walk", () => {
-  const answer = (advisories) => JSON.stringify({ app: "a", proof: { advisories } });
-  const said = advised(answer(["Slip: no policy statement permits the move `sign`, so nobody can make it. Add ...", "Slip: no run reached the status Signed.", "Slip: the walk stopped at 5000 states."]));
+test("what the node advises is told apart: moves nobody may make, and what is worth a look", () => {
+  const answer = (advisories, limits = []) => JSON.stringify({ app: "a", proof: { advisories, limits } });
+  const said = advised(answer(["Slip: no policy statement permits the move `sign`, so nobody can make it. Add ...", "Slip: no run reached the status Signed."], ["Slip: the walk stopped at 5000 states."]));
   assert.deepEqual(said, { nobody: [["Slip", "sign"]], other: ["Slip: no run reached the status Signed."] });
   assert.deepEqual(advised("no JSON"), { nobody: [], other: [] });
+});
+
+test("an answer says nothing of how far the checker got, which nobody can mend in the source", async () => {
+  // It counts on without end, so the walk stops somewhere.
+  const counts = (source) => put('note: "" }', 'note: "", signed: 0 }')(put("pub note: String,", "pub note: String,\n    pub signed: i64,")(put("self.note = by", "self.signed += 1\n        self.note = by")(source)));
+  const source = slips("counted", counts);
+  const straight = await fetch(`${stack.url.node}/automatons`, { method: "POST", headers: { Authorization: `Bearer ${stack.builderToken()}`, "Idempotency-Key": code() }, body: source.replace('"counted"', '"counted_too"') });
+  assert.ok((await straight.json()).limits.length > 0, "the node says where it stopped");
+  const { answers } = await agent([["construct_app", { temper: source, why: "Slips." }]]);
+  assert.equal(answers[0].texts.length, 1, answers[0].texts.join("\n"));
+  const said = JSON.parse(answers[0].texts[0]);
+  assert.deepEqual([said.app, said.version, said.proof.advisories], ["counted", 1, []]);
+  assert.equal(said.proof.limits, undefined);
+  assert.equal(said.proof.proofs, undefined);
 });

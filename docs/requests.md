@@ -24,7 +24,7 @@ Another app asks by sending it a move, and hears the outcome as a move of its ow
 - **An approval that is no longer needed** (the automation it was for changed, or an admin said yes on the
   automation's own page) leaves every inbox by itself and is listed under what came of them as such.
 - **An ask from an app** names the app, as a link back to the very record that asked
-  (`molten.navigate({ app: from_app, at: on_id })`).
+  (`molten.navigate({ app: from_app, at: on_id })`), and, where the app says so, whose move there set it off.
 - **An ask or an answer that an agent gave** for somebody says so, and which agent: "Bo's agent Claude Code", or
   "Ada's agent in Chores" for the forge's own. Answering again yourself takes the place of what your agent said.
 - **An approval of a move** (`perform`) shows the one move exactly as the app that asked will make it: record
@@ -133,6 +133,7 @@ leaves, and it lapses (`reason: "unreachable"`). Somebody who comes back is wait
 temper.send_app(requests, Request, temper.id(Request, as_text(ctx.own_id())), "raise", {
     kind: "pick", title: question, body: "", about: "", choices: places, rule: "majority", need: 0, voters: voters,
     fallback: "", within: 3600, on_record: "Poll", on_id: as_text(ctx.own_id()), on_move: "decided",
+    by: Some(ctx.user()), agent: Some(ctx.agent_name()),
 }, applied: "asked", failed: "not_asked")
 
 @temper.action
@@ -147,8 +148,11 @@ pub fn decided(mut self, request: String, status: String, outcome: String, about
   and optionally `role`, and for a `perform` the move it is an approval of: `record`, `id`, `move`, `input`,
   one of the app's own, and `record_title`. The request
   notes which app sent it (`from_app`), as the node says it (`ctx.sender_automaton()`), so an app cannot ask in
-  another's name. The person whose move set it off is not known over there: send their id in `voters` or in the
-  text if it matters.
+  another's name.
+- `by` and `agent` are optional: the person whose move set it off, and the agent that made it for them (`""` for
+  none). A message carries neither by itself, so the app says them, and Requests keeps them as `raised_by` and
+  `ask_agent` and shows them: "from Lunch, by Bo's agent Claude Code". They are the app's word and give nobody a
+  right: such an ask is still taken back by its app or by an admin. Without them it says only which app asked.
 - `failed` is made if the forge has no Requests app or it would not take the ask. Give that move an input
   `why: String` (and `code: String` if it helps) and the node hands it the reason: Requests refuses each mistake
   in its own sentence, so the app can keep it and its page can show it. Lunch's `not_asked` does.
@@ -187,12 +191,10 @@ from.
 An agent asks and answers as the person it acts for, with the role that person has. The record keeps its name as
 the node says it (`claude-code@<key id>` for one with a key, `<app>-agent` for the forge's own):
 `ask_agent` on what an agent asked, and `answer_agents`, from a person's id to the agent that gave the answer that
-stands for them. Both are empty for what people did themselves, and for asks from before they were kept.
+stands for them. Both are empty for what people did themselves, and for asks from before they were kept. On an ask
+that an app raised, `ask_agent` is the agent of `raised_by`, as that app says it.
 
 ## Not there yet
-
-- An ask that an app raises (`raise`) names no agent, even where an agent set it off: a message from one app to
-  another carries neither the person nor the agent.
 
 - A person's `perform` names the move that hears of it, so a hearing move that the courier may make should check
   what it is told (the request's id, or `about` as above) and not take any outcome as its own.

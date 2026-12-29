@@ -154,25 +154,31 @@ and column:
   or a field of the record gives it in milliseconds: `@temper.timer(name: "late", action: "lapse",
   wait_from_record: "self.wait")` above the struct, and `temper.arm_timer("late")` in the move, as
   `apps/automations` does.
+- **A call on a line of its own that changes nothing.** What does change the record is `self.log.push(line)` (or
+  `append`) on a list, `add` or `insert` on a set, `put` or `insert` on a map, and `remove`. Anything else is
+  refused, with what to write.
 - **A new version that takes a case out of an enum that records hold, renames it or puts one before it.** New
   cases go after the last.
 
-Two things it takes without a word, and they do not do what they say in other languages:
+The lines of a move take effect in order: a field that is read after the move set it has its new value, in the
+helpers it calls too. One thing reads otherwise: a `fail` inside a branch still sees the old value of a field that
+the same branch set above it. Guards that stand before the first change never meet that.
 
-- **A call on a line of its own.** `self.log.push(line)` changes nothing. A record changes only by `self.field =
-  ...`: `self.log = self.log.append(line)`, `.add(x)` for a set, `.put(k, v)` for a map.
-- **A field that is read after it was set in the same move.** It reads as it was before the move. Hold a value
-  that two fields need in a `let` first.
+An app runs as the kernel read it that deployed it, until its next version. After a change of kernel the steward
+sends every template and every forge's copy of one its own source again, once, so that they are read as new ones
+are (one that reads the same stays the version it was). An app that an agent built is read anew when it is evolved.
 
 A move that no statement permits is taken, and nobody can make it. The answer to the deploy names it under
-`advisories`. An agent of Molten's is told so in the same turn, and if it leaves one, its answer ends by saying so.
+`advisories`, which are for whoever wrote the app. An agent of Molten's is told so in the same turn, and if it leaves
+one, its answer ends by saying so. The `limits` beside them say where the checker stopped trying, and there is nothing
+to mend for them: Molten's agent is not shown them.
 
 `ctx.agent_name()` is the name of the agent that makes a move, and `""` for a person: for a record that should say
 which it was.
 
 Check the source before it goes anywhere: `.molten/kernel/<commit>/bin/temper-blood admit apps/tasks/tasks.blood`
 prints the policy, the walk from status to status, and what was not reached. "Advisories: None" is what to aim
-for, though the moves that nobody may make are named only by a deploy. A move whose conditions weigh several inputs has more mixes of values than are tried, which is one reason
+for. What it lists under "Where the checker stopped" is about the checker. A move whose conditions weigh several inputs has more mixes of values than are tried, which is one reason
 a chore's plan is three small moves (`plan`, `repeat`, `share`) and not one with everything in it; a record that
 can count on without end, as a chore that comes back does, says that the walk stopped early, and that is all it
 says. A guard on a list is reached when two distinct texts get past it (Polls refuses a blank answer and the same

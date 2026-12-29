@@ -1,7 +1,7 @@
 // The catalog from a forge's asking to its own copy, on a real node, gateway and steward.
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { after, before, test } from "node:test";
@@ -236,6 +236,14 @@ test("a start on what is there already makes and changes nothing", async () => {
   await start();
   // The steward answers a want only after it has been through the catalog.
   await install("a1", "nope");
+  assert.deepEqual(await automatons(), before.automatons);
+  // Under another kernel every app is sent its source again, once. All of these read the same.
+  const noted = join(dir, "data/steward/kernel");
+  const kernel = await until("the kernel being noted", async () => existsSync(noted) && readFileSync(noted, "utf8"));
+  await stack.stop();
+  writeFileSync(noted, "another\n");
+  await start();
+  await until("the kernel being noted anew", async () => readFileSync(noted, "utf8") === kernel);
   assert.deepEqual(await automatons(), before.automatons);
   assert.deepEqual((await forge("a1")).apps, before.a1.apps);
   assert.deepEqual((await forge("b2")).apps, before.b2.apps);

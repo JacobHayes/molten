@@ -37,6 +37,10 @@
 // When a template changes, a copy that is still what the template was is brought along. One that its forge's
 // agent has changed, in source or in pages, is left as it is.
 //
+// The node keeps an app as the kernel read it that deployed it, and a later kernel may read the same source
+// otherwise. So once for each kernel the steward sends every template and every copy its own source again: the node
+// makes a new version of one that reads otherwise now, and nothing of the others.
+//
 // And it does for an agent from outside what the runner does for the forge's own agent. Such an agent comes with a
 // key for a whole forge, takes a name for the forge itself (`Forge.begin_app`) and builds the app at the node, with
 // nobody in between. The steward sees the name wait, and when an app of that name has been made since, it tells
@@ -51,7 +55,7 @@
 // It holds a token of the roles `steward`, which Molten's own automaton lets read who is in each forge and which
 // app is whose, and `admin`, which an app has to let give grants, deploy and copy.
 import { randomBytes } from "node:crypto";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -97,8 +101,12 @@ export function outsideGuide() {
   return `${readFileSync(join(here, "outside.md"), "utf8")}\n${readFileSync(join(here, "../runner/building.md"), "utf8")}`;
 }
 
-/** `abandonedMs` is how long a name that an agent took may wait for its app before it is let go. */
-export async function startSteward({ node, system, token, templates: folder, abandonedMs = 15 * 60_000, log = () => {} }) {
+/**
+ * `abandonedMs` is how long a name that an agent took may wait for its app before it is let go. `kernel` says which
+ * kernel the node is, and `noted` is the file that keeps the last one whose reading every app was brought to:
+ * without either, no app is sent its source again.
+ */
+export async function startSteward({ node, system, token, templates: folder, kernel = "", noted = "", abandonedMs = 15 * 60_000, log = () => {} }) {
   const stopping = new AbortController();
 
   /** A way to ask the node as whoever a token says. The steward's own is `call`. */
@@ -329,6 +337,32 @@ export async function startSteward({ node, system, token, templates: folder, aba
     }
   }
 
+  /** Send every template and every forge's copy of one its own source again, once for each kernel. */
+  async function reread() {
+    if (!kernel || !noted || (existsSync(noted) && readFileSync(noted, "utf8").trim() === kernel)) return;
+    const copies = (await every("App")).filter((a) => a.fields.status === "Bound" && !a.fields.building && [...templates.keys()].some((name) => a.id === `${name}_${clean(a.fields.forge)}`));
+    let read = 0, whole = true;
+    for (const app of [...templates.keys(), ...copies.map((a) => a.id)]) {
+      try {
+        const { current_version: now, versions } = (await must("its versions were not read", "GET", `/automatons/${app}/versions`)).body;
+        const said = await call("POST", `/automatons/${app}/evolve`, { base_version: now, source: versions.at(-1).source });
+        if (said.ok) {
+          read++;
+          if (said.body.version !== now) log(`${app} is read as this kernel reads it, as version ${said.body.version}`);
+        } else if (said.status === 409) read++; // somebody evolved it just now, and that is read the new way
+        else if (said.status < 500) log(`${app} stays as the kernel before read it: ${said.why}`);
+        else throw new Error(said.why);
+      } catch (error) {
+        if (stopping.signal.aborted) return;
+        whole = false;
+        log(`${app} was not sent its source again: ${error.message}`);
+      }
+    }
+    // One that could not be asked is asked at the next start, with all the others.
+    if (whole) writeFileSync(noted, `${kernel}\n`);
+    log(`${read} apps are as the kernel ${kernel.slice(0, 8)} reads them`);
+  }
+
   // ---- What forges want
 
   /** Take a name for a forge, as the runner does for an app that an agent builds. The forge takes one at a time. */
@@ -465,6 +499,7 @@ export async function startSteward({ node, system, token, templates: folder, aba
         const guide = outsideGuide();
         if ((await call("GET", one("Guide", "building"))).body?.fields?.text !== guide) await must("the guide for agents from outside was not written", "POST", `${one("Guide", "building")}/App.write`, { text: guide });
         await prepare();
+        reread().catch((error) => { if (!stopping.signal.aborted) log(`the apps were not sent their sources again: ${error.message}`); });
         break;
       } catch (error) {
         if (stopping.signal.aborted) return;

@@ -604,13 +604,11 @@ impl Automation {
         if said == "" || len(said) > 600 {
             fail "Say how it went in 1 to 600 characters."
         }
-        let history = kept(self.history, Past { n: self.n, due: self.firing_due, at: ctx.now(), outcome: if ok { Outcome.ok } else { Outcome.failed }, said: said, run: self.run, by_hand: self.by_hand })
+        self.history = kept(self.history, Past { n: self.n, due: self.firing_due, at: ctx.now(), outcome: if ok { Outcome.ok } else { Outcome.failed }, said: said, run: self.run, by_hand: self.by_hand })
         // Something that repeats and failed five times running is not going to mend itself: it stops, and says so,
         // so that it does not fail at every firing for good. Its owner changes it or resumes it.
-        let streak = if ok { 0 } else { self.streak + 1 }
-        let stuck = !ok && !lost && self.status == AutomationStatus.Active && self.cycle.length() > 0 && streak >= 5
-        self.history = history
-        self.streak = streak
+        self.streak = if ok { 0 } else { self.streak + 1 }
+        let stuck = !ok && !lost && self.status == AutomationStatus.Active && self.cycle.length() > 0 && self.streak >= 5
         self.state = FiringState.Idle
         self.status = if stuck || lost && (self.status == AutomationStatus.Active || self.status == AutomationStatus.Waiting) { AutomationStatus.Blocked } else { self.status }
         self.why = if lost { said } else if stuck { "It failed 5 times in a row, so it stopped." } else { self.why }
@@ -636,11 +634,10 @@ impl Automation {
         if self.status != AutomationStatus.Paused && self.status != AutomationStatus.Blocked {
             fail "This automation is not paused."
         }
-        let wait = if self.next > ctx.now() { self.next - ctx.now() } else { 0 }
         self.status = if self.apps.size() == 0 && !agreed(self.approved_by, self.approved_via) { AutomationStatus.Waiting } else { AutomationStatus.Active }
         self.streak = 0
         self.skip_until = ctx.now()
-        self.wait = wait
+        self.wait = if self.next > ctx.now() { self.next - ctx.now() } else { 0 }
         self.why = ""
         temper.arm_timer("due")
     }

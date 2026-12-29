@@ -1,0 +1,138 @@
+// What `status` and `doctor` look at.
+import { accessSync, constants, existsSync, readdirSync, statfsSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { alive, answers, call, KERNEL_PROGRAMS, kernelOf, moltenCommit, nameOf, ownership, packagesBehind, root, short, SYSTEM } from "./install.mjs";
+import { lastLines, logNames, troubles } from "./logs.mjs";
+
+/** The processes of a stack, what each listens on, and how to tell that it works. */
+const PARTS = [
+  { name: "gateway", offset: 0, look: (at) => answers(`${at.gateway}/healthz`) },
+  { name: "node", offset: 1, look: (at) => answers(`${at.node}/healthz`) },
+  { name: "mcp", offset: 2, look: (at) => answers(`${at.mcp}/healthz`) },
+  // The runner's gate knows no such page, and it is the runner that says so.
+  { name: "runner", offset: 3, look: (at) => answers(`${at.runner}/`, (status) => status === 404) },
+  { name: "steward" },
+  { name: "tender" },
+];
+
+const size = (path) => {
+  const at = statSync(path, { throwIfNoEntry: false });
+  if (!at) return 0;
+  return at.isDirectory() ? readdirSync(path).reduce((sum, name) => sum + size(join(path, name)), 0) : at.size;
+};
+export const bytes = (n) => { for (const unit of ["B", "KB", "MB", "GB"]) { if (n < 1000) return `${n < 10 && unit !== "B" ? n.toFixed(1) : Math.round(n)} ${unit}`; n /= 1000; } return `${n.toFixed(1)} TB`; };
+
+/** Everything `molten status` says, as data. */
+export async function status(install) {
+  const processes = await Promise.all(PARTS.filter((part) => !install.processes || install.processes[part.name]).map(async (part) => {
+    const pid = install.processes?.[part.name] ?? null;
+    const living = install.running && (pid === null ? null : alive(pid));
+    // The steward and the tender listen nowhere: that they live is all there is to ask.
+    const works = !install.running ? false : part.look ? await part.look(install.at) : living;
+    return { name: part.name, pid, port: part.offset === undefined ? null : install.port + part.offset, answers: works };
+  }));
+  const { pinned, built } = kernelOf(install.root);
+  const said = {
+    running: install.running, from: install.from, data: install.data, checkout: install.root, url: install.url, gateway: install.at.gateway, agents: install.mcp ?? `${install.at.mcp}/mcp`,
+    unit: install.unit?.name ?? null, started: install.started ?? null, pid: install.pid ?? null, processes,
+    molten: { running: install.commit ?? null, checkout: moltenCommit(install.root) },
+    kernel: { running: install.kernel ?? null, built, pinned }, owner: null, why: null,
+  };
+  if (install.running) {
+    try {
+      const own = await ownership(install);
+      said.owner = own.status === "Unclaimed" ? { claimed: false } : { claimed: true, id: own.owner, name: await nameOf(install, own.owner) };
+    } catch (error) { said.why = error.message; }
+  }
+  return said;
+}
+
+const commit = (id) => (id ? `${id.slice(0, 12)}${id.endsWith("+") ? " with changes" : ""}` : "unknown");
+/** One commit, or what runs and what there is when they differ. */
+const against = (running, there, what) => (running && there && running !== there ? `${commit(running)}   (${what}: ${commit(there)})` : commit(running ?? there));
+
+export function statusLines(said) {
+  const line = (name, value) => `${name.padEnd(9)} ${value}`;
+  const own = said.owner;
+  return [
+    line("Molten", said.running ? `runs${said.unit ? `, as the service ${said.unit}` : ""}${said.started ? `, since ${new Date(said.started).toLocaleString()}` : ""}` : "is not running"),
+    line("address", said.url),
+    line("agents", said.agents),
+    line("data", short(said.data)),
+    line("code", `${short(said.checkout)}   ${against(said.molten.running, said.molten.checkout, "the checkout is at")}`),
+    line("kernel", against(said.kernel.running ?? said.kernel.built, said.kernel.pinned, "this code names")),
+    ...(said.running ? [line("owner", own ? own.claimed ? `${own.name ?? "nobody's name is known"} (${own.id})` : "nobody yet: `molten owner-link` prints the link" : `not read: ${said.why}`)] : []),
+    ...(said.running ? ["", ...said.processes.map((p) => `  ${p.name.padEnd(8)} ${String(p.port ?? "").padEnd(6)} ${p.pid ? `pid ${p.pid}`.padEnd(12) : "".padEnd(12)} ${p.answers === null ? "unknown" : p.answers ? p.port ? "answers" : "lives" : "DOES NOT ANSWER"}`)] : []),
+  ];
+}
+
+/** Everything `molten doctor` looks at: `{ state: "ok" | "warn" | "fail", what, say, fix? }`, one after another. */
+export async function doctor(install, { inUse }) {
+  const found = [];
+  const add = (state, what, say, fix) => found.push({ state, what, say, ...(state === "ok" || !fix ? {} : { fix }) });
+  const check = (good, what, yes, no, fix, bad = "fail") => add(good ? "ok" : bad, what, good ? yes : no, fix);
+
+  const [major] = process.versions.node.split(".").map(Number);
+  check(major >= 24, "node.js", `version ${process.versions.node}`, `version ${process.versions.node} is too old`, "install Node 24 or newer");
+  const packages = existsSync(join(root, "node_modules/esbuild")) && existsSync(join(root, "node_modules/mermaid"));
+  if (!packages) add("fail", "packages", "are not installed", "molten setup");
+  else check(!packagesBehind(), "packages", "as package-lock.json has them", "may not be what package-lock.json says: `molten setup` did not install them", "molten setup", "warn");
+
+  const { pinned, built, bin } = kernelOf(install.root);
+  const missing = bin ? KERNEL_PROGRAMS.filter((name) => { try { accessSync(join(bin, name), constants.X_OK); return false; } catch { return true; } }) : KERNEL_PROGRAMS;
+  if (!built) add("fail", "kernel", "is not built", "molten kernel build");
+  else if (missing.length) add("fail", "kernel", `${missing.join(", ")} of ${commit(built)} cannot be run`, "molten kernel build");
+  else if (built !== pinned) add("warn", "kernel", `${commit(built)} is built, and this code names ${commit(pinned)}`, "molten kernel build, then start Molten again");
+  else if (install.running && install.kernel && install.kernel !== built) add("warn", "kernel", `${commit(install.kernel)} runs, and ${commit(built)} is built`, "start Molten again");
+  else add("ok", "kernel", commit(built));
+  if (install.running && install.commit && install.commit !== moltenCommit(install.root)) add("warn", "code", `${commit(install.commit)} runs, and the checkout is at ${commit(moltenCommit(install.root))}`, "start Molten again to run what is there");
+
+  if (!existsSync(install.data)) add("warn", "data", `${short(install.data)} is not there yet`, "molten start makes it");
+  else {
+    let writable = true;
+    try { for (const dir of [install.data, join(install.data, "sql")]) if (existsSync(dir)) accessSync(dir, constants.R_OK | constants.W_OK | constants.X_OK); } catch { writable = false; }
+    check(writable, "data", `${short(install.data)}, ${bytes(size(join(install.data, "sql")))} of records${existsSync(join(install.data, "logs")) ? `, ${bytes(size(join(install.data, "logs")))} of logs` : ""}`, `${short(install.data)} cannot be written by this user`, `run this as the user Molten runs as, or give that user the folder`);
+    const open = ["gateway.key", "vault.key", "runner/sealing.key"].filter((name) => { const at = statSync(join(install.data, name), { throwIfNoEntry: false }); return at && at.mode & 0o077; });
+    if (open.length) add("warn", "keys", `others on this machine can read ${open.join(", ")}`, `chmod 600 ${open.map((name) => join(install.data, name)).join(" ")}`);
+    const disk = statfsSync(install.data);
+    const free = disk.bavail * disk.bsize;
+    add(free < 200e6 ? "fail" : free < 2e9 ? "warn" : "ok", "disk", `${bytes(free)} free`, "make room: the node refuses every change once the disk is full");
+  }
+
+  if (!install.running) {
+    const taken = [];
+    for (let port = install.port; port < install.port + 4; port++) if (await inUse(port, "127.0.0.1")) taken.push(port);
+    if (taken.length) add("fail", "ports", `Molten is not running, and something else listens on ${taken.join(", ")}`, "stop that, or start on other ports with --port");
+    else add("fail", "molten", "is not running", install.unit ? `systemctl ${install.unit.user ? "--user " : ""}start ${install.unit.name}` : "molten start");
+  } else {
+    const now = await status(install);
+    for (const p of now.processes) {
+      const where = [p.port && `port ${p.port}`, p.pid && `pid ${p.pid}`].filter(Boolean).join(", ");
+      if (p.answers === null) add("warn", p.name, "was started by an older Molten, which did not note its processes", "start Molten again");
+      else check(p.answers, p.name, where, `does not answer (${where})`, "read `molten logs`, and start Molten again");
+    }
+    if (now.owner) check(now.owner.claimed, "owner", now.owner.name ?? now.owner.id, "nobody owns this install yet", "molten owner-link", "warn");
+    else add("fail", "records", now.why);
+    if (now.owner) {
+      const { system } = await ownership(install);
+      const listed = await call(install.at.node, system, "GET", "/status").catch(() => null);
+      const apps = listed?.body?.automatons?.length ?? 0;
+      check(apps > 0, "apps", `${apps} on the node`, `the node lists none, not even ${SYSTEM}`, "read `molten logs node`");
+    }
+    if (install.url !== install.at.gateway) {
+      const public_ = await answers(`${install.url}/apps/molten/ui/`, (code) => code === 200, 8000);
+      check(public_, "address", install.url, `${install.url} does not give Molten's page from this machine`, "look at the proxy in front of it, or MOLTEN_URL if that is not the address", "warn");
+    }
+  }
+
+  const names = logNames(install);
+  const said = install.logs === "inherit" && !names.length ? [["", lastLines(install, null, { fresh: true })]] : names.map((name) => [name, lastLines(install, name, { fresh: true })]);
+  const bad = said.flatMap(([name, lines]) => troubles(lines).slice(-3).map((line) => `${name ? `${name}: ` : ""}${line.length > 300 ? `${line.slice(0, 299)}…` : line}`));
+  if (bad.length) found.push({ state: "warn", what: "logs", say: "have trouble in them since the last start", lines: bad, fix: "`molten logs <name>` has the rest" });
+  else add("ok", "logs", "no trouble since the last start");
+  return found;
+}
+
+export const doctorLines = (found) => found.flatMap(({ state, what, say, lines = [], fix }) => [
+  `${{ ok: "ok  ", warn: "note", fail: "FAIL" }[state]}  ${what.padEnd(9)} ${say}`, ...lines.map((line) => `        ${line}`), ...(fix ? [`      > ${fix}`] : []),
+]);

@@ -6,17 +6,17 @@ screen. The rest of the docs say how the parts work; this one is for using it.
 
 ## 1. Start it
 
-You need [mise](https://mise.jdx.dev), git and a C toolchain that Blood can build with. mise brings Node and Blood.
+You need git, a C toolchain, Node 24 or newer, and [Blood](https://blood-lang.org) to build the kernel with.
+[mise](https://mise.jdx.dev) brings Node and the right Blood, which is what the second line is for.
 
 ```sh
 git clone https://github.com/JacobHayes/molten.git && cd molten
 mise trust && mise install
-npm ci              # once, and again when package-lock.json changes
-mise run dev
+node bin/molten setup     # the packages and the kernel; again after you took newer code
+node bin/molten start
 ```
 
-The first start builds the kernel, which takes a minute or so. Later starts build it again only when its branch
-has moved, so a restart is sometimes slow in the same way. When it is up it prints:
+The first `setup` builds the kernel, which takes a minute or so. When Molten is up it prints:
 
 ```
 Molten is at http://127.0.0.1:18030/   kernel 4cfa151e9d3f
@@ -28,14 +28,27 @@ Nobody owns this install yet. Open this once to become its owner:
 
 Leave it running. Ctrl-C stops all of it; starting it again brings everything back as it was, and people stay
 signed in. Everything it keeps is under `.molten/data` (or `$MOLTEN_DATA`): the records, the keys and `logs/`.
-Copy that folder while Molten is stopped and you have a backup.
+
+`molten` is also the command for everything else about the install, from another terminal while it runs. Say
+`node bin/molten` in this folder, or put `molten` on your PATH with `node bin/molten service`, which writes a systemd
+user unit too:
+
+| Command | What for |
+| --- | --- |
+| `molten status` | what runs, at which address, from which code, and who owns it |
+| `molten doctor` | something is wrong: it looks at the ports, the data, the kernel, each process, the logs and the disk, and says what to do |
+| `molten logs`, `molten logs runner -f` | what the processes said |
+| `molten backup <folder>` | a copy of the records and keys, taken while people use it. `molten start --data <folder>` runs from one |
+| `molten rehearse` | before an upgrade: the new code on a copy of your records, and what it refuses |
+| `molten owner-link` | a way in for the owner (below) |
+
+It finds the Molten that runs by itself, so none of them needs the data folder or the port.
 
 | If it says | Then |
 | --- | --- |
-| `esbuild is not installed: run npm ci`, or the same of mermaid | `npm ci` was skipped. Run it, then `mise run dev` again |
-| `no kernel is built: run mise run kernel` | `node scripts/dev.mjs` was run by hand before the kernel was built. Use `mise run dev` |
-| `gateway stopped (2). See …/logs/gateway.log`, or `the gateway did not come up` | Something else has the port, most often a Molten that is already running in another terminal (the log then ends with `cannot listen on the address`). The one that was running is unharmed. Use it, or give this one ports of its own with `MOLTEN_PORT=18130 mise run dev` (it takes four in a row) |
-| nothing about an owner link | Somebody has used it already. It is printed at each start until then |
+| `esbuild is not installed`, or the same of mermaid, or `no kernel is built` | `node bin/molten setup` was skipped. Run it, then start again |
+| `port 18030 is in use` | Something else has the port, most often a Molten that is already running (`molten status` says). The one that was running is unharmed. Use it, or give this one ports and data of its own with `node bin/molten start --port 18130 --data <folder>` (it takes four ports in a row) |
+| nothing about an owner link | Somebody has used it already. It is printed at each start until then. `molten owner-link` prints one for the owner |
 
 ## 2. Become the owner
 
@@ -53,10 +66,9 @@ three consequences worth knowing on the first day:
 - **A browser that forgets you cannot get back in by itself.** It shows "This browser is new here", with the ways in
   and a field to paste a link into. Use a device link from a browser where you are still signed in. If none is left,
   somebody has to invite you again, and you come back as a new person.
-- **The owner has one more way in.** On the machine Molten runs on, in the same checkout and while it runs,
-  `mise run owner-link` prints a link that signs one browser in as the owner, once and within ten minutes. The
-  owner's other browsers stay signed in. It finds the Molten that was last started from that checkout, by hand or by
-  a service; for another one say its `MOLTEN_DATA`, `MOLTEN_PORT` and `MOLTEN_URL`.
+- **The owner has one more way in.** On the machine Molten runs on, while it runs, `molten owner-link` (or
+  `node bin/molten owner-link` in its folder) prints a link that signs one browser in as the owner, once and within
+  ten minutes. The owner's other browsers stay signed in.
 - **"Sign out" makes a browser forget you**, once you have said yes. Other devices stay signed in. Do not do it on
   your only one.
 
@@ -113,7 +125,7 @@ The links Molten makes start with the address it believes people open, which is 
 you say otherwise. That address only works on the machine itself, so for anybody else, say where it is:
 
 ```sh
-MOLTEN_LISTEN=0.0.0.0 MOLTEN_URL=http://192.168.1.20:18030 mise run dev     # this machine's own address on your network
+MOLTEN_LISTEN=0.0.0.0 MOLTEN_URL=http://192.168.1.20:18030 node bin/molten start     # this machine's own address on your network
 ```
 
 Plain `http` on your own network is enough to sign in and use every app. Browsers hold some things back from a

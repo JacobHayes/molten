@@ -79,8 +79,8 @@ Those ten are always given. Eight more are optional and left out of most asks:
 | Input | What it is |
 | --- | --- |
 | `role` | The role that is asked, as above. With it `voters` is empty |
-| `app`, `record`, `id`, `move`, `input` | Only with `kind: "perform"`, and then the first four are needed: the one move this is an approval of. `app` is the app the move is in (a forge's copy, like `automations_<forge id>`), `record` its record type, `id` the record, `move` the move, and `input` what the move is given, as the text of its JSON. `about` stays empty: Requests writes it |
-| `record_title` | Only with `perform`: what that record is called, in 120 characters at most, for whoever answers to read. It is the asker's word: the id is what counts, it is shown as well, and `about` holds only the id. A copy of Requests from before this refuses the input (`bad_input`), so a page that may meet one asks again without it, as Automations does |
+| `app`, `record`, `id`, `move`, `input` | Only with `kind: "perform"`, and then the first four are needed: the one move this is an approval of. `app` is the name of the app of this forge that the move is in, `record` its record type, `id` the record, `move` the move, and `input` what the move is given, as the text of its JSON. `about` stays empty: Requests writes it |
+| `record_title` | Only with `perform`: what that record is called, in 120 characters at most, for whoever answers to read. It is the asker's word: the id is what counts, it is shown as well, and `about` holds only the id. |
 | `on_move` | Only with `perform`: the move on that same record of that app which hears how it ended, as an app that asks with `raise` names one |
 
 ### An approval of a move
@@ -104,9 +104,7 @@ molten.requests.raise({ kind: "perform", title: 'Let "Tidy" reach the whole forg
 
 and `Automation.decided` approves only on `about == format("admin approves Automation('{}').approve {}\"rev\":{}{}", [as_text(ctx.own_id()), "{", as_text(self.rev), "}"])`,
 where `rev` counts up with every change of the automation. In the records it is a `Perform` with
-`act_record`, `act_id`, `act_title`, `act_move` and `act_input` set, and `from_app` the app. One that was asked
-before there was that kind is an `Approve` with `act_move` set, and is shown and settled the same way: whoever
-reads the records takes both.
+`act_record`, `act_id`, `act_title`, `act_move` and `act_input` set, and `from_app` the app.
 
 An app takes back an approval of its move that is of something else by now, without importing Requests: it
 keeps a record that says so, and the courier makes `Request.recalled` (which only the role `courier` may). The
@@ -127,7 +125,7 @@ leaves, and it lapses (`reason: "unreachable"`). Somebody who comes back is wait
 
 ```blood
 @temper.import(alias: "requests", automaton: "requests", moves: ["Request.raise"])
-@temper.statement("permit automaton(polls) on Poll moves [asked, not_asked]")   // the app itself, by its name, and no other
+@temper.statement("permit itself on Poll moves [asked, not_asked]")     // what the app hears of its own asking
 @temper.statement("permit role(courier) on Poll moves [decided]")      // and "courier" among the app's roles
 
 temper.send_app(requests, Request, temper.id(Request, as_text(ctx.own_id())), "raise", {
@@ -139,13 +137,9 @@ temper.send_app(requests, Request, temper.id(Request, as_text(ctx.own_id())), "r
 pub fn decided(mut self, request: String, status: String, outcome: String, about: String, ctx: temper.Context) { ... }
 ```
 
-- The app names itself where its policy lets it hear the answer: `permit automaton` without a name lets every app
-  on the install make the move. A template's copies have other names, so a template leaves the name out and each
-  such move begins with `if !ctx.by_effect_answer() { fail "..." }`, as Lunch's do.
-- The app names the Requests app of its own forge. A forge's copy of a template is called `<template>_<forge id>`,
-  so an app that an agent builds in a forge writes `automaton: "requests_<forge id>"`. A template writes
-  `requests`, and the steward writes the forge's name into each copy when it installs or updates one (the same
-  for `@temper.subscribe`, and for any template that names another).
+- `permit itself` is the app that says it and no other: that is who makes the moves that hear of its own sending.
+- `requests` is the Requests app of the same forge. A source names the apps of its own forge by their names there,
+  and has no way to name another forge's, so an ask never leaves its forge.
 - `raise` is for apps alone and takes the ten inputs every `ask` takes and the move that is to hear the outcome,
   and optionally `role`, and for a `perform` the move it is an approval of: `record`, `id`, `move`, `input`,
   one of the app's own, and `record_title`. The request
@@ -154,7 +148,7 @@ pub fn decided(mut self, request: String, status: String, outcome: String, about
 - Who set it off, and by which agent, the app does not say: the node carries it with the message. Requests keeps it
   as `raised_by` (`ctx.origin_user()`) and `ask_agent` (`ctx.origin_agent()`) and shows it: "from Lunch, by Bo's
   agent Claude Code". It gives nobody a right: such an ask is still taken back by its app or by an admin. An app
-  that sends an input which `raise` does not take is refused, `by` and `agent` of an older version too.
+  that sends an input which `raise` does not take is refused.
 - `failed` is made if the forge has no Requests app or it would not take the ask. Give that move an input
   `why: String` (and `code: String` if it helps) and the node hands it the reason: Requests refuses each mistake
   in its own sentence, so the app can keep it and its page can show it. Lunch's `not_asked` does.
@@ -170,7 +164,7 @@ pub fn decided(mut self, request: String, status: String, outcome: String, about
 - How far an open ask is, the app's page reads from the shell, since it reads no records but its own:
   `molten.requests.watch(id, fn)` (or `state(id)`) gives `{ status, outcome, answered, asked, waiting }`
   ([shell.md](shell.md)). Lunch shows it on each open poll, "2 of 3 answered, waiting for Bo", and makes the
-  button "Answer in Requests" for whoever it waits for. In a shell without those calls the line is not there.
+  button "Answer in Requests" for whoever it waits for.
 
 ### Why the outcome comes by the courier
 
@@ -193,12 +187,10 @@ from.
 An agent asks and answers as the person it acts for, with the role that person has. The record keeps its name as
 the node says it (`claude-code@<key id>` for one with a key, `<app>-agent` for the forge's own):
 `ask_agent` on what an agent asked, and `answer_agents`, from a person's id to the agent that gave the answer that
-stands for them. Both are empty for what people did themselves, and for asks from before they were kept. On an ask
+stands for them. Both are empty for what people did themselves. On an ask
 that an app raised, `ask_agent` is the agent of `raised_by`, as the node says it.
 
 ## Not there yet
 
 - A person's `perform` names the move that hears of it, so a hearing move that the courier may make should check
   what it is told (the request's id, or `about` as above) and not take any outcome as its own.
-- Any app on the install may send `raise` to a forge's Requests. Only the forge's people read or answer it, and
-  only an app of the same forge is told the outcome.

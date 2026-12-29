@@ -266,7 +266,7 @@
   const ending = (name) => (/\.([A-Za-z0-9]{1,8})$/.exec(name)?.[1] ?? "").toLowerCase();
   const isMarkdown = (f) => f.kind === "text/markdown" || ["md", "markdown"].includes(ending(f.name));
   /** A file whose words are in its record: the kind an agent reads and writes, and a person edits here. */
-  const isNote = (f) => f.parts === 0 && !f.bytes;
+  const isNote = (f) => !f.bytes;
   const isText = (f) => (TEXTY.test(f.kind) && f.kind !== "image/svg+xml") || (TEXT_ENDS.has(ending(f.name)) && !f.kind.startsWith("image/")) || isNote(f);
   const isTable = (f) => f.kind === "text/csv" || f.kind === "text/tab-separated-values" || ["csv", "tsv"].includes(ending(f.name));
   /** A file that says nothing of what it is, and is small enough to look into: it may be text all the same. */
@@ -315,7 +315,7 @@
   const said_sizes = new WeakMap(); // a small text file's fields -> its bytes, which its record does not say
   function sizeOf(f) {
     if (f.bytes) return f.bytes.size ?? f.size;
-    if (f.parts !== 0 || typeof f.text !== "string") return f.size;
+    if (typeof f.text !== "string") return f.size;
     if (!said_sizes.has(f)) said_sizes.set(f, new Blob([f.text]).size);
     return said_sizes.get(f);
   }
@@ -669,8 +669,7 @@
 
   // ---- Pictures in the list: a picture is known by what it shows, so its mark is a small one of it. The small
   // one is kept with the file (`small`), made from the picture as it is sent, so a list of pictures fetches none
-  // of them. A picture that has none yet (an agent added it, or it is from before) is fetched once as its row
-  // comes into view, two at a time, and whoever may change it keeps the small one for everybody after. Where the
+  // of them. A picture that has none yet (an agent added it) is fetched once as its row comes into view, two at a time, and whoever may change it keeps the small one for everybody after. Where the
   // browser is asked to save data, none is fetched.
   const smalls = new Map(); // the hash of a picture's bytes -> a small one as a data address, or null if none can be made
   const wanted_small = [];  // the marks that wait for theirs
@@ -1044,31 +1043,16 @@
   $("new-note").onclick = newNote;
 
   // ---- Bytes, in and out
-  function fromBase64(text) {
-    const binary = atob(text);
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-    return bytes;
-  }
   const blobs = new Map(); // file id -> Promise<Blob>, for the files that were looked at last
   /** A file's bytes as a Blob of its type. `said(done, of)` hears how much of it has come. */
   function bytesOf(row, said = () => {}) {
-    const key = `${row.id}:${row.fields.size}:${row.fields.parts}:${row.fields.bytes?.hash ?? (row.fields.parts === 0 ? row.position : 0)}`;
+    const key = `${row.id}:${row.fields.size}:${row.fields.bytes?.hash ?? row.position}`;
     if (blobs.has(key)) return blobs.get(key);
     const reading = (async () => {
       const f = row.fields;
       // The node keeps the bytes, and the shell fetches them: this page reaches no server.
       if (f.bytes) return molten.file("File", row.id, { type: f.kind || "application/octet-stream", onProgress: said });
-      if (f.parts === 0) return new Blob([f.text], { type: f.kind || "text/plain" });
-      // A file from when bytes were kept in pieces.
-      const pieces = [];
-      for (let n = 0; n < f.parts; n++) {
-        said(n, f.parts);
-        const [part] = await molten.list("Part", { filter: `file eq '${row.id}' and n eq ${n}`, top: 1 });
-        if (!part?.fields) throw { why: "A part of this file is missing." };
-        pieces.push(fromBase64(part.fields.data));
-      }
-      return new Blob(pieces, { type: f.kind || "application/octet-stream" });
+      return new Blob([f.text], { type: f.kind || "text/plain" });
     })();
     blobs.set(key, reading);
     reading.catch(() => blobs.delete(key));
@@ -1259,7 +1243,7 @@
     const kind = file.type || (isMarkdown({ kind: "", name }) ? "text/markdown" : "");
     const there = (error) => { if (error?.code !== "record_exists") throw error; };
     // A character is up to four bytes, so a file of up to four times as many bytes may be few enough characters.
-    if (file.size <= WHOLE * 4 && (kind === "" || isText({ kind, name, parts: 1, bytes: true }))) {
+    if (file.size <= WHOLE * 4 && (kind === "" || isText({ kind, name, bytes: true }))) {
       // A small text file is kept whole in its record, where an agent reads it, if it is text all the way through.
       // One that says nothing of what it is (README, a list with no ending) is looked into, and is one if it reads.
       const bytes = new Uint8Array(await file.arrayBuffer());
@@ -1715,7 +1699,7 @@
 
   async function redrawViewer() {
     const row = rowOf(viewing);
-    if (!row || row.fields.status === "Sending") return closeViewer();
+    if (!row) return closeViewer();
     const f = row.fields;
     $("viewer-name").textContent = f.name;
     const about = [kindSaid(f), sized(sizeOf(f)), `added by ${who(f.owner)}`, when(f.created)];
@@ -1756,7 +1740,7 @@
 
     if (writing) return;
     // The bytes are drawn once for each state of them: a new name or folder draws nothing again.
-    const state = lost ? `${row.id}:gone` : `${row.id}:${f.size}:${f.bytes?.hash ?? (f.parts === 0 ? row.position : 0)}`;
+    const state = lost ? `${row.id}:gone` : `${row.id}:${f.size}:${f.bytes?.hash ?? row.position}`;
     if (showing === state) return;
     showing = state;
     let as = lost ? "gone" : showsAs(f);
@@ -1849,7 +1833,6 @@
   if (before?.order === "new") { order = "new"; $("by-name").setAttribute("aria-pressed", "false"); $("by-new").setAttribute("aria-pressed", "true"); }
   /** A place as the address has it, as what is to be shown. */
   const placed_at = (place, quiet) => (place.startsWith("file:") ? { file: place.slice(5), quiet } : { folder: place, quiet });
-  const dated = new Set(); // the deleted files this page asked their days for
   let wanted = me.at ? placed_at(me.at, true) : null; // { file } or { folder }, until the records that say where it is have come
   function arrive() {
     if (!wanted || !loaded.files || !loaded.folders) return;
@@ -1881,14 +1864,8 @@
   });
   molten.watch("File", (rows) => {
     // A file that is gone for good is a record with nothing to it: it is as if it was never there.
-    files = rows.filter((r) => r.fields.status !== "Sending" && r.fields.status !== "Gone");
+    files = rows.filter((r) => r.fields.status !== "Gone");
     loaded.files = true;
-    // A file that was deleted before deleted files had their days is given them by whoever may, once.
-    for (const row of files) {
-      if (row.fields.status !== "Trashed" || row.fields.goes !== null || row.pending || dated.has(row.id) || !mayChange(row)) continue;
-      dated.add(row.id);
-      molten.move("File", row.id, "age", {}).catch(() => {});
-    }
     draw();
     arrive();
   });

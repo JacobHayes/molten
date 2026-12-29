@@ -29,13 +29,9 @@ pub struct Task {
     // Taken off the board. The task keeps its column and whose it is, so that putting it back undoes exactly that.
     pub off: bool,
     // When it is due, if a day was said: a time like `created` (the page says noon of the day that was picked).
-    @temper.initial(None)
     pub due: Option<Time>,
-    // Who added it. Tasks from before this was kept have nobody.
-    @temper.initial(None)
-    pub added_by: Option<User>,
+    pub added_by: User,
     // A few lines on what it is about, or nothing.
-    @temper.initial("")
     pub about: String,
 }
 
@@ -47,7 +43,7 @@ impl Task {
 
     @temper.predicate
     pub fn is_adder(self, ctx: temper.Context) -> bool {
-        self.added_by != None && self.added_by == ctx.acting_for()
+        Some(self.added_by) == ctx.acting_for()
     }
 
     @temper.action
@@ -59,7 +55,7 @@ impl Task {
         if len(said) > 500 {
             fail "What a task is about is said in up to 500 characters."
         }
-        Task { status: TaskStatus.Todo, title: title, assignee: None, off: false, due: due, added_by: Some(ctx.user()), about: said }
+        Task { status: TaskStatus.Todo, title: title, assignee: None, off: false, due: due, added_by: ctx.user(), about: said }
     }
 
     // What it is about, in a few lines. Nothing takes that away.

@@ -50,9 +50,7 @@ pub struct Note {
     pub called_by: Option<User>,
     // What somebody else had said before that, if it was the other thing: two people who say at the same moment
     // are both shown whose word stands and whose it replaced.
-    @temper.initial("")
     pub over: String,
-    @temper.initial(None)
     pub over_by: Option<User>,
 }
 

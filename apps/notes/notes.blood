@@ -22,7 +22,6 @@ pub struct Note {
     pub title: String,
     pub body: String,
     pub edited_by: User,
-    @temper.initial(1)
     pub rev: i64,
 }
 

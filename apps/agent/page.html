@@ -628,10 +628,9 @@ const Rich = (() => {
   const asking = me.kind === "ask";
   document.body.dataset.kind = asking ? "ask" : "page";
   const nameOf = (id) => (id === me.viewer.id ? "You" : me.people[id]?.name ?? "Somebody");
-  // An app by its title, as the shell says it. One that the shell has not said yet is called after its name,
-  // without the forge's id that a copy of a template carries.
+  // An app by its title, as the shell says it. One that the shell has not said yet is called after its name.
   const worded = (name) => name.replace(/[_-]+/g, " ").trim().replace(/^./, (c) => c.toUpperCase());
-  const appTitle = (app) => me.apps?.find((one) => one.name === app)?.title || worded(app.endsWith(`_${me.forge?.id}`) ? app.slice(0, -String(me.forge.id).length - 1) : app);
+  const appTitle = (app) => me.apps?.find((one) => one.name === app)?.title || worded(app);
   Rich.titleOf = appTitle;
   let appsKey = JSON.stringify(me.apps?.map((one) => [one.name, one.title]) ?? []);
   molten.onPeople?.((now) => { me = now; appsKey = JSON.stringify(me.apps?.map((one) => [one.name, one.title]) ?? []); redraw(); });
@@ -702,7 +701,7 @@ const Rich = (() => {
   function owed(session) {
     const thread = threads.get(session.id);
     const open = session.fields.status === "Open";
-    // A conversation from before threads were kept gets its thread now.
+    // A conversation whose thread did not come to be opened gets it now.
     if (!thread) return open ? "open" : null;
     const threadOpen = thread.fields.status === "Open";
     if (!open) return threadOpen ? "close" : null;

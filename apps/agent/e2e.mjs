@@ -14,10 +14,10 @@ import { join } from "node:path";
 import { chromium } from "playwright";
 import { raise, until } from "./dev.mjs";
 
-const APP = "agent_1a2b3c"; // as a forge's copy of the template is named: nothing in the pages may assume "agent"
+const APP = "agent";
 const shots = process.env.MOLTEN_SHOTS;
 if (shots) mkdirSync(shots, { recursive: true });
-const up = await raise({ port: Number(process.env.MOLTEN_E2E_PORT ?? 18050), name: APP, chores: true, palette: true, connected: false });
+const up = await raise({ port: Number(process.env.MOLTEN_E2E_PORT ?? 18050), chores: true, palette: true, connected: false });
 const ZONE = "Pacific/Auckland"; // where the browsers say they are, which is not where this machine is
 let browser;
 const step = (text) => console.log(`ok  ${text}`);
@@ -225,10 +225,10 @@ try {
 
   // Scrolled half under the foot of the conversation, it is cut where the answer is cut, and out of sight it is gone.
   const scroller = stage(ada).locator("#scroll");
-  const foot = await scroller.boundingBox();
-  const edge = foot.y + foot.height;
-  // The scroll is set again on each look: the answer above may still be settling when it is first measured.
+  // All of it is measured and the scroll set again on each look: the screen may still be settling at the first.
   await until("the other page being cut at the edge of what it scrolls in", async () => {
+    const foot = await scroller.boundingBox();
+    const edge = foot.y + foot.height;
     const room = await widget.locator(".room").boundingBox();
     if (room && Math.abs(edge - room.y - 25) > 2) await scroller.evaluate((box, by) => { box.scrollTop -= by; }, edge - room.y - 25);
     const cut = await ada.locator("main.stage .embed[data-shown]").boundingBox();
@@ -540,7 +540,7 @@ try {
   step("a question asked while the agent answers is a run that waits its turn, through a reload too, and can be taken back");
 
   // ---- What the agent does by itself, because a job on a machine ended, is not drawn as something Ada said
-  const began = await up.move(up.stack.token({ subject: "molten-runner", roles: ["runner"] }), "Run", "job-e2e", "ask_for", { asker: up.ada, forge: "home", app: up.name, thread: apart.thread, wide: false, text: "On the machine, `npm test` ended with exit 0.", brief: "", only: [] });
+  const began = await up.move({ subject: "molten-runner", roles: ["runner"] }, "Run", "job-e2e", "ask_for", { asker: up.ada, forge: "home", app: APP, thread: apart.thread, wide: false, text: "On the machine, `npm test` ended with exit 0.", brief: "", only: [], moves: [] });
   assert.equal(began.http, 200, JSON.stringify(began));
   const alone = stage(ada).locator('.turn[data-run="job-e2e"]');
   await alone.and(stage(ada).locator('[data-status="Done"]')).waitFor();

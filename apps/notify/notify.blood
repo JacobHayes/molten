@@ -24,7 +24,7 @@
 @temper.statement("permit role(participant) on Note moves [send]")
 @temper.statement("permit role(editor) on Note moves [send]")
 @temper.statement("permit role(admin) on Note moves [send]")
-@temper.statement("permit automaton on Note moves [sent, lost]")
+@temper.statement("permit itself on Note moves [sent, lost]")
 
 pub enum NoteStatus { Sending, Sent, Lost }
 
@@ -50,17 +50,17 @@ impl Note {
     }
 
     @temper.action
-    pub fn sent(mut self, ctx: temper.Context) {
-        if self.status != NoteStatus.Sending || !ctx.by_effect_answer() {
-            fail "Only the service's answer says that a note was sent."
+    pub fn sent(mut self) {
+        if self.status != NoteStatus.Sending {
+            fail "This note has its answer already."
         }
         self.status = NoteStatus.Sent
     }
 
     @temper.action
-    pub fn lost(mut self, http_status: Option<i64>, ctx: temper.Context) {
-        if self.status != NoteStatus.Sending || !ctx.by_effect_answer() {
-            fail "Only the service's answer says that a note was lost."
+    pub fn lost(mut self, http_status: Option<i64>) {
+        if self.status != NoteStatus.Sending {
+            fail "This note has its answer already."
         }
         self.answered = http_status ?? 0
         self.status = NoteStatus.Lost

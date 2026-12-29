@@ -178,20 +178,16 @@
    */
   const whichAgent = (whose, name = "") => {
     const app = (me.apps ?? []).find((a) => `${a.name}-agent`.slice(0, 64) === name);
-    if (app) return /^agent(_|$)/.test(app.name) ? " in this forge" : ` in ${app.title}`;
+    if (app) return app.name === "agent" ? " in this forge" : ` in ${app.title}`;
     const own = name.split("@")[0].replace(/(^|-s-|-)agent$/, "");
-    if (!own || own.includes("_") || own === "my" || own === (me.people[whose]?.name ?? "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "-")) return "";
-    return ` ${own.replace(/-s(?=-|$)/g, "'s").split("-").map((word) => word.replace(/^./, (c) => c.toUpperCase())).join(" ")}`;
+    if (!own || own === "my" || own === (me.people[whose]?.name ?? "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "-")) return "";
+    return ` ${own.replace(/-s(?=-|$)/g, "'s").split(/[-_]/).map((word) => word.replace(/^./, (c) => c.toUpperCase())).join(" ")}`;
   };
   /** Somebody, or the agent of theirs that did it for them: "Bo", "Bo's agent Claude Code", "Your agent in Chores". */
   const byOf = (id, agent) => (agent ? `${id === mine ? "Your" : `${nameOf(id)}'s`} agent${whichAgent(id, agent)}` : nameOf(id));
-  /** What an app is called: a forge's copy of a template is named `<template>_<forge id>`. */
-  const appOf = (name) => name.replace(/_[A-Za-z0-9]+$/, "").replace(/[-_]+/g, " ").replace(/^./, (c) => c.toUpperCase());
-  const KINDS = { Approve: "Approval", YesNo: "Yes or no", Pick: "Pick one", Text: "In words" };
-  /** An approval of one exact move, which the app that asked makes once it is given. One from before `Perform` was a kind is an `Approve` that names a move. */
-  const performs = (f) => f.kind === "Perform" || (f.kind === "Approve" && Boolean(f.act_move));
-  const kindOf = (f) => (performs(f) ? "Approval of a move" : KINDS[f.kind]);
-  const appTitle = (name) => (me.apps ?? []).find((app) => app.name === name)?.title ?? appOf(name);
+  /** What an app is called. One that the shell does not list is called after its name. */
+  const appOf = (name) => (me.apps ?? []).find((app) => app.name === name)?.title ?? name.replace(/[-_]+/g, " ").replace(/^./, (c) => c.toUpperCase());
+  const KINDS = { Approve: "Approval", YesNo: "Yes or no", Pick: "Pick one", Text: "In words", Perform: "Approval of a move" };
   // An ask of a role is for whoever holds that role or more at the moment they answer: the node judges it then.
   const RANK = ["viewer", "participant", "editor", "admin"];
   const holds = (role) => RANK.indexOf(me.viewer.role) >= RANK.indexOf(role);
@@ -223,16 +219,16 @@
     const app = !there ? appOf(f.from_app) : h("button", { className: "plain", type: "button", textContent: appOf(f.from_app), title: `Open ${appOf(f.from_app)}`, onclick: () => molten.navigate({ app: f.from_app, at: f.on_id || undefined }).catch(() => {}) });
     return raiserOf(f) ? h("span", {}, app, `, by ${asWords(f.raised_by, f.ask_agent)}`) : app;
   }
-  /** Why an ask lapsed: its time ran out, or those asked by name could no longer meet its rule. One from before the record said so is told by its times. */
-  const ranOut = (f) => (f.reason ? f.reason === "time" : Boolean(f.due) && (f.updated ?? Date.now()) >= new Date(f.due).getTime() - 1500);
+  /** Why an ask lapsed: its time ran out, or those asked by name could no longer meet its rule. */
+  const ranOut = (f) => f.reason === "time";
   /** The one exact move an approval is of, as the app that asked will make it. */
   const moveOf = (f) => h("div", { className: "about" }, h("span", { className: "label", textContent: "Exactly this move" }),
-    h("pre", {}, `${f.act_record}.${f.act_move}\non the ${f.act_record} ${f.act_title ? `“${f.act_title}”` : f.act_id}\nin ${appTitle(f.from_app)}\nwith ${f.act_input || "{}"}`),
+    h("pre", {}, `${f.act_record}.${f.act_move}\non the ${f.act_record} ${f.act_title ? `“${f.act_title}”` : f.act_id}\nin ${appOf(f.from_app)}\nwith ${f.act_input || "{}"}`),
     // The title is the asker's word for the record. Its id is what the move is made on.
     f.act_title && h("span", { className: "quiet id" }, `“${f.act_title}” is what whoever asked calls the ${f.act_record} with the id `, h("code", { textContent: f.act_id }), "."),
-    h("span", { className: "quiet" }, `${appTitle(f.from_app)} makes it once this is approved. `,
-      (me.apps ?? []).some((app) => app.name === f.from_app) && h("button", { className: "plain", type: "button", textContent: `See it in ${appTitle(f.from_app)}`, onclick: () => molten.navigate({ app: f.from_app, at: f.act_id }).catch(() => {}) })));
-  const aboutOf = (f) => (performs(f) ? moveOf(f) : f.about && h("div", { className: "about" }, h("span", { className: "label", textContent: f.kind === "Approve" ? "Exactly this" : "About" }), h("pre", { textContent: f.about })));
+    h("span", { className: "quiet" }, `${appOf(f.from_app)} makes it once this is approved. `,
+      (me.apps ?? []).some((app) => app.name === f.from_app) && h("button", { className: "plain", type: "button", textContent: `See it in ${appOf(f.from_app)}`, onclick: () => molten.navigate({ app: f.from_app, at: f.act_id }).catch(() => {}) })));
+  const aboutOf = (f) => (f.kind === "Perform" ? moveOf(f) : f.about && h("div", { className: "about" }, h("span", { className: "label", textContent: f.kind === "Approve" ? "Exactly this" : "About" }), h("pre", { textContent: f.about })));
 
   // What this viewer's role lets them do at all.
   const [mayAsk] = (await molten.can([
@@ -324,7 +320,7 @@
       }));
     }
     return h("article", { className: "panel ask", data: { request: row.id, title: f.title, kind: f.kind, agent: f.ask_agent ?? "", ...(row.pending ? { pending: "" } : {}) } },
-      h("div", { className: "label" }, h("span", {}, `${kindOf(f)} · from `, fromOf(f)), due && h("span", { className: "due", title: new Date(f.due).toLocaleString() }, due)),
+      h("div", { className: "label" }, h("span", {}, `${KINDS[f.kind]} · from `, fromOf(f)), due && h("span", { className: "due", title: new Date(f.due).toLocaleString() }, due)),
       h("p", { className: "question", textContent: f.title }),
       f.body && h("p", { className: "body", textContent: f.body }),
       aboutOf(f),
@@ -357,7 +353,7 @@
     const silent = f.voters.filter((id) => f.answers[id] === undefined && !gone.includes(id)).map((id) => (id === mine ? "you" : nameOf(id)));
     // How it came to end without being decided, and what it then is.
     const then = f.outcome ? `, so it is what ${f.asker ? (f.asker === mine ? "you" : nameOf(f.asker)) : appOf(f.from_app)} said it would then be: ${f.kind === "Text" ? `“${f.outcome}”` : f.outcome}.` : ".";
-    const why = f.status === "Withdrawn" && f.reason === "changed" ? `${appTitle(f.from_app)} took it back: what it would have approved has changed, or was settled there.`
+    const why = f.status === "Withdrawn" && f.reason === "changed" ? `${appOf(f.from_app)} took it back: what it would have approved has changed, or was settled there.`
       : f.status !== "Lapsed" ? null
       : ranOut(f) ? `Its time ran out before ${f.kind === "Text" ? "enough answered" : "enough agreed"}${then}`
       : `Those asked could no longer agree${then}`;
@@ -372,7 +368,7 @@
         answers > 0 ? saidList(f) : h("p", { className: "quiet", textContent: "Nobody answered." }),
         answers > 0 && silent.length > 0 && h("p", { className: "quiet", textContent: `No answer from ${list(silent)}.` }),
         gone.length > 0 && h("p", { className: "quiet", textContent: `${gone.length === 1 ? "One who was asked" : `${gone.length} who were asked`} left the forge before answering, and ${gone.length === 1 ? "was" : "were"} not counted.` }),
-        h("p", { className: "quiet" }, `${kindOf(f)} from `, fromOf(f), ` · ${ruleOf(f).toLowerCase()} · ${when(f.updated ?? f.created)}${f.told === "Failed" ? ` · ${appTitle(f.from_app)} did not hear of it: ${f.trouble}` : ""}`))),
+        h("p", { className: "quiet" }, `${KINDS[f.kind]} from `, fromOf(f), ` · ${ruleOf(f).toLowerCase()} · ${when(f.updated ?? f.created)}${f.told === "Failed" ? ` · ${appOf(f.from_app)} did not hear of it: ${f.trouble}` : ""}`))),
       troubles.has(row.id) && h("p", { className: "error", role: "alert", textContent: "It had ended before your answer arrived, so yours is not counted." }));
   }
 

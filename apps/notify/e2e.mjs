@@ -38,9 +38,8 @@ try {
   await ada.locator('[data-template="notify"][data-state="installed"]').waitFor();
 
   // Before any key is set: a note is lost, the page says what is missing, and its button leads an admin to Secrets.
-  const forge = new URL(ada.url()).hash.split("/")[2];
   await open(ada);
-  await ada.locator(`[data-app="notify_${forge}"]`).getByRole("link", { name: "Open" }).click();
+  await ada.locator('[data-app="notify"]').getByRole("link", { name: "Open" }).click();
   const early = ada.frameLocator("main.stage iframe");
   assert.equal(await early.locator("#key").isVisible(), false, "nothing is said about a key before a note was lost");
   await early.getByLabel("Topic").fill("kitchen");

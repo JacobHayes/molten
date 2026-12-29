@@ -14,7 +14,8 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { SYSTEM, startStack } from "../../scripts/dev.mjs";
+import { startStack } from "../../scripts/dev.mjs";
+import { atNode, SYSTEM, SYSTEM_TENANT, tenantOf } from "../../system/address.mjs";
 
 const code = () => randomBytes(12).toString("hex");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -35,13 +36,13 @@ const free = (port) => new Promise((done) => {
 });
 
 /**
- * A stack with a forge `home` that has the copies `requests_home` and, unless `lunch` is false, `lunch_home`.
- * `automations` adds `automations_home`, whose whole-forge automations seek an admin's yes through Requests.
+ * A stack with a forge `home` that has Requests and Lunch. `automations` adds Automations, whose
+ * whole-forge automations seek an admin's yes through Requests.
  * No runner of models is started unless `harness` names the module that runs them (MOLTEN_HARNESS in scripts/dev.mjs).
  * Answers with the stack, ways to act as a person over the node's API, links for a browser, and `stop`, which
  * also takes the data away.
  */
-export async function raise({ port = Number(process.env.MOLTEN_PORT ?? 18068), lunch = true, automations = false, harness = "none" } = {}) {
+export async function raise({ port = Number(process.env.MOLTEN_PORT ?? 18068), automations = false, harness = "none" } = {}) {
   for (let p = port; p < port + 4; p++) if (!(await free(p))) throw new Error(`port ${p} is in use`);
   const dir = mkdtempSync(join(tmpdir(), "molten-requests-"));
   const stack = await startStack({ dataDir: dir, port, harness });
@@ -50,15 +51,19 @@ export async function raise({ port = Number(process.env.MOLTEN_PORT ?? 18068), l
     rmSync(dir, { recursive: true, force: true });
   };
   try {
-    const person = (subject) => stack.token({ subject });
-    async function ask(token, method, path, body, app = SYSTEM) {
-      const headers = { Authorization: `Bearer ${token}` };
+    // Somebody, or an agent of theirs, is what their token says of them, and the forge they are using. A token is
+    // good in one tenant, so each request has one for the app it is for. Molten's own programs bring a role and
+    // reach every forge.
+    const person = (subject, forge) => ({ subject, forge });
+    const token = ({ forge = "home", ...who }, app = SYSTEM) => stack.token({ ...who, tenant: who.roles ? SYSTEM_TENANT : tenantOf(forge, app) });
+    async function ask(who, method, path, body, app = SYSTEM) {
+      const headers = { Authorization: `Bearer ${token(who, app)}` };
       if (method === "POST") headers["Idempotency-Key"] = code();
-      const answer = await fetch(`${stack.url.node}/automatons/${app}/${path}`, { method, headers, body: body && JSON.stringify(body) });
+      const answer = await fetch(`${stack.url.node}${atNode(who.forge ?? "home", app)}/${path}`, { method, headers, body: body && JSON.stringify(body) });
       return { ...(await answer.json().catch(() => ({}))), http: answer.status };
     }
-    const move = (token, record, id, name, input = {}, app = SYSTEM) => ask(token, "POST", `${record}('${id}')/App.${name}`, input, app);
-    const read = (token, record, id, app = SYSTEM) => ask(token, "GET", `${record}('${id}')`, undefined, app);
+    const move = (who, record, id, name, input = {}, app = SYSTEM) => ask(who, "POST", `${record}('${id}')/App.${name}`, input, app);
+    const read = (who, record, id, app = SYSTEM) => ask(who, "GET", `${record}('${id}')`, undefined, app);
     const fine = (answer, what) => {
       if (answer.http !== 200) throw new Error(`${what}: ${JSON.stringify(answer)}`);
       return answer;
@@ -68,21 +73,17 @@ export async function raise({ port = Number(process.env.MOLTEN_PORT ?? 18068), l
     fine(await move(person(ada), "Install", "main", "claim", { setup_code: new URL(stack.ownerLink).hash.split("=")[1] }), "the claim");
     await until("the owner's grant", async () => (await move(person(ada), "Forge", "home", "found", { title: "Home", name: "Ada" })).http === 200);
 
-    /** Have the forge install a template, and wait until its people are the copy's people. */
-    async function install(template) {
-      const app = `${template}_home`;
+    /** Have the forge install a template, and wait until its people are the app's people. */
+    async function install(template, forge = "home") {
       await until(`the catalog offering ${template}`, async () => (await read(person(ada), "Template", template)).http === 200);
-      fine(await move(person(ada), "Forge", "home", "install", { template, wide: false }), `asking for ${template}`);
-      await until(`the forge's list reaching ${app}`, async () => (await ask(person(ada), "GET", "surfaces", undefined, app)).http === 200, 30_000);
-      return app;
+      fine(await move(person(ada), "Forge", forge, "install", { template, wide: false }), `asking for ${template}`);
+      await until(`${template} coming into the forge`, async () => (await ask(person(ada, forge), "GET", "surfaces", undefined, template)).http === 200, 30_000);
     }
-    const requests = await install("requests");
-    const poll = lunch ? await install("lunch") : null;
-    const auto = automations ? await install("automations") : null;
+    for (const template of ["requests", "lunch", ...(automations ? ["automations"] : [])]) await install(template);
 
     const ui = `${stack.url.gateway}/apps/molten/ui/`;
     return {
-      stack, stop, ada, person, ask, move, read, requests, lunch: poll, automations: auto,
+      stack, stop, ada, person, token, ask, move, read, install,
       /** A link that signs a browser in as somebody who is known already. It works once. */
       async deviceLink(subject) {
         const id = code();

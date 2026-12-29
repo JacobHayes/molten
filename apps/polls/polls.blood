@@ -24,9 +24,7 @@ pub struct Poll {
     pub votes: Map<User, i64>,
     pub asked_by: User,
     // Whether a person may pick several of the answers. Then their picks are in `picks`, and `votes` stays empty.
-    @temper.initial(false)
     pub many: bool,
-    @temper.initial(Map())
     pub picks: Map<User, Set<i64>>,
 }
 

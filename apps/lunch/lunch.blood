@@ -2,7 +2,6 @@
 //
 // Whoever starts a poll names the places and who is asked. The poll asks them through the forge's Requests app,
 // where it waits in each one's inbox, and names its own move `decided` to hear the outcome. Nobody answers here.
-// The Requests app is the one of the same forge: the steward writes its name into a copy when it installs one.
 @temper.automaton(name: "lunch", visibility: "private", summary: "Where to have lunch, asked of everyone.", roles: ["viewer", "participant", "editor", "admin", "courier"])
 @temper.import(alias: "requests", automaton: "requests", moves: ["Request.raise", "Request.recall"])
 @temper.statement("permit role(admin) on automaton propose")
@@ -17,7 +16,7 @@
 // Whoever started a poll calls it off, and so does an admin.
 @temper.statement("permit person on Poll moves [cancel] when is_starter")
 @temper.statement("permit role(admin) on Poll moves [cancel]")
-@temper.statement("permit automaton on Poll moves [asked, not_asked, called_off, not_called_off]")
+@temper.statement("permit itself on Poll moves [asked, not_asked, called_off, not_called_off]")
 // The outcome of a request comes by the courier, which makes the move that the request names.
 @temper.statement("permit role(courier) on Poll moves [decided]")
 
@@ -33,11 +32,9 @@ pub struct Poll {
     // Where lunch is, once enough of them agreed.
     pub place: String,
     // How its request ended when no place was agreed on: "Lapsed" or "Withdrawn". "" otherwise.
-    @temper.initial("")
     pub ended: String,
     // Why: of one that lapsed, "time" or "unreachable" as Requests says it; of one that was never asked, the
     // words Requests refused it with.
-    @temper.initial("")
     pub why: String,
 }
 
@@ -69,9 +66,9 @@ impl Poll {
     }
 
     @temper.action
-    pub fn asked(mut self, ctx: temper.Context) {
-        if self.status != PollStatus.Asking || !ctx.by_effect_answer() {
-            fail "Only the answer to its own asking opens a poll."
+    pub fn asked(mut self) {
+        if self.status != PollStatus.Asking {
+            fail "This poll is over."
         }
         self.status = PollStatus.Open
     }
@@ -79,9 +76,9 @@ impl Poll {
     // The forge has no Requests app, or it would not take the question: `why` is what the node or Requests said,
     // which a `failed` move is given when it takes an input of that name.
     @temper.action
-    pub fn not_asked(mut self, why: String, ctx: temper.Context) {
-        if self.status != PollStatus.Asking || !ctx.by_effect_answer() {
-            fail "Only the answer to its own asking ends a poll this way."
+    pub fn not_asked(mut self, why: String) {
+        if self.status != PollStatus.Asking {
+            fail "This poll is over."
         }
         self.status = PollStatus.Unasked
         self.why = why
@@ -98,17 +95,11 @@ impl Poll {
 
     // The request is taken back, and `decided` says so. One that would not be taken back had ended already.
     @temper.action
-    pub fn called_off(mut self, ctx: temper.Context) {
-        if !ctx.by_effect_answer() {
-            fail "Only the answer to calling it off."
-        }
+    pub fn called_off(mut self) {
     }
 
     @temper.action
-    pub fn not_called_off(mut self, ctx: temper.Context) {
-        if !ctx.by_effect_answer() {
-            fail "Only the answer to calling it off."
-        }
+    pub fn not_called_off(mut self) {
     }
 
     // What the request came to: `status` is Settled, Lapsed or Withdrawn, and `outcome` the place they agreed on.

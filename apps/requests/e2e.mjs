@@ -37,8 +37,8 @@ async function browserOf(link, options = {}) {
 const shot = async (page, name) => { if (shots) { await page.waitForTimeout(400); await page.screenshot({ path: join(shots, `${name}.png`), fullPage: true }); } };
 const stage = (page) => page.frameLocator("main.stage iframe");
 // What waits for somebody is in the shell's inbox: Requests fills that slot of a forge that had nothing there.
-const glance = (page) => page.frameLocator(`[data-slot-inbox="${up.requests}"] iframe`);
-const inbox = async (page) => { await page.goto(`${HOME}/${up.requests}`); await stage(page).locator("#waiting-section").waitFor(); return stage(page); };
+const glance = (page) => page.frameLocator('[data-slot-inbox="requests"] iframe');
+const inbox = async (page) => { await page.goto(`${HOME}/requests`); await stage(page).locator("#waiting-section").waitFor(); return stage(page); };
 const home = async (page) => {
   await page.goto(HOME);
   await page.locator("[data-inbox]").waitFor();
@@ -97,9 +97,9 @@ try {
   await glance(bo).locator('[data-title="Shall we get the big tent?"]').waitFor();
   assert.equal(await glance(bo).locator("#count").textContent(), "1", "the inbox counts what waits for him");
   await bo.locator('[data-inbox="1"]').waitFor();
-  assert.equal(await bo.locator(`[data-widget="${up.requests}/waiting"]`).count(), 0, "what fills the inbox is no tile on the home screen as well");
+  assert.equal(await bo.locator('[data-widget="requests/waiting"]').count(), 0, "what fills the inbox is no tile on the home screen as well");
   // The count is on the bar of every screen, with the inbox closed.
-  await bo.goto(`${HOME}/${up.lunch}`);
+  await bo.goto(`${HOME}/lunch`);
   await bo.locator('[data-inbox="1"]').waitFor();
   assert.ok(!(await bo.locator("[data-slot-inbox]").isVisible()));
   await home(bo);
@@ -110,7 +110,7 @@ try {
   if (shots) await bo.screenshot({ path: join(shots, "02b-home-held.png") });
   await glance(bo).getByRole("button", { name: "Undo Yes: Shall we get the big tent?" }).click();
   assert.equal(await glance(bo).locator("#count").textContent(), "1", "what was taken back waits again");
-  assert.equal((await up.read(up.person("p-bo"), "Request", await glance(bo).locator('[data-title="Shall we get the big tent?"]').getAttribute("data-request"), up.requests)).fields.status, "Open", "and nothing was sent");
+  assert.equal((await up.read(up.person("p-bo"), "Request", await glance(bo).locator('[data-title="Shall we get the big tent?"]').getAttribute("data-request"), "requests")).fields.status, "Open", "and nothing was sent");
   await glance(bo).getByRole("button", { name: "Yes: Shall we get the big tent?" }).click();
   await glance(bo).locator('[data-title="Shall we get the big tent?"]').waitFor({ state: "detached" });
   assert.equal(await glance(bo).locator("#count").textContent(), "0");
@@ -197,13 +197,13 @@ try {
   step("words that somebody is writing stay while another answers and over a reload, and Enter sends them");
 
   // ---- A deadline
-  await up.move(up.person("p-bo"), "Request", "soon", "ask", { kind: "pick", title: "Which film?", body: "", about: "", choices: ["Alien", "Heat"], rule: "majority", need: 0, voters: ["p-ada", "p-bo", "p-cy"], fallback: "Heat", within: 2 }, up.requests);
+  await up.move(up.person("p-bo"), "Request", "soon", "ask", { kind: "pick", title: "Which film?", body: "", about: "", choices: ["Alien", "Heat"], rule: "majority", need: 0, voters: ["p-ada", "p-bo", "p-cy"], fallback: "Heat", within: 2 }, "requests");
   await waiting(ada, "Which film?").getByRole("button", { name: "Alien" }).click();
   await ended(ada, "Which film?").and(stage(ada).locator('[data-status="Lapsed"][data-outcome="Heat"]')).waitFor();
   step("an ask that is not decided in its time lapses by itself to what its asker said");
 
   // ---- Another app asks, and does something with the outcome
-  await ada.goto(`${HOME}/${up.lunch}`);
+  await ada.goto(`${HOME}/lunch`);
   await stage(ada).getByLabel("The question").fill("Where to today?");
   await stage(ada).getByLabel("The places, one on each line").fill("Tacos\nRamen\nPizza");
   await stage(ada).getByLabel("It waits").selectOption({ label: "Until they have answered" });
@@ -226,7 +226,7 @@ try {
   await poll.getByRole("button", { name: /in Requests$/ }).click();
   await waiting(ada, "Where to today?").and(stage(ada).locator("[data-at]")).waitFor();
   assert.equal(await stage(ada).locator("[data-at]").count(), 1, "the one ask that the poll named is marked");
-  assert.match(new URL(ada.url()).hash, new RegExp(`/${up.requests}\\?at=`), "and is in the address");
+  assert.match(new URL(ada.url()).hash, /\/requests\?at=/, "and is in the address");
   await waiting(ada, "Where to today?").getByRole("button", { name: "Ramen" }).click();
   await ended(ada, "Where to today?").and(stage(ada).locator('[data-outcome="Ramen"]')).waitFor();
   // Back is the poll again. Nobody was in the Lunch app while the outcome came back to it.
@@ -248,15 +248,15 @@ try {
   step("a poll in another app asks through Requests, waits in people's inboxes as coming from that app, leads to its own ask, and shows where lunch is once they agreed");
 
   // ---- Whoever started a poll calls it off, and two presses start one poll
-  await bo.goto(`${HOME}/${up.lunch}`);
+  await bo.goto(`${HOME}/lunch`);
   await stage(bo).getByLabel("The question").fill("And tomorrow?");
   await stage(bo).getByRole("button", { name: "Ask everyone" }).dblclick();
   const second = stage(bo).locator('[data-poll="And tomorrow?"]');
   await second.and(stage(bo).locator('[data-status="Open"]')).waitFor();
   assert.equal(await second.count(), 1, "pressed twice, it is asked once");
-  await ada.goto(`${HOME}/${up.lunch}`);
+  await ada.goto(`${HOME}/lunch`);
   await stage(ada).locator('[data-poll="And tomorrow?"][data-status="Open"]').getByRole("button", { name: "Call off And tomorrow?" }).waitFor();
-  await cy.goto(`${HOME}/${up.lunch}`);
+  await cy.goto(`${HOME}/lunch`);
   await stage(cy).locator('[data-poll="And tomorrow?"][data-status="Open"]').waitFor();
   assert.equal(await stage(cy).getByRole("button", { name: "Call off And tomorrow?" }).count(), 0, "somebody who did not start it has no way to call it off");
   await second.getByRole("button", { name: "Call off And tomorrow?" }).click();
@@ -287,10 +287,10 @@ try {
   step("a question near its 120 characters shows how many it has, and says when that is the most");
 
   // ---- An approval of one exact move, asked of the forge's admins: what Automations asks for one that reaches the whole forge
-  const made = await up.move(up.person("p-bo"), "Automation", "tidy", "schedule", { title: "Tidy up", text: "Tidy every app", apps: [], every: "day", at: "09:00" }, up.automations);
+  const made = await up.move(up.person("p-bo"), "Automation", "tidy", "schedule", { title: "Tidy up", text: "Tidy every app", apps: [], every: "day", at: "09:00" }, "automations");
   assert.equal(made.http, 200, JSON.stringify(made));
   const sought = await up.move(up.person("p-bo"), "Request", "yes-tidy", "ask", { kind: "perform", title: "Let Tidy up reach the whole forge?", body: "Bo wants this automation to act as them in every app.", about: "", choices: [], rule: "first", need: 0, voters: [], fallback: "", within: 3600,
-    role: "admin", app: up.automations, record: "Automation", id: "tidy", move: "approve", input: JSON.stringify({ rev: 0 }), on_move: "decided", record_title: "Tidy up" }, up.requests);
+    role: "admin", app: "automations", record: "Automation", id: "tidy", move: "approve", input: JSON.stringify({ rev: 0 }), on_move: "decided", record_title: "Tidy up" }, "requests");
   assert.equal(sought.http, 200, JSON.stringify(sought));
   await inbox(ada);
   const yes = waiting(ada, "Let Tidy up reach the whole forge?");
@@ -306,7 +306,7 @@ try {
   await shot(ada, "17-desk-approve-move");
   await yes.getByRole("button", { name: "Approve" }).click();
   await ended(ada, "Let Tidy up reach the whole forge?").and(stage(ada).locator('[data-outcome="Approve"]')).waitFor();
-  await until("the automation making the move it was approved for", async () => (await up.read(up.person(up.ada), "Automation", "tidy", up.automations)).fields.status === "Active");
+  await until("the automation making the move it was approved for", async () => (await up.read(up.person(up.ada), "Automation", "tidy", "automations")).fields.status === "Active");
   // The move's own record is a step away.
   await ended(ada, "Let Tidy up reach the whole forge?").locator("summary").click();
   await ended(ada, "Let Tidy up reach the whole forge?").getByRole("button", { name: /See it in/ }).click();
@@ -314,10 +314,10 @@ try {
   step("an approval of one exact move is shown to the admins it is asked of and to nobody less, and the app that asked makes the move once it is given");
 
   // ---- What somebody's agent asks and answers says that it was their agent, and which
-  const agentOf = (subject, agent) => up.stack.token({ subject, agent, agentKind: "assistant" });
+  const agentOf = (subject, agent) => ({ subject, agent, agentKind: "assistant" });
   const plain = { kind: "yes_no", title: "Order more chairs?", body: "", about: "", choices: [], rule: "count", need: 2, voters: [], fallback: "", within: 0 };
-  assert.equal((await up.move(agentOf("p-bo", "claude-code@k1"), "Request", "chairs", "ask", plain, up.requests)).http, 200);
-  assert.equal((await up.move(agentOf(up.ada, `${up.lunch}-agent`), "Request", "chairs", "answer", { choice: "Yes" }, up.requests)).http, 200);
+  assert.equal((await up.move(agentOf("p-bo", "claude-code@k1"), "Request", "chairs", "ask", plain, "requests")).http, 200);
+  assert.equal((await up.move(agentOf(up.ada, "lunch-agent"), "Request", "chairs", "answer", { choice: "Yes" }, "requests")).http, 200);
   await inbox(cy);
   await waiting(cy, "Order more chairs?").locator(".label", { hasText: "Bo's agent Claude Code" }).waitFor();
   await waiting(cy, "Order more chairs?").locator(".said li", { hasText: "Ada's agent in Lunch" }).waitFor();
@@ -331,7 +331,7 @@ try {
   await waiting(cy, "Order more chairs?").getByRole("button", { name: "No", exact: true }).tap();
   await ended(ada, "Order more chairs?").and(stage(ada).locator('[data-outcome="No"]')).waitFor();
   step("what an agent asks or answers for somebody says so, with which agent it was, until they answer themselves");
-  assert.equal((await up.move(agentOf("p-bo", "claude-code@k1"), "Poll", "brunch", "start", { question: "Where for brunch?", places: ["Tacos", "Ramen"], voters: ["p-cy"], within: 0 }, up.lunch)).http, 200);
+  assert.equal((await up.move(agentOf("p-bo", "claude-code@k1"), "Poll", "brunch", "start", { question: "Where for brunch?", places: ["Tacos", "Ramen"], voters: ["p-cy"], within: 0 }, "lunch")).http, 200);
   await inbox(cy);
   await waiting(cy, "Where for brunch?").locator(".label", { hasText: "Lunch, by Bo's agent Claude Code" }).waitFor();
   await shot(cy, "17c-phone-dark-app-agent");
@@ -344,7 +344,7 @@ try {
 
   // ---- The same from the Automations page itself, which asks through the shell (`molten.requests.raise`)
   await bo.goto("about:blank");
-  await bo.goto(`${HOME}/${up.automations}`);
+  await bo.goto(`${HOME}/automations`);
   await stage(bo).getByRole("button", { name: "New automation" }).click();
   await stage(bo).getByLabel("What to call it").fill("Spring clean");
   await stage(bo).getByLabel("What the agent is asked").fill("Look over every app");
@@ -352,10 +352,10 @@ try {
   await stage(bo).getByRole("button", { name: "Save" }).click();
   await stage(bo).locator('#detail-view[data-automation="Spring clean"][data-status="Waiting"]').waitFor();
   const clean = await until("the page noting where it asked", async () => {
-    const row = (await up.ask(up.person(up.ada), "GET", "tdata/Automation?$top=50", undefined, up.automations)).rows.find((r) => r.fields.title === "Spring clean");
+    const row = (await up.ask(up.person(up.ada), "GET", "tdata/Automation?$top=50", undefined, "automations")).rows.find((r) => r.fields.title === "Spring clean");
     return row?.fields.asked ? row : null;
   });
-  const asked = (await up.read(up.person(up.ada), "Request", clean.fields.asked, up.requests)).fields;
+  const asked = (await up.read(up.person(up.ada), "Request", clean.fields.asked, "requests")).fields;
   assert.equal(asked.asker, "p-bo", "the ask the page raised is made as whoever saved the automation");
   assert.deepEqual([asked.role, asked.on_id, asked.on_move], ["admin", clean.id, "decided"], "of the forge's admins, about that automation");
   assert.deepEqual([asked.kind, asked.act_title], ["Perform", "Spring clean"], "which it names as its owner does");
@@ -364,7 +364,7 @@ try {
   await cleanYes.waitFor();
   await cleanYes.getByRole("button", { name: "Approve" }).click();
   await stage(bo).locator('#detail-view[data-automation="Spring clean"][data-status="Active"]').waitFor();
-  assert.equal((await up.read(up.person(up.ada), "Automation", clean.id, up.automations)).fields.approved_via, clean.fields.asked, "the yes that the courier carried is the one the automation runs on");
+  assert.equal((await up.read(up.person(up.ada), "Automation", clean.id, "automations")).fields.approved_via, clean.fields.asked, "the yes that the courier carried is the one the automation runs on");
   step("an automation for the whole forge that is saved on its page asks the admins through the shell, and runs once one of them approves in their inbox");
 
   // ---- Changed after it asked, the automation has its old ask taken back, so no admin approves what is gone
@@ -375,7 +375,7 @@ try {
   await stage(bo).getByRole("checkbox", { name: /whole forge/ }).check();
   await stage(bo).getByRole("button", { name: "Save" }).click();
   await stage(bo).locator('#detail-view[data-automation="Autumn clean"][data-status="Waiting"]').waitFor();
-  const autumn = async () => (await up.ask(up.person(up.ada), "GET", "tdata/Automation?$top=50", undefined, up.automations)).rows.find((r) => r.fields.title === "Autumn clean");
+  const autumn = async () => (await up.ask(up.person(up.ada), "GET", "tdata/Automation?$top=50", undefined, "automations")).rows.find((r) => r.fields.title === "Autumn clean");
   const firstAsk = (await until("the page noting where it asked", async () => { const row = await autumn(); return row?.fields.asked ? row : null; })).fields.asked;
   await inbox(ada);
   await stage(ada).locator(`#waiting [data-request="${firstAsk}"]`).waitFor();
@@ -389,7 +389,7 @@ try {
   assert.equal(await stage(ada).locator('#waiting [data-title=\'Let "Autumn clean" reach the whole forge?\']').count(), 1, "one ask waits for the admin, of the automation as it is now");
   await shot(ada, "08b-stale-ask-gone");
   // And a yes on the automation's own page leaves no ask behind in anyone's inbox.
-  assert.equal((await up.move(up.person(up.ada), "Automation", (await autumn()).id, "approve", { rev: (await autumn()).fields.rev }, up.automations)).http, 200);
+  assert.equal((await up.move(up.person(up.ada), "Automation", (await autumn()).id, "approve", { rev: (await autumn()).fields.rev }, "automations")).http, 200);
   await stage(ada).locator(`#waiting [data-request="${secondAsk}"]`).waitFor({ state: "detached" });
   await stage(ada).locator(`#past [data-request="${secondAsk}"][data-status="Withdrawn"]`).waitFor();
   step("an automation that changes after it asked has its old ask taken back, and so has one that an admin said yes to on its page");
@@ -440,7 +440,7 @@ try {
     await cy.emulateMedia({ colorScheme: "light" });
     await shot(cy, "15d-phone-light-form");
     await cy.emulateMedia({ colorScheme: "dark" });
-    await cy.goto(`${HOME}/${up.lunch}`);
+    await cy.goto(`${HOME}/lunch`);
     await stage(cy).locator('[data-poll="Where to today?"]').waitFor();
     await shot(cy, "16-phone-dark-lunch");
   }

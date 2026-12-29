@@ -35,7 +35,7 @@
   }
   molten.watch("File", (rows) => {
     // A note that was written in since is as new as that: anything else is as new as when it was added.
-    const fresh = (f) => (f.parts === 0 && !f.bytes ? Math.max(f.created, f.updated ?? 0) : f.created);
+    const fresh = (f) => (!f.bytes ? Math.max(f.created, f.updated ?? 0) : f.created);
     const recent = rows.filter((r) => r.fields.status === "Kept").sort((a, b) => fresh(b.fields) - fresh(a.fields)).slice(0, 5);
     $("recent").replaceChildren(...recent.map((row) => {
       const kind = Object.assign(document.createElement("span"), { className: "kind", textContent: ending(row.fields.name).slice(0, 4) || "file" });

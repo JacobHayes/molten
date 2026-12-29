@@ -53,8 +53,6 @@ Pizza</textarea></label>
   const $ = (id) => document.getElementById(id);
   const h = (tag, props = {}, ...children) => { const node = Object.assign(document.createElement(tag), props); node.append(...children.flat().filter(Boolean)); return node; };
   const me = await molten.ready;
-  // The Requests app of this forge: a copy is named `<template>_<forge id>`, as this one is.
-  const requests = me.app.replace(/^lunch/, "requests");
   const form = $("start");
   const [start] = await molten.can([{ record: "Poll", id: molten.newId(), move: "start", input: { question: "x", places: ["a", "b"], voters: [me.viewer.id], within: 0 } }]);
   form.hidden = !(start.allowed || start.code !== "not_allowed");
@@ -85,7 +83,7 @@ Pizza</textarea></label>
   });
 
   // A poll's ask in Requests has the poll's own id, and that is the place in Requests to open.
-  const toRequests = (id) => () => molten.navigate({ app: requests, at: id }).catch(fail);
+  const toRequests = (id) => () => molten.navigate({ app: "requests", at: id }).catch(fail);
   const mine = me.viewer.id;
   const STATES = {
     Asking: () => h("span", { className: "badge ring", textContent: "Asking" }),
@@ -94,11 +92,10 @@ Pizza</textarea></label>
       (f.by === mine || me.viewer.role === "admin") && h("button", { type: "button", className: "plain", textContent: "Call off", ariaLabel: `Call off ${f.question}`, disabled: calling.has(id),
         onclick: () => { calling.add(id); draw(); molten.move("Poll", id, "cancel", {}).catch((error) => { calling.delete(id); draw(); fail(error); }); } })],
     Decided: (f, id) => [h("span", { className: "place", textContent: f.place }), h("button", { type: "button", className: "plain", textContent: "Who said what", onclick: toRequests(id) })],
-    // An older poll does not say how it ended, nor one whose outcome came without its reason.
-    Undecided: (f, id) => [h("span", { className: f.ended === "Withdrawn" ? "badge ring" : "badge warn", textContent: f.ended === "Withdrawn" ? "Called off" : f.why === "time" ? "Time ran out" : f.why === "unreachable" ? "They could not agree" : "No place had more than half" }),
+    Undecided: (f, id) => [h("span", { className: f.ended === "Withdrawn" ? "badge ring" : "badge warn", textContent: f.ended === "Withdrawn" ? "Called off" : f.why === "time" ? "Time ran out" : "They could not agree" }),
       h("button", { type: "button", className: "plain", textContent: "Who said what", onclick: toRequests(id) })],
-    // Why it was not asked is what Requests, or the node, said. An older poll does not say.
-    Unasked: (f) => [h("span", { className: "badge bad", textContent: "Not asked" }), h("span", { className: "quiet why", textContent: f.why || "Requests is not in this forge, or would not take it." })],
+    // Why it was not asked is what Requests, or the node, said.
+    Unasked: (f) => [h("span", { className: "badge bad", textContent: "Not asked" }), h("span", { className: "quiet why", textContent: f.why })],
   };
   const when = (ms) => new Date(ms).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
   let people = me.people;

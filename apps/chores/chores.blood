@@ -20,23 +20,17 @@ pub struct Chore {
     pub title: String,
     pub done_by: Option<User>,
     // When it is due, if a day was said: a time like `created` (the page says noon of the day that was picked).
-    @temper.initial(None)
     pub due: Option<Time>,
     // How many days after it is done it is due again, and 0 for a chore that is done once. A chore that comes back
     // is never Done: ticking it off moves the day it is due and the turn.
-    @temper.initial(0)
     pub every: i64,
     // Who takes turns at it, in order, and whose turn it is: `rota[turn]`. With one person in it the chore is
     // simply theirs.
-    @temper.initial([])
     pub rota: Vec<User>,
-    @temper.initial(0)
     pub turn: i64,
     // Who ticked a chore that comes back the last time, and when it was due then, so that a tick by mistake is
     // undone with `reopen`.
-    @temper.initial(None)
     pub last_by: Option<User>,
-    @temper.initial(None)
     pub was_due: Option<Time>,
 }
 

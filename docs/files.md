@@ -1,7 +1,7 @@
 # Files
 
 Files (`apps/files`) is what a forge keeps: pictures, documents, notes, sound and video, in folders. It is an app
-like any other, installed from the catalog under Manage, and a forge may change its copy or put another in its
+like any other, installed from the catalog under Manage, and a forge may change it or put another in its
 place.
 
 ## For people
@@ -90,8 +90,7 @@ Files are records, so an agent with the node's tools reads and writes them as wh
   keeps two writers from saving over each other; without `rev` it replaces whatever is there.
 - `File.purge {}` deletes a deleted file for good (editors and admins): it becomes `Gone`, with no `bytes`, an
   empty `text` and `small`, and a `size` of 0. The app makes `lapse` itself when a file's 30 days are over, to
-  the same end. `File.age {}` gives a file that was deleted before files had those days its 30 days from now; the
-  page asks for it for whoever may change the file.
+  the same end.
 - A larger or binary file has an empty `text` and its bytes in `bytes`, which a record shows as `{ hash, size }`:
   the SHA-256 and the count of what the node keeps. `size` beside it is what whoever sent the file said. A program
   with a token reads the bytes with `GET …/tdata/File('<id>')/$value` and adds a file by asking for an address
@@ -106,12 +105,12 @@ Files are records, so an agent with the node's tools reads and writes them as wh
 
 ## A reference to a file
 
-A file is `{ app, file }`: the name of the forge's Files app (`files_<forge id>` for the copy from the catalog)
-and the id of the `File` record. Neither changes when the file is renamed or moved. Another app keeps that in its
+A file is `{ app, file }`: the name of the forge's Files app (`files` for the one from the catalog) and the id of
+the `File` record. Neither changes when the file is renamed or moved. Another app keeps that in its
 own records, and its page opens the file for the person with:
 
 ```js
-molten.navigate({ app: "files_home", at: "file:<id>" });   // or at: "<folder id>"
+molten.navigate({ app: "files", at: "file:<id>" });   // or at: "<folder id>"
 ```
 
 That is the place in the address ([shell.md](shell.md), "A place in an app"). The older
@@ -131,8 +130,3 @@ type, so `kind` is the record's to say. Who may add a file is who may make `add`
 record reads its bytes.
 
 A small text file is not sent that way: `write` keeps it in `text`, where an agent reads it by listing.
-
-Files were once kept in `Part` records, pieces of base64 text made by `begin`, `Part.put` and `finish`, when the
-gateway passed on no file. The page makes none any more and still reads a file that has `parts` above 0. The
-record type and those moves stay in the app, because a record type cannot be taken out of one. Deleting such a
-file for good takes its record out of sight and leaves its `Part` records as they are: no move empties one.

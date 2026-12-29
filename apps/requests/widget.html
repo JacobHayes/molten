@@ -37,7 +37,8 @@
   const RANK = ["viewer", "participant", "editor", "admin"];
   const holds = (role) => RANK.indexOf(me.viewer.role) >= RANK.indexOf(role);
   const mayAnswer = holds("participant");
-  const appOf = (name) => name.replace(/_[A-Za-z0-9]+$/, "").replace(/[-_]+/g, " ").replace(/^./, (c) => c.toUpperCase());
+  /** What an app is called. One that the shell does not list is called after its name. */
+  const appOf = (name) => (me.apps ?? []).find((app) => app.name === name)?.title ?? name.replace(/[-_]+/g, " ").replace(/^./, (c) => c.toUpperCase());
   /**
    * Which of somebody's agents it was, to be read after "agent". The forge's own is named after the app it was asked in
    * (`<app>-agent`), and one with a key after what its person called it (`claude-code@<key>`). Nothing where no name says
@@ -45,10 +46,10 @@
    */
   const whichAgent = (whose, name = "") => {
     const app = (me.apps ?? []).find((a) => `${a.name}-agent`.slice(0, 64) === name);
-    if (app) return /^agent(_|$)/.test(app.name) ? " in this forge" : ` in ${app.title}`;
+    if (app) return app.name === "agent" ? " in this forge" : ` in ${app.title}`;
     const own = name.split("@")[0].replace(/(^|-s-|-)agent$/, "");
-    if (!own || own.includes("_") || own === "my" || own === (me.people[whose]?.name ?? "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "-")) return "";
-    return ` ${own.replace(/-s(?=-|$)/g, "'s").split("-").map((word) => word.replace(/^./, (c) => c.toUpperCase())).join(" ")}`;
+    if (!own || own === "my" || own === (me.people[whose]?.name ?? "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "-")) return "";
+    return ` ${own.replace(/-s(?=-|$)/g, "'s").split(/[-_]/).map((word) => word.replace(/^./, (c) => c.toUpperCase())).join(" ")}`;
   };
   const open = () => molten.navigate({ app: me.app });
   $("all").onclick = open;

@@ -45,7 +45,7 @@ try {
   await ada.getByRole("button", { name: "Set up" }).click();
   await ada.locator(".person", { hasText: "Ada" }).waitFor();
   const forge = new URL(ada.url()).hash.split("/")[2];
-  const at = `${stack.url.gateway}/apps/molten/ui/#/f/${forge}/triage_${forge}`;
+  const at = `${stack.url.gateway}/apps/molten/ui/#/f/${forge}/triage`;
   await open(ada, "manage", "apps");
   await ada.locator('[data-template="triage"]').getByRole("button", { name: "Install Triage" }).click();
   await ada.locator('[data-template="triage"][data-state="installed"]').waitFor();

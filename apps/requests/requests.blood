@@ -39,13 +39,13 @@
 @temper.statement("permit role(editor) on Request moves [answer] when for_editors")
 @temper.statement("permit role(admin) on Request moves [ask, answer, withdraw]")
 @temper.statement("permit person on Request moves [withdraw] when is_asker")
-// Any app of the install may ask, and take back what it asked itself. Only the forge's people read or answer it.
-@temper.statement("permit automaton on Request moves [raise, expire, recall]")
+// Any app of the forge may ask, and take back what it asked itself.
+@temper.statement("permit automaton on Request moves [raise, recall]")
+@temper.statement("permit itself on Request moves [expire]")
 @temper.statement("permit role(courier) on Request moves [told, recount, recalled]")
 
 pub enum RequestStatus { Open, Settled, Lapsed, Withdrawn }
-// `Perform` is an approval of one exact move. One that was asked before there was such a kind is an `Approve` that
-// names a move (`act_move`), and is read as the same thing.
+// `Perform` is an approval of one exact move.
 pub enum Kind { Approve, YesNo, Pick, Text, Perform }
 pub enum Rule { First, Count, Majority, Everyone }
 // Whether the app that asked has heard how it ended.
@@ -82,36 +82,25 @@ pub struct Request {
     pub trouble: String,
     pub outcome: String,
     // The role that is asked in place of people by name: "participant", "editor" or "admin", or "" for none.
-    @temper.initial("")
     pub role: String,
     // The one exact move a `perform` is an approval of, in the app that hears the outcome and then makes it
     // (`from_app`): on which record, which move, and with what, as the text of its JSON.
-    @temper.initial("")
     pub act_record: String,
-    @temper.initial("")
     pub act_id: String,
-    @temper.initial("")
     pub act_move: String,
-    @temper.initial("")
     pub act_input: String,
     // What the record of `act_id` is called, by the word of whoever asked, for people to read beside the move.
-    @temper.initial("")
     pub act_title: String,
     // Why it lapsed: "time" ran out, or those asked by name made its rule "unreachable". Of one that was taken
     // back, "changed" where the app whose move it approved said that move is no longer what was asked.
-    @temper.initial("")
     pub reason: String,
     // Who of those asked by name is no longer in the forge, as the courier last said.
-    @temper.initial(Set())
     pub gone: Set<User>,
     // Where a person's agent did it: the name of the agent that asked, and of the one that gave somebody's answer.
-    @temper.initial("")
     pub ask_agent: String,
     // Who began what had the app ask, as the node says it (`ctx.origin_user()`): `ask_agent` is then that person's
     // agent. It is told to people and counts for nothing else, since the ask is the app's own.
-    @temper.initial(None)
     pub raised_by: Option<User>,
-    @temper.initial(Map())
     pub answer_agents: Map<User, String>,
 }
 
@@ -257,9 +246,6 @@ impl Request {
     // Who set it off over there the node says, so the app does not.
     @temper.action
     pub fn raise(kind: String, title: String, body: String, about: String, choices: Vec<String>, rule: String, need: i64, voters: Set<User>, fallback: String, within: i64, on_record: String, on_id: String, on_move: String, role: Option<String>, record: Option<String>, id: Option<String>, move: Option<String>, input: Option<String>, record_title: Option<String>, ctx: temper.Context) -> Request {
-        if !ctx.by_message() {
-            fail "An app asks with this. A person asks with `ask`."
-        }
         let wrong = self.trouble(kind, title, body, about, choices, rule, need, voters, fallback, within, self.said(role), self.said(record), self.said(id), self.said(move), self.said(input), self.said(record_title))
         if wrong == 1 { fail "The kind of an ask is approve, perform, yes_no, pick or text, and its rule first, count, majority or everyone." }
         if wrong == 2 { fail "Say what you ask in 1 to 120 characters." }
@@ -325,13 +311,11 @@ impl Request {
         }
     }
 
+    // Its time ran out.
     @temper.action
-    pub fn expire(mut self, ctx: temper.Context) {
+    pub fn expire(mut self) {
         if self.status != RequestStatus.Open {
             fail "This is not open any more."
-        }
-        if !ctx.by_timer() {
-            fail "Only its time running out ends an ask this way."
         }
         self.outcome = self.fallback
         self.status = RequestStatus.Lapsed
@@ -353,7 +337,7 @@ impl Request {
     // hearing move then hears `Withdrawn`, as it does when an admin takes it back.
     @temper.action
     pub fn recall(mut self, ctx: temper.Context) {
-        if !ctx.by_message() || self.from_app == "" || ctx.sender_automaton() != self.from_app {
+        if ctx.sender_automaton() != self.from_app {
             fail "Only the app that asked takes its ask back this way."
         }
         if self.status != RequestStatus.Open {

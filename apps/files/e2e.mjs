@@ -23,6 +23,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { deflateSync } from "node:zlib";
 import { chromium } from "playwright";
+import { atGateway } from "../../system/address.mjs";
 import { raise, until } from "./dev.mjs";
 
 const MOST = 8 * 1024 * 1024;
@@ -114,8 +115,8 @@ async function saved(page) {
   return { name: download.suggestedFilename(), bytes: readFileSync(await download.path()) };
 }
 /** A file's bytes as the gateway gives them to somebody, or the status it refused them with. */
-async function kept(id, token = up.person(up.ada)) {
-  const answer = await fetch(`${up.stack.url.gateway}/api/automatons/${up.app}/tdata/File('${id}')/$value`, { headers: { Authorization: `Bearer ${token}` } });
+async function kept(id, who = up.person(up.ada)) {
+  const answer = await fetch(`${up.stack.url.gateway}${atGateway("home", up.app)}/tdata/File('${id}')/$value`, { headers: { Authorization: `Bearer ${up.token(who, up.app)}` } });
   return answer.ok ? Buffer.from(await answer.arrayBuffer()) : answer.status;
 }
 /** The files in a zip that keeps them as they are, by their paths. */
@@ -145,7 +146,7 @@ try {
   // The one that is too large is said to be, and nothing of it was sent.
   await stage(ada).locator('[data-sending="too-big.bin"][data-failed]').waitFor();
   assert.equal(await row(ada, "too-big.bin").count(), 0);
-  const all = async (record, token = up.person(up.ada)) => (await up.ask(token, "GET", `tdata/${record}?$top=500&$select=${record === "Part" ? "file,n" : record === "Folder" ? "name,status,parent" : "name,status,parts,size,kind,folder,owner,bytes,text,changed_by"}`, undefined, up.app)).rows;
+  const all = async (record) => (await up.ask(up.person(up.ada), "GET", `tdata/${record}?$top=500&$select=${record === "Folder" ? "name,status,parent" : "name,status,size,kind,folder,owner,bytes,text,changed_by"}`, undefined, up.app)).rows;
   const named = async (name) => (await all("File")).filter((r) => r.fields.name === name);
   assert.equal((await named("too-big.bin")).length, 0, "no record was made for a file that is too large");
   await shot(ada, "02-files");
@@ -157,7 +158,6 @@ try {
     assert.equal(file.fields.bytes.hash, sha(sent[name].buffer));
     assert.equal(sha(await kept(file.id)), sha(sent[name].buffer), `${name} comes back through the gateway as it went in`);
   }
-  assert.equal((await all("Part")).length, 0, "and nothing is kept in pieces");
   // A small text file is still its record, for an agent to read.
   assert.equal((await named("notes.md"))[0].fields.bytes, null);
   step("a picture and files of megabytes go in by the picker as bytes the node keeps, and one that is too large is not sent");
@@ -188,19 +188,8 @@ try {
   assert.equal((await named("large.bin")).length + (await named("")).length, 0);
   step("a page sends and reads a file through the shell, hears how far it is, and is refused what is too large");
 
-  // ---- A file from when bytes were kept in pieces
-  const pieces = [randomBytes(900), randomBytes(700)];
-  up.fine(await up.move(up.person(up.ada), "File", "in-pieces", "begin", { name: "old-way.bin", folder: "", kind: "", size: 1600, parts: 2 }, up.app), "beginning a file in pieces");
-  for (const [n, piece] of pieces.entries()) up.fine(await up.move(up.person(up.ada), "Part", `in-pieces.${n}`, "put", { file: "in-pieces", n, data: piece.toString("base64") }, up.app), "putting a piece");
-  up.fine(await up.move(up.person(up.ada), "File", "in-pieces", "finish", {}, up.app), "finishing it");
-  await row(ada, "old-way.bin").locator(".open").click();
-  assert.equal(sha((await saved(ada)).bytes), sha(Buffer.concat(pieces)), "a file that was kept in pieces is still read");
-  await stage(ada).locator("#close").click();
-  await menu(ada, row(ada, "old-way.bin"));
-  await pick(ada, "Delete");
   await menu(ada, row(ada, "asked.bin"));
   await pick(ada, "Delete");
-  step("a file that was kept in pieces still opens");
 
   await row(ada, "big-photo.png").locator(".open").click();
   await until("the large picture being drawn", () => stage(ada).locator("#shown img").evaluate((img) => img.naturalWidth === 1000).catch(() => false));
@@ -302,23 +291,23 @@ try {
   await until("both copies being listed under names of their own", async () => new Set(await stage(ada).locator('[data-file^="voice"]').evaluateAll((rows) => rows.map((r) => r.dataset.file))).size === 3);
   // A file that could not be sent says so and goes at another try. An empty one says that it is.
   const cut = (route) => (route.request().method() === "POST" ? route.abort() : route.continue());
-  await ada.route("**/api/automatons/**", cut);
+  await ada.route("**/api/tenants/*/automatons/**", cut);
   await stage(ada).locator("#picker").setInputFiles({ name: "empty.txt", mimeType: "text/plain", buffer: Buffer.alloc(0) });
   await stage(ada).locator('[data-sending="empty.txt"][data-failed]').waitFor({ timeout: 60_000 });
   assert.equal(await row(ada, "empty.txt").count(), 0);
-  await ada.unroute("**/api/automatons/**", cut);
+  await ada.unroute("**/api/tenants/*/automatons/**", cut);
   await stage(ada).locator('[data-sending="empty.txt"]').getByRole("button").first().click();
   await row(ada, "empty.txt").locator(".open").click();
   await stage(ada).locator('#shown[data-as="text"] .none').waitFor();
   await stage(ada).locator("#close").click();
   // The bytes of a file do not arrive: nothing of it is kept, seen or not, and another try makes it once.
   const lose = (route) => (route.request().method() === "PUT" ? route.abort() : route.continue());
-  await ada.route("**/api/automatons/**", lose);
+  await ada.route("**/api/tenants/*/automatons/**", lose);
   const chart = { name: "chart.bin", mimeType: "application/octet-stream", buffer: randomBytes(1_200_000) };
   await stage(ada).locator("#picker").setInputFiles(chart);
   await stage(ada).locator('[data-sending="chart.bin"][data-failed]').waitFor({ timeout: 60_000 });
   assert.equal((await named("chart.bin")).length, 0, "a file that did not arrive left no record");
-  await ada.unroute("**/api/automatons/**", lose);
+  await ada.unroute("**/api/tenants/*/automatons/**", lose);
   await stage(ada).locator('[data-sending="chart.bin"]').getByRole("button").first().click();
   await row(ada, "chart.bin").waitFor({ timeout: 60_000 });
   const charts = await named("chart.bin");
@@ -370,8 +359,8 @@ try {
   await cy.keyboard.press("Escape");
   assert.equal(await tries(cy, "File", notes.id, "rename", { name: "mine.md" }), 403);
   assert.equal(await tries(cy, "Folder", null, "add", { name: "Cy's", parent: "" }), 403);
-  // The page says a file is too large before it sends any of it, and the app holds to the same size by itself.
-  assert.equal(await tries(cy, "File", null, "begin", { name: "huge.bin", folder: "", kind: "", size: 8 * 1024 * 1024 + 1, parts: 12 }), 422);
+  // The page sends a long text as a file of bytes, and the app holds to what a record keeps by itself.
+  assert.equal(await tries(cy, "File", null, "write", { name: "long.txt", folder: "", kind: "text/plain", text: "x".repeat(32_001) }), 422);
   await menu(cy, row(cy, "cy-list.txt"));
   await pick(cy, "Rename");
   await stage(cy).locator("#ask-name").fill("shopping.txt");
@@ -591,7 +580,7 @@ try {
 
   // ---- A reference: another app's page, and the widget at home, open a file
   const harbour = (await all("File")).find((r) => r.fields.name === "harbour.png");
-  await ada.goto(`${up.home}/chores_home`);
+  await ada.goto(`${up.home}/chores`);
   await stage(ada).locator("#open").waitFor({ state: "attached" });
   // The page that asks is gone once the shell has gone where it asked, so nothing is heard back from it.
   await (await frame(ada)).evaluate(([app, file]) => { molten.navigate({ app, with: { file } }); }, [up.app, harbour.id]);

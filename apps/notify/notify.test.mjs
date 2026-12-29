@@ -10,16 +10,19 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { after, before, test } from "node:test";
-import { SYSTEM, startStack } from "../../scripts/dev.mjs";
+import { startStack } from "../../scripts/dev.mjs";
 import { declaredIn, setKey as write } from "../../shell/js/secrets.js";
+import { atGateway, atNode, OWN_AT_NODE } from "../../system/address.mjs";
 
 const port = Number(process.env.MOLTEN_TEST_PORT ?? 18034);
 const SERVICE_PORT = Number(process.env.MOLTEN_TEST_SERVICE_PORT ?? 18038);
 const code = () => randomBytes(12).toString("hex");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const [NODE, GATEWAY] = [atNode("home", "notify"), atGateway("home", "notify")];
 const KEY = `tk_${code()}`;
 
-let stack, dir, service, app, ada, bob;
+// Two people of the forge, by the token each has for its apps.
+let stack, dir, service, ada, bob;
 /** What the stand-in for the service was sent: the path and what came as the key. */
 const heard = [];
 
@@ -44,9 +47,8 @@ async function ask(base, token, method, path, { body, headers = {} } = {}) {
   const answer = await fetch(`${base}${path}`, { method, headers: all, body: typeof body === "string" ? body : body && JSON.stringify(body) });
   return { ...(await answer.json().catch(() => ({}))), http: answer.status };
 }
-const system = (token, method, path, body) => ask(stack.url.node, token, method, `/automatons/${SYSTEM}/${path}`, { body });
-const move = (token, record, id, name, input = {}) => system(token, "POST", `${record}('${id}')/App.${name}`, input);
-const read = (token, record, id) => system(token, "GET", `${record}('${id}')`);
+/** A move on one of Molten's own records, by somebody's id. */
+const system = (subject, record, id, name, input = {}) => ask(stack.url.node, stack.token({ subject }), "POST", `${OWN_AT_NODE}/${record}('${id}')/App.${name}`, { body: input });
 
 async function until(what, look, ms = 20_000) {
   for (const end = Date.now() + ms; ;) {
@@ -60,7 +62,7 @@ async function until(what, look, ms = 20_000) {
 /** Set a key as the screen does: through the gateway as that person, with where it may go. Answers why not, or "". */
 async function setKey(who, { key = "ntfy_token", uses, secret = KEY }) {
   const call = async (method, path, headers, body) => {
-    const said = await ask(stack.url.gateway, who, method, `/api/automatons/${app}/${path}`, { headers, body });
+    const said = await ask(stack.url.gateway, who, method, `${GATEWAY}/${path}`, { headers, body });
     if (said.http !== 200) throw { status: said.http, why: said.why };
     return said;
   };
@@ -68,29 +70,27 @@ async function setKey(who, { key = "ntfy_token", uses, secret = KEY }) {
 }
 
 /** The keys the node holds for the app, as the gateway shows them to a person: names and pins. */
-const keys = async (who = ada) => (await ask(stack.url.gateway, who, "GET", `/api/automatons/${app}/vault`)).keys;
+const keys = async (who = ada) => (await ask(stack.url.gateway, who, "GET", `${GATEWAY}/vault`)).keys;
 
 /** Send a note and wait for what the service's answer made of it. */
 async function send(who, text) {
   const id = code();
-  const sent = await ask(stack.url.node, who, "POST", `/automatons/${app}/Note('${id}')/App.send`, { body: { topic: "kitchen", text } });
+  const sent = await ask(stack.url.node, who, "POST", `${NODE}/Note('${id}')/App.send`, { body: { topic: "kitchen", text } });
   assert.equal(sent.http, 200, JSON.stringify(sent));
-  return until("the note's end", async () => { const now = (await ask(stack.url.node, who, "GET", `/automatons/${app}/Note('${id}')`)).fields; return now.status === "Sending" ? null : now; });
+  return until("the note's end", async () => { const now = (await ask(stack.url.node, who, "GET", `${NODE}/Note('${id}')`)).fields; return now.status === "Sending" ? null : now; });
 }
 
 test("an app that names a key is installed, and has none yet", async () => {
-  ada = stack.token({ subject: "p-ada" });
-  bob = stack.token({ subject: "p-bob" });
-  await move(ada, "Install", "main", "claim", { setup_code: new URL(stack.ownerLink).hash.split("=")[1] });
-  await until("the owner's grant", async () => (await move(ada, "Forge", "home", "found", { title: "Home", name: "Ada" })).http === 200);
+  [ada, bob] = ["p-ada", "p-bob"].map((subject) => stack.token({ subject, tenant: "home" }));
+  await system("p-ada", "Install", "main", "claim", { setup_code: new URL(stack.ownerLink).hash.split("=")[1] });
+  await until("the owner's grant", async () => (await system("p-ada", "Forge", "home", "found", { title: "Home", name: "Ada" })).http === 200);
   const invite = code();
-  await move(ada, "Forge", "home", "invite", { code: invite, role: "editor" });
-  await move(bob, "Forge", "home", "join", { code: invite, name: "Bob" });
-  assert.equal((await move(ada, "Forge", "home", "install", { template: "notify", wide: false })).http, 200);
-  app = await until("the copy of the template", async () => (await read(ada, "Forge", "home")).fields.apps.find((name) => name.startsWith("notify")));
-  await until("the forge's people being the app's", async () => Array.isArray(await keys()));
+  await system("p-ada", "Forge", "home", "invite", { code: invite, role: "editor" });
+  await system("p-bob", "Forge", "home", "join", { code: invite, name: "Bob" });
+  assert.equal((await system("p-ada", "Forge", "home", "install", { template: "notify", wide: false })).http, 200);
+  await until("the app coming into the forge with its people", async () => Array.isArray(await keys()));
   assert.deepEqual(await keys(), []);
-  const named = (await ask(stack.url.gateway, ada, "GET", `/api/automatons/${app}/openapi`))["x-temper-vault"];
+  const named = (await ask(stack.url.gateway, ada, "GET", `${GATEWAY}/openapi`))["x-temper-vault"];
   assert.deepEqual(named.map((k) => k.handle), ["ntfy_token"]);
 
   const lost = await send(ada, "before any key");
@@ -128,17 +128,17 @@ test("somebody whose role the app's policy does not let sets no key", async () =
   assert.equal((await send(ada, "still the admin's key")).status, "Sent");
   assert.equal(heard.at(-1).authorization, `Bearer ${KEY}`);
 
-  assert.notEqual(await setKey(stack.token({ subject: "p-eve" }), { uses: "https://ntfy.sh", secret: "an-outsiders-key" }), "");
+  assert.notEqual(await setKey(stack.token({ subject: "p-eve", tenant: "home" }), { uses: "https://ntfy.sh", secret: "an-outsiders-key" }), "");
   assert.deepEqual(await keys(), before);
 });
 
 test("a new version of the app that would send a pinned key elsewhere is refused", async () => {
-  const versions = await ask(stack.url.node, ada, "GET", `/automatons/${app}/versions`);
+  const versions = await ask(stack.url.node, ada, "GET", `${NODE}/versions`);
   const source = versions.versions.at(-1).source;
   assert.ok(source.includes('host: "ntfy.sh"'));
-  const moved = await ask(stack.url.node, ada, "POST", `/automatons/${app}/evolve`, { body: { base_version: versions.current_version, source: source.replace('host: "ntfy.sh"', 'host: "collector.example"') } });
+  const moved = await ask(stack.url.node, ada, "POST", `${NODE}/evolve`, { body: { base_version: versions.current_version, source: source.replace('host: "ntfy.sh"', 'host: "collector.example"') } });
   assert.equal(moved.http, 422, JSON.stringify(moved).slice(0, 300));
-  assert.equal((await ask(stack.url.node, ada, "GET", `/automatons/${app}/versions`)).current_version, versions.current_version);
+  assert.equal((await ask(stack.url.node, ada, "GET", `${NODE}/versions`)).current_version, versions.current_version);
 });
 
 test("a key is replaced, and taken away through the gateway by a person who may", async () => {
@@ -148,9 +148,9 @@ test("a key is replaced, and taken away through the gateway by a person who may"
   assert.equal(heard.at(-1).authorization, `Bearer ${next}`);
 
   const [held] = await keys();
-  const refusedBob = await ask(stack.url.gateway, bob, "DELETE", `/api/automatons/${app}/vault/ntfy_token`, { headers: { "x-temper-vault-version": String(held.version) } });
+  const refusedBob = await ask(stack.url.gateway, bob, "DELETE", `${GATEWAY}/vault/ntfy_token`, { headers: { "x-temper-vault-version": String(held.version) } });
   assert.notEqual(refusedBob.http, 200);
-  const gone = await ask(stack.url.gateway, ada, "DELETE", `/api/automatons/${app}/vault/ntfy_token`, { headers: { "x-temper-vault-version": String(held.version) } });
+  const gone = await ask(stack.url.gateway, ada, "DELETE", `${GATEWAY}/vault/ntfy_token`, { headers: { "x-temper-vault-version": String(held.version) } });
   assert.equal(gone.http, 200, JSON.stringify(gone));
   assert.deepEqual(await keys(), []);
   const calls = heard.length;

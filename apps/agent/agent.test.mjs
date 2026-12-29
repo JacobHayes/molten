@@ -4,10 +4,10 @@ import { after, before, test } from "node:test";
 import { raise } from "./dev.mjs";
 
 let up, ada, bob, cy;
-const APP = "agent_1a2b3c";
+const APP = "agent";
 
 before(async () => {
-  up = await raise({ port: Number(process.env.MOLTEN_TEST_PORT ?? 18034), name: APP, harness: "none" });
+  up = await raise({ port: Number(process.env.MOLTEN_TEST_PORT ?? 18034), harness: "none" });
   await up.join("p-bob", "Bob", "participant");
   await up.join("p-cy", "Cy", "viewer");
   [ada, bob, cy] = ["p-ada", "p-bob", "p-cy"].map((who) => () => up.person(who));

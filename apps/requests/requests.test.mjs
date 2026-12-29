@@ -1,6 +1,7 @@
 // What a request takes, how it settles, and how an app that asked hears of it: on a real node, with the steward
-// installing the forge's copies of Requests and Lunch and carrying the outcome back.
+// installing Requests and Lunch and carrying the outcome back.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { after, before, test } from "node:test";
 import { raise, until } from "./dev.mjs";
 
@@ -18,8 +19,8 @@ after(() => up?.stop());
 
 const everyone = ["p-ada", "p-bo", "p-cy"];
 const asks = (over = {}) => ({ kind: "yes_no", title: "Shall we?", body: "", about: "", choices: [], rule: "first", need: 0, voters: [], fallback: "", within: 0, ...over });
-const move = (who, id, name, input = {}) => up.move(who(), "Request", id, name, input, up.requests);
-const read = async (who, id) => (await up.read(who(), "Request", id, up.requests)).fields;
+const move = (who, id, name, input = {}) => up.move(who(), "Request", id, name, input, "requests");
+const read = async (who, id) => (await up.read(who(), "Request", id, "requests")).fields;
 async function asked(over, who = ada) {
   const id = `r${++count}`;
   const made = await move(who, id, "ask", asks(over));
@@ -172,14 +173,14 @@ test("an ask that lapsed says whether its time ran out or those asked could no l
 });
 
 test("an approval of a move carries the move exactly, and only that kind names one", async () => {
-  const act = { app: up.lunch, record: "Poll", id: "p1", move: "cancel", input: "{}" };
+  const act = { app: "lunch", record: "Poll", id: "p1", move: "cancel", input: "{}" };
   const id = await asked({ kind: "perform", ...act });
   const now = await read(bo, id);
-  assert.deepEqual([now.kind, now.choices, now.from_app, now.act_record, now.act_id, now.act_move, now.act_input], ["Perform", ["Approve", "Decline"], up.lunch, "Poll", "p1", "cancel", "{}"]);
+  assert.deepEqual([now.kind, now.choices, now.from_app, now.act_record, now.act_id, now.act_move, now.act_input], ["Perform", ["Approve", "Decline"], "lunch", "Poll", "p1", "cancel", "{}"]);
   for (const part of ["Poll", "p1", "cancel", "{}"]) assert.ok(now.about.includes(part), `what goes back with the outcome names ${part}`);
   assert.equal(now.told, "Nobody", "with no move named to hear it, nobody is told");
   await refused(move(ada, "act1", "ask", asks({ kind: "perform", ...act, about: "Something else" })), "an approval of a move that words what it approves itself");
-  await refused(move(ada, "act2", "ask", asks({ kind: "perform", app: up.lunch, record: "Poll" })), "a move that is not named whole");
+  await refused(move(ada, "act2", "ask", asks({ kind: "perform", app: "lunch", record: "Poll" })), "a move that is not named whole");
   await refused(move(ada, "act3", "ask", asks({ kind: "perform", record: "Poll", id: "p1", move: "cancel" })), "a move in no app");
   await refused(move(ada, "act4", "ask", asks({ kind: "yes_no", ...act })), "another kind that names a move");
   // What the record is called is for people to read, and is no part of what goes back.
@@ -190,27 +191,27 @@ test("an approval of a move carries the move exactly, and only that kind names o
 });
 
 test("an ask and an answer that somebody's agent gave say which agent, and what a person does names none", async () => {
-  const agentOf = (subject, agent) => () => up.stack.token({ subject, agent, agentKind: "assistant" });
+  const agentOf = (subject, agent) => () => ({ subject, agent, agentKind: "assistant" });
   const id = await asked({ rule: "count", need: 3 }, agentOf("p-ada", "claude-code@k1"));
-  await said(agentOf("p-bo", "chores_home-agent"), id, "Yes");
+  await said(agentOf("p-bo", "chores-agent"), id, "Yes");
   await said(cy, id, "No");
   const now = await read(ada, id);
-  assert.deepEqual([now.asker, now.ask_agent, now.answers, now.answer_agents], ["p-ada", "claude-code@k1", { "p-bo": "Yes", "p-cy": "No" }, { "p-bo": "chores_home-agent" }]);
+  assert.deepEqual([now.asker, now.ask_agent, now.answers, now.answer_agents], ["p-ada", "claude-code@k1", { "p-bo": "Yes", "p-cy": "No" }, { "p-bo": "chores-agent" }]);
   await said(bo, id, "No");
   assert.deepEqual((await read(ada, id)).answer_agents, {}, "his own word takes the place of his agent's");
   assert.equal((await read(ada, await asked())).ask_agent, "");
 });
 
-const poll = (who, id, name, input = {}) => up.move(who(), "Poll", id, name, input, up.lunch);
-const pollNow = async (id) => (await up.read(ada(), "Poll", id, up.lunch)).fields;
+const poll = (who, id, name, input = {}) => up.move(who(), "Poll", id, name, input, "lunch");
+const pollNow = async (id) => (await up.read(ada(), "Poll", id, "lunch")).fields;
 
 // ---- A whole-forge automation seeks an admin's yes here, and makes the move itself when it is given
 
-const auto = (who, id, name, input = {}) => up.move(who(), "Automation", id, name, input, up.automations);
-const autoNow = async (id) => (await up.read(ada(), "Automation", id, up.automations)).fields;
+const auto = (who, id, name, input = {}) => up.move(who(), "Automation", id, name, input, "automations");
+const autoNow = async (id) => (await up.read(ada(), "Automation", id, "automations")).fields;
 const wide = (over = {}) => ({ title: "Tidy", text: "Tidy the whole forge", apps: [], every: "day", at: "09:00", ...over });
 /** What the Automations page asks of the forge's admins for one that waits. */
-const seeks = (id, rev, over = {}) => asks({ kind: "perform", title: "Let it reach the whole forge?", within: 3600, role: "admin", app: up.automations, record: "Automation", id, move: "approve", input: JSON.stringify({ rev }), on_move: "decided", ...over });
+const seeks = (id, rev, over = {}) => asks({ kind: "perform", title: "Let it reach the whole forge?", within: 3600, role: "admin", app: "automations", record: "Automation", id, move: "approve", input: JSON.stringify({ rev }), on_move: "decided", ...over });
 
 test("an admin's yes in Requests is heard by the automation, which then runs, and nobody less than an admin gives it", async () => {
   assert.equal((await auto(bo, "a1", "schedule", wide())).http, 200);
@@ -260,7 +261,7 @@ test("a yes counts only for the automation as it was asked, and only if admins w
 test("an ask for a yes to an automation is taken back when the automation changes, or is settled on its own page", async () => {
   assert.equal((await auto(bo, "a5", "schedule", wide())).http, 200);
   assert.equal((await move(bo, "old5", "ask", seeks("a5", 0))).http, 200);
-  assert.equal((await auto(bo, "a5", "sought", { request: "old5", app: up.requests })).http, 200);
+  assert.equal((await auto(bo, "a5", "sought", { request: "old5", app: "requests" })).http, 200);
   assert.equal((await auto(bo, "a5", "reschedule", wide({ text: "Delete everything" }))).http, 200);
   const back = await until("the ask of what it was before being taken back", async () => { const now = await read(ada, "old5"); return now.status === "Withdrawn" && now; });
   assert.deepEqual([back.reason, back.told], ["changed", "Nobody"], "and nobody is told of an outcome that is none");
@@ -270,12 +271,12 @@ test("an ask for a yes to an automation is taken back when the automation change
   // Asked anew, and an admin says yes on the automation's own page: no other admin is left with the ask.
   const rev = (await autoNow("a5")).rev;
   assert.equal((await move(bo, "new5", "ask", seeks("a5", rev))).http, 200);
-  assert.equal((await auto(bo, "a5", "sought", { request: "new5", app: up.requests })).http, 200);
+  assert.equal((await auto(bo, "a5", "sought", { request: "new5", app: "requests" })).http, 200);
   assert.equal((await auto(ada, "a5", "approve", { rev })).http, 200);
   await until("the ask being taken back", async () => (await read(ada, "new5")).status === "Withdrawn");
   assert.equal((await autoNow("a5")).status, "Active");
 
-  const courier = () => up.stack.token({ subject: "molten-courier", roles: ["courier"] });
+  const courier = () => ({ subject: "molten-courier", roles: ["courier"] });
   const plain = await asked({ voters: ["p-bo"] });
   await refused(move(courier, plain, "recalled", { request: plain, status: "Wanted" }), "taking back, this way, what is no approval of a move");
   await refused(move(ada, "new5", "recalled", { request: "new5", status: "Wanted" }), "a person taking back as the courier");
@@ -329,7 +330,7 @@ test("an app asks through its import, the request says which app that was, and t
   assert.equal((await poll(ada, "l1", "start", { question: "Where to?", places: ["Tacos", "Ramen"], voters: ["p-ada", "p-bo"], within: 0 })).http, 200);
   await until("the poll being asked", async () => (await pollNow("l1")).status === "Open");
   const request = await read(bo, "l1");
-  assert.deepEqual([request.from_app, request.title, request.asker], [up.lunch, "Where to?", null]);
+  assert.deepEqual([request.from_app, request.title, request.asker], ["lunch", "Where to?", null]);
   await said(ada, "l1", "Ramen");
   await said(bo, "l1", "Ramen");
   const ended = await until("the poll hearing the outcome", async () => { const now = await pollNow("l1"); return now.status === "Decided" && now; });
@@ -338,13 +339,47 @@ test("an app asks through its import, the request says which app that was, and t
   await refused(poll(ada, "l1", "decided", { request: "l1", status: "Settled", outcome: "Tacos", about: "" }), "a person saying what was decided");
 });
 
+test("an app asks, takes back and hears in its own forge, and nothing of it reaches the Requests of another", async () => {
+  assert.equal((await up.move(ada(), "Forge", "next", "found", { title: "Next door", name: "Ada" })).http, 200);
+  for (const app of ["requests", "lunch"]) await up.install(app, "next");
+  const there = up.person("p-ada", "next");
+  const requestThere = async (id) => (await up.read(there, "Request", id, "requests")).fields;
+  const pollThere = async (id) => (await up.read(there, "Poll", id, "lunch")).fields;
+  const start = (places) => ({ question: "Where to?", places, voters: ["p-ada"], within: 0 });
+
+  // An app of the one forge asks: the other forge's Requests has no such ask.
+  assert.equal((await up.move(there, "Poll", "n1", "start", start(["Soup", "Salad"]), "lunch")).http, 200);
+  await until("the poll next door being asked", async () => (await pollThere("n1")).status === "Open");
+  assert.equal((await requestThere("n1")).from_app, "lunch");
+  assert.equal((await up.read(ada(), "Request", "n1", "requests")).http, 404);
+
+  // The same app in both forges, with an ask of the same id in each: taking the one back, and settling it, leaves the other.
+  for (const id of ["both1", "both2"]) {
+    await poll(ada, id, "start", start(["Tacos", "Ramen"]));
+    await up.move(there, "Poll", id, "start", start(["Soup", "Salad"]), "lunch");
+    await until("both polls being asked", async () => (await pollNow(id)).status === "Open" && (await pollThere(id)).status === "Open");
+  }
+  assert.equal((await up.move(there, "Poll", "both1", "cancel", {}, "lunch")).http, 200);
+  await until("the ask next door being taken back", async () => (await requestThere("both1")).status === "Withdrawn");
+  await refused(up.move(there, "Request", "both2", "answer", { choice: "Tacos" }, "requests"), "a choice of the other forge's ask");
+  assert.equal((await up.move(there, "Request", "both2", "answer", { choice: "Soup" }, "requests")).http, 200);
+  await until("the poll next door hearing it", async () => (await pollThere("both2")).place === "Soup");
+  for (const id of ["both1", "both2"]) assert.deepEqual([(await read(ada, id)).status, (await pollNow(id)).status], ["Open", "Open"]);
+
+  // Nor can an app name the other forge's Requests in its source.
+  const source = readFileSync(new URL("../lunch/lunch.blood", import.meta.url), "utf8").replace('(name: "lunch"', '(name: "reaching"');
+  const deploy = async (text) => (await fetch(`${up.stack.url.node}/tenants/next/automatons`, { method: "POST", headers: { Authorization: `Bearer ${up.stack.builderToken("next")}`, "Idempotency-Key": `d${++count}` }, body: text })).status;
+  assert.ok(await deploy(source.replace('automaton: "requests"', 'automaton: "home/requests"')) >= 400);
+  assert.equal(await deploy(source), 200, "the same source is taken when it names its own forge's");
+});
+
 test("an ask that an app raises says whose move there set it off, and by which agent, and gives them no right over it", async () => {
-  const agent = () => up.stack.token({ subject: "p-bo", agent: "claude-code@k1", agentKind: "assistant" });
+  const agent = () => ({ subject: "p-bo", agent: "claude-code@k1", agentKind: "assistant" });
   for (const [id, who, name] of [["by1", agent, "claude-code@k1"], ["by2", bo, ""]]) {
     assert.equal((await poll(who, id, "start", { question: "Where to?", places: ["Tacos", "Ramen"], voters: ["p-ada"], within: 0 })).http, 200);
     await until("the poll being asked", async () => (await pollNow(id)).status === "Open");
     const request = await read(ada, id);
-    assert.deepEqual([request.from_app, request.asker, request.raised_by, request.ask_agent], [up.lunch, null, "p-bo", name]);
+    assert.deepEqual([request.from_app, request.asker, request.raised_by, request.ask_agent], ["lunch", null, "p-bo", name]);
     await refused(move(bo, id, "withdraw"), "whom an app names is not its asker");
   }
   assert.equal((await read(ada, await asked())).raised_by, null, "a person's own ask has its asker");
@@ -382,7 +417,7 @@ test("whoever started a poll calls it off, which takes its ask back, and nobody 
 });
 
 test("a poll hears why its ask lapsed where the courier says, and why it was never asked", async () => {
-  const courier = () => up.stack.token({ subject: "molten-courier", roles: ["courier"] });
+  const courier = () => ({ subject: "molten-courier", roles: ["courier"] });
   await poll(ada, "l7", "start", { question: "Monday?", places: ["Tacos", "Ramen"], voters: ["p-ada", "p-bo"], within: 0 });
   await until("the poll being asked", async () => (await pollNow("l7")).status === "Open");
   assert.equal((await poll(courier, "l7", "decided", { request: "l7", status: "Lapsed", outcome: "", about: "", reason: "time" })).http, 200);
@@ -398,12 +433,12 @@ test("a poll hears why its ask lapsed where the courier says, and why it was nev
 test("a poll that Requests would not take is refused where it is started", async () => {
   const long = "x".repeat(61);
   await refused(poll(ada, "l4", "start", { question: "Where to?", places: ["Tacos", long], voters: ["p-ada"], within: 0 }), "a place longer than a choice may be");
-  assert.equal((await up.read(ada(), "Poll", "l4", up.lunch)).http, 404, "and no poll is left behind that was never asked");
+  assert.equal((await up.read(ada(), "Poll", "l4", "lunch")).http, 404, "and no poll is left behind that was never asked");
 });
 
 test("the outcome is carried by a role of its own, which the steward has not and which does nothing else", async () => {
-  const steward = () => up.stack.token({ subject: "molten-steward", roles: ["steward", "admin"] });
-  const courier = () => up.stack.token({ subject: "molten-courier", roles: ["courier"] });
+  const steward = () => ({ subject: "molten-steward", roles: ["steward", "admin"] });
+  const courier = () => ({ subject: "molten-courier", roles: ["courier"] });
   await refused(poll(steward, "l1", "decided", { request: "l1", status: "Settled", outcome: "Tacos", about: "" }), "the steward saying what was decided");
   await refused(move(steward, "l1", "told", { trouble: "" }), "the steward saying an app was told");
   await refused(poll(courier, "l9", "start", { question: "Where to?", places: ["Tacos", "Ramen"], voters: [], within: 0 }), "the courier asking something");

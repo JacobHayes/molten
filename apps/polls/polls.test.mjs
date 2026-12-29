@@ -6,21 +6,21 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { after, before, test } from "node:test";
-import { SYSTEM, startStack } from "../../scripts/dev.mjs";
+import { startStack } from "../../scripts/dev.mjs";
+import { atNode, SYSTEM, tenantOf } from "../../system/address.mjs";
 
 const port = Number(process.env.MOLTEN_TEST_PORT ?? 18034);
 const code = () => randomBytes(12).toString("hex");
+const APP = "polls";
+const [ada, bob, cat] = ["p-ada", "p-bob", "p-cat"];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-let stack, dir, app, ada, bob, cat;
+let stack, dir;
 
 before(async () => {
   dir = mkdtempSync(join(tmpdir(), "molten-polls-"));
   stack = await startStack({ dataDir: dir, port, harness: resolve(import.meta.dirname, "../../e2e/stub-harness.mjs") });
-  // An admin and two participants of one forge, and the forge's own copy of the app.
-  ada = stack.token({ subject: "p-ada" });
-  bob = stack.token({ subject: "p-bob" });
-  cat = stack.token({ subject: "p-cat" });
+  // An admin and two participants of one forge, which has the app.
   await system(ada, "Install", "main", "claim", { setup_code: new URL(stack.ownerLink).hash.split("=")[1] });
   await until("the owner's grant", async () => (await system(ada, "Forge", "home", "found", { title: "Home", name: "Ada" })).http === 200);
   const invite = code();
@@ -30,23 +30,24 @@ before(async () => {
   await system(ada, "Forge", "home", "invite", { code: second, role: "participant" });
   await system(cat, "Forge", "home", "join", { code: second, name: "Cat" });
   assert.equal((await system(ada, "Forge", "home", "install", { template: "polls", wide: false })).http, 200);
-  app = await until("the copy of the template", async () => (await ask(ada, "GET", `/automatons/${SYSTEM}/Forge('home')`)).fields.apps.find((name) => name.startsWith("polls")));
-  await until("the forge's people being the app's", async () => (await ask(bob, "GET", `/automatons/${app}/Poll`)).http === 200 && (await ask(cat, "GET", `/automatons/${app}/Poll`)).http === 200);
+  await until("the app coming into the forge", async () => (await ask(ada, SYSTEM, "GET", "Forge('home')")).fields.apps.includes(APP));
+  await until("the forge's people being the app's", async () => (await ask(bob, APP, "GET", "Poll")).http === 200 && (await ask(cat, APP, "GET", "Poll")).http === 200);
 });
 after(async () => {
   await stack?.stop();
   rmSync(dir, { recursive: true, force: true });
 });
 
-async function ask(token, method, path, body) {
-  const headers = { Authorization: `Bearer ${token}` };
+/** One request to an app of the forge, or to Molten's own automaton, as somebody. */
+async function ask(who, app, method, path, body) {
+  const headers = { Authorization: `Bearer ${stack.token({ subject: who, tenant: tenantOf("home", app) })}` };
   if (method === "POST") headers["Idempotency-Key"] = code();
-  const answer = await fetch(`${stack.url.node}${path}`, { method, headers, body: body && JSON.stringify(body) });
+  const answer = await fetch(`${stack.url.node}${atNode("home", app)}/${path}`, { method, headers, body: body && JSON.stringify(body) });
   return { ...(await answer.json().catch(() => ({}))), http: answer.status };
 }
-const system = (token, record, id, name, input = {}) => ask(token, "POST", `/automatons/${SYSTEM}/${record}('${id}')/App.${name}`, input);
-const move = (token, id, name, input = {}) => ask(token, "POST", `/automatons/${app}/Poll('${id}')/App.${name}`, input);
-const read = async (token, id) => (await ask(token, "GET", `/automatons/${app}/Poll('${id}')`)).fields;
+const system = (who, record, id, name, input = {}) => ask(who, SYSTEM, "POST", `${record}('${id}')/App.${name}`, input);
+const move = (who, id, name, input = {}) => ask(who, APP, "POST", `Poll('${id}')/App.${name}`, input);
+const read = async (who, id) => (await ask(who, APP, "GET", `Poll('${id}')`)).fields;
 
 async function until(what, look, ms = 20_000) {
   for (const end = Date.now() + ms; ;) {

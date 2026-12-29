@@ -834,12 +834,22 @@ try {
   step("a browser that Molten does not know is told how to get in, and takes an invite or a device link that is pasted");
   step("a device link signs a phone in as the same person, once, with her connection and her conversation with the agent; the owner gets one from the machine, which works in a tab that is open already");
 
-  await menu(ada);
-  await ada.getByLabel("A new forge").fill("Trip to Lisbon");
+  await ada.keyboard.press("ControlOrMeta+Shift+K");
+  await ada.getByRole("dialog", { name: "Forges" }).getByRole("link", { name: "Add a forge" }).click();
+  await ada.getByLabel("Its name").fill("Trip to Lisbon");
+  assert.equal(await ada.getByLabel("Your name there").inputValue(), "Ada");
   await ada.getByRole("button", { name: "Make it" }).click();
-  await ada.getByRole("combobox", { name: "Forge" }).waitFor();
-  assert.equal(await ada.getByRole("combobox", { name: "Forge" }).locator("option:checked").textContent(), "Trip to Lisbon");
+  await ada.locator("h1 [data-switch]", { hasText: "Trip to Lisbon" }).waitFor();
   const second = forgeIn(ada);
+  // The Molten app has a list of its own, which the shell fills and leads to: docs/client.md.
+  const framed = await ada.context().newPage();
+  await framed.addInitScript(() => { if (window === top) { window.toApp = {}; window.moltenApp = { placed() {}, servers() { toApp.asked = true; }, forges(list, at) { toApp.forges = list.map((f) => f.id); toApp.at = at; } }; } });
+  await framed.goto(ada.url());
+  await framed.locator("h1 [data-switch]", { hasText: "Trip to Lisbon" }).click();
+  const toApp = await framed.evaluate(() => toApp);
+  assert.ok(toApp.asked && toApp.at === second && toApp.forges.length > 1 && toApp.forges.includes(second));
+  assert.equal(await framed.getByRole("dialog", { name: "Forges" }).count(), 0);
+  await framed.close();
   await ada.locator(`[data-slot-ask="agent"]`).waitFor();
   assert.equal(await ada.locator('[data-app="chores"]').count(), 0, "a new forge has none of another's apps, and an Agent app of its own");
   await noProvider(ada).waitFor();
@@ -884,7 +894,9 @@ try {
   await pageOf(ada).locator('li[data-chore="Pack the bags"]:not([data-pending])').waitFor();
   assert.equal(await pageOf(ada).locator("li[data-chore]").count(), 1, "the other forge's chores are not among them");
   await open(ada);
-  await ada.getByRole("combobox", { name: "Forge" }).selectOption({ label: "Hayes house" });
+  await ada.keyboard.press("Control+Shift+K");
+  await ada.getByRole("dialog", { name: "Forges" }).getByRole("link", { name: "Hayes house" }).click();
+  await ada.getByRole("dialog", { name: "Forges" }).waitFor({ state: "detached" });
   await widget(ada).locator('li[data-chore="Buy stamps"]').waitFor();
   assert.equal(await widget(ada).locator('li[data-chore="Pack the bags"]').count(), 0);
   // From one straight to the other by its address, as a link or the browser's history does it.

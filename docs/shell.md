@@ -34,10 +34,12 @@ So the shell keeps only what a page could not be trusted with, and what has to b
   - A record opens in its app at `?at=<its id>`, and the page hears `{ record, id }` as `with`, since an id does not
     say what it is of. A type is handed over as `{ record }`. A page that does not look at `at` shows what it always does.
   - The token is one for the whole forge that makes no moves (`POST /auth/token {"tenant","read_only":true}`).
-- **Icons** (`js/icons.js`): one set for the whole shell, for what has a usual sign: search, home, inbox, feedback and
-  close. Each button says in `aria-label` and `title` what it does. What has no usual sign keeps its word.
-- **Servers**, in the Molten app only ([client.md](client.md)): the way to its list of servers, in the menu behind your
-  name and on the screens from before there is one.
+- **Icons** (`js/icons.js`): one set for the whole shell, for what has a usual sign: forges, search, home, inbox, feedback
+  and close. Each button says in `aria-label` and `title` what it does. What has no usual sign keeps its word.
+- **Switching forges** (the forge's name on the bar with the stacked sheets, the menu behind your name, or Ctrl or Cmd
+  with Shift and K). A browser is at one server and lists that server's forges. In the Molten app
+  ([client.md](client.md)) the same button and keys open the app's own list, of the forges on every server you use. "Add a
+  forge" (`#/new`) makes one, or takes an invite that is pasted. Every list of forges has that one icon.
 - **Feedback** (the button on every bar, Ctrl or Cmd with /, and the list at `#/f/<forge>/-/feedback`): what a
   person has to say about what they see, with where they were. See [feedback.md](feedback.md).
 - **The screen of somebody who is in no forge.** It says which of three things happened: they left the forge they

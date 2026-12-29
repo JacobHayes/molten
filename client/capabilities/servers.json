@@ -1,7 +1,7 @@
 {
   "identifier": "servers",
-  "description": "The client's own servers screen, and nothing that comes from a server: there is no `remote` here, and there must never be.",
+  "description": "The client's own list of forges, and nothing that comes from a server: there is no `remote` here, and there must never be.",
   "windows": ["main"],
   "local": true,
-  "permissions": ["allow-start", "allow-servers", "allow-add", "allow-open", "allow-remove"]
+  "permissions": ["allow-start", "allow-list", "allow-add", "allow-open", "allow-make", "allow-answer", "allow-remove", "allow-leave"]
 }

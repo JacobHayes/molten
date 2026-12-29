@@ -2,6 +2,8 @@
 // none keeps its word.
 
 const DRAWN = {
+  // Every list of forges, here and in the Molten app: client/ui/index.html.
+  forges: "M8 1.500 14.500 4.800 8 8.100 1.500 4.800zM1.500 8 8 11.300 14.500 8M1.500 11.200 8 14.500l6.500-3.300",
   search: "M10.5 10.5 14 14M12 7A5 5 0 1 1 2 7a5 5 0 0 1 10 0z",
   home: "M2 7.500 8 2.500l6 5M3.500 6.500v7h9v-7M6.500 13.500V9.500h3v4",
   inbox: "M2 9.500 4 3h8l2 6.500V13H2zM2 9.500h3.500L6.500 11h3l1-1.500H14",

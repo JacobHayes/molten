@@ -1,0 +1,39 @@
+:root { color-scheme: light dark; --ground: light-dark(#e9edf1, #12171b); --card: light-dark(#fff, #1b2228); --text: light-dark(#14181c, #e8edf1); --quiet: light-dark(#56616b, #9aa7b2); --line: light-dark(#c3ccd4, #323d46); --accent: light-dark(#b8410f, #ff8a5c); --on: light-dark(#fff, #14110e); --trouble: light-dark(#a3221a, #ff9b8f); }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--ground); color: var(--text); font: 16px/1.45 system-ui, sans-serif; -webkit-text-size-adjust: 100%; }
+main { width: min(520px, 100%); margin: 0 auto; padding: calc(20px + env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); display: grid; gap: 16px; }
+main > * { min-width: 0; }
+header { display: flex; align-items: center; justify-content: space-between; min-height: 44px; }
+h1 { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 22px; }
+h1 svg { width: 22px; color: var(--accent); }
+h2, h3 { margin: 0; font-size: 16px; overflow-wrap: anywhere; }
+p { margin: 0; overflow-wrap: anywhere; }
+.quiet { color: var(--quiet); font-size: 14px; }
+.trouble { color: var(--trouble); }
+#servers { display: grid; gap: 20px; }
+#servers:empty { display: none; }
+.server { display: grid; gap: 6px; }
+.server > header { min-height: 0; gap: 8px; padding-left: 4px; }
+.server > header h2 { flex: 1; min-width: 0; font-size: 14px; font-weight: 600; color: var(--quiet); }
+.server > header button { min-height: 36px; font-size: 14px; }
+ul { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--card); overflow: hidden; }
+li + li { border-top: 1px solid var(--line); }
+.card { display: grid; gap: 12px; padding: 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); }
+.card.warns { border-color: var(--trouble); }
+form { display: grid; gap: 8px; }
+label { font-weight: 600; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; }
+input, button { min-height: 44px; padding: 0 14px; border: 1px solid var(--line); border-radius: 8px; font: inherit; color: inherit; background: var(--card); }
+input { flex: 1; min-width: 0; width: 100%; }
+button { background: var(--accent); border-color: transparent; color: var(--on); font-weight: 600; }
+button.plain { background: none; color: var(--quiet); font-weight: 400; }
+button.second { background: var(--card); border-color: var(--line); color: inherit; }
+button.go { width: 100%; display: flex; align-items: center; gap: 10px; padding: 8px 14px; border: 0; border-radius: 0; background: none; color: inherit; font-weight: 400; text-align: left; }
+button.go span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+button.go[aria-current] span { font-weight: 600; color: var(--accent); }
+button.go:focus-visible { background: color-mix(in srgb, var(--accent) 12%, transparent); outline-offset: -2px; }
+/* A phone would leave it on whatever was touched last. */
+@media (hover: hover) { button.go:hover { background: color-mix(in srgb, var(--accent) 12%, transparent); } }
+button.go small { color: var(--quiet); font-size: 13px; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

@@ -935,11 +935,11 @@
       onTheme: { value: looks.onTheme, enumerable: true },
     });
     window.molten.ready.then((me) => { if (me.kind === "embed") passScroll(transport); }, () => {});
-    // Ctrl or Cmd with K opens the shell's go-to list from inside a page too.
+    // Ctrl or Cmd with K opens the shell's go-to list from inside a page too, and with Shift its list of forges.
     addEventListener("keydown", (event) => {
-      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== "k" || event.defaultPrevented) return;
+      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.key.toLowerCase() !== "k" || event.defaultPrevented) return;
       event.preventDefault();
-      transport.call("go-to", {}).catch(() => {});
+      transport.call(event.shiftKey ? "switch" : "go-to", {}).catch(() => {});
     });
     // While somebody points at what their feedback is about, the shell asks what is at that point of this page, and
     // passes on a wheel or a finger, which cannot reach the page then.

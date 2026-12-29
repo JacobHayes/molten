@@ -1,0 +1,56 @@
+// The app for an iPhone or an iPad, signed for those that its profile names, and sent to a Hangar to install it from:
+//
+//   MOLTEN_IOS_TEAM_ID=… MOLTEN_IOS_PROFILE=… mise run client-ios                       → client/target/ios/Molten.ipa
+//   … mise run client-ios -- --hangar https://hangar.example --notes "What is new"      and there as well
+//
+// Who signs is no business of this repository's, so all of it is said from outside:
+//   MOLTEN_IOS_TEAM_ID      the Apple developer team
+//   MOLTEN_IOS_PROFILE      the name of a provisioning profile on the Mac that covers the app's identifier
+//   MOLTEN_IOS_BUNDLE_ID    that identifier, if the profile does not cover the one in tauri.conf.json
+//   MOLTEN_IOS_CERTIFICATE  what signs ("Apple Distribution"), from a keychain that is open
+//   MOLTEN_IOS_METHOD       how Xcode exports it ("release-testing", which is for devices the profile names)
+//   MOLTEN_IOS_BEFORE       a line of bash for the Mac that may say any of these there, and opens the keychain
+//   MOLTEN_MAC              the Mac to do it on, if it is not this one (client/mac.mjs)
+import { readFileSync } from "node:fs";
+import { parseArgs } from "node:util";
+import { client, mac, quoted, xcode } from "./mac.mjs";
+
+const { values: asked } = parseArgs({ options: { hangar: { type: "string" }, app: { type: "string", default: "molten" }, notes: { type: "string", default: "" }, version: { type: "string" } } });
+const before = process.env.MOLTEN_IOS_BEFORE ?? ":";
+const names = ["TEAM_ID", "PROFILE", "BUNDLE_ID", "CERTIFICATE", "METHOD"];
+const given = names.filter((name) => process.env[`MOLTEN_IOS_${name}`]).map((name) => `export MOLTEN_IOS_${name}=${quoted(process.env[`MOLTEN_IOS_${name}`])}`).join("\n");
+const sign = Object.fromEntries(mac(`${given}\n${before}\n${names.map((name) => `echo "${name}=\${MOLTEN_IOS_${name}:-}"`).join("\n")}`).split("\n").slice(-names.length).map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)]));
+if (!sign.TEAM_ID || !sign.PROFILE) throw new Error("Signing takes MOLTEN_IOS_TEAM_ID and MOLTEN_IOS_PROFILE: see client/ios.mjs.");
+
+const dir = client();
+const out = `${dir}/target/ios`;
+const version = asked.version ?? /^version = "(.*)"/m.exec(readFileSync(new URL("Cargo.toml", import.meta.url), "utf8"))[1];
+// Every build is newer than the one before it, which is how a phone knows an update.
+const build = String(Math.floor(Date.now() / 1000));
+const config = { bundle: { iOS: { bundleVersion: build } }, ...(sign.BUNDLE_ID && { identifier: sign.BUNDLE_ID }), version };
+// It is signed as it is exported, so that the project has nothing of who signs.
+mac(`${xcode(dir, config)}
+npm run tauri --silent -- ios build --ci --no-sign --archive-only --config ${quoted(JSON.stringify(config))}
+rm -rf ${quoted(out)}; mkdir -p ${quoted(out)}
+mv gen/apple/build/*.xcarchive ${quoted(out)}/Molten.xcarchive`);
+const id = mac(`plutil -extract CFBundleIdentifier raw ${quoted(out)}/Molten.xcarchive/Products/Applications/*.app/Info.plist`);
+const options = { method: sign.METHOD || "release-testing", teamID: sign.TEAM_ID, signingStyle: "manual", signingCertificate: sign.CERTIFICATE || "Apple Distribution", provisioningProfiles: { [id]: sign.PROFILE }, manageAppVersionAndBuildNumber: false };
+mac(`${before}
+cd ${quoted(out)}
+plutil -convert xml1 -o ExportOptions.plist - <<'OPTIONS'
+${JSON.stringify(options)}
+OPTIONS
+xcodebuild -exportArchive -archivePath Molten.xcarchive -exportPath . -exportOptionsPlist ExportOptions.plist
+mv ./*.ipa Molten.ipa.new; mv Molten.ipa.new Molten.ipa`);
+console.log(`${out}/Molten.ipa  ${id} ${version}, build ${build}`);
+
+if (asked.hangar) {
+  const at = `--server ${quoted(asked.hangar)}`;
+  mac(`PATH="$HOME/.local/bin:$PATH"; cd ${quoted(dir)}
+if ! hangar apps get ${at} --slug ${quoted(asked.app)} >/dev/null 2>&1; then
+  hangar apps create ${at} --slug ${quoted(asked.app)} --title Molten --bundle-id ${quoted(id)} --team-id ${quoted(sign.TEAM_ID)} --description "The forges you are in, on every Molten server you use"
+  hangar apps set-icon ${at} --slug ${quoted(asked.app)} --file icons/ios/AppIcon-512@2x.png
+fi
+hangar publish ${at} --app ${quoted(asked.app)} --ipa ${quoted(`${out}/Molten.ipa`)} --notes ${quoted(asked.notes)}`);
+  console.log(`${asked.hangar.replace(/\/$/, "")}/apps/${asked.app}`);
+}

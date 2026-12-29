@@ -4,23 +4,22 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
-<title>Molten</title>
-<link rel="stylesheet" href="servers.css">
-<script type="module" src="servers.js"></script>
+<title>Forges</title>
+<link rel="stylesheet" href="forges.css">
+<script type="module" src="forges.js"></script>
 </head>
 <body>
 <main>
-  <h1><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2c4.6 5.9 8 9.700 8 14a8 8 0 0 1-16 0c0-4.300 3.400-8.100 8-14z" fill="currentColor"/></svg>Servers</h1>
+  <header>
+    <!-- The icon for switching forges, as the shell has it: shell/js/main.js. -->
+    <h1><svg viewBox="0 0 16 16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" d="M8 1.5 14.5 4.8 8 8.1 1.5 4.8zM1.5 8 8 11.3 14.5 8M1.5 11.2 8 14.5l6.5-3.3"/></svg>Forges</h1>
+    <button type="button" id="leave" class="plain" hidden>Close</button>
+  </header>
   <p id="said" role="status" hidden></p>
-  <ul id="servers"></ul>
-  <form id="add">
-    <label for="typed">Add a server</label>
-    <p id="how" class="quiet">Its address, or an invite or sign-in link you were given.</p>
-    <div class="row">
-      <input id="typed" name="typed" required autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="molten.example.com" aria-describedby="how">
-      <button>Add</button>
-    </div>
-  </form>
+  <section id="ask" role="alertdialog" aria-labelledby="ask-title" aria-describedby="ask-words" hidden></section>
+  <input id="find" type="search" aria-label="Find a forge" placeholder="Find a forge…" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" hidden>
+  <div id="servers"></div>
+  <section id="more"></section>
 </main>
 </body>
 </html>

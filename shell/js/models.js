@@ -17,8 +17,8 @@ const VALUES = {
   api: { "openai-completions": "As OpenAI does (chat completions)", "openai-responses": "As OpenAI does (responses)", "anthropic-messages": "As Anthropic does (messages)" },
   decide: { "": "Automatic", openrouter: "A decision model, which says how sure it is", chat: "This chat model, which does not" },
 };
-/** Who answers questions from apps, by name. One that did not come with Molten was added by whoever runs this install. */
-const decider = (v) => VALUES.decide[v] ?? `${v} (added on this install)`;
+/** Who answers questions from apps, by name. One that did not come with Molten was added by whoever runs this server. */
+const decider = (v) => VALUES.decide[v] ?? `${v} (added on this server)`;
 
 /**
  * What a provider said when a connection was tried, in one sentence for a person. What it said itself is for
@@ -192,7 +192,7 @@ function programsOf(service, kinds) {
     : p.on === false ? `${p.title} is installed, but this Molten does not allow it. Whoever runs Molten switches it on by adding “${p.kind}” to MOLTEN_ALLOW_KINDS.` : "" }));
 }
 
-/** Connecting a program on the machine Molten runs on. Only the install's owner has it. */
+/** Connecting a program on the machine Molten runs on. Only the server's owner has it. */
 function byProgram(ui, forge, kinds, service) {
   const { h, form, state } = ui;
   const programs = programsOf(service, kinds).sort((a, b) => !!a.why - !!b.why);

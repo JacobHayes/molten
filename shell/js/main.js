@@ -183,6 +183,7 @@ function route() {
   if (kind === "device" && rest) return { screen: "device", id: rest.split(".")[0], code: rest.split(".")[1] ?? "" };
   // After the path, a place in the app that is open: `?at=<a text of the page's own>`.
   const cut = hash.indexOf("?");
+  if (hash === "/new") return { screen: "new" };
   const [, p, forge, app, page, part] = (cut < 0 ? hash : hash.slice(0, cut)).split("/");
   // No app is called `-`, so what is the shell's own in a forge is under it. Managing has parts with addresses of
   // their own: `/-/manage/people`, `apps`, `look` and `secrets`. Without one it is the first of them, and
@@ -218,16 +219,60 @@ function currentForge(r) {
 
 // ---- Screens for one thing
 
-/** In the Molten app, the way to its list of servers. The app leaves `moltenApp` in this window: docs/client.md. */
-function serversButton() {
-  if (!window.moltenApp) return null;
-  window.moltenApp.placed();
-  return h("button", { type: "button", "data-servers": true, onclick: () => window.moltenApp.servers() }, "Servers");
+const switchKeys = /Mac|iPhone|iPad/.test(navigator.platform) ? "⇧⌘K" : "Ctrl Shift K";
+
+/** A button that opens the list of forges, with what it is to say beside the icon. */
+function switchButton(said, props) {
+  // The app shows a button of its own on a phone, unless there is one on the screen.
+  window.moltenApp?.placed();
+  return h("button", { type: "button", class: "switch", "data-switch": true, title: `Switch forge (${switchKeys})`, "aria-haspopup": "dialog", onclick: openSwitch, ...props }, icon("forges"), said && h("span", null, said));
 }
+
+let switching = null;
+const shutSwitch = () => switching?.close();
+
+/**
+ * The forges there are to go to. A browser is at one server, and has that server's. The Molten app has those of every
+ * server its person uses in a list of its own, which is opened instead: docs/client.md.
+ */
+function openSwitch() {
+  if (window.moltenApp) return window.moltenApp.servers();
+  if (switching) return shutSwitch();
+  shutLauncher();
+  const now = currentForge(route());
+  const list = switching = h("dialog", { class: "launcher switcher", "aria-label": "Forges", onclose: () => { switching = null; list.remove(); }, onclick: (event) => { if (event.target === list || event.target.closest("a")) shutSwitch(); } },
+    state.forges.length > 0 && h("ul", null, state.forges.map((forge) => h("li", null, h("a", { href: at(forge), "data-forge": forge.id, "aria-current": forge === now ? "true" : null }, forge.fields.title)))),
+    h("a", { class: "button", href: "#/new" }, "Add a forge"));
+  document.body.append(list);
+  list.showModal();
+}
+
+/** Making a forge on this server, or being let into one. Which server that is, the Molten app has asked already. */
+function newScreen() {
+  const now = currentForge({});
+  const [bar, main] = single("Add a forge", "A forge holds apps and the people who use them.",
+    state.mayFound ? form(({ title, name }) => found(title, name),
+      h("label", null, "Its name", h("input", { name: "title", required: true, maxlength: 60, placeholder: "Trip to Lisbon" })),
+      h("label", null, "Your name there", h("input", { name: "name", required: true, maxlength: 40, autocomplete: "name", value: now?.fields.names[me()] ?? "" })),
+      h("button", { class: "primary" }, "Make it"))
+      : h("p", null, "Only the owner of this server makes forges on it. Ask them for one, or for an invite to one there is."),
+    pasteLink("Or paste an invite you were given"),
+    now && h("a", { class: "button plain", href: at(now) }, `Back to ${now.fields.title}`));
+  return [bar, main];
+}
+
+/** For whoever has a link and no address bar to open it in, as in the app or on a phone's home screen. */
+const pasteLink = (label) => h("form", { "data-ways-in": true, onsubmit: (e) => {
+  e.preventDefault();
+  const hash = /#(?:device|join|claim)=[\w.-]+/.exec(new FormData(e.target).get("link"))?.[0];
+  if (hash) return go(hash);
+  state.notice = "That is not one of Molten's links. It has #device=, #join= or #claim= in it.";
+  render();
+} }, h("div", { class: "row" }, h("label", { class: "grow" }, label, h("input", { name: "link", required: true, autocomplete: "off", autocapitalize: "none", spellcheck: "false" })), h("button", null, "Open")));
 
 function single(title, lead, ...kids) {
   return [
-    h("header", { class: "bar" }, mark(), h("span", { class: "grow" }), serversButton(), saying.button()),
+    h("header", { class: "bar" }, mark(), h("span", { class: "grow" }), window.moltenApp && switchButton("Forges"), saying.button()),
     h("main", { class: "card-screen panel" }, h("h2", null, title), lead && h("p", { class: "quiet" }, lead), state.notice && h("p", { class: "error", role: "alert" }, state.notice), kids),
   ];
 }
@@ -249,7 +294,7 @@ async function found(title, name) {
 }
 
 function claimScreen(r) {
-  return single("Set up Molten", "This link makes you the owner of this install. It works once.", form(async ({ name, title }) => {
+  return single("Set up Molten", "This link makes you the owner of this server. It works once.", form(async ({ name, title }) => {
     // A link that was used still works for whoever used it: making the forge tells the two apart.
     state.claiming = true;
     try {
@@ -295,13 +340,7 @@ function waysIn() {
       way("device", "You already use this Molten on another device", "There, press your name (or initials) at the top right, then “Sign in another device”. Point this device's camera at the code, or open the link here."),
       way("invite", "Somebody sent you an invite", "Open that link in this browser."),
       way("owner", "You run this Molten", "On the machine it runs on, run ", h("code", null, "molten owner-link"), " and open the link it prints. Your other browsers stay signed in.")),
-    h("form", { "data-ways-in": true, onsubmit: (e) => {
-      e.preventDefault();
-      const hash = /#(?:device|join|claim)=[\w.-]+/.exec(new FormData(e.target).get("link"))?.[0];
-      if (hash) return go(hash);
-      state.notice = "That is not one of Molten's links. It has #device=, #join= or #claim= in it.";
-      render();
-    } }, h("div", { class: "row" }, h("label", { class: "grow" }, "Or paste the link here", h("input", { name: "link", required: true, autocomplete: "off", autocapitalize: "none", spellcheck: "false" })), h("button", null, "Open"))),
+    pasteLink("Or paste the link here"),
   ];
 }
 
@@ -866,14 +905,12 @@ function meMenu(forge, inApp = false) {
         h("a", { class: "button", href: at(forge, SETTINGS) }, "Settings"),
         h("a", { class: "button", href: at(forge, FEEDBACK) }, "Feedback", saying.waiting() > 0 && ` (${saying.waiting()})`),
         isAdmin(forge) && h("a", { class: "button", href: at(forge, MANAGE) }, "Manage this forge"),
-        serversButton()),
+        switchButton("Switch forge", { class: "button" })),
       form(({ name: next }) => sys.move("Forge", forge.id, "rename", { name: next }),
         h("div", { class: "row" }, h("label", { class: "grow" }, "Your name here", h("input", { name: "name", required: true, maxlength: 40, value: name })), h("button", null, "Save"))),
       myLook(forge),
       h("button", { type: "button", onclick: (e) => attempt(offerDevice, e.target) }, "Sign in another device"),
       link && [h("p", { class: "quiet" }, "Open this on the other device within ten minutes: point its camera here, or send it the link. It works once."), picture(link, "The link to sign in with, as a QR code"), linkField(link)],
-      state.mayFound && form(({ title }) => found(title, name),
-        h("div", { class: "row" }, h("label", { class: "grow" }, "A new forge", h("input", { name: "title", required: true, maxlength: 60, placeholder: "Its name" })), h("button", null, "Make it"))),
       h("button", { type: "button", class: "plain", onclick: (e) => attempt(() => {
         notTheOnlyAdmin(forge, "leave");
         if (!confirm(`Leave ${forge.fields.title}? You will need an invite to come back.`)) return null;
@@ -899,15 +936,12 @@ async function offerDevice() {
 /** What signing out means, said before it is done: there is no password to come back with. */
 function signOutWords() {
   const back = "This browser will forget you, and there is no password to come back with. To be you again here you need a link from “Sign in another device”, made in a browser that is still signed in. If this is the only one, make that link first, or you are locked out.";
-  // Whoever owns the install has one more way, on the machine itself.
-  return `Sign out of this browser? ${back}${state.mayFound ? " As the owner of this install you can also get a new owner link on the machine Molten runs on (molten owner-link)." : ""}`;
+  // Whoever owns the server has one more way, on the machine itself.
+  return `Sign out of this browser? ${back}${state.mayFound ? " As the owner of this server you can also get a new owner link on the machine Molten runs on (molten owner-link)." : ""}`;
 }
 
-function forgeSwitch(forge) {
-  if (state.forges.length < 2) return h("h1", null, forge.fields.title);
-  return h("select", { "aria-label": "Forge", onchange: (e) => go(`#/f/${e.target.value}`) },
-    state.forges.map((p) => h("option", { value: p.id, selected: p.id === forge.id }, p.fields.title)));
-}
+/** Which forge this is, which is also the way to another. */
+const forgeSwitch = (forge) => h("h1", null, switchButton(forge.fields.title, { "data-forge": forge.id }));
 
 /** The bar of a screen of the shell's own that is not the home screen. */
 const barOf = (forge, title) => [h("header", { class: "bar" },
@@ -1424,6 +1458,9 @@ function placesIn(forge) {
   places.push({ title: "Feedback", kind: "What was said, and what came of it", to: at(forge, FEEDBACK) });
   if (isAdmin(forge)) for (const [part, title] of Object.entries(MANAGING)) places.push({ title: `Manage: ${title}`, kind: "For admins", to: at(forge, `${MANAGE}/${part}`) });
   for (const other of state.forges) if (other.id !== forge.id) places.push({ title: other.fields.title, kind: "Forge", to: at(other) });
+  // Those on other servers are in the app's own list.
+  if (window.moltenApp) places.push({ title: "All forges", kind: "On every server you use", does: "forges", act: openSwitch });
+  places.push({ title: "Add a forge", kind: "Make one, or open an invite", to: "#/new" });
   return places;
 }
 
@@ -1670,7 +1707,14 @@ addEventListener("molten-go-to", () => {
   if (!state.loaded || !currentForge(route())) return;
   if (launcher.el) shutLauncher(); else openLauncher();
 });
-addEventListener("hashchange", () => { launcher.back = null; shutLauncher(); });
+addEventListener("hashchange", () => { launcher.back = null; shutLauncher(); shutSwitch(); });
+// With Shift they are for going to another forge, here and in an app's page.
+addEventListener("keydown", (event) => {
+  if (!(event.metaKey || event.ctrlKey) || event.altKey || !event.shiftKey || event.key.toLowerCase() !== "k" || !state.loaded) return;
+  event.preventDefault();
+  openSwitch();
+});
+addEventListener("molten-switch", () => { if (state.loaded) openSwitch(); });
 
 // ---- What an agent was not allowed, put to the people who are
 
@@ -1862,6 +1906,9 @@ function render() {
   if (!state.loaded) return;
   if (r.screen === "join") return go(`#/f/${r.forge}`);
   const forge = currentForge(r);
+  // The app lists the forges of every server, and hears of this one's here. An older app does not ask.
+  window.moltenApp?.forges?.(state.forges.map((f) => ({ id: f.id, title: f.fields.title })), forge?.id);
+  if (r.screen === "new") return entitle("Add a forge"), wear(lookOf(null)), show(null, newScreen());
   if (!forge) return entitle(), wear(lookOf(null)), show(null, nowhereScreen());
   strayed(r);
   localStorage.setItem("molten.forge", forge.id);
@@ -1935,8 +1982,8 @@ async function boot() {
     if (failed) state.notice = "This link does not sign anyone in. It may have been used, or have run out.";
   }
   sys = MoltenBridge.create(host.serve({ app: SYSTEM, hello: async () => ({ app: SYSTEM, viewer: { id: me() } }) }));
-  // Whether this person owns the install, which is what lets them make forges. It is asked again when their
-  // forges change, since claiming the install is what makes the first one.
+  // Whether this person owns the server, which is what lets them make forges. It is asked again when their
+  // forges change, since claiming the server is what makes the first one.
   const askOwner = () => sys.can([{ record: "Forge", move: "found", input: { title: "x", name: "x" } }]).then(([found_]) => {
     if (state.mayFound === found_.allowed) return;
     state.mayFound = found_.allowed;

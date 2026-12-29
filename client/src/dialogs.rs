@@ -21,9 +21,11 @@ mod apple {
 
     pub fn install(window: &tauri::WebviewWindow) {
         #[cfg(target_os = "ios")]
-        links::learn(window);
-        let done = window.with_webview(|webview| {
+        let (app, label) = (tauri::Manager::app_handle(window).clone(), window.label().to_string());
+        let done = window.with_webview(move |webview| {
             let view = webview.inner().cast::<AnyObject>();
+            #[cfg(target_os = "ios")]
+            links::learn(view, app, label);
             // SAFETY: `view` is the live WKWebView of this window, and this runs on the main thread. The functions
             // have the signatures that WKUIDelegate gives these selectors, which the encodings say too.
             unsafe {
@@ -125,13 +127,15 @@ mod apple {
     #[cfg(target_os = "ios")]
     mod links {
         use super::*;
-        use std::sync::OnceLock;
-        use tauri::{AppHandle, Manager, Url};
+        use std::{collections::HashMap, sync::Mutex};
+        use tauri::{AppHandle, Url};
 
-        static APP: OnceLock<AppHandle> = OnceLock::new();
+        /// The window that each webview is in. A webview that is gone may have its address taken by the next, which is
+        /// then learnt in its place.
+        static WINDOWS: Mutex<Option<HashMap<usize, (AppHandle, String)>>> = Mutex::new(None);
 
-        pub fn learn(window: &tauri::WebviewWindow) {
-            let _ = APP.set(window.app_handle().clone());
+        pub fn learn(view: *mut AnyObject, app: AppHandle, label: String) {
+            WINDOWS.lock().unwrap().get_or_insert_default().insert(view.addr(), (app, label));
         }
 
         type OpenFn = unsafe extern "C-unwind" fn(&AnyObject, Sel, &AnyObject, &AnyObject, &AnyObject, &AnyObject) -> *mut AnyObject;
@@ -144,14 +148,15 @@ mod apple {
             }
         }
 
-        unsafe extern "C-unwind" fn open(_: &AnyObject, _: Sel, _: &AnyObject, _: &AnyObject, action: &AnyObject, _: &AnyObject) -> *mut AnyObject {
+        unsafe extern "C-unwind" fn open(_: &AnyObject, _: Sel, view: &AnyObject, _: &AnyObject, action: &AnyObject, _: &AnyObject) -> *mut AnyObject {
             use objc2::rc::Retained;
             use objc2_foundation::{NSURL, NSURLRequest};
             // SAFETY: a WKNavigationAction has a request.
             let request: Retained<NSURLRequest> = unsafe { msg_send![action, request] };
             let url = request.URL().and_then(|url: Retained<NSURL>| url.absoluteString()).and_then(|s| Url::parse(&s.to_string()).ok());
-            if let (Some(app), Some(url)) = (APP.get(), url) {
-                crate::frame::new_window(app, crate::frame::MAIN, &url);
+            let window = WINDOWS.lock().unwrap().as_ref().and_then(|all| all.get(&std::ptr::from_ref(view).addr()).cloned());
+            if let (Some((app, label)), Some(url)) = (window, url) {
+                crate::frame::new_window(&app, &label, &url);
             }
             std::ptr::null_mut()
         }

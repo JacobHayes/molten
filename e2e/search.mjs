@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { atForge, atGateway } from "../system/address.mjs";
-import { forgeIn, inView, invite, menu, open, outsideAgent, start } from "./lib.mjs";
+import { forgeIn, inView, invite, open, outsideAgent, start } from "./lib.mjs";
 
 const port = Number(process.env.MOLTEN_E2E_PORT ?? 18050);
 const shots = process.env.MOLTEN_SHOTS;
@@ -127,8 +127,8 @@ try {
   await make(ada, forge, "diary", "Page", "mine", "write", { title: "What the harbour cost us", text: "Never tell Bob.", open: false });
   await make(ada, forge, "diary", "Page", "half", "write", { title: "A fine day", text: "The harbour was full.", open: true });
   await make(bob, forge, "diary", "Page", "bobs", "write", { title: "Harbour walk", text: "On my own.", open: false });
-  await menu(ada);
-  await ada.getByLabel("A new forge").fill("Trip to Lisbon");
+  await ada.goto(`${ada.url().split("#")[0]}#/new`);
+  await ada.getByLabel("Its name").fill("Trip to Lisbon");
   await ada.getByRole("button", { name: "Make it" }).click();
   await ada.waitForFunction((was) => location.hash.startsWith("#/f/") && !location.hash.includes(was), forge);
   const other = forgeIn(ada);

@@ -1,0 +1,281 @@
+/// A client for the Agent Client Protocol: JSON-RPC 2.0 over an agent program's stdin and stdout, one message a line.
+/// One prompt in one fresh session. It follows `runner/harness/acp.mjs`.
+///
+/// One task owns the program and does everything about it in turn: it reads for a tenth of a second, answers what
+/// came, and looks whether it was told to stop. So nothing here is shared or locked.
+namespace molten_runner
+
+const LOOK_NS: u64 = 100_000_000
+/// How long an agent that was told to stop may take before its program is ended.
+const GRACE_NS: u64 = 5_000_000_000
+const AUTH_REQUIRED: i64 = -32000
+
+enum AgentError {
+    /// The agent refused what was asked, with its code.
+    Refused { code: i64, why: str },
+    /// Its program ended, or could not be talked to.
+    Gone { why: str },
+    Stopped,
+}
+
+linear struct Agent {
+    child: std.sys.IoChild,
+    lines: Lines,
+    next: u64,
+    kind: str,
+    session: str,
+    /// What was said of each tool call, since a request for leave may name one by its id alone.
+    calls: Map<str, std.json.Value>,
+    /// The agent's own tools that it asked to use and was not let.
+    denied: Vec<str>,
+    until: u64,
+    /// When it was told to stop, 0 while it was not.
+    told: u64,
+}
+
+fn Agent.send(mut a: Agent, move message: Vec<(str, std.json.Value)>) fails { AgentError } {
+    let whole: Vec<(str, std.json.Value)> = [("jsonrpc", js("2.0"))]
+    for member in move message { whole.push(member) }
+    let line = object(move whole).encode()
+    line.push("\n")
+    a.child.write_all(line) catch { std.sys.IoError { kind, .. } => fail .Gone { why: "the agent's program takes nothing more ($kind)" } }
+}
+
+/// Ask the agent and wait for its answer. What it says and asks meanwhile is dealt with here.
+fn Agent.ask(mut a: Agent, method: str, params: std.json.Value, stop: std.tasks.CancelSource, on_event: |Event| -> ()) -> std.json.Value
+    needs { std.sys.Clock } fails { AgentError } {
+    let id = a.next
+    a.next += 1
+    a.send([("id", num(id)), ("method", js(method)), ("params", params.clone())])?
+    let piece = std.bytes.Bytes.with_capacity(65_536)
+    while true {
+        while a.lines.next() is .Some(line) {
+            let said = parsed(line)
+            if said.is_null() { continue } // An agent that logs to stdout is not speaking to us.
+            if said.get_view("method") is .Some(_) {
+                a.heard(said, on_event)?
+            } else if said.get_view("id") is .Some(answered) {
+                if answered.as_u64() is .Some(n) {
+                    if n != id { continue }
+                    let wrong = value_at(said, "error")
+                    if !wrong.is_null() {
+                        let code = if wrong.get_view("code") is .Some(c) { c.as_i64() ?? 0 } else { 0 }
+                        fail .Refused { code, why: text_at(wrong, "message") }
+                    }
+                    return value_at(said, "result")
+                }
+            }
+        }
+        a.look(stop)?
+        piece.clear()
+        let got = a.child.read_stdout_within(mut piece, LOOK_NS) catch {
+            std.sys.IoError { kind: .TimedOut, .. } => { continue },
+            std.sys.IoError { kind, .. } => fail .Gone { why: "the agent's program could not be read ($kind)" },
+        }
+        if got == 0 { fail .Gone { why: a.last_words() } }
+        a.lines.take(piece.view_of())
+    }
+    std.json.Value.Null
+}
+
+/// Whether it is time to stop: the agent is told first, and is given up on when it goes on.
+fn Agent.look(mut a: Agent, stop: std.tasks.CancelSource) needs { std.sys.Clock } fails { AgentError } {
+    let now = std.sys.Clock.now()
+    if a.told == 0 {
+        if !stop.is_cancelled() && !std.tasks.scope_cancelled() && now < a.until { return }
+        if a.session == "" { fail .Stopped }
+        a.told = now
+        a.send([("method", js("session/cancel")), ("params", object([("sessionId", js(a.session))]))])?
+    } else if now - a.told > GRACE_NS {
+        fail .Stopped
+    }
+}
+
+/// Why the program ended, as far as it said.
+fn Agent.last_words(mut a: Agent) -> str {
+    let said = std.bytes.Bytes.new()
+    while said.len() < 65_536 {
+        let got = a.child.read_stderr_within(mut said, LOOK_NS) ?? 0
+        if got == 0 { break }
+    }
+    let code = if (a.child.wait_within(LOOK_NS) ?? Option.None) is .Some(exit) { "$exit" } else { "still there" }
+    let words = (said.to_str() ?? "").trim()
+    let from = words.floor_char_boundary(if words.len() > 300 { words.len() - 300 } else { 0 })
+    "the agent's program ended ($code)${if words == "" { "" } else { ": ${words[from..words.len()]}" }}"
+}
+
+/// Something the agent said or asked by itself.
+fn Agent.heard(mut a: Agent, said: std.json.Value, on_event: |Event| -> ()) fails { AgentError } {
+    let method = text_at(said, "method")
+    let params = value_at(said, "params")
+    let id = value_at(said, "id")
+    if id.is_null() {
+        if method == "session/update" { a.updated(value_at(params, "update"), on_event) }
+        return
+    }
+    if method != "session/request_permission" {
+        // It is offered no files and no terminal.
+        a.send([("id", id), ("error", object([("code", std.json.Value.from_i64(-32601)), ("message", js("this client does not offer $method"))]))])?
+        return
+    }
+    let asked = value_at(params, "toolCall")
+    let call = merged(a.calls.get_cloned(text_at(asked, "toolCallId")) ?? object([]), asked)
+    let ok = is_ours(a.kind, call)
+    if !ok { a.denied.push(text_at(call, "title")) }
+    let picked: str = ""
+    for kind in (if ok { ["allow_once", "allow_always"] } else { ["reject_once", "reject_always"] }) {
+        for option in items_at(params, "options") {
+            if picked == "" && text_at(option, "kind") == kind { picked = text_at(option, "optionId") }
+        }
+    }
+    let outcome = if picked == "" { object([("outcome", js("cancelled"))]) } else { object([("outcome", js("selected")), ("optionId", js(picked))]) }
+    a.send([("id", id), ("result", object([("outcome", outcome)]))])?
+}
+
+fn Agent.updated(mut a: Agent, update: std.json.Value, on_event: |Event| -> ()) {
+    let id = text_at(update, "toolCallId")
+    if id != "" { a.calls.insert(id.clone(), merged(a.calls.get_cloned(id) ?? object([]), update)) }
+    match text_at(update, "sessionUpdate") {
+        "agent_message_chunk" => on_event(.Text { text: text_at(value_at(update, "content"), "text"), message: text_at(update, "messageId") }),
+        "agent_thought_chunk" => on_event(.Thought { text: text_at(value_at(update, "content"), "text") }),
+        "tool_call" => on_event(.ToolCall { id, title: text_at(update, "title") }),
+        "tool_call_update" => {
+            let status = text_at(update, "status")
+            if status != "" { on_event(.ToolEnded { id, status }) }
+        },
+        _ => {},
+    }
+}
+
+/// `under` with the members of `over` on top.
+fn merged(under: std.json.Value, over: std.json.Value) -> std.json.Value {
+    let all: Vec<(str, std.json.Value)> = [(key.clone(), value.clone()) for (key, value) in members(under) if over.get_view(key) is .None]
+    for member in move members(over) { all.push(member) }
+    object(move all)
+}
+
+/// Whether a tool call is one of Molten's own tools, which each agent says in its own way (`runner/harness/agents.mjs`).
+fn is_ours(kind: str, call: std.json.Value) -> bool {
+    match kind {
+        "claude-code" => text_at(value_at(value_at(call, "_meta"), "claudeCode"), "toolName").starts_with("mcp__molten__"),
+        "codex" => text_at(value_at(call, "rawInput"), "server") == "molten" && text_at(value_at(call, "rawInput"), "tool") != "",
+        _ => {
+            let title = text_at(call, "title")
+            title.starts_with("mcp__molten__") || title.starts_with("molten: ") || title.starts_with("molten.") || title.starts_with("molten/")
+        },
+    }
+}
+
+/// Start the program of a connection: `command`, `args`, and `env` on top of this process's own.
+fn start_agent(connection: std.json.Value, cwd: str, limit_ms: u64) -> Agent
+    needs { std.sys.Process, std.sys.Env, std.sys.Clock } fails { AgentError } {
+    let command = std.sys.command(text_at(connection, "command"))
+    for arg in texts_at(connection, "args") { std.sys.arg(mut command, arg) }
+    std.sys.in_dir(mut command, cwd)
+    let extra = members(value_at(connection, "env"))
+    let env: Vec<str> = []
+    for (name, value) in std.sys.Env.vars() {
+        if !extra.any({ e => e.0 == name }) { env.push("$name=$value") }
+    }
+    for (name, value) in extra { env.push("$name=${value.as_str() ?? ""}") }
+    command.env = .Some(env)
+    let child = std.sys.spawn_io(command, std.sys.SpawnOptions { stdin: .Pipe, stdout: .Capture, stderr: .Capture, own_group: true, ..std.sys.SpawnOptions.piped() }) catch {
+        std.sys.IoError { kind, path } => fail .Gone { why: "the agent's program could not be started: $path ($kind)" },
+    }
+    Agent {
+        child, lines: Lines {}, next: 1, kind: text_at(connection, "kind"), session: "", calls: Map.new(), denied: [],
+        until: std.sys.Clock.now() + limit_ms * 1_000_000, told: 0,
+    }
+}
+
+/// End the program and everything that it started.
+fn end_agent(move agent: Agent) needs { std.sys.Process } {
+    let Agent { child, .. } = move agent
+    child.close_stdin()
+    // One that leaves when its input ends does so by itself.
+    let _ = child.wait_within(300_000_000) ?? Option.None
+    child.abort()
+}
+
+fn run_acp(connection: std.json.Value, turn: Turn, stop: std.tasks.CancelSource, on_event: |Event| -> ()) -> Ended
+    needs { std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Fs } {
+    let ended = Ended {}
+    try {
+        let dir = std.test.TempDir.with_prefix("molten-acp-")?
+        defer std.test.TempDir.close_quiet(move dir)
+        try {
+            let agent = start_agent(connection, dir.path(), turn.limit_ms)?
+            defer end_agent(move agent)
+            converse(mut agent, connection, dir.path(), turn, stop, mut ended, on_event)?
+            if stop.is_cancelled() { ended.stop = "cancelled" }
+            else if ended.stop == "cancelled" && agent.told > 0 { ended.stop = "error"; ended.error = "it took too long" }
+            // Some agents give the whole turn up when a tool is refused. Nobody cancelled it, so say what happened.
+            else if ended.stop == "cancelled" && agent.denied.len() > 0 { ended.stop = "error"; ended.error = "the agent tried a tool of its own that it may not use here (${agent.denied[0]}), and stopped" }
+        } catch {
+            AgentError.Stopped => { ended.stop = if stop.is_cancelled() { "cancelled" } else { "error" }; ended.error = if stop.is_cancelled() { "" } else { "it took too long" } },
+            AgentError.Refused { code, why } => { ended.stop = "error"; ended.error = if code == AUTH_REQUIRED { "not signed in: $why" } else { why } },
+            AgentError.Gone { why } => { ended.stop = if stop.is_cancelled() { "cancelled" } else { "error" }; ended.error = why },
+        }
+    } catch {
+        std.sys.IoError { kind, path } => { ended.stop = "error"; ended.error = "there is no folder for the agent to work in: $path ($kind)" },
+    }
+    ended
+}
+
+fn converse(mut agent: Agent, connection: std.json.Value, cwd: str, turn: Turn, stop: std.tasks.CancelSource, mut ended: Ended, on_event: |Event| -> ())
+    needs { std.sys.Clock, std.sys.Process } fails { AgentError } {
+    let init = agent.ask("initialize", object([
+        ("protocolVersion", num(1)), ("clientCapabilities", object([])),
+        ("clientInfo", object([("name", js("molten")), ("title", js("Molten")), ("version", js("0"))])),
+    ]), stop, on_event)?
+    let caps = value_at(init, "agentCapabilities")
+    let over_http = bool_at(value_at(caps, "mcpCapabilities"), "http") && text_at(connection, "mcp") != "stdio"
+    let servers: Vec<std.json.Value> = []
+    if turn.mcp_url != "" {
+        servers.push(if over_http {
+            object([("type", js("http")), ("name", js("molten")), ("url", js(turn.mcp_url)), ("headers", list([]))])
+        } else {
+            object([("name", js("molten")), ("command", js(std.sys.Process.self_path() ?? "")), ("args", list([js("mcp-shim"), js(turn.mcp_url)])), ("env", list([]))])
+        })
+    }
+    let params: Vec<(str, std.json.Value)> = [("cwd", js(cwd)), ("mcpServers", list(servers))]
+    // How the system prompt gets in: the protocol's own way where the agent has it, else in front of the question.
+    let front: str = ""
+    let prompts = value_at(value_at(caps, "sessionCapabilities"), "systemPrompt")
+    if turn.system != "" && !bool_at(connection, "systemDone") {
+        if prompts.is_null() { front = "${turn.system}\n\n" }
+        else {
+            let mode = if value_at(value_at(prompts, "mode"), "override").is_null() { "append" } else { "override" }
+            params.push(("systemPrompt", object([("mode", js(mode)), ("content", list([object([("type", js("text")), ("text", js(turn.system))])]))])))
+        }
+    }
+    // What else an agent is told at the start of a session, as its profile says.
+    for member in move members(value_at(connection, "session")) { params.push(member) }
+    let session = agent.ask("session/new", object(move params), stop, on_event)?
+    agent.session = text_at(session, "sessionId")
+    let model = text_at(connection, "model")
+    if model != "" {
+        let option: str = ""
+        for o in items_at(session, "configOptions") { if option == "" && (text_at(o, "category") == "model" || text_at(o, "id") == "model") { option = text_at(o, "id") } }
+        if option == "" { fail .Refused { code: 0, why: "this agent has no choice of model" } }
+        agent.ask("session/set_config_option", object([("sessionId", js(agent.session)), ("configId", js(option)), ("value", js(model))]), stop, on_event)?
+    }
+    if turn.history.len() > 0 {
+        front.push("Earlier in this conversation:\n\n")
+        for said in turn.history { front.push("${if said.role == "user" { "They asked" } else { "You answered" }}: ${said.text}\n\n") }
+        front.push("Now they ask:\n\n")
+    }
+    let said = agent.ask("session/prompt", object([
+        ("sessionId", js(agent.session)),
+        ("prompt", list([object([("type", js("text")), ("text", js("$front${turn.prompt}"))])])),
+    ]), stop, on_event)?
+    let used = value_at(said, "usage")
+    if !used.is_null() {
+        // What went in is all of it, also what the agent read from and wrote to a cache.
+        ended.input = count_at(used, "inputTokens") + count_at(used, "cachedReadTokens") + count_at(used, "cachedWriteTokens")
+        ended.output = count_at(used, "outputTokens")
+        on_event(.Usage { input: ended.input, output: ended.output })
+    }
+    let why = text_at(said, "stopReason")
+    if why != "" { ended.stop = why }
+}

@@ -1,0 +1,49 @@
+/// What a run asks of a model and hears back, whichever model or agent program it is: the same events and
+/// stop reasons as `runner/harness/index.mjs`.
+namespace molten_runner
+
+@derive(std.Json, Eq, Show)
+pub struct Said { pub role: str, pub text: str }
+
+pub struct Turn {
+    pub system: str = "",
+    pub prompt: str = "",
+    pub history: Vec<Said> = [],
+    /// Where the tools are, "" for none.
+    pub mcp_url: str = "",
+    /// How long the whole of it may take.
+    pub limit_ms: u64 = 600_000,
+}
+
+pub enum Event {
+    /// `message` says which message of the agent's this is part of, where it says.
+    Text { text: str, message: str },
+    Thought { text: str },
+    ToolCall { id: str, title: str },
+    ToolEnded { id: str, status: str },
+    Usage { input: u64, output: u64 },
+}
+
+/// How a turn ended. `stop` is one of ACP's reasons, or `error` with why in `error`.
+pub struct Ended {
+    pub stop: str = "end_turn",
+    pub error: str = "",
+    pub input: u64 = 0,
+    pub output: u64 = 0,
+}
+
+@derive(Show)
+pub struct Failed { pub why: str }
+
+fn failed(why: str) -> Failed { Failed { why: why.clone() } }
+
+/// Run one turn with a connection, which is plain JSON as `runner/connections.mjs` opens it. It fails for nothing that a
+/// model, a provider or an agent program does: that is in what it gives.
+pub fn run_turn(connection: std.json.Value, turn: Turn, stop: std.tasks.CancelSource, on_event: |Event| -> ()) -> Ended
+    needs { http.Tls, http.HostLookup, http.Client, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Process, std.sys.Env, std.sys.Fs, std.tasks.Tasks } {
+    if text_at(connection, "kind") == "native" {
+        run_native(connection, turn, stop, on_event)
+    } else {
+        run_acp(connection, turn, stop, on_event)
+    }
+}

@@ -1,0 +1,98 @@
+/// The tools a model works with, at an MCP endpoint that takes plain JSON-RPC over POST, and the shim that hands them
+/// to an agent program that takes MCP servers as commands only.
+namespace molten_runner
+
+/// How long a tool may take. Building an app takes the node a while.
+const TOOL_MS: u64 = 300_000
+
+/// POST one JSON-RPC message and give the answer whole. "" where there is none, as for a notification.
+fn post_message(url: str, body: str) -> str needs { http.Client } fails { Failed } {
+    let request = (http.ClientRequest.post(url).with_json_body(body).with_header("Accept", "application/json") catch { _ => fail failed("a header was refused") })
+        .with_timeout(http.ClientTimeout { connect_ms: 5_000, headers_ms: TOOL_MS, total_ms: TOOL_MS, idle_ms: TOOL_MS })
+    let said = http.Client.execute(request) catch { err => fail failed("the tools could not be reached: ${err.describe()}") }
+    if said.status >= 300 { fail failed("the tools answered ${said.status}") }
+    std.text.from_utf8_slice(said.body) ?? ""
+}
+
+fn rpc(url: str, method: str, params: std.json.Value) -> std.json.Value needs { http.Client } fails { Failed } {
+    let said = parsed(post_message(url, object([("jsonrpc", js("2.0")), ("id", num(1)), ("method", js(method)), ("params", params.clone())]).encode())?)
+    let wrong = value_at(said, "error")
+    if !wrong.is_null() { fail failed(text_at(wrong, "message")) }
+    let result = value_at(said, "result")
+    if result.is_null() { fail failed("the tools gave no answer") }
+    result
+}
+
+fn list_tools(url: str) -> Vec<std.json.Value> needs { http.Client } fails { Failed } {
+    let tools: Vec<std.json.Value> = []
+    let cursor: str = ""
+    while true {
+        let page = rpc(url, "tools/list", if cursor == "" { object([]) } else { object([("cursor", js(cursor))]) })?
+        for tool in items_at(page, "tools") { tools.push(tool.clone()) }
+        cursor = text_at(page, "nextCursor")
+        if cursor == "" { break }
+    }
+    tools
+}
+
+/// Call one tool: what it said, and whether it went well. One that fails says so in its answer.
+fn call_tool(url: str, name: str, input: std.json.Value) -> (str, bool) needs { http.Client } {
+    try {
+        let result = rpc(url, "tools/call", object([("name", js(name)), ("arguments", input.clone())]))?
+        (result_words(result), !bool_at(result, "isError"))
+    } catch { Failed { why } => (why, false) }
+}
+
+/// The words of a tool's result, one part a line.
+fn result_words(result: std.json.Value) -> str {
+    std.text.join([if text_at(part, "type") == "text" { text_at(part, "text") } else { "[${text_at(part, "type")}]" } for part in items_at(result, "content")], "\n")
+}
+
+/// Pass each line of stdin on to `url`, and write what comes back.
+fn mcp_shim(url: str) needs { http.Client, std.sys.Stdio } fails { std.sys.IoError } {
+    let coming = Lines {}
+    let chunk = std.bytes.Bytes.with_capacity(65_536)
+    while true {
+        chunk.clear()
+        if std.sys.Stdio.read_in(mut chunk)? == 0 { return }
+        coming.take(chunk.view_of())
+        while coming.next() is .Some(line) {
+            let asked = parsed(line)
+            if asked.is_null() { continue }
+            let id = value_at(asked, "id")
+            let answer = try { post_message(url, line)? } catch {
+                Failed { why } => object([("jsonrpc", js("2.0")), ("id", id.clone()), ("error", object([("code", num(500)), ("message", js(why))]))]).encode(),
+            }
+            // A notification gets no answer, whatever came back.
+            if !id.is_null() && answer != "" { std.sys.Stdio.write_out("$answer\n")? }
+        }
+    }
+}
+
+/// Lines out of pieces that end anywhere.
+struct Lines { held: std.bytes.Bytes = std.bytes.Bytes.new(), at: u64 = 0 }
+
+fn Lines.take(mut l: Lines, piece: [u8]) {
+    // What was read already is let go before more is kept.
+    if l.at > 0 {
+        let rest: Vec<u8> = l.held.view_of()[l.at..l.held.len()].to_vec()
+        l.held.clear()
+        l.held.push_bytes(rest)
+        l.at = 0
+    }
+    l.held.push_bytes(piece)
+}
+
+/// The next whole line without its end. One that is not UTF-8 is passed over.
+fn Lines.next(mut l: Lines) -> Option<str> {
+    while true {
+        let all = l.held.view_of()
+        let end = std.bytes.find_byte(all, l.at, all.len, '\n')
+        if end >= all.len { return .None }
+        let from = l.at
+        let line = std.text.from_utf8_slice(all[from..end]) ?? ""
+        l.at = end + 1
+        if line.trim() != "" { return .Some(line) }
+    }
+    .None
+}

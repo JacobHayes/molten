@@ -1,0 +1,153 @@
+/// The OpenAI Chat Completions API, streamed, and the loop around it that calls the tools a model asks for.
+/// `runner/harness/wire/openai-completions.mjs` and `runner/harness/native.mjs` are what this follows.
+namespace molten_runner
+
+const MAX_TURNS: u64 = 40
+/// The longest that a read of an answer waits before it looks whether it was told to stop.
+const LOOK_MS: u64 = 250
+/// How long a provider may be silent in the middle of an answer.
+const SILENT_MS: u64 = 120_000
+
+struct ToolAsk { id: str = "", name: str = "", args: str = "" }
+
+struct Answer { text: str = "", asks: Vec<ToolAsk> = [], finish: str = "", input: u64 = 0, output: u64 = 0 }
+
+/// One request to the model: `on_event` hears each piece of the answer when it comes. Only a `local` one may go to this
+/// machine or its network, or without TLS.
+fn stream_completion(url: str, key: str, body: str, ms: u64, local: bool, stop: std.tasks.CancelSource, on_event: |Event| -> ()) -> Answer
+    needs { http.Tls, http.HostLookup, std.sys.Net, std.sys.Poll, std.sys.Clock, std.tasks.Tasks }
+    fails { Failed } {
+    let request = http.ClientRequest.post(url).with_json_body(body)
+        .with_timeout(http.ClientTimeout { connect_ms: 15_000, headers_ms: ms, total_ms: ms, idle_ms: LOOK_MS })
+    let signed = try {
+        let typed = request.with_header("Accept", "text/event-stream")?
+        if key == "" { typed } else { typed.with_bearer(key)? }
+    } catch { _ => fail failed("the key has a character in it that no header takes") }
+    let config = http.StreamConfig { allow_http: local, allow_private_ips: local }
+    let answer = Answer {}
+    try {
+        let coming = http.HttpStream.open_with_cancel(signed, config, stop.token())?
+        defer http.HttpStream.close(move coming)
+        if !coming.is_ok() {
+            let said = coming.read_all_text() ?? ""
+            fail failed("the provider answered ${coming.status()}: ${short(said, 600)}")
+        }
+        let parser = http.SseParser.new()
+        let heard = std.sys.Clock.now()
+        while true {
+            let next = try { coming.next_sse_with_cancel(mut parser, stop.token())? } catch {
+                http.ClientError.Request { kind: .Timeout { phase: .Idle }, .. } => {
+                    if std.sys.Clock.now() - heard > SILENT_MS * 1_000_000 { fail failed("the provider stopped answering") }
+                    continue
+                },
+                other => fail other,
+            }
+            let .Some(event) = next else { break }
+            heard = std.sys.Clock.now()
+            if event.data == "[DONE]" { continue }
+            take_chunk(mut answer, parsed(event.data), on_event)?
+        }
+    } catch {
+        Failed { why } => fail Failed { why },
+        err => fail failed(err.describe()),
+    }
+    if answer.finish == "" { fail failed("the provider's answer broke off") }
+    answer
+}
+
+fn take_chunk(mut answer: Answer, chunk: std.json.Value, on_event: |Event| -> ()) fails { Failed } {
+    let wrong = value_at(chunk, "error")
+    if !wrong.is_null() { fail failed("the provider answered: ${text_at(wrong, "message")}") }
+    if chunk.get_view("usage") is .Some(used) {
+        if used.is_object() {
+            answer.input = count_at(used.to_owned(), "prompt_tokens")
+            answer.output = count_at(used.to_owned(), "completion_tokens")
+        }
+    }
+    let choices = items_at(chunk, "choices")
+    if choices.len() == 0 { return }
+    let finish = text_at(choices[0], "finish_reason")
+    if finish != "" { answer.finish = finish }
+    let delta = value_at(choices[0], "delta")
+    let said = text_at(delta, "content")
+    if said != "" {
+        answer.text.push(said)
+        on_event(.Text { text: said, message: "" })
+    }
+    let thought = text_at(delta, "reasoning_content")
+    if thought != "" { on_event(.Thought { text: thought }) }
+    for part in items_at(delta, "tool_calls") {
+        let at = count_at(part, "index")
+        if at > 127 { fail failed("the provider asked for too many tools at once") }
+        while answer.asks.len() <= at { answer.asks.push(ToolAsk {}) }
+        let id = text_at(part, "id")
+        if id != "" { answer.asks[at].id = id }
+        let called = value_at(part, "function")
+        answer.asks[at].name.push(text_at(called, "name"))
+        answer.asks[at].args.push(text_at(called, "arguments"))
+    }
+}
+
+fn message(role: str, content: str) -> std.json.Value {
+    object([("role", js(role)), ("content", js(content))])
+}
+
+/// A tool as this API takes it, from how MCP lists it.
+fn tool_for(tool: std.json.Value) -> std.json.Value {
+    let schema = value_at(tool, "inputSchema")
+    object([("type", js("function")), ("function", object([
+        ("name", js(text_at(tool, "name"))),
+        ("description", js(text_at(tool, "description"))),
+        ("parameters", if schema.is_null() { object([("type", js("object"))]) } else { schema }),
+    ]))])
+}
+
+fn run_native(connection: std.json.Value, turn: Turn, stop: std.tasks.CancelSource, on_event: |Event| -> ()) -> Ended
+    needs { http.Tls, http.HostLookup, http.Client, std.sys.Net, std.sys.Poll, std.sys.Clock, std.tasks.Tasks } {
+    let ended = Ended {}
+    let until = std.sys.Clock.now() + turn.limit_ms * 1_000_000
+    try {
+        if text_at(connection, "api") != "openai-completions" { fail failed("this prototype speaks one wire API, `openai-completions`") }
+        let url = "${text_at(connection, "baseUrl")}/chat/completions"
+        let tools: Vec<std.json.Value> = if turn.mcp_url == "" { [] } else { [tool_for(tool) for tool in list_tools(turn.mcp_url)?] }
+        let messages: Vec<std.json.Value> = []
+        if turn.system != "" { messages.push(message("system", turn.system)) }
+        for said in turn.history { messages.push(message(said.role, said.text)) }
+        messages.push(message("user", turn.prompt))
+        for _ in 0..MAX_TURNS {
+            let now = std.sys.Clock.now()
+            if stop.is_cancelled() || now >= until { ended.stop = "cancelled"; return ended }
+            let body: Vec<(str, std.json.Value)> = [
+                ("model", js(text_at(connection, "model"))),
+                ("messages", list(messages.clone())),
+                ("stream", yes(true)),
+                ("stream_options", object([("include_usage", yes(true))])),
+            ]
+            if tools.len() > 0 { body.push(("tools", list(tools.clone()))) }
+            let said = stream_completion(url, text_at(connection, "secret"), object(move body).encode(), (until - now) / 1_000_000, bool_at(connection, "local"), stop, on_event)?
+            ended.input += said.input
+            ended.output += said.output
+            on_event(.Usage { input: ended.input, output: ended.output })
+            if said.finish == "length" { ended.stop = "max_tokens"; return ended }
+            if said.finish == "content_filter" { ended.stop = "refusal"; return ended }
+            if said.asks.len() == 0 { return ended }
+            // What the model said goes back to it as it was.
+            messages.push(object([("role", js("assistant")), ("content", js(said.text)), ("tool_calls", list([
+                object([("id", js(ask.id)), ("type", js("function")), ("function", object([("name", js(ask.name)), ("arguments", js(if ask.args == "" { "{}" } else { ask.args }))]))])
+                for ask in said.asks
+            ]))]))
+            for ask in said.asks {
+                on_event(.ToolCall { id: ask.id.clone(), title: ask.name.clone() })
+                let (result, ok) = call_tool(turn.mcp_url, ask.name, parsed(ask.args))
+                on_event(.ToolEnded { id: ask.id.clone(), status: if ok { "completed" } else { "failed" } })
+                messages.push(object([("role", js("tool")), ("tool_call_id", js(ask.id)), ("content", js(result))]))
+            }
+        }
+        ended.stop = "max_turn_requests"
+    } catch {
+        Failed { why } => {
+            if stop.is_cancelled() { ended.stop = "cancelled" } else { ended.stop = "error"; ended.error = why }
+        },
+    }
+    ended
+}

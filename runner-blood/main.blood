@@ -1,0 +1,75 @@
+/// The runner, tried in Blood. See README.md for what it does and how to run it.
+namespace molten_runner
+
+/// What everything here runs on: the machine, and tasks on threads of their own. It is `std.sys.Host` but for the
+/// environment, which threads may read only as it was at the start.
+bundle Machine = {
+    std.sys.SystemFs, std.sys.Clock.Live, std.sys.SystemProcess, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Signals.Live,
+    std.sys.Env.Snapshot, std.sys.SystemStdio, std.sys.Random.Live, std.sys.TlsRoots.Live, std.tasks.PoolTasks, http.DnsLookup, http.tls.Live,
+}
+
+/// Molten's own parts are on this machine, over plain HTTP.
+fn near() -> http.ClientReactorConfig { http.ClientReactorConfig { allow_http: true, allow_private_ips: true, ..http.ClientReactorConfig.default() } }
+
+pub fn main() -> u8 {
+    provide { Machine, http.Client.Reactor(near()) } {
+        let args = std.os.args()
+        try {
+            match args.get(0) ?? "" {
+                "ask" => ask_once(args)?,
+                "serve" => serve(Molten { gateway: need("MOLTEN_GATEWAY")?, mcp: need("MOLTEN_MCP")?, tokens: need("MOLTEN_RUNNER_TOKENS")?, local: std.sys.Env.var("MOLTEN_ALLOW_LOCAL_PROVIDERS") == Option.Some("1"), claude: std.sys.Env.var("MOLTEN_CLAUDE_ADAPTER") ?? "" })?,
+                "get" => get_once(args.get(1) ?? "")?,
+                "mcp-shim" => mcp_shim(args.get(1) ?? "")?,
+                _ => fail failed("usage: serve | ask <connection as JSON> <turn as JSON> | get <url> | mcp-shim <url>"),
+            }
+            0
+        } catch {
+            Failed { why } => { std.sys.Stdio.eprintln(why); 1 },
+            std.sys.IoError { kind, path } => { std.sys.Stdio.eprintln("$path: $kind"); 1 },
+        }
+    }
+}
+
+fn need(name: str) -> str needs { std.sys.Env } fails { Failed } { std.sys.Env.var(name) ?? fail failed("$name is not set") }
+
+/// GET an address, for whether its certificate is taken and how long that took.
+fn get_once(url: str) needs { http.Client, std.sys.Stdio, std.sys.Clock } fails { Failed, std.sys.IoError } {
+    let from = std.sys.Clock.now()
+    let said = http.Client.execute(http.ClientRequest.get(url)) catch { err => fail failed(err.describe()) }
+    std.sys.Stdio.write_out("${said.status}, ${said.body.len()} bytes in ${(std.sys.Clock.now() - from) / 1_000_000} ms\n")?
+}
+
+/// Run one turn with no node, and write each event as a line of JSON with the milliseconds since the start.
+/// Whoever stops it does so by `stopAfterMs` in the turn.
+fn ask_once(args: Vec<str>)
+    needs { http.Tls, http.HostLookup, http.Client, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Process, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks }
+    fails { Failed, std.sys.IoError } {
+    let connection = parsed(args.get(1) ?? "")
+    let asked = parsed(args.get(2) ?? "")
+    if connection.is_null() || asked.is_null() { fail failed("a connection and a turn are JSON") }
+    let limit = count_at(asked, "limitMs")
+    let turn = Turn { system: text_at(asked, "system"), prompt: text_at(asked, "prompt"), mcp_url: text_at(asked, "mcpUrl"), limit_ms: if limit == 0 { 600_000 } else { limit } }
+    let from = std.sys.Clock.now()
+    let stop = std.tasks.CancelSource.new()
+    defer stop.close()
+    let after = count_at(asked, "stopAfterMs")
+    scope {
+        let clock = fork { if after > 0 { std.tasks.sleep(std.time.millis(after.to_i64())) ?? (); stop.cancel() } }
+        let ended = run_turn(connection, turn, stop, { event => print_event((std.sys.Clock.now() - from) / 1_000_000, event) })
+        clock.cancel()
+        std.sys.Stdio.write_out(object([("ms", num((std.sys.Clock.now() - from) / 1_000_000)), ("type", js("stop")), ("stopReason", js(ended.stop)), ("error", js(ended.error)), ("inputTokens", num(ended.input)), ("outputTokens", num(ended.output))]).encode())?
+    }
+    std.sys.Stdio.write_out("\n")?
+}
+
+fn print_event(ms: u64, event: Event) needs { std.sys.Stdio } {
+    let line: Vec<(str, std.json.Value)> = [("ms", num(ms))]
+    match event {
+        .Text { text, .. } => { line.push(("type", js("text"))); line.push(("text", js(text))) },
+        .Thought { text } => { line.push(("type", js("thought"))); line.push(("text", js(text))) },
+        .ToolCall { id, title } => { line.push(("type", js("tool_call"))); line.push(("id", js(id))); line.push(("title", js(title))) },
+        .ToolEnded { id, status } => { line.push(("type", js("tool_call_update"))); line.push(("id", js(id))); line.push(("status", js(status))) },
+        .Usage { input, output } => { line.push(("type", js("usage"))); line.push(("inputTokens", num(input))); line.push(("outputTokens", num(output))) },
+    }
+    std.sys.Stdio.write_out("${object(move line).encode()}\n") ?? ()
+}

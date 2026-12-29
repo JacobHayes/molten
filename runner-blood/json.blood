@@ -1,0 +1,81 @@
+/// Short ways to read and make JSON whose shape is not all ours to say.
+namespace molten_runner
+
+/// What is at `key`, where that is text, else "".
+fn text_at(v: std.json.Value, key: str) -> str {
+    if v.get_view(key) is .Some(found) { found.as_str() ?? "" } else { "" }
+}
+
+/// What is at `key`, where that is a whole number, else 0.
+fn count_at(v: std.json.Value, key: str) -> u64 {
+    if v.get_view(key) is .Some(found) { found.as_u64() ?? 0 } else { 0 }
+}
+
+fn bool_at(v: std.json.Value, key: str) -> bool {
+    if v.get_view(key) is .Some(found) { found.as_bool() ?? false } else { false }
+}
+
+/// A copy of what is at `key`, or null.
+fn value_at(v: std.json.Value, key: str) -> std.json.Value {
+    if v.get_view(key) is .Some(found) { found.to_owned() } else { std.json.Value.Null }
+}
+
+/// The items of the list at `key`, none where there is no list.
+fn items_at(v: std.json.Value, key: str) -> Vec<std.json.Value> {
+    let out: Vec<std.json.Value> = []
+    if v.get_view(key) is .Some(found) {
+        if found.is_array() {
+            for i in 0..found.len() {
+                if found.at_view(i) is .Some(item) { out.push(item.to_owned()) }
+            }
+        }
+    }
+    out
+}
+
+/// The texts of the list at `key`.
+fn texts_at(v: std.json.Value, key: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for item in items_at(v, key) {
+        if item.as_str() is .Some(said) { out.push(said) }
+    }
+    out
+}
+
+/// The members of an object in order, none where it is no object.
+fn members(v: std.json.Value) -> Vec<(str, std.json.Value)> {
+    let out: Vec<(str, std.json.Value)> = []
+    match v {
+        std.json.Value.Object { keys, values } => { for i in 0..keys.len() { out.push((keys[i].clone(), values[i].clone())) } },
+        _ => {},
+    }
+    out
+}
+
+fn js(said: str) -> std.json.Value { std.json.Value.Str { value: said.clone() } }
+fn yes(is: bool) -> std.json.Value { std.json.Value.Bool { value: is } }
+fn num(n: u64) -> std.json.Value { std.json.Value.from_u64(n) }
+
+fn list(move items: Vec<std.json.Value>) -> std.json.Value {
+    let std.Vec { items: held, .. } = move items
+    std.json.Value.List { items: held }
+}
+
+/// An object with these members, in this order.
+fn object(move members: Vec<(str, std.json.Value)>) -> std.json.Value {
+    let made = std.json.object()
+    for (key, value) in move members { made.push(key, value) }
+    made.finish()
+}
+
+/// `text` as JSON, or null where it is none.
+fn parsed(text: str) -> std.json.Value { std.json.Value.parse(text) ?? std.json.Value.Null }
+
+/// `text` cut to `most` bytes, on the edge of a character.
+fn short(text: str, most: u64) -> str {
+    if text.len() <= most { return text.clone() }
+    let end = text.floor_char_boundary(most - 3)
+    let cut = text[0..end].clone()
+    cut.push("…")
+    cut
+}

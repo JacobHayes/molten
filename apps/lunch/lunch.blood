@@ -64,7 +64,6 @@ impl Poll {
         temper.send_app(requests, Request, temper.id(Request, as_text(ctx.own_id())), "raise", {
             kind: "pick", title: question, body: "", about: "", choices: places, rule: "majority", need: 0, voters: voters,
             fallback: "", within: within, on_record: "Poll", on_id: as_text(ctx.own_id()), on_move: "decided",
-            by: Some(ctx.user()), agent: Some(ctx.agent_name()),
         }, applied: "asked", failed: "not_asked")
         Poll { status: PollStatus.Asking, question: question, places: places, by: ctx.user(), voters: voters, place: "", ended: "", why: "" }
     }

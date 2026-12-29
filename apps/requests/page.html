@@ -214,12 +214,14 @@
   }
   const when = (ms) => new Date(ms).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
   const asWords = (id, agent) => byOf(id, agent).replace(/^You/, (you) => (id === mine ? you.toLowerCase() : you));
+  /** Who began what had an app ask. Molten's own programs, such as the courier, are nobody to people. */
+  const raiserOf = (f) => (f.raised_by?.startsWith("molten-") ? null : f.raised_by);
   /** Who asked: a person's name, or the app, as a way to the very thing in that app that asked, and whose move there set it off. */
   function fromOf(f) {
     if (f.asker) return asWords(f.asker, f.ask_agent);
     const there = (me.apps ?? []).some((app) => app.name === f.from_app);
     const app = !there ? appOf(f.from_app) : h("button", { className: "plain", type: "button", textContent: appOf(f.from_app), title: `Open ${appOf(f.from_app)}`, onclick: () => molten.navigate({ app: f.from_app, at: f.on_id || undefined }).catch(() => {}) });
-    return f.raised_by ? h("span", {}, app, `, by ${asWords(f.raised_by, f.ask_agent)}`) : app;
+    return raiserOf(f) ? h("span", {}, app, `, by ${asWords(f.raised_by, f.ask_agent)}`) : app;
   }
   /** Why an ask lapsed: its time ran out, or those asked by name could no longer meet its rule. One from before the record said so is told by its times. */
   const ranOut = (f) => (f.reason ? f.reason === "time" : Boolean(f.due) && (f.updated ?? Date.now()) >= new Date(f.due).getTime() - 1500);

@@ -107,8 +107,8 @@ pub struct Request {
     // Where a person's agent did it: the name of the agent that asked, and of the one that gave somebody's answer.
     @temper.initial("")
     pub ask_agent: String,
-    // Whose move in the app that asked set the ask off, as that app says: `ask_agent` is then that person's agent. It
-    // is told to people and counts for nothing else, since a message from an app carries no person of its own.
+    // Who began what had the app ask, as the node says it (`ctx.origin_user()`): `ask_agent` is then that person's
+    // agent. It is told to people and counts for nothing else, since the ask is the app's own.
     @temper.initial(None)
     pub raised_by: Option<User>,
     @temper.initial(Map())
@@ -254,9 +254,9 @@ impl Request {
 
     // The same, from another app. `on_record`, `on_id` and `on_move` name the move of that app that hears the
     // outcome. The move a `perform` is an approval of is one of that app's own (`record`, `id`, `move`, `input`).
-    // `by` and `agent` are who set it off over there: `by: Some(ctx.user()), agent: Some(ctx.agent_name())`.
+    // Who set it off over there the node says, so the app does not.
     @temper.action
-    pub fn raise(kind: String, title: String, body: String, about: String, choices: Vec<String>, rule: String, need: i64, voters: Set<User>, fallback: String, within: i64, on_record: String, on_id: String, on_move: String, role: Option<String>, record: Option<String>, id: Option<String>, move: Option<String>, input: Option<String>, record_title: Option<String>, by: Option<User>, agent: Option<String>, ctx: temper.Context) -> Request {
+    pub fn raise(kind: String, title: String, body: String, about: String, choices: Vec<String>, rule: String, need: i64, voters: Set<User>, fallback: String, within: i64, on_record: String, on_id: String, on_move: String, role: Option<String>, record: Option<String>, id: Option<String>, move: Option<String>, input: Option<String>, record_title: Option<String>, ctx: temper.Context) -> Request {
         if !ctx.by_message() {
             fail "An app asks with this. A person asks with `ask`."
         }
@@ -285,7 +285,7 @@ impl Request {
             wait: seconds(within), due: if within > 0 { Some(ctx.now() + seconds(within)) } else { None },
             asker: None, from_app: ctx.sender_automaton(), on_record: on_record, on_id: on_id, on_move: on_move, told: Told.Nobody, trouble: "", outcome: "",
             role: self.said(role), act_record: self.said(record), act_id: self.said(id), act_move: self.said(move), act_input: self.said(input), act_title: self.said(record_title), reason: "", gone: Set(),
-            ask_agent: if by == None { "" } else { self.said(agent) }, raised_by: by, answer_agents: Map(),
+            ask_agent: ctx.origin_agent(), raised_by: ctx.origin_user(), answer_agents: Map(),
         }
     }
 

@@ -1528,6 +1528,9 @@ async function approve(forge, id, ask) {
   await sys.move("Forge", forge.id, "answer", { id, approve: true });
 }
 
+/** Whether an ask is for something that runs on somebody's machine: a job of the Machines app, which a person's own move starts. */
+const runs = (ask) => /^machines(_|$)/.test(ask.app) && ask.thing === "Job" && ["exec", "read", "write", "again"].includes(ask.move_name);
+
 function asksSection(forge) {
   const mine = waiting(forge).filter(([id]) => state.mayDo.get(id));
   if (mine.length === 0) return null;
@@ -1536,8 +1539,8 @@ function asksSection(forge) {
       h("div", { class: "grow" },
         h("p", null, `${forge.fields.names[ask.by] ?? "Somebody"}'s agent was not allowed to: ${ask.thing} ${ask.move_name} in ${titled(ask.app)}`),
         h("p", { class: "quiet" }, [ask.record && `on ${ask.record}`, ...Object.entries(inputOf(ask)).map(([k, v]) => `${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`)].filter(Boolean).join(" · ")),
-        h("p", { class: "quiet" }, "If you say yes, it is done as you.")),
-      h("button", { class: "primary", onclick: (e) => attempt(() => approve(forge, id, ask), e.target) }, "Do it"),
+        h("p", null, runs(ask) ? "If you say yes, this runs on the machine at once, as you. Nobody is asked again." : "If you say yes, it is done at once, as you.")),
+      h("button", { class: "primary", onclick: (e) => attempt(() => approve(forge, id, ask), e.target) }, runs(ask) ? "Run it" : "Do it"),
       h("button", { class: "plain", onclick: (e) => attempt(() => sys.move("Forge", forge.id, "answer", { id, approve: false }), e.target) }, "No")))));
 }
 
@@ -1735,6 +1738,11 @@ async function boot() {
     state.mayFound = found_.allowed;
     render();
   }).catch(() => {});
+  let andThen;
+  const appsAsked = new Promise((done) => {
+    andThen = () => Promise.all((currentForge(route())?.fields.apps ?? []).map((app) => session.tokenFor(app).catch(() => null))).then(() => done());
+    setTimeout(done, 5000);
+  });
   sys.watch("Forge", (rows) => {
     askOwner();
     // The node reads a person's role from this list at every request. When it changes, so may what they read
@@ -1756,32 +1764,37 @@ async function boot() {
     lookAtApps().finally(() => { setTimeout(host.settle, 100); early.gets.clear(); early.tokens.clear(); });
     lookAtAsks();
     lookAtManage();
+    andThen();
   });
-  sys.watch("Connection", (rows) => {
-    state.connections = rows.filter((c) => !c.pending);
-    render();
-  });
-  sys.watch("Service", (rows) => {
-    state.service = rows.find((s) => s.id === "runner") ?? null;
-    render();
-  });
-  sys.watch("Template", (rows) => {
-    state.templates = rows.filter((t) => !t.pending);
-    render();
-  });
-  sys.watch("AgentKey", (rows) => {
-    state.keys = rows.filter((k) => !k.pending).sort((a, b) => a.fields.created - b.fields.created);
-    render();
-  });
-  // An app that an agent built or changed is in the forge before its run says so. The runs there were at the start
-  // say nothing of that.
-  let started = false;
-  sys.watch("Run", (rows) => {
-    if (started) lookAtApps();
-    started = true;
-    // Whether this person has asked the agent anything yet is one of the first things to do in a forge.
-    const asked = rows.filter((run) => !run.pending && run.fields?.asker === me());
-    if (asked.length !== state.runs.length) { state.runs = asked; render(); }
+  // Over HTTP/1.1 a browser has six connections to an address, and what is asked first has them. What each app shows is
+  // what the first screen waits for, so the rest is asked for right after that.
+  appsAsked.then(() => {
+    sys.watch("Connection", (rows) => {
+      state.connections = rows.filter((c) => !c.pending);
+      render();
+    });
+    sys.watch("Service", (rows) => {
+      state.service = rows.find((s) => s.id === "runner") ?? null;
+      render();
+    });
+    sys.watch("Template", (rows) => {
+      state.templates = rows.filter((t) => !t.pending);
+      render();
+    });
+    sys.watch("AgentKey", (rows) => {
+      state.keys = rows.filter((k) => !k.pending).sort((a, b) => a.fields.created - b.fields.created);
+      render();
+    });
+    // An app that an agent built or changed is in the forge before its run says so. The runs there were at the start
+    // say nothing of that.
+    let started = false;
+    sys.watch("Run", (rows) => {
+      if (started) lookAtApps();
+      started = true;
+      // Whether this person has asked the agent anything yet is one of the first things to do in a forge.
+      const asked = rows.filter((run) => !run.pending && run.fields?.asker === me());
+      if (asked.length !== state.runs.length) { state.runs = asked; render(); }
+    });
   });
   // Each step in the browser's history is marked with where it was made from, so that a page which says the place
   // before it (`molten.setAt`) is taken back there and makes no step.

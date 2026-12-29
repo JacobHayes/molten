@@ -174,7 +174,10 @@ one, its answer ends by saying so. The `limits` beside them say where the checke
 to mend for them: Molten's agent is not shown them.
 
 `ctx.agent_name()` is the name of the agent that makes a move, and `""` for a person: for a record that should say
-which it was.
+which it was. A move that a timer, an effect's answer or another app's message sets off was begun by somebody too:
+`ctx.origin_user()` (an `Option<User>`), `ctx.origin_agent()` and `ctx.origin_agent_kind()` say who, however many
+apps and timers lie between. Only the node sets them. They are there to show and to keep: a policy predicate may not
+read them, and a move that allows something because of them gives an app the rights of whoever last touched it.
 
 Check the source before it goes anywhere: `.molten/kernel/<commit>/bin/temper-blood admit apps/tasks/tasks.blood`
 prints the policy, the walk from status to status, and what was not reached. "Advisories: None" is what to aim

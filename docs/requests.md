@@ -133,7 +133,6 @@ leaves, and it lapses (`reason: "unreachable"`). Somebody who comes back is wait
 temper.send_app(requests, Request, temper.id(Request, as_text(ctx.own_id())), "raise", {
     kind: "pick", title: question, body: "", about: "", choices: places, rule: "majority", need: 0, voters: voters,
     fallback: "", within: 3600, on_record: "Poll", on_id: as_text(ctx.own_id()), on_move: "decided",
-    by: Some(ctx.user()), agent: Some(ctx.agent_name()),
 }, applied: "asked", failed: "not_asked")
 
 @temper.action
@@ -152,10 +151,10 @@ pub fn decided(mut self, request: String, status: String, outcome: String, about
   one of the app's own, and `record_title`. The request
   notes which app sent it (`from_app`), as the node says it (`ctx.sender_automaton()`), so an app cannot ask in
   another's name.
-- `by` and `agent` are optional: the person whose move set it off, and the agent that made it for them (`""` for
-  none). A message carries neither by itself, so the app says them, and Requests keeps them as `raised_by` and
-  `ask_agent` and shows them: "from Lunch, by Bo's agent Claude Code". They are the app's word and give nobody a
-  right: such an ask is still taken back by its app or by an admin. Without them it says only which app asked.
+- Who set it off, and by which agent, the app does not say: the node carries it with the message. Requests keeps it
+  as `raised_by` (`ctx.origin_user()`) and `ask_agent` (`ctx.origin_agent()`) and shows it: "from Lunch, by Bo's
+  agent Claude Code". It gives nobody a right: such an ask is still taken back by its app or by an admin. An app
+  that sends an input which `raise` does not take is refused, `by` and `agent` of an older version too.
 - `failed` is made if the forge has no Requests app or it would not take the ask. Give that move an input
   `why: String` (and `code: String` if it helps) and the node hands it the reason: Requests refuses each mistake
   in its own sentence, so the app can keep it and its page can show it. Lunch's `not_asked` does.
@@ -195,7 +194,7 @@ An agent asks and answers as the person it acts for, with the role that person h
 the node says it (`claude-code@<key id>` for one with a key, `<app>-agent` for the forge's own):
 `ask_agent` on what an agent asked, and `answer_agents`, from a person's id to the agent that gave the answer that
 stands for them. Both are empty for what people did themselves, and for asks from before they were kept. On an ask
-that an app raised, `ask_agent` is the agent of `raised_by`, as that app says it.
+that an app raised, `ask_agent` is the agent of `raised_by`, as the node says it.
 
 ## Not there yet
 

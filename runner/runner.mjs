@@ -22,7 +22,7 @@ import { createServer } from "node:http";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ON_HOST, open, pick } from "./connections.mjs";
-import { followJobs } from "./jobs.mjs";
+import { followJobs, WOKEN } from "./jobs.mjs";
 import { MARK, decide, decideFields, readCall } from "./decide/index.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -567,7 +567,7 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
         .filter((t) => t.id !== id && t.fields.status === "Done" && (thread ? t.fields.asker === asker || t.fields.payer === thread.fields.owner : t.fields.asker === asker))
         .sort((a, b) => a.fields.created - b.fields.created).slice(-12)
         .flatMap((t) => [
-          { role: "user", text: t.fields.asker === asker ? t.fields.text : `${forge.fields.names[t.fields.asker] ?? "Somebody else"} asked: ${t.fields.text}` },
+          { role: "user", text: t.fields.asker === asker || t.id.startsWith(WOKEN) ? t.fields.text : `${forge.fields.names[t.fields.asker] ?? "Somebody else"} asked: ${t.fields.text}` },
           { role: "assistant", text: t.fields.reply },
         ]);
       // What each app is called and has to show, so that the agent neither guesses a name nor says a page is missing.

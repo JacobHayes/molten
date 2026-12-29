@@ -64,7 +64,7 @@ Building or changing an app:
 
 - Every move has `@temper.action` above it, the one that makes a record too: a helper takes `self` and only reads. A move that no statement permits is deployed and nobody can make it: the answer names it under `advisories`, and you evolve the app in the same turn. The move that makes a record ends with the record written out, `Chore { ... }`, after whatever else it does: it is not held in a variable first. A field is a `String`, `i64`, `bool`, `User`, `Time`, `Option<T>`, `Vec<T>`, `Set<T>`, `Map<K, V>` or an enum, and the empty ones are `None`, `[]`, `Set()` and `Map()`. An `Option` is read with `.is_some()`, `.unwrap()` and `.or_else(x)`.
 - A record changes by `self.field = ...`, and a list, set or map of it also by a line such as `self.log.push(line)`, `self.tags.add(x)`, `self.votes.put(k, v)` or `.remove(x)`. The lines of a move take effect in order. Put every `fail` before the first change.
-- Texts are put together with `format("{} for {} days", [self.title, as_text(days)])`, never `"${x}"` or `+`. A move knows people by id only, so the page puts in their names. `ctx.agent_name()` is the name of the agent that makes a move, `""` for a person.
+- Texts are put together with `format("{} for {} days", [self.title, as_text(days)])`, never `"${x}"` or `+`. A move knows people by id only, so the page puts in their names. `ctx.agent_name()` is the name of the agent that makes a move, `""` for a person. `ctx.origin_user()` (an `Option<User>`) and `ctx.origin_agent()` say who began what a timer or another app sets off: to show, never to allow by.
 - A timer's wait is written out, `temper.arm_timer("late", days(2))`. One that a record chooses is a field in milliseconds: `@temper.timer(name: "late", action: "lapse", wait_from_record: "self.wait")` above the struct, and `temper.arm_timer("late")`.
 - A field you add to a type that has records already needs its value for them on the line above: `@temper.initial("")`, `(0)`, `(false)`, `(None)`, `(Set())`, `(Map())`. An enum gains cases after its last, and none is renamed, moved or taken out.
 - No `@temper.invariant` is needed. One that is refused you take out, or mend the move that breaks it.
@@ -229,7 +229,7 @@ Asking people something from an app:
       temper.send_app(requests, Request, temper.id(Request, as_text(ctx.own_id())), "raise", {
           kind: "approve", title: format("Pay {}?", [payee]), body: "", about: format("Pay {} to {}", [as_text(amount), payee]),
           choices: [], rule: "first", need: 0, voters: voters, fallback: "", within: 0,
-          on_record: "Bill", on_id: as_text(ctx.own_id()), on_move: "decided", by: Some(ctx.user()), agent: Some(ctx.agent_name()),
+          on_record: "Bill", on_id: as_text(ctx.own_id()), on_move: "decided",
       }, applied: "asked", failed: "not_asked")
       Bill { status: BillStatus.Asking, payee: payee, amount: amount, by: ctx.user() }
   }
@@ -256,7 +256,7 @@ Asking people something from an app:
   }
   ```
 
-- `kind` is `approve` (the outcome is `Approve` or `Decline`, and `about` says exactly what is approved), `yes_no` (`Yes` or `No`), `pick` (one of 2 to 8 `choices`) or `text` (their words). `rule` is `first`, `count` (with `need`), `majority` or `everyone`. `voters` is who is asked, or `Set()` for anyone in the forge. A move does not know who that is, so the page gives it, as an array of ids: `{ payee, amount, voters: Object.keys(me.people).filter((id) => id !== me.viewer.id) }` asks everybody else. `within` is seconds until it lapses to `fallback`, or 0 for no end. `by` and `agent` say who set it off. The request has the id it was sent with, here the bill's own.
+- `kind` is `approve` (the outcome is `Approve` or `Decline`, and `about` says exactly what is approved), `yes_no` (`Yes` or `No`), `pick` (one of 2 to 8 `choices`) or `text` (their words). `rule` is `first`, `count` (with `need`), `majority` or `everyone`. `voters` is who is asked, or `Set()` for anyone in the forge. A move does not know who that is, so the page gives it, as an array of ids: `{ payee, amount, voters: Object.keys(me.people).filter((id) => id !== me.viewer.id) }` asks everybody else. `within` is seconds until it lapses to `fallback`, or 0 for no end. The request has the id it was sent with, here the bill's own.
 - `raise` refuses what does not fit and the app hears `not_asked` (with the reason, if it declares `why: String`), so check first in your own move, with a `fail` that says which: `title` 1 to 120 characters, each choice 1 to 60, `body` up to 2000, `about` up to 4000 (not empty for `approve`), `fallback` empty or one of the choices (any words for `text`), named `voters` for `majority` and `everyone`, `need` from 1 to their number for `count`, `within` up to 2592000.
 - `status` is `Settled`, `Lapsed` or `Withdrawn`; a hearing move that also declares `reason: Option<String>` is told why an ask lapsed, where Requests says (`time` or `unreachable`). `decided` is the only way a bill is approved: the app has no `approve` move and its page no such button, because people answer in Requests. The page shows where each record stands and links to its ask, `molten.navigate({ app: "requests_<forge id>", at: <the request's id> })`. Requests links back with `at` set to `on_id`, so show that record when `me.at` or `molten.onAt` names it.
 

@@ -89,6 +89,9 @@
 
   /* ---- One exchange: who asked what, and what came of it */
   .turn { display: grid; gap: var(--space-2); min-width: 0; }
+  /* A turn that nobody asked for: the agent goes on because what it was waiting for is over. */
+  .turn[data-own] .asked { justify-self: start; justify-items: start; max-width: 100%; }
+  .turn[data-own] .asked .text, .turn[data-own][data-behind] .asked .text { background: none; border: 0; padding: 0; color: var(--color-muted); }
   /* A question that waits its turn behind another is not asked of the model yet. */
   .turn[data-behind] .asked .text { background: none; border: var(--border-width) dashed var(--color-edge); }
   .asked { justify-self: end; max-width: min(85%, 640px); display: grid; gap: 2px; justify-items: end; }
@@ -884,10 +887,14 @@ const Rich = (() => {
   const stopped = (run) => run.fields.status === "Failed" && run.fields.reply === "Stopped.";
   // How long each run that is going has been going, said anew each second.
   setInterval(() => { if (!document.hidden) for (const node of document.querySelectorAll('.turn[data-status="Running"], .turn[data-status="Asked"]')) node.tick?.(); }, 1000);
+  /** Whether nobody typed what a run was asked: a job on a machine ended, and the runner had its agent go on (`runner/jobs.mjs`). */
+  const isOwn = (run) => run.id.startsWith("job-");
   /** Ask again what a run that failed was asked, in its conversation. */
   async function again(run) {
     const session = sessions.find((s) => s.id === run.fields.thread);
     if (!session || !mayAsk(session)) throw { why: "This conversation is no longer one you may ask in." };
+    // Going on again after a turn of the agent's own is this person's word, so it says what they want.
+    if (isOwn(run)) return void await ask(`Go on: ${run.fields.text}`, session, { wide: !!run.fields.wide && !!status.wide });
     await ask(run.fields.text, session, { wide: !!run.fields.wide && !!status.wide, whole: run.fields.brief ?? "" });
   }
   function turn(run) {
@@ -918,7 +925,7 @@ const Rich = (() => {
     const copy = el("button", { type: "button", onclick: () => molten.copy(node.run.fields.reply ?? "").then(() => { copy.textContent = "Copied"; setTimeout(() => { copy.textContent = "Copy"; }, 1500); }, () => {}) }, "Copy");
     const who = el("span", { class: "who" });
     const at = el("span", { class: "at" });
-    const node = el("article", { class: "turn", "data-run": run.id }, el("div", { class: "asked" }, el("span", { class: "by" }, who, at), el("div", { class: "text" }, run.fields.text)), answer);
+    const node = el("article", { class: "turn", "data-run": run.id, "data-own": isOwn(run) }, el("div", { class: "asked" }, el("span", { class: "by" }, who, at), el("div", { class: "text" }, run.fields.text)), answer);
     let drawn = null;
     // How long it has been going, and how long it took. A page that saw it end knows. Otherwise it is from when the
     // run last changed, which is its end unless who reads it changed since: so only for a run nobody else reads,
@@ -948,7 +955,7 @@ const Rich = (() => {
       // The run of this conversation that it waits behind, as the runner says, while it has not been taken up.
       const behind = f.status === "Asked" && f.behind ? f.behind : "";
       const ahead = behind ? runs.find((r) => r.id === behind) : null;
-      const after = !behind ? "" : !ahead ? "Waiting its turn" : `Waiting, after ${ahead.fields.asker === me.viewer.id ? "your question above" : `${nameOf(ahead.fields.asker)}'s question`}`;
+      const after = !behind ? "" : !ahead ? "Waiting its turn" : isOwn(ahead) ? "Waiting, until the agent has gone on above" : `Waiting, after ${ahead.fields.asker === me.viewer.id ? "your question above" : `${nameOf(ahead.fields.asker)}'s question`}`;
       const key = JSON.stringify([f.status, f.reply, f.steps?.length, f.model, f.tokens_in, f.tokens_out, f.ended, nameOf(f.asker), mayRetry, mayStop, appsKey, after]);
       if (key === drawn) return;
       drawn = key;
@@ -956,7 +963,7 @@ const Rich = (() => {
       answer.dataset.status = f.status;
       node.toggleAttribute("data-behind", behind !== "");
       halt.textContent = behind ? "Take it back" : "Stop";
-      who.textContent = nameOf(f.asker);
+      who.textContent = isOwn(now) ? "The agent went on by itself" : nameOf(f.asker);
       at.textContent = f.created ? ` · ${when(f.created)}` : "";
       const failedNow = f.status === "Failed";
       const reply = failedNow ? "" : f.reply ?? "";

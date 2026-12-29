@@ -96,7 +96,7 @@
       const said = held.get(row.id)?.choice;
       const li = h("li", {},
         h("span", { className: "title", textContent: f.title }),
-        h("span", { className: "from", textContent: `from ${f.asker ? byOf(f.asker, f.ask_agent) : `${appOf(f.from_app)}${f.raised_by ? `, by ${byOf(f.raised_by, f.ask_agent)}` : ""}`} · ${terms(f)}` }),
+        h("span", { className: "from", textContent: `from ${f.asker ? byOf(f.asker, f.ask_agent) : `${appOf(f.from_app)}${f.raised_by && !f.raised_by.startsWith("molten-") ? `, by ${byOf(f.raised_by, f.ask_agent)}` : ""}`} · ${terms(f)}` }),
         said !== undefined
           ? h("div", { className: "choices held" }, h("span", { textContent: `You said ${said}` }), h("button", { type: "button", className: "plain", textContent: "Undo", ariaLabel: `Undo ${said}: ${f.title}`, onclick: () => undo(row.id) }))
           : h("div", { className: "choices" }, quick

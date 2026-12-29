@@ -1,11 +1,12 @@
 // Runs Molten on this machine: a Temper node, the gateway in front of it, the MCP connector, the steward with its
 // courier, the agent runner and the tender of automations.
 //
-// `startStack` is what `molten start` (cli/) runs, and what the tests and the end-to-end checks start on a directory
-// of their own. `node scripts/dev.mjs <command>` is the same as `molten <command>`, and `molten start` without one.
+// `startStack` is what `molten serve` (cli/) runs, and what the tests and the end-to-end checks start on a directory
+// of their own. `node scripts/dev.mjs <command>` is the same as `molten <command>`, and `molten serve` without one.
 //
 // What the environment says:
-//   MOLTEN_DATA     where the records, keys and logs are kept. `.molten/data` if not given
+//   MOLTEN_DATA     where the records, keys and logs are kept. If not given, `.molten/data` in a checkout, and
+//                   `~/.local/share/molten` for a released binary
 //   MOLTEN_PORT     the gateway's port, 18030 if not given. The node, the connector and the runner take the next three
 //   MOLTEN_LISTEN   the address the gateway and the connector listen on, 127.0.0.1 if not given. The node and the
 //                   runner are always local
@@ -17,13 +18,15 @@
 //   MOLTEN_ALLOW_KINDS            kinds of connection besides the ones that are on by default, as in `codex,acp`
 //   MOLTEN_ALLOW_LOCAL_PROVIDERS  `1` lets a connection name a provider on this machine or its network
 //   MOLTEN_NODE_FLAGS  more flags for the node, with spaces between
+//   MOLTEN_BINARIES  a folder with packed binaries of this version for other systems (`molten-darwin-arm64.gz`), to
+//                   hand to machines besides the one for this system: cli/offer.mjs
 //   MOLTEN_LOGS     `inherit` sends what they all say to this process's own output, for a journal. If not given it
 //                   goes to files under the data's `logs`
 //
 // Ports. Everything here listens on 127.0.0.1 in 18030-18039 and 18050-18099, and a stack is four ports in a row
 // (gateway, node, connector, runner). Each line is a default, and the variable that says another first port:
 //
-//   18030-18033  `molten start`                                               MOLTEN_PORT
+//   18030-18033  `molten serve`                                               MOLTEN_PORT
 //   18034-18037  every test of `mise run test`, one after another             MOLTEN_TEST_PORT
 //   18038        the outside service that a test stands in for                MOLTEN_TEST_SERVICE_PORT
 //   18050-18053  every script of `mise run e2e`, one after another            MOLTEN_E2E_PORT
@@ -34,11 +37,12 @@
 //   18100 on     `molten rehearse`, the first four that are free              --port
 import { spawn } from "node:child_process";
 import { generateKeyPairSync, randomBytes } from "node:crypto";
-import { chmodSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { AUDIENCE, call, DEFAULT_PORT, ISSUER, kernel, mint, root, SYSTEM } from "../cli/install.mjs";
+import { AUDIENCE, call, DEFAULT_PORT, defaultData, ISSUER, kernel, mint, release, root, SYSTEM } from "../cli/install.mjs";
+import { offerBinaries } from "../cli/offer.mjs";
 import { buildShell } from "./shell.mjs";
 
 export { SYSTEM };
@@ -80,7 +84,7 @@ export const inUse = (port, host) => new Promise((done) => {
  * mint tokens with the gateway's key, which processes there are, and `stop`.
  */
 export async function startStack({
-  dataDir = resolve(process.env.MOLTEN_DATA ?? join(root, ".molten/data")),
+  dataDir = resolve(process.env.MOLTEN_DATA ?? defaultData()),
   port = Number(process.env.MOLTEN_PORT ?? DEFAULT_PORT),
   listen = process.env.MOLTEN_LISTEN ?? "127.0.0.1",
   harness = process.env.MOLTEN_HARNESS ?? join(root, "runner/harness/index.mjs"),
@@ -102,8 +106,13 @@ export async function startStack({
   }
   mkdirSync(dataDir, { recursive: true, mode: 0o700 });
   mkdirSync(join(dataDir, "logs"), { recursive: true });
-  // Built anew at every start, so whoever changes the shell starts this again.
-  const shell = await buildShell(join(dataDir, "shell"));
+  // Built anew at every start, so whoever changes the shell starts this again. A release has it built already.
+  const shell = join(dataDir, "shell");
+  if (release) {
+    rmSync(shell, { recursive: true, force: true });
+    cpSync(join(root, "built-shell"), shell, { recursive: true });
+  } else await buildShell(shell);
+  const offering = offerBinaries(shell);
   const key = kept(join(dataDir, "gateway.key"), newSigningKey);
   const vaultKey = kept(join(dataDir, "vault.key"), () => randomBytes(32).toString("hex"));
   const url = { gateway: `http://${listen === "0.0.0.0" ? "127.0.0.1" : listen}:${port}`, node: `http://127.0.0.1:${port + 1}`, mcp: `http://${listen === "0.0.0.0" ? "127.0.0.1" : listen}:${port + 2}/mcp` };
@@ -223,7 +232,7 @@ export async function startStack({
         MOLTEN_GATEWAY: url.gateway, MOLTEN_SYSTEM: SYSTEM, MOLTEN_RUNNER_TOKENS: runner.dir, ...(tender.every ? { MOLTEN_TENDER_EVERY: String(tender.every) } : {}),
       });
     }
-    return { url, ownerLink, token, processes, logFrom, kernel: commit, stop: () => stop(), system: SYSTEM, builderToken: () => token({ subject: "builder", agent: "builder", agentKind: "builder", roles: ["admin"], ttl: 3600 }) };
+    return { url, ownerLink, token, processes, logFrom, kernel: commit, offering, stop: () => stop(), system: SYSTEM, builderToken: () => token({ subject: "builder", agent: "builder", agentKind: "builder", roles: ["admin"], ttl: 3600 }) };
   } catch (error) {
     await stop();
     throw error;

@@ -1,22 +1,21 @@
 # Getting started
 
-From a clone to a household or a small team using Molten together: start it, become its owner, put some apps in,
+From nothing to a household or a small team using Molten together: start it, become its owner, put some apps in,
 let the others in, connect a model, and have the agent do and build things. Each step says what you see on the
 screen. The rest of the docs say how the parts work; this one is for using it.
 
 ## 1. Start it
 
-You need git, a C toolchain, Node 24 or newer, and [Blood](https://blood-lang.org) to build the kernel with.
-[mise](https://mise.jdx.dev) brings Node and the right Blood, which is what the second line is for.
+You need a Linux computer (glibc 2.28 or newer, as Debian 10, Ubuntu 20.04 and RHEL 8 have) or a Mac with Apple
+silicon and macOS 15, and nothing else on it.
 
 ```sh
-git clone https://github.com/JacobHayes/molten.git && cd molten
-mise trust && mise install
-node bin/molten setup     # the packages and the kernel; again after you took newer code
-node bin/molten start
+curl -fsSL https://github.com/JacobHayes/molten/releases/latest/download/install.sh | sh
+molten serve
 ```
 
-The first `setup` builds the kernel, which takes a minute or so. When Molten is up it prints:
+The first line puts one file at `~/.local/bin/molten`, and says so if that folder is not on your PATH. When Molten is
+up it prints:
 
 ```
 Molten is at http://127.0.0.1:18030/   kernel 4cfa151e9d3f
@@ -27,28 +26,31 @@ Nobody owns this install yet. Open this once to become its owner:
 ```
 
 Leave it running. Ctrl-C stops all of it; starting it again brings everything back as it was, and people stay
-signed in. Everything it keeps is under `.molten/data` (or `$MOLTEN_DATA`): the records, the keys and `logs/`.
+signed in. Everything it keeps is under `~/.local/share/molten` (or `$MOLTEN_DATA`): the records, the keys and `logs/`.
 
-`molten` is also the command for everything else about the install, from another terminal while it runs. Say
-`node bin/molten` in this folder, or put `molten` on your PATH with `node bin/molten service`, which writes a systemd
-user unit too:
+`molten` is also the command for everything else about the install, from another terminal while it runs:
 
 | Command | What for |
 | --- | --- |
-| `molten status` | what runs, at which address, from which code, and who owns it |
+| `molten status` | what runs, at which address, which version, and who owns it |
 | `molten doctor` | something is wrong: it looks at the ports, the data, the kernel, each process, the logs and the disk, and says what to do |
 | `molten logs`, `molten logs runner -f` | what the processes said |
-| `molten backup <folder>` | a copy of the records and keys, taken while people use it. `molten start --data <folder>` runs from one |
-| `molten rehearse` | before an upgrade: the new code on a copy of your records, and what it refuses |
+| `molten backup <folder>` | a copy of the records and keys, taken while people use it. `molten serve --data <folder>` runs from one |
+| `molten rehearse` | before an upgrade: the new version on a copy of your records, and what it refuses ([how](../README.md#running-it-for-good)) |
 | `molten owner-link` | a way in for the owner (below) |
+| `molten service` | have Molten start by itself and stay up: it writes a service for this user and says the line that starts it |
+| `molten machine` | make this computer one that a forge can work on ([machines.md](machines.md)) |
 
 It finds the Molten that runs by itself, so none of them needs the data folder or the port.
 
 | If it says | Then |
 | --- | --- |
-| `esbuild is not installed`, or the same of mermaid, or `no kernel is built` | `node bin/molten setup` was skipped. Run it, then start again |
-| `port 18030 is in use` | Something else has the port, most often a Molten that is already running (`molten status` says). The one that was running is unharmed. Use it, or give this one ports and data of its own with `node bin/molten start --port 18130 --data <folder>` (it takes four ports in a row) |
+| `molten: command not found` | `~/.local/bin` is not on your PATH. The install printed the line that adds it |
+| `port 18030 is in use` | Something else has the port, most often a Molten that is already running (`molten status` says). The one that was running is unharmed. Use it, or give this one ports and data of its own with `molten serve --port 18130 --data <folder>` (it takes four ports in a row) |
 | nothing about an owner link | Somebody has used it already. It is printed at each start until then. `molten owner-link` prints one for the owner |
+
+Somebody who wants to change Molten itself runs it from a checkout instead: [the README](../README.md#working-on-it)
+says how. There the command is `node bin/molten`.
 
 ## 2. Become the owner
 
@@ -66,9 +68,8 @@ three consequences worth knowing on the first day:
 - **A browser that forgets you cannot get back in by itself.** It shows "This browser is new here", with the ways in
   and a field to paste a link into. Use a device link from a browser where you are still signed in. If none is left,
   somebody has to invite you again, and you come back as a new person.
-- **The owner has one more way in.** On the machine Molten runs on, while it runs, `molten owner-link` (or
-  `node bin/molten owner-link` in its folder) prints a link that signs one browser in as the owner, once and within
-  ten minutes. The owner's other browsers stay signed in.
+- **The owner has one more way in.** On the machine Molten runs on, while it runs, `molten owner-link`
+  prints a link that signs one browser in as the owner, once and within ten minutes. The owner's other browsers stay signed in.
 - **"Sign out" makes a browser forget you**, once you have said yes. Other devices stay signed in. Do not do it on
   your only one.
 
@@ -125,7 +126,7 @@ The links Molten makes start with the address it believes people open, which is 
 you say otherwise. That address only works on the machine itself, so for anybody else, say where it is:
 
 ```sh
-MOLTEN_LISTEN=0.0.0.0 MOLTEN_URL=http://192.168.1.20:18030 node bin/molten start     # this machine's own address on your network
+MOLTEN_LISTEN=0.0.0.0 MOLTEN_URL=http://192.168.1.20:18030 molten serve     # this machine's own address on your network
 ```
 
 Plain `http` on your own network is enough to sign in and use every app. Browsers hold some things back from a

@@ -12,17 +12,16 @@ an agent is not allowed waits for somebody who is.
 
 ## Run it
 
-Needs Node 24 or newer, git, and [Blood](https://blood-lang.org) to build the kernel with.
-[mise](https://mise.jdx.dev) brings Node and the right Blood; nothing that runs needs mise.
-
 ```sh
-git clone https://github.com/JacobHayes/molten.git && cd molten
-mise trust && mise install      # or bring Node and Blood yourself
-node bin/molten setup           # the packages and the kernel, which takes a minute or so the first time
-node bin/molten start
+curl -fsSL https://github.com/JacobHayes/molten/releases/latest/download/install.sh | sh
+molten serve
 ```
 
-`molten start` prints a link that makes whoever opens it first the owner, with a first forge. From there:
+That is one file, `~/.local/bin/molten`, for Linux (x64 and arm64, with glibc 2.28 or newer; a server on x64 needs a
+processor with AVX2, as most since 2013 have) and for macOS 15 or newer on Apple silicon. It is the server, the commands for whoever runs one, and the program that makes a computer a
+[machine](docs/machines.md) of a forge. It needs no Node, no packages and no checkout.
+
+`molten serve` prints a link that makes whoever opens it first the owner, with a first forge. From there:
 
 1. **Apps.** The menu behind your name, Manage this forge, Install an app: Tasks, Notes, Files, Requests,
    Automations and the rest of the catalog.
@@ -41,45 +40,72 @@ there under Manage, or none.
 
 ### Running it for good
 
-`molten` is the command for whoever runs an install. `node bin/molten service` puts it on your PATH
-(`~/.local/bin/molten`) and writes a systemd user unit from [`deploy/molten.service`](deploy/molten.service);
-without that, say `node bin/molten` in the checkout.
-
 ```sh
-molten start        # gateway, node, MCP connector and runner on 127.0.0.1:18030-18033, with the steward and the tender beside them; data in .molten/data
-molten status       # what runs, where, from which commit and kernel, who owns it, and whether each process answers
+molten serve        # gateway, node, MCP connector and runner on 127.0.0.1:18030-18033, with the steward and the tender beside them; data in ~/.local/share/molten
+molten status       # what runs, where, from which version and kernel, who owns it, and whether each process answers
 molten doctor       # look for what is wrong, and what to do about it
 molten owner-link   # a link that signs one browser in as the owner, once and within ten minutes; the others stay signed in
 molten logs [name]  # what the processes said, from files or the journal; -f follows
 molten backup <dir> # a copy of the records and keys that belongs together, taken while Molten runs
-molten rehearse     # start this code on a copy of the records and say what the node or the steward refuses
-molten setup        # install the packages and build the kernel, where either is behind
-molten kernel       # which kernel this code names and which is built; `build` builds it, `bump` moves to the newest
+molten rehearse     # start this version on a copy of the records and say what the node or the steward refuses
+molten service      # keep it running as a service of this user: a systemd unit, or a launchd agent on macOS
 molten token        # a token for the install's owner's own agent, to deploy apps from outside any forge
+molten machine      # make this computer a machine of a forge
+molten version      # which Molten and which kernel
 ```
 
-Each finds the Molten that runs by itself, whether it was started by hand from this checkout or by the service.
+Each finds the Molten that runs by itself, whether it was started by hand or by the service.
 `--data <folder>` (or `MOLTEN_DATA`) names another. None prints a key or a token but the two that are for it, and
 what `molten logs` shows has links and tokens taken out.
 
-To upgrade: take the new code in a checkout of its own, `node bin/molten setup` and `node bin/molten rehearse` there,
-which starts it on a copy of the running install's records and touches neither the install nor anything outside.
-If nothing is refused, `molten backup` the install, move its checkout to the new code and start it again.
+To upgrade, put the new version somewhere else first, and have it start on a copy of the running install's records,
+which touches neither the install nor anything outside:
+
+```sh
+curl -fsSL https://github.com/JacobHayes/molten/releases/latest/download/install.sh | MOLTEN_BIN=/tmp/molten-new sh
+/tmp/molten-new/molten rehearse
+```
+
+If nothing is refused, take a copy with `molten backup <dir>`. Then `/tmp/molten-new/molten install` puts the new
+version in the old one's place, and starting Molten again (`systemctl --user restart molten`) runs it. Machines go on
+with the version they have until the install line is run there too.
 
 ### Working on it
 
+Needs git, Node 24 or newer, and [Blood](https://blood-lang.org) to build the kernel with.
+[mise](https://mise.jdx.dev) brings Node and the right Blood.
+
 ```sh
-mise run dev     # `molten setup` and `molten start`
+git clone https://github.com/JacobHayes/molten.git && cd molten
+mise trust && mise install      # or bring Node and Blood yourself
+node bin/molten setup           # the packages and the kernel, which takes a minute or so the first time
+node bin/molten serve
+```
+
+In a checkout `node bin/molten` is the same command, with its data in `.molten/data`. `node bin/molten service` links
+it as `~/.local/bin/molten` and has the service run the checkout. It has two commands more: `setup`, for after newer
+code came, and `kernel`, which says which kernel this code names and has (`build` builds it, `bump` moves to the
+newest). The rest is for whoever changes Molten:
+
+```sh
+mise run dev     # `molten setup` and `molten serve`
 mise run test    # what the system automaton allows and refuses, against a real node
 mise run e2e     # everything in headless browsers, with a stand-in for the model; pictures of a failure land in .molten/e2e
 mise run page    # a page on what is new and how to try it, with pictures and recordings of the real screens, into $MOLTEN_PAGE_DIR
+mise run binary  # the `molten` binary for this machine, .molten/bin/molten
+mise run release # the binaries for every system, checksums, install.sh and what changed, into .molten/release/
 ```
+
+A release is made on a Linux machine with clang and lld, and over ssh on a Mac (`MOLTEN_MAC`), and sent nowhere until
+somebody says `mise run release -- --publish`. The version is the tag on the commit, or `--version`.
+[`release/`](release) has the whole of it: the binary is Node with Molten's own files and the kernel for that system
+packed into it, which it unpacks once into `~/.cache/molten`.
 
 The kernel is built from the fork's `molten-gateway` branch:
 `scripts/kernel.commit` names the kernel commit that is built and run, so a restart never brings a newer one; `molten kernel bump` moves it to the head of the branch.
 
 To keep an instance running, it is the same command with its own data and
-address: `MOLTEN_DATA=/var/lib/molten MOLTEN_PORT=18030 MOLTEN_URL=https://molten.example molten start`.
+address: `MOLTEN_DATA=/var/lib/molten MOLTEN_PORT=18030 MOLTEN_URL=https://molten.example molten serve`.
 `MOLTEN_URL` is what the links Molten makes start with (the owner link, invites, device links), so without it
 they only work on the machine itself. Serve it over `https` to anything but that machine: a browser seals a
 provider key only on a page that came that way.
@@ -92,8 +118,8 @@ says which. `scripts/dev.mjs` lists the rest, and which ports the
 tests and the end-to-end checks take when nothing says otherwise.
 
 [`deploy/molten.service`](deploy/molten.service) is a systemd user unit that
-does this behind a proxy that ends TLS: `node bin/molten service` writes it to `~/.config/systemd/user/` with
-this checkout's path, and what differs on your machine goes into a `molten.service.d/local.conf` beside it. Then
+does this behind a proxy that ends TLS: `molten service` writes it to `~/.config/systemd/user/`, and what differs
+on your machine goes into a `molten.service.d/local.conf` beside it. Then
 `systemctl --user daemon-reload && systemctl --user enable --now molten`, and `molten owner-link`. Its
 output goes to the journal (`molten logs`). The gateway reads the browser's `Host` and
 `Origin` as the proxy passes them on, so the proxy has to keep `Host`, and

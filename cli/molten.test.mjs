@@ -167,7 +167,7 @@ test("the service is this checkout's, and what somebody else put there is left a
   assert.equal((await service()).code, 0);
   assert.equal(realpathSync(join(home, ".local/bin/molten")), realpathSync(join(root, "bin/molten")));
   const unit = join(home, ".config/systemd/user/molten.service");
-  assert.ok(readFileSync(unit, "utf8").includes(`ExecStart=${root}/bin/molten start`));
+  assert.ok(readFileSync(unit, "utf8").includes(`ExecStart=${root}/bin/molten serve`));
   assert.equal((await service()).code, 0, "a second time is no trouble");
   writeFileSync(unit, "[Unit]\n");
   assert.notEqual((await service()).code, 0);

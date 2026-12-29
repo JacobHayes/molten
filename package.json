@@ -8,7 +8,8 @@
   "devDependencies": {
     "@agentclientprotocol/claude-agent-acp": "0.120.1",
     "@agentclientprotocol/codex-acp": "2.18.0",
-    "playwright": "1.66.1"
+    "playwright": "1.66.1",
+    "postject": "1.0.0-alpha.6"
   },
   "dependencies": {
     "esbuild": "0.28.2",

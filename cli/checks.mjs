@@ -1,7 +1,7 @@
 // What `status` and `doctor` look at.
 import { accessSync, constants, existsSync, readdirSync, statfsSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { alive, answers, call, KERNEL_PROGRAMS, kernelOf, moltenCommit, nameOf, ownership, packagesBehind, root, short, SYSTEM } from "./install.mjs";
+import { alive, answers, call, COMMAND, KERNEL_PROGRAMS, kernelOf, moltenCommit, nameOf, ownership, packagesBehind, release, root, short, SYSTEM } from "./install.mjs";
 import { lastLines, logNames, troubles } from "./logs.mjs";
 
 /** The processes of a stack, what each listens on, and how to tell that it works. */
@@ -35,7 +35,8 @@ export async function status(install) {
   const said = {
     running: install.running, from: install.from, data: install.data, checkout: install.root, url: install.url, gateway: install.at.gateway, agents: install.mcp ?? `${install.at.mcp}/mcp`,
     unit: install.unit?.name ?? null, started: install.started ?? null, pid: install.pid ?? null, processes,
-    molten: { running: install.commit ?? null, checkout: moltenCommit(install.root) },
+    // `is` is this very command: a release that is newer than what runs is what a restart would bring.
+    molten: { running: install.commit ?? null, checkout: moltenCommit(install.root), version: install.version ?? null, is: release?.version ?? null },
     kernel: { running: install.kernel ?? null, built, pinned }, owner: null, why: null,
   };
   if (install.running) {
@@ -59,6 +60,7 @@ export function statusLines(said) {
     line("address", said.url),
     line("agents", said.agents),
     line("data", short(said.data)),
+    ...((said.running && said.molten.version) || said.molten.is ? [line("version", `${said.running ? said.molten.version ?? "source" : said.molten.is}${said.molten.is && said.running && said.molten.is !== said.molten.version ? `   (this command is ${said.molten.is})` : ""}`)] : []),
     line("code", `${short(said.checkout)}   ${against(said.molten.running, said.molten.checkout, "the checkout is at")}`),
     line("kernel", against(said.kernel.running ?? said.kernel.built, said.kernel.pinned, "this code names")),
     ...(said.running ? [line("owner", own ? own.claimed ? `${own.name ?? "nobody's name is known"} (${own.id})` : "nobody yet: `molten owner-link` prints the link" : `not read: ${said.why}`)] : []),
@@ -72,22 +74,25 @@ export async function doctor(install, { inUse }) {
   const add = (state, what, say, fix) => found.push({ state, what, say, ...(state === "ok" || !fix ? {} : { fix }) });
   const check = (good, what, yes, no, fix, bad = "fail") => add(good ? "ok" : bad, what, good ? yes : no, fix);
 
-  const [major] = process.versions.node.split(".").map(Number);
-  check(major >= 24, "node.js", `version ${process.versions.node}`, `version ${process.versions.node} is too old`, "install Node 24 or newer");
-  const packages = existsSync(join(root, "node_modules/esbuild")) && existsSync(join(root, "node_modules/mermaid"));
-  if (!packages) add("fail", "packages", "are not installed", "molten setup");
-  else check(!packagesBehind(), "packages", "as package-lock.json has them", "may not be what package-lock.json says: `molten setup` did not install them", "molten setup", "warn");
+  if (release) add("ok", "version", `${release.version}, for ${release.platform}`);
+  else {
+    const [major] = process.versions.node.split(".").map(Number);
+    check(major >= 24, "node.js", `version ${process.versions.node}`, `version ${process.versions.node} is too old`, "install Node 24 or newer");
+    const packages = existsSync(join(root, "node_modules/esbuild")) && existsSync(join(root, "node_modules/mermaid"));
+    if (!packages) add("fail", "packages", "are not installed", "molten setup");
+    else check(!packagesBehind(), "packages", "as package-lock.json has them", "may not be what package-lock.json says: `molten setup` did not install them", "molten setup", "warn");
+  }
 
-  const { pinned, built, bin } = kernelOf(install.root);
+  const { pinned, built, bin } = kernelOf(existsSync(install.root) ? install.root : root); // a release's own folder may have been cleaned away
   const missing = bin ? KERNEL_PROGRAMS.filter((name) => { try { accessSync(join(bin, name), constants.X_OK); return false; } catch { return true; } }) : KERNEL_PROGRAMS;
-  if (!built) add("fail", "kernel", "is not built", "molten kernel build");
+  if (!built) add("fail", "kernel", release ? "this molten has no server for this system. It can be a machine" : "is not built", release ? undefined : "molten kernel build");
   else if (missing.length) add("fail", "kernel", `${missing.join(", ")} of ${commit(built)} cannot be run`, "molten kernel build");
   else if (built !== pinned) add("warn", "kernel", `${commit(built)} is built, and this code names ${commit(pinned)}`, "molten kernel build, then start Molten again");
   else if (install.running && install.kernel && install.kernel !== built) add("warn", "kernel", `${commit(install.kernel)} runs, and ${commit(built)} is built`, "start Molten again");
   else add("ok", "kernel", commit(built));
   if (install.running && install.commit && install.commit !== moltenCommit(install.root)) add("warn", "code", `${commit(install.commit)} runs, and the checkout is at ${commit(moltenCommit(install.root))}`, "start Molten again to run what is there");
 
-  if (!existsSync(install.data)) add("warn", "data", `${short(install.data)} is not there yet`, "molten start makes it");
+  if (!existsSync(install.data)) add("warn", "data", `${short(install.data)} is not there yet`, "molten serve makes it");
   else {
     let writable = true;
     try { for (const dir of [install.data, join(install.data, "sql")]) if (existsSync(dir)) accessSync(dir, constants.R_OK | constants.W_OK | constants.X_OK); } catch { writable = false; }
@@ -103,7 +108,7 @@ export async function doctor(install, { inUse }) {
     const taken = [];
     for (let port = install.port; port < install.port + 4; port++) if (await inUse(port, "127.0.0.1")) taken.push(port);
     if (taken.length) add("fail", "ports", `Molten is not running, and something else listens on ${taken.join(", ")}`, "stop that, or start on other ports with --port");
-    else add("fail", "molten", "is not running", install.unit ? `systemctl ${install.unit.user ? "--user " : ""}start ${install.unit.name}` : "molten start");
+    else add("fail", "molten", "is not running", install.unit ? `systemctl ${install.unit.user ? "--user " : ""}start ${install.unit.name}` : `${COMMAND} serve`);
   } else {
     const now = await status(install);
     for (const p of now.processes) {

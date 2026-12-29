@@ -21,7 +21,7 @@ run = "node bin/molten kernel bump"
 [tasks.dev]
 description = "Run Molten on 127.0.0.1, with data under .molten/data"
 depends = ["setup"]
-run = "node bin/molten start"
+run = "node bin/molten serve"
 
 [tasks.owner-link]
 description = "`molten owner-link`"
@@ -34,14 +34,24 @@ run = "node bin/molten token"
 [tasks.test]
 description = "Behavioural tests of the system automaton, against a real node"
 depends = ["setup"]
-run = "node --test --test-concurrency=1 system/ runner/ steward/ cli/ apps/"
+run = "node --test --test-concurrency=1 system/ runner/ steward/ cli/ release/ apps/"
 
 [tasks.e2e]
 description = "End to end, headless: fresh install, two people, one app"
 depends = ["setup"]
-run = ["node e2e/e2e.mjs", "node e2e/boot.mjs", "node apps/agent/e2e.mjs", "node apps/notify/e2e.mjs", "node apps/files/e2e.mjs", "node apps/requests/e2e.mjs", "node e2e/starters.mjs", "node e2e/decide.mjs", "node e2e/automations.mjs", "node apps/machines/e2e.mjs", "node apps/triage/e2e.mjs"]
+run = ["node e2e/e2e.mjs", "node e2e/boot.mjs", "node apps/agent/e2e.mjs", "node apps/notify/e2e.mjs", "node apps/files/e2e.mjs", "node apps/requests/e2e.mjs", "node e2e/starters.mjs", "node e2e/decide.mjs", "node e2e/automations.mjs", "node apps/machines/e2e.mjs", "node apps/triage/e2e.mjs", "node e2e/binary.mjs"]
 
 [tasks.page]
 description = "A page for the owner on what is new and how to try it, with pictures and recordings of the real screens, into MOLTEN_PAGE_DIR"
 depends = ["setup"]
 run = "node e2e/page.mjs"
+
+[tasks.binary]
+description = "The `molten` binary for this machine, into .molten/bin/molten"
+depends = ["setup"]
+run = "node release/build.mjs"
+
+[tasks.release]
+description = "A release for every system into .molten/release/, with checksums and what changed. `-- --version 0.1.0` says which, and only `-- --publish` sends it to GitHub"
+depends = ["setup"]
+run = "node release/release.mjs"

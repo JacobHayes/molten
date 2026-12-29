@@ -1,11 +1,11 @@
-# A systemd user unit that keeps one Molten running: gateway, node, MCP connector and agent runner, started by
-# `molten start` in a checkout of this repository.
+# A systemd user unit that keeps one Molten running: gateway, node, MCP connector and agent runner, with `molten serve`.
 #
-#   bin/molten service                 # writes this unit with the checkout's own path, and puts `molten` on your PATH
+#   molten service                     # writes this unit, and puts `molten` into ~/.local/bin if it is not there
 #   systemctl --user daemon-reload && systemctl --user enable --now molten
 #   molten owner-link                  # who owns it. `molten status`, `molten doctor` and `molten logs` say how it is
 #
-# Put what differs on your machine in ~/.config/systemd/user/molten.service.d/local.conf rather than here.
+# Put what differs on your machine in ~/.config/systemd/user/molten.service.d/local.conf rather than here. In a
+# checkout of the repository `node bin/molten service` writes one that runs the checkout.
 [Unit]
 Description=Molten
 After=network-online.target
@@ -13,13 +13,8 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-WorkingDirectory=%h/molten
-# What this checkout needs: its packages, and the kernel that it names. Neither takes a moment unless it is behind,
-# and a kernel to build takes a minute or so.
-ExecStartPre=%h/molten/bin/molten setup
-TimeoutStartSec=20min
-ExecStart=%h/molten/bin/molten start
-# Where `node` is, and the `claude` command that the runner calls. For building a kernel, `blood` or `mise` too.
+ExecStart=%h/.local/bin/molten serve
+# Where the `claude` or `codex` is that a connection of yours may use.
 Environment=PATH=%h/.local/bin:%h/.local/share/mise/shims:/usr/local/bin:/usr/bin:/bin
 # Where the gateway listens, and two ports after it the MCP connector, which agents from outside use. The node (one
 # port after) and the runner (three after) are always on 127.0.0.1.

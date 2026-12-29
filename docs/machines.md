@@ -9,13 +9,22 @@ Three parts:
 | Part | What it is |
 | --- | --- |
 | The Machines app | [`apps/machines`](../apps/machines). A template like any other: an admin installs it from the catalog. Its automaton is the queue and the log, its page is where people attach machines, run things and answer the agent, and its widget puts what waits for a yes on the home screen |
-| The program | [`machine/molten-machine.mjs`](../machine/molten-machine.mjs). One file for Node.js 20 or newer with no packages, which Molten serves at `/apps/molten/ui/molten-machine.mjs`. Somebody starts it on the computer. It dials out and never listens |
+| The program | `molten machine`, a part of the `molten` binary, which Molten hands out for the systems it has it for. The same program is one file for Node.js 20 or newer with no packages, [`machine/molten-machine.mjs`](../machine/molten-machine.mjs), served at `/apps/molten/ui/molten-machine.mjs`. Somebody starts it on the computer. It dials out and never listens |
 | A key | The program is an agent of the kind `worker` with a key of whoever attached the machine, held to this one app and to the program's own moves. `molten.key.make` in the bridge gives it, after the shell has asked the person: as a code that the program trades for the key once, so the command holds no key |
 
 ## Attaching one
 
-The computer needs Node.js 20 or newer (`node --version`) and `curl`, and somebody who pastes two lines into a
-terminal there. A native program that needs neither is planned.
+The computer needs `curl` and somebody who pastes a command into a terminal there. The lines below need Node.js 20 or
+newer as well (`node --version`). The `molten` binary does the same without, with the address and the code from them:
+
+```
+curl -fsSL <address>/apps/molten/ui/install.sh | sh -s -- machine join <address> <code> --folder <path>
+```
+
+That puts `molten` into `~/.local/bin`, from the Molten it joins if that has it for this kind of computer, and else
+from the release of the same version (the newest, if it runs from a checkout), and joins. Wherever this page says
+`node ~/.config/molten-machine/molten-machine.mjs`, it is `molten machine` there. If neither has a binary, the line
+falls back to the file for Node.
 
 1. An admin opens Machines, types a name under "Attach a machine", and a folder on that computer if they like
    (`~/projects/site`: the program expands `~`; left empty, the folder the command is pasted in is offered), and

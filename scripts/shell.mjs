@@ -11,7 +11,7 @@
 // The gateway has whatever is under `assets/` kept for good, so everything there is named after what is in it.
 // Beside each text file is the same one packed (`.gz`), for a gateway that knows to send it.
 import { createHash } from "node:crypto";
-import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { basename, dirname, extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -71,7 +71,7 @@ export async function buildShell(to) {
 
   writeFileSync(join(to, "bridge.js"), bridge);
   writeFileSync(join(to, "page.css"), page);
-  cpSync(join(from, "molten-machine.mjs"), join(to, "molten-machine.mjs"), { dereference: true });
+  copyFileSync(join(from, "molten-machine.mjs"), join(to, "molten-machine.mjs")); // the file that the link leads to
   for (const name of readdirSync(from).filter((f) => /\.(png|svg|webmanifest)$/.test(f))) cpSync(join(from, name), join(to, name));
   // The fonts' licence goes wherever they do.
   for (const name of readdirSync(join(from, "fonts")).filter((f) => f.startsWith("LICENSE"))) cpSync(join(from, "fonts", name), join(to, "fonts", name));

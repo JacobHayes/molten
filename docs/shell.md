@@ -44,12 +44,14 @@ So the shell keeps only what a page could not be trusted with, and what has to b
 ## How it opens
 
 `scripts/shell.mjs` builds `shell/` into the `shell` folder of Molten's data at every start, and the gateway serves
-that. There is no step to run by hand: change a file, start Molten again, reload.
+that. A released binary has it built already. There is no step to run by hand: change a file, start Molten again, reload.
 
 - **One script and one stylesheet**, named after what is in them, under `assets/` with the fonts. The gateway has a
   browser keep those for good, so a second visit fetches none of them. `index.html` is small and asked for anew each
   time, so nobody is left on an old shell. `bridge.js`, `page.css`, `vendor/mermaid.min.js` and
-  `molten-machine.mjs` are at fixed addresses, which app pages and people use.
+  `molten-machine.mjs` are at fixed addresses, which app pages and people use. So are `install.sh`, which installs the
+  `molten` binary, `machine.json`, which says how this Molten talks to machines, and, where Molten runs from a binary,
+  `bin/molten-<system>.gz` ([`cli/offer.mjs`](../cli/offer.mjs)).
 - **The frame first.** `index.html` has in it what draws the bar, with the forge's name and a place for each of its
   apps as this browser last had them (`early.css`, `js/early.js`). It also asks at once who this browser is, for the
   forge, and for each app's token and pages, while the script is still on its way. The shell takes those answers

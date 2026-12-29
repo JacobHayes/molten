@@ -289,7 +289,7 @@ function waysIn() {
     h("ul", { class: "ways-in" },
       way("device", "You already use this Molten on another device", "There, press your name (or initials) at the top right, then “Sign in another device”. Point this device's camera at the code, or open the link here."),
       way("invite", "Somebody sent you an invite", "Open that link in this browser."),
-      way("owner", "You run this Molten", "On the machine it runs on, run ", h("code", null, "molten owner-link"), " (or ", h("code", null, "node bin/molten owner-link"), " in Molten's folder) and open the link it prints. Your other browsers stay signed in.")),
+      way("owner", "You run this Molten", "On the machine it runs on, run ", h("code", null, "molten owner-link"), " and open the link it prints. Your other browsers stay signed in.")),
     h("form", { "data-ways-in": true, onsubmit: (e) => {
       e.preventDefault();
       const hash = /#(?:device|join|claim)=[\w.-]+/.exec(new FormData(e.target).get("link"))?.[0];
@@ -865,7 +865,7 @@ async function offerDevice() {
 function signOutWords() {
   const back = "This browser will forget you, and there is no password to come back with. To be you again here you need a link from “Sign in another device”, made in a browser that is still signed in. If this is the only one, make that link first, or you are locked out.";
   // Whoever owns the install has one more way, on the machine itself.
-  return `Sign out of this browser? ${back}${state.mayFound ? " As the owner of this install you can also get a new owner link on the machine Molten runs on (mise run owner-link)." : ""}`;
+  return `Sign out of this browser? ${back}${state.mayFound ? " As the owner of this install you can also get a new owner link on the machine Molten runs on (molten owner-link)." : ""}`;
 }
 
 function forgeSwitch(forge) {

@@ -1,43 +1,57 @@
 // The `molten` command. Each command is a few lines here and its work beside it.
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { bytes, doctor, doctorLines, status, statusLines } from "./checks.mjs";
 import {
-  call, DEFAULT_PORT, findInstall, KERNEL_PROGRAMS, kernelOf, keyOf, mint, moltenCommit, noteRunning, ownership, packagesBehind, packagesElsewhere, packagesInstalled, root, short, SYSTEM, Trouble, unitOfThis,
+  call, COMMAND, DEFAULT_PORT, defaultData, findInstall, KERNEL_PROGRAMS, kernelOf, keyOf, mint, moltenCommit, noteRunning, ownership, packagesBehind, packagesElsewhere, packagesInstalled, release, root, short, SYSTEM, Trouble, unitOfThis,
 } from "./install.mjs";
 import { showLogs } from "./logs.mjs";
 
 const say = (line = "") => console.log(line);
 
-const HELP = `molten <command>
+/** Commands that take their own words and options. Each is `cli/<name>.mjs`, which exports a function of that name. */
+const OWN = {
+  machine: { what: "make this computer a machine of a forge: `molten machine` says how", alone: true },
+  // `alone` is not set, so it is handed `{ install }`, the Molten it is about: `{ dataDir, port, url, bin }`.
+  feedback: { what: "read what people said of this Molten, and say what came of it" },
+};
+const own = (name) => (Object.hasOwn(OWN, name) && existsSync(join(root, "cli", `${name}.mjs`)) ? OWN[name] : null);
 
-  start                  run Molten until it is stopped
-  status                 what runs, where, from which code, and who owns it
-  doctor                 look for what is wrong, and say what to do about it
-  owner-link             print a link that signs one browser in as the owner, once and within ten minutes
-  logs [name]            what the processes said. -f follows, -n <lines> says how many
-  backup <folder>        copy the records and keys into a new folder, while Molten runs or not
-  rehearse               start this code on a copy of the records, on spare ports, and say what is refused.
-                         --keep leaves the copy there
-  setup                  what an upgrade needs before a start: install the packages and build the kernel, if either
-                         is behind
-  kernel [build|bump]    which kernel this code names and has; build it; or move to the newest of its branch
-  service                put \`molten\` on your PATH and write the systemd user unit. --print only shows the unit,
-                         --force replaces one that is there
-  token                  print a token, good for an hour, for an agent of your own that builds apps
-
-Every command finds the Molten that runs by itself. These name another:
-  --data <folder>        where its records are (or MOLTEN_DATA)
-  --port <port>          its first port (or MOLTEN_PORT)
-  --json                 for status, doctor and rehearse: the same as JSON
-
-What a start reads from the environment is listed at the top of scripts/dev.mjs.`;
+const line = (name, what) => `  ${name.padEnd(22)} ${what}`;
+const HELP = () => [
+  "molten <command>", "",
+  line("serve", "run Molten until it is stopped (`start` is the same)"),
+  line("status", "what runs, where, from which code, and who owns it"),
+  line("doctor", "look for what is wrong, and say what to do about it"),
+  line("owner-link", "print a link that signs one browser in as the owner, once and within ten minutes"),
+  line("logs [name]", "what the processes said. -f follows, -n <lines> says how many"),
+  line("backup <folder>", "copy the records and keys into a new folder, while Molten runs or not"),
+  line("rehearse", "start this code on a copy of the records, on spare ports, and say what is refused."),
+  line("", "--keep leaves the copy there"),
+  line("service", "keep Molten running as a service of this user. --print only shows what is written,"),
+  line("", "--force replaces one that is there"),
+  line("token", "print a token, good for an hour, for an agent of your own that builds apps"),
+  ...Object.entries(OWN).filter(([name]) => own(name)).map(([name, { what }]) => line(name, what)),
+  ...(release ? [line("install", "put this file at ~/.local/bin/molten. --to <folder> names another")] : [
+    line("setup", "what an upgrade needs before a start: the packages and the kernel, if either is behind"),
+    line("kernel [build|bump]", "which kernel this code names and has; build it; or move to the newest of its branch"),
+  ]),
+  line("version", "which Molten and which kernel this is. --short is the version alone"),
+  "", "Every command finds the Molten that runs by itself. These name another:",
+  line("--data <folder>", "where its records are (or MOLTEN_DATA)"),
+  line("--port <port>", "its first port (or MOLTEN_PORT)"),
+  line("--json", "for status, doctor, rehearse and version: the same as JSON"),
+  "", `What a start reads from the environment is listed at the top of ${release ? "https://github.com/JacobHayes/molten/blob/main/scripts/dev.mjs" : "scripts/dev.mjs"}.`,
+].join("\n");
 
 const OPTIONS = {
   data: { type: "string" }, port: { type: "string" }, json: { type: "boolean" }, help: { type: "boolean", short: "h" },
   follow: { type: "boolean", short: "f" }, lines: { type: "string", short: "n" }, keep: { type: "boolean" }, print: { type: "boolean" }, force: { type: "boolean" },
+  to: { type: "string" }, short: { type: "boolean" }, version: { type: "boolean" },
 };
 
 /** Run a program with this terminal, and say so when it fails. */
@@ -48,11 +62,13 @@ function ran(command, args, options = {}) {
 }
 
 const COMMANDS = {
+  serve: (options) => COMMANDS.start(options),
+
   async start({ data, port }) {
     const { startStack } = await import("../scripts/dev.mjs");
     const { pinned, built } = kernelOf();
     if (built && built !== pinned && !process.env.MOLTEN_KERNEL_COMMIT) console.error(`molten: the kernel that is built is ${built.slice(0, 12)}, and this code names ${pinned?.slice(0, 12)}. \`molten setup\` builds that one`);
-    const dataDir = resolve(data ?? process.env.MOLTEN_DATA ?? join(root, ".molten/data"));
+    const dataDir = resolve(data ?? process.env.MOLTEN_DATA ?? defaultData());
     const first = Number(port ?? process.env.MOLTEN_PORT ?? DEFAULT_PORT);
     const stack = await startStack({ dataDir, port: first }).catch((error) => {
       console.error(`molten: ${error.message}`);
@@ -60,10 +76,10 @@ const COMMANDS = {
     });
     noteRunning({
       data: dataDir, port: first, listen: process.env.MOLTEN_LISTEN ?? "127.0.0.1", url: process.env.MOLTEN_URL, mcp: process.env.MOLTEN_MCP_URL, root, started: new Date().toISOString(),
-      pid: process.pid, processes: stack.processes, logs: process.env.MOLTEN_LOGS, logFrom: stack.logFrom, unit: unitOfThis(), kernel: stack.kernel, commit: moltenCommit(),
+      pid: process.pid, processes: stack.processes, logs: process.env.MOLTEN_LOGS, logFrom: stack.logFrom, unit: unitOfThis(), kernel: stack.kernel, commit: moltenCommit(), version: release?.version,
     });
     for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => stack.stop().then(() => process.exit(0)));
-    say(`Molten is at ${process.env.MOLTEN_URL ?? stack.url.gateway}/   kernel ${stack.kernel.slice(0, 12)}`);
+    say(`Molten ${release ? `${release.version} ` : ""}is at ${process.env.MOLTEN_URL ?? stack.url.gateway}/   kernel ${stack.kernel.slice(0, 12)}`);
     say(`  agents come to ${process.env.MOLTEN_MCP_URL ?? stack.url.mcp}   the node itself is at ${stack.url.node}`);
     if (stack.ownerLink) say(`\nNobody owns this install yet. Open this once to become its owner:\n  ${stack.ownerLink}\n`);
     return new Promise(() => {});
@@ -106,14 +122,14 @@ const COMMANDS = {
     const install = await findInstall(options);
     const made = await backup(install, to);
     say(`Copied ${made.files} databases (${bytes(made.bytes)}) and the keys of ${short(install.data)} into ${short(made.to)}.`);
-    say(`Whoever has this folder has everything in it. To run from it: molten start --data ${made.to}`);
+    say(`Whoever has this folder has everything in it. To run from it: ${COMMAND} serve --data ${made.to}`);
   },
 
   async rehearse(options) {
     const { rehearse } = await import("./rehearse.mjs");
     // The port is where to rehearse. Which install it is about is said by its data.
     const install = await findInstall({ data: options.data });
-    if (!options.json) say(`Rehearsing this code (${moltenCommit()?.slice(0, 12) ?? "no commit"}, kernel ${kernelOf().built?.slice(0, 12)}) on the records of ${install.url}`);
+    if (!options.json) say(`Rehearsing ${release ? release.version : "this code"} (${moltenCommit()?.slice(0, 12) ?? "no commit"}, kernel ${kernelOf().built?.slice(0, 12)}) on the records of ${install.url}`);
     const said = await rehearse(install, { port: options.port, keep: options.keep, say: options.json ? undefined : (line) => say(`  ${line}`) });
     if (options.json) say(JSON.stringify(said, null, 2));
     else {
@@ -126,13 +142,34 @@ const COMMANDS = {
     return said.ok ? 0 : 1;
   },
 
+  async version({ json, short: brief }) {
+    const { PROTOCOL } = await import("../machine/molten-machine.mjs");
+    const { pinned, built } = kernelOf();
+    const is = { version: release?.version ?? "source", molten: moltenCommit(), kernel: release ? release.kernel : built ?? pinned, node: process.versions.node, platform: release?.platform ?? `${process.platform}-${process.arch}`, server: release ? release.server : built !== null, machine: PROTOCOL };
+    if (json) return say(JSON.stringify(is, null, 2));
+    if (brief) return say(is.version);
+    say(`molten ${is.version} (${is.platform})`);
+    say(`  molten   ${is.molten ?? "unknown"}`);
+    say(`  kernel   ${is.kernel}${is.server ? "" : release ? "   (no server for this system: it can be a machine)" : "   (not built yet)"}`);
+    say(`  node     ${is.node}`);
+    say(`  machine  protocol ${is.machine}`);
+  },
+
+  async install({ to }) {
+    if (!release) throw new Trouble("this is a checkout. `molten service` puts its command on your PATH");
+    const { installSelf } = await import("./service.mjs");
+    installSelf({ to, say });
+  },
+
   async setup() {
+    if (release) return say("a release has all it needs in it");
     if (packagesElsewhere()) say("packages: node_modules is a link to another checkout's, and is left as it is");
     else if (packagesBehind()) { say("packages: installing"); ran("npm", ["ci", "--silent"]); packagesInstalled(); }
     ran(join(root, "scripts/kernel.sh"), []);
   },
 
   async kernel(options, [what = "show"]) {
+    if (release && what !== "show") throw new Trouble("a release has its kernel in it. A checkout can build another");
     if (what === "build") return ran(join(root, "scripts/kernel.sh"), []);
     if (what === "bump") return ran(join(root, "scripts/kernel.sh"), ["bump"]);
     if (what !== "show") throw new Trouble("`molten kernel` shows it, `molten kernel build` builds it and `molten kernel bump` moves to the newest");
@@ -144,12 +181,12 @@ const COMMANDS = {
   },
 
   async service(options) {
-    const { linkCommand, unitText, writeUnit } = await import("./service.mjs");
-    if (options.print) return say(unitText().trimEnd());
-    const unit = writeUnit({ force: options.force });
-    say(`${short(linkCommand())} is the command, and ${short(unit)} the unit.`);
-    say(`What differs on this machine (the address, the port, where the data is) goes into ${short(unit)}.d/local.conf. Then:`);
-    say("  systemctl --user daemon-reload && systemctl --user enable --now molten");
+    const service = await import("./service.mjs");
+    if (options.print) return say(service.unitText().trimEnd());
+    const command = release ? service.installSelf({ say }) : service.linkCommand();
+    const unit = service.writeUnit({ force: options.force });
+    say(`${short(command)} is the command, and ${short(unit)} the service.`);
+    for (const line of service.next(unit)) say(line);
   },
 
   async token(options) {
@@ -157,11 +194,26 @@ const COMMANDS = {
     say(mint(keyOf(install), { subject: "builder", agent: "builder", agentKind: "builder", roles: ["admin"], ttl: 3600 }));
   },
 
-  async help() { say(HELP); },
+  async help() { say(HELP()); },
 };
+
+async function ownCommand(name, args) {
+  const run = (await import(pathToFileURL(join(root, "cli", `${name}.mjs`)).href))[name];
+  if (OWN[name].alone) return run(args);
+  /** Take one of the options that every command has out of what this one is given. */
+  const taken = (option) => { const at = args.indexOf(option); return at < 0 ? undefined : args.splice(at, 2)[1]; };
+  const install = await findInstall({ data: taken("--data"), port: taken("--port") });
+  return run(args, { install: { ...install, dataDir: install.data, bin: kernelOf().bin } });
+}
 
 /** Run one command. Answers with the exit code. */
 export async function main(args) {
+  try {
+    if (own(args[0])) return await ownCommand(args[0], args.slice(1));
+  } catch (error) {
+    console.error(`molten: ${error.message}`);
+    return 1;
+  }
   let options, words;
   try {
     ({ values: options, positionals: words } = parseArgs({ args, options: OPTIONS, allowPositionals: true }));
@@ -170,7 +222,7 @@ export async function main(args) {
     return 2;
   }
   const [name = "help", ...rest] = words;
-  const command = options.help ? COMMANDS.help : Object.hasOwn(COMMANDS, name) ? COMMANDS[name] : null;
+  const command = options.version ? COMMANDS.version : options.help ? COMMANDS.help : Object.hasOwn(COMMANDS, name) ? COMMANDS[name] : null;
   if (!command) { console.error(`molten: there is no command ${name}. \`molten help\` lists them`); return 2; }
   try {
     return (await command(options, rest)) ?? 0;

@@ -3,11 +3,15 @@
 // A start writes down where it runs, twice: in `running.json` beside its records, and in this checkout's
 // `.molten/running.json`, which lists every data folder that was started from here. So a command finds the install
 // by itself, and none has to be told the data folder and the port of a Molten that a service runs.
+//
+// All of this is the same in a released binary (`release/`), where "this checkout" is the folder it unpacked itself
+// into. `release` says that it is one. Its list is this user's, whichever version of the binary wrote it, and its
+// records are where a service of this user keeps them.
 import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { delimiter, dirname, join, resolve } from "node:path";
+import { basename, delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 /** The checkout this file is in, whose code every command runs. */
@@ -25,8 +29,15 @@ export const KERNEL_PROGRAMS = ["temper-blood", "temper-blood-gateway", "unikon-
 /** What a person did or has to do, said without a stack trace. */
 export class Trouble extends Error {}
 
-const json = (path) => { try { return JSON.parse(readFileSync(path, "utf8")); } catch { return null; } };
+export const json = (path) => { try { return JSON.parse(readFileSync(path, "utf8")); } catch { return null; } };
 const text = (path) => { try { return readFileSync(path, "utf8").trim(); } catch { return null; } };
+
+/** What a released binary is: `{ version, molten, kernel, node, platform, server }`. Null in a checkout. */
+export const release = json(join(root, "release.json"));
+/** Where a start keeps its records when nobody says. */
+export const defaultData = (at = root) => (json(join(at, "release.json")) ? join(homedir(), ".local/share/molten") : join(at, ".molten/data"));
+/** How a person calls this command. */
+export const COMMAND = release ? basename(process.execPath) : "molten";
 
 // ---- What is installed
 
@@ -40,12 +51,14 @@ export function kernelOf(at = root) {
 /** The kernel that was built last: its commit and where its programs are. */
 export function kernel() {
   const { built, bin } = kernelOf();
-  if (!built) throw new Trouble("no kernel is built: run `molten kernel`");
+  if (!built) throw new Trouble(release ? `this molten (${release.platform}) can join a computer as a machine, and has no server for this system` : "no kernel is built: run `molten setup`");
   return { commit: built, bin };
 }
 
 /** The commit of the code in a checkout, with a `+` if files in it were changed. Null where git cannot say. */
 export function moltenCommit(at = root) {
+  const released = json(join(at, "release.json"));
+  if (released) return released.molten;
   const git = (...args) => execFileSync("git", ["-C", at, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
   try { return `${git("rev-parse", "HEAD")}${git("status", "--porcelain", "--untracked-files=no") ? "+" : ""}`; } catch { return null; }
 }
@@ -69,7 +82,7 @@ export const answers = async (url, right = (status) => status === 200, ms = 3000
   try { return right((await fetch(url, { signal: AbortSignal.timeout(ms), redirect: "manual" })).status); } catch { return false; }
 };
 
-const checkoutList = (at) => join(at, ".molten/running.json");
+const checkoutList = (at) => (json(join(at, "release.json")) ? join(process.env.XDG_STATE_HOME ?? join(homedir(), ".local/state"), "molten/running.json") : join(at, ".molten/running.json"));
 const put = (path, value) => { writeFileSync(`${path}.new`, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 }); renameSync(`${path}.new`, path); };
 /** What was started from a checkout, last first. A file from before this was a list holds one. */
 function startedFrom(at) {
@@ -81,7 +94,7 @@ function startedFrom(at) {
 /** Write down where a Molten that just started is. */
 export function noteRunning(record, at = root) {
   put(join(record.data, "running.json"), record);
-  mkdirSync(join(at, ".molten"), { recursive: true });
+  mkdirSync(dirname(checkoutList(at)), { recursive: true });
   const others = startedFrom(at).filter((one) => one.data !== record.data).map(({ data, port, url }) => ({ data, port, url }));
   put(checkoutList(at), { installs: [{ data: record.data, port: record.port, url: record.url }, ...others] });
 }
@@ -138,14 +151,14 @@ export async function findInstall({ data, port, env = process.env, at = root, se
     return full({ ...(same ? known : {}), data, port: port ?? known.port }, "named");
   }
   const own = await Promise.all(startedFrom(at).map((one) => full(one, "checkout")));
-  if (port) return own.find((one) => one.port === Number(port)) ?? full({ data: join(at, ".molten/data"), port }, "named");
+  if (port) return own.find((one) => one.port === Number(port)) ?? full({ data: defaultData(at), port }, "named");
   const up = own.filter((one) => one.running);
   if (up.length > 1) throw new Trouble(`more than one Molten runs from this checkout. Say which with --data:\n${up.map((one) => `  --data ${one.data}   (port ${one.port})`).join("\n")}`);
   if (up.length === 1) return up[0];
   const served = service();
   const other = served && await full(served, "service");
   if (other?.running) return other;
-  return own[0] ?? other ?? full({ data: join(at, ".molten/data") }, "default");
+  return own[0] ?? other ?? full({ data: defaultData(at) }, "default");
 }
 
 // ---- Talking to it
@@ -162,7 +175,7 @@ export function mint(key, { subject, roles = [], agent, agentKind, audience = AU
 /** The key an install signs tokens with, read from its data. */
 export function keyOf(install) {
   const key = text(join(install.data, "gateway.key"));
-  if (!key) throw new Trouble(`no Molten has run on ${install.data}. Start it first (\`molten start\`), or name its data folder with --data`);
+  if (!key) throw new Trouble(`no Molten has run on ${install.data}. Start it first (\`molten serve\`), or name its data folder with --data`);
   return key;
 }
 
@@ -177,7 +190,7 @@ export async function call(base, token, method, path, body) {
 export async function ownership(install) {
   const system = mint(keyOf(install), { subject: "molten-setup", roles: ["system"], ttl: 60 });
   const said = await call(install.at.node, system, "GET", `/automatons/${SYSTEM}/Install('main')`).catch(() => null);
-  if (!said) throw new Trouble(`Molten is not running at ${install.at.node}, where ${install.data} was last served. Start it first (\`molten start\`)`);
+  if (!said) throw new Trouble(`Molten is not running at ${install.at.node}, where ${install.data} was last served. Start it first (\`molten serve\`)`);
   if (said.status === 401) throw new Trouble(`what runs at ${install.at.node} is not the Molten of ${install.data}. Name the data folder of the one you mean with --data`);
   if (said.status !== 200) throw new Trouble(`the install was not read: ${said.body?.why ?? said.status}`);
   return { ...said.body.fields, system };

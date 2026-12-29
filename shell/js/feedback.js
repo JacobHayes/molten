@@ -4,6 +4,8 @@
 // shell knows it by itself. A page can open the box (`molten.feedback.open`) and say what it is about, and learns
 // nothing of what is written.
 
+import { icon } from "./icons.js";
+
 const MOST = 8000;
 /** How many things one piece of feedback can point at. */
 const THINGS = 20;
@@ -127,7 +129,7 @@ export function feedback(ui) {
         send.disabled = false;
       }
     } },
-      h("header", null, h("h2", null, "Feedback on ", place), h("button", { type: "button", class: "plain", "aria-label": "Close", onclick: shut }, "×")),
+      h("header", null, h("h2", null, "Feedback on ", place), h("button", { type: "button", class: "plain", "aria-label": "Close", title: "Close", onclick: shut }, icon("close"))),
       about && h("p", { class: "quiet", "data-feedback-about": true }, about),
       words, chosen, wrong,
       h("footer", null, h("p", { class: "hint grow" }, forge ? "The admins here and whoever runs this Molten read it, with where you are and what you see it on." : "Whoever runs this Molten reads it, with where you are and what you see it on."), send));
@@ -285,8 +287,8 @@ export function feedback(ui) {
   /** The button on every bar, with how much is open for whoever may say that it is done. */
   function button() {
     const open = waiting();
-    const el = h("button", { type: "button", class: "plain feedback-button", "data-feedback": true, "aria-label": open > 0 ? `Send feedback, ${open} open` : "Send feedback", "aria-haspopup": "dialog", title: `Send feedback (${KEYS})`, onclick: () => write() });
-    el.innerHTML = '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" d="M2 2.5h12v8.500H7.500L4 14v-3H2z"/></svg>';
+    const el = h("button", { type: "button", class: "plain icon-button feedback-button", "data-feedback": true, "aria-label": open > 0 ? `Send feedback, ${open} open` : "Send feedback", "aria-haspopup": "dialog", title: `Send feedback (${KEYS})`, onclick: () => write() });
+    el.append(icon("feedback"));
     if (open > 0) el.append(h("span", { class: "feedback-open", "aria-hidden": "true" }, open > 99 ? "99+" : String(open)));
     return el;
   }

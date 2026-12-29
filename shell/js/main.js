@@ -10,10 +10,11 @@ import { BRIDGE, early } from "./built.js";
 import { feedback } from "./feedback.js";
 import { mountFrame, setLook } from "./frames.js";
 import { connectionFor, Host } from "./host.js";
+import { icon } from "./icons.js";
 import { models } from "./models.js";
 import { FILES, pickFiles } from "./pick-files.js";
 import { picture } from "./qr.js";
-import { byApp, findRecords, isEnough, marked, since } from "./search.js";
+import { Finder, isEnough, marked, recordsOf, since, startsIn } from "./search.js";
 import { secrets } from "./secrets.js";
 import { Session } from "./session.js";
 import { apply, BUILT_IN, compile, DEFAULT, message, MODES } from "./theme.js";
@@ -95,6 +96,9 @@ function mark() {
   return a;
 }
 
+/** The way home from any other screen of a forge. */
+const homeButton = (forge) => h("a", { class: "button plain icon-button", href: at(forge), "aria-label": "Home", title: "Home" }, icon("home"));
+
 /** A link to hand to somebody, with a button that copies it. */
 function linkField(url) {
   const input = h("input", { readonly: true, value: url, "aria-label": "Link", onfocus: (e) => e.target.select() });
@@ -119,7 +123,7 @@ function copyButton(text, label = "Copy") {
 /** What went wrong, over whatever part of a long screen the person is at, until they put it away. */
 const toast = () => state.notice && h("p", { class: "toast", role: "alert", "data-toast": true },
   h("span", { class: "error grow" }, state.notice),
-  h("button", { type: "button", class: "plain", "aria-label": "Put this away", onclick: () => { state.notice = null; render(); } }, "×"));
+  h("button", { type: "button", class: "plain", "aria-label": "Put this away", title: "Put this away", onclick: () => { state.notice = null; render(); } }, icon("close")));
 
 // The buttons whose work is on its way. A button that is not a form's is drawn again with the screen, and the new
 // one does nothing either until the first press is answered.
@@ -334,7 +338,7 @@ async function lookAtApps() {
     // that was just brought back is given them again a moment after.
     const said = await host.request(forge.id, app, "GET", "surfaces").catch((error) => (error.status === 404 || error.status === 403 ? { coming: true } : null));
     if (!said) return;
-    const now = { coming: !!said.coming, main: said.surface_version ?? 0, pages: said.pages ?? [] };
+    const now = { coming: !!said.coming, main: said.surface_version ?? 0, pages: said.pages ?? [], records: (said.records ?? []).map((type) => type.name) };
     if (JSON.stringify(shows(forge, app)) === JSON.stringify(now)) return;
     state.catalog.set(`${forge.id}/${app}`, now);
     changed = true;
@@ -878,6 +882,12 @@ function meMenu(forge, inApp = false) {
       h("button", { type: "button", class: "plain", onclick: () => confirm(signOutWords()) && session.leave().then(() => { localStorage.removeItem("molten.was"); location.reload(); }) }, "Sign out")));
 }
 
+/** The same from elsewhere than the menu, which is opened at the link and its code for a camera. */
+async function showDevice() {
+  await offerDevice();
+  requestAnimationFrame(() => { const menu = document.querySelector(".menu"); if (menu) { menu.open = true; menu.querySelector(".qr, .link")?.scrollIntoView({ block: "nearest" }); } });
+}
+
 /** Make a link that signs another device in as this person, and show it in the menu. */
 async function offerDevice() {
   const id = sys.newId();
@@ -901,7 +911,7 @@ function forgeSwitch(forge) {
 
 /** The bar of a screen of the shell's own that is not the home screen. */
 const barOf = (forge, title) => [h("header", { class: "bar" },
-  h("a", { class: "button plain", href: at(forge), "aria-label": "Home" }, "←"), h("h1", { class: "grow" }, title), launcherButton(), inboxButton(forge), saying.button(), meMenu(forge, true)), inboxSlot(forge)];
+  homeButton(forge), h("h1", { class: "grow" }, title), launcherButton(), inboxButton(forge), saying.button(), meMenu(forge, true)), inboxSlot(forge)];
 
 // ---- Home
 
@@ -1028,11 +1038,7 @@ function firstSteps(forge) {
       act: h("a", { class: "button", href: at(forge, `${MANAGE}/people`) }, "Make a link") },
     { id: "device", title: "Add a second device", done: localStorage.getItem("molten.linked") === me() || state.devices.some((d) => d.fields?.status === "Used"),
       say: "Your phone, say. It is also the way back in if this browser forgets you.",
-      act: h("button", { type: "button", "data-step-device": true, onclick: (e) => attempt(async () => {
-        await offerDevice();
-        // The link and its code for a camera are in the menu behind your name.
-        requestAnimationFrame(() => { const menu = document.querySelector(".menu"); if (menu) { menu.open = true; menu.querySelector(".qr, .link")?.scrollIntoView({ block: "nearest" }); } });
-      }, e.target) }, "Link a device") },
+      act: h("button", { type: "button", "data-step-device": true, onclick: (e) => attempt(showDevice, e.target) }, "Link a device") },
     asks && { id: "ask", title: "Ask the agent", done: state.runs.some((r) => r.fields?.asker === me() && r.fields.forge === forge.id),
       say: "In the box at the foot of every screen: “What can you do here?”, or “Build us a meal planner”." },
   ].filter(Boolean);
@@ -1040,7 +1046,7 @@ function firstSteps(forge) {
   if (left === 0) return null;
   return h("section", { class: "first", "data-first-steps": left, "aria-label": "Getting started" },
     h("header", null, h("h2", null, "Getting started"), h("span", { class: "quiet" }, `${steps.length - left} of ${steps.length} done`),
-      h("button", { type: "button", class: "plain", "aria-label": "Put this list away", onclick: () => { localStorage.setItem(putAway(forge), "1"); render(); } }, "×")),
+      h("button", { type: "button", class: "plain", "aria-label": "Put this list away", onclick: () => { localStorage.setItem(putAway(forge), "1"); render(); } }, icon("close"))),
     h("ol", null, steps.map((step) => h("li", { "data-step": step.id, "data-done": step.done },
       h("span", { class: "tick", "aria-hidden": "true" }, step.done ? "✓" : ""),
       h("div", { class: "grow" }, h("strong", null, step.title, step.done && h("span", { class: "quiet" }, " (done)")), h("p", { class: "quiet" }, step.say)),
@@ -1387,7 +1393,7 @@ function appScreen(forge, r) {
     mount: (el) => mountFrame(el, host, frameContext(forge, r.app, "page", r.page), { page: r.page, title: titled(forge, r.app) }),
   }]));
   return [
-    h("header", { class: "bar" }, h("a", { class: "button plain", href: at(forge), "aria-label": "Home" }, "←"), appSwitch(forge, r.app),
+    h("header", { class: "bar" }, homeButton(forge), appSwitch(forge, r.app),
       h("nav", { class: "tabs grow" }, tabs.length > 1 && tabs.map((t) => h("a", { href: at(forge, `/${r.app}${t.name ? `/${t.name}` : ""}`), "aria-current": (t.name ?? undefined) === r.page ? "page" : null }, t.title))),
       launcherButton(), inboxButton(forge), saying.button(), meMenu(forge, true)),
     inboxSlot(forge),
@@ -1437,6 +1443,32 @@ function themesIn(forge) {
   ];
 }
 
+/** What there is to do from the same list, found by what is typed as themes are, each as `{ title, kind, does, act }` or with a `to`. */
+function actionsIn(forge) {
+  const mine = forge.fields.looks?.[me()] ?? { theme: "", mode: "system" };
+  const look = (mode) => () => attempt(() => sys.move("Forge", forge.id, "look", { theme: mine.theme, mode }));
+  return [
+    ...MODES.map((mode) => ({ title: mode === "system" ? "Light or dark as my device" : `${worded(mode)} mode`, kind: mine.mode === mode ? "On for you now" : "Put it on for you", does: `mode-${mode}`, act: look(mode) })),
+    { title: "Give feedback", kind: "Do it", does: "feedback", act: () => saying.write() },
+    slotOf(forge, "inbox") && { title: "Open the inbox", kind: "Do it", does: "inbox", act: () => { state.shown.inbox = true; render(); } },
+    { title: "Sign in another device", kind: "Do it", does: "device", act: () => attempt(showDevice) },
+    isAdmin(forge) && { title: "Invite somebody", kind: "Do it", does: "invite", to: at(forge, `${MANAGE}/people`) },
+  ].filter(Boolean);
+}
+
+/** What a type of record is called: `ShoppingItem` is a shopping item. */
+const typeWords = (record) => worded(record.replace(/(?<=[a-z])(?=[A-Z])/g, " ").toLowerCase());
+
+/**
+ * The types of record that the forge's apps keep and this person may read, by their own names: each word that is typed
+ * starts one of the app's or the type's, and one at least the type's. Picking one opens its app.
+ */
+function typesIn(forge, searched, asked) {
+  return [...searched].flatMap(([app, page]) => (shows(forge, app)?.records ?? [])
+    .filter((record) => asked.some((word) => startsIn(typeWords(record), word)) && asked.every((word) => startsIn(`${titled(forge, app)} ${typeWords(record)}`, word)))
+    .map((record) => ({ title: `${titled(forge, app)} › ${typeWords(record)}`, kind: "Records", type: `${app}/${record}`, to: pageAt(forge, app, page) })));
+}
+
 const launcher = { el: null, back: null, draw: null };
 
 function shutLauncher() {
@@ -1471,69 +1503,65 @@ function openLauncher() {
   launcher.back = document.activeElement?.matches?.("[data-launcher]") ? document.activeElement : null;
   document.querySelector(".menu[open]")?.removeAttribute("open");
   const list = h("ul", { role: "listbox", id: "launcher-list", "aria-label": "Places and records" });
-  let found = [];
+  // What there is to pick, each with the line that shows it, and which of them Enter takes.
   let options = [];
   let on = 0;
+  let chosen = false; // whether they went to that one themselves, since the last key that was typed
+  const shown = new Map(); // key -> { li, said }: a line that says the same as before stays the element it is
   // The records that hold what is typed. Those of the last words stay until the next come, and nobody is taken to one
   // of them meanwhile: Enter waits for the ones that were asked for (`eager`).
   const searched = searchedIn(forge);
   const openApp = route().screen === "app" ? route().app : null;
-  const records = { of: "", hits: [], more: new Set(), whole: new Set(), busy: false, failed: false, eager: false, asking: null, timer: null };
-  const ask = async (typed) => {
-    records.asking?.abort();
-    const asking = records.asking = new AbortController();
-    const { signal } = asking;
-    const whole = [...records.whole];
-    try {
-      const take = ({ hits, more, done }) => {
-        if (signal.aborted) return;
-        Object.assign(records, { of: typed, hits: [...hits, ...theirs.hits], more: new Set([...more, ...theirs.more]), busy: !done, failed: false });
-        draw();
-        if (done && records.eager && found[on]) pick(found[on]);
-        if (done) records.eager = false;
-      };
-      // An app that more is wanted of is asked by itself, so that it takes no other's place in the answer.
-      const theirs = { hits: [], more: new Set() };
-      for (const app of whole) await findRecords(host, forge.id, { typed, apps: [app], first: app, each: MANY, signal }, ({ hits, more }) => { theirs.hits.push(...hits); for (const one of more) theirs.more.add(one); });
-      const rest = [...searched.keys()].filter((app) => !whole.includes(app));
-      if (rest.length === 0) take({ hits: [], more: [], done: true });
-      await findRecords(host, forge.id, { typed, apps: rest, first: openApp, each: FEW, signal }, take);
-    } catch (error) {
-      if (signal.aborted) return;
-      Object.assign(records, { of: typed, hits: [], more: new Set(), busy: false, failed: true, eager: false });
+  const typedNow = () => input.value.trim();
+  let timer = null; // while the last key is only just pressed
+  let eager = false;
+  const records = new Finder(
+    (app, typed, many, signal) => recordsOf(host, forge.id, { typed, app, each: many ? MANY : FEW, signal }),
+    () => {
       draw();
-    }
-  };
+      if (!eager || records.of !== typedNow()) return;
+      eager = false;
+      if (options[on]) pick(options[on].row);
+    });
   const look = () => {
-    clearTimeout(records.timer);
-    records.asking?.abort();
-    records.whole.clear();
-    records.eager = false;
-    const typed = input.value.trim();
-    records.busy = isEnough(typed) && searched.size > 0;
-    if (records.busy) records.timer = setTimeout(() => ask(typed), PAUSE_MS);
-    else Object.assign(records, { of: "", hits: [], more: new Set(), failed: false });
+    clearTimeout(timer);
+    timer = null;
+    records.stop();
+    eager = false;
+    const typed = typedNow();
+    if (isEnough(typed) && searched.size > 0) timer = setTimeout(() => { timer = null; records.look(typed, [...searched.keys()], openApp); }, PAUSE_MS);
+    else records.clear();
   };
+  const busy = () => timer !== null || records.left.size > 0;
   /** The found records under the name of their app, each as something to pick, and what is said between them. */
-  const recordRows = () => byApp(records.hits, openApp).flatMap(({ app, hits }) => {
+  const recordRows = () => records.groups.flatMap(({ app, hits, more, whole }) => {
     const title = titled(forge, app);
     // What a record is, where the name of its app does not say it.
-    const kindOf = (hit) => (title.toLowerCase().startsWith(hit.record.toLowerCase()) ? null : worded(hit.record.replace(/(?<=[a-z])(?=[A-Z])/g, " ")));
-    return [{ heading: title }, ...hits.map((hit) => ({ hit, to: pageAt(forge, app, searched.get(app), hit.id) })), records.more.has(app) && (records.whole.has(app) ? { heading: null, said: `There are more in ${title}. Another word finds fewer.` } : { more: app, title: `More in ${title}` })]
-      .filter(Boolean).map((row) => (row.hit ? { ...row, kind: [kindOf(row.hit), row.hit.status && worded(row.hit.status), since(row.hit.updated)].filter(Boolean).join(" · ") } : row));
+    const kindOf = (hit) => (title.toLowerCase().startsWith(hit.record.toLowerCase()) ? null : typeWords(hit.record));
+    return [
+      { heading: title, key: `heading ${app}` },
+      ...hits.map((hit) => ({ hit, to: pageAt(forge, app, searched.get(app), hit.id), kind: [kindOf(hit), hit.status && worded(hit.status), since(hit.updated)].filter(Boolean).join(" · ") })),
+      more && (whole ? { said: `There are more in ${title}. Another word finds fewer.`, key: `whole ${app}` } : { more: app, title: `More in ${title}`, kind: records.left.has(app) ? "Looking…" : "" }),
+    ].filter(Boolean);
   });
+  /** What is said under all of it, where nothing that comes later moves what somebody is about to pick. */
+  const lastly = (some) => {
+    const names = (apps) => new Intl.ListFormat("en").format([...apps].map((app) => titled(forge, app)));
+    if (records.failed.size > 0) return { said: `${names(records.failed)} could not be searched just now.`, key: "failed", last: true };
+    if (records.settled && records.left.size > 0 && !records.groups.some((group) => records.left.has(group.app))) return { said: `Looking in ${records.left.size > 3 ? `${records.left.size} more apps` : names(records.left)}…`, key: "looking", last: true };
+    return some ? null : { said: busy() ? "Looking…" : "Nothing here has that in it.", key: "none" };
+  };
   const stand = (text) => marked(text, records.of).map(([part, typed]) => (typed ? h("b", null, part) : part));
   const pick = (place) => {
+    // What was found for the words before is not what is looked for now.
+    if ((place.more || place.hit) && records.of !== typedNow()) { eager = true; return; }
     if (place.more) {
-      records.whole.add(place.more);
-      records.busy = true;
       input.focus();
-      return ask(input.value.trim());
+      if (!records.left.has(place.more)) records.whole(place.more);
+      return;
     }
-    if (place.hit) {
-      if (records.of !== input.value.trim()) { records.eager = true; return; }
-      host.bring(`${forge.id}/${place.hit.app}`, { record: place.hit.record, id: place.hit.id });
-    }
+    if (place.hit) host.bring(`${forge.id}/${place.hit.app}`, { record: place.hit.record, id: place.hit.id });
+    if (place.type) { const [app, record] = place.type.split("/"); host.bring(`${forge.id}/${app}`, { record }); }
     launcher.back = null;
     shutLauncher();
     // A theme is put on where the person is. Going to where one already is changes nothing, and the list is
@@ -1541,46 +1569,73 @@ function openLauncher() {
     if (place.act) place.act();
     else go(place.to);
   };
-  const mark_ = () => {
-    options.forEach((li, i) => li.setAttribute("aria-selected", String(i === on)));
+  const choose = (i, { bring = true } = {}) => {
+    on = i;
+    options.forEach(({ li }, n) => li.setAttribute("aria-selected", String(n === on)));
+    const li = options[on]?.li;
+    input.setAttribute("aria-activedescendant", li?.id ?? "");
+    if (!li || !bring) return;
     // The first of an app's records has the app's name over it.
-    if (on > 0 && options[on]?.previousElementSibling?.matches(".heading")) options[on].previousElementSibling.scrollIntoView({ block: "nearest" });
-    options[on]?.scrollIntoView({ block: "nearest" });
-    input.setAttribute("aria-activedescendant", found.length > 0 ? `launcher-${on}` : "");
+    if (on > 0 && li.previousElementSibling?.matches(".heading")) li.previousElementSibling.scrollIntoView({ block: "nearest" });
+    li.scrollIntoView({ block: "nearest" });
   };
+  const keyOf = ({ key, hit, more, type, does, act, theme, to }) => key ?? (hit ? `hit ${hit.app}/${hit.record}/${hit.id}` : more ? `more ${more}` : type ? `type ${type}` : does ? `does ${does}` : act ? `theme ${theme}` : `to ${to}`);
+  let lines = 0;
+  const lineOf = (row) => {
+    if (row.heading || row.said) return h("li", { role: "presentation", class: row.heading ? "heading" : row.last ? "quiet none last" : "quiet none" }, row.heading ?? row.said);
+    const { hit } = row;
+    const li = h("li", { role: "option", id: `launcher-${lines++}`, "data-place": hit || row.type || row.does ? null : row.to ?? null, "data-theme-place": row.act && !row.does ? row.theme : null, "data-does": row.does ?? null, "data-type": row.type ?? null, "data-found": hit ? `${hit.app}/${hit.record}/${hit.id}` : null, "data-more": row.more ?? null,
+      onclick: () => pick(options.find((one) => one.li === li).row),
+      onpointermove: () => { const i = options.findIndex((one) => one.li === li); if (on !== i) { chosen = true; choose(i); } } },
+      hit ? h("span", { class: "grow" }, h("span", { class: "title" }, hit.title ? stand(hit.title) : "Untitled"), hit.words && h("span", { class: "words" }, stand(hit.words))) : h("span", { class: "grow" }, row.title),
+      row.waits > 0 && h("span", { class: "count", "aria-label": `${row.waits} waiting` }, String(row.waits)), h("span", { class: "quiet" }, row.kind));
+    return li;
+  };
+  /**
+   * What is known without asking comes first: places, things to do, themes and types of record. Then the records, which
+   * come later and go below. A line that is there already is left alone, so that a press on it is not lost.
+   */
   const draw = () => {
     const asked = input.value.toLowerCase().split(/\s+/).filter(Boolean);
     const matches = (place) => asked.every((word) => `${place.title} ${place.kind}`.toLowerCase().includes(word));
-    const rows = [...placesIn(forge).filter(matches), ...(asked.length > 0 ? themesIn(forgeOf(forge.id) ?? forge).filter(matches) : []), ...recordRows()];
-    found = rows.filter((row) => row.to || row.act || row.more);
-    on = Math.min(on, Math.max(found.length - 1, 0));
+    const now = forgeOf(forge.id) ?? forge;
+    const rows = [...placesIn(now).filter(matches), ...(asked.length > 0 ? [...actionsIn(now).filter((action) => asked.every((word) => startsIn(action.title, word))), ...themesIn(now).filter(matches), ...typesIn(now, searched, asked)] : []), ...recordRows()];
+    const last = lastly(rows.length > 0);
+    if (last) rows.push(last);
+    const line = options[on]?.li;
+    const picked = chosen && options[on] ? keyOf(options[on].row) : null;
+    const before = new Map(shown);
+    shown.clear();
+    let next = list.firstChild;
     options = [];
-    list.replaceChildren(...rows.map((place) => {
-      if (!found.includes(place)) return h("li", { role: "presentation", class: place.heading ? "heading" : "quiet none" }, place.heading ?? place.said);
-      const i = options.length;
-      const { hit } = place;
-      const li = h("li", { role: "option", id: `launcher-${i}`, "data-place": hit ? null : place.to ?? null, "data-theme-place": place.act ? place.theme : null, "data-found": hit ? `${hit.app}/${hit.record}/${hit.id}` : null, "data-more": place.more ?? null, onclick: () => pick(place), onpointermove: () => { if (on !== i) { on = i; mark_(); } } },
-        hit ? h("span", { class: "grow" }, h("span", { class: "title" }, hit.title ? stand(hit.title) : "Untitled"), hit.words && h("span", { class: "words" }, stand(hit.words))) : h("span", { class: "grow" }, place.title),
-        place.waits > 0 && h("span", { class: "count", "aria-label": `${place.waits} waiting` }, String(place.waits)), h("span", { class: "quiet" }, place.kind));
-      options.push(li);
-      return li;
-    }));
-    list.setAttribute("aria-busy", String(records.busy));
-    if (records.failed) list.append(h("li", { role: "presentation", class: "quiet none" }, "The records could not be searched just now."));
-    else if (found.length === 0) list.append(h("li", { role: "presentation", class: "quiet none" }, records.busy ? "Looking…" : "Nothing here has that in it."));
-    mark_();
+    for (const row of rows) {
+      const key = keyOf(row);
+      const said = JSON.stringify([row.title, row.kind, row.waits, row.heading, row.said, row.hit, row.hit && records.of]);
+      const was = before.get(key);
+      const li = was?.said === said ? was.li : lineOf(row);
+      shown.set(key, { li, said });
+      if (li === next) next = next.nextSibling;
+      else list.insertBefore(li, next);
+      if (!row.heading && !row.said) options.push({ li, row });
+    }
+    while (next) { const gone = next; next = next.nextSibling; gone.remove(); }
+    list.setAttribute("aria-busy", String(busy()));
+    // What they went to stays picked, wherever it is now.
+    const still = picked ? options.findIndex(({ row }) => keyOf(row) === picked) : -1;
+    const to = still >= 0 ? still : Math.min(on, Math.max(options.length - 1, 0));
+    choose(to, { bring: options[to]?.li !== line });
   };
   const input = h("input", { type: "text", role: "combobox", "aria-expanded": "true", "aria-controls": "launcher-list", "aria-autocomplete": "list", "aria-label": "Go to an app, a page or a record", placeholder: "Find anything, or go to it…", autocomplete: "off", autocapitalize: "none", spellcheck: "false", enterkeyhint: "go",
-    oninput: () => { on = 0; look(); draw(); },
+    oninput: () => { chosen = false; look(); draw(); choose(0); },
     onkeydown: (event) => {
       if (event.key === "ArrowDown" || event.key === "ArrowUp") {
         event.preventDefault();
-        if (found.length > 0) on = (on + (event.key === "ArrowDown" ? 1 : found.length - 1)) % found.length;
-        mark_();
+        chosen = true;
+        if (options.length > 0) choose((on + (event.key === "ArrowDown" ? 1 : options.length - 1)) % options.length);
       } else if (event.key === "Enter") {
         event.preventDefault();
-        if (found[on]) pick(found[on]);
-        else if (records.busy) records.eager = true;
+        if (options[on]) pick(options[on].row);
+        else if (busy()) eager = true;
       } else if (event.key === "Escape") {
         event.preventDefault();
         event.stopPropagation();
@@ -1592,7 +1647,7 @@ function openLauncher() {
       h("p", { class: "hint keys" }, "↑ ↓ to move, Enter to go, Esc to close")));
   document.body.append(launcher.el);
   launcher.draw = draw;
-  launcher.stop = () => { clearTimeout(records.timer); records.asking?.abort(); };
+  launcher.stop = () => { clearTimeout(timer); records.stop(); };
   draw();
   input.focus();
   pickThemes();
@@ -1600,10 +1655,8 @@ function openLauncher() {
 
 /** The button on every bar that opens the list to find things and places in. Ctrl or Cmd with K does the same. */
 function launcherButton() {
-  const button = h("button", { type: "button", class: "plain launcher-button", "data-launcher": true, "aria-label": "Find or go to an app, a page or a record", "aria-haspopup": "dialog", title: `Find or go to an app, a page or a record (${/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl "}K)`, onclick: openLauncher });
-  button.innerHTML = '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M10.5 10.5 14.5 14.5M12 7A5 5 0 1 1 2 7a5 5 0 0 1 10 0z"/></svg>';
-  button.append(h("span", { class: "launcher-word" }, "Find"), h("kbd", { "aria-hidden": "true" }, /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘K" : "Ctrl K"));
-  return button;
+  const keys = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘K" : "Ctrl K";
+  return h("button", { type: "button", class: "plain icon-button", "data-launcher": true, "aria-label": "Find or go to an app, a page or a record", "aria-haspopup": "dialog", "aria-keyshortcuts": "Control+K Meta+K", title: `Find anything (${keys})`, onclick: openLauncher }, icon("search"));
 }
 
 addEventListener("keydown", (event) => {
@@ -1765,9 +1818,9 @@ function inboxButton(forge) {
   const filled = slotOf(forge, "inbox");
   if (!filled) return null;
   const waits = state.badges.get(`${forge.id}/${filled.app}`) ?? 0;
-  return h("button", { type: "button", class: "plain inbox-button", "data-inbox": waits, "aria-expanded": String(!!state.shown.inbox), "aria-label": waits > 0 ? `Inbox, ${waits} waiting` : "Inbox",
+  return h("button", { type: "button", class: "plain icon-button inbox-button", "data-inbox": waits, title: "Inbox", "aria-expanded": String(!!state.shown.inbox), "aria-label": waits > 0 ? `Inbox, ${waits} waiting` : "Inbox",
     onclick: () => { state.shown.inbox = !state.shown.inbox; render(); } },
-    "Inbox", waits > 0 && h("span", { class: "count" }, String(waits)));
+    icon("inbox"), waits > 0 && h("span", { class: "count" }, String(waits)));
 }
 
 // ---- Drawing

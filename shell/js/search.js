@@ -7,35 +7,109 @@ const wordsOf = (typed) => typed.toLowerCase().split(/\s+/).map((word) => word.r
 /** Whether what was typed is enough to look for: two letters, or one where a sign is a word by itself. */
 export const isEnough = (typed) => wordsOf(typed).some((word) => [...word].length > 1 || word >= "\u2000");
 
+/** Whether a word of `text` starts with `word`, which is in small letters. */
+export const startsIn = (text, word) => text.toLowerCase().split(/[^\p{L}\p{N}]+/u).some((one) => one.startsWith(word));
+
+/** How many apps are asked at once: the browser has a few connections, and pages need them too. */
+const AT_ONCE = 4;
+/** How long the answers are waited for before the first of them are shown, so that the best of the quick ones is on top. */
+const SETTLE_MS = 40;
+
+/** Which of two apps' hits go first: those of the app that is open, then those with the words in a title, then the last changed. */
+const better = (first) => (a, b) => Number(b.app === first) - Number(a.app === first) || Number(b.hits[0].in_title) - Number(a.hits[0].in_title) || b.hits[0].updated - a.hits[0].updated;
+
 /**
- * Look in these apps for records with the words of `typed`, up to `each` of one app, and tell `heard` what was found
- * as `{ hits, more, done }`: more than once if there is much to read, since the node answers soon and says which apps
- * it did not get to. `first` is the app that is open.
+ * The records with what is typed, app by app. Each app is asked by itself, so that a big one does not hold up the others,
+ * and what is on the screen stays where it is: an app that answers later goes below those that are there.
+ *
+ * `ask(app, typed, many, signal)` answers `{ hits, more }` of one app, and `changed()` hears that there is something else to show.
  */
-export async function findRecords(host, forge, { typed, apps, first, each, signal }, heard) {
-  const hits = [];
-  const more = new Set();
-  for (let left = apps, on = left.length > 0; on;) {
-    const query = new URLSearchParams({ q: typed.slice(0, 200), apps: left.join(","), first: first ?? "", top: "200", each: String(each) });
-    const said = await host.request(forge, "", "GET", `search?${query}`, { signal });
-    hits.push(...said.hits);
-    for (const app of said.more) more.add(app);
-    // It gets to one app more each time at least, or else cannot read those that are left now.
-    on = said.unread.length > 0 && said.unread.length < left.length;
-    left = said.unread;
-    heard({ hits, more, done: !on });
+export class Finder {
+  /** What is shown, as `[{ app, hits, more, whole }]`, and what was typed for it. */
+  groups = [];
+  of = "";
+  /** The apps that have not answered yet, those that could not, and whether the first answers are out. */
+  left = new Set();
+  failed = new Set();
+  settled = false;
+  #asking = null;
+  #settling = null;
+  #ask;
+  #changed;
+
+  constructor(ask, changed) {
+    this.#ask = ask;
+    this.#changed = changed;
+  }
+
+  /** Look for something else, in these apps, `first` before the others. What was found before stays until the first of it comes. */
+  async look(typed, apps, first) {
+    this.stop();
+    const { signal } = this.#asking = new AbortController();
+    this.left = new Set(apps);
+    const came = [];
+    const show = () => {
+      if (this.of !== typed) Object.assign(this, { of: typed, groups: [] });
+      this.groups.push(...came.splice(0).sort(better(first)));
+    };
+    const news = () => {
+      // With nothing to show yet, what was found before is better than an empty list.
+      if (this.left.size === 0 || (this.settled && came.length > 0)) show();
+      this.#changed();
+    };
+    this.#settling = setTimeout(() => { this.settled = true; news(); }, SETTLE_MS);
+    if (apps.length === 0) return news();
+    const waiting = [...apps].sort((a, b) => Number(b === first) - Number(a === first));
+    await Promise.all(Array.from({ length: AT_ONCE }, async () => {
+      for (let app; (app = waiting.shift()) !== undefined && !signal.aborted;) {
+        const found = await this.#ask(app, typed, false, signal).catch(() => null);
+        if (signal.aborted) return;
+        this.left.delete(app);
+        if (!found) this.failed.add(app);
+        else if (found.hits.length > 0) came.push({ app, hits: found.hits, more: found.more, whole: false });
+        news();
+      }
+    }));
+  }
+
+  /** Have more of one app that is shown, in its own place. */
+  async whole(app) {
+    const { signal } = this.#asking;
+    const group = this.groups.find((one) => one.app === app);
+    this.left.add(app);
+    this.#changed();
+    const found = await this.#ask(app, this.of, true, signal).catch(() => null);
+    if (signal.aborted) return;
+    this.left.delete(app);
+    if (found) Object.assign(group, { hits: found.hits, more: found.more, whole: true });
+    else this.failed.add(app);
+    this.#changed();
+  }
+
+  /** Nothing is typed that could be looked for. */
+  clear() {
+    this.stop();
+    Object.assign(this, { groups: [], of: "" });
+  }
+
+  /** What was asked for is not wanted any more. */
+  stop() {
+    clearTimeout(this.#settling);
+    this.#asking?.abort();
+    Object.assign(this, { left: new Set(), failed: new Set(), settled: false });
   }
 }
 
-/**
- * The hits by their app, as `[{ app, hits }]`: the app that is open, then those with the words in a title, and then
- * those with the last change. An app has its own in the same order.
- */
-export function byApp(hits, first) {
-  const better = (a, b) => Number(b.in_title) - Number(a.in_title) || b.updated - a.updated;
-  const apps = new Map();
-  for (const hit of [...hits].sort(better)) apps.set(hit.app, [...(apps.get(hit.app) ?? []), hit]);
-  return [...apps].map(([app, its]) => ({ app, hits: its })).sort((a, b) => Number(b.app === first) - Number(a.app === first) || better(a.hits[0], b.hits[0]));
+/** The records of one app that have the words of `typed`, `each` of them at most. */
+export async function recordsOf(host, forge, { typed, app, each, signal }) {
+  const query = new URLSearchParams({ q: typed.slice(0, 200), apps: app, top: String(each), each: String(each) });
+  for (let again = false; ; again = true) {
+    const { hits, more, unread } = await host.request(forge, "", "GET", `search?${query}`, { signal });
+    // An app that is being changed just then can be asked a moment later.
+    if (unread.length === 0) return { hits, more: more.length > 0 };
+    if (again) throw { status: 503, code: "unread", why: `${app} could not be searched` };
+    await new Promise((done) => setTimeout(done, 300));
+  }
 }
 
 /** A text in parts, `[text, whether it was typed]`, so that what was looked for can stand out in it. */

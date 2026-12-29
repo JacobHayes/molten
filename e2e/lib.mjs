@@ -72,7 +72,13 @@ export async function start(port, { templates = [], harness = join(here, "stub-h
   };
 
   return {
-    stack, browser, stop, node,
+    get stack() { return stack; }, browser, stop, node,
+    /** Stop the stack and start it again on the same records, with `between` done while nothing runs. */
+    async restart(between) {
+      await stack.stop();
+      await between?.();
+      stack = await startStack({ dataDir: join(dir, "data"), port, harness, templates: join(dir, "templates") });
+    },
     /** Where this stack keeps its records and keys, for a command that is run beside it. */
     data: join(dir, "data"),
     /**

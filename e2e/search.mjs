@@ -3,8 +3,8 @@
 //
 //   node e2e/search.mjs
 //
-// MOLTEN_E2E_PORT is the first of four ports. Pictures go to MOLTEN_SHOTS if it is set. With MOLTEN_SEARCH_MANY=20000
-// the forge is given that many notes as well, and how long a search of it takes is said.
+// MOLTEN_E2E_PORT is the first of four ports. Pictures go to MOLTEN_SHOTS if it is set. How long a search takes is for
+// `search-speed.mjs` to say.
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -12,7 +12,6 @@ import { atForge, atGateway } from "../system/address.mjs";
 import { forgeIn, inView, invite, menu, open, outsideAgent, start } from "./lib.mjs";
 
 const port = Number(process.env.MOLTEN_E2E_PORT ?? 18050);
-const many = Number(process.env.MOLTEN_SEARCH_MANY ?? 0);
 const shots = process.env.MOLTEN_SHOTS;
 if (shots) mkdirSync(shots, { recursive: true });
 const step = (text) => console.log(`ok  ${text}`);
@@ -86,6 +85,7 @@ async function finds(page, typed) {
   await list(page).locator('ul[aria-busy="false"]').waitFor();
 }
 const stage = (page) => page.frameLocator("main.stage iframe");
+const until = async (what, is) => { for (const end = Date.now() + 15_000; !(await is());) { if (Date.now() > end) throw new Error(`waited for ${what}`); await new Promise((done) => setTimeout(done, 50)); } };
 const hash = (page) => new URL(page.url()).hash;
 
 try {
@@ -96,7 +96,6 @@ try {
   await ada.getByRole("button", { name: "Set up" }).click();
   await ada.locator(".person", { hasText: "Ada" }).waitFor();
   const forge = forgeIn(ada);
-  const adaId = await ada.evaluate(async () => (await (await fetch("/auth/session", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })).json()).subject);
   await open(ada, "manage", "apps");
   const apps = ["chores", "files", "machines", "notes", "notify", "palette", "polls", "tasks", "triage"];
   for (const app of apps) await ada.locator(`[data-template="${app}"]`).getByRole("button", { name: /^Install / }).click();
@@ -174,6 +173,90 @@ try {
   await list(ada).waitFor({ state: "detached" });
   step("the arrows and Enter open a record in its app");
 
+  // ---- What the shell knows by itself is there at once, and each app's records come when that app has answered
+  const lines = () => list(ada).locator("[role=option]").evaluateAll((all) => all.map((li) => li.dataset.found ?? li.dataset.type ?? li.dataset.place ?? li.dataset.does ?? li.dataset.themePlace));
+  /** Hold back what these apps answer to a search, or fail it. Answers with what lets them go. */
+  const holding = async (page, held, how = "continue") => {
+    let release;
+    const free = new Promise((done) => { release = done; });
+    const asked = [];
+    const slow = async (route) => {
+      const query = new URL(route.request().url()).searchParams;
+      if (held && !held.includes(query.get("apps"))) return route.continue();
+      asked.push(query);
+      if (how === "continue") await free;
+      await route[how]().catch(() => {});
+    };
+    await page.route(/\/search\?/, slow);
+    return { asked, release: () => { release(); return page.unroute(/\/search\?/, slow); } };
+  };
+  const none = await holding(ada, null);
+  await ada.keyboard.press("Control+k");
+  await box(ada).fill("chore");
+  assert.deepEqual((await lines()).slice(0, 1), [`#/f/${forge}/chores`], "the app is there before any record is");
+  assert.ok((await lines()).includes("chores/Chore"), "and so is what it keeps");
+  await box(ada).fill("feedb");
+  assert.ok((await lines()).includes("feedback"), "and what there is to do");
+  await none.release();
+  await box(ada).fill("task");
+  await list(ada).locator('[data-type="tasks/Task"]').click();
+  await ada.waitForURL((url) => url.hash === `#/f/${forge}/tasks`);
+  await stage(ada).getByText("Book the harbour berth").first().waitFor();
+  await ada.goto(`${stack.url.gateway}/apps/molten/ui/#/f/${forge}`);
+  await ada.locator('[data-app="notes"]').first().waitFor();
+
+  // Something to do, from the same list.
+  const does = async (typed, what) => { await ada.keyboard.press("Control+k"); await box(ada).fill(typed); await list(ada).locator(`[data-does="${what}"]`).click(); };
+  await does("dark", "mode-dark");
+  await until("the screen being dark", () => ada.evaluate(() => document.documentElement.style.colorScheme === "dark"));
+  await does("device", "mode-system");
+  await does("another device", "device");
+  await ada.locator(".menu .qr").waitFor();
+  await ada.keyboard.press("Escape");
+
+  const slow = await holding(ada, ["tasks", "polls"]);
+  await ada.keyboard.press("Control+k");
+  await box(ada).fill("harbour");
+  await found(ada, "notes").first().waitFor();
+  await found(ada, "files").first().waitFor();
+  assert.equal(await found(ada, "tasks").count(), 0);
+  await ada.keyboard.press("ArrowDown");
+  await ada.keyboard.press("ArrowDown");
+  await ada.keyboard.press("ArrowDown");
+  const chosen = await list(ada).locator('[aria-selected="true"]').getAttribute("data-found");
+  await until("all the quick apps' records being there", async () => (await found(ada).count()) === all.length - 2);
+  const early = await lines();
+  const where = await list(ada).locator('[aria-selected="true"]').boundingBox();
+  await shot(ada, "coming");
+  await slow.release();
+  await list(ada).locator('ul[aria-busy="false"]').waitFor();
+  const late = await lines();
+  assert.deepEqual(late.slice(0, early.length), early, "what was there stays where it was");
+  assert.deepEqual(late.slice(early.length).map((line) => line.split("/")[0]).sort(), ["polls", "tasks"], "and what comes later goes below it");
+  assert.equal(await list(ada).locator('[aria-selected="true"]').getAttribute("data-found"), chosen);
+  assert.deepEqual(await list(ada).locator('[aria-selected="true"]').boundingBox(), where);
+  step("places, things to do and types of record are there at once, and a slow app moves nothing when it answers");
+
+  // Other words while an app is still looking: nobody waits for the first ones, and their records are not shown.
+  const stuck = await holding(ada, ["tasks"]);
+  const dropped = ada.waitForEvent("requestfailed", (request) => request.url().includes("q=berth"));
+  await box(ada).fill("berth");
+  await until("the slow app being asked", async () => stuck.asked.length > 0);
+  await box(ada).fill("budget");
+  await dropped;
+  await found(ada, "notes").first().waitFor();
+  await stuck.release();
+  await list(ada).locator('ul[aria-busy="false"]').waitFor();
+  assert.deepEqual(await idsIn(found(ada)), ["trip"]);
+  const broken = await holding(ada, ["tasks"], "abort");
+  await finds(ada, "harbour");
+  assert.equal(await found(ada, "tasks").count(), 0);
+  assert.ok((await found(ada, "notes").count()) > 0, "an app that cannot be searched takes nothing from the others");
+  assert.match(await list(ada).textContent(), /Tasks/, "and is named");
+  await broken.release();
+  await ada.keyboard.press("Escape");
+  step("words typed since are the ones looked for, and an app that fails is said to");
+
   // ---- Where a record opens, in each app that shows its own in a list
   for (const [app, record, id] of [["chores", "Chore", "scrub8"], ["tasks", "Task", "book"], ["polls", "Poll", "which"], ["triage", "Note", "message"], ["notify", "Note", "sent"], ["palette", "Theme", "look"], ["machines", "Host", "pi"], ["diary", "Page", "mine"]]) {
     await finds(ada, app === "chores" ? "steps 8" : "harbour");
@@ -231,33 +314,6 @@ try {
   assert.deepEqual(JSON.parse((await agent("search", { ask: "lisbon" })).text).records, [], "an agent finds nothing of another forge");
   step("an agent finds a record with one call, and reads it with the next");
 
-  if (many > 0) {
-    await ada.goto(`${stack.url.gateway}/apps/molten/ui/#/f/${forge}`);
-    const writer = stack.token({ subject: adaId, tenant: forge, roles: ["admin"], ttl: 3600 });
-    const words = "we walk along the quay and talk of the weather with whoever is there until it gets dark and cold ".split(" ");
-    for (let i = 0; i < many; i += 50) {
-      await Promise.all(Array.from({ length: 50 }, (_, k) => up.node(writer, "POST", `/tenants/${forge}/automatons/notes/tdata/Note('many${i + k}')/App.write`, { title: `Day ${i + k}`, body: Array.from({ length: 50 }, (_, w) => words[(w * 5 + i + k) % words.length]).join(" ") + (i + k === 17 ? " seldomword" : "") }).then((a) => assert.equal(a.status, 200, JSON.stringify(a.body)))));
-    }
-    const time = async (what, query) => {
-      const took = await ada.evaluate(async ({ path, forge }) => {
-        const { token } = await (await fetch("/auth/token", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tenant: forge, read_only: true }) })).json();
-        const all = [];
-        for (let i = 0; i < 60; i++) { const from = performance.now(); const said = await (await fetch(path, { headers: { Authorization: `Bearer ${token}` } })).json(); all.push([performance.now() - from, said.unread.length, said.hits.length]); }
-        return all;
-      }, { forge, path: `${atForge(forge)}/search?${new URLSearchParams(query)}` });
-      const ms = took.map(([t]) => t).sort((a, b) => a - b);
-      console.log(`    ${what}: median ${ms[30].toFixed(1)} ms, 95th ${ms[56].toFixed(1)} ms, ${took[0][2]} hits, ${took[0][1]} apps left unread`);
-    };
-    await time(`${many} notes, a word in no record`, { q: "nowhereatall", top: "30", each: "5" });
-    await time(`${many} notes, a word in one`, { q: "seldomword", top: "30", each: "5" });
-    await time(`${many} notes, words in all`, { q: "quay weather", top: "30", each: "5" });
-    await time(`${many} notes, two letters`, { q: "we", top: "30", each: "5" });
-    await finds(ada, "");
-    const from = Date.now();
-    await box(ada).fill("seldomword");
-    await found(ada, "notes").first().waitFor();
-    console.log(`    from the last key to the record on the screen: ${Date.now() - from} ms, 100 of them waited for more keys`);
-  }
   for (const page of [ada, bob]) assert.deepEqual(page.failures, []);
   console.log("search: all of it works");
 } catch (error) {

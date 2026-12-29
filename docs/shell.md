@@ -18,19 +18,24 @@ So the shell keeps only what a page could not be trusted with, and what has to b
   browser (`js/qr.js`). A form sends once: a second press waits for the first to be answered. The browser's tab
   is called after the screen, with how many things the forge's apps say wait for the person. What goes wrong is
   said over the screen, wherever on it the person is, until they put it away.
-- **The go-to list** (the button on every bar, Ctrl or Cmd with K): the forge's apps, pages, the shell's own
-  screens and the records of its apps to type in and go to. It takes a theme's name too: Enter puts that theme on
-  for the person, where they are.
+- **The go-to list** (the magnifier on every bar, Ctrl or Cmd with K). What the shell knows without asking is there
+  with the first key: the forge's apps and pages, the shell's own screens, things to do (`actionsIn`), themes, and the
+  types of record that the apps keep ("Tasks › Task", which opens the app). Then the records come.
+  - The types are the `records` of `GET .../automatons/<app>/surfaces`: those that the viewer may read some of.
   - Records are asked for from two letters on, a tenth of a second after the last key, with
     `GET /api/tenants/<forge>/search` (`js/search.js`). Each word has to be the start of a word in one of the
     record's texts. The node finds them by what the viewer may read, field by field, and in no other forge. The shell
     names the forge's apps that have a page, so one that was put away is not searched.
-  - They are listed by app: the open one first, then those with the words in a title, then the last changed. An app
-    has five, and more on asking. The node answers within about 50 ms and says which apps it did not get to, and the
-    shell asks for those next.
+  - Each app is asked by itself, four at a time and the open one first, so a big app holds up no other. The answers of
+    the first 40 ms are shown together: the open app, then those with the words in a title, then the last changed. An app
+    that answers later goes below, and what is there does not move. The last line says which apps are still looking, or
+    could not be searched. The next key drops what is still being asked. An app has five records, and more on asking.
+  - `e2e/search-speed.mjs` measures how long a search takes, by how many records there are and how long they are.
   - A record opens in its app at `?at=<its id>`, and the page hears `{ record, id }` as `with`, since an id does not
-    say what it is of. A page that does not look at `at` shows what it always does.
+    say what it is of. A type is handed over as `{ record }`. A page that does not look at `at` shows what it always does.
   - The token is one for the whole forge that makes no moves (`POST /auth/token {"tenant","read_only":true}`).
+- **Icons** (`js/icons.js`): one set for the whole shell, for what has a usual sign: search, home, inbox, feedback and
+  close. Each button says in `aria-label` and `title` what it does. What has no usual sign keeps its word.
 - **Servers**, in the Molten app only ([client.md](client.md)): the way to its list of servers, in the menu behind your
   name and on the screens from before there is one.
 - **Feedback** (the button on every bar, Ctrl or Cmd with /, and the list at `#/f/<forge>/-/feedback`): what a

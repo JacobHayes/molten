@@ -22,6 +22,10 @@ body { background: var(--color-ground); }
 .bar .grow { flex: 1; min-width: 0; }
 .bar h1 { font-size: var(--type-text-size); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bar select, .bar button, .bar .button { background-color: transparent; }
+/* A button that is a sign alone, with a count beside it at most. */
+:is(button, .button).icon-button { flex: none; gap: var(--space-1); min-width: var(--control-h); padding: 0 var(--space-1); text-decoration: none; color: var(--color-muted); }
+:is(button, .button).icon-button:hover { color: var(--color-text); }
+@media (pointer: coarse) { :is(button, .button).icon-button { min-width: var(--touch-target); } }
 .bar select { min-width: 0; max-width: 100%; }
 .bar .app-switch { flex: 0 1 auto; font-weight: 600; }
 /* Which forge this is, and on a home that a page fills, the way to its apps. */
@@ -208,12 +212,7 @@ main.home > section.first > header > h2 { margin: 0; flex: 1; color: var(--color
 .grid.one { grid-template-columns: minmax(0, 640px); }
 
 /* The list of where to go, over any screen. */
-.launcher-button { gap: var(--space-2); text-decoration: none; flex: none; color: var(--color-muted); }
-.launcher-button:hover { color: var(--color-text); }
-.launcher-button svg { flex: none; }
-.launcher-button kbd, .launcher .keys { font: 400 var(--type-label-size) / 1 var(--font-mono); letter-spacing: 0; }
-.launcher-button kbd { padding: 2px 4px; border: var(--border-width) solid var(--color-edge); border-radius: var(--radius-md); }
-@media (max-width: 900px), (pointer: coarse) { .launcher-button kbd, .launcher-button .launcher-word { display: none; } }
+.launcher .keys { font: 400 var(--type-label-size) / 1 var(--font-mono); letter-spacing: 0; }
 .launcher-away { position: fixed; inset: 0; z-index: 8; display: flex; justify-content: center; align-items: flex-start; padding: min(14vh, 120px) var(--gap) var(--gap); background: color-mix(in srgb, var(--color-ground) 70%, transparent); }
 .launcher {
   width: min(520px, 100%); max-height: min(70dvh, 560px); display: flex; flex-direction: column; overflow: hidden;
@@ -227,6 +226,8 @@ main.home > section.first > header > h2 { margin: 0; flex: 1; color: var(--color
 .launcher li .quiet { font-size: var(--type-label-size); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 45%; }
 .launcher li[aria-selected="true"] { background: var(--color-band); box-shadow: inset 2px 0 0 var(--color-brand); }
 .launcher li.none { cursor: default; }
+/* Which apps have not answered: in sight however long the list is, and in nobody's way. */
+.launcher li.last { position: sticky; bottom: calc(-1 * var(--space-1)); background: var(--color-surface); }
 /* A record is its title, with the words around what was typed under it, below the name of its app. */
 .launcher li.heading { cursor: default; padding-top: var(--space-3); padding-bottom: var(--space-1); font: 500 var(--type-label-size) / 1.4 var(--font-label); text-transform: var(--type-label-case); letter-spacing: var(--type-label-spacing); color: var(--color-muted); }
 .launcher li .title, .launcher li .words { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -318,7 +319,6 @@ main.stage iframe { flex: 1; width: 100%; border: 0; background: transparent; }
 .agent iframe { display: block; width: 100%; height: 44px; max-height: 70vh; border: 0; background: transparent; }
 
 /* The inbox slot: a page of one of the forge's apps, behind a button on the bar. It runs while it is closed. */
-.inbox-button { gap: var(--space-2); text-decoration: none; flex: none; }
 .inbox-button[aria-expanded="true"] { background: var(--color-band); }
 .inbox {
   position: fixed; z-index: 4; top: calc(var(--control-h) + var(--space-4) + env(safe-area-inset-top) + var(--space-1)); right: max(var(--gap), env(safe-area-inset-right));
@@ -376,9 +376,6 @@ main.home.filled > [data-ask-hint] { margin-bottom: var(--space-4); }
 
 /* Feedback: the button on every bar, the box it opens over any screen, and the list of what was said. The box is at
    the top, where the keyboard of a phone does not reach. */
-.feedback-button { flex: none; color: var(--color-muted); }
-.feedback-button:hover { color: var(--color-text); }
-@media (pointer: coarse) { .feedback-button { min-width: var(--touch-target); } }
 .feedback-away {
   position: fixed; inset: 0; z-index: 9; display: flex; justify-content: center; align-items: flex-start; overflow-y: auto;
   padding: calc(min(12vh, 100px) + env(safe-area-inset-top)) var(--gap) var(--gap); background: color-mix(in srgb, var(--color-ground) 70%, transparent);

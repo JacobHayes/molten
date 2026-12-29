@@ -736,10 +736,7 @@ try {
     console.log(`ok  pictured ${size}, ${scheme}`);
   }
 
-  // ---- Chores from the catalog, beside the one the agent built: a chore with a day, that comes back, in turns
-  await open(ada, "manage", "apps");
-  await ada.locator('[data-template="chores"]').getByRole("button", { name: "Install Chores" }).click();
-  await ada.locator('[data-template="chores"][data-state="installed"]').waitFor({ timeout: 60_000 });
+  // ---- A chore with a day, that comes back, in turns
   const planned = await goApp(ada, "chores", "#add:not([hidden])");
   await planned.getByLabel("A new chore").fill("Take the bins out");
   await planned.getByLabel("The day it is due, if it has one").fill(new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10));
@@ -967,7 +964,7 @@ ${app("tasks", "Tasks: a board of to do, doing and done, with whose each task is
 ${app("notes", "Notes: a note written in Markdown, drawn with its ticks and its table. Editors and admins put a deleted note back.")}
 ${app("polls", "Polls: a question with bars that are as long as the picks are many, and who picked what. Whoever asked can open a closed poll again.")}
 ${app("chores", "Chores, the app the agent built at the start, with what Ada, the agent and the automations added. Editors reword a chore, and put back one that was taken off the list.")}
-${single("chore-plan", "Chores from the catalog: a chore with a day it is due, that comes back every week, with Ada and Cy taking turns.")}
+${single("chore-plan", "A chore with a day it is due, that comes back every week, with Ada and Cy taking turns.")}
 
 <h2 id="secrets">Secrets and Notify</h2>
 <p>An app that calls a service outside names the key it needs and never holds it. An admin sets the key under Manage, with the one address it may be sent to, and the screen never shows it again. <strong>Notify</strong> is the demo: it sends a note through ntfy with such a key.</p>

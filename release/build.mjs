@@ -104,6 +104,8 @@ async function lay(to, { release, kernel, nodeLicense }) {
   // Codex's adapter is one file and free to pass on. It starts the `codex` that is on the machine.
   const codex = "node_modules/@agentclientprotocol/codex-acp";
   for (const name of ["package.json", "LICENSE", "dist/index.js"]) put(`${codex}/${name}`);
+  // What gets the words out of a PDF. Its files ask for no other package.
+  for (const path of files(join(root, "node_modules/unpdf"))) if (!/\.d\.mts$|README\.md$/.test(path)) put(relative(root, path));
   mkdirSync(join(to, "licenses"));
   cpSync(join(root, "node_modules/mermaid/LICENSE"), join(to, "licenses/mermaid.txt"));
   cpSync(nodeLicense, join(to, "licenses/node.txt"));

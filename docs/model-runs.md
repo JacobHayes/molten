@@ -20,7 +20,7 @@ await molten.agent.thread.share(thread.id, { readers: ["<person id>"], askers: [
 await molten.agent.run({ text: "And by weekday?", thread: thread.id });
 ```
 
-`molten.agent.run({ text, thread, wide, brief })`
+`molten.agent.run({ text, thread, wide, brief, files })`
 
 - `text`: what the person asks, up to 8000 characters.
 - `thread`: ties runs into one conversation. Any name of the page's own choosing gives each person a private
@@ -30,9 +30,48 @@ await molten.agent.run({ text: "And by weekday?", thread: thread.id });
   the forge has trusted to act forge-wide (`Forge.trust`, or the yes given when a template was installed). Otherwise
   the run fails and says so.
 - `brief`: up to 4000 characters that tell the model about its task, after what Molten tells every agent.
+- `files`: up to ten files that go to the model with the question ([Files](#files)).
 
 The page does not say which app or forge it is, or who asks. The shell fills those in: the app is the one the frame
 was made for, and the asker is whoever is signed in.
+
+## Files
+
+```js
+const file = await molten.agent.attach(input.files[0], { onProgress: (sent, of) => {} });   // kept, and nobody else's yet
+await molten.agent.run({ text: "What is wrong here?", thread: "main", files: [file] });
+await molten.agent.run({ text: "And in this one?", thread: "main", files: [{ thing: "Recipe", id: row.id }] });
+const blob = await molten.agent.file(run.fields.files[0]);                                    // to show one again
+```
+
+A file in `files` is one of two things:
+
+- What `molten.agent.attach` answered with. The bytes are kept once, in an `Attachment` record of Molten's own
+  automaton, and the run names it. It belongs to whoever attached it. Once it was asked with it stays, and whoever
+  reads the run reads it: the runner keeps its `readers` in step with the thread, as it does the run's. One that is
+  never asked with goes by itself after a day, or at once with `molten.agent.detach(id)`. Nobody asks with a file
+  that somebody else attached.
+- A record that keeps a file: `{ app, thing, id }`, with `app` left out for the page's own. The runner reads it as
+  the asker's agent, so the asker has to be allowed to, and the run has to reach that app.
+
+A file is up to 8 MiB, and the files of one question up to 24 MiB together (`molten.agent.fileLimits`). `attach`
+makes a picture that is larger than models take smaller, and turns one of a kind they do not take (HEIC, BMP, TIFF)
+into a JPEG if the browser can draw it.
+
+What a model is given of a file, whichever model or agent answers:
+
+| the file | what the model gets |
+|---|---|
+| a picture (PNG, JPEG, GIF, WebP) | the picture. A model that takes none is told so, and says it |
+| a PDF | the PDF itself where the model takes one, or else its words |
+| text, code, CSV, JSON and the like | the text: up to 32,000 characters of each and 96,000 together, and how to read on |
+| anything else | its name, kind and size, and that it cannot be read here |
+
+Every agent of a run also has the tool `read_file { ref, from }`, the runner's own. `attachment/<id>` is a file that was
+attached in this conversation, and `<app>/<Record>/<id>` the file of a record, such as `files/File/3f2a`, read as
+the asker's agent. Text comes 30,000 characters at a time, a PDF as its words, a picture as a picture. The model is told
+the `ref` of each file that came with this question and the ones before it. An agent from outside, which comes to
+the connector with a key, does not have this tool.
 
 ## Threads: one owner
 
@@ -68,6 +107,7 @@ says so.
 | `status` | `Asked`, `Running`, `Done` or `Failed` |
 | `behind` | while `Asked`: the id of the run of its conversation that it waits behind, or `""` |
 | `asker`, `forge`, `app`, `thread`, `wide`, `text`, `brief` | as asked; they never change |
+| `files` | what came with the question, in order: `{ app, thing, id, name, kind, size }`, with `app` and `thing` `""` for a file that was attached |
 | `readers` | who else may read it: the people its thread is shared with, kept by the runner |
 | `payer` | whose provider connection paid: the thread's owner, or else the asker |
 | `reply` | while `Running`, what the model is writing now: the text since its last tool, which starts anew at each tool. The answer when `Done`: what it wrote after its last tool. Why when `Failed` |
@@ -116,7 +156,7 @@ of its own app in the forge it is shown in.
 ## Without a page
 
 A run is an ordinary record: `POST /api/tenants/system/automatons/molten_system/tdata/Run('<id>')/App.ask` with a
-person's token and `{ forge, app, thread, wide, text, brief }`, then read or follow the record.
+person's token and `{ forge, app, thread, wide, text, brief }`, and `files` if there are any, then read or follow the record.
 
 ## With nobody there
 

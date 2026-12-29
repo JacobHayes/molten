@@ -23,6 +23,7 @@ import { createServer } from "node:http";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ON_HOST, open, pick } from "./connections.mjs";
+import { fileReader, mention, READ_FILE } from "./files.mjs";
 import { followJobs, WOKEN } from "./jobs.mjs";
 import { MARK, decide, decideFields, readCall } from "./decide/index.mjs";
 import { atGateway, OWN_AT_GATEWAY, SYSTEM } from "../system/address.mjs";
@@ -53,7 +54,7 @@ const NAMED_MOST = 16;
 const ABOUT_APPS = {
   requests: `\`requests\` is this forge's Requests app. What an app asks of people (an approval, a vote, an answer) it asks through it, by that name, as "Asking people something from an app" shows.`,
   automations: `\`automations\` is this forge's Automations app. What should happen at a time or on a schedule is an Automation record in it: \`use_app\` with thing \`Automation\`, move \`schedule\` and a new id. Its input is { title, text, apps, every: "day" | "week" | "once", at: "09:00" (for once also "2027-03-01T17:30"), days: ["mon", "thu"] for a week, zone }, or for every so many minutes or hours { title, text, apps, every: "minutes" | "hours", n: 30, at: "" } where \`at\` may instead be the time the beat starts, where \`text\` is what the forge's agent is asked each time and \`apps\` the apps it is held to (\`[]\` is the whole forge, which waits for an admin's yes); or, to make a move each time in place of asking the agent, { title, text: "", apps: [], every, at, zone, app, record, move_name, thing, input } with \`input\` as a JSON text and \`thing\` the record's id or "" for a new one. \`zone\` is the person's time zone as you were told it; with none known give \`offset\`, the minutes their clock is ahead of UTC.`,
-  files: `In \`files\` a small text file is a File record with its whole text in \`text\`: File.write { name, folder, kind, text } makes one under a new id, and File.rewrite { text } changes what it says. File.trash keeps a file thirty days (File.restore brings it back); File.purge, an editor's or an admin's, deletes it for good, and a file that is \`Gone\` has nothing left to read.`,
+  files: `\`files\` is this forge's Files app, and \`read_file\` with the ref \`files/File/<id>\` reads any file in it: text, the words of a PDF, a picture. A small text file is a File record with its whole text in \`text\`: File.write { name, folder, kind, text } makes one under a new id, and File.rewrite { text } changes what it says. File.trash keeps a file thirty days (File.restore brings it back); File.purge, an editor's or an admin's, deletes it for good, and a file that is \`Gone\` has nothing left to read.`,
   machines: `In \`machines\` a Job you ask for (exec, read, write) comes back \`Waiting\` until a person approves it. Give each a \`reason\`, one sentence on what it is for, which they read beside Approve. Say that it waits, and end your turn there: do not ask again, and do not wait or look again in the same turn for one that still waits or runs long. Once the job has ended, however long that takes, you are told so in this conversation and go on from there. A job that comes back \`Denied\` has the person's words in \`note\`. Where a job from before with exactly the same ask has \`standing\` true, a person allowed it for good: make \`again\` on that job and it runs without waiting. Its \`workspace\` is the id of a Workspace record that is Open, on a Host that is Live: look those up first, since any other id is refused. \`stop\` on a job takes back what you asked for yourself.`,
 };
 /** What an agent that builds is told where the forge lacks an app of the catalog that the guide sends it to. */
@@ -206,6 +207,8 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
     return said.token;
   }
 
+  const files = fileReader({ gateway, molten, tokens, agentToken });
+
   /** Answer one MCP message of a run's model: pass it on to the connector as the asker's agent, or say why not. */
   async function toolGate(ctx, message) {
     const pass = async (token) => {
@@ -216,7 +219,19 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
     // The gateway refuses a token only when the asker has left the forge.
     const forward = async () => pass(await agentToken(ctx).catch((error) => { throw error.status === 403 ? ctx.end(new Error("You are no longer in this forge, so this was stopped.")) : error; }));
     // What says which tools there are and how apps are written is the same for everyone, and is asked as the runner.
-    if (message.method !== "tools/call") return pass(tokens.own());
+    if (message.method !== "tools/call") {
+      const said = await pass(tokens.own());
+      // The connector hands over no bytes of files, so the tool for that is the runner's own, after its last.
+      if (message.method === "tools/list" && said?.result?.tools && !said.result.nextCursor) said.result.tools.push(READ_FILE);
+      return said;
+    }
+    if (message.params?.name === READ_FILE.name) {
+      const args = message.params.arguments ?? {};
+      const { result, said } = await files.read(ctx, args);
+      const app = String(args.ref ?? "").split("/")[0];
+      ctx.note({ tool: READ_FILE.name, app: ctx.apps.has(app) ? app : "", outcome: result.isError ? "failed" : "ok", said: short(said, 400), ask: "" });
+      return { jsonrpc: "2.0", id: message.id, result };
+    }
     if (message.params?.name === "construction_manual") {
       ctx.read = true;
       ctx.note({ tool: "construction_manual", app: "", outcome: "ok", said: short(String(message.params.arguments?.topic ?? ""), 400), ask: "" });
@@ -416,6 +431,7 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
       if (thread && thread.fields.owner !== asker && !thread.fields.askers.includes(asker)) throw new Error("Whoever keeps this conversation has not let you ask in it.");
       const payer = thread?.fields.owner ?? asker;
       if (!forge.fields.members[payer]) throw new Error("Whoever keeps this conversation is no longer in this forge.");
+      await files.keep(row, thread ? readersOf(thread, asker) : []);
       const connection = pick(await every("Connection"), forge, payer);
       if (!connection) throw new Error(payer === asker ? NO_MODEL : `No model connected: ${forge.fields.names[payer]} keeps this conversation and has none.`);
       const called = connection.fields.title;
@@ -453,6 +469,10 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
         builds: wide && only.size === 0 && moves.length === 0 && (role === "admin" || role === "editor"),
         forge: { id: forgeId, title: forge.fields.title },
         apps: new Set(reach(forge.fields.apps)),
+        /** The ids of the files that were attached in this conversation, and the ones of any kind that were looked into. */
+        attached: new Set(),
+        looked: new Map(),
+        signal: ending.signal,
         /** App -> the moves of its version of now that nobody may make (`advised`), for the apps this run built or changed. */
         unlet: new Map(),
         /** What the agent left unfinished, for the person: "" if nothing. It stands in the run's answer, so the next turn knows of it too. */
@@ -483,11 +503,13 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
       // What went before: in a thread that somebody keeps, all of it; otherwise what this asker asked themselves.
       // Whoever may ask in a kept thread reads all that its owner paid for, so this does not wait for each run to be
       // shown to them after a change of who it is shared with.
-      const history = [...(threads.get(threadOf(row))?.values() ?? [])]
+      const earlier = [...(threads.get(threadOf(row))?.values() ?? [])]
         .filter((t) => t.id !== id && t.fields.status === "Done" && (thread ? t.fields.asker === asker || t.fields.payer === thread.fields.owner : t.fields.asker === asker))
-        .sort((a, b) => a.fields.created - b.fields.created).slice(-12)
+        .sort((a, b) => a.fields.created - b.fields.created).slice(-12);
+      for (const t of [...earlier, row]) for (const file of t.fields.files ?? []) if (!file.app) ctx.attached.add(file.id);
+      const history = earlier
         .flatMap((t) => [
-          { role: "user", text: t.fields.asker === asker || t.id.startsWith(WOKEN) ? t.fields.text : `${forge.fields.names[t.fields.asker] ?? "Somebody else"} asked: ${t.fields.text}` },
+          { role: "user", text: `${t.fields.asker === asker || t.id.startsWith(WOKEN) ? t.fields.text : `${forge.fields.names[t.fields.asker] ?? "Somebody else"} asked: ${t.fields.text}`}${mention(t.fields.files)}` },
           { role: "assistant", text: t.fields.reply },
         ]);
       // What each app is called and has to show, so that the agent neither guesses a name nor says a page is missing.
@@ -545,8 +567,9 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
           usage.out = Number(event.outputTokens ?? usage.out) || 0;
         }
       };
+      const handed = await files.handed(ctx, row.fields.files ?? []);
       const backend = harness.createBackend(opened);
-      const result = await backend.run({ system: prompt, prompt: asked, history, mcpUrl: `http://127.0.0.1:${port}/t/${secret}`, model: opened.model, signal: ending.signal, onEvent });
+      const result = await backend.run({ system: prompt, prompt: asked, files: handed, history, mcpUrl: `http://127.0.0.1:${port}/t/${secret}`, model: opened.model, signal: ending.signal, onEvent });
       clearTimeout(due);
       await streaming;
       await notes;
@@ -789,6 +812,8 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
         if (one.fields.payer !== thread.fields.owner) continue;
         const now = thread.fields.status === "Open" ? readersOf(thread, one.fields.asker) : [];
         if (JSON.stringify([...one.fields.readers].sort()) === JSON.stringify(now)) continue;
+        // Its files first: whoever sees the run asks for them at once.
+        await files.keep(one, now).catch((error) => log(`run ${one.id}: who reads its files was not written: ${error.message}`));
         const shown = await move(one.id, "show", { readers: now }).catch((error) => log(`run ${one.id}: who reads it was not written: ${error.message}`));
         if (shown?.fields) take([shown]);
       }

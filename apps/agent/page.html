@@ -87,6 +87,34 @@
     #show-side, #hide-side { display: inline-flex; }
   }
 
+  /* ---- Files: over the box before they go, and under what was asked with them */
+  .files { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-2); min-width: 0; }
+  .files[hidden] { display: none; }
+  .foot .files:not([hidden]) { margin-bottom: var(--space-2); }
+  .files li { min-width: 0; max-width: 100%; }
+  .chip { display: flex; align-items: center; gap: var(--space-2); height: auto; min-height: var(--control-h); max-width: min(260px, 100%); min-width: 0; padding: var(--space-1) var(--space-2) var(--space-1) var(--space-1); text-align: left; font-weight: 400; border: var(--border-width) solid var(--color-border); border-radius: var(--radius-sm); background: var(--color-surface); }
+  .chip[data-state="failed"] { border-color: var(--color-error); max-width: 100%; }
+  .chip :is(img, .kind) { flex: none; width: 40px; height: 40px; border-radius: var(--radius-sm); object-fit: cover; background: var(--color-sunken); }
+  .chip .kind { display: grid; place-items: center; overflow: hidden; color: var(--color-muted); font: 400 11px / 1.1 var(--font-label); letter-spacing: 0; }
+  .chip .words { display: grid; min-width: 0; flex: 1; }
+  .chip .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chip .sub { color: var(--color-muted); font: 400 var(--type-label-size) / 1.4 var(--font-label); letter-spacing: 0; white-space: normal; }
+  .chip[data-state="failed"] .sub { color: var(--color-error); }
+  .chip > button { flex: none; min-height: 28px; }
+  @media (pointer: coarse) { .chip > button { min-width: var(--touch-target); min-height: var(--touch-target); } }
+  .asked .files { justify-content: flex-end; }
+  .attach { flex: none; padding: 0 var(--space-2); }
+  .attach[hidden] { display: none; }
+  body[data-over] :is(.compose textarea, .strip-row input) { outline: 2px dashed var(--color-accent); outline-offset: 1px; }
+  .viewer { width: min(960px, 94vw); max-height: 92vh; padding: 0; color: var(--color-text); background: var(--color-surface); border: var(--border-width) solid var(--color-edge); border-radius: var(--radius-sm); overflow: hidden; }
+  .viewer[open] { display: flex; flex-direction: column; }
+  .viewer::backdrop { background: rgb(0 0 0 / 0.5); }
+  .viewer-head { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-bottom: var(--border-width) solid var(--color-border); }
+  .viewer-head .name { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .viewer-inside { padding: var(--space-3); overflow: auto; min-height: 0; }
+  .viewer-inside img { display: block; max-width: 100%; margin: 0 auto; }
+  .viewer-inside pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+
   /* ---- One exchange: who asked what, and what came of it */
   .turn { display: grid; gap: var(--space-2); min-width: 0; }
   /* A turn that nobody asked for: the agent goes on because what it was waiting for is over. */
@@ -233,7 +261,10 @@
       <div class="notice" id="no-provider" role="status" hidden><span id="no-provider-words"></span><button id="connect" data-connect>Connect a model</button></div>
       <p class="error" id="error" role="alert" hidden></p>
       <p class="reading" id="read-only" role="status" hidden><span id="read-only-words"></span><button type="button" id="reopen" data-reopen hidden>Reopen</button></p>
+      <ul class="files" id="files" aria-label="Files that go with this" hidden></ul>
       <form class="compose" id="compose">
+        <button type="button" class="plain attach" id="attach" aria-label="Attach files" title="Attach files" hidden><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 11.5-8.6 8.6a5.6 5.6 0 0 1-8-8L13 3.6a3.8 3.8 0 0 1 5.3 5.3l-8.6 8.6a1.9 1.9 0 0 1-2.7-2.7l7.9-7.8"/></svg></button>
+        <input type="file" id="picker" multiple hidden>
         <textarea name="text" rows="1" maxlength="8000" placeholder="Ask the agent" aria-label="Ask the agent"></textarea>
         <button class="primary">Ask</button>
       </form>
@@ -245,6 +276,11 @@
   </section>
 </div>
 
+<dialog class="viewer" id="viewer" aria-labelledby="viewer-name">
+  <div class="viewer-head"><span class="name" id="viewer-name"></span><button type="button" id="viewer-save">Download</button><form method="dialog"><button class="plain" aria-label="Close">✕</button></form></div>
+  <div class="viewer-inside" id="viewer-inside"></div>
+</dialog>
+
 <div class="strip" id="strip" hidden>
   <section class="shown" id="shown" hidden>
     <div class="shown-head">
@@ -254,9 +290,12 @@
     </div>
     <div class="shown-body" id="shown-body"></div>
   </section>
+  <ul class="files" id="strip-files" aria-label="Files that go with this" hidden></ul>
   <div class="strip-row">
     <div class="quiet-line" id="strip-no-provider" role="status" hidden><span class="grow" id="strip-no-provider-words">No model connected.</span><button class="plain" id="strip-connect" data-connect>Connect one</button><button class="plain" id="strip-hush" data-hush aria-label="Hide this line">Hide</button></div>
     <form id="strip-form" style="display:contents">
+      <button type="button" class="plain attach" id="strip-attach" aria-label="Attach files" title="Attach files" hidden><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 11.5-8.6 8.6a5.6 5.6 0 0 1-8-8L13 3.6a3.8 3.8 0 0 1 5.3 5.3l-8.6 8.6a1.9 1.9 0 0 1-2.7-2.7l7.9-7.8"/></svg></button>
+      <input type="file" id="strip-picker" multiple hidden>
       <input name="text" maxlength="8000" placeholder="Ask the agent" aria-label="Ask the agent" autocomplete="off">
       <button class="primary">Ask</button>
       <button type="button" class="plain" id="strip-open">Open</button>
@@ -824,7 +863,7 @@ const Rich = (() => {
   }
 
   /** Ask in a conversation, or in a new one. Answers with the conversation's id once the run is asked. */
-  async function ask(text, session, { wide, brief = "", whole = null }) {
+  async function ask(text, session, { wide, brief = "", whole = null, files = [] }) {
     let id = session?.id;
     const title = titleOf(text);
     if (!session) {
@@ -837,7 +876,7 @@ const Rich = (() => {
       await openThread(id).catch(() => {});
       if (!session.fields.title) molten.move("Session", id, "rename", { title }).catch(() => {});
     }
-    const run = await molten.agent.run({ text, thread: id, wide, brief: whole !== null ? whole.replace(CLOCK, clock()) : [BRIEF, clock(), brief].filter(Boolean).join("\n\n") });
+    const run = await molten.agent.run({ text, thread: id, wide, files, brief: whole !== null ? whole.replace(CLOCK, clock()) : [BRIEF, clock(), brief].filter(Boolean).join("\n\n") });
     // The watch says it too, a moment later. Until then the page shows what was asked.
     if (run?.fields && !runs.some((r) => r.id === run.id)) runs = [...runs, run];
     readStatus();
@@ -846,6 +885,172 @@ const Rich = (() => {
 
   const say = (where, error) => { where.textContent = error?.why ?? error?.message ?? "That did not work."; where.hidden = false; };
   const goToSettings = () => molten.navigate({ settings: true }).catch(() => {});
+
+  // ---- Files that go with a question
+  //
+  // They are sent the moment they are picked, pasted or dropped, so that asking waits for little. Each is kept once,
+  // by Molten's own automaton, and the run names it (`fields.files`).
+  const LIMITS = molten.agent.fileLimits ?? { most: 0, together: 0 };
+  const canAttach = typeof molten.agent.attach === "function";
+  const sized = (n) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : n >= 1024 ? `${Math.round(n / 1024)} kB` : `${n} B`);
+  const isPicture = (file) => /^image\//.test(file.kind ?? file.type ?? "");
+
+  /**
+   * The files that wait to go with what is being written: chips over the box `box`, and the ways they come in.
+   * `take()` empties the tray and gives them for `ask` once all are sent, or throws in words for a person, and
+   * `back(files)` puts them there again if they were not asked with after all.
+   */
+  function tray({ holder, button, picker, box, error }) {
+    const held = []; // { file, name, size, state: "going" | "there" | "failed", why, far, given, picture, sending }
+    const complain = (words) => { error.textContent = words; error.hidden = false; };
+    function drawTray() {
+      holder.hidden = held.length === 0;
+      holder.replaceChildren(...held.map((one) => el("li", { class: "chip", "data-state": one.state },
+        one.picture ? el("img", { src: one.picture, alt: "" }) : el("span", { class: "kind", "aria-hidden": "true" }, ending(one.name)),
+        el("span", { class: "words" }, el("span", { class: "name", title: one.name }, one.name),
+          el("span", { class: "sub", role: one.state === "failed" ? "alert" : null }, one.state === "failed" ? one.why : one.state === "going" ? `Sending${one.far > 0 ? ` ${Math.round(one.far * 100)}%` : "…"}` : sized(one.given.size))),
+        one.state === "failed" && !one.final && el("button", { type: "button", class: "plain", onclick: () => send(one) }, "Try again"),
+        el("button", { type: "button", class: "plain", "aria-label": `Take off ${one.name}`, onclick: () => takeOff(one) }, "✕"))));
+    }
+    function forget(one) {
+      if (one.picture) URL.revokeObjectURL(one.picture);
+      one.picture = null;
+    }
+    function takeOff(one) {
+      const i = held.indexOf(one);
+      if (i < 0) return;
+      held.splice(i, 1);
+      forget(one);
+      error.hidden = true;
+      if (one.given) molten.agent.detach(one.given.id).catch(() => {});
+      drawTray();
+      box.focus();
+    }
+    function send(one) {
+      Object.assign(one, { state: "going", why: "", far: 0 });
+      one.sending = molten.agent.attach(one.file, { name: one.name, onProgress: (sent, of) => { one.far = of > 0 ? sent / of : 0; if (held.includes(one)) drawTray(); } }).then((given) => {
+        Object.assign(one, { state: "there", given });
+        if (!held.includes(one)) molten.agent.detach(given.id).catch(() => {});
+      }, (no) => {
+        Object.assign(one, { state: "failed", why: no?.why ?? "It could not be sent.", final: no?.code === "too_large" });
+      }).then(() => { if (held.includes(one)) drawTray(); });
+      drawTray();
+    }
+    function add(files) {
+      if (box.closest("[hidden]")) return;
+      error.hidden = true;
+      for (const file of files) {
+        if (held.length >= LIMITS.most) { complain(`Up to ${LIMITS.most} files go with one question.`); break; }
+        const one = { file, name: file.name || "file", size: file.size, picture: isPicture(file) ? URL.createObjectURL(file) : null };
+        held.push(one);
+        send(one);
+      }
+      drawTray();
+    }
+    if (canAttach) {
+      button.hidden = false;
+      button.onclick = () => picker.click();
+      picker.onchange = () => { add([...picker.files]); picker.value = ""; box.focus(); };
+      box.addEventListener("paste", (event) => {
+        const files = [...(event.clipboardData?.files ?? [])];
+        // Something copied out of a table or a text comes with a picture of itself: it is the text that is meant.
+        if (files.length === 0 || event.clipboardData.getData("text/plain")) return;
+        event.preventDefault();
+        add(files);
+      });
+      molten.onDrop?.((items) => add(items.map((item) => item.file)), { onOver: (over) => document.body.toggleAttribute("data-over", over) });
+    }
+    return {
+      any: () => held.length > 0,
+      async take() {
+        await Promise.all(held.map((one) => one.sending));
+        const failed = held.find((one) => one.state === "failed");
+        if (failed) throw { why: `"${failed.name}" was not sent. ${failed.final ? "Take it off" : "Try it again, or take it off"}, and ask then.` };
+        if (held.reduce((sum, one) => sum + one.given.size, 0) > LIMITS.together) throw { why: `The files of one question have up to ${sized(LIMITS.together)} together, and these have more. Take one off.` };
+        const taken = held.splice(0);
+        taken.forEach(forget);
+        drawTray();
+        return taken;
+      },
+      back(taken) {
+        for (const one of taken) one.picture = isPicture(one.file) ? URL.createObjectURL(one.file) : null;
+        held.unshift(...taken);
+        drawTray();
+      },
+    };
+  }
+  const ending = (name) => (/\.([a-z0-9]{1,5})$/i.exec(name)?.[1] ?? "file").toUpperCase();
+
+  // The bytes of what was attached, fetched once however often it is shown.
+  const fetched = new Map(); // attachment id -> Promise<Blob>
+  function bytesOf(file) {
+    if (!fetched.has(file.id)) {
+      const coming = molten.agent.file(file);
+      fetched.set(file.id, coming);
+      coming.catch(() => fetched.delete(file.id));
+    }
+    return fetched.get(file.id);
+  }
+  const nearby = new IntersectionObserver((entries) => {
+    for (const { isIntersecting, target } of entries) {
+      if (!isIntersecting) continue;
+      nearby.unobserve(target);
+      bytesOf(target.file).then((blob) => {
+        const picture = el("img", { alt: "", src: URL.createObjectURL(blob) });
+        picture.addEventListener("load", () => URL.revokeObjectURL(picture.src));
+        picture.addEventListener("error", () => picture.replaceWith(target));
+        target.replaceWith(picture);
+      }, () => {});
+    }
+  }, { rootMargin: "300px 0px" });
+
+  /** A file of a question that was asked, which opens on a press. */
+  function chip(file, thread) {
+    const mark = el("span", { class: "kind", "aria-hidden": "true" }, file.app ? appTitle(file.app) : ending(file.name));
+    if (!file.app && isPicture(file)) {
+      mark.file = file;
+      nearby.observe(mark);
+    }
+    return el("li", null, el("button", { type: "button", class: "chip", "data-file": file.id, onclick: () => openFile(file, thread) }, mark,
+      el("span", { class: "words" }, el("span", { class: "name", title: file.name }, file.name), file.size > 0 && el("span", { class: "sub" }, sized(file.size)))));
+  }
+  /** Show a file: one of an app's in that app, and one that was attached over this page. The strip has no room and goes to the conversation. */
+  function openFile(file, thread) {
+    if (file.app) return void molten.navigate({ app: file.app, at: file.thing === "File" ? `file:${file.id}` : file.id }).catch(() => {});
+    if (asking) return void molten.navigate({ app: me.app, page: undefined, at: thread }).catch(() => {});
+    const view = $("viewer");
+    const inside = $("viewer-inside");
+    const save = $("viewer-save");
+    $("viewer-name").textContent = file.name;
+    save.disabled = true;
+    inside.replaceChildren(el("p", { class: "quiet" }, "Fetching it…"));
+    view.showModal();
+    const showing = (view.showing = {});
+    const addresses = [];
+    const address = (blob) => { const made = URL.createObjectURL(blob); addresses.push(made); return made; };
+    view.onclose = () => { view.showing = null; inside.replaceChildren(); addresses.forEach((one) => URL.revokeObjectURL(one)); };
+    bytesOf(file).then(async (blob) => {
+      const drawn = await drawFile(file, blob, address);
+      if (view.showing !== showing) return;
+      save.disabled = false;
+      save.onclick = () => molten.save({ name: file.name, data: blob }).catch(() => {});
+      inside.replaceChildren(drawn);
+    }).catch((error) => { if (view.showing === showing) inside.replaceChildren(el("p", { class: "error", role: "alert" }, error?.why ?? "It could not be opened.")); });
+  }
+  async function drawFile(file, blob, address) {
+    const none = (words) => el("p", { class: "quiet" }, words);
+    if (isPicture(file)) {
+      const holder = el("div", null, el("img", { alt: file.name, src: address(blob), onerror: () => holder.replaceChildren(none("This browser cannot show this picture. Download it instead.")) }));
+      return holder;
+    }
+    // A browser shows no PDF inside a sandboxed frame, so it has a tab of its own.
+    if (file.kind === "application/pdf") return el("button", { type: "button", class: "primary", onclick: () => window.open(address(blob), "_blank") }, "Open in a new tab");
+    try {
+      const text = new TextDecoder("utf-8", { fatal: true }).decode(await blob.arrayBuffer());
+      if (!text.includes("\0")) return el("pre", null, text.length > 200_000 ? `${text.slice(0, 200_000)}\n…` : text);
+    } catch { /* it is no text */ }
+    return none("There is no preview of this kind of file. Download it to look at it.");
+  }
 
   // ---- One exchange, kept in step with its run
   const tokens = (n) => (n >= 10_000 ? `${Math.round(n / 1000)}k` : n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n));
@@ -859,7 +1064,7 @@ const Rich = (() => {
   const DID = { construct_app: "Built", evolve_app: "Changed", set_app_interface: "Wrote a page of", use_app: "Used", inspect_app: "Read", app_history: "Read the history of", delete_app: "Removed", set_app_hook: "Set up" };
   const ALONE = { find_app: "Looked at the forge's apps", construction_manual: "Read how apps are built", whoami: "Checked who is asking" };
   // What it only read is, like what it said on its way, there while it works and behind "How it got there" after.
-  const READS = new Set(["inspect_app", "find_app", "construction_manual", "whoami", "app_history"]);
+  const READS = new Set(["inspect_app", "find_app", "construction_manual", "whoami", "app_history", "read_file"]);
   /** Why a step did not go through, as one sentence: what the node said, without the body it came in. */
   function reason(said) {
     const text = String(said ?? "").trim();
@@ -873,6 +1078,7 @@ const Rich = (() => {
   }
   function did(step) {
     const app = step.app ? appTitle(step.app) : "";
+    if (step.tool === "read_file" && step.outcome === "ok") return `Read ${step.said}`;
     if (step.outcome === "ok") return ALONE[step.tool] ?? (DID[step.tool] ? `${DID[step.tool]}${app ? ` ${app}` : ""}` : `${worded(step.tool)}${app ? ` in ${app}` : ""}`);
     // A step that was refused or failed is its reason and nothing else.
     const why = reason(step.said);
@@ -894,7 +1100,7 @@ const Rich = (() => {
     if (!session || !mayAsk(session)) throw { why: "This conversation is no longer one you may ask in." };
     // Going on again after a turn of the agent's own is this person's word, so it says what they want.
     if (isOwn(run)) return void await ask(`Go on: ${run.fields.text}`, session, { wide: !!run.fields.wide && !!status.wide });
-    await ask(run.fields.text, session, { wide: !!run.fields.wide && !!status.wide, whole: run.fields.brief ?? "" });
+    await ask(run.fields.text, session, { wide: !!run.fields.wide && !!status.wide, whole: run.fields.brief ?? "", files: run.fields.files ?? [] });
   }
   function turn(run) {
     const md = el("div", { class: "md" });
@@ -924,7 +1130,7 @@ const Rich = (() => {
     const copy = el("button", { type: "button", onclick: () => molten.copy(node.run.fields.reply ?? "").then(() => { copy.textContent = "Copied"; setTimeout(() => { copy.textContent = "Copy"; }, 1500); }, () => {}) }, "Copy");
     const who = el("span", { class: "who" });
     const at = el("span", { class: "at" });
-    const node = el("article", { class: "turn", "data-run": run.id, "data-own": isOwn(run) }, el("div", { class: "asked" }, el("span", { class: "by" }, who, at), el("div", { class: "text" }, run.fields.text)), answer);
+    const node = el("article", { class: "turn", "data-run": run.id, "data-own": isOwn(run) }, el("div", { class: "asked" }, el("span", { class: "by" }, who, at), el("div", { class: "text" }, run.fields.text), run.fields.files?.length > 0 && el("ul", { class: "files", "aria-label": "Files that came with this" }, run.fields.files.map((file) => chip(file, run.fields.thread)))), answer);
     let drawn = null;
     // How long it has been going, and how long it took. A page that saw it end knows. Otherwise it is from when the
     // run last changed, which is its end unless who reads it changed since: so only for a run nobody else reads,
@@ -1129,18 +1335,28 @@ const Rich = (() => {
     new ResizeObserver(size).observe(document.documentElement);
     size();
 
+    const handed = tray({ holder: $("strip-files"), button: $("strip-attach"), picker: $("strip-picker"), box: form.text, error: $("strip-error") });
+    let sending = false;
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
-      const text = form.text.value.trim();
-      if (!text) return;
+      let text = form.text.value.trim();
+      if (sending) return;
+      if (!text) return void (handed.any() && say($("strip-error"), { why: "Say what is to be done with it." }));
       $("strip-error").hidden = true;
-      form.text.value = "";
+      let taken = [];
       try {
+        // More may be written while the last of a file is on its way.
+        if (handed.any()) {
+          sending = true;
+          taken = await handed.take().finally(() => { sending = false; });
+          text = form.text.value.trim() || text;
+        }
+        form.text.value = "";
         // Where the person is when they ask is what "this" and "here" mean to them.
         const at = await molten.looking().catch(() => null);
         // Asking is not going elsewhere: the answer stays open where it was asked.
         if (at) place = placeOf(at);
-        const where = at?.app ? `The person is looking at the app \`${at.app}\`${at.page ? `, its page \`${at.page}\`` : ""}. "This" and "here" mean that app unless they say otherwise.` : "The person is on the forge's home screen, which lists its apps and their widgets.";
+        const where = at?.app ? `The person is looking at the app \`${at.app}\`${at.page ? `, its page \`${at.page}\`` : ""}${at.at ? `, at \`${at.at.replace(/[`\s]+/g, " ")}\`${/^file:/.test(at.at) ? `, which is a file: read_file has it as \`${at.app}/File/${at.at.slice(5).replace(/[^A-Za-z0-9_.~-]/g, "")}\`` : ", which is most often a record's id"}` : ""}. "This" and "here" mean that app unless they say otherwise.` : "The person is on the forge's home screen, which lists its apps and their widgets.";
         // From here a person goes on in the conversation of their own that they were just in, if nobody else reads
         // it: what they ask at the foot of some screen is not for whoever an older conversation was shared with.
         // Otherwise it is a new one. Never one that somebody else pays for.
@@ -1154,12 +1370,13 @@ const Rich = (() => {
         const ahead = goesOn ? runsOf(goesOn).filter(going) : [];
         if (ahead.length === 0) before.clear();
         for (const r of ahead) before.add(r.id);
-        const asked = await ask(text, goesOn, { wide: status.wide, brief: where });
+        const asked = await ask(text, goesOn, { wide: status.wide, brief: where, files: taken.map((one) => one.given) });
         shownRun = asked.run;
         remember();
         draw();
       } catch (error) {
-        form.text.value = text;
+        form.text.value ||= text;
+        handed.back(taken);
         say($("strip-error"), error);
       }
     });
@@ -1402,15 +1619,26 @@ const Rich = (() => {
       $("compose").requestSubmit();
     }
   });
+  const handed = tray({ holder: $("files"), button: $("attach"), picker: $("picker"), box, error: $("error") });
+  let sending = false;
   $("compose").addEventListener("submit", async (event) => {
     event.preventDefault();
-    const text = box.value.trim();
-    if (!text) return;
+    let text = box.value.trim();
+    if (sending) return;
+    if (!text) return void (handed.any() && say($("error"), { why: "Say what is to be done with it." }));
     $("error").hidden = true;
-    box.value = "";
-    fit();
     if (!mayAsk(session())) return;
+    const where = session();
+    let taken = [];
     try {
+      // More may be written while the last of a file is on its way.
+      if (handed.any()) {
+        sending = true;
+        taken = await handed.take().finally(() => { sending = false; });
+        text = box.value.trim() || text;
+      }
+      box.value = "";
+      fit();
       // Without a model of the viewer's a run of theirs only fails. What they wrote stays in the box, and the
       // line that says how to get one is what answers. It is asked first: one may have come since.
       if (mine(session()) || !session()) {
@@ -1418,6 +1646,7 @@ const Rich = (() => {
         if (!usable()) {
           box.value = text;
           fit();
+          handed.back(taken);
           $("no-provider").removeAttribute("data-nudge");
           void $("no-provider").offsetWidth;
           $("no-provider").setAttribute("data-nudge", "");
@@ -1426,15 +1655,16 @@ const Rich = (() => {
         }
       }
       const wide = $("wide").checked && !!status.wide;
-      const asked = await ask(text, session(), { wide });
+      const asked = await ask(text, where, { wide, files: taken.map((one) => one.given) });
       current = asked.id;
       picked = true;
       place(current);
       draw();
       $("scroll").scrollTop = $("scroll").scrollHeight;
     } catch (error) {
-      box.value = text;
+      box.value ||= text;
       fit();
+      handed.back(taken);
       say($("error"), error);
     }
   });

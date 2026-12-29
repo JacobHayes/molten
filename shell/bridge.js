@@ -42,6 +42,36 @@
 (function () {
   "use strict";
 
+  /** What a model takes of one picture: so many bytes, and so many pixels on its longer side. */
+  const PICTURE = { bytes: 3_900_000, side: 7900, made: 2576 };
+
+  /** A picture that is more than a model takes, drawn smaller as a JPEG. Anything else, and one that this browser cannot draw, as it is. */
+  async function smaller(file, name) {
+    const same = { data: file, name };
+    if (!(file instanceof Blob) || typeof createImageBitmap !== "function") return same;
+    const odd = /^image\/(heic|heif|avif|bmp|tiff)/i.test(file.type) || /\.(heic|heif|avif|bmp|tiff?)$/i.test(name);
+    if (!odd && !/^image\/(png|jpeg|webp)$/i.test(file.type)) return same;
+    let picture;
+    try { picture = await createImageBitmap(file); } catch { return same; }
+    try {
+      const long = Math.max(picture.width, picture.height);
+      if (!odd && file.size <= PICTURE.bytes && long <= PICTURE.side) return same;
+      const by = Math.min(1, PICTURE.made / long);
+      const canvas = Object.assign(document.createElement("canvas"), { width: Math.max(1, Math.round(picture.width * by)), height: Math.max(1, Math.round(picture.height * by)) });
+      const pen = canvas.getContext("2d");
+      // What is see-through would come out black in a JPEG.
+      pen.fillStyle = "#fff";
+      pen.fillRect(0, 0, canvas.width, canvas.height);
+      pen.drawImage(picture, 0, 0, canvas.width, canvas.height);
+      const data = await new Promise((done) => canvas.toBlob(done, "image/jpeg", 0.88));
+      return data ? { data, name: `${name.replace(/\.[a-z0-9]{1,5}$/i, "")}.jpg` } : same;
+    } catch {
+      return same;
+    } finally {
+      picture.close();
+    }
+  }
+
   function randomId() {
     const bytes = crypto.getRandomValues(new Uint8Array(16));
     return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
@@ -291,8 +321,36 @@
          * an agent that works in every app of the forge, which an admin has to have let this app have; without it
          * the agent works in this app alone. `brief` tells the model about its task. Answers with the run as it was
          * made. A run is read by whoever asked it, and by the people its thread is shared with if it is a kept one.
+         * `files` go to the model with the question, up to `fileLimits.most`: what `attach` answered with, or
+         * `{ thing, id, name, kind }` for the file that a record of this app keeps (with `app`, one of another app that
+         * the agent reaches). The run has them as `fields.files`.
          */
-        run: ({ text, thread, wide = false, brief = "", id = randomId() }) => transport.call("agent.run", { id, text, thread, wide, brief }),
+        run: ({ text, thread, wide = false, brief = "", files = [], id = randomId() }) => transport.call("agent.run", { id, text, thread, wide, brief, files }),
+        /**
+         * Send a File or a Blob that is to go with a question, and have `{ id, name, kind, size }` for `files` of `run`.
+         * `onProgress(sent, of)` hears the bytes go. A picture that is too large for a model is made smaller first.
+         * The people the thread is shared with can open it once it was asked with. One that is never asked with goes by
+         * itself after a day, or at once with `detach(id)`. Rejects as `upload` does.
+         */
+        async attach(file, { name = file?.name, onProgress } = {}) {
+          const { data, name: called } = await smaller(file, String(name || "file"));
+          if (data.size > 8 * 1024 * 1024) throw { status: 413, code: "too_large", why: `"${called}" has ${(data.size / 1024 / 1024).toFixed(1)} MB. A file has 8 MB at most.` };
+          const sub = onProgress ? `u${++count}` : null;
+          if (sub) handlers.set(sub, (event) => onProgress(event.sent, event.of));
+          try {
+            return await transport.call("agent.attach", { id: randomId(), name: called, kind: data.type || "", data, sub });
+          } finally {
+            if (sub) handlers.delete(sub);
+          }
+        },
+        detach: (id) => transport.call("agent.detach", { id }),
+        /** The bytes of an attached file as a Blob, by its entry in a run's `files`, for whoever reads the run. */
+        async file({ id, kind }) {
+          const blob = await transport.call("agent.file", { id });
+          return new Blob([blob], { type: String(kind ?? "") });
+        },
+        /** The most files that go with one question, and the most bytes of them all together. One has `fileLimit` at most. */
+        fileLimits: { most: 10, together: 24 * 1024 * 1024 },
         /**
          * This app's runs that the viewer may read, in one thread or in all with `null`, now and on each change,
          * oldest first: `[{ id, fields: { status, asker, thread, text, reply, steps, model, tokens_in, ... } }]`.
@@ -643,8 +701,8 @@
       kept: () => transport.call("kept", {}),
 
       /**
-       * Which app and page of the forge the person has open, as `{ app, page, screen }`: for what fills the ask
-       * slot. `screen` is "" with an app open, and else which of the shell's own screens it is: "home", "settings"
+       * Which app and page of the forge the person has open, as `{ app, page, at, screen }`: for what fills the ask
+       * slot. `at` is the place in the app that the address has, such as a record's id, or "". `screen` is "" with an app open, and else which of the shell's own screens it is: "home", "settings"
        * or "manage".
        */
       looking: () => transport.call("looking", {}),

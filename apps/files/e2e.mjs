@@ -756,10 +756,10 @@ try {
     const files = [join(dropDir, "Camp"), join(dropDir, "loose.txt")];
     const drag = (type, at = { x, y }) => line.send("Input.dispatchDragEvent", { type, ...at, data: { items: [], files, dragOperationsMask: 1 } });
     await drag("dragEnter", { x, y: 10 });
-    await eli.locator("[data-drop-sheet]").waitFor({ state: "attached" });
+    await eli.locator("main.stage [data-drop-sheet]").waitFor({ state: "attached" });
     await drag("dragOver");
     await drag("drop");
-    await eli.locator("[data-drop-sheet]").waitFor({ state: "detached" });
+    await eli.locator("main.stage [data-drop-sheet]").waitFor({ state: "detached" });
   } catch (error) {
     rmSync(dropDir, { recursive: true, force: true });
     throw error;

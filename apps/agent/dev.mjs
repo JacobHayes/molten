@@ -47,10 +47,11 @@ const free = (port) => new Promise((done) => {
  * person over the node's API, links for a browser, and `stop`, which also takes the data away.
  *
  * `harness` is the module that stands in for a model, or "none" for no runner. `chores` adds the Chores app, for
- * an agent to act in, and `palette` the Palette app, which has a page and no widget. `connected` gives Ada a
+ * an agent to act in, `palette` the Palette app, which has a page and no widget, and `files`
+ * the Files app. `connected` gives Ada a
  * provider connection.
  */
-export async function raise({ port = Number(process.env.MOLTEN_PORT ?? 18060), harness = join(here, "dev-harness.mjs"), chores = false, palette = false, connected = true } = {}) {
+export async function raise({ port = Number(process.env.MOLTEN_PORT ?? 18060), harness = join(here, "dev-harness.mjs"), chores = false, palette = false, files = false, connected = true } = {}) {
   for (let p = port; p < port + 4; p++) if (!(await free(p))) throw new Error(`port ${p} is in use`);
   const dir = mkdtempSync(join(tmpdir(), "molten-agent-"));
   const stack = await startStack({ dataDir: dir, port, harness });
@@ -81,18 +82,18 @@ export async function raise({ port = Number(process.env.MOLTEN_PORT ?? 18060), h
     await until("the owner's grant", async () => (await move(person(ada), "Forge", "home", "found", { title: "Home", name: "Ada" })).http === 200);
 
     await until("the steward giving the forge its Agent app", async () => (await read(person(ada), "Forge", "home")).fields?.slots?.[manifest.fills.slot] === `agent/${manifest.fills.page}`, 60_000);
-    for (const template of [...(palette ? ["palette"] : []), ...(chores ? ["chores"] : [])]) {
+    for (const template of [...(palette ? ["palette"] : []), ...(chores ? ["chores"] : []), ...(files ? ["files"] : [])]) {
       await until(`the catalog listing ${template}`, async () => (await read(person(ada), "Template", template)).http === 200);
       fine(await move(person(ada), "Forge", "home", "install", { template, wide: false }), `asking for ${template}`);
       await until(`${template} coming into the forge`, async () => (await ask(person(ada), "GET", "surfaces", undefined, template)).http === 200);
     }
 
     /** A provider connection of somebody's own, with its secret sealed as a browser seals it. The stand-in model says the secret when it is asked who pays. */
-    async function connect(subject, { id = `k-${code()}`, secret = "a-secret", title = "Stub One" } = {}) {
+    async function connect(subject, { id = `k-${code()}`, secret = "a-secret", title = "Stub One", baseUrl = "https://example.com/v1" } = {}) {
       const who = person(subject);
       const service = await until("the runner saying what it offers", async () => (await read(who, "Service", "runner")).fields?.sealing_key && (await read(who, "Service", "runner")).fields);
       const sealed = await seal(JSON.parse(service.sealing_key), secret, id);
-      fine(await move(who, "Connection", id, "add", { forge: "home", title, settings: JSON.stringify({ api: "openai-completions", baseUrl: "https://example.com/v1", model: "stub-1" }), sealed }), "the connection");
+      fine(await move(who, "Connection", id, "add", { forge: "home", title, settings: JSON.stringify({ api: "openai-completions", baseUrl, model: "stub-1" }), sealed }), "the connection");
       return id;
     }
     if (connected && harness !== "none") await connect(ada);

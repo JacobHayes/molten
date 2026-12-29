@@ -512,3 +512,42 @@ test("feedback is read by its author, the install's owner and the forge's admins
   await move(steward(), "Feedback", "f1", "take", { readers: [], molten: "", kernel: "" });
   assert.equal((await read(eve, "Feedback", "f1")).http, 403, "whoever is no admin any more reads it no more");
 });
+
+/** Attach a file as a page does: the node gives an address for it, and the bytes go there. */
+async function attach(token, id, bytes, input = {}) {
+  const path = `Attachment('${id}')/$value`;
+  const pass = await ask(token, "POST", path, { input: { forge: "home", app: "agent", name: "notes.txt", kind: "text/plain", ...input } });
+  assert.equal(pass.http, 200, JSON.stringify(pass));
+  const answer = await fetch(`${stack.url.node}${OWN_AT_NODE}/${path}`, { method: "PUT", headers: { Authorization: pass.headers.authorization, "Idempotency-Key": pass.headers["idempotency-key"], "Content-Type": "application/octet-stream" }, body: bytes });
+  return answer.status;
+}
+const bytesOf = (token, id) => fetch(`${stack.url.node}${OWN_AT_NODE}/Attachment('${id}')/$value`, { headers: { Authorization: `Bearer ${token}` } });
+
+test("an attached file is read by whoever attached it, and by others only once the runner shows them its conversation", async () => {
+  assert.equal(await attach(ada, "a1", "one two"), 200);
+  assert.equal(await (await bytesOf(ada, "a1")).text(), "one two");
+  assert.notEqual((await bytesOf(bob, "a1")).status, 200);
+  assert.notEqual((await move(bob, "Attachment", "a1", "keep", { thread: "t", readers: ["p-bob"] })).http, 200, "nobody lets themselves in");
+  assert.equal((await move(runner(), "Attachment", "a1", "keep", { thread: "t", readers: ["p-bob"] })).http, 200);
+  assert.equal(await (await bytesOf(bob, "a1")).text(), "one two");
+  assert.notEqual((await bytesOf(cat, "a1")).status, 200);
+  await refused(move(runner(), "Attachment", "a1", "keep", { thread: "another", readers: ["p-cat"] }), runner(), "Attachment", "a1");
+  await refused(move(ada, "Attachment", "a1", "drop"), runner(), "Attachment", "a1");
+  assert.equal((await move(runner(), "Attachment", "a1", "keep", { thread: "t", readers: [] })).http, 200);
+  assert.notEqual((await bytesOf(bob, "a1")).status, 200, "whoever is taken off the conversation reads it no more");
+});
+
+test("a file that was taken off again before it was asked with is gone, and a run says which files it was handed", async () => {
+  assert.equal(await attach(ada, "a2", "never mind"), 200);
+  assert.notEqual((await move(bob, "Attachment", "a2", "drop")).http, 200);
+  assert.equal((await move(ada, "Attachment", "a2", "drop")).http, 200);
+  assert.notEqual((await bytesOf(ada, "a2")).status, 200);
+
+  const file = { app: "", thing: "", id: "a1", name: "notes.txt", kind: "text/plain", size: 7 };
+  const input = { forge: "home", app: "agent", thread: "t", wide: false, text: "Read it", brief: "" };
+  assert.equal((await move(ada, "Run", "with-file", "ask", { ...input, files: [file] })).http, 200);
+  assert.deepEqual((await read(ada, "Run", "with-file")).fields.files, [file]);
+  assert.equal((await move(ada, "Run", "without", "ask", input)).http, 200);
+  assert.deepEqual((await read(ada, "Run", "without")).fields.files, []);
+  assert.notEqual((await move(ada, "Run", "too-many", "ask", { ...input, files: Array(11).fill(file) })).http, 200);
+});

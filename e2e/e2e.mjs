@@ -701,10 +701,10 @@ try {
   await ada.locator('[data-slot-pick="ask"]').selectOption(`helper/ask`);
   await ada.locator(`[data-slot-ask="helper"]`).waitFor();
   assert.match(await (await ask(ada, "Who pays?")).innerText(), /stub-2/, "whatever fills the slot asks for runs the same way");
-  assert.deepEqual(JSON.parse(await asking(ada).locator("body").getAttribute("data-looking")), { app: null, page: null, screen: "manage" });
+  assert.deepEqual(JSON.parse(await asking(ada).locator("body").getAttribute("data-looking")), { app: null, page: null, at: "", screen: "manage" });
   await openApp(ada);
   await ask(ada, "Who pays?");
-  assert.deepEqual(JSON.parse(await asking(ada).locator("body").getAttribute("data-looking")), { app: "chores", page: null, screen: "" }, "the page in the slot is told what the person has open");
+  assert.deepEqual(JSON.parse(await asking(ada).locator("body").getAttribute("data-looking")), { app: "chores", page: null, at: "", screen: "" }, "the page in the slot is told what the person has open");
   // A page in the ask slot that asks for no height takes no room at all, and is back when it asks for some.
   const strip = ada.locator("[data-slot-ask]");
   const inStrip = await frameOf(ada, "[data-slot-ask] iframe");
@@ -928,7 +928,7 @@ try {
   await called(inChores, "return molten.keep(null);");
 
   const strip = await frameOf(ada, "[data-slot-ask] iframe");
-  assert.deepEqual((await called(strip, "return molten.looking();")).value, { app: "chores", page: null, screen: "" });
+  assert.deepEqual((await called(strip, "return molten.looking();")).value, { app: "chores", page: null, at: "", screen: "" });
   await open(ada, "settings");
   assert.equal((await called(await frameOf(ada, "[data-slot-ask] iframe"), "return molten.looking();")).value.screen, "settings", "what fills the ask slot hears which of the shell's own screens is open");
   await open(ada);
@@ -1036,7 +1036,7 @@ try {
       const had = await (await stage(ada)).evaluate(() => window.drops.length);
       // The drag comes in over the bar, which is the shell's own, and goes on over the page.
       await drag("dragEnter", files, { x, y: 10 });
-      await ada.locator("[data-drop-sheet]").waitFor({ state: "attached" });
+      await ada.locator("main.stage [data-drop-sheet]").waitFor({ state: "attached" });
       await drag("dragOver", files);
       await drag("drop", files);
       return until("the page is handed what was dropped", async () => (await stage(ada)).evaluate((n) => window.drops[n], had));
@@ -1044,13 +1044,13 @@ try {
     const first = await drop([join(dropDir, "trip"), join(dropDir, "loose.txt")]);
     assert.deepEqual(first.files.sort(), [["loose.txt", "loose"], ["trip/photos/quay.txt", "quay"], ["trip/plan.txt", "ferry at nine"]], "each file comes with the folders it was in, and its bytes");
     assert.ok(first.folders.some((f) => f.join("/") === "trip/photos/empty") && !first.cut, "a folder with nothing in it is said too");
-    assert.equal(await ada.locator("[data-drop-sheet]").count(), 0, "and nothing lies over the page once the drop is done");
+    assert.equal(await ada.locator("main.stage [data-drop-sheet]").count(), 0, "and nothing lies over the page once the drop is done");
     assert.ok((await (await stage(ada)).evaluate(() => window.overs)).includes(true), "the page hears the drag come over it");
     // A drag that comes in over the page itself is the frame's to hear: its bridge says so, and the sheet is there.
     await (await stage(ada)).evaluate(() => { const carried = new DataTransfer(); carried.items.add(new File(["x"], "x.txt")); document.dispatchEvent(new DragEvent("dragenter", { dataTransfer: carried, bubbles: true })); });
-    await ada.locator("[data-drop-sheet]").waitFor({ state: "attached" });
+    await ada.locator("main.stage [data-drop-sheet]").waitFor({ state: "attached" });
     await ada.mouse.move(x, y);
-    await ada.locator("[data-drop-sheet]").waitFor({ state: "detached" });
+    await ada.locator("main.stage [data-drop-sheet]").waitFor({ state: "detached" });
     const second = await drop([join(dropDir, "many")]);
     assert.ok(second.cut && second.files.length === 500, "a drop of more files than a page is handed says that it was cut");
     await line.detach();

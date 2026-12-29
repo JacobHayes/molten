@@ -166,6 +166,7 @@ A picture or a file in a record:
   ```
 
   Keep that address while `photo.hash` stays the same. If the move that takes the `Blob` is the one that makes the record (`pub fn add(photo: Blob, name: String) -> Recipe`), send its other inputs along and a new id: `molten.upload("Recipe", molten.newId(), file, { input: { name }, onProgress: (sent, of) => {} })`.
+- An agent reads such a file with `read_file`, and a page hands it to a model with `molten.agent.run({ text, thread, files: [{ thing: "Recipe", id: row.id }] })`.
 
 Having a model judge something:
 

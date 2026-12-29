@@ -1,6 +1,6 @@
 // Model runs from asking to answer, on a real node, gateway and steward, with a harness that stands in for a model.
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -8,6 +8,7 @@ import { after, before, test } from "node:test";
 import { SYSTEM, startStack } from "../scripts/dev.mjs";
 import { atNode } from "../system/address.mjs";
 import { pick, reachable } from "./connections.mjs";
+import { aPdf, aPng } from "./harness/testing.mjs";
 import { followJobs } from "./jobs.mjs";
 import { aboutApp, aboutApps, plainly, titleOf } from "./runner.mjs";
 import { seal, sealingKey } from "./sealing.mjs";
@@ -475,4 +476,78 @@ test("what is sealed opens only with the runner's key and for the connection it 
   assert.throws(() => key.unseal(sealed, "conn-2"));
   assert.throws(() => sealingKey(join(dir, "another.key")).unseal(sealed, "conn-1"));
   assert.equal(key.unseal("", "conn-1"), "");
+});
+
+/** Put a file in as a page does, and answer with its id: the node gives an address for it, and the bytes go there. */
+async function put(who, record, input, bytes, app = SYSTEM) {
+  const id = code();
+  const path = `${record}('${id}')/$value`;
+  const pass = await ask(who, "POST", path, { input }, app);
+  assert.equal(pass.http, 200, JSON.stringify(pass));
+  const answer = await fetch(`${stack.url.node}${atNode("home", app)}/${path}`, { method: "PUT", headers: { Authorization: pass.headers.authorization, "Idempotency-Key": pass.headers["idempotency-key"], "Content-Type": "application/octet-stream" }, body: bytes });
+  assert.equal(answer.status, 200);
+  return id;
+}
+/** Attach a file to what somebody is about to ask from Chores, and answer with what the run says of it. */
+async function attach(who, name, bytes, kind = "text/plain") {
+  return { app: "", thing: "", id: await put(who, "Attachment", { forge: "home", app: "chores", name, kind }, bytes), name, kind, size: bytes.length };
+}
+const attachmentAs = async (who, { id }) => { const answer = await fetch(`${stack.url.node}${atNode("home", SYSTEM)}/Attachment('${id}')/$value`, { headers: { Authorization: `Bearer ${who.own}` } }); return answer.ok ? answer.text() : null; };
+
+test("a model is handed the files that came with a question, and reads them again later in that conversation and in no other", async () => {
+  const list = await attach(ada, "list.txt", Buffer.from("Buy a heron"));
+  const picture = await attach(ada, "hall.png", aPng(), "image/png");
+  const seen = await run(ada, { text: "What came with this?", thread: "with-files", files: [list, picture] });
+  assert.match(seen.reply, /list\.txt: text, 11 bytes, \w+, "Buy a heron"/);
+  assert.ok(seen.reply.includes(`hall.png: image, ${aPng().length} bytes, ${createHash("sha256").update(aPng()).digest("hex").slice(0, 12)}`));
+
+  assert.match((await run(ada, { text: "What did they ask?", thread: "with-files" })).reply, new RegExp(`attachment/${list.id}`), "the model is told what came with an earlier question");
+  const again = await run(ada, { text: `Read the file attachment/${list.id}`, thread: "with-files" });
+  assert.match(again.reply, /Buy a heron/);
+  assert.deepEqual(again.steps.map((s) => [s.tool, s.outcome, s.said]), [["read_file", "ok", "list.txt"]]);
+  const elsewhere = await run(ada, { text: `Read the file attachment/${list.id}`, thread: "another" });
+  assert.equal(elsewhere.steps[0].outcome, "failed");
+  assert.doesNotMatch(elsewhere.reply, /heron/);
+});
+
+test("nobody hands a model a file that somebody else attached", async () => {
+  const hers = await attach(ada, "diary.txt", Buffer.from("Dear diary"));
+  const tried = await run(bob, { text: "What came with this?", wide: false, files: [hers] });
+  assert.equal(tried.status, "Failed");
+  assert.ok(!tried.reply.includes("Dear diary"));
+  assert.equal(await attachmentAs(bob, hers), null);
+});
+
+test("the files of a kept conversation are read by the people who read it, and by them only", async () => {
+  await move(ada, "Thread", "t-files", "open", { forge: "home", app: "chores" });
+  const file = await attach(ada, "plan.txt", Buffer.from("Paint it green"));
+  await run(ada, { text: "What came with this?", thread: "t-files", files: [file] });
+  assert.equal(await attachmentAs(bob, file), null);
+  await move(ada, "Thread", "t-files", "share", { readers: [], askers: ["p-bob"] });
+  await until("Bob being let read the file", async () => (await attachmentAs(bob, file)) === "Paint it green");
+  assert.match((await run(bob, { text: `Read the file attachment/${file.id}`, thread: "t-files", wide: false })).reply, /Paint it green/);
+  const his = await attach(bob, "answer.txt", Buffer.from("Rather blue"));
+  await run(bob, { text: "What came with this?", thread: "t-files", wide: false, files: [his] });
+  assert.equal(await attachmentAs(ada, his), "Rather blue", "whoever keeps the conversation reads what is attached in it");
+  await move(ada, "Thread", "t-files", "share", { readers: [], askers: [] });
+  await until("Bob being let read it no more", async () => (await attachmentAs(bob, file)) === null);
+});
+
+test("an agent reads the files that an app's records keep, where its run reaches that app", async () => {
+  const built = await fetch(`${stack.url.node}/automatons`, { method: "POST", headers: { Authorization: `Bearer ${stack.builderToken("home")}`, "Idempotency-Key": code() }, body: readFileSync(resolve(import.meta.dirname, "../apps/files/files.blood"), "utf8") });
+  assert.equal(built.status, 200);
+  await until("the forge's list reaching Files", async () => (await ask(ada, "POST", "File('note')/App.write", { name: "note.md", folder: "", kind: "text/markdown", text: "Bins on Tuesday" }, "files")).http === 200);
+  const pdf = aPdf(["The boiler is in the cellar"]);
+  const id = await put(ada, "File", { name: "boiler.pdf", folder: "", kind: "application/pdf", size: pdf.length }, pdf, "files");
+  const picture = await put(ada, "File", { name: "hall.png", folder: "", kind: "image/png", size: aPng().length }, aPng(), "files");
+
+  assert.match((await run(ada, { text: "Read the file files/File/note" })).reply, /Bins on Tuesday/);
+  assert.match((await run(ada, { text: `Read the file files/File/${id}` })).reply, /The boiler is in the cellar/);
+  assert.match((await run(ada, { text: `Read the file files/File/${picture}` })).reply, /\[image, image\/png, \d+\]/);
+  assert.match((await run(ada, { text: "What came with this?", files: [{ app: "files", thing: "File", id, name: "boiler.pdf", kind: "application/pdf", size: pdf.length }] })).reply, /boiler\.pdf: pdf/, "a question may point at one as well");
+
+  const narrow = await run(ada, { text: "Read the file files/File/note", wide: false });
+  assert.equal(narrow.steps[0].outcome, "failed");
+  assert.doesNotMatch(narrow.reply, /Bins on Tuesday/);
+  assert.equal((await run(ada, { text: "Read the file files/File/nothing" })).steps[0].outcome, "failed");
 });

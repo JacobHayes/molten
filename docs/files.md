@@ -95,7 +95,9 @@ Files are records, so an agent with the node's tools reads and writes them as wh
   the SHA-256 and the count of what the node keeps. `size` beside it is what whoever sent the file said. A program
   with a token reads the bytes with `GET …/tdata/File('<id>')/$value` and adds a file by asking for an address
   (`POST` on that path with `{ "input": { name, folder, kind, size } }`) and sending the bytes there with `PUT`
-  and the headers it was given. The node's tools for agents send and read no bytes. `bytes` is an optional field,
+  and the headers it was given. The node's tools for agents send and read no bytes, but an agent that answers in
+  Molten has `read_file`, which reads any of these by the ref `files/File/<id>`
+  ([model-runs.md](model-runs.md#files)). `bytes` is an optional field,
   and the tools' `find` can ask for it: the files that have bytes, or that have none.
 - `File.small` is a small picture of a picture: a `data:image/(jpeg|png|webp);base64` address of at most 12,000
   characters that lists show in place of the picture. `File.picture { small }` sets it, by the owner or an editor,

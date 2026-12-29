@@ -1,14 +1,20 @@
 // The OpenAI Responses API, streamed. Nothing is stored with the provider: each request carries the whole turn.
-import { refusal } from "../failure.mjs";
+import { providerName, refusal } from "../failure.mjs";
 import { postForEvents } from "../sse.mjs";
 
 export const defaults = { baseUrl: "https://api.openai.com/v1", headers: (secret) => ({ Authorization: `Bearer ${secret}` }) };
 
+/** The most bytes of one picture and one PDF that go in as they are. A PDF is only sure to be taken by OpenAI itself. */
+export const takes = (baseUrl) => ({ image: 8 * 1024 * 1024, document: providerName(baseUrl) === "OpenAI" ? 20 * 1024 * 1024 : 0 });
+
+const image = (p) => ({ type: "input_image", image_url: `data:${p.mime};base64,${p.data}`, detail: "auto" });
+const partOf = (p) => (p.type === "image" ? image(p) : p.type === "document" ? { type: "input_file", filename: p.name, file_data: `data:${p.mime};base64,${p.data}` } : { type: "input_text", text: p.text });
+
 function toWire(messages) {
   const out = [];
   for (const m of messages) {
-    if (m.role === "tool") out.push({ type: "function_call_output", call_id: m.id, output: m.text });
-    else if (m.role === "user") out.push({ role: "user", content: [{ type: "input_text", text: m.text }] });
+    if (m.role === "tool") out.push({ type: "function_call_output", call_id: m.id, output: m.images?.length ? [{ type: "input_text", text: m.text }, ...m.images.map(image)] : m.text });
+    else if (m.role === "user") out.push({ role: "user", content: (m.parts ?? [{ type: "text", text: m.text }]).map(partOf) });
     else if (m.raw) out.push(...m.raw);
     else if (m.text) out.push({ role: "assistant", content: [{ type: "output_text", text: m.text }] });
   }

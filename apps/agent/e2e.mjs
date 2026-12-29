@@ -89,7 +89,7 @@ try {
 
   await up.connect(up.ada, { secret: "adas-key" });
   await ada.goto(HOME);
-  await strip(ada).locator("#strip-form input").waitFor();
+  await strip(ada).locator("#strip-form input[name=text]").waitFor();
   const slot = ada.locator("[data-slot-ask] > iframe");
   const atHome = (await slot.boundingBox()).height;
   await openAgent(ada);
@@ -279,7 +279,7 @@ try {
   step("what a model says between its tools is shown while it works and kept behind the answer, which is what it said last");
 
   // ---- The strip, on another app's screen and on the home screen
-  await strip(ada).locator("#strip-form input").waitFor();
+  await strip(ada).locator("#strip-form input[name=text]").waitFor();
   const resting = (await slot.boundingBox()).height;
   await strip(ada).getByRole("textbox", { name: "Ask the agent" }).fill("Who pays, slowly?");
   await strip(ada).getByRole("button", { name: "Ask", exact: true }).click();

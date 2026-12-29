@@ -30,6 +30,7 @@ function agentOf(command, comesWith) {
 function claudeCode({ home, executable }) {
   executable ??= agentOf("claude", "@anthropic-ai/claude-agent-sdk");
   return {
+    documents: true,
     command: process.execPath,
     args: adapter("@agentclientprotocol/claude-agent-acp", "claude-agent-acp"),
     env: { ...(home ? { CLAUDE_CONFIG_DIR: home } : {}), ...(executable ? { CLAUDE_CODE_EXECUTABLE: executable } : {}) },

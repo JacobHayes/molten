@@ -493,7 +493,7 @@ function frameContext(forge, app, kind, page) {
     },
     follow: { at: hear("at"), people: hear("people") },
     extra: {
-      looking: () => lookingAt,
+      looking: () => ({ ...lookingAt, at: lookingAt.app ? route().at ?? "" : "" }),
       // The box to write feedback in, over the screen. The keys for it are of the whole screen, and a page that opens
       // it by itself is what it is about.
       "feedback.open": ({ about, keys }) => saying.write(keys ? { near: { app, page } } : { about, from: { app, page, here } }),

@@ -1,6 +1,7 @@
 // Stands in for the harness in the checks, so that a run does the same thing each time. It is a real client of
 // the tools it is given: what it changes is changed, and what is refused is refused by the node. It knows one kind
 // of connection, which calls no provider, and writes its answer in pieces as a model does.
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -18,7 +19,7 @@ export const checkConnection = async (connection) => (connection.secret === "a k
 
 export function createBackend(connection) {
   return {
-    async run({ system = "", prompt, history = [], mcpUrl, signal, onEvent = () => {} }) {
+    async run({ system = "", prompt, files = [], history = [], mcpUrl, signal, onEvent = () => {} }) {
       // In pieces, with a pause, so that whoever watches sees it grow. A run that is stopped says no more.
       const say = async (words) => {
         for (const piece of words.match(/[\s\S]{1,40}/g) ?? []) {
@@ -36,7 +37,7 @@ export function createBackend(connection) {
       }
       let text;
       try {
-        text = await answer({ system, prompt, history, mcpUrl, connection, say, onEvent });
+        text = await answer({ system, prompt, files, history, mcpUrl, connection, say, onEvent });
         await say(text);
       } catch (error) {
         if (!signal?.aborted) throw error;
@@ -62,14 +63,14 @@ const ENDS = [
   [/go on for ever/i, { stopReason: "max_turn_requests", text: "Next I will look at the third of the" }],
 ];
 
-async function answer({ system, prompt, history, mcpUrl, connection, say, onEvent }) {
+async function answer({ system, prompt, files, history, mcpUrl, connection, say, onEvent }) {
   let calls = 0;
   const tool = async (name, args) => {
     // As a harness says it: the text that came before this was said on the way, and is not the answer.
     onEvent({ type: "tool_call", id: `call-${calls + 1}`, title: name, status: "in_progress", input: args });
     const answer = await fetch(mcpUrl, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: ++calls, method: "tools/call", params: { name, arguments: args } }) });
     const { result } = await answer.json();
-    return { ok: !result.isError, text: result.content.map((c) => c.text).join("\n") };
+    return { ok: !result.isError, text: result.content.map((c) => c.text ?? `[${c.type}, ${c.mimeType}, ${c.data?.length}]`).join("\n") };
   };
 
   if (/build .*chores/i.test(prompt)) {
@@ -92,6 +93,10 @@ async function answer({ system, prompt, history, mcpUrl, connection, say, onEven
     if (made.ok && called[2]) await tool("set_app_interface", { app: called[1], files: { "index.html": `<!doctype html><title>${called[2]}</title><h1>${called[2]}</h1>` }, why: "Its page." });
     return made.ok ? `I built ${called[1]}.` : `I could not build it: ${made.text}`;
   }
+  // The files that came with the question, as the runner handed them over, and what `read_file` says of one.
+  if (/what came with this/i.test(prompt)) return files.map((f) => `${f.name}: ${f.sort}, ${f.size} bytes, ${createHash("sha256").update(f.bytes).digest("hex").slice(0, 12)}${f.text ? `, "${f.text.slice(0, 60)}"` : ""}`).join("\n") || "Nothing.";
+  const named = prompt.match(/read the file (\S+)/i);
+  if (named) return (await tool("read_file", { ref: named[1] })).text;
   // What the agent was told about the forge's apps before it used a tool.
   if (/which apps do you know/i.test(prompt)) return system.split("\n").filter((line) => line.startsWith("- `")).join("\n") || "None.";
   const gone = prompt.match(/delete (\w+)/i);

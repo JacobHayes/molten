@@ -129,10 +129,11 @@ for a height again. The Agent app does that while its own screen is open.
 
 A page in the ask slot usually asks for model runs ([model-runs.md](model-runs.md)): `molten.agent.run` and
 `watch` for the conversation, `molten.agent.thread` for a conversation that its owner shares and pays for,
+`molten.agent.attach(file)` for a file that goes with a question,
 `molten.agent.status()` for whether anything would pay for a run, `molten.agent.stop(id)` to end a run that is
 still going (its asker may, and the owner of its thread: the run ends `Failed`),
 `molten.navigate({ settings: true })` to send somebody to connect a model, and `molten.looking()` for what is
-open above it: `{ app, page, screen }`, where `screen` is `""` with an app open and else `"home"`, `"settings"` or
+open above it: `{ app, page, at, screen }`, where `at` is the place that the page says it is at, and `screen` is `""` with an app open and else `"home"`, `"settings"` or
 `"manage"`, so that a strip can keep quiet on the shell's own screens. It gets no more rights than any page: its runs reach beyond its own app only if an
 admin let that app's agent act forge-wide.
 

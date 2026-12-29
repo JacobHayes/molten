@@ -8,6 +8,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { partsOf } from "./files.mjs";
 
 const shim = join(dirname(fileURLToPath(import.meta.url)), "mcp-shim.mjs");
 /** The name Molten's tools go by in every agent. */
@@ -93,6 +94,16 @@ function mcpServer(mcpUrl, http) {
 
 const wordsOf = (content) => (content?.type === "text" ? content.text : "");
 
+/** The most bytes of a picture or a PDF that go to an agent, which makes what is too large for its model smaller itself. */
+const SHOWN_MOST = 8 * 1024 * 1024;
+
+/** One part of a prompt (`files.mjs`) as ACP's content: a PDF is a resource with its bytes in it. */
+function contentOf(part) {
+  if (part.type === "image") return { type: "image", mimeType: part.mime, data: part.data };
+  if (part.type === "document") return { type: "resource", resource: { uri: `attachment:///${encodeURIComponent(part.name)}`, mimeType: part.mime, blob: part.data } };
+  return { type: "text", text: part.text };
+}
+
 /** One `session/update` as the events of this harness. */
 function eventsOf(update) {
   switch (update.sessionUpdate) {
@@ -124,7 +135,8 @@ function reasonOf(error, profile) {
 /**
  * Open a connection and a session as `profile` says. Gives `{ agent, session, init, promptPrefix, close }`.
  * A profile is `{ command, args, env, mcp, signIn, signedIn(status), allowTool(toolCall), prepare({ system, cwd })
- * -> { env, systemDone, cleanup }, sessionParams({ caps }) }`; `agents.mjs` holds them.
+ * -> { env, systemDone, cleanup }, sessionParams({ caps }), documents }`; `documents` is true for an agent that
+ * hands its model a PDF as it is; `agents.mjs` holds them.
  */
 async function open(profile, { system = "", mcpUrl, model, cwd: given, onEvent = () => {}, permit = () => false }) {
   const cwd = given ?? mkdtempSync(join(tmpdir(), "molten-acp-"));
@@ -184,7 +196,7 @@ async function open(profile, { system = "", mcpUrl, model, cwd: given, onEvent =
 }
 
 /** Run one prompt with the agent that `profile` describes. Never throws for what the agent or its model does. */
-export async function runAcp(profile, { system, prompt, history = [], mcpUrl, model, cwd, signal, onEvent = () => {} }) {
+export async function runAcp(profile, { system, prompt, files = [], history = [], mcpUrl, model, cwd, signal, onEvent = () => {} }) {
   let text = "";
   let usage;
   const tell = (event) => {
@@ -222,7 +234,7 @@ export async function runAcp(profile, { system, prompt, history = [], mcpUrl, mo
   } catch (error) {
     return end("error", error.message, error.code);
   }
-  const { agent, session, promptPrefix, close } = opened;
+  const { agent, session, init, promptPrefix, close } = opened;
   const cancel = () => {
     agent.notify("session/cancel", { sessionId: session.sessionId });
     // An agent that does not stop when told is stopped.
@@ -231,7 +243,12 @@ export async function runAcp(profile, { system, prompt, history = [], mcpUrl, mo
   signal?.addEventListener("abort", cancel, { once: true });
   try {
     const before = history.length ? `Earlier in this conversation:\n\n${history.map((h) => `${h.role === "user" ? "They asked" : "You answered"}: ${h.text}`).join("\n\n")}\n\nNow they ask:\n\n` : "";
-    const said = await agent.request("session/prompt", { sessionId: session.sessionId, prompt: [{ type: "text", text: `${promptPrefix}${before}${prompt}` }] });
+    const can = init.agentCapabilities?.promptCapabilities ?? {};
+    const takes = { image: can.image ? SHOWN_MOST : 0, document: can.embeddedContext && profile.documents ? SHOWN_MOST : 0 };
+    // The files come with the question, after what was said before it.
+    const parts = partsOf(prompt, files, takes);
+    if (`${promptPrefix}${before}`) parts[0] = { ...parts[0], text: `${promptPrefix}${before}${parts[0].text}` };
+    const said = await agent.request("session/prompt", { sessionId: session.sessionId, prompt: parts.map(contentOf) });
     if (said.usage) {
       // An agent counts what it read from and wrote to a cache apart from the rest of what went in. Here, as with
       // the wire APIs, what went in is all of it.

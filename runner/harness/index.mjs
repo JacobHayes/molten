@@ -84,8 +84,9 @@ function credentialsOf(connection) {
 }
 
 /**
- * The backend of a connection: `{ run({ system, prompt, history, mcpUrl, model, cwd, signal, onEvent }) }`, which
+ * The backend of a connection: `{ run({ system, prompt, files, history, mcpUrl, model, cwd, signal, onEvent }) }`, which
  * resolves to `{ stopReason, text, usage, error }` and does not throw for what a model, provider or agent does.
+ * `files` are what came with the prompt, each as `look` in `files.mjs` gives it.
  * `onSecret(secret)` is called when a sign-in's credentials were renewed, with the new secret to store.
  */
 export function createBackend(connection, { onSecret = () => {} } = {}) {

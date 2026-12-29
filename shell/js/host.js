@@ -61,6 +61,14 @@ function inputOf(name, schema, required) {
   };
 }
 
+/** What a page says goes with a question: files it attached, and files that records keep, which are its own app's if it names no other. */
+function filesOf(files, app) {
+  return (Array.isArray(files) ? files : []).map((file) => ({
+    app: file?.thing ? String(file.app || app) : "", thing: String(file?.thing ?? ""), id: String(file?.id ?? ""),
+    name: String(file?.name || file?.id || "").slice(0, 120), kind: String(file?.kind ?? "").slice(0, 120), size: Math.max(0, Math.floor(Number(file?.size)) || 0),
+  }));
+}
+
 /** An app's record types and their moves, read from what the node says of the app (its OpenAPI description). */
 function recordsOf(described) {
   const records = new Map(); // name -> Map<move, { name, opening, input }>
@@ -288,11 +296,24 @@ export class Host {
         };
       };
       Object.assign(ops, {
-        "agent.run": ({ id, text, thread, wide, brief }) => this.#move("", SYSTEM, {
+        "agent.run": ({ id, text, thread, wide, brief, files }) => this.#move("", SYSTEM, {
           record: "Run", id, name: "ask", key: id,
           // Which app and which forge is the shell's to say, and who asks is whoever is signed in.
-          input: { forge, app, thread: String(thread ?? "main"), wide: wide === true, text: String(text ?? ""), brief: String(brief ?? "") },
+          input: { forge, app, thread: String(thread ?? "main"), wide: wide === true, text: String(text ?? ""), brief: String(brief ?? ""), files: filesOf(files, app) },
         }),
+        // A file that goes with a question: Molten's own automaton keeps it for this app and this person, and shows
+        // it to nobody else until it was asked with.
+        "agent.attach": async ({ id, name, kind, data, sub }) => {
+          const called = String(name || "file").replace(/[\u0000-\u001f\u007f]+/g, " ").slice(-120);
+          const made = await this.#upload("", SYSTEM, { record: "Attachment", id, data, input: { forge, app, name: called, kind: String(kind ?? "").slice(0, 120) } }, far(sub));
+          return { id: made.id, name: called, kind: String(kind ?? "").slice(0, 120), size: made.fields?.bytes?.size ?? 0 };
+        },
+        "agent.detach": ({ id }) => this.#move("", SYSTEM, { record: "Attachment", id: check("the id", ID, id), name: "drop", input: {}, key: MoltenBridge.randomId() }),
+        "agent.file": async ({ id, sub }) => {
+          const found = row(await this.request("", SYSTEM, "GET", at("Attachment", check("the id", ID, id))));
+          if (!mine(found) || found.fields.status === "Gone") throw { status: 404, code: "no_such_file", why: "This file is not there any more." };
+          return this.#file("", SYSTEM, "Attachment", id, far(sub));
+        },
         "agent.watch": ({ thread, sub }) => {
           const wanted = (r) => mine(r) && (thread === null || thread === undefined || r.fields.thread === thread);
           subs.set(sub, this.#feed("", SYSTEM, "Run").subscribe((rows, gone = []) => emit({ sub, rows: rows.filter(wanted), gone })));

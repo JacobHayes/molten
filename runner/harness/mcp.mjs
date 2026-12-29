@@ -27,12 +27,13 @@ export async function listTools(url, signal) {
   return tools;
 }
 
-/** Call one tool. Gives `{ text, isError }`: a tool that fails says so in its answer and does not throw. */
+/** Call one tool. Gives `{ text, images, isError }`, the images as `{ mime, data }`: a tool that fails says so in its answer and does not throw. */
 export async function callTool(url, name, input, signal) {
   try {
     const result = await ask(url, "tools/call", { name, arguments: input }, signal);
     const text = (result.content ?? []).map((c) => (c.type === "text" ? c.text : `[${c.type}]`)).join("\n");
-    return { text, isError: result.isError === true };
+    const images = (result.content ?? []).filter((c) => c.type === "image").map((c) => ({ mime: c.mimeType, data: c.data }));
+    return { text, images, isError: result.isError === true };
   } catch (error) {
     if (signal?.aborted) throw error;
     return { text: String(error.message ?? error), isError: true };

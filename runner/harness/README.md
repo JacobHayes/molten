@@ -6,7 +6,7 @@ One way to have a model answer a prompt with Molten's tools, whichever model or 
 import { checkConnection, createBackend, describeKinds } from "./harness/index.mjs";
 
 const backend = createBackend({ kind: "native", api: "openai-completions", baseUrl: "http://127.0.0.1:11434/v1", model: "some-model" });
-const { stopReason, text, usage, error } = await backend.run({ system, prompt, history, mcpUrl, signal, onEvent });
+const { stopReason, text, usage, error } = await backend.run({ system, prompt, files, history, mcpUrl, signal, onEvent });
 ```
 
 `run` does not throw for what a model, provider or agent does: it resolves with `stopReason: "error"` and `error`.
@@ -29,6 +29,25 @@ An `acp` connection was tried with OpenCode (`{ "command": "opencode", "args": [
 A wrapped agent is started and asked for a session. A `native` connection is asked for its models and then, with a
 key and a model, one question of a few tokens, sent as a run sends its own: many providers list their models for
 any key, and no list says whether the account can pay.
+
+## Files
+
+`files` are what `look` (`files.mjs`) made of the bytes: each is a picture, a PDF, a text or something that no model
+reads, by what is in it and not by what it is called. `partsOf` turns them into what one model is given, by what that
+model takes:
+
+| | pictures | a PDF | a picture that a tool answers with |
+| --- | --- | --- | --- |
+| `anthropic-messages` | yes | the document | yes |
+| `openai-responses` | yes | the file at OpenAI itself, its words elsewhere | yes |
+| `openai-completions` | yes | the file at OpenAI itself, its words elsewhere | yes, in a message after it |
+| `claude-code` | yes | the document | yes |
+| `codex` | yes | its words | yes |
+| `acp` | if the agent says it takes them | its words | as the agent does it |
+
+Nothing says beforehand whether a model behind a provider sees pictures. If one turns a request down before it
+began, `native.mjs` asks again with the words of the PDFs, and then without the pictures, and has the model tell the person.
+Text goes in as text everywhere.
 
 ## What a provider's refusal comes to
 

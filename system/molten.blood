@@ -58,6 +58,13 @@
 @temper.statement("permit role(runner) on Run moves [ask_for]")
 @temper.statement("permit role(runner) on Run read *")
 @temper.statement("permit itself on Run moves [stall]")
+@temper.statement("permit person on Attachment moves [add]")
+@temper.statement("permit person on Attachment moves [drop] when is_owner")
+@temper.statement("permit person on Attachment read * when is_owner")
+@temper.statement("permit person on Attachment read * when is_reader")
+@temper.statement("permit role(runner) on Attachment moves [keep]")
+@temper.statement("permit role(runner) on Attachment read *")
+@temper.statement("permit itself on Attachment moves [lapse]")
 @temper.statement("permit person on Connection moves [add]")
 @temper.statement("permit role(owner) on Connection moves [add_on_host]")
 @temper.statement("permit person on Connection moves [set, lend, remove] when is_owner")
@@ -893,6 +900,111 @@ impl Thread {
     }
 }
 
+pub enum AttachmentStatus { Loose, Kept, Gone }
+
+// A file that somebody hands to a model with what they ask. The node keeps its bytes, once, and the runs it was
+// handed to name it (`Run.files`). It is read by whoever attached it and by the people its conversation is shared
+// with, whom the runner writes here as it does on the runs. One that was attached and never asked with goes by
+// itself after a day.
+@derive(temper.Entity)
+@temper.timer(name: "unused", action: "lapse")
+pub struct Attachment {
+    pub status: AttachmentStatus,
+    pub owner: User,
+    pub forge: String,
+    pub app: String,
+    // The thread it was asked in, or "" before that. It is good in no other, since its readers are that thread's.
+    pub thread: String,
+    pub name: String,
+    // Its media type as the browser said it, or "".
+    pub kind: String,
+    @temper.file_limit(8388608)
+    pub bytes: Option<Blob>,
+    pub readers: Set<User>,
+}
+
+@derive(temper.Transitions)
+impl Attachment {
+    @temper.predicate
+    pub fn is_owner(self, ctx: temper.Context) -> bool {
+        Some(self.owner) == ctx.acting_for()
+    }
+
+    @temper.predicate
+    pub fn is_reader(self, ctx: temper.Context) -> bool {
+        match ctx.acting_for() {
+            Some(u) => self.readers.contains(u),
+            None => false,
+        }
+    }
+
+    @temper.action
+    pub fn add(bytes: Blob, forge: String, app: String, name: String, kind: String, ctx: temper.Context) -> Attachment {
+        if name == "" || len(name) > 120 || len(kind) > 120 {
+            fail "A file has a name of up to 120 characters."
+        }
+        if forge == "" || len(forge) > 96 || app == "" || len(app) > 96 {
+            fail "A file says which forge and which app it is attached in."
+        }
+        temper.arm_timer("unused", seconds(86400))
+        Attachment { status: AttachmentStatus.Loose, owner: ctx.user(), forge: forge, app: app, thread: "", name: name, kind: kind, bytes: Some(bytes), readers: Set() }
+    }
+
+    // The runner took up a run it was handed to: it stays, for the people who read that run's thread.
+    @temper.action
+    pub fn keep(mut self, thread: String, readers: Set<User>) {
+        if self.status == AttachmentStatus.Gone {
+            fail "This file is gone."
+        }
+        if thread == "" || len(thread) > 96 || self.thread != "" && self.thread != thread {
+            fail "This file belongs to another conversation."
+        }
+        if readers.size() > 130 {
+            fail "A file has 130 readers at most."
+        }
+        self.thread = thread
+        self.readers = readers
+        self.status = AttachmentStatus.Kept
+        temper.cancel_timer("unused")
+    }
+
+    // Whoever attached it took it off again before they asked.
+    @temper.action
+    pub fn drop(mut self) {
+        if self.status != AttachmentStatus.Loose {
+            fail "This file was asked with already."
+        }
+        self.status = AttachmentStatus.Gone
+        self.bytes = None
+        temper.cancel_timer("unused")
+    }
+
+    @temper.action
+    pub fn lapse(mut self) {
+        if self.status == AttachmentStatus.Loose {
+            self.status = AttachmentStatus.Gone
+            self.bytes = None
+        }
+    }
+
+    @temper.step_rule("A file stays its owner's.")
+    pub fn owner_stays(before: Attachment, after: Attachment) -> bool {
+        after.owner == before.owner
+    }
+}
+
+// A file that a run was handed: an Attachment of Molten's own with `app` and `thing` empty, or else the file of a
+// record of the forge, by its app, its type and its id. The runner reads that as whoever asked. What it is called,
+// what kind it is and how many bytes it has is for whoever shows the run.
+pub struct RunFile {
+    pub app: String,
+    pub thing: String,
+    pub id: String,
+    pub name: String,
+    pub kind: String,
+    pub size: i64,
+}
+
 pub enum RunStatus { Asked, Running, Done, Failed }
 
 pub enum Outcome { ok, refused, failed }
@@ -950,6 +1062,9 @@ pub struct Run {
     // While the run is asked and not yet taken up: the run of its conversation that it waits behind, as the runner
     // says. Runs of one conversation are answered one at a time, in the order they were asked. "" is none.
     pub behind: String,
+    // What the run was handed with its words.
+    @temper.initial([])
+    pub files: Vec<RunFile>,
 }
 
 @derive(temper.Transitions)
@@ -978,7 +1093,14 @@ impl Run {
     }
 
     @temper.action
-    pub fn ask(forge: String, app: String, thread: String, wide: bool, text: String, brief: String, ctx: temper.Context) -> Run {
+    pub fn ask(forge: String, app: String, thread: String, wide: bool, text: String, brief: String, files: Option<Vec<RunFile>>, ctx: temper.Context) -> Run {
+        let handed = files ?? []
+        if handed.length() > 10 {
+            fail "Up to 10 files go with one question."
+        }
+        if handed.any({ f => f.id == "" || len(f.id) > 96 || len(f.app) > 96 || len(f.thing) > 64 || f.name == "" || len(f.name) > 120 || len(f.kind) > 120 || f.size < 0 }) {
+            fail "A file says what it is called and where it is."
+        }
         if text == "" || len(text) > 8000 || len(brief) > 4000 {
             fail "Ask in 1 to 8000 characters."
         }
@@ -986,7 +1108,7 @@ impl Run {
             fail "A run says which forge, which app and which thread it is in."
         }
         temper.arm_timer("patience", seconds(60))
-        Run { status: RunStatus.Asked, asker: ctx.user(), forge: forge, app: app, thread: thread, wide: wide, text: text, brief: brief, readers: Set(), payer: "", steps: [], reply: "", connection: "", model: "", tokens_in: 0, tokens_out: 0, only: Set(), moves: Set(), ended: None, behind: "" }
+        Run { status: RunStatus.Asked, asker: ctx.user(), forge: forge, app: app, thread: thread, wide: wide, text: text, brief: brief, readers: Set(), payer: "", steps: [], reply: "", connection: "", model: "", tokens_in: 0, tokens_out: 0, only: Set(), moves: Set(), ended: None, behind: "", files: handed }
     }
 
     // A run for somebody who is not there: what an automation of theirs asks when it comes due. It is taken up
@@ -1007,7 +1129,7 @@ impl Run {
             fail "A run says which forge, which app and which thread it is in."
         }
         temper.arm_timer("patience", seconds(60))
-        Run { status: RunStatus.Asked, asker: asker, forge: forge, app: app, thread: thread, wide: wide, text: text, brief: brief, readers: Set(), payer: "", steps: [], reply: "", connection: "", model: "", tokens_in: 0, tokens_out: 0, only: only, moves: moves, ended: None, behind: "" }
+        Run { status: RunStatus.Asked, asker: asker, forge: forge, app: app, thread: thread, wide: wide, text: text, brief: brief, readers: Set(), payer: "", steps: [], reply: "", connection: "", model: "", tokens_in: 0, tokens_out: 0, only: only, moves: moves, ended: None, behind: "", files: [] }
     }
 
     // The runner says who else reads it: whoever the run's thread is shared with at the time.
@@ -1147,7 +1269,7 @@ impl Run {
 
     @temper.step_rule("What was asked, by whom and where, stays as it was, and a run that has ended stays ended.")
     pub fn asked_stays(before: Run, after: Run) -> bool {
-        after.asker == before.asker && after.text == before.text && after.forge == before.forge && after.app == before.app && after.wide == before.wide && (before.status != RunStatus.Done && before.status != RunStatus.Failed || after.status == before.status)
+        after.asker == before.asker && after.text == before.text && after.files == before.files && after.forge == before.forge && after.app == before.app && after.wide == before.wide && (before.status != RunStatus.Done && before.status != RunStatus.Failed || after.status == before.status)
     }
 }
 

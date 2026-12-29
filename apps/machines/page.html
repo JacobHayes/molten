@@ -142,7 +142,7 @@
         <li><code>Job.write { workspace, path, text, reason }</code><span>Writes a text file of the workspace, whole, up to 8,000 characters</span></li>
         <li><code>Job.stop</code><span>Takes back what has not started, or ends what runs</span></li>
       </ul>
-      <p class="quiet">"Always allow" is a yes that stands: exactly the same command, asked again in the same workspace by the same person's agent, runs without waiting, until somebody presses "Stop allowing" on the job that was allowed.</p>
+      <p class="quiet">"Always allow" is a yes that stands: exactly the same command, asked again in the same workspace by the same agent of the same person, runs without waiting. Another agent of that person still asks. It holds until somebody presses "Stop allowing" on the job that was allowed.</p>
       <p class="quiet">Each makes a <code>Job</code> under an id of the agent's choosing. <code>workspace</code> is the id of a <code>Workspace</code> record that is <code>Open</code>, on a machine that is <code>Live</code>. <code>reason</code> may be left out: it is a sentence on what the ask is for, shown beside it to whoever answers, and a no comes back with the person's own words in <code>note</code>. A job's <code>status</code> goes from <code>Waiting</code> to <code>Queued</code>, <code>Running</code> and <code>Done</code> (or <code>Denied</code>, <code>Failed</code>, <code>Stopped</code>); <code>exit</code> is how the command ended and <code>output</code> the last 8,000 characters it wrote, or the first 8,000 of a file. A command is ended after ten minutes.</p>
     </div>
   </details>
@@ -262,7 +262,9 @@
     return ` ${own.replace(/-s(?=-|$)/g, "'s").split("-").map((word) => word.replace(/^./, (c) => c.toUpperCase())).join(" ")}`;
   };
   const VERB = { Exec: "run", Read: "read", Write: "write" };
+  // Whose agent asked, and which: what a yes for good is given to.
   const asker = (job) => (job.fields.by_agent ? `${nameOf(job.fields.asker)}${job.fields.asker === me.viewer.id ? "r" : "'s"} agent${whichAgent(job.fields.asker, job.fields.agent)}` : nameOf(job.fields.asker));
+  const itsAgent = (job) => (job.fields.asker === me.viewer.id ? asker(job).replace("Your", "your") : asker(job)); // within a sentence
 
   // ---- Machines
 
@@ -369,7 +371,8 @@
         // A yes to what cannot run would only sit there and fail, so there is none to give.
         !why && h("button", { class: "primary", onclick: (e) => settled() && act(() => { open.add(job.id); return answerIt("approve"); }, e.target) }, "Approve"),
         // A yes that stands: the agent may run exactly this again in this workspace without asking.
-        !why && h("button", { "aria-label": `Always allow ${f.what} in ${where(job)}`, title: "Yes, and whenever this agent asks exactly this here again, it runs without waiting", onclick: (e) => settled() && act(() => { open.add(job.id); return answerIt("approve", { always: true }); }, e.target) }, "Always allow"),
+        // Not where the ask is from before it was kept which agent asked: there is nobody to give it to.
+        !why && f.agent !== "" && h("button", { "aria-label": `Always allow ${f.what} in ${where(job)} for ${itsAgent(job)}`, title: `Yes, and whenever ${itsAgent(job)} asks exactly this here again, it runs without waiting`, onclick: (e) => settled() && act(() => { open.add(job.id); return answerIt("approve", { always: true }); }, e.target) }, "Always allow"),
         // What can never run is only cleared away, and the agent is told why it could not.
         h("button", { onclick: (e) => deny(GONE[why] ?? "", e.target) }, GONE[why] ? "Dismiss" : "Deny"),
         !GONE[why] && h("button", { class: "plain", "aria-label": `Say no to ${f.what}, and why`, onclick: () => { saying.add(job.id); redraw(); } }, "No, because…"));
@@ -382,6 +385,7 @@
         f.kind === "Write" && f.text !== "" && h("pre", { class: "mono out", "aria-label": "What the file would hold" }, f.text),
         f.kind === "Write" && f.text === "" && h("small", {}, "The file would be empty."),
         why && h("small", {}, WHY[why]),
+        mayRun && !why && f.agent !== "" && !saying.has(job.id) && h("small", {}, `Always allow is for exactly this, asked here by ${itsAgent(job)}. Any other agent still asks.`),
         answer,
       ),
     );
@@ -452,8 +456,9 @@
           : f.status === "Running" && stuck(f.workspace) === "away" ? "Its machine is not answering. If it stays quiet for a few seconds more, this is marked as failed."
           : f.status === "Denied" && f.note ? `${nameOf(f.answered_by)} said: ${f.note}`
           // What the record says there is for the agent. A person is told what it means for them.
-          : f.standing ? `${asker(now)} may run exactly this again in this workspace without asking.`
-          : f.under ? "It did not wait: exactly this was allowed for good before." : f.note;
+          : f.standing ? f.agent === "" ? `This was allowed for good before Machines kept which agent asks, so it lets nothing through any more. The next time an agent asks this, press "Always allow" for that agent.`
+          : `Always allowed for ${itsAgent(now)}: exactly this, in this workspace, runs without asking. Any other agent still asks.`
+          : f.under ? `It did not wait: exactly this was always allowed for ${itsAgent(now)}.` : f.note;
         note.hidden = !note.textContent;
         text.hidden = f.kind !== "Write" || f.text === "";
         if (f.kind === "Write") text.textContent = f.text;

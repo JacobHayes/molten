@@ -308,8 +308,9 @@ pub enum JobKind { Exec, Read, Write }
 // an agent said it asks this for, in a sentence, for whoever answers it. `started` is when a machine took it up.
 // `agent` is the name of the agent that asked, as the node says it (`claude-code@<key id>`, or `<app>-agent` for
 // the forge's own), and "" where a person asked or the job is from before that was kept.
-// `standing` says that a person allowed exactly this for good: the same asked anew by the same person's agent runs
-// without a new yes, and so does `again` on this job. `under` is the job whose standing yes this one ran under, if
+// `standing` says that a person allowed exactly this for good: the same asked anew by the same agent of the same person
+// (`asker` and `agent`) runs without a new yes, and so does that agent's `again` on this job. A standing job with no
+// `agent`, from before that was kept, lets nothing through until a person allows it again. `under` is the job whose standing yes this one ran under, if
 // it did. `quiet` is for how many seconds the machine may say nothing of it while it runs before it is taken for lost.
 @derive(temper.Entity)
 @temper.timer(name: "patience", action: "stall")
@@ -346,7 +347,7 @@ pub struct Job {
 
 @derive(temper.Transitions)
 impl Job {
-    // Run a shell command in a workspace: `workspace` is the id of a Workspace record that is Open. `reason` is one sentence on what it is for, which the person who answers reads beside the command. Read the record afterwards for `status`, `exit` and `output`. What a person has allowed for good (exactly this command in this workspace) runs without waiting for a yes.
+    // Run a shell command in a workspace: `workspace` is the id of a Workspace record that is Open. `reason` is one sentence on what it is for, which the person who answers reads beside the command. Read the record afterwards for `status`, `exit` and `output`. What a person has allowed you for good (exactly this command in this workspace) runs without waiting for a yes.
     @temper.action
     pub fn exec(workspace: String, command: String, reason: Option<String>, ctx: temper.Context) -> Job {
         if workspace == "" || len(workspace) > 96 || command == "" || len(command) > 2000 {
@@ -410,8 +411,8 @@ impl Job {
     }
 
     // A person says yes to exactly what the record says. With `always` the yes stands: exactly the same, asked anew
-    // by the same person's agent or with `again` on this job, runs without waiting, as often as it is asked, until a
-    // person takes that back with `revoke`.
+    // by the same agent of the same person or with that agent's `again` on this job, runs without waiting, as often as
+    // it is asked, until a person takes that back with `revoke`.
     @temper.action
     pub fn approve(mut self, always: Option<bool>, ctx: temper.Context) {
         if !ctx.is_person() {
@@ -420,11 +421,14 @@ impl Job {
         if self.status != JobStatus.Waiting {
             fail "This is not waiting for an answer."
         }
+        if always.or_else(false) && self.agent == "" {
+            fail "This ask does not say which agent it is from, so it can be allowed once and not for good."
+        }
         self.answered_by = Some(ctx.user())
         self.note = ""
         self.standing = always.or_else(false)
         if always.or_else(false) {
-            self.note = "Allowed for good: exactly this, asked again in this workspace, runs without waiting for a yes."
+            self.note = "Allowed for good: exactly this, asked again in this workspace by the same agent, runs without waiting for a yes."
         }
         self.status = JobStatus.Queued
         temper.arm_timer("patience", seconds(30))
@@ -432,9 +436,12 @@ impl Job {
 
     // Run once more what a person allowed for good (`standing`), exactly as it was asked. It does not wait. Read the record afterwards, as after `exec`.
     @temper.action
-    pub fn again(mut self) {
+    pub fn again(mut self, ctx: temper.Context) {
         if !self.standing {
             fail "Nobody allowed this for good. Ask for it anew with exec, read or write."
+        }
+        if ctx.is_agent() && (self.agent == "" || ctx.agent_name() != self.agent || ctx.user() != self.asker) {
+            fail "This was allowed for good for another agent. Ask for it yourself with exec, read or write."
         }
         if self.status != JobStatus.Done && self.status != JobStatus.Failed && self.status != JobStatus.Stopped {
             fail "This has not ended yet."
@@ -446,7 +453,7 @@ impl Job {
         self.stopping = false
         self.tails = 0
         self.started = None
-        self.note = "Allowed for good: exactly this, asked again in this workspace, runs without waiting for a yes."
+        self.note = "Allowed for good: exactly this, asked again in this workspace by the same agent, runs without waiting for a yes."
         temper.arm_timer("patience", seconds(30))
     }
 
@@ -457,24 +464,27 @@ impl Job {
         if !self.standing {
             fail "Nobody allowed this for good."
         }
-        temper.send(Job, job, "waved", { workspace: self.workspace, exec: self.kind == JobKind.Exec, read: self.kind == JobKind.Read, what: self.what, text: self.text, asker: self.asker, by: self.answered_by })
+        if self.agent == "" {
+            fail "This was allowed before it was kept which agent asks. A person allows it again when it is next asked."
+        }
+        temper.send(Job, job, "waved", { workspace: self.workspace, exec: self.kind == JobKind.Exec, read: self.kind == JobKind.Read, what: self.what, text: self.text, asker: self.asker, agent: self.agent, by: self.answered_by })
     }
 
     // A yes that stands, for exactly this: it runs without waiting.
     @temper.action
-    pub fn waved(mut self, workspace: String, exec: bool, read: bool, what: String, text: String, asker: User, by: Option<User>, ctx: temper.Context) {
+    pub fn waved(mut self, workspace: String, exec: bool, read: bool, what: String, text: String, asker: User, agent: String, by: Option<User>, ctx: temper.Context) {
         if !ctx.by_message() {
             fail "Only a yes that stands lets a job through."
         }
         if self.status != JobStatus.Waiting {
             fail "This is not waiting for an answer."
         }
-        if workspace != self.workspace || exec != (self.kind == JobKind.Exec) || read != (self.kind == JobKind.Read) || what != self.what || text != self.text || asker != self.asker {
+        if workspace != self.workspace || exec != (self.kind == JobKind.Exec) || read != (self.kind == JobKind.Read) || what != self.what || text != self.text || asker != self.asker || agent != self.agent {
             fail "That yes was for something else."
         }
         self.answered_by = by
         self.under = as_text(ctx.sender())
-        self.note = "A person allowed exactly this for good, so it did not wait."
+        self.note = "A person allowed this agent exactly this for good, so it did not wait."
         self.status = JobStatus.Queued
         temper.arm_timer("patience", seconds(30))
     }

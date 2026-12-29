@@ -13,6 +13,9 @@
 // for ten minutes: the program trades it for a key, which is kept in ~/.config/molten-machine (or
 // $MOLTEN_MACHINE_HOME), in a file that only you read, so `run` needs nothing more.
 //
+// One program at a time works for a machine. Where the service is installed, `join` gives it the new key and ends.
+// Where another `run` or `join` is at it, that one goes on with the new key. `service` takes over from either.
+//
 // What it does: it dials out to Molten and never listens. It says what this computer is, offers each folder as a
 // workspace, and waits for an admin of the forge to admit it. Then it takes up jobs: a shell command in a
 // workspace's folder, a text file read, a text file written. It sends back the end of what a command wrote and
@@ -26,13 +29,13 @@
 // One file, no packages, Node 20 or newer.
 import { execFileSync, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { constants, homedir, hostname, release, userInfo } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 
-export const VERSION = "0.3";
+export const VERSION = "0.4";
 /** How much of a command's output, or of a file, goes back: the automaton keeps records small. */
 const KEEP_BYTES = 8000;
 /** The moves a machine's key is for. The Machines page asks for a key that is held to these. */
@@ -131,6 +134,7 @@ class Ended extends Error {}
  * name?, timeout? }`. `log` hears what happens, a line at a time.
  */
 export function startMachine(config, { log = (line) => console.log(`${stamp()} ${line}`), joined = () => {}, removed = () => {} } = {}) {
+  config.title ??= "This machine"; // until Molten has said what it is called there
   const base = `${config.url.replace(/\/+$/, "")}/api/automatons/${config.app}`;
   const stopping = new AbortController();
   const running = new Map(); // job id -> { child, stopped }
@@ -332,15 +336,16 @@ export function startMachine(config, { log = (line) => console.log(`${stamp()} $
   let quiet = 90; // for how many seconds a job may say nothing before the forge takes it for lost
   let keepAlive = 30_000;
   const working = new Set(); // what is being worked on, each a promise
-  // What a person allowed for good: exactly that, asked anew by the same person's agent, does not wait. The job
+  // What a person allowed for good: exactly that, asked anew by the same agent of the same person, does not wait. The job
   // that holds the yes says so to the new one (`Job.vouch`), and the new one checks that it is the same.
   const standing = new Map(); // what was asked -> the job whose yes to it stands
   const vouched = new Set(); // the asks that were passed on once
-  const same = (f) => JSON.stringify([f.asker, f.workspace, f.kind, f.what, f.text]);
+  const same = (f) => JSON.stringify([f.asker, f.agent, f.workspace, f.kind, f.what, f.text]);
   async function jobs(rows) {
     for (const row of rows) {
       if (!row.fields) continue;
-      if (row.fields.standing) standing.set(same(row.fields), row.id);
+      // A yes from before it was kept which agent asks is a yes to none.
+      if (row.fields.standing && row.fields.agent !== "") standing.set(same(row.fields), row.id);
       else if (standing.get(same(row.fields)) === row.id) standing.delete(same(row.fields));
     }
     for (const row of rows) {
@@ -470,19 +475,27 @@ function here() {
 // ---- Running as a service of this user, so that a machine comes back after a restart
 
 const SERVICE = process.env.MOLTEN_MACHINE_SERVICE ?? "molten-machine";
+/**
+ * What the service starts the program with. Version managers and Homebrew keep each Node in a folder named after its
+ * version, which goes away with an upgrade. Then the newest Node beside it takes its place, whose own folder also
+ * goes on the PATH, or else whichever Node is on the PATH. `$0` is the Node it was set up with and the first
+ * argument where others like it would be.
+ */
+const START = 'n=$0; like=$1; shift; if [ ! -x "$n" ]; then IFS=; n=$(ls -tL $like 2>/dev/null | head -n 1); if [ -x "$n" ]; then PATH="${n%/*}:$PATH"; export PATH; else n=node; fi; fi; exec "$n" "$@"';
+export const starting = (node, args) => ["/bin/sh", "-c", START, node, node.replace(/^(.*\/)[^/]*\d+\.\d+[^/]*(?=\/)/, "$1*"), ...args];
 /** The file that tells this system to keep `run` going, and what is in it. Null where this program knows no way. */
 export function serviceFile({ platform = process.platform, node = process.execPath, program = fileURLToPath(import.meta.url), name = SERVICE, kept = process.env.MOLTEN_MACHINE_HOME, path = process.env.PATH ?? "" } = {}) {
+  const args = starting(node, [program, "run", "--service"]);
   if (platform === "linux") {
+    // systemd takes `%` for itself in every line, and `$` in the command.
+    const said = (text) => `"${text.replaceAll("\\", "\\\\").replaceAll('"', '\\"').replaceAll("%", "%%")}"`;
     return {
       path: join(homedir(), ".config/systemd/user", `${name}.service`),
-      text: `[Unit]\nDescription=molten-machine: this computer's folders for a Molten forge\nAfter=network-online.target\n\n[Service]\nExecStart="${node}" "${program}" run --service\nRestart=always\nRestartSec=10\nEnvironment="PATH=${path}"\n${kept ? `Environment="MOLTEN_MACHINE_HOME=${kept}"\n` : ""}\n[Install]\nWantedBy=default.target\n`,
+      text: `[Unit]\nDescription=molten-machine: this computer's folders for a Molten forge\nAfter=network-online.target\n\n[Service]\nExecStart=${args.map((a) => said(a).replaceAll("$", "$$$$")).join(" ")}\nRestart=always\nRestartSec=10\nEnvironment=${said(`PATH=${path}`)}\n${kept ? `Environment=${said(`MOLTEN_MACHINE_HOME=${kept}`)}\n` : ""}\n[Install]\nWantedBy=default.target\n`,
     };
   }
   if (platform === "darwin") {
     const xml = (text) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;");
-    // Homebrew and version managers keep each Node in a folder named after its version, which goes away with an
-    // upgrade. Then whichever Node is on the PATH takes its place.
-    const args = ["/bin/sh", "-c", '[ -x "$0" ] || exec node "$@"; exec "$0" "$@"', node, program, "run", "--service"];
     const env = { PATH: path, ...(kept ? { MOLTEN_MACHINE_HOME: kept } : {}) };
     return {
       path: join(homedir(), "Library/LaunchAgents", `dev.molten.${name}.plist`),
@@ -492,8 +505,19 @@ export function serviceFile({ platform = process.platform, node = process.execPa
   return null;
 }
 
-/** Keep `run` going as a service of this user, or take that away again. Says what it did and how to look at it. */
-function service(off) {
+/** Whether the service is installed here and works from the same kept folder as this run of the program. */
+function serviced() {
+  const file = serviceFile();
+  if (!file || !existsSync(file.path)) return false;
+  const kept = (text) => text.split("\n").map((line) => line.match(/MOLTEN_MACHINE_HOME(?:=|<\/key><string>)([^"<]*)/)?.[1]).find(Boolean) ?? null;
+  return kept(readFileSync(file.path, "utf8")) === kept(file.text);
+}
+
+/**
+ * Keep `run` going as a service of this user, or take that away again. Says what it did and how to look at it, and
+ * answers whether the service runs now.
+ */
+async function service(off) {
   const file = serviceFile();
   if (!file) throw new Error(`This program does not know how to be a service on ${system()}. Start it with \`run\` from whatever starts programs here.`);
   const sh = (command, args) => execFileSync(command, args, { stdio: ["ignore", "pipe", "pipe"], encoding: "utf8" });
@@ -515,7 +539,7 @@ function service(off) {
     if (!linux) rmSync(join(home(), "service.log"), { force: true });
     if (linux) quietly("systemctl", ["--user", "daemon-reload"]);
     console.log(`The service is gone. What was joined from here is still kept: node ${here()} run starts it by hand.`);
-    return;
+    return false;
   }
   if (saved().length === 0) throw new Error("Nothing was joined from here yet. Use `join` with the address and code from the Machines app first.");
   mkdirSync(dirname(file.path), { recursive: true });
@@ -525,9 +549,12 @@ function service(off) {
     if (linux) {
       sh("systemctl", ["--user", "daemon-reload"]);
       sh("systemctl", ["--user", "enable", `${SERVICE}.service`]);
+      // Whatever was started by hand from the same kept folder ends, and the service goes on with its machines.
+      await endOthers();
       sh("systemctl", ["--user", "restart", `${SERVICE}.service`]);
     } else if (there(session)) {
       takeOut();
+      await endOthers();
       const putIn = () => sh("launchctl", ["bootstrap", session, file.path]);
       // One that was switched off before is refused until it is switched on.
       try { putIn(); } catch { sh("launchctl", ["enable", `${session}/${label}`]); putIn(); }
@@ -548,16 +575,70 @@ function service(off) {
     console.log(`  It runs while ${userInfo().username} is signed in at this Mac's screen: signing out ends it, and signing in starts it again.`);
   }
   console.log(`  To take it away:  node ${here()} service off`);
+  return started;
 }
 
 const fileOf = (host) => join(home(), `${host}.json`);
+const read = (file) => { try { return JSON.parse(readFileSync(file, "utf8")); } catch { return null; } };
 function saved() {
   if (!existsSync(home())) return [];
-  return readdirSync(home()).filter((f) => f.endsWith(".json")).map((f) => JSON.parse(readFileSync(join(home(), f), "utf8")));
+  return readdirSync(home()).filter((f) => f.endsWith(".json")).map((f) => read(join(home(), f))).filter(Boolean);
 }
+/** Written beside its place and moved there, so that another run of the program never reads half of it. */
 function save(config) {
   mkdirSync(home(), { recursive: true, mode: 0o700 });
-  writeFileSync(fileOf(config.host), `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
+  const beside = `${fileOf(config.host)}.${process.pid}`;
+  writeFileSync(beside, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
+  renameSync(beside, fileOf(config.host));
+}
+/** Whether what is kept of a machine is still what this run of the program works with, and not a newer key. */
+const current = (config) => read(fileOf(config.host))?.key === config.key;
+
+// ---- One program for each machine
+//
+// Whoever works for a machine keeps a file beside its key that says which process it is. A process that ended
+// without taking its file away holds nothing.
+
+const lockOf = (host) => join(home(), `${host}.lock`);
+const mine = new Set(); // the machines this process holds
+process.on("exit", () => { for (const host of mine) letGo(host); });
+function letGo(host) {
+  if (mine.delete(host) && read(lockOf(host))?.pid === process.pid) rmSync(lockOf(host), { force: true });
+}
+/** The process that works for this machine now, if it is another one: `{ pid, service }`. */
+function holder(host) {
+  const by = read(lockOf(host));
+  if (!by || by.pid === process.pid) return null;
+  try { process.kill(by.pid, 0); } catch (error) { if (error.code !== "EPERM") return null; }
+  // After a restart of the computer the number may be some other program's.
+  try { return execFileSync("ps", ["-o", "args=", "-p", String(by.pid)], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).includes(by.program) ? by : null; } catch { return by; }
+}
+/** Take a machine for this process. Null when it has it, or whichever other process does. */
+function hold(host, service = false) {
+  if (mine.has(host)) return null;
+  mkdirSync(home(), { recursive: true, mode: 0o700 });
+  const beside = `${lockOf(host)}.${process.pid}`;
+  writeFileSync(beside, JSON.stringify({ pid: process.pid, service, program: basename(fileURLToPath(import.meta.url)) }), { mode: 0o600 });
+  try {
+    for (;;) {
+      // A link is made whole or not at all, and only where there is none. Not every file system has links.
+      try {
+        try { linkSync(beside, lockOf(host)); } catch (error) { if (error.code === "EEXIST") throw error; writeFileSync(lockOf(host), readFileSync(beside), { mode: 0o600, flag: "wx" }); }
+        mine.add(host);
+        return null;
+      } catch (error) { if (error.code !== "EEXIST") throw error; }
+      const by = holder(host);
+      if (by) return by;
+      rmSync(lockOf(host), { force: true });
+    }
+  } finally { rmSync(beside, { force: true }); }
+}
+/** End every run of this program that was started by hand and holds one of the machines kept here. */
+async function endOthers() {
+  const others = () => saved().map((c) => holder(c.host)).filter((by) => by && !by.service);
+  for (const pid of new Set(others().map((by) => by.pid))) try { process.kill(pid, "SIGTERM"); } catch { /* gone */ }
+  // What runs gets a few seconds to end. The service waits for whatever takes longer.
+  for (let i = 0; i < 40 && others().length > 0; i++) await sleep(250);
 }
 
 function options(args) {
@@ -582,7 +663,7 @@ const USAGE = `molten-machine ${VERSION}: attach this computer to a Molten forge
 
 The address and the code come from the Machines app ("Attach a machine"). Without --folder the folder you are in
 is offered. \`service\` keeps \`run\` going as a service of this user, so the machine comes back after a restart, and
---service does that as soon as the machine has joined. A command runs as ${userInfo().username} and can reach everything that user can: a folder is where it
+--service does that at once. Where the service is installed already, \`join\` gives it the new key. A command runs as ${userInfo().username} and can reach everything that user can: a folder is where it
 starts, not a fence.`;
 
 async function main(args) {
@@ -601,31 +682,38 @@ async function main(args) {
     try { address = new URL(url).origin; } catch { throw new Error(`${url} is not an address. It starts with http:// or https://, as in the command from the Machines app.`); }
     if (!/^https?:/.test(url)) throw new Error(`${url} is not an address. It starts with http:// or https://, as in the command from the Machines app.`);
     const given = readCode(code);
-    // A code is good once, so the key it gives is kept the moment it is given. A key that came in the command
-    // itself is kept only once Molten has taken it, so that a mistyped one is not tried for ever by `run`.
-    const config = { url: address, ...(given.code ? { host: given.host, ...(await redeem(address, given.code)) } : given), folders, title: "This machine", ...(said.name ? { name: said.name } : {}), ...(said.timeout > 0 ? { timeout: said.timeout } : {}) };
-    if (given.code) save(config);
-    return serve([config], (joined) => {
-      save(joined);
-      console.log(`Kept in ${fileOf(joined.host)}. Next time: node ${here()} run`);
-      // The service takes over from this run, which ends when it has handed over.
-      if (said.service) handOver();
-      else if (serviceFile() && !existsSync(serviceFile().path)) console.log(`To have it come back after a restart of this computer: node ${here()} service`);
-    });
+    // A code is good once, so the key it gives is kept the moment it is given. A key that Molten does not take is
+    // forgotten again.
+    const config = { url: address, ...(given.code ? { host: given.host, ...(await redeem(address, given.code)) } : given), folders, ...(said.name ? { name: said.name } : {}), ...(said.timeout > 0 ? { timeout: said.timeout } : {}) };
+    // The service works for every machine that is kept here, so it takes this one as well, and nothing runs twice.
+    if (said.service || serviced()) {
+      save(config);
+      let runs = false;
+      try { runs = await service(false); } catch (error) { if (said.service) throw error; console.error(error.message); }
+      // A service of a version before this one forgets a machine whose old key is refused, also when that has a new one.
+      if (!existsSync(fileOf(config.host))) save(config);
+      if (runs) return taken(config, "The service");
+      if (said.service) return;
+      // The service is installed and does not run now. This run does the work, and the service waits while it does.
+    }
+    const other = hold(config.host);
+    save(config);
+    if (other) {
+      if (await taken(config, `The program that is running here already (process ${other.pid})`)) return;
+    }
+    return serve({ configs: [config], joined: (now) => {
+      console.log(`Kept in ${fileOf(now.host)}. Next time: node ${here()} run`);
+      if (serviceFile() && !existsSync(serviceFile().path)) console.log(`To have it come back after a restart of this computer: node ${here()} service`);
+    } });
   }
   if (command === "run") {
-    let all = saved();
-    // A service would only be started again to say the same: it waits until something is joined.
-    if (all.length === 0 && said.service) {
-      console.log("Nothing is joined from here any more. Waiting for a `join`.");
-      while (all.length === 0) { await sleep(5000); all = saved(); }
-    }
-    if (all.length === 0) throw new Error("Nothing was joined from here yet. Use `join` with the address and code from the Machines app.");
-    return serve(all);
+    const all = saved();
+    if (all.length === 0 && !said.service) throw new Error("Nothing was joined from here yet. Use `join` with the address and code from the Machines app.");
+    return serve({ configs: all, service: said.service });
   }
   if (command === "service") return service(said.rest[0] === "off");
   if (command === "list") {
-    for (const c of saved()) console.log(`${c.host}  ${c.title}  ${c.url}  ${c.folders.map((f) => f.path).join(", ")}`);
+    for (const c of saved()) console.log(`${c.host}  ${c.title ?? "not joined yet"}  ${c.url}  ${c.folders.map((f) => f.path).join(", ")}`);
     return;
   }
   if (command === "forget") {
@@ -636,18 +724,74 @@ async function main(args) {
   console.log(USAGE);
 }
 
-/** End this run and let the service go on with what it joined. */
-let handOver = () => {};
+/**
+ * Wait until another run of the program has joined with what was just kept, and say so. True when there is nothing
+ * left to do here, and false when that other run has ended and this one took the machine.
+ */
+async function taken(config, who) {
+  for (let i = 0; i < 80; i++) {
+    const now = read(fileOf(config.host));
+    if (!now) throw new Error(`Molten did not take this machine's key. "New command" on its row in the Machines app makes another.`);
+    if (now.title) {
+      console.log(`\n${now.title}: joined ${now.url}. ${who} now runs it with this key: there is nothing to keep open here.\nIf it is new to the forge, an admin admits it in the Machines app.`);
+      return true;
+    }
+    if (who !== "The service" && !hold(config.host)) return false;
+    await sleep(500);
+  }
+  console.log(`${who} has the new key and has not joined with it yet. It keeps trying.`);
+  return true;
+}
 
-async function serve(configs, joined = save) {
+/**
+ * Work for these machines, each that no other run of the program works for. A machine whose key was changed by a
+ * `join` meanwhile goes on with the new one. The service also takes up what is joined later, and what another run
+ * lets go of, and waits when there is nothing.
+ */
+async function serve({ configs, service = false, joined = () => {} }) {
   console.log(`Commands run as ${userInfo().username} on ${hostname()} and can reach everything that user can.`);
-  // A machine that was removed from its forge is forgotten here, so that `run` does not come back to it.
-  const machines = configs.map((config) => startMachine(config, { joined, removed: (gone) => rmSync(fileOf(gone.host), { force: true }) }));
+  const at = new Map(); // machine id -> { machine, config }
   let stopping = null;
-  for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => { stopping ??= Promise.all(machines.map((m) => m.stop())).then(() => process.exit(0)); });
-  handOver = () => { stopping ??= Promise.all(machines.map((m) => m.stop({ quietly: true }))).then(() => { service(false); process.exit(0); }).catch((error) => { console.error(error.message); process.exit(1); }); };
-  await Promise.all(machines.map((m) => m.done));
-  if (!stopping) process.exit(2);
+  const start = (config) => {
+    const machine = startMachine(config, {
+      joined: (now) => { if (current(now)) save(now); joined(now); },
+      // A machine that was removed from its forge is forgotten here, so that `run` does not come back to it.
+      removed: (gone) => { if (current(gone)) rmSync(fileOf(gone.host), { force: true }); },
+    });
+    at.set(config.host, { machine, config });
+    machine.done.then(() => { if (at.get(config.host)?.machine === machine) { at.delete(config.host); letGo(config.host); } });
+  };
+  for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => {
+    const handed = signal === "SIGTERM" && !service && serviced();
+    if (handed && !stopping) console.log("The service goes on with this from now on.");
+    stopping ??= Promise.all([...at.values()].map(({ machine }) => machine.stop({ quietly: handed }))).then(() => process.exit(0));
+  });
+  const told = new Set(); // the machines that were said to be another run's
+  const take = (config) => {
+    const by = hold(config.host, service);
+    if (!by) { told.delete(config.host); return start(config); }
+    if (!told.has(config.host)) console.log(`${config.title ?? config.host} is run here already (process ${by.pid}${by.service ? ", the service" : ""}).${service ? " Taking it up when that ends." : ""}`);
+    told.add(config.host);
+  };
+  for (const config of configs) take(config);
+  if (!service && at.size === 0) return;
+  for (let waiting = false; !stopping;) {
+    if (at.size === 0 && !service) process.exit(2);
+    const all = saved();
+    if (all.length === 0 && at.size === 0 && !waiting) console.log("Nothing is joined from here any more. Waiting for a `join`.");
+    waiting = all.length === 0 && at.size === 0;
+    for (const config of all) {
+      const now = at.get(config.host);
+      if (now && now.config.key !== config.key) {
+        console.log(`${now.config.title}: a new command was used for it. Going on with that one's key.`);
+        at.delete(config.host);
+        await now.machine.stop({ quietly: true });
+        if (!stopping) start(config);
+      } else if (!now && service && !stopping) take(config);
+    }
+    await sleep(1000);
+  }
+  await stopping;
 }
 
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {

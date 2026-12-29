@@ -45,6 +45,23 @@ On Linux a user's services run while that user is signed in unless `loginctl ena
 the program says so. `service off` takes it away again. Windows has neither, and `run` is started there by
 whatever starts programs. A service whose machines were all removed waits for the next `join`.
 
+The service names the Node it was set up with. Version managers and Homebrew keep each Node in a folder of its
+version, so once an upgrade has taken that one away, the service starts with the newest Node beside it, or else with
+the `node` on the PATH it was set up with. Running `service` once more writes it anew.
+
+**One program for each machine.** Whoever works for a machine keeps a lock file beside its key, so there are never two:
+
+| What is started | While | What happens |
+| --- | --- | --- |
+| `join` ("New command") | the service is installed | The service goes on with the new key and this program. The `join` says so and ends: there is nothing to keep open |
+| `join` | a `run` or `join` is at that machine | That one goes on with the new key, and the new `join` ends |
+| `service` | a `run` or `join` is open somewhere | That one ends, and the service goes on with its machines |
+| `run` | the service or another run is at the machine | It says who is, and ends |
+
+A program that was killed leaves a lock that holds nothing. Where the service is installed and cannot run now (on a
+Mac with nobody signed in at its screen), `join` does the work itself, and the service takes over when that ends.
+Programs from before version 0.4 keep no lock: end one that was started by hand before starting a new one.
+
 On macOS the service runs while its user is signed in at the Mac's screen. Signing out ends it, and after a restart
 it starts when that user signs in. `service` can be run over SSH; if nobody is signed in at the screen, the service
 starts when that user next is. A Mac that should be there with nobody signed in needs a launch daemon instead: a
@@ -94,12 +111,15 @@ what a person asked, and for jobs from before it was kept. `started` is when a m
 and the log says from it how long a command took. A command may be several lines, run as one script.
 
 **A yes that stands.** "Always allow" on an ask is `approve { always: true }`. The job is then `standing`, and
-exactly the same thing, asked anew in the same workspace by the same person's agent, runs without waiting. The
+exactly the same thing, asked anew in the same workspace by the same agent of the same person, runs without waiting. The
 agent needs to know nothing of it: it asks with `exec`, `read` or `write` as ever. The machine's program sees the
 new ask beside the job whose yes stands and names it to that job (`vouch`); that job tells the new one what it
 was allowed, and the new one runs only if it is the same in every part (`waved`: workspace, kind, command or
-path, text and asker; another agent of the same person counts as well), so a program cannot let anything else through. The new job says which yes it ran under
-(`under`). `again` on the standing job runs it once more as well. A person takes the yes back with "Stop
+path, text, asker and agent), so a program cannot let anything else through. The new job says which yes it ran under
+(`under`). That agent's `again` on the standing job runs it once more as well. "The same agent" is the same name as
+the node says it: one key's agent, or the forge's own agent in one app. Another agent of that person asks for its own
+yes, and so does the same program with a new key. A job that was allowed for good before `agent` was kept has none,
+and lets nothing through any more: the page says so on it, and the next ask can be allowed anew. A person takes the yes back with "Stop
 allowing" (`revoke`) on the job that was allowed. It is one yes for one exact command, not a pattern, and it lasts
 until it is taken back. A machine attached before this (its key is not for `Job.vouch`, or its program is older)
 keeps asking each time until "New command" gives it a new key and program.

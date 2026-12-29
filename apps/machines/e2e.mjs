@@ -299,6 +299,26 @@ try {
   assert.ok(anewAsk.ok, anewAsk.text);
   await until("the same command, asked anew, having run without a yes", () => lines() === 3);
   await app(ada).locator('#jobs li[data-job="agent-count-anew"][data-status="Done"][data-under="agent-count"]').waitFor();
+  // Another agent of the same person was not given it: it waits for its own yes, and cannot use the first one's.
+  const second = await outsideAgent(ada, "Night Shift");
+  await open(ada);
+  await ada.locator(`[data-app="${name}"]`).getByRole("link", { name: "Open" }).click();
+  assert.equal((await second("use_app", { app: name, thing: "Job", move: "again", id: "agent-count", why: "Trying." })).ok, false, "another agent cannot run what was allowed for good for this one");
+  const others = await second("use_app", { app: name, thing: "Job", move: "exec", id: "agent-count-second", input: { workspace, command: "echo once >> counted" }, why: "Counting too." });
+  assert.ok(others.ok, others.text);
+  const theirs = app(ada).locator('#waiting li[data-ask="agent-count-second"]');
+  await theirs.waitFor();
+  await sleep(1500);
+  assert.equal(lines(), 3, "the same command from another agent of the same person has not run");
+  await theirs.getByRole("button", { name: /^Always allow/ }).click();
+  await app(ada).locator('#jobs li[data-job="agent-count-second"][data-status="Done"][data-standing="true"]').waitFor();
+  assert.equal(lines(), 4);
+  // Now each has its own, and each is let through by its own.
+  await second("use_app", { app: name, thing: "Job", move: "exec", id: "agent-count-second-anew", input: { workspace, command: "echo once >> counted" }, why: "Counting." });
+  await app(ada).locator('#jobs li[data-job="agent-count-second-anew"][data-status="Done"][data-under="agent-count-second"]').waitFor();
+  await agent("use_app", { app: name, thing: "Job", move: "exec", id: "agent-count-third", input: { workspace, command: "echo once >> counted" }, why: "Counting." });
+  await app(ada).locator('#jobs li[data-job="agent-count-third"][data-status="Done"][data-under="agent-count"]').waitFor();
+  assert.equal(lines(), 6);
   // Anything else still waits: the yes was for exactly that command.
   await agent("use_app", { app: name, thing: "Job", move: "exec", id: "agent-count-other", input: { workspace, command: "echo twice >> counted" }, why: "Counting otherwise." });
   await app(ada).locator('#waiting li[data-ask="agent-count-other"]').getByRole("button", { name: "Deny", exact: true }).click();
@@ -306,6 +326,7 @@ try {
   const notStanding = await agent("use_app", { app: name, thing: "Job", move: "again", id: "agent-touch", why: "Trying." });
   assert.equal(notStanding.ok, false, "a yes that was given once is good once");
   await app(ada).locator('#jobs li[data-job="agent-count"][data-status="Done"]').waitFor();
+  await app(ada).locator('#jobs li[data-job="agent-count"] summary').click();
   await app(ada).locator('#jobs li[data-job="agent-count"]').getByRole("button", { name: "Stop allowing" }).click();
   await app(ada).locator('#jobs li[data-job="agent-count"][data-standing="false"]').waitFor();
   const tookBack = await agent("use_app", { app: name, thing: "Job", move: "again", id: "agent-count", why: "Trying." });
@@ -313,7 +334,7 @@ try {
   await agent("use_app", { app: name, thing: "Job", move: "exec", id: "agent-count-late", input: { workspace, command: "echo once >> counted" }, why: "Counting once the yes is gone." });
   await app(ada).locator('#waiting li[data-ask="agent-count-late"]').waitFor();
   await sleep(1500);
-  assert.equal(lines(), 3, "after which it does not run, asked either way");
+  assert.equal(lines(), 6, "after which it does not run, asked either way");
   await app(ada).locator('#waiting li[data-ask="agent-count-late"]').getByRole("button", { name: "Deny", exact: true }).click();
   await app(ada).locator('#waiting li[data-ask="agent-count-late"]').waitFor({ state: "detached" });
   step("a yes given for good lets the agent run exactly that again without asking, by asking it anew or with `again`, until a person takes it back");
@@ -403,6 +424,25 @@ try {
   const tried = await direct.evaluate((w) => molten.move("Job", molten.newId(), "exec", { workspace: w, command: "id" }).then(() => "made", (e) => e.code), workspace);
   assert.equal(tried, "not_allowed", "and the node refuses a viewer who asks anyway");
   step("a viewer sees the machines and the log, and runs nothing");
+
+  // ---- One program for one machine
+  const beside = program([programFile, "run"]);
+  assert.equal(await beside.ended, 0, "a second `run` leaves the machine to the one that is at it");
+  // A new command, used while the program still runs, gives that program the new key and leaves nothing beside it.
+  const swapped = await (await (await ada.locator("main.stage iframe").elementHandle()).contentFrame()).evaluate(async ({ id, moves }) => {
+    const given = await molten.key.make({ name: "Machine: Build box", moves, code: true });
+    await molten.move("Host", id, "renew", { key: given.id });
+    return given;
+  }, { id: hostOf(code), moves: ["Host.join", "Host.beat", "Host.leave", "Workspace.offer", "Workspace.again", "Workspace.close", "Job.take", "Job.tail", "Job.finish", "Job.fault", "Job.vouch"] });
+  const before = kept(code);
+  const handing = program([programFile, "join", address, `${swapped.code}.${hostOf(code)}`, "--folder", folder, "--name", "buildbox-1"]);
+  assert.equal(await handing.ended, 0, `a join for a machine that is run here already hands over and ends: ${handing.said.text}`);
+  assert.notEqual(kept(code), before, "with the new key kept");
+  assert.equal(box.child.exitCode, null, "and the program that was there goes on");
+  await app(ada).locator('#hosts li[data-host="Build box"][data-status="Live"]').waitFor();
+  await run(ada, "Command", "echo one of us");
+  await job(ada, "echo one of us", "Done").waitFor();
+  step("one program works for a machine: a second `run` ends, and a second `join` hands its key to the one that runs");
 
   // ---- The program stopped and started again
   await run(ada, "Command", "echo under way; sleep 120");

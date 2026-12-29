@@ -1,13 +1,14 @@
 // What the machine's program decides by itself, without a node: which paths are a workspace's, how much of an
 // output is kept, and what it takes for a code. The rest of it is checked end to end in `e2e.mjs`.
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import { endOf, pace, plain, readCode, serviceFile, within, writeCode } from "../../machine/molten-machine.mjs";
+import { endOf, pace, plain, readCode, serviceFile, starting, within, writeCode } from "../../machine/molten-machine.mjs";
 
-const dir = mkdtempSync(join(tmpdir(), "molten-machine-test-"));
+const dir = realpathSync(mkdtempSync(join(tmpdir(), "molten-machine-test-")));
 const folder = join(dir, "work");
 mkdirSync(join(folder, "sub"), { recursive: true });
 writeFileSync(join(dir, "secret"), "x");
@@ -64,4 +65,29 @@ test("the service starts this program's `run` with the node it was set up with, 
     for (const part of ["/opt/node/bin/node", "/home/a b/molten-machine.mjs", "run", "/kept/here", "mm-test"]) assert.ok(`${file.path}\n${file.text}`.includes(part), `${platform}: ${part}`);
   }
   assert.equal(serviceFile({ platform: "win32" }), null, "and says where it knows no way");
+});
+
+test("the service starts with the Node it was set up with, and once that is gone with the newest beside it or the one on the PATH", { skip: process.platform === "win32" }, () => {
+  const nodes = join(dir, "node versions");
+  const put = (version, age) => {
+    const file = join(nodes, version, "bin/node");
+    mkdirSync(join(nodes, version, "bin"), { recursive: true });
+    writeFileSync(file, `#!/bin/sh\necho "${version} $*"; command -v node\n`);
+    chmodSync(file, 0o755);
+    utimesSync(file, 1e9 - age, 1e9 - age);
+    return file;
+  };
+  const other = join(dir, "usr/bin");
+  mkdirSync(other, { recursive: true });
+  writeFileSync(join(other, "node"), '#!/bin/sh\necho "other $*"\n', { mode: 0o755 });
+  const was = put("v22.1.0", 0);
+  put("v9.9.0", 500);
+  const next = put("v24.0.1", 100);
+  const [shell, ...args] = starting(was, ["a b.mjs", "run"]);
+  const starts = () => spawnSync(shell, args, { env: { PATH: `${other}:/usr/bin:/bin` }, encoding: "utf8" }).stdout.split("\n");
+  assert.equal(starts()[0], "v22.1.0 a b.mjs run");
+  rmSync(join(nodes, "v22.1.0"), { recursive: true });
+  assert.deepEqual(starts().slice(0, 2), ["v24.0.1 a b.mjs run", next], "what a command runs finds the same Node");
+  rmSync(nodes, { recursive: true });
+  assert.equal(starts()[0], "other a b.mjs run");
 });

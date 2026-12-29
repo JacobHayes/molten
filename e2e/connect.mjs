@@ -3,7 +3,7 @@
 //
 //   Ada, on the machine that Molten runs on, signs in and it finishes by itself. Bo is somewhere else, so the page he
 //   ends on does not open, and he brings its address back. Ada connects a program that is there, and is told what is
-//   missing for one that is not. What each connected answers what they ask.
+//   missing for one that is not. What each connected answers what they write.
 //
 // MOLTEN_E2E_SHOTS=<folder> keeps a picture of each step.
 import assert from "node:assert/strict";
@@ -11,7 +11,7 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:f
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fakeOpenAI } from "../runner/harness/fake-openai.mjs";
-import { ask, askBox, invite, open, root, start, wayToConnect } from "./lib.mjs";
+import { chat, chatBox, invite, open, root, start, wayToConnect } from "./lib.mjs";
 
 const port = Number(process.env.MOLTEN_E2E_PORT ?? 18050);
 const back = Number(process.env.MOLTEN_E2E_SERVICE_PORT ?? port + 4);
@@ -43,7 +43,7 @@ try {
   await ada.getByLabel("Your name").fill("Ada");
   await ada.getByLabel("Your first forge").fill("Hayes house");
   await ada.getByRole("button", { name: "Set up" }).tap();
-  await ada.locator("[data-slot-ask]").waitFor();
+  await ada.locator("[data-slot-chat]").waitFor();
 
   // ---- Signed in on the machine itself
   await shot(ada, "home-first");
@@ -60,9 +60,9 @@ try {
   assert.ok(openai.seen.authorized.every((asked) => asked.redirect_uri === `http://127.0.0.1:${back}/auth/callback`));
   await shot(ada, "plan-connected");
   await open(ada);
-  await askBox(ada).waitFor();
-  assert.match(await (await ask(ada, "Are you there?")).innerText(), /ok/);
-  assert.match(openai.seen.responses.at(-1).authorization, /^Bearer access-/, "the plan pays for what is asked");
+  await chatBox(ada).waitFor();
+  assert.match(await (await chat(ada, "Are you there?")).innerText(), /ok/);
+  assert.match(openai.seen.responses.at(-1).authorization, /^Bearer access-/, "the plan pays for what is written");
   step("a subscription is signed in to with two presses on the machine itself, and answers");
 
   // ---- Signed in from somewhere else, where 127.0.0.1 is another machine
@@ -137,11 +137,11 @@ try {
   await open(ada);
   await shot(ada, "home");
   await ada.locator("[data-build-way]").tap();
-  const box = askBox(ada);
-  await box.and(ada.frameLocator("[data-slot-ask] iframe").locator(":focus")).waitFor();
+  const box = chatBox(ada);
+  await box.and(ada.frameLocator("[data-slot-chat] iframe").locator(":focus")).waitFor();
   assert.notEqual(await box.inputValue(), "", "the question is begun, for the person to finish");
   await shot(ada, "build-own");
-  step("building an app of one's own begins the question in the request bar");
+  step("building an app of one's own begins the message in the chat bar");
   assert.deepEqual([ada, bo].flatMap((page) => page.failures.map(String)), []);
   console.log("\nAll of it works.");
 } catch (error) {

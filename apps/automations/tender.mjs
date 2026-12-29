@@ -5,13 +5,13 @@
 //
 //   - a move: it is made as the owner's agent, with a token the gateway gives for that person, that one app and
 //     that one move, so the node judges it by what the owner holds at that moment;
-//   - a prompt: it asks for a model run as the owner (`Run.ask_for`, see docs/automations.md), and says how it ended;
+//   - a prompt: it starts a model run as the owner (`Run.start_for`, see docs/automations.md), and says how it ended;
 //   - the clocks of an automation's zone: "every day at 9" is counted by the record from the next two times they
 //     change, and this writes the next two once those are over;
 //   - one that was said plainly (`Automation.schedule`: "every day at 09:00", "every 2 hours"): it works out the
 //     instants, in the zone that was named, or the owner's, or this machine's.
 //
-// An ask in Requests for a yes that the automation has since made stale (`Recall`) is the courier's to carry.
+// A request in Requests for a yes that the automation has since made stale (`Recall`) is the courier's to carry.
 //
 // It waits at the node for what changes, with one open request for the forges, one for the model runs and one for each
 // forge's automations (`tdata/$events`), and looks at a forge when something there did. What no record says by changing
@@ -40,7 +40,7 @@ export const runId = (forge, automation, n) => `${threadOf(forge, automation)}-$
 export function briefFor(fields) {
   const apps = fields.apps ?? [];
   return [
-    `This is the automation "${fields.title}", which runs on a schedule. Nobody is watching, so ask no questions: do what is asked and say in a few sentences what you did.`,
+    `This is the automation "${fields.title}", which runs on a schedule. Nobody is watching, so ask no questions: do what you are told and say in a few sentences what you did.`,
     apps.length ? `Keep to these apps and touch no other: ${apps.join(", ")}.` : "",
   ].filter(Boolean).join("\n");
 }
@@ -213,14 +213,14 @@ export function startTender({ gateway, tokens, every = 60_000, log = () => {} })
     return settle(forge, row, false, `${f.record}.${f.move_name} was refused: ${said?.why ?? said?.error ?? `the node answered ${answer.status}`}`);
   }
 
-  /** Ask for a prompt's model run as its owner. */
-  async function askRun(forge, row) {
+  /** Start a prompt's model run as its owner. */
+  async function startRun(forge, row) {
     const f = row.fields;
     const id = runId(forge, row.id, f.n);
     const taken = await automation(forge, row, "began", { n: f.n, run: id });
     if (!taken.ok) return;
-    const asked = await own("POST", OWN_AT_GATEWAY, `${at("Run", id)}/App.ask_for`, { asker: f.owner, forge, app: APP, thread: threadOf(forge, row.id), wide: true, text: f.text, brief: briefFor(f), only: f.apps, moves: f.moves });
-    if (!asked.ok && asked.status !== 409) await settle(forge, row, false, `The run was not started: ${asked.why}`);
+    const started = await own("POST", OWN_AT_GATEWAY, `${at("Run", id)}/App.start_for`, { user: f.owner, forge, app: APP, thread: threadOf(forge, row.id), wide: true, text: f.text, brief: briefFor(f), only: f.apps, moves: f.moves });
+    if (!started.ok && started.status !== 409) await settle(forge, row, false, `The run was not started: ${started.why}`);
   }
 
   /** Work out the instants of one that was said plainly, in its zone, its owner's, or this machine's. */
@@ -239,7 +239,7 @@ export function startTender({ gateway, tokens, every = 60_000, log = () => {} })
   async function followRun(forge, row) {
     awaited.set(row.fields.run, forge);
     const run = await own("GET", OWN_AT_GATEWAY, at("Run", row.fields.run));
-    if (run.status === 404) return; // `began` is said a moment before it is asked for
+    if (run.status === 404) return; // `began` is said a moment before it is started
     const { status, reply } = run.body?.fields ?? {};
     if (status === "Done") await settle(forge, row, true, reply);
     if (status === "Failed") await settle(forge, row, false, reply);
@@ -305,7 +305,7 @@ export function startTender({ gateway, tokens, every = 60_000, log = () => {} })
           const f = row.fields;
           if (f.unplanned) { await plan(forge, row, rows).catch(() => { failed = true; }); continue; }
           await retune(forge, row).catch(() => {});
-          if (f.state === "Due") await (f.does === "prompt" ? askRun(forge, row) : makeMove(forge, apps, row));
+          if (f.state === "Due") await (f.does === "prompt" ? startRun(forge, row) : makeMove(forge, apps, row));
           else if (f.state === "Running" && f.run) await followRun(forge, row);
         }
       } catch (error) {

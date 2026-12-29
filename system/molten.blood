@@ -1,5 +1,5 @@
 // Molten's own automaton: who owns the install, the forges, who is in each with which role, the invites into
-// them, and what people ask the agent.
+// them, and the chats and runs of the agent.
 //
 // A forge is a tenant of the kernel, with the forge's id as the tenant's name, so its apps are apart from every other
 // forge's by themselves. This automaton is of the tenant `system`, which every tenant may name. It lets no app send to
@@ -21,7 +21,7 @@
 @temper.statement("permit role(runner) on Forge moves [refer, tally, entitle]")
 @temper.statement("permit person on Forge moves [answer] when is_member")
 @temper.statement("permit role(runner) on Forge read [title, members, names, apps, wide, connection, prefers, titles]")
-@temper.statement("permit person on Forge read [status, title, members, names, apps, away, trouble, titles, asks, wide, connection, prefers, slots, wanted, used, theme, themes, looks] when is_member")
+@temper.statement("permit person on Forge read [status, title, members, names, apps, away, trouble, titles, requests, wide, connection, prefers, slots, wanted, used, theme, themes, looks] when is_member")
 @temper.statement("permit person on Forge read [invites] when is_admin")
 @temper.statement("permit person on Forge read [status] when was_member")
 @temper.statement("permit role(system) on Forge read [members, names]")
@@ -56,17 +56,17 @@
 @temper.statement("permit role(system) on WayIn moves [link, link_again, end]")
 @temper.statement("permit role(system) on WayIn read *")
 @temper.statement("permit person on WayIn read [status, who, provider, subject, title, host, added] when is_owner")
-@temper.statement("permit person on Run moves [ask]")
+@temper.statement("permit person on Run moves [start]")
 @temper.statement("permit person on Run moves [stop] when may_stop")
-@temper.statement("permit person on Thread moves [open]")
-@temper.statement("permit person on Thread moves [share, close, reopen] when is_owner")
-@temper.statement("permit person on Thread read * when is_owner")
-@temper.statement("permit person on Thread read * when is_let_in")
-@temper.statement("permit role(runner) on Thread read *")
-@temper.statement("permit person on Run read * when is_asker")
+@temper.statement("permit person on Chat moves [open]")
+@temper.statement("permit person on Chat moves [share, close, reopen] when is_owner")
+@temper.statement("permit person on Chat read * when is_owner")
+@temper.statement("permit person on Chat read * when is_let_in")
+@temper.statement("permit role(runner) on Chat read *")
+@temper.statement("permit person on Run read * when is_user")
 @temper.statement("permit person on Run read * when is_reader")
-@temper.statement("permit role(runner) on Run moves [start, show, still, wait, note, stream, finish, abandon]")
-@temper.statement("permit role(runner) on Run moves [ask_for]")
+@temper.statement("permit role(runner) on Run moves [take, show, still, wait, note, stream, finish, abandon]")
+@temper.statement("permit role(runner) on Run moves [start_for]")
 @temper.statement("permit role(runner) on Run read *")
 @temper.statement("permit itself on Run moves [stall]")
 @temper.statement("permit person on Attachment moves [add]")
@@ -212,11 +212,11 @@ pub struct WideKey {
     pub approved_by: Option<User>,
 }
 
-pub enum AskState { Waiting, Approved, Declined }
+pub enum RequestState { Waiting, Approved, Declined }
 
 // A move that the node refused the agent because the person it worked for may not make it. Somebody in the forge
 // who may make it can approve it, and their own browser then makes it as them.
-pub struct Ask {
+pub struct Request {
     pub turn: String,
     pub by: User,
     pub app: String,
@@ -224,7 +224,7 @@ pub struct Ask {
     pub move_name: String,
     pub record: String,
     pub input: String,
-    pub state: AskState,
+    pub state: RequestState,
     pub answered_by: Option<User>,
 }
 
@@ -250,8 +250,9 @@ pub struct Forge {
     // Who left or was removed. They are let see that the forge changed and nothing else, which is how their own
     // screen learns that they are out.
     pub left: Set<User>,
-    pub asks: Map<String, Ask>,
-    // The apps whose agent may act in every app of the forge, as whoever asks. An admin says which.
+    @temper.was("asks")
+    pub requests: Map<String, Request>,
+    // The apps whose agent may act in every app of the forge, as its user. An admin says which.
     pub wide: Set<String>,
     // The connection that pays for whoever in the forge has none of their own, if its owner lends it.
     pub connection: String,
@@ -261,7 +262,7 @@ pub struct Forge {
     pub slots: Map<String, String>,
     // The templates that the forge is to get a copy of, and whether that copy's agent may act in every app.
     pub wanted: Map<String, bool>,
-    // The tokens that model runs have used here, by the app that asked.
+    // The tokens that model runs have used here, by the app that started them.
     pub used: Map<String, i64>,
     // The theme of the forge: "" for Molten's default, the name of one that comes with Molten, "/<id>"
     // for one of `themes`, or "<app>/<id>" for a Theme record of an app of this forge. It is only a name. The shell
@@ -344,7 +345,7 @@ impl Forge {
             made: Map(),
             titles: Map(),
             left: Set(),
-            asks: Map(),
+            requests: Map(),
             wide: Set(),
             connection: "",
             prefers: Map(),
@@ -393,7 +394,7 @@ impl Forge {
         temper.send(AgentKey, key, "end", {})
     }
 
-    // Let an app's agent act in every app of the forge as whoever asks it, or no longer.
+    // Let an app's agent act in every app of the forge as whoever it works for, or no longer.
     @temper.action
     pub fn trust(mut self, app: String, wide: bool) {
         if wide && !self.apps.contains(app) {
@@ -463,13 +464,18 @@ impl Forge {
         self.wanted = self.wanted.remove(template)
     }
 
-    // The steward brought a copy along with its template.
+    // The steward brought a copy along with its template. `left` is the slots that showed a page which the app has no
+    // more, and `slot` and `page` what the template fills now.
     @temper.action
-    pub fn renewed(mut self, app: String, made: String) {
-        if !self.made.has(app) || len(made) > 2000 {
+    pub fn renewed(mut self, app: String, made: String, left: Set<String>, slot: String, page: String) {
+        if !self.made.has(app) || len(made) > 2000 || len(slot) > 40 || len(page) > 100 {
             fail "This app is no copy of a template."
         }
         self.made = self.made.put(app, made)
+        self.slots = left.fold(self.slots, { slots, one => slots.remove(one) })
+        if slot != "" && !self.slots.has(slot) {
+            self.slots = self.slots.put(slot, page)
+        }
     }
 
     // The node has an app in the forge's tenant that the forge did not know of, and the forge's people are its people
@@ -699,37 +705,37 @@ impl Forge {
     @temper.action
     pub fn refer(mut self, id: String, turn: String, by: User, app: String, thing: String, move_name: String, record: String, input: String) {
         if !self.members.has(by) || !self.apps.contains(app) {
-            fail "An ask is about an app of this forge, for somebody in it."
+            fail "A request is about an app of this forge, for somebody in it."
         }
         if len(id) < 16 || len(id) > 96 || len(turn) > 96 || len(thing) > 64 || len(move_name) > 64 || len(record) > 96 || len(input) > 2000 {
-            fail "This is too long to ask about."
+            fail "This is too long for a request."
         }
-        if self.asks.has(id) {
-            fail "This was asked already."
+        if self.requests.has(id) {
+            fail "This was requested already."
         }
-        // Asks are there to be answered soon. When there are many, one that was answered makes room, and none that waits
+        // Requests are there to be answered soon. When there are many, one that was answered makes room, and none that waits
         // goes unanswered. Nobody has more than a few waiting, so that one agent leaves room for everybody's.
-        let waiting = self.asks.keys().filter({ a => self.asks.get(a).unwrap().state == AskState.Waiting })
-        if waiting.size() >= 32 || waiting.filter({ a => self.asks.get(a).unwrap().by == by }).size() >= 8 {
+        let waiting = self.requests.keys().filter({ a => self.requests.get(a).unwrap().state == RequestState.Waiting })
+        if waiting.size() >= 32 || waiting.filter({ a => self.requests.get(a).unwrap().by == by }).size() >= 8 {
             fail "Enough waits to be answered already."
         }
-        let ask = Ask { turn: turn, by: by, app: app, thing: thing, move_name: move_name, record: record, input: input, state: AskState.Waiting, answered_by: None }
-        let kept = if self.asks.size() < 48 { self.asks } else { self.asks.keys().fold(self.asks, { left, a => if self.asks.get(a).unwrap().state == AskState.Waiting { left } else { left.remove(a) } }) }
-        self.asks = kept.put(id, ask)
+        let request = Request { turn: turn, by: by, app: app, thing: thing, move_name: move_name, record: record, input: input, state: RequestState.Waiting, answered_by: None }
+        let kept = if self.requests.size() < 48 { self.requests } else { self.requests.keys().fold(self.requests, { left, a => if self.requests.get(a).unwrap().state == RequestState.Waiting { left } else { left.remove(a) } }) }
+        self.requests = kept.put(id, request)
     }
 
     // Whoever approves makes the move themselves, with their own role, before they say so here.
     @temper.action
     pub fn answer(mut self, id: String, approve: bool, ctx: temper.Context) {
-        if !self.asks.has(id) {
-            fail "There is no such ask."
+        if !self.requests.has(id) {
+            fail "There is no such request."
         }
-        let ask = self.asks.get(id).unwrap()
-        if ask.state != AskState.Waiting {
+        let request = self.requests.get(id).unwrap()
+        if request.state != RequestState.Waiting {
             fail "This was answered already."
         }
-        let state = if approve { AskState.Approved } else { AskState.Declined }
-        self.asks = self.asks.put(id, Ask { turn: ask.turn, by: ask.by, app: ask.app, thing: ask.thing, move_name: ask.move_name, record: ask.record, input: ask.input, state: state, answered_by: Some(ctx.user()) })
+        let state = if approve { RequestState.Approved } else { RequestState.Declined }
+        self.requests = self.requests.put(id, Request { turn: request.turn, by: request.by, app: request.app, thing: request.thing, move_name: request.move_name, record: request.record, input: request.input, state: state, answered_by: Some(ctx.user()) })
     }
 
     @temper.invariant("A forge always has an admin.")
@@ -946,23 +952,26 @@ impl WayIn {
     }
 }
 
-pub enum ThreadStatus { Open, Closed }
+pub enum ChatStatus { Open, Closed }
 
-// A conversation that runs belong to, when it is to be shared. It is its maker's: every run in it is paid for by
-// the owner's provider connection, whoever asks. The owner says who else reads it and who else may ask in it.
-// What an asker's agent may do is still what that asker may do, never what the owner may.
+// A chat that runs belong to, when it is to be shared. It is its maker's: every run in it is paid for by
+// the owner's provider connection, whoever's it is. The owner says who else reads it and who else are its users, who
+// may write in it.
+// What a user's agent may do is still what that user may do, never what the owner may.
 @derive(temper.Entity)
-pub struct Thread {
-    pub status: ThreadStatus,
+@temper.was("Thread")
+pub struct Chat {
+    pub status: ChatStatus,
     pub owner: User,
     pub forge: String,
     pub app: String,
     pub readers: Set<User>,
-    pub askers: Set<User>,
+    @temper.was("askers")
+    pub users: Set<User>,
 }
 
 @derive(temper.Transitions)
-impl Thread {
+impl Chat {
     @temper.predicate
     pub fn is_owner(self, ctx: temper.Context) -> bool {
         Some(self.owner) == ctx.acting_for()
@@ -971,56 +980,56 @@ impl Thread {
     @temper.predicate
     pub fn is_let_in(self, ctx: temper.Context) -> bool {
         match ctx.acting_for() {
-            Some(u) => self.readers.contains(u) || self.askers.contains(u),
+            Some(u) => self.readers.contains(u) || self.users.contains(u),
             None => false,
         }
     }
 
     @temper.action
-    pub fn open(forge: String, app: String, ctx: temper.Context) -> Thread {
+    pub fn open(forge: String, app: String, ctx: temper.Context) -> Chat {
         if forge == "" || len(forge) > 96 || app == "" || len(app) > 96 {
-            fail "A thread says which forge and which app it is in."
+            fail "A chat says which forge and which app it is in."
         }
-        Thread { status: ThreadStatus.Open, owner: ctx.user(), forge: forge, app: app, readers: Set(), askers: Set() }
+        Chat { status: ChatStatus.Open, owner: ctx.user(), forge: forge, app: app, readers: Set(), users: Set() }
     }
 
-    // Who else reads the thread, and who of them may ask in it, which the owner then pays for.
+    // Who else reads the chat, and who of them may write in it, which the owner then pays for.
     @temper.action
-    pub fn share(mut self, readers: Set<User>, askers: Set<User>) {
-        if readers.size() > 64 || askers.size() > 64 {
-            fail "A thread is shared with 64 people at most."
+    pub fn share(mut self, readers: Set<User>, @temper.was("askers") users: Set<User>) {
+        if readers.size() > 64 || users.size() > 64 {
+            fail "A chat is shared with 64 people at most."
         }
         self.readers = readers
-        self.askers = askers
+        self.users = users
     }
 
     @temper.action
     pub fn close(mut self) {
         self.readers = Set()
-        self.askers = Set()
-        self.status = ThreadStatus.Closed
+        self.users = Set()
+        self.status = ChatStatus.Closed
     }
 
-    // The owner takes a closed thread up again. It is theirs alone until they share it anew.
+    // The owner takes a closed chat up again. It is theirs alone until they share it anew.
     @temper.action
     pub fn reopen(mut self) {
-        if self.status != ThreadStatus.Closed {
-            fail "This thread is open."
+        if self.status != ChatStatus.Closed {
+            fail "This chat is open."
         }
-        self.status = ThreadStatus.Open
+        self.status = ChatStatus.Open
     }
 
-    @temper.step_rule("A thread stays its owner's, in its forge and app.")
-    pub fn owner_stays(before: Thread, after: Thread) -> bool {
+    @temper.step_rule("A chat stays its owner's, in its forge and app.")
+    pub fn owner_stays(before: Chat, after: Chat) -> bool {
         after.owner == before.owner && after.forge == before.forge && after.app == before.app
     }
 }
 
 pub enum AttachmentStatus { Loose, Kept, Gone }
 
-// A file that somebody hands to a model with what they ask. The node keeps its bytes, once, and the runs it was
-// handed to name it (`Run.files`). It is read by whoever attached it and by the people its conversation is shared
-// with, whom the runner writes here as it does on the runs. One that was attached and never asked with goes by
+// A file that somebody hands to a model with what they write. The node keeps its bytes, once, and the runs it was
+// handed to name it (`Run.files`). It is read by whoever attached it and by the people its chat is shared
+// with, whom the runner writes here as it does on the runs. One that was attached and never sent goes by
 // itself after a day.
 @derive(temper.Entity)
 @temper.timer(name: "unused", action: "lapse")
@@ -1029,7 +1038,7 @@ pub struct Attachment {
     pub owner: User,
     pub forge: String,
     pub app: String,
-    // The thread it was asked in, or "" before that. It is good in no other, since its readers are that thread's.
+    // The thread it was sent in, or "" before that. It is good in no other, since its readers are that thread's.
     pub thread: String,
     pub name: String,
     // Its media type as the browser said it, or "".
@@ -1073,7 +1082,7 @@ impl Attachment {
             fail "This file is gone."
         }
         if thread == "" || len(thread) > 96 || self.thread != "" && self.thread != thread {
-            fail "This file belongs to another conversation."
+            fail "This file belongs to another chat."
         }
         if readers.size() > 130 {
             fail "A file has 130 readers at most."
@@ -1084,11 +1093,11 @@ impl Attachment {
         temper.cancel_timer("unused")
     }
 
-    // Whoever attached it took it off again before they asked.
+    // Whoever attached it took it off again before they sent it.
     @temper.action
     pub fn drop(mut self) {
         if self.status != AttachmentStatus.Loose {
-            fail "This file was asked with already."
+            fail "This file was sent already."
         }
         self.status = AttachmentStatus.Gone
         self.bytes = None
@@ -1110,7 +1119,7 @@ impl Attachment {
 }
 
 // A file that a run was handed: an Attachment of Molten's own with `app` and `thing` empty, or else the file of a
-// record of the forge, by its app, its type and its id. The runner reads that as whoever asked. What it is called,
+// record of the forge, by its app, its type and its id. The runner reads that as the run's user. What it is called,
 // what kind it is and how many bytes it has is for whoever shows the run.
 pub struct RunFile {
     pub app: String,
@@ -1121,7 +1130,7 @@ pub struct RunFile {
     pub size: i64,
 }
 
-pub enum RunStatus { Asked, Running, Done, Failed }
+pub enum RunStatus { @temper.was("Asked") Queued, Running, Done, Failed }
 
 pub enum Outcome { ok, refused, failed }
 
@@ -1131,38 +1140,40 @@ pub struct Step {
     pub app: String,
     pub outcome: Outcome,
     pub said: String,
-    // The ask of the forge that this refusal was put to its people as, if it was.
+    // The request of the forge that this refusal was put to its people as, if it was. (Steps are kept inside runs, where
+    // a new version of an automaton can give nothing another name.)
     pub ask: String,
 }
 
-// A model run: something a person had an app ask a model, and what came of it. This is how any app uses an agent.
-// The asker is whoever made the record, so no app says who asked. The runner takes it up with that person's rights
+// A model run: what somebody had an app put to a model, and what came of it. This is how any app uses an agent.
+// Its user is whoever made the record, so no app says whose it is. The runner takes it up with that person's rights
 // and their provider connection, says what the agent does and writes as it goes, and ends it. A run that nobody
-// takes up, or whose runner goes quiet, fails by itself. What is asked with nobody there (`ask_for`, which only the
-// runner's role may make, for a forge's automations) names its asker, and is that person's run in every way.
+// takes up, or whose runner goes quiet, fails by itself. What starts with nobody there (`start_for`, which only the
+// runner's role may make, for a forge's automations) names its user, and is that person's run in every way.
 @derive(temper.Entity)
 @temper.timer(name: "patience", action: "stall")
 pub struct Run {
     pub status: RunStatus,
-    pub asker: User,
+    @temper.was("asker")
+    pub user: User,
     pub forge: String,
-    // The app whose page asked, and a thread of that app's own that the run belongs to. Earlier runs of the same
-    // thread that the asker may read are what the model is told went before.
+    // The app whose page started it, and a thread of that app's own that the run belongs to. Earlier runs of the same
+    // thread that the user may read are what the model is told went before.
     pub app: String,
     pub thread: String,
-    // The asker means the thread of somebody else's that they were let into, whose owner pays for the run and reads it.
-    // Without it a run in such a thread's name is the asker's own: anybody may open a thread under any name.
+    // The user means the chat of somebody else's that they were let into, whose owner pays for the run and reads it.
+    // Without it a run in such a chat's name is the user's own: anybody may open a chat under any name.
     @temper.initial(false)
     pub shared: bool,
-    // "app" lets the agent use the app that asked and nothing else. "forge" lets it use and change every app of the
+    // "app" lets the agent use the app that started it and nothing else. "forge" lets it use and change every app of the
     // forge, and build new ones, which the forge's admins have to have let that app do.
     pub wide: bool,
     pub text: String,
     // What the app tells the model about its task, besides what Molten tells every agent.
     pub brief: String,
-    // Who else may read this run: the people its thread is shared with, as the runner keeps it.
+    // Who else may read this run: the people its chat is shared with, as the runner keeps it.
     pub readers: Set<User>,
-    // Whose provider connection pays: the owner of the run's thread, or else the asker.
+    // Whose provider connection pays: the owner of the run's chat, or else the user.
     pub payer: String,
     pub steps: Vec<Step>,
     pub reply: String,
@@ -1175,12 +1186,12 @@ pub struct Run {
     // Empty is every app of the forge.
     pub only: Set<String>,
     // The moves such a run is held to besides, each as "<app>/<Record>.<move>" or "<app>/<Record>.*". Empty is
-    // every move its asker may make.
+    // every move its user may make.
     pub moves: Set<String>,
     // When the run ended, which reads as milliseconds. Nothing while it has not.
     pub ended: Option<Time>,
-    // While the run is asked and not yet taken up: the run of its conversation that it waits behind, as the runner
-    // says. Runs of one conversation are answered one at a time, in the order they were asked. "" is none.
+    // While the run is queued: the run of its chat that it waits behind, as the runner
+    // says. Runs of one chat are answered one at a time, in the order they were started. "" is none.
     pub behind: String,
     // What the run was handed with its words.
     @temper.initial([])
@@ -1190,16 +1201,15 @@ pub struct Run {
 @derive(temper.Transitions)
 impl Run {
     @temper.predicate
-    pub fn is_asker(self, ctx: temper.Context) -> bool {
-        Some(self.asker) == ctx.acting_for()
+    pub fn is_user(self, ctx: temper.Context) -> bool {
+        Some(self.user) == ctx.acting_for()
     }
 
-    @temper.predicate
-    // Whoever asked stops a run, and so does whoever keeps its thread and pays for it.
+    // Its user stops a run, and so does whoever keeps its chat and pays for it.
     @temper.predicate
     pub fn may_stop(self, ctx: temper.Context) -> bool {
         match ctx.acting_for() {
-            Some(u) => u == self.asker || self.payer != "" && as_text(u) == self.payer,
+            Some(u) => u == self.user || self.payer != "" && as_text(u) == self.payer,
             None => false,
         }
     }
@@ -1213,29 +1223,29 @@ impl Run {
     }
 
     @temper.action
-    pub fn ask(forge: String, app: String, thread: String, wide: bool, text: String, brief: String, files: Option<Vec<RunFile>>, shared: Option<bool>, ctx: temper.Context) -> Run {
+    pub fn start(forge: String, app: String, thread: String, wide: bool, text: String, brief: String, files: Option<Vec<RunFile>>, shared: Option<bool>, ctx: temper.Context) -> Run {
         let handed = files ?? []
         if handed.length() > 10 {
-            fail "Up to 10 files go with one question."
+            fail "Up to 10 files go with one message."
         }
         if handed.any({ f => f.id == "" || len(f.id) > 96 || len(f.app) > 96 || len(f.thing) > 64 || f.name == "" || len(f.name) > 120 || len(f.kind) > 120 || f.size < 0 }) {
             fail "A file says what it is called and where it is."
         }
         if text == "" || len(text) > 8000 || len(brief) > 4000 {
-            fail "Ask in 1 to 8000 characters."
+            fail "Write 1 to 8000 characters."
         }
         if forge == "" || len(forge) > 96 || app == "" || len(app) > 96 || thread == "" || len(thread) > 96 {
             fail "A run says which forge, which app and which thread it is in."
         }
         temper.arm_timer("patience", seconds(60))
-        Run { status: RunStatus.Asked, asker: ctx.user(), forge: forge, app: app, thread: thread, shared: shared.or_else(false), wide: wide, text: text, brief: brief, readers: Set(), payer: "", steps: [], reply: "", connection: "", model: "", tokens_in: 0, tokens_out: 0, only: Set(), moves: Set(), ended: None, behind: "", files: handed }
+        Run { status: RunStatus.Queued, user: ctx.user(), forge: forge, app: app, thread: thread, shared: shared.or_else(false), wide: wide, text: text, brief: brief, readers: Set(), payer: "", steps: [], reply: "", connection: "", model: "", tokens_in: 0, tokens_out: 0, only: Set(), moves: Set(), ended: None, behind: "", files: handed }
     }
 
-    // A run for somebody who is not there: what an automation of theirs asks when it comes due. It is taken up
-    // exactly as one they asked themselves, with the rights and the provider connection they have at that moment.
+    // A run for somebody who is not there: what an automation of theirs starts when it comes due. It is taken up
+    // exactly as one they started themselves, with the rights and the provider connection they have at that moment.
     // `only` holds a wide run to some of the forge's apps, and `moves` to some of their moves. Empty, neither holds it to any.
     @temper.action
-    pub fn ask_for(asker: User, forge: String, app: String, thread: String, wide: bool, text: String, brief: String, only: Set<String>, moves: Set<String>, shared: Option<bool>, ctx: temper.Context) -> Run {
+    pub fn start_for(user: User, forge: String, app: String, thread: String, wide: bool, text: String, brief: String, only: Set<String>, moves: Set<String>, shared: Option<bool>, ctx: temper.Context) -> Run {
         if only.size() > 16 {
             fail "A run is held to 16 apps at most."
         }
@@ -1243,16 +1253,16 @@ impl Run {
             fail "A run is held to 32 moves at most."
         }
         if text == "" || len(text) > 8000 || len(brief) > 4000 {
-            fail "Ask in 1 to 8000 characters."
+            fail "Write 1 to 8000 characters."
         }
         if forge == "" || len(forge) > 96 || app == "" || len(app) > 96 || thread == "" || len(thread) > 96 {
             fail "A run says which forge, which app and which thread it is in."
         }
         temper.arm_timer("patience", seconds(60))
-        Run { status: RunStatus.Asked, asker: asker, forge: forge, app: app, thread: thread, shared: shared.or_else(false), wide: wide, text: text, brief: brief, readers: Set(), payer: "", steps: [], reply: "", connection: "", model: "", tokens_in: 0, tokens_out: 0, only: only, moves: moves, ended: None, behind: "", files: [] }
+        Run { status: RunStatus.Queued, user: user, forge: forge, app: app, thread: thread, shared: shared.or_else(false), wide: wide, text: text, brief: brief, readers: Set(), payer: "", steps: [], reply: "", connection: "", model: "", tokens_in: 0, tokens_out: 0, only: only, moves: moves, ended: None, behind: "", files: [] }
     }
 
-    // The runner says who else reads it: whoever the run's thread is shared with at the time.
+    // The runner says who else reads it: whoever the run's chat is shared with at the time.
     @temper.action
     pub fn show(mut self, readers: Set<User>) {
         if readers.size() > 130 {
@@ -1262,8 +1272,8 @@ impl Run {
     }
 
     @temper.action
-    pub fn start(mut self, connection: String, model: String, payer: String) {
-        if self.status != RunStatus.Asked {
+    pub fn take(mut self, connection: String, model: String, payer: String) {
+        if self.status != RunStatus.Queued {
             fail "This run was taken up already."
         }
         if len(connection) > 96 || len(model) > 120 || len(payer) > 96 {
@@ -1278,10 +1288,10 @@ impl Run {
     }
 
     // The runner has the run and will take it up when its turn comes: after `behind`, a run of the same
-    // conversation that was asked before it, or, with "", once the runner has room. It says so again while that lasts.
+    // chat that was started before it, or, with "", once the runner has room. It says so again while that lasts.
     @temper.action
     pub fn wait(mut self, behind: String) {
-        if self.status != RunStatus.Asked {
+        if self.status != RunStatus.Queued {
             fail "This run was taken up already."
         }
         if len(behind) > 96 {
@@ -1300,17 +1310,17 @@ impl Run {
     }
 
     @temper.action
-    pub fn note(mut self, tool: String, app: String, outcome: Outcome, said: String, ask: String) {
+    pub fn note(mut self, tool: String, app: String, outcome: Outcome, said: String, @temper.was("ask") request: String) {
         if self.status != RunStatus.Running {
             fail "This run is not running."
         }
         if self.steps.length() >= 100 {
             fail "A run has 100 steps at most."
         }
-        if len(tool) > 64 || len(app) > 96 || len(said) > 400 || len(ask) > 96 {
+        if len(tool) > 64 || len(app) > 96 || len(said) > 400 || len(request) > 96 {
             fail "A step is said in short."
         }
-        self.steps = self.steps.append(Step { tool: tool, app: app, outcome: outcome, said: said, ask: ask })
+        self.steps = self.steps.append(Step { tool: tool, app: app, outcome: outcome, said: said, ask: request })
         temper.arm_timer("patience", seconds(120))
     }
 
@@ -1345,7 +1355,7 @@ impl Run {
 
     @temper.action
     pub fn abandon(mut self, why: String, ctx: temper.Context) {
-        if self.status != RunStatus.Asked && self.status != RunStatus.Running {
+        if self.status != RunStatus.Queued && self.status != RunStatus.Running {
             fail "This run has ended."
         }
         if why == "" || len(why) > 400 {
@@ -1357,10 +1367,10 @@ impl Run {
         temper.cancel_timer("patience")
     }
 
-    // Whoever asked, or whoever keeps the thread, has had enough. The runner sees it and stops the agent.
+    // Its user, or whoever keeps the chat, has had enough. The runner sees it and stops the agent.
     @temper.action
     pub fn stop(mut self, ctx: temper.Context) {
-        if self.status != RunStatus.Asked && self.status != RunStatus.Running {
+        if self.status != RunStatus.Queued && self.status != RunStatus.Running {
             fail "This run has ended."
         }
         self.reply = "Stopped."
@@ -1371,7 +1381,7 @@ impl Run {
 
     @temper.action
     pub fn stall(mut self, ctx: temper.Context) {
-        if self.status != RunStatus.Asked && self.status != RunStatus.Running {
+        if self.status != RunStatus.Queued && self.status != RunStatus.Running {
             fail "This run has ended."
         }
         if !ctx.by_timer() {
@@ -1387,9 +1397,9 @@ impl Run {
         implies(self.status == RunStatus.Done || self.status == RunStatus.Failed, self.reply != "")
     }
 
-    @temper.step_rule("What was asked, by whom and where, stays as it was, and a run that has ended stays ended.")
-    pub fn asked_stays(before: Run, after: Run) -> bool {
-        after.asker == before.asker && after.text == before.text && after.files == before.files && after.forge == before.forge && after.app == before.app && after.wide == before.wide && after.shared == before.shared && (before.status != RunStatus.Done && before.status != RunStatus.Failed || after.status == before.status)
+    @temper.step_rule("What a run was started with, by whom and where, stays as it was, and a run that has ended stays ended.")
+    pub fn start_stays(before: Run, after: Run) -> bool {
+        after.user == before.user && after.text == before.text && after.files == before.files && after.forge == before.forge && after.app == before.app && after.wide == before.wide && after.shared == before.shared && (before.status != RunStatus.Done && before.status != RunStatus.Failed || after.status == before.status)
     }
 }
 

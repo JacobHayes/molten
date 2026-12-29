@@ -153,7 +153,7 @@ export async function decide(connection, { state, questions, provider: named, mo
   return { answers, provider: provider.name, model: answered, asked: String(said?.asked ?? model ?? answered), usage: { inputTokens: Number(said?.usage?.inputTokens) || 0, outputTokens: Number(said?.usage?.outputTokens) || 0 } };
 }
 
-/** The decide call in a run's text, or null if the text is something a person asked. */
+/** The decide call in a run's text, or null if the text is something a person wrote. */
 export function readCall(text) {
   if (typeof text !== "string" || !text.startsWith(`{"${MARK}":`)) return null;
   try {

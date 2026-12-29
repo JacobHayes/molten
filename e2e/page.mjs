@@ -23,7 +23,7 @@ import { join } from "node:path";
 import { crc32, deflateSync } from "node:zlib";
 import { BUILT_IN } from "../shell/js/theme.js";
 import { standIn } from "./decide-standin.mjs";
-import { ask, askBox, askForgeKey, asking, connectModel, forgeIn, invite, menu, noProvider, open, root, start, wayToConnect } from "./lib.mjs";
+import { chat, chatBox, askForgeKey, chatBar, connectModel, forgeIn, invite, menu, noProvider, open, root, start, wayToConnect } from "./lib.mjs";
 
 const out = process.env.MOLTEN_PAGE_DIR ?? "/srv/pages/molten";
 mkdirSync(out, { recursive: true });
@@ -76,11 +76,11 @@ async function joins(link, name, options) {
   return page;
 }
 
-/** The strip at the foot with its last answer folded away, so that the app above it has the screen. */
+/** The bar at the foot with its last answer folded away, so that the app above it has the screen. */
 async function folded(page) {
-  if (!(await page.locator("[data-slot-ask]").isVisible())) return;
-  await askBox(page).waitFor();
-  const hide = asking(page).getByRole("button", { name: "Hide", exact: true });
+  if (!(await page.locator("[data-slot-chat]").isVisible())) return;
+  await chatBox(page).waitFor();
+  const hide = chatBar(page).getByRole("button", { name: "Hide", exact: true });
   if (await hide.isVisible()) await hide.click();
 }
 
@@ -110,7 +110,7 @@ function png(width, height) {
 /** One picture of what somebody has on their screen at this moment, or of one part of it. */
 async function snap(page, name, { target = page, mask = [] } = {}) {
   if (target === page && (await page.locator("main.stage").count())) await folded(page);
-  // One part of a screen is taken in a window tall enough for the whole screen, so that the strip at the foot of
+  // One part of a screen is taken in a window tall enough for the whole screen, so that the bar at the foot of
   // the window lies over none of it.
   const was = page.viewportSize();
   if (target !== page) await page.setViewportSize({ width: was.width, height: Math.min(4000, (await page.evaluate(() => document.documentElement.scrollHeight)) + 600) });
@@ -130,7 +130,7 @@ try {
   await ada.locator(".person", { hasText: "Ada" }).waitFor();
   const forge = forgeIn(ada);
   const home = `${stack.url.gateway}/apps/molten/ui/#/f/${forge}`;
-  await ada.locator(`[data-slot-ask="agent"]`).waitFor();
+  await ada.locator(`[data-slot-chat="agent"]`).waitFor();
   /** Open an app of the forge and wait for something of its page. Answers with the page. */
   const goApp = async (page, app, ready) => {
     await page.goto(`${home}/${app}`);
@@ -138,7 +138,7 @@ try {
     return stage(page);
   };
 
-  // Before anybody connected a model, the forge says so where the agent would be asked, and under Settings.
+  // Before anybody connected a model, the forge says so where the agent would be written to, and under Settings.
   await noProvider(ada).waitFor();
   await snap(ada, "no-model-home");
   // What an admin does first in a new forge is listed on its home screen, each step ticked once it is done.
@@ -200,24 +200,24 @@ try {
     await page.locator("[data-pays]:not([data-pays=''])").waitFor();
   });
   await ada.reload();
-  await askBox(ada).waitFor();
+  await chatBox(ada).waitFor();
 
   await clip("build", home, async (page, ready) => {
-    await askBox(page).waitFor();
+    await chatBox(page).waitFor();
     await ready();
-    await type(askBox(page), "Build us a chores app");
+    await type(chatBox(page), "Build us a chores app");
     await page.waitForTimeout(300);
-    await asking(page).getByRole("button", { name: "Ask", exact: true }).click();
+    await chatBar(page).getByRole("button", { name: "Send", exact: true }).click();
     await page.locator('[data-app="chores"]').getByRole("link", { name: "Open" }).waitFor({ timeout: 45_000 });
     await widget(page).getByText("chores to do").waitFor();
-    await asking(page).locator('[data-run][data-status="Done"]').waitFor({ timeout: 45_000 });
+    await chatBar(page).locator('[data-run][data-status="Done"]').waitFor({ timeout: 45_000 });
   });
 
   // ---- A forge with something in it: chores, a second person, one whose agent was refused, a model that is lent
   await open(ada);
   await ada.reload();
-  await askBox(ada).waitFor();
-  for (const title of ["Take out the bins", "Water the plants", "Fold the laundry"]) await ask(ada, `Add "${title}"`);
+  await chatBox(ada).waitFor();
+  for (const title of ["Take out the bins", "Water the plants", "Fold the laundry"]) await chat(ada, `Add "${title}"`);
   await widget(ada).getByRole("button", { name: "Finish Take out the bins" }).click();
   await open(ada, "settings");
   const key = ada.locator("[data-connection]", { hasText: "House key" });
@@ -227,23 +227,23 @@ try {
   await ada.locator("[data-shared]:not([data-shared=''])").waitFor();
   const cy = await joins(await invite(ada, "participant"), "Cy", { ...SIZES.desktop, colorScheme: "light" });
   const bo = await joins(await invite(ada, "viewer"), "Bo");
-  await askBox(bo).waitFor();
-  await ask(bo, 'Add "Feed the cat"');
+  await chatBox(bo).waitFor();
+  await chat(bo, 'Add "Feed the cat"');
   await open(ada);
-  await ada.locator("[data-asks] li").waitFor();
+  await ada.locator("[data-requests] li").waitFor();
   await bo.context().close();
-  // The strip at the foot when nothing is being asked: one line.
+  // The bar at the foot when nothing is being answered: one line.
   await ada.reload();
-  await askBox(ada).waitFor();
-  await snap(ada, "strip-rest", { target: ada.locator("[data-slot-ask]") });
+  await chatBox(ada).waitFor();
+  await snap(ada, "bar-rest", { target: ada.locator("[data-slot-chat]") });
 
   await clip("stream", `${home}/agent`, async (page, ready) => {
-    const box = stage(page).getByLabel("Ask the agent").filter({ visible: true });
+    const box = stage(page).getByLabel("Message the agent").filter({ visible: true });
     await box.waitFor();
     await ready();
     await type(box, "Show me how a chore gets done");
     await page.waitForTimeout(300);
-    await stage(page).getByRole("button", { name: "Ask", exact: true }).click();
+    await stage(page).getByRole("button", { name: "Send", exact: true }).click();
     const run = stage(page).locator("[data-run]").last();
     await run.and(stage(page).locator('[data-status="Done"]')).waitFor({ timeout: 45_000 });
     // The diagram and the live HTML are drawn in frames of their own, a moment after the words.
@@ -253,28 +253,28 @@ try {
 
   // ---- The Agent app: what it said on its way, and another app live in an answer
   const agent = await goApp(ada, "agent", "#compose");
-  const turnOf = (page, text) => stage(page).locator(".turn").filter({ has: stage(page).locator(".asked .text", { hasText: text }) }).last();
-  const askAgent = async (text) => {
-    await agent.getByLabel("Ask the agent").filter({ visible: true }).fill(text);
-    await agent.getByRole("button", { name: "Ask", exact: true }).click();
+  const turnOf = (page, text) => stage(page).locator(".turn").filter({ has: stage(page).locator(".wrote .text", { hasText: text }) }).last();
+  const tellAgent = async (text) => {
+    await agent.getByLabel("Message the agent").filter({ visible: true }).fill(text);
+    await agent.getByRole("button", { name: "Send", exact: true }).click();
     const turn = turnOf(ada, text);
     await turn.and(agent.locator('[data-status="Done"]')).waitFor({ timeout: 60_000 });
     return turn;
   };
-  const told = await askAgent('Think aloud and add "Sweep the porch", slowly');
+  const told = await tellAgent('Think aloud and add "Sweep the porch", slowly');
   await told.locator(".how").click();
   await told.locator(".steps li[data-said]").first().waitFor();
   await told.evaluate((turn) => turn.scrollIntoView({ block: "center" }));
   await snap(ada, "agent-how");
-  // A run that is going is stopped by whoever asked it.
-  await agent.getByLabel("Ask the agent").filter({ visible: true }).fill("Tell me about every chore, very slowly");
-  await agent.getByRole("button", { name: "Ask", exact: true }).click();
+  // A run that is going is stopped by its user.
+  await agent.getByLabel("Message the agent").filter({ visible: true }).fill("Tell me about every chore, very slowly");
+  await agent.getByRole("button", { name: "Send", exact: true }).click();
   const halted = turnOf(ada, "Tell me about every chore, very slowly");
   await halted.locator("[data-stop]").click();
   await halted.and(agent.locator("[data-stopped]")).waitFor();
   await halted.evaluate((turn) => turn.scrollIntoView({ block: "center" }));
   await snap(ada, "agent-stopped");
-  const shown = await askAgent("Show me the chores here");
+  const shown = await tellAgent("Show me the chores here");
   const embedded = (page) => page.locator("main.stage .embed[data-shown] iframe");
   const showEmbed = async (page) => {
     await turnOf(page, "Show me the chores here").locator(".room").evaluate((room) => room.scrollIntoView({ block: "center" }));
@@ -327,7 +327,7 @@ try {
     if (about) await app.getByLabel("Exactly what they approve").fill(about);
     for (const name of who) await app.locator("#people").getByLabel(name).check();
     if (rule) await app.getByLabel("It is decided by").selectOption({ label: rule });
-    await app.getByRole("button", { name: "Ask", exact: true }).click();
+    await app.getByRole("button", { name: "Send", exact: true }).click();
     await app.locator(`[data-title="${title}"]`).first().waitFor();
   }
   // An approval of one exact thing, which is settled by its rule once the one who was asked agreed.
@@ -391,7 +391,7 @@ try {
   await polls.getByLabel("Answer 2").fill("Pizza");
   await polls.getByRole("button", { name: "Add an answer" }).click();
   await polls.getByLabel("Answer 3").fill("At home");
-  await polls.getByRole("button", { name: "Ask", exact: true }).click();
+  await polls.getByRole("button", { name: "Send", exact: true }).click();
   const answer = (page, what) => stage(page).locator(`[data-poll="Where do we eat?"] [data-option="${what}"]`);
   await answer(cy, "Pizza").click();
   await goApp(ada, "polls", '[data-poll="Where do we eat?"]');
@@ -507,8 +507,8 @@ try {
   await snap(ada, "outside-agent", { target: outside, mask: [outside.locator("[data-secret] input"), snippet] });
   // That agent asks for a command on the machine. Nothing runs until a person says yes to exactly that command.
   const asked = await fetch(made.url, { method: "POST", headers: { ...made.headers, "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "use_app", arguments: { app: machinesApp, thing: "Job", move: "exec", id: "agent-tests", input: { workspace, command: "npm test -- --watch=false", reason: "To see that the tests pass before the fence plan goes in." }, why: "Ada asked me to run the tests." } } }) }).then((answer) => answer.json());
-  if (!asked.result || asked.result.isError) throw new Error(`the agent's ask was not taken: ${JSON.stringify(asked).slice(0, 300)}`);
-  await goApp(ada, machinesApp, '#waiting li[data-ask="agent-tests"]');
+  if (!asked.result || asked.result.isError) throw new Error(`the agent's request was not taken: ${JSON.stringify(asked).slice(0, 300)}`);
+  await goApp(ada, machinesApp, '#waiting li[data-request="agent-tests"]');
 
   // ---- A key for the whole forge, which waits for an admin
   await askForgeKey(cy, "Cy's build agent");
@@ -552,7 +552,7 @@ try {
   await detail.getByRole("button", { name: /All automations/ }).click();
   await automations.getByRole("button", { name: "New automation" }).click();
   await automations.getByLabel("What to call it").fill("Herbs");
-  await automations.getByLabel("What the agent is asked").fill('add "Water the herbs"');
+  await automations.getByLabel("What the agent is told").fill('add "Water the herbs"');
   await automations.getByLabel("How often").selectOption("weekly");
   await automations.getByRole("checkbox", { name: "Chores", exact: true }).check();
   await automations.getByRole("button", { name: "Save" }).click();
@@ -564,7 +564,7 @@ try {
   const theirAutomations = await goApp(cy, automationsApp, "h1");
   await theirAutomations.getByRole("button", { name: "New automation" }).click();
   await theirAutomations.getByLabel("What to call it").fill("Spring clean");
-  await theirAutomations.getByLabel("What the agent is asked").fill("Look over every app and tidy what is stale");
+  await theirAutomations.getByLabel("What the agent is told").fill("Look over every app and tidy what is stale");
   await theirAutomations.getByRole("checkbox", { name: /whole forge/ }).check();
   await theirAutomations.getByRole("button", { name: "Save" }).click();
   await theirAutomations.locator('#detail-view[data-automation="Spring clean"][data-status="Waiting"]').waitFor();
@@ -572,7 +572,7 @@ try {
   const approval = inbox(ada).locator("[data-request]", { hasText: "Spring clean" });
   await approval.waitFor();
   await snap(ada, "approval-move", { target: ada.locator("[data-slot-inbox]") });
-  // The inbox leads to the ask itself, where the move is shown exactly beside the answer.
+  // The inbox leads to the request itself, where the move is shown exactly beside the answer.
   await approval.getByRole("button", { name: /^Answer/ }).click();
   const exact = stage(ada).locator("#waiting [data-request]", { hasText: "Spring clean" });
   await exact.locator(".about pre").waitFor();
@@ -617,7 +617,7 @@ try {
     }],
     machines: [machinesApp, async (app) => {
       await app.locator('#hosts li[data-host="Build box"][data-status="Live"]').waitFor();
-      await app.locator('#waiting li[data-ask="agent-tests"]').waitFor();
+      await app.locator('#waiting li[data-request="agent-tests"]').waitFor();
       await app.locator(`#jobs li[data-what=${JSON.stringify(COMMAND)}] summary`).click();
       // What the program says of the computer it runs on, and where its folder is there, is this machine's own.
     }, (app) => [app.locator("#hosts li[data-host] small", { hasText: "runs as" }), app.locator("#hosts .folders code")]],
@@ -660,8 +660,8 @@ try {
 
     await page.goto(home);
     await widget(page).locator('li[data-chore="Fold the laundry"]').waitFor();
-    await askBox(page).waitFor();
-    await page.locator("[data-asks] li").waitFor();
+    await chatBox(page).waitFor();
+    await page.locator("[data-requests] li").waitFor();
     await shot("home", { whole: true });
 
     // The inbox: its count on the bar, and what waits behind it.
@@ -670,7 +670,7 @@ try {
     await shot("inbox");
     // It is closed again in a page that was loaded anew.
     await page.reload();
-    await askBox(page).waitFor();
+    await chatBox(page).waitFor();
 
     await menu(page);
     await shot("menu");
@@ -856,17 +856,17 @@ function render({ clips, address, place }) {
 <p>A <strong>forge</strong> is a group of people and the apps they share. Molten itself draws the bar, Settings, Manage and what waits for a yes. Everything else on a screen is a page of one of the forge's apps, in a frame of its own.</p>
 ${steps(
     "Open the site. The name of your forge is in the bar at the top.",
-    "Open the menu behind your name, type a name under <em>A new forge</em> and press <em>Make it</em>. You land in it, and a few seconds later the box to ask the agent appears at the foot.",
+    "Open the menu behind your name, type a name under <em>A new forge</em> and press <em>Make it</em>. You land in it, and a few seconds later the chat bar appears at the foot.",
     "With two forges, the name in the bar becomes a picker. Switch back with it.",
   )}
 ${figure("home", "Home in a forge with every app installed: a move waiting for a yes, the people, each app's widget, the apps, and the Agent app's box at the foot.")}
 ${figure("menu", "The menu behind your name: Settings, Manage, your name here, light or dark, and a theme for you.")}
 <h3>No model connected</h3>
 <p>Until somebody connects a model, the forge says so in the two places where it matters, with the way to connect one.</p>
-${single("no-model-home", "A new forge before any model is connected: the strip at the foot says so in one line, with a button that leads to Settings.")}
+${single("no-model-home", "A new forge before any model is connected: the bar at the foot says so in one line, with a button that leads to Settings.")}
 ${single("no-model-settings", "Settings in the same forge: the line at the top says that a run would have nothing to pay for it.")}
 <h3>Getting started</h3>
-<p>A new forge lists what its admin does first: connect a model, install an app, invite somebody, add a second device, ask the agent. Each step is ticked when the forge's own records show it is done, and the list goes when all are, or when it is put away.</p>
+<p>A new forge lists what its admin does first: connect a model, install an app, invite somebody, add a second device, message the agent. Each step is ticked when the forge's own records show it is done, and the list goes when all are, or when it is put away.</p>
 ${single("first-steps", "The getting-started list on Home in a forge that was just made.")}
 <h3>Going somewhere</h3>
 <p>Every screen has <em>Go to</em> on its bar. It lists Home, every app and page of the forge and your other forges, narrows as you type, and opens with Ctrl or Cmd and K, also from inside an app's page.</p>
@@ -880,9 +880,9 @@ ${single("files-open", `A picture open in Files, at the address ${at(place.file)
 ${single("files-back", `The same screen after the browser's Back: the file is closed and the address is ${at(place.back)} again.`)}
 
 <h2 id="agent">Agent</h2>
-<p>The agent is an app like any other, called Agent. Its box at the foot of each screen is one of its pages. Ask there for something quick, or open the app for whole conversations.</p>
+<p>The agent is an app like any other, called Agent. Its box at the foot of each screen is one of its pages. Write there for something quick, or open the app for whole chats.</p>
 ${steps(
-    "On Home, type <em>Build us a chores app</em> into the box at the foot and press <em>Ask</em>.",
+    "On Home, type <em>Build us a chores app</em> into the box at the foot and press <em>Send</em>.",
     "The answer opens above the box and lists each thing the agent did. The new app shows up on Home while it is being built, with its widget.",
     "Open the Agent app from its tile and ask for something with a shape, such as a diagram or a table.",
   )}
@@ -896,12 +896,12 @@ ${figure("embed", "An answer in the Agent app with the Chores widget live inside
 <p>What a model says between its tools is shown while it works, and then put away behind the answer. <em>How it got there</em> unfolds it, in order with what the agent did.</p>
 ${single("agent-how", "A finished run with How it got there unfolded: what the model said on the way, and the move it made, above its answer.")}
 <h3>At rest, and stopped</h3>
-<p>With nothing being asked, the strip at the foot shows the last answer as one line. A run that is going has a <em>Stop</em> beside it for whoever asked: the run ends there, and the next question is asked.</p>
-${single("strip-rest", "The strip at the foot of Home at rest: the last answer in one line, above the box.")}
-${single("agent-stopped", "A run that Ada stopped: it says so, and offers to ask again.")}
+<p>With nothing being answered, the chat bar at the foot shows the last answer as one line. A run that is going has a <em>Stop</em> beside it for whoever sent it: the run ends there, and the next message is taken up.</p>
+${single("bar-rest", "The bar at the foot of Home at rest: the last answer in one line, above the box.")}
+${single("agent-stopped", "A run that Ada stopped: it says so, and offers to send it again.")}
 
 <h2 id="models">Models</h2>
-<p>Each person connects their own model, per forge, under Settings. The key is sealed inside the browser for the runner alone before it is sent. Your own connection pays for what you ask, and a connection that its owner lends and an admin picks pays for people who have none.</p>
+<p>Each person connects their own model, per forge, under Settings. The key is sealed inside the browser for the runner alone before it is sent. Your own connection pays for your chats, and a connection that its owner lends and an admin picks pays for people who have none.</p>
 ${steps(
     "Open the menu behind your name and choose <em>Settings</em>.",
     "Under <em>Connect a model</em>, press <em>API key</em>, pick a provider, paste your key, and press <em>Connect</em>.",
@@ -912,18 +912,18 @@ ${figure("settings", "Settings: what pays for your next run, your connections, c
 
 <h2 id="catalog">Catalog and slots</h2>
 <p>Admins have a screen of their own, <em>Manage this forge</em>: invites, people and roles, the forge's apps, the catalog, what fills the shell, secrets, keys for the whole forge, and the look.</p>
-<p>The <strong>catalog</strong> lists the apps that come with Molten. A copy is the forge's own. An app whose agent works in every app of the forge, as Agent and Automations do, is not installed until you tick the box that agrees to it. <strong>Slots</strong> are the parts of the screen that the forge hands to an app: <em>Ask</em> at the foot, <em>Inbox</em> on the bar, and <em>Home</em>.</p>
+<p>The <strong>catalog</strong> lists the apps that come with Molten. A copy is the forge's own. An app whose agent works in every app of the forge, as Agent and Automations do, is not installed until you tick the box that agrees to it. <strong>Slots</strong> are the parts of the screen that the forge hands to an app: <em>Chat</em> at the foot, <em>Inbox</em> on the bar, and <em>Home</em>.</p>
 ${steps(
     "Open the menu behind your name and choose <em>Manage this forge</em>.",
     "Under <em>Templates</em>, press <em>Install</em> on one. It shows as <em>Being installed</em>, then <em>Installed</em>, and is on Home.",
-    "Under <em>What fills the shell</em>, set <em>Ask</em> to <em>Nothing</em> and back to <em>Agent: Ask</em>.",
+    "Under <em>What fills the shell</em>, set <em>Chat</em> to <em>Nothing</em> and back to <em>Agent: Chat</em>.",
   )}
 ${figure("manage", "Manage this forge, with every app of the catalog installed but Chores, which the agent built here instead.")}
 <p>Manage is in parts, each at an address of its own: People, Apps, Look and Secrets. <em>All</em> is every part on one screen.</p>
 ${figure("manage-apps", "The Apps part of Manage by itself: the catalog, the forge's apps, and what fills the shell.")}
 
 <h2 id="requests">Requests and Lunch</h2>
-<p><strong>Requests</strong> asks people something: a yes or no, one of several, words, or an approval of one exact thing. Each ask says who decides it and by what rule, and settles by itself once the rule is met. <strong>Lunch</strong> is a small app that asks through Requests and shows what came back.</p>
+<p><strong>Requests</strong> asks people something: a yes or no, one of several, words, or an approval of one exact thing. Each request says who decides it and by what rule, and settles by itself once the rule is met. <strong>Lunch</strong> is a small app that asks through Requests and shows what came back.</p>
 ${app("requests", "Requests: one question waiting for Ada at the top, and below it what was decided.")}
 ${single("request-settled", "An approval that settled by its rule: everyone asked had to agree, Cy approved, and the exact thing that was approved is kept with it.")}
 ${app("lunch", "Lunch: a poll that was asked through Requests and decided once Ada and Cy had both answered there.")}
@@ -935,7 +935,7 @@ ${single("files-upload", "A file of two megabytes on its way from the browser's 
 ${single("files-deleted", "Deleted: a file that was deleted is kept for thirty days, and its row says how many are left. An editor or an admin can delete it for good before that.")}
 
 <h2 id="machines">Machines</h2>
-<p>A computer is attached to a forge by running Molten's program on it with a command that the page shows once. An admin admits it, and its folder is then a workspace to run commands and read and write files in. What an agent asks to run waits for a person's yes to exactly that command.</p>
+<p>A computer is attached to a forge by running Molten's program on it with a command that the page shows once. An admin admits it, and its folder is then a workspace to run commands and read and write files in. What an agent requests to run waits for a person's yes to exactly that command.</p>
 ${single("machine-command", "Attaching a machine: the page shows the command to run on it. The command holds a short code that the program trades for its key once, within ten minutes. It is covered here all the same.")}
 ${app("machines", "Machines with one computer attached and live: a command an agent asked for waits for a yes or a no, and the log shows a command Ada ran with what it wrote. The line about the computer and the path of its folder are covered.")}
 
@@ -945,7 +945,7 @@ ${app("automations", "An automation that came due and fired by itself: its move 
 
 <p>An automation that would reach the whole forge waits for an admin. Where the forge has Requests, the admins are asked in their inbox to approve exactly that one move, and the automation runs once one of them does.</p>
 ${single("approval-move", "Ada's inbox with the approval that Cy's automation asked for, above a question that she answers in one press.", true)}
-${single("approval-open", "The same ask opened in Requests: the move it would make is shown exactly, beside Approve and Decline.")}
+${single("approval-open", "The same request opened in Requests: the move it would make is shown exactly, beside Approve and Decline.")}
 
 <h2 id="triage">Triage</h2>
 <p>Triage asks a short typed question about each message, <em>does somebody have to do something about this?</em>, and sorts the message by the answer and by how sure it is. Below your cut-off, it is your call.</p>

@@ -16,7 +16,7 @@
 //     "wide": false,                     its agent wants to act in every app of a forge, which an admin agrees to
 //     "agent": true,                     it has an agent of its own. Left out, it has one if a page of it asks for
 //                                        model runs (`molten.agent`)
-//     "fills": { "slot": "ask", "page": "ask" } | null,
+//     "fills": { "slot": "chat", "page": "chat" } | null,
 //                                        the slot of the shell that a copy's named page fills where a forge has
 //                                        nothing there yet
 //     "source": "chores.blood",          the automaton. The name in it is the template's name, and every copy's
@@ -349,8 +349,8 @@ export async function startSteward({ node, token, templates: folder, kernel = ""
     }
   }
 
-  /** Every copy of a template that a forge has, as `{ forge, app, made }`. */
-  const copies = async () => (await every("Forge")).flatMap(({ id: forge, fields }) => Object.entries(fields.made).filter(([app]) => templates.has(app)).map(([app, made]) => ({ forge, app, made })));
+  /** Every copy of a template that a forge has, as `{ forge, app, made, slots }`. */
+  const copies = async () => (await every("Forge")).flatMap(({ id: forge, fields }) => Object.entries(fields.made).filter(([app]) => templates.has(app)).map(([app, made]) => ({ forge, app, made, slots: fields.slots ?? {} })));
 
   /** Bring each copy that is still what it was made as to what its template is now. Any other is its forge's own. */
   async function bringAlong() {
@@ -362,7 +362,7 @@ export async function startSteward({ node, token, templates: folder, kernel = ""
     for (let last = false; waiting.length > 0; ) {
       const again = [];
       for (const copy of waiting) {
-        const { forge, app, made } = copy;
+        const { forge, app, made, slots } = copy;
         const t = templates.get(app), at = atNode(forge, app);
         try {
           const { versions, current_version } = (await must("its versions were not read", "GET", `${at}/versions`)).body;
@@ -370,7 +370,9 @@ export async function startSteward({ node, token, templates: folder, kernel = ""
           if (!untouched(madeOf(source, [...pages.values()]), JSON.parse(made), JSON.parse(t.made))) continue;
           if (source !== t.source) await must("the node refused the template's source for it", "POST", `${at}/evolve`, { base_version: current_version, source: t.source });
           await setPages(forge, app, t.pages, pages);
-          await must("the forge was not told", "POST", `${one("Forge", forge)}/App.renewed`, { app, made: t.made });
+          // A slot that shows a page which the app has no more shows what the template fills now.
+          const left = Object.entries(slots).filter(([, at]) => at.startsWith(`${app}/`) && !t.pages.some((p) => `${app}/${p.name}` === at)).map(([slot]) => slot);
+          await must("the forge was not told", "POST", `${one("Forge", forge)}/App.renewed`, { app, made: t.made, left, slot: left.length > 0 ? t.slot : "", page: t.slot ? `${app}/${t.page}` : "" });
           log(`${app} of ${forge} was brought along with its template`);
         } catch (error) {
           if (stopping.signal.aborted) return;

@@ -2,7 +2,7 @@
 //
 //   <script src="/apps/molten/ui/bridge.js"></script>
 //   const me = await molten.ready;                         // { viewer: { id, name, role }, app, page, at, forge, people, apps, kind }
-//                                                          // kind: "page", "widget", "ask", "inbox", "home", or "embed" inside another page
+//                                                          // kind: "page", "widget", "chat", "inbox", "home", or "embed" inside another page
 //   const stop = molten.watch("Chore", (rows) => draw(rows)); // every record of a type, and again on each change
 //   await molten.move("Chore", id, "finish", {}, { optimistic: (f) => ({ ...f, status: "Done" }) });
 //   const [add] = await molten.can([{ record: "Chore", move: "add", input: { title: "x" } }]);
@@ -11,7 +11,7 @@
 //   molten.onTheme((theme) => redraw(theme.mode));         // only for what CSS cannot follow, like a canvas
 //   const stop = molten.embed({ app: "chores", page: "glance" }, element);   // another app's page, live, where `element` is
 //   const { title, records } = await molten.describe("chores");   // another app's record types, their moves and inputs
-//   const { id } = await molten.requests.raise({ kind, title, ... });   // an ask in the forge's Requests app, as the viewer
+//   const { id } = await molten.requests.raise({ kind, title, ... });   // a request in the forge's Requests app, as the viewer
 //   molten.requests.watch(id, ({ status, outcome, answered, asked, waiting }) => draw());   // and how far it is
 //   await molten.look.wear("moss");                        // one of this app's own Theme records, put on for the viewer
 //
@@ -344,24 +344,24 @@
       },
 
       /**
-       * Model runs: how a page has a model do something (docs/model-runs.md). A run is asked as whoever is looking,
+       * Model runs: how a page has a model do something (docs/model-runs.md). A run is started as whoever is looking,
        * with their rights and their provider connection, and is this page's app's own: no page sees another app's.
        */
       agent: {
         /**
-         * Ask. `thread` is a name of the page's own choosing that ties runs into one conversation. `wide` asks for
+         * Start a run. `thread` is a name of the page's own choosing that ties runs together. `wide` asks for
          * an agent that works in every app of the forge, which an admin has to have let this app have; without it
          * the agent works in this app alone. `brief` tells the model about its task. Answers with the run as it was
-         * made. A run is read by whoever asked it, and by the people its thread is shared with if it is a kept one.
-         * `files` go to the model with the question, up to `fileLimits.most`: what `attach` answered with, or
+         * made. A run is read by its user, and by the people its chat is shared with if it is of one.
+         * `files` go to the model with the text, up to `fileLimits.most`: what `attach` answered with, or
          * `{ thing, id, name, kind }` for the file that a record of this app keeps (with `app`, one of another app that
          * the agent reaches). The run has them as `fields.files`.
          */
         run: ({ text, thread, shared = false, wide = false, brief = "", files = [], id = randomId() }) => transport.call("agent.run", { id, text, thread, shared, wide, brief, files }),
         /**
-         * Send a File or a Blob that is to go with a question, and have `{ id, name, kind, size }` for `files` of `run`.
+         * Send a File or a Blob that is to go with a message, and have `{ id, name, kind, size }` for `files` of `run`.
          * `onProgress(sent, of)` hears the bytes go. A picture that is too large for a model is made smaller first.
-         * The people the thread is shared with can open it once it was asked with. One that is never asked with goes by
+         * The people the chat is shared with can open it once it was sent. One that is never sent goes by
          * itself after a day, or at once with `detach(id)`. Rejects as `upload` does.
          */
         async attach(file, { name = file?.name, onProgress } = {}) {
@@ -381,11 +381,11 @@
           const blob = await transport.call("agent.file", { id });
           return new Blob([blob], { type: String(kind ?? "") });
         },
-        /** The most files that go with one question, and the most bytes of them all together. One has `fileLimit` at most. */
+        /** The most files that go with one message, and the most bytes of them all together. One has `fileLimit` at most. */
         fileLimits: { most: 10, together: 24 * 1024 * 1024 },
         /**
          * This app's runs that the viewer may read, in one thread or in all with `null`, now and on each change,
-         * oldest first: `[{ id, fields: { status, asker, thread, text, reply, steps, model, tokens_in, ... } }]`.
+         * oldest first: `[{ id, fields: { status, user, thread, text, reply, steps, model, tokens_in, ... } }]`.
          * `reply` grows while the model writes. Answers with a way to stop.
          */
         watch(thread, draw) {
@@ -403,18 +403,18 @@
           };
         },
         /**
-         * Threads that are kept, so that they can be shared. A thread is its maker's: every run in it is paid for
-         * by its owner's provider connection, whoever asks, while each asker's agent may do only what that asker
+         * Chats: threads that are kept, so that they can be shared. A chat is its maker's: every run in it is paid for
+         * by its owner's provider connection, whoever's it is, while each user's agent may do only what that user
          * may. `open()` makes one and answers with it; use its `id` as the `thread` of runs.
          */
-        thread: {
+        chat: {
           open: (id = randomId()) => transport.call("agent.open", { id }),
-          /** The owner says who else reads the thread and who of them may ask in it: ids of people of the forge. */
-          share: (id, { readers = [], askers = [] } = {}) => transport.call("agent.invite", { id, readers, askers }),
+          /** The owner says who else reads the chat and who of them may write in it: ids of people of the forge. */
+          share: (id, { readers = [], users = [] } = {}) => transport.call("agent.invite", { id, readers, users }),
           close: (id) => transport.call("agent.close", { id }),
-          /** The owner takes a closed thread up again: it is theirs alone, with what was said in it. */
+          /** The owner takes a closed chat up again: it is theirs alone, with what was said in it. */
           reopen: (id) => transport.call("agent.reopen", { id }),
-          /** This app's threads that the viewer keeps or was let into, now and on each change. */
+          /** This app's chats that the viewer keeps or was let into, now and on each change. */
           watch(draw) {
             const sub = `t${++count}`;
             const rows = new Map();
@@ -423,7 +423,7 @@
               for (const row of event.rows) rows.set(row.id, row);
               draw([...rows.values()].sort((x, y) => x.fields.created - y.fields.created));
             });
-            transport.call("agent.threads", { sub }).catch((error) => draw([], error));
+            transport.call("agent.chats", { sub }).catch((error) => draw([], error));
             return () => {
               handlers.delete(sub);
               transport.call("unwatch", { sub }).catch(() => {});
@@ -432,18 +432,18 @@
         },
         /**
          * Whether a run would find a provider now: `{ connected, payer, title, mine, wide, running }`. With a
-         * thread that somebody else keeps, `payer` is them and `connected` is null: that is theirs to know.
+         * chat that somebody else keeps, `payer` is them and `connected` is null: that is theirs to know.
          */
-        status: (thread) => transport.call("agent.status", { thread }),
+        status: (chat) => transport.call("agent.status", { chat }),
         /**
-         * Stop a run of this app that is asked or running: its asker may, and the owner of its thread. The run ends
+         * Stop a run of this app that is queued or running: its user may, and the owner of its chat. The run ends
          * `Failed` with the reply "Stopped.", as `watch` then says. Answers with the run as the move left it.
          */
         stop: (id) => transport.call("agent.stop", { id }),
         /** Hear `status()` of the viewer's own runs now, and again the moment it changes. Answers with a way to stop. */
         onStatus: (fn) => follow("agent.status", fn),
         /**
-         * For the page in the ask slot: the shell hands it the start of a question, for the person to finish in its box
+         * For the page in the chat slot: the shell hands it the start of a message, for the person to finish in its box
          * (`fn(text)`), as "build your own" on the home screen does. Answers with a way to stop.
          */
         onBegin: (fn) => follow("agent.begin", fn),
@@ -509,7 +509,7 @@
 
       /**
        * Ask the people of the forge something through its Requests app, as whoever is looking: `raise(input)` makes
-       * `Request.ask` there with `input` as given (docs/requests.md says what an ask takes) and answers `{ id }`, the
+       * `Request.ask` there with `input` as given (docs/requests.md says what a request takes) and answers `{ id }`, the
        * new request's id. Rejects with `{ code: "no_requests" }` in a forge that has no Requests app, and with the
        * node's refusal otherwise.
        */
@@ -530,7 +530,7 @@
       requests: {
         raise: (input = {}) => transport.call("requests.raise", { id: randomId(), input }),
         /**
-         * How far an ask in the forge's Requests app is, by its id: one that this app raised (`raise` here, or the
+         * How far a request in the forge's Requests app is, by its id: one that this app raised (`raise` here, or the
          * move `Request.raise` from its source), or any that the viewer may read. Answers `{ status, outcome,
          * answered, asked, waiting }`: `status` is "Open", "Settled", "Lapsed" or "Withdrawn", `outcome` what it
          * came to ("" while it is open), `answered` how many have answered, `asked` how many it is asked of, and
@@ -540,7 +540,7 @@
          */
         state: (id) => transport.call("requests.state", { id }),
         /**
-         * The same, now and again whenever it changes: `fn(state)`, and `fn(null)` for an ask that is not there
+         * The same, now and again whenever it changes: `fn(state)`, and `fn(null)` for a request that is not there
          * (`fn(null, error)` if it could not be followed at all). Answers with a way to stop.
          */
         watch(id, fn) {
@@ -573,7 +573,7 @@
        * Resolves with `{ answers: { <question>: { answer, probability?, probabilities? } | { not_answered } },
        * provider, model, asked }` (`model` is what the provider says answered, `asked` the name to ask it by), and rejects with `{ code, why }` when the call as a whole fails. What to do with an
        * answer, and with one that was not given, is the page's own: not answered is never a no. `provider` and
-       * `model` ask for another than the connection's own. It is asked and paid for as a model run is.
+       * `model` ask for another than the connection's own. It is started and paid for as a model run is.
        */
       decide({ state, questions, provider, model } = {}) {
         const text = JSON.stringify({ "molten.decide": 1, state, questions, ...(provider ? { provider } : {}), ...(model ? { model } : {}) });
@@ -752,14 +752,14 @@
       kept: () => transport.call("kept", {}),
 
       /**
-       * Which app and page of the forge the person has open, as `{ app, page, at, screen }`: for what fills the ask
+       * Which app and page of the forge the person has open, as `{ app, page, at, screen }`: for what fills the chat
        * slot. `at` is the place in the app that the address has, such as a record's id, or "". `screen` is "" with an app open, and else which of the shell's own screens it is: "home", "settings"
        * or "manage".
        */
       looking: () => transport.call("looking", {}),
 
       /**
-       * A widget, or the page in the ask slot, says how tall it wants to be, in CSS pixels. In the ask slot, 0
+       * A widget, or the page in the chat slot, says how tall it wants to be, in CSS pixels. In the chat slot, 0
        * takes the page off the screen until it asks for a height again.
        */
       resize: (height) => transport.call("resize", { height }).catch(() => {}),

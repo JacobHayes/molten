@@ -75,15 +75,15 @@
       <fieldset>
         <legend>What it does</legend>
         <div class="segments" id="does">
-          <button type="button" data-does="prompt" aria-pressed="true">Ask the agent</button>
+          <button type="button" data-does="prompt" aria-pressed="true">Message the agent</button>
           <button type="button" data-does="make_move" aria-pressed="false">Make a move</button>
         </div>
       </fieldset>
       <div id="does-prompt">
-        <label>What the agent is asked<textarea name="text" maxlength="4000" placeholder="Look over the open chores and add what is missing for the week."></textarea></label>
+        <label>What the agent is told<textarea name="text" maxlength="4000" placeholder="Look over the open chores and add what is missing for the week."></textarea></label>
       </div>
       <div id="does-move" hidden style="display: grid; gap: var(--space-3);">
-        <p class="quiet" id="move-says">For when you know an app's record types and moves by name. If you do not, ask the agent instead: it finds them itself.</p>
+        <p class="quiet" id="move-says">For when you know an app's record types and moves by name. If you do not, message the agent instead: it finds them itself.</p>
         <label>In which app<select name="app"></select></label>
         <div class="pair">
           <label for="record-text">Type of record<select name="record_pick" id="record-pick" hidden></select><input name="record" id="record-text" maxlength="64" placeholder="Chore"></label>
@@ -254,7 +254,7 @@
   };
   const badge = (f) => { const [word, kind] = f.state !== "Idle" && f.status !== "Blocked" ? [f.state === "Due" ? "Due" : "Working", "warn"] : STATUS[f.status]; return el("span", { className: `badge ${kind}`, textContent: word }); };
   const last = (f) => f.history.at(-1);
-  const does = (f) => (f.does === "prompt" ? `Asks the agent: ${f.text}` : `Makes ${f.record}.${f.move_name} in ${appName(f.app)}`);
+  const does = (f) => (f.does === "prompt" ? `Tells the agent: ${f.text}` : `Makes ${f.record}.${f.move_name} in ${appName(f.app)}`);
   function nextSays(f) {
     if (f.unplanned && ["Active", "Waiting"].includes(f.status)) return "its times are being worked out";
     if (f.status !== "Blocked" && f.state === "Due") return `due since ${when(f.firing_due)}`;
@@ -280,14 +280,14 @@
   async function seekYes(id, f) {
     if (admin()) return move(id, "approve", { rev: f.rev }).catch(() => {});
     if (!hasRequests()) return;
-    const ask = {
+    const request = {
       kind: "perform", record_title: f.title.slice(0, 120), title: `Let "${f.title}" reach the whole forge?`.slice(0, 120),
-      body: `${nameOf(me.viewer.id)} wants this automation to act as them in every app of ${me.forge.title}, and to build new ones. ${saysFor(f)}, it asks the agent: ${f.text.slice(0, 600)}`,
+      body: `${nameOf(me.viewer.id)} wants this automation to act as them in every app of ${me.forge.title}, and to build new ones. ${saysFor(f)}, it tells the agent: ${f.text.slice(0, 600)}`,
       about: "", choices: [], rule: "first", need: 0, voters: [], fallback: "", within: 7 * 24 * 3600,
       role: "admin", app: me.app, record: "Automation", id, move: "approve", input: JSON.stringify({ rev: f.rev }), on_move: "decided",
     };
-    const made = await molten.requests.raise(ask).catch(() => null);
-    // The automation keeps which ask it is, and has it taken back when it is of something else.
+    const made = await molten.requests.raise(request).catch(() => null);
+    // The automation keeps which request it is, and has it taken back when it is of something else.
     if (made?.id) await move(id, "sought", { request: made.id }).catch(() => {});
   }
   const hasRequests = () => me.apps.some((a) => a.name === "requests");
@@ -330,9 +330,9 @@
     if (doomed(f)) notes.push(el("p", { className: "note bad", textContent: mine(f) ? "You only look on in this forge now, so this stops when it is next due. An admin can let you take part again." : `${nameOf(f.owner)} ${left ? "is no longer in this forge" : "only looks on in this forge now"}, so this stops when it is next due.` }));
     if (f.status === "Waiting") {
       const said = admin() ? `${mine(f) ? "This" : `${nameOf(f.owner)}'s automation`} would reach the whole forge, as ${mine(f) ? "you" : nameOf(f.owner)}. It runs once an admin says yes.` : `This reaches the whole forge, so it runs once an admin says yes${admins().length ? `: ${admins().join(" or ")}` : ""}.`;
-      // Where the yes is sought: in the admins' inbox, if the forge has Requests and the ask is open there.
-      notes.push(el("p", { className: "note" }, said, f.asked ? " They are asked in Requests. " : mine(f) && !admin() && hasRequests() ? " They have not been asked in Requests, or the ask there ended. " : "",
-        f.asked && hasRequests() ? linkTo("Open the ask", { app: "requests", at: f.asked }) : null));
+      // Where the yes is sought: in the admins' inbox, if the forge has Requests and the request is open there.
+      notes.push(el("p", { className: "note" }, said, f.request ? " They are asked in Requests. " : mine(f) && !admin() && hasRequests() ? " They have not been asked in Requests, or the request there ended. " : "",
+        f.request && hasRequests() ? linkTo("Open the request", { app: "requests", at: f.request }) : null));
     }
     if (f.status === "Paused" && (f.why || !mine(f))) notes.push(el("p", { className: "note", textContent: `${f.why}${mine(f) ? "" : onlyOwner}`.trim() }));
     if (f.state === "Due") notes.push(el("p", { className: "note plain", textContent: `Due since ${when(f.firing_due)}. It is about to be taken up.` }));
@@ -348,7 +348,7 @@
         actions.append(now);
       }
       if (["Paused", "Blocked"].includes(f.status)) actions.append(button("Resume", async () => { if ((await move(row.id, "resume")).fields?.status === "Waiting") await seekYes(row.id, f); }));
-      if (f.status === "Waiting" && !admin() && !f.asked && hasRequests()) actions.append(button("Ask the admins", () => seekYes(row.id, f), "primary"));
+      if (f.status === "Waiting" && !admin() && !f.request && hasRequests()) actions.append(button("Ask the admins", () => seekYes(row.id, f), "primary"));
     }
     // An admin says yes to it as they see it: one that was changed meanwhile is refused, and shown again.
     if (f.status === "Waiting" && admin()) actions.append(button("Say yes", () => move(row.id, "approve", { rev: f.rev }), "primary"), button("Say no", () => move(row.id, "decline")));
@@ -386,7 +386,7 @@
       ...notes, actions, facts,
       footnote ? el("p", { className: "quiet", textContent: footnote }) : null,
       // The names of a record type and a move are told apart by their capitals, so they are not shown as a heading is.
-      el("div", {}, el("h3", { textContent: f.does === "prompt" ? "The agent is asked" : "Makes a move" }),
+      el("div", {}, el("h3", { textContent: f.does === "prompt" ? "The agent is told" : "Makes a move" }),
         f.does === "prompt" ? null : el("p", { className: "move" }, el("code", { textContent: `${f.record}.${f.move_name}` }), ` in ${appName(f.app)}, on ${f.thing ? "the record " : "a new record each time, with"}`, f.thing ? el("code", { textContent: f.thing }) : null, f.thing ? ", with" : null),
         el("p", { className: `what${f.does === "prompt" ? "" : " mono"}`, textContent: f.does === "prompt" ? f.text : f.input || "{}" })),
       reply && f.state === "Running" && reply.fields.reply ? el("div", {}, el("h3", { textContent: "So far" }), el("p", { className: "what", textContent: reply.fields.reply })) : null,
@@ -495,7 +495,7 @@
     // Each label names the one of its two that is shown.
     fld.record.parentElement.htmlFor = d ? "record-pick" : "record-text";
     fld.move_name.parentElement.htmlFor = d ? "move-pick" : "move-text";
-    $("move-says").textContent = d ? "Pick the move, and say what it is given. It is made as you, so it has to be one you may make." : "For when you know an app's record types and moves by name. If you do not, ask the agent instead: it finds them itself.";
+    $("move-says").textContent = d ? "Pick the move, and say what it is given. It is made as you, so it has to be one you may make." : "For when you know an app's record types and moves by name. If you do not, message the agent instead: it finds them itself.";
     if (!d) { $("thing-label").textContent = "Which record (empty for a new one each time)"; return; }
     const records = d.records.filter((r) => r.moves?.length);
     fld.record_pick.replaceChildren(...records.map((r) => el("option", { value: r.name, textContent: r.name })));
@@ -614,7 +614,7 @@
       }
     } else {
       input.text = fld.text.value.trim();
-      if (!input.text) return say("Say what the agent is asked.", fld.text);
+      if (!input.text) return say("Say what the agent is told.", fld.text);
       if (!fld.whole.checked) {
         input.apps = picked();
         if (!input.apps.length) return say("Pick the apps it may touch, or the whole forge.");

@@ -388,8 +388,8 @@ export function startMachine(config, { log = (line) => console.log(`${stamp()} $
   // that holds the yes says so to the new one (`Job.vouch`), and the new one checks that it is the same.
   const standing = new Map(); // what was asked -> the job whose yes to it stands
   const standingRows = new Map(); // that job -> what it says
-  const vouched = new Set(); // the asks that were passed on once
-  const same = (f) => JSON.stringify([f.asker, f.agent, f.workspace, f.kind, f.what, f.text]);
+  const vouched = new Set(); // the requests that were passed on once
+  const same = (f) => JSON.stringify([f.requester, f.agent, f.workspace, f.kind, f.what, f.text]);
   async function jobs(rows) {
     for (const row of rows) {
       if (!row.fields) continue;

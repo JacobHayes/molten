@@ -1,7 +1,7 @@
 // The courier: tells an app how something it asked another app for ended.
 //
 // An app can send to an app it names in its source, and to no other. So an app that answers many apps, as the
-// Requests app does, cannot send its answers itself: they come hours after the ask, and the asker is not in its source.
+// Requests app does, cannot send its answers itself: they come hours after the request, and the requester is not in its source.
 // It keeps them instead, and its template says in which record type with `"tells": "Request"` in `app.json`. Each such record has the fields
 //
 //   told: "Nobody" | "Waiting" | "Done" | "Failed"     Waiting is what the courier looks for

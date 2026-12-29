@@ -1,47 +1,49 @@
-// The Agent app: the conversations people of a forge have with an agent. A session is one conversation. It is
-// its maker's, and private to them until they share it with people of the forge by name. Those people read it,
-// and the ones the owner also lets ask do so as themselves, on the owner's provider. What is asked and answered
-// is not kept here: each exchange is a model run (docs/model-runs.md) in a kept thread that has the session's id,
-// which the page shares with the same people. The thread is what the runner goes by; this record is what the
-// page lists and what says to each person whether they may ask.
-@temper.automaton(name: "agent", visibility: "private", summary: "Conversations with the forge's agent, private or shared by name.", roles: ["viewer", "participant", "editor", "admin"])
+// The Agent app: the chats people of a forge have with an agent. A chat is its maker's, and private to them until
+// they share it with people of the forge by name. Those people read it, and the ones the owner also makes its users
+// write in it as themselves, on the owner's provider. What is written and answered is not kept here: each exchange is
+// a model run (docs/model-runs.md) in a chat of Molten's own that has the same id, which the page shares with the same
+// people. That one is what the runner goes by; this record is what the page lists and what says to each person whether
+// they may write.
+@temper.automaton(name: "agent", visibility: "private", summary: "Chats with the forge's agent, private or shared by name.", roles: ["viewer", "participant", "editor", "admin"])
 @temper.statement("permit role(admin) on automaton propose")
 @temper.statement("permit role(admin) on automaton deploy")
-@temper.statement("permit role(viewer) on Session moves [open]")
-@temper.statement("permit role(participant) on Session moves [open]")
-@temper.statement("permit role(editor) on Session moves [open]")
-@temper.statement("permit role(admin) on Session moves [open]")
+@temper.statement("permit role(viewer) on Chat moves [open]")
+@temper.statement("permit role(participant) on Chat moves [open]")
+@temper.statement("permit role(editor) on Chat moves [open]")
+@temper.statement("permit role(admin) on Chat moves [open]")
 // A row is its owner's, and theirs alone to share, rename, close and reopen. A role says nothing more: an admin of the
-// forge reads no session that is not theirs or shared with them.
-@temper.statement("permit role(viewer) on Session read * when is_owner")
-@temper.statement("permit role(participant) on Session read * when is_owner")
-@temper.statement("permit role(editor) on Session read * when is_owner")
-@temper.statement("permit role(admin) on Session read * when is_owner")
-@temper.statement("permit role(viewer) on Session moves [share, rename, close, reopen] when is_owner")
-@temper.statement("permit role(participant) on Session moves [share, rename, close, reopen] when is_owner")
-@temper.statement("permit role(editor) on Session moves [share, rename, close, reopen] when is_owner")
-@temper.statement("permit role(admin) on Session moves [share, rename, close, reopen] when is_owner")
+// forge reads no chat that is not theirs or shared with them.
+@temper.statement("permit role(viewer) on Chat read * when is_owner")
+@temper.statement("permit role(participant) on Chat read * when is_owner")
+@temper.statement("permit role(editor) on Chat read * when is_owner")
+@temper.statement("permit role(admin) on Chat read * when is_owner")
+@temper.statement("permit role(viewer) on Chat moves [share, rename, close, reopen] when is_owner")
+@temper.statement("permit role(participant) on Chat moves [share, rename, close, reopen] when is_owner")
+@temper.statement("permit role(editor) on Chat moves [share, rename, close, reopen] when is_owner")
+@temper.statement("permit role(admin) on Chat moves [share, rename, close, reopen] when is_owner")
 // Whoever is on the list reads it, for as long as they are on it.
-@temper.statement("permit role(viewer) on Session read * when is_shared_with")
-@temper.statement("permit role(participant) on Session read * when is_shared_with")
-@temper.statement("permit role(editor) on Session read * when is_shared_with")
-@temper.statement("permit role(admin) on Session read * when is_shared_with")
+@temper.statement("permit role(viewer) on Chat read * when is_shared_with")
+@temper.statement("permit role(participant) on Chat read * when is_shared_with")
+@temper.statement("permit role(editor) on Chat read * when is_shared_with")
+@temper.statement("permit role(admin) on Chat read * when is_shared_with")
 
-pub enum SessionStatus { Open, Closed }
+pub enum ChatStatus { Open, Closed }
 
 @derive(temper.Entity)
-pub struct Session {
-    pub status: SessionStatus,
+@temper.was("Session")
+pub struct Chat {
+    pub status: ChatStatus,
     pub owner: User,
     pub title: String,
-    // Who else reads this conversation.
+    // Who else reads this chat.
     pub shared_with: Set<User>,
-    // Who of them may also ask in it. What they ask is paid for by the owner.
-    pub askers: Set<User>,
+    // Who of them may also write in it. Their runs are paid for by the owner.
+    @temper.was("askers")
+    pub users: Set<User>,
 }
 
 @derive(temper.Transitions)
-impl Session {
+impl Chat {
     @temper.predicate
     pub fn is_owner(self, ctx: temper.Context) -> bool {
         Some(self.owner) == ctx.acting_for()
@@ -55,58 +57,58 @@ impl Session {
         }
     }
 
-    // A conversation may start without a title: the page names it after what is asked first.
+    // A chat may start without a title: the page names it after what is written first.
     @temper.action
-    pub fn open(title: String, ctx: temper.Context) -> Session {
+    pub fn open(title: String, ctx: temper.Context) -> Chat {
         if len(title) > 80 {
-            fail "A conversation's title has up to 80 characters."
+            fail "A chat's title has up to 80 characters."
         }
-        Session { status: SessionStatus.Open, owner: ctx.user(), title: title, shared_with: Set(), askers: Set() }
+        Chat { status: ChatStatus.Open, owner: ctx.user(), title: title, shared_with: Set(), users: Set() }
     }
 
     @temper.action
     pub fn rename(mut self, title: String) {
         if title == "" || len(title) > 80 {
-            fail "A conversation's title has 1 to 80 characters."
+            fail "A chat's title has 1 to 80 characters."
         }
         self.title = title
     }
 
-    // Say anew who else reads the conversation, and who of them may also ask in it. The owner is in it anyway.
+    // Say anew who else reads the chat, and who of them may also write in it. The owner is in it anyway.
     @temper.action
-    pub fn share(mut self, people: Set<User>, askers: Set<User>) {
-        if self.status != SessionStatus.Open {
-            fail "This conversation is closed."
+    pub fn share(mut self, people: Set<User>, @temper.was("askers") users: Set<User>) {
+        if self.status != ChatStatus.Open {
+            fail "This chat is closed."
         }
         if people.size() > 64 {
-            fail "A conversation is shared with 64 people at most."
+            fail "A chat is shared with 64 people at most."
         }
         let readers = people.exclude(Set(self.owner))
-        if askers.exclude(readers).size() > 0 {
-            fail "Whoever may ask in a conversation also reads it."
+        if users.exclude(readers).size() > 0 {
+            fail "Whoever may write in a chat also reads it."
         }
         self.shared_with = readers
-        self.askers = askers
+        self.users = users
     }
 
     @temper.action
     pub fn close(mut self) {
-        if self.status != SessionStatus.Open {
-            fail "This conversation is closed already."
+        if self.status != ChatStatus.Open {
+            fail "This chat is closed already."
         }
-        self.status = SessionStatus.Closed
+        self.status = ChatStatus.Closed
     }
 
-    // The owner takes a closed conversation up again. Closing took it from everyone else, so it comes back as
+    // The owner takes a closed chat up again. Closing took it from everyone else, so it comes back as
     // theirs alone, to share anew.
     @temper.action
     pub fn reopen(mut self) {
-        if self.status != SessionStatus.Closed {
-            fail "This conversation is open."
+        if self.status != ChatStatus.Closed {
+            fail "This chat is open."
         }
         self.shared_with = Set()
-        self.askers = Set()
-        self.status = SessionStatus.Open
+        self.users = Set()
+        self.status = ChatStatus.Open
     }
 
     @temper.invariant("The owner is not on their own list.")
@@ -114,8 +116,8 @@ impl Session {
         !self.shared_with.contains(self.owner)
     }
 
-    @temper.invariant("Whoever may ask also reads.")
-    pub fn askers_read(self) -> bool {
-        self.askers.exclude(self.shared_with).size() == 0
+    @temper.invariant("Whoever may write also reads.")
+    pub fn users_read(self) -> bool {
+        self.users.exclude(self.shared_with).size() == 0
     }
 }

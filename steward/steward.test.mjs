@@ -24,10 +24,10 @@ before(async () => {
   mkdirSync(join(templates, "helper"));
   writeFileSync(join(templates, "helper/helper.blood"), readFileSync(join(apps, "chores/chores.blood"), "utf8").replace('name: "chores"', 'name: "helper"'));
   writeFileSync(join(templates, "helper/page.html"), "<!doctype html><title>Helper</title><p>helper, first</p>");
-  writeFileSync(join(templates, "helper/ask.html"), "<!doctype html><title>Ask</title><p>ask, first</p>");
+  writeFileSync(join(templates, "helper/chat.html"), "<!doctype html><title>Chat</title><p>chat, first</p>");
   writeFileSync(join(templates, "helper/app.json"), JSON.stringify({
-    template: true, title: "Helper", summary: "Answers what a forge asks.", wide: true, fills: { slot: "ask", page: "ask" }, source: "helper.blood",
-    pages: [{ name: null, file: "page.html" }, { name: "ask", title: "Ask", kind: "page", file: "ask.html" }],
+    template: true, title: "Helper", summary: "Answers what a forge asks.", wide: true, fills: { slot: "chat", page: "chat" }, source: "helper.blood",
+    pages: [{ name: null, file: "page.html" }, { name: "chat", title: "Chat", kind: "page", file: "chat.html" }],
   }));
   // A folder that says it is no template, and one that says nothing.
   mkdirSync(join(templates, "draft"));
@@ -115,7 +115,7 @@ test("the catalog lists what is a template, with what it wants, and nothing else
   const listed = await until("the catalog", async () => { const t = await read(ada, "Template", "helper"); return t.http === 200 && t.fields.title ? t.fields : null; });
   assert.equal(listed.title, "Helper");
   assert.equal(listed.wide, true);
-  assert.equal(listed.fills, "ask=ask");
+  assert.equal(listed.fills, "chat=chat");
   assert.equal(listed.agent, true, "a template whose agent acts forge-wide has an agent");
   assert.equal((await read(ada, "Template", "chores")).fields.agent, false, "and one whose pages ask for no model run has none");
   assert.equal((await read(ada, "Template", "chores")).fields.fills, "");
@@ -153,14 +153,14 @@ test("a copy's agent acts in every app only where the admin agreed, and it fills
   const first = await install("a1", "helper", true);
   assert.ok(first.apps.includes("helper"));
   assert.deepEqual(first.wide, ["helper"]);
-  assert.deepEqual(first.slots, { ask: "helper/ask" });
-  assert.equal(await pageOf("a1/helper", "ask"), file("helper/ask.html"));
+  assert.deepEqual(first.slots, { chat: "helper/chat" });
+  assert.equal(await pageOf("a1/helper", "chat"), file("helper/chat.html"));
 
-  await move(ada, "Forge", "b2", "fill", { slot: "ask", with: "chores/glance" });
+  await move(ada, "Forge", "b2", "fill", { slot: "chat", with: "chores/glance" });
   const second = await install("b2", "helper", false);
   assert.ok(second.apps.includes("helper"));
   assert.deepEqual(second.wide, []);
-  assert.deepEqual(second.slots, { ask: "chores/glance" });
+  assert.deepEqual(second.slots, { chat: "chores/glance" });
 });
 
 test("a want for what is no template is answered with nothing", async () => {
@@ -275,20 +275,22 @@ test("when a template changes, a copy that is still the template's is brought al
   assert.equal((await ask(deployer(), "POST", "surface", theirs, "b2/helper", "text/html; charset=utf-8")).http, 200);
   await stack.stop();
   writeFileSync(join(templates, "helper/helper.blood"), file("helper/helper.blood").replace('summary: "', 'summary: "Second. '));
-  writeFileSync(join(templates, "helper/ask.html"), "<!doctype html><title>Ask</title><p>ask, second</p>");
+  writeFileSync(join(templates, "helper/talk.html"), "<!doctype html><title>Talk</title><p>talk, second</p>");
   const said = JSON.parse(file("helper/app.json"));
-  writeFileSync(join(templates, "helper/app.json"), JSON.stringify({ ...said, summary: "Answers more." }));
+  writeFileSync(join(templates, "helper/app.json"), JSON.stringify({ ...said, summary: "Answers more.", fills: { slot: "talk", page: "talk" }, pages: said.pages.map((p) => (p.name === "chat" ? { name: "talk", title: "Talk", kind: "page", file: "talk.html" } : p)) }));
   const before = await (async () => { await start(); await install("a1", "nope"); return automatons(); })();
 
   assert.equal((await read(person("p-ada"), "Template", "helper")).fields.summary, "Answers more.");
-  assert.equal(await pageOf("a1/helper", "ask"), file("helper/ask.html"));
+  assert.equal(await pageOf("a1/helper", "talk"), file("helper/talk.html"));
+  assert.deepEqual((await forge("a1")).slots, { talk: "helper/talk" }, "a slot that showed a page which is no more shows what the template fills now");
+  assert.deepEqual((await forge("b2")).slots, { chat: "chores/glance" });
   assert.equal(await pageOf("a1/helper", null), file("helper/page.html"));
   const sourceOf = async (app) => (await ask(deployer(), "GET", "versions", undefined, app)).versions.at(-1).source;
   assert.equal(await sourceOf("a1/helper"), file("helper/helper.blood"), "the copy has the template's new source");
   assert.equal(before["a1/helper"].version, 2);
 
   assert.equal(await pageOf("b2/helper", null), theirs);
-  assert.notEqual(await pageOf("b2/helper", "ask"), file("helper/ask.html"));
+  assert.equal(await pageOf("b2/helper", "chat"), file("helper/chat.html"));
   assert.equal(before["b2/helper"].version, 1);
   // What a forge gets from now on is the template as it is now.
   assert.equal(before["a1/chores"].version, 1, "a template that did not change moves no copy");

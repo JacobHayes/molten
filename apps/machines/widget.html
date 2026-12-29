@@ -13,7 +13,7 @@
   pre { margin: 0; padding: var(--space-1) var(--space-2); background: var(--color-sunken); border: var(--border-width) solid var(--color-border); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 120px; overflow: auto; }
   .actions { display: flex; gap: var(--space-2); }
   .actions button { flex: 1; }
-  /* For a moment after the asks have moved, a press goes to none of them: it was aimed at what was there before. */
+  /* For a moment after the requests have moved, a press goes to none of them: it was aimed at what was there before. */
   #waiting.moving .actions { pointer-events: none; }
   .reason { overflow-wrap: anywhere; }
   .reason::before { content: "\201C"; }
@@ -61,7 +61,7 @@
     closed: "That workspace is closed or its machine was removed. The Workspace records that are Open are the ones to use.",
   };
   const VERB = { Exec: "run", Read: "read a file", Write: "write a file" };
-  // An ask that has just moved under the pointer, because another was answered, is not answered by a second
+  // A request that has just moved under the pointer, because another was answered, is not answered by a second
   // press that was meant for that one.
   let moved = 0;
   const made = new Map(); // job id -> { li, as }: a row is made again only when what it shows has changed
@@ -103,14 +103,14 @@
       const as = `${why} ${w?.fields.title} ${host?.fields.title}`;
       if (made.get(job.id)?.as === as) return made.get(job.id).li;
       const li = h("li", {},
-        h("small", { className: "quiet", textContent: `${nameOf(f.asker)} agent${whichAgent(f.asker, f.agent)} asks to ${VERB[f.kind]} in ${w ? `${w.fields.title}${host ? ` on ${host.fields.title}` : ""}` : "a workspace that does not exist"}` }),
+        h("small", { className: "quiet", textContent: `${nameOf(f.requester)} agent${whichAgent(f.requester, f.agent)} asks to ${VERB[f.kind]} in ${w ? `${w.fields.title}${host ? ` on ${host.fields.title}` : ""}` : "a workspace that does not exist"}` }),
         f.reason && h("small", { className: "quiet reason", textContent: f.reason }),
         h("pre", { className: "mono", textContent: f.what }),
         // What a file would hold is what is said yes to, so it is here as well.
         f.kind === "Write" && f.text !== "" && h("pre", { className: "mono", textContent: f.text }),
         why && h("small", { className: "quiet", textContent: WHY[why] }),
       );
-      li.dataset.ask = job.id;
+      li.dataset.request = job.id;
       li.dataset.agent = f.agent ?? "";
       if (mayAnswer) {
         const yes = h("button", { className: "primary", textContent: "Approve", onclick: () => answer(job.id, "approve") });

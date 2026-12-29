@@ -216,7 +216,7 @@ async function ask(model, what, forge = `${CASES[what] ? what.slice(0, 3) : "ask
   const id = code();
   const thread = `check-${code()}`;
   const began = Date.now();
-  fine(await move("Run", id, "ask", { forge, app: "agent", thread, wide: true, text, brief: agentBrief() }), "the ask");
+  fine(await move("Run", id, "start", { forge, app: "agent", thread, wide: true, text, brief: agentBrief() }), "the message");
   const run = await until("the run ending", async () => {
     const now = await read("Run", id);
     return ["Done", "Failed"].includes(now.fields?.status) && now.fields;

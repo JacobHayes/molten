@@ -44,7 +44,7 @@ async function until(what, look, ms = 20_000) {
 }
 async function ask(who, text, more = {}) {
   const id = code();
-  await move(who, "Run", id, "ask", { forge: "home", app: "chores", thread: "main", wide: false, text, brief: "", ...more });
+  await move(who, "Run", id, "start", { forge: "home", app: "chores", thread: "main", wide: false, text, brief: "", ...more });
   return id;
 }
 const over = (who, id) => until("the run's end", async () => { const now = await read(who, "Run", id); return ["Done", "Failed"].includes(now.status) && now; });
@@ -125,7 +125,7 @@ test("an agent program answers a run over ACP, with the tools of the run", async
   assert.deepEqual([report.moltenTool, report.ownTool, report.transport], ["yes", "no", "http"]);
 });
 
-test("runs of different conversations go on side by side, and one conversation's take turns and remember", async () => {
+test("runs of different chats go on side by side, and one chat's take turns and remember", async () => {
   let now = 0, most = 0;
   const heard = [];
   model = async (messages, response) => { most = Math.max(most, ++now); heard.push(messages.filter((m) => m.role !== "system").map((m) => m.content)); await sleep(700); now--; answer(response, `re ${messages.at(-1).content}`); };
@@ -136,7 +136,7 @@ test("runs of different conversations go on side by side, and one conversation's
   assert.deepEqual(heard.at(-1), ["a", "re a", "c"]);
 });
 
-test("a run that its asker stops hangs up on the model, and the runner goes when it is told to", async () => {
+test("a run that its user stops hangs up on the model, and the runner goes when it is told to", async () => {
   let hungUp = false;
   model = (_, response) => { response.on("close", () => { hungUp = true; }); say(response, { content: "Well" }); };
   const id = await ask(ada, "Think");

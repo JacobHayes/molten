@@ -4,28 +4,28 @@
 export const ON_HOST = new Set(["claude-code", "codex", "acp"]);
 
 /**
- * The connection for a run that `asker` asks in a forge, of all there are: the one they prefer here, else one of
+ * The connection for a run of `user` in a forge, of all there are: the one they prefer here, else one of
  * their own for this forge, else the one that its owner lends the forge. Never somebody else's that was not lent.
  */
-export function pick(connections, forge, asker) {
+export function pick(connections, forge, user) {
   // One that its owner has not signed in to yet pays for nothing.
   const live = connections.filter((c) => c.fields.status === "Live" && c.fields.forge === forge.id && ((c.fields.signing ?? "settled") === "settled" || c.fields.checked !== ""));
-  const own = live.filter((c) => c.fields.owner === asker).sort((a, b) => a.fields.created - b.fields.created);
+  const own = live.filter((c) => c.fields.owner === user).sort((a, b) => a.fields.created - b.fields.created);
   const lent = live.find((c) => c.id === forge.fields.connection && c.fields.lent);
-  return own.find((c) => c.id === forge.fields.prefers?.[asker]) ?? (forge.fields.prefers?.[asker] === lent?.id ? lent : null) ?? own[0] ?? lent ?? null;
+  return own.find((c) => c.id === forge.fields.prefers?.[user]) ?? (forge.fields.prefers?.[user] === lent?.id ? lent : null) ?? own[0] ?? lent ?? null;
 }
 
 /** Where the providers that Molten knows by name answer. Whoever has an account there has no say in what is answered. */
 const KNOWN = new Set(["api.anthropic.com", "api.openai.com", "chatgpt.com", "openrouter.ai"]);
 
 /**
- * Why a run of `asker` may not go to this connection, or "". Whoever is at a provider's address reads what the
- * run reads and says what its agent does, with the asker's rights. So for anybody but its owner a connection has to be
+ * Why a run of `user` may not go to this connection, or "". Whoever is at a provider's address reads what the
+ * run reads and says what its agent does, with the user's rights. So for anybody but its owner a connection has to be
  * of somebody who is in the forge still, and go to a provider Molten knows, or be an admin's, who has every right there.
  */
-export function unfit(connection, forge, asker) {
+export function unfit(connection, forge, user) {
   const { owner, title, kind, settings } = connection.fields;
-  if (owner === asker) return "";
+  if (owner === user) return "";
   const role = forge.fields.members[owner];
   if (!role) return `The model connection "${title}" is of somebody who is no longer in this forge.`;
   if (role === "admin" || ON_HOST.has(kind)) return "";

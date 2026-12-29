@@ -213,7 +213,7 @@ function byProgram(ui, forge, kinds, service) {
       delete state.shown.way;
     },
     // What it may do is the same as any model here, and is said before it is connected and not after.
-    h("p", { class: "note", "data-host-note": kind.kind }, `${picked.title || "The program"} answers here as a model does. ${kind.note} What it does, it does through this forge's apps, as whoever asked. To run a command on a computer it asks in the Machines app, where a person says yes.`),
+    h("p", { class: "note", "data-host-note": kind.kind }, `${picked.title || "The program"} answers here as a model does. ${kind.note} What it does, it does through this forge's apps, as whoever wrote to it. To run a command on a computer it asks in the Machines app, where a person says yes.`),
     picked.signedIn === false && h("p", { class: "error", "data-signed-out": picked.id }, `It looks signed out. Run “${picked.signIn}” on that computer and sign in first.`),
     picked.id === "other" && kind.fields.filter((f) => ["command", "args"].includes(f.name)).map((f) => field(ui, f)),
     h("label", null, "What to call it", h("input", { name: "title", required: true, maxlength: 60, value: picked.title })),
@@ -336,7 +336,7 @@ function paysLine(ui, forge) {
     const why = typeof tried.plain === "string" && tried.plain ? tried.plain.slice(0, 200) : "";
     return h("p", { class: "pays", "data-pays": pays.id, "data-pays-own": own, "data-pays-broken": true },
       h("span", { class: "badge bad" }, "Does not work"),
-      h("span", null, "What you ask here goes to ", h("strong", null, pays.fields.title), whose, why ? `. It did not work when it was tried: ${why} ` : ". It did not work when it was tried. ",
+      h("span", null, "What you write here goes to ", h("strong", null, pays.fields.title), whose, why ? `. It did not work when it was tried: ${why} ` : ". It did not work when it was tried. ",
         own ? "Fix it below, or connect another." : "Connect one of your own below, or ask its owner to look at it."));
   }
   if (own && !model && pays.fields.kind === "native" && !tried?.model) {
@@ -345,7 +345,7 @@ function paysLine(ui, forge) {
   }
   return h("p", { class: "pays", "data-pays": pays.id, "data-pays-own": own },
     h("span", { class: "badge good" }, "Connected"),
-    h("span", null, "What you ask here goes to ", h("strong", null, pays.fields.title), model ? ` (${model})` : "", `${whose}.`));
+    h("span", null, "What you write here goes to ", h("strong", null, pays.fields.title), model ? ` (${model})` : "", `${whose}.`));
 }
 
 /** Everything about provider connections in one forge, for whoever is looking. */

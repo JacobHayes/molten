@@ -50,7 +50,7 @@ async function make(page, { title, prompt, move, kind, every, whole, apps = [], 
   const app = stage(page);
   await app.getByRole("button", { name: "New automation" }).click();
   await app.getByLabel("What to call it").fill(title);
-  if (prompt) await app.getByLabel("What the agent is asked").fill(prompt);
+  if (prompt) await app.getByLabel("What the agent is told").fill(prompt);
   if (move) {
     await app.getByRole("button", { name: "Make a move" }).click();
     assert.ok(!/^agent/.test(await app.locator('select[name="app"]').inputValue()), "the app that is offered first is not the agent's own");
@@ -106,7 +106,7 @@ try {
   // A number that makes no schedule is refused where it is typed, and nothing is saved.
   await stage(ada).getByRole("button", { name: "New automation" }).click();
   await stage(ada).getByLabel("What to call it").fill("Never");
-  await stage(ada).getByLabel("What the agent is asked").fill("nothing");
+  await stage(ada).getByLabel("What the agent is told").fill("nothing");
   await stage(ada).getByLabel("How often").selectOption("every");
   await stage(ada).getByLabel("Every", { exact: true }).fill("0");
   await stage(ada).getByRole("checkbox", { name: "Chores", exact: true }).check();

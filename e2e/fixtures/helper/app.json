@@ -6,7 +6,7 @@
   "fills": null,
   "source": "helper.blood",
   "pages": [
-    { "name": "ask", "title": "Ask", "kind": "widget", "file": "ask.html" },
+    { "name": "chat", "title": "Chat", "kind": "widget", "file": "chat.html" },
     { "name": "front", "title": "Front", "kind": "page", "file": "front.html" }
   ]
 }

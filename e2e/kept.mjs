@@ -26,7 +26,7 @@ try {
   await ada.getByLabel("Your name").fill("Ada");
   await ada.getByLabel("Your first forge").fill("Hayes house");
   await ada.getByRole("button", { name: "Set up" }).click();
-  await ada.locator("[data-slot-ask]").waitFor();
+  await ada.locator("[data-slot-chat]").waitFor();
   const forge = forgeIn(ada);
   const context = ada.context();
 
@@ -45,7 +45,7 @@ try {
   const next = await context.newPage();
   await next.goto(home);
   await builds(next, "aaaa");
-  await next.locator("[data-slot-ask]").waitFor();
+  await next.locator("[data-slot-chat]").waitFor();
   assert.equal(await next.locator("[data-old]").count(), 0, "nobody is told of what they have already");
   step("a page that is opened has the server's newest shell by itself");
 
@@ -66,7 +66,7 @@ try {
     await page.locator("[data-unreached]", { hasText: new URL(home).host }).waitFor();
     assert.equal(await page.getByRole("button", { name: "Try now" }).count(), 1);
   });
-  await page.locator("[data-slot-ask]").waitFor({ timeout: 40_000 });
+  await page.locator("[data-slot-chat]").waitFor({ timeout: 40_000 });
   step("without the server Molten opens and says which server cannot be reached, and goes on by itself when it is back");
 
   // ---- Sign-out
@@ -75,7 +75,7 @@ try {
   const leaver = await other.newPage();
   leaver.on("dialog", (dialog) => dialog.accept());
   await leaver.goto(home);
-  await leaver.locator("[data-slot-ask]").waitFor();
+  await leaver.locator("[data-slot-chat]").waitFor();
   update("dddd");
   // The shell signs out from the menu behind the person's name.
   await (await menu(leaver)).getByRole("button", { name: "Sign out" }).click();
@@ -141,7 +141,7 @@ try {
   await offer.getByRole("link", { name: "Get it" }).waitFor();
   await offer.getByRole("button", { name: "Not now" }).click();
   await phone.reload();
-  await phone.locator("[data-slot-ask]").waitFor();
+  await phone.locator("[data-slot-chat]").waitFor();
   assert.equal(await offer.count(), 0, "who said not now is not asked again");
 
   // What the app does, with a key as it makes one.
@@ -159,7 +159,7 @@ try {
   const fresh = await its.person(iphone);
   await fresh.goto(`${home}#device=${link}`);
   await fresh.getByRole("button", { name: "Sign this browser in" }).click();
-  await fresh.locator("[data-slot-ask]").waitFor();
+  await fresh.locator("[data-slot-chat]").waitFor();
   step("a phone is offered the app that the server names, and a signed-in browser signs the app in with what only the app can read");
 
   const stranger = await its.person(iphone);

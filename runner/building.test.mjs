@@ -35,7 +35,7 @@ const deploy = (source, forge = "home") => fetch(`${stack.url.node}/automatons`,
 /** Have the agent make these calls in one run: what each answered, and the run as it ended. */
 async function agent(calls, forge = "home") {
   const id = code();
-  const asked = await move("Run", id, "ask", { forge, app: "notes", thread: code(), wide: true, brief: "", text: JSON.stringify(calls) });
+  const asked = await move("Run", id, "start", { forge, app: "notes", thread: code(), wide: true, brief: "", text: JSON.stringify(calls) });
   assert.equal(asked.http, 200, JSON.stringify(asked));
   const run = await until("the run's end", async () => { const { fields } = await call("GET", `Run('${id}')`); return ["Done", "Failed"].includes(fields.status) && fields; });
   assert.equal(run.status, "Done", run.reply);

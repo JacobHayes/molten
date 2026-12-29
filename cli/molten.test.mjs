@@ -210,7 +210,14 @@ test("a rehearsal says what the node refuses, and changes nothing in the install
   const now = fine(await call(NODE, steward, "GET", `${chores}/versions`));
   fine(await call(NODE, steward, "POST", `${chores}/evolve`, { base_version: now.current_version, source: template.source }));
   fine(await call(NODE, steward, "POST", `${chores}/Extra('one')/App.make`, { note: "kept" }));
-  fine(await call(NODE, steward, "POST", `${OWN_AT_NODE}/Forge('home')/App.renewed`, { app: "chores", made: template.made }));
+  fine(await call(NODE, steward, "POST", `${OWN_AT_NODE}/Forge('home')/App.renewed`, { app: "chores", made: template.made, left: [], slot: "", page: "" }));
+  // Its Agent app is from a template that read otherwise, and nothing stands in the way of that one.
+  const agent = atNode("home", "agent"), reworded = join(dir, "templates/agent");
+  cpSync(join(root, "apps/agent"), reworded, { recursive: true });
+  writeFileSync(join(reworded, "agent.blood"), `${readFileSync(join(reworded, "agent.blood"), "utf8")}\n// As it was.\n`);
+  const older = readTemplates(dirname(reworded)).get("agent");
+  fine(await call(NODE, steward, "POST", `${agent}/evolve`, { base_version: fine(await call(NODE, steward, "GET", `${agent}/versions`)).current_version, source: older.source }));
+  fine(await call(NODE, steward, "POST", `${OWN_AT_NODE}/Forge('home')/App.renewed`, { app: "agent", made: older.made, left: [], slot: "", page: "" }));
   await stop();
   assert.notEqual((await about("status")).code, 0);
   const files = () => databases(join(data, "sql")).map((name) => [name, readFileSync(join(data, "sql", name)).toString("base64").length, lstatSync(join(data, "sql", name)).mtimeMs]);
@@ -220,6 +227,7 @@ test("a rehearsal says what the node refuses, and changes nothing in the install
   const said = JSON.parse(out);
   assert.equal(code, 1);
   assert.ok(said.trouble.some((line) => line.includes("chores")), said.trouble.join("\n"));
+  assert.deepEqual(said.moved.map((one) => one.app), ["home/agent"], "and it says which apps got another version");
   assert.deepEqual(files(), were);
 
   // The copy from before that is one that the same code takes without a word.

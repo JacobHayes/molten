@@ -588,7 +588,7 @@ try {
   await until("the picture being drawn", () => stage(ada).locator("#shown img").evaluate((img) => img.naturalWidth === 640).catch(() => false));
   // And once more while the page is open already.
   await stage(ada).locator("#close").click();
-  await (await frame(ada, "[data-slot-ask] iframe")).evaluate(([app, file]) => molten.navigate({ app, with: { file } }), [up.app, notes.id]);
+  await (await frame(ada, "[data-slot-chat] iframe")).evaluate(([app, file]) => molten.navigate({ app, with: { file } }), [up.app, notes.id]);
   await stage(ada).locator("#viewer-name", { hasText: "trip-notes.md" }).waitFor();
   await ada.goto(up.home);
   const widget = ada.frameLocator(`[data-widget="${up.app}/recent"] iframe`);

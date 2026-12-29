@@ -402,7 +402,7 @@ async function tryOut(one, two, moves, door) {
   const link = await until("a link for another device", () => look(windowOne, `[...document.querySelectorAll("input")].map((i) => i.value).find((v) => v.includes("#device="))`));
   const browser = await one.person();
   await browser.goto(link);
-  await browser.locator("[data-slot-ask]").waitFor();
+  await browser.locator("[data-slot-chat]").waitFor();
 
   // A page of an app that does what any page of the web does, and nothing for the app.
   const forge = await look(windowOne, `location.hash.split("/")[2]`);

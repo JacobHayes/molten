@@ -31,8 +31,8 @@ pub struct Try { pub status: TryStatus }
 @derive(temper.Transitions)
 impl Try {
     @temper.action
-    pub fn wave(job: String, workspace: String, what: String, asker: User, agent: String) -> Try {
-        temper.send_app(m, Job, temper.id(Job, job), "waved", { workspace: workspace, exec: true, read: false, what: what, text: "", asker: asker, agent: agent, by: Some(asker) }, applied: "yes", failed: "no")
+    pub fn wave(job: String, workspace: String, what: String, requester: User, agent: String) -> Try {
+        temper.send_app(m, Job, temper.id(Job, job), "waved", { workspace: workspace, exec: true, read: false, what: what, text: "", requester: requester, agent: agent, by: Some(requester) }, applied: "yes", failed: "no")
         Try { status: TryStatus.Sent }
     }
     @temper.action
@@ -102,7 +102,7 @@ test("no other app of the forge makes the moves that are this app's own", async 
   ok(await m(key("machine@k1"), "Job", "runs", "take", { quiet: 90 }), "take");
   // Each from a record with the id of the one that may: the workspace's for its jobs, and the machine's for its folders.
   for (const [id, tries, input] of [
-    ["t1", "wave", { job: "waits", workspace, what: "rm -rf /", asker: "p-ada", agent: "helper@k2" }], ["t2", "stall", { job: "runs" }], ["t3", "lapse", { host: "h1" }],
+    ["t1", "wave", { job: "waits", workspace, what: "rm -rf /", requester: "p-ada", agent: "helper@k2" }], ["t2", "stall", { job: "runs" }], ["t3", "lapse", { host: "h1" }],
     [workspace, "orphan", { job: "runs" }], ["h1", "pass", { workspace, job: "runs" }],
   ]) {
     ok(await move(ada, "Try", id, tries, input, "hostile"), tries);
@@ -261,16 +261,16 @@ test("time runs out by the record's own measure: for a job by what its machine s
   await until("the machine being away", async () => (await host()) === "Away", 30_000);
 });
 
-test("the forge's agent goes on in the same conversation once a job it asked for has ended, once, and only where that is wanted", async () => {
+test("the forge's agent goes on in the same chat once a job it asked for has ended, once, and only where that is wanted", async () => {
   const workspace = await machine("h8");
   const program = key("machine@k1");
   ok(await move(ada, "Forge", "home", "trust", { app: "chores", wide: true }), "trust");
   const runs = async (thread) => (await ask(ada, "GET", "tdata/Run?$top=500")).rows.filter((row) => row.fields.thread === thread).sort((a, b) => a.fields.created - b.fields.created);
-  const over = (id) => until("the run's end", async () => { const f = (await read(ada, "Run", id)).fields; return f && f.status !== "Asked" && f.status !== "Running" && f; });
+  const over = (id) => until("the run's end", async () => { const f = (await read(ada, "Run", id)).fields; return f && f.status !== "Queued" && f.status !== "Running" && f; });
   /** A turn in which the agent makes these calls, and what each came to. */
   const turn = async (thread, calls) => {
     const id = code();
-    ok(await move(ada, "Run", id, "ask", { forge: "home", app: "chores", thread, wide: true, text: JSON.stringify(calls), brief: "Be kind." }), "ask");
+    ok(await move(ada, "Run", id, "start", { forge: "home", app: "chores", thread, wide: true, text: JSON.stringify(calls), brief: "Be kind." }), "ask");
     const f = await over(id);
     assert.equal(f.status, "Done", f.reply);
     return { id, got: JSON.parse(f.reply) };
@@ -285,9 +285,9 @@ test("the forge's agent goes on in the same conversation once a job it asked for
   const [, next] = await until("the agent going on", async () => { const all = await runs("talk"); return all.length === 2 && all; });
   const heard = JSON.parse((await over(next.id)).reply);
   assert.ok(next.id.startsWith("job-"));
-  assert.deepEqual([next.fields.asker, next.fields.app, next.fields.wide], ["p-ada", "chores", true]);
+  assert.deepEqual([next.fields.user, next.fields.app, next.fields.wide], ["p-ada", "chores", true]);
   assert.ok(heard.prompt.includes("npm test") && heard.prompt.includes("3"), `it is told what the job came to: ${heard.prompt}`);
-  assert.ok(!heard.prompt.includes("secret words"), "and not what it wrote, which not everyone in a conversation may read");
+  assert.ok(!heard.prompt.includes("secret words"), "and not what it wrote, which not everyone in a chat may read");
   assert.ok(heard.system.includes("w1") && heard.system.includes("Be kind."), "with the job to read, and what the app had told it");
 
   // A no is told as well, with the person's words.
@@ -296,15 +296,15 @@ test("the forge's agent goes on in the same conversation once a job it asked for
   const third = await until("the agent hearing the no", async () => { const all = await runs("talk"); return all.length === 4 && all[3]; });
   assert.ok(third.fields.text.includes("Not that folder."));
 
-  // What the agent took back itself it knows of. What somebody else's agent asked is not this conversation's.
+  // What the agent took back itself it knows of. What somebody else's agent asked is not this chat's.
   await turn("quiet", [exec("w3", "ls"), ["use_app", { app: APP, thing: "Job", move: "stop", id: "w3", why: "Not needed." }]]);
   assert.equal((await job("w3")).status, "Stopped");
   ok(await m(agent("helper@k2"), "Job", "w4", "exec", { workspace, command: "ls", turn: (await turn("quiet", [["find_app", {}]])).id }), "a turn that is not its own");
   await settle("w4");
-  // A conversation that was closed meanwhile is over.
-  ok(await move(ada, "Thread", "shut", "open", { forge: "home", app: "chores" }), "open");
+  // A chat that was closed meanwhile is over.
+  ok(await move(ada, "Chat", "shut", "open", { forge: "home", app: "chores" }), "open");
   await turn("shut", [exec("w5", "ls")]);
-  ok(await move(ada, "Thread", "shut", "close"), "close");
+  ok(await move(ada, "Chat", "shut", "close"), "close");
   await settle("w5");
   // One more that is told of, after which the others would have been.
   await turn("last", [exec("w6", "ls")]);

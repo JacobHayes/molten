@@ -21,7 +21,7 @@ struct Board {
     runs: Map<str, std.json.Value> = Map.new(),
     taken: Set<str> = Set.new(),
     waiting: Vec<str> = [],
-    /// The conversations and forges of the runs that go on. A conversation has one at a time.
+    /// The chats and forges of the runs that go on. A chat has one at a time.
     busy: Set<str> = Set.new(),
     going: Map<str, u64> = Map.new(),
     /// The runs that ended at the node while their agent worked here.
@@ -30,7 +30,7 @@ struct Board {
 
 fn field(row: std.json.Value, name: str) -> str { text_at(value_at(row, "fields"), name) }
 fn created(row: std.json.Value) -> u64 { count_at(value_at(row, "fields"), "created") }
-fn conversation(row: std.json.Value) -> str { "${field(row, "forge")}/${field(row, "app")}/${field(row, "thread")}/${field(row, "asker")}" }
+fn chat(row: std.json.Value) -> str { "${field(row, "forge")}/${field(row, "app")}/${field(row, "thread")}/${field(row, "user")}" }
 
 fn Board.hear(mut b: Board, row: std.json.Value) {
     let id = text_at(row, "id")
@@ -39,7 +39,7 @@ fn Board.hear(mut b: Board, row: std.json.Value) {
     b.runs.insert(id.clone(), row.clone())
     match field(row, "status") {
         "Failed" => { b.stopped.insert(id.clone()); b.waiting = [w.clone() for w in b.waiting if w != id] },
-        "Asked" => if b.taken.insert(id.clone()) { b.waiting.push(id) },
+        "Queued" => if b.taken.insert(id.clone()) { b.waiting.push(id) },
         _ => {},
     }
 }
@@ -51,7 +51,7 @@ fn Board.next(mut b: Board) -> Vec<std.json.Value> {
     let out: Vec<std.json.Value> = []
     let left: Vec<str> = []
     for row in move rows {
-        let (who, forge) = (conversation(row), field(row, "forge"))
+        let (who, forge) = (chat(row), field(row, "forge"))
         let going = b.going.lookup(forge) ?? 0
         if b.busy.contains(who) || going >= AT_ONCE_IN_FORGE || b.busy.len() >= AT_ONCE { left.push(text_at(row, "id")); continue }
         b.busy.insert(who)
@@ -64,16 +64,16 @@ fn Board.next(mut b: Board) -> Vec<std.json.Value> {
 
 fn Board.ended(mut b: Board, row: std.json.Value) {
     let forge = field(row, "forge")
-    b.busy.remove(conversation(row))
+    b.busy.remove(chat(row))
     b.going.insert(forge.clone(), (b.going.lookup(forge) ?? 1) - 1)
     let _ = b.stopped.remove(text_at(row, "id"))
 }
 
-/// What was asked and answered in a run's conversation before it.
+/// What was asked and answered in a run's chat before it.
 fn Board.before(b: Board, row: std.json.Value) -> Vec<Said> {
-    let who = conversation(row)
+    let who = chat(row)
     let done: Vec<std.json.Value> = []
-    b.runs.for_each({ _, one => if field(one, "status") == "Done" && conversation(one) == who { done.push(one.clone()) } })
+    b.runs.for_each({ _, one => if field(one, "status") == "Done" && chat(one) == who { done.push(one.clone()) } })
     done.sort_by({ x, y => created(x).cmp(created(y)) })
     let out: Vec<Said> = []
     for i in (if done.len() > 12 { done.len() - 12 } else { 0 })..done.len() {
@@ -112,7 +112,7 @@ fn labour(m: Molten, board: std.sync.Shared<std.sync.Mutex<Board>>, ready: std.s
     while true {
         let row = ready.recv() catch { std.sync.ChannelClosed => return }
         work(m, board, row)
-        // How it ended is read before the next of its conversation starts, which is told what went before.
+        // How it ended is read before the next of its chat starts, which is told what went before.
         let now = m.get(one("Run", text_at(row, "id"))) ?? std.json.Value.Null
         board.with_mutex({ mut b => if !now.is_null() { b.hear(now) }; b.ended(row) })
         hand_out(board, ready)
@@ -151,17 +151,17 @@ fn follow(m: Molten, board: std.sync.Shared<std.sync.Mutex<Board>>, ready: std.s
     }
 }
 
-/// The connection that pays for a run: what its asker prefers here, else one of their own, else the one lent to the forge.
-fn pick(all: Vec<std.json.Value>, forge: std.json.Value, asker: str) -> Option<std.json.Value> {
+/// The connection that pays for a run: what its user prefers here, else one of their own, else the one lent to the forge.
+fn pick(all: Vec<std.json.Value>, forge: std.json.Value, user: str) -> Option<std.json.Value> {
     let fields = value_at(forge, "fields")
-    let prefers = text_at(value_at(fields, "prefers"), asker)
+    let prefers = text_at(value_at(fields, "prefers"), user)
     let live = [c.clone() for c in all if field(c, "status") == "Live" && field(c, "forge") == text_at(forge, "id")]
     live.sort_by({ x, y => created(x).cmp(created(y)) })
     let own: Option<std.json.Value> = .None
     let lent: Option<std.json.Value> = .None
     for c in move live {
         let id = text_at(c, "id")
-        if field(c, "owner") == asker {
+        if field(c, "owner") == user {
             if id == prefers { return .Some(c) }
             if own is .None { own = .Some(c) }
         } else if id == text_at(fields, "connection") && bool_at(value_at(c, "fields"), "lent") {
@@ -211,28 +211,28 @@ struct Written { text: str = "", message: str = "", before: str = "", input: u64
 /// One run from start to end. Whatever goes wrong is said in the run.
 fn work(m: Molten, board: std.sync.Shared<std.sync.Mutex<Board>>, row: std.json.Value) needs { Works } {
     let at = one("Run", text_at(row, "id"))
-    let (asker, forge_id, app) = (field(row, "asker"), field(row, "forge"), field(row, "app"))
+    let (user, forge_id, app) = (field(row, "user"), field(row, "forge"), field(row, "app"))
     let wide = bool_at(value_at(row, "fields"), "wide")
     let started = false
     try {
         if parsed(field(row, "text")).get_view("molten.decide") is .Some(_) { fail failed("This runner answers no decide calls.") }
         let forge = m.get(one("Forge", forge_id))?
         let fields = value_at(forge, "fields")
-        let role = text_at(value_at(fields, "members"), asker)
+        let role = text_at(value_at(fields, "members"), user)
         if role == "" { fail failed("You are not in this forge.") }
         let apps = texts_at(fields, "apps")
         if !apps.contains(app) { fail failed("There is no app $app in this forge.") }
         if wide && !texts_at(fields, "wide").contains(app) { fail failed("An admin of this forge has not let $app act in its other apps.") }
-        let .Some(chosen) = pick(m.every("Connection")?, forge, asker) else { fail failed("No model connected. Connect one in Settings, or ask an admin to share one with this forge.") }
+        let .Some(chosen) = pick(m.every("Connection")?, forge, user) else { fail failed("No model connected. Connect one in Settings, or ask an admin to share one with this forge.") }
         let connection = opened(m, chosen)?
-        m.move_(at, "start", [("connection", js(text_at(chosen, "id"))), ("model", js(text_at(connection, "model"))), ("payer", js(asker))])?
+        m.move_(at, "take", [("connection", js(text_at(chosen, "id"))), ("model", js(text_at(connection, "model"))), ("payer", js(user))])?
         started = true
 
         let secret = std.enc.hex_str(std.sys.Random.bytes(24) catch { _ => fail failed("there is no randomness") })
-        let job = Job { id: text_at(row, "id"), asker: asker.clone(), forge: forge_id.clone(), app: app.clone(), wide, apps: if wide { apps } else { [app.clone()] }, secret }
+        let job = Job { id: text_at(row, "id"), user: user.clone(), forge: forge_id.clone(), app: app.clone(), wide, apps: if wide { apps } else { [app.clone()] }, secret }
         let system = std.text.join([
             "You are the agent of Molten, a home for a household's or a team's small apps. Do what is asked with the tools you are given, and answer in short, plain words.",
-            "You are working for ${text_at(value_at(fields, "names"), asker)}, who is $role in the forge \"${text_at(fields, "title")}\".",
+            "You are working for ${text_at(value_at(fields, "names"), user)}, who is $role in the forge \"${text_at(fields, "title")}\".",
             "The apps you reach, by the names that your tools take: ${std.text.join(job.apps, ", ")}.",
             "It is ${std.time.format_rfc3339(std.sys.Clock.wall())} now.",
             field(row, "brief"),
@@ -250,7 +250,7 @@ fn work(m: Molten, board: std.sync.Shared<std.sync.Mutex<Board>>, row: std.json.
     } catch { Failed { why } => {
         log("run ${text_at(row, "id")} failed: $why")
         // A run that was never taken up is taken up to be ended.
-        if !started { m.move_(at, "start", [("connection", js("")), ("model", js("")), ("payer", js(""))]) ?? () }
+        if !started { m.move_(at, "take", [("connection", js("")), ("model", js("")), ("payer", js(""))]) ?? () }
         m.move_(at, "abandon", [("why", js(short(why, 400)))]) ?? ()
     } }
 }

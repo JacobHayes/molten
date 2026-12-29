@@ -30,7 +30,7 @@ async function asked(over, who = ada) {
 const refused = async (answer, what) => assert.ok((await answer).http >= 400, what);
 const said = async (who, id, choice) => assert.equal((await move(who, id, "answer", { choice })).http, 200, `${choice} is taken`);
 
-test("an ask says what kind it is, and each kind has its choices", async () => {
+test("a request says what kind it is, and each kind has its choices", async () => {
   assert.deepEqual((await read(ada, await asked({ kind: "yes_no" }))).choices, ["Yes", "No"]);
   assert.deepEqual((await read(ada, await asked({ kind: "approve", about: "Pay 40 to the plumber" }))).choices, ["Approve", "Decline"]);
   assert.deepEqual((await read(ada, await asked({ kind: "pick", choices: ["Tacos", "Ramen"] }))).choices, ["Tacos", "Ramen"]);
@@ -47,7 +47,7 @@ test("an ask says what kind it is, and each kind has its choices", async () => {
   assert.notEqual(JSON.stringify(one), JSON.stringify(none), "each mistake is refused in its own words");
 });
 
-test("the first answer settles an ask that wants one, and it stays as it ended", async () => {
+test("the first answer settles a request that wants one, and it stays as it ended", async () => {
   const id = await asked({ voters: ["p-bo", "p-cy"] });
   await refused(move(ada, id, "answer", { choice: "Yes" }), "somebody who was not asked");
   await refused(move(bo, id, "answer", { choice: "Maybe" }), "what is no choice");
@@ -78,7 +78,7 @@ test("a number of them have to agree", async () => {
   assert.deepEqual([now.status, now.outcome, now.about], ["Settled", "Approve", "Buy the big tent"]);
 });
 
-test("more than half settles it as soon as they are in, and without them it lapses to what its asker said", async () => {
+test("more than half settles it as soon as they are in, and without them it lapses to what its requester said", async () => {
   const most = await asked({ kind: "pick", choices: ["Tacos", "Ramen", "Pizza"], rule: "majority", voters: everyone });
   await said(ada, most, "Ramen");
   assert.equal((await read(ada, most)).status, "Open");
@@ -104,7 +104,7 @@ test("everyone has to agree where everyone is asked", async () => {
   assert.deepEqual([(await read(ada, not)).status, (await read(ada, not)).outcome], ["Lapsed", "No"]);
 });
 
-test("an ask ends as soon as those still to answer could not make its rule be met", async () => {
+test("a request ends as soon as those still to answer could not make its rule be met", async () => {
   const all = await asked({ kind: "approve", about: "Buy the big tent", rule: "everyone", voters: everyone, fallback: "Decline" });
   await said(bo, all, "Decline");
   assert.equal((await read(ada, all)).status, "Open", "all of them could still decline");
@@ -123,17 +123,17 @@ test("words are an answer too, and the first ones are the outcome", async () => 
   assert.deepEqual([(await read(ada, id)).status, (await read(ada, id)).outcome], ["Settled", "Biscuit"]);
 });
 
-test("an ask that nobody answers in its time lapses by itself", async () => {
+test("a request that nobody answers in its time lapses by itself", async () => {
   const id = await asked({ within: 1, fallback: "No", voters: ["p-bo"] });
   assert.ok((await read(ada, id)).due, "it says when its time is over");
-  const ended = await until("the ask lapsing", async () => { const now = await read(ada, id); return now.status === "Lapsed" && now; });
+  const ended = await until("the request lapsing", async () => { const now = await read(ada, id); return now.status === "Lapsed" && now; });
   assert.equal(ended.outcome, "No");
   await refused(move(bo, id, "answer", { choice: "Yes" }), "an answer after its time");
 });
 
-test("its asker or an admin takes an ask back, and nobody else", async () => {
+test("its requester or an admin takes a request back, and nobody else", async () => {
   const id = await asked({}, bo);
-  await refused(move(cy, id, "withdraw"), "an editor taking back another's ask");
+  await refused(move(cy, id, "withdraw"), "an editor taking back another's request");
   assert.equal((await move(bo, id, "withdraw")).http, 200);
   assert.equal((await read(ada, id)).status, "Withdrawn");
   assert.equal((await move(ada, await asked({}, bo), "withdraw")).http, 200, "an admin does");
@@ -146,7 +146,7 @@ test("a person does not ask as an app, and nobody says they told one", async () 
   await refused(move(ada, id, "told", { trouble: "" }), "a person saying an app was told");
 });
 
-test("an ask of a role is answered by whoever holds that role or more, and by nobody who holds less", async () => {
+test("a request of a role is answered by whoever holds that role or more, and by nobody who holds less", async () => {
   const id = await asked({ role: "editor" }, bo);
   assert.equal((await read(vi, id)).role, "editor");
   await refused(move(bo, id, "answer", { choice: "Yes" }), "a participant answering what editors are asked");
@@ -160,9 +160,9 @@ test("an ask of a role is answered by whoever holds that role or more, and by no
   await refused(move(ada, "role2", "ask", asks({ role: "owner" })), "a role that is none");
 });
 
-test("an ask that lapsed says whether its time ran out or those asked could no longer agree", async () => {
+test("a request that lapsed says whether its time ran out or those asked could no longer agree", async () => {
   const late = await asked({ within: 1, voters: ["p-bo"] });
-  const timed = await until("the ask lapsing", async () => { const now = await read(ada, late); return now.status === "Lapsed" && now; });
+  const timed = await until("the request lapsing", async () => { const now = await read(ada, late); return now.status === "Lapsed" && now; });
   const split = await asked({ rule: "everyone", voters: ["p-ada", "p-bo"] });
   await said(ada, split, "Yes");
   await said(bo, split, "No");
@@ -190,16 +190,16 @@ test("an approval of a move carries the move exactly, and only that kind names o
   await refused(move(ada, "act6", "ask", asks({ kind: "perform", ...act, record_title: "x".repeat(121) })), "a title too long to read");
 });
 
-test("an ask and an answer that somebody's agent gave say which agent, and what a person does names none", async () => {
+test("a request and an answer that somebody's agent gave say which agent, and what a person does names none", async () => {
   const agentOf = (subject, agent) => () => ({ subject, agent, agentKind: "assistant" });
   const id = await asked({ rule: "count", need: 3 }, agentOf("p-ada", "claude-code@k1"));
   await said(agentOf("p-bo", "chores-agent"), id, "Yes");
   await said(cy, id, "No");
   const now = await read(ada, id);
-  assert.deepEqual([now.asker, now.ask_agent, now.answers, now.answer_agents], ["p-ada", "claude-code@k1", { "p-bo": "Yes", "p-cy": "No" }, { "p-bo": "chores-agent" }]);
+  assert.deepEqual([now.requester, now.requester_agent, now.answers, now.answer_agents], ["p-ada", "claude-code@k1", { "p-bo": "Yes", "p-cy": "No" }, { "p-bo": "chores-agent" }]);
   await said(bo, id, "No");
   assert.deepEqual((await read(ada, id)).answer_agents, {}, "his own word takes the place of his agent's");
-  assert.equal((await read(ada, await asked())).ask_agent, "");
+  assert.equal((await read(ada, await asked())).requester_agent, "");
 });
 
 const poll = (who, id, name, input = {}) => up.move(who(), "Poll", id, name, input, "lunch");
@@ -225,7 +225,7 @@ test("an admin's yes in Requests is heard by the automation, which then runs, an
   await until("the request saying that the app was told", async () => (await read(ada, "yes1")).told === "Done");
 });
 
-test("a no in Requests stops it, and an ask that ends unanswered leaves it waiting", async () => {
+test("a no in Requests stops it, and a request that ends unanswered leaves it waiting", async () => {
   assert.equal((await auto(bo, "a2", "schedule", wide())).http, 200);
   assert.equal((await move(bo, "no2", "ask", seeks("a2", 0))).http, 200);
   await said(ada, "no2", "Decline");
@@ -236,7 +236,7 @@ test("a no in Requests stops it, and an ask that ends unanswered leaves it waiti
   assert.equal((await move(bo, "gone3", "ask", seeks("a3", 0))).http, 200);
   assert.equal((await auto(bo, "a3", "sought", { request: "gone3" })).http, 200);
   assert.equal((await move(bo, "gone3", "withdraw")).http, 200);
-  await until("the automation hearing that the ask is gone", async () => (await autoNow("a3")).asked === "");
+  await until("the automation hearing that the request is gone", async () => (await autoNow("a3")).request === "");
   assert.equal((await autoNow("a3")).status, "Waiting");
 });
 
@@ -258,22 +258,22 @@ test("a yes counts only for the automation as it was asked, and only if admins w
   assert.equal((await auto(ada, "a4", "approve", { rev: (await autoNow("a4")).rev })).http, 200);
 });
 
-test("an ask for a yes to an automation is taken back when the automation changes, or is settled on its own page", async () => {
+test("a request for a yes to an automation is taken back when the automation changes, or is settled on its own page", async () => {
   assert.equal((await auto(bo, "a5", "schedule", wide())).http, 200);
   assert.equal((await move(bo, "old5", "ask", seeks("a5", 0))).http, 200);
   assert.equal((await auto(bo, "a5", "sought", { request: "old5" })).http, 200);
   assert.equal((await auto(bo, "a5", "reschedule", wide({ text: "Delete everything" }))).http, 200);
-  const back = await until("the ask of what it was before being taken back", async () => { const now = await read(ada, "old5"); return now.status === "Withdrawn" && now; });
+  const back = await until("the request of what it was before being taken back", async () => { const now = await read(ada, "old5"); return now.status === "Withdrawn" && now; });
   assert.deepEqual([back.reason, back.told], ["changed", "Nobody"], "and nobody is told of an outcome that is none");
   await refused(move(ada, "old5", "answer", { choice: "Approve" }), "a yes to what is gone");
   assert.equal((await autoNow("a5")).status, "Waiting");
 
-  // Asked anew, and an admin says yes on the automation's own page: no other admin is left with the ask.
+  // Asked anew, and an admin says yes on the automation's own page: no other admin is left with the request.
   const rev = (await autoNow("a5")).rev;
   assert.equal((await move(bo, "new5", "ask", seeks("a5", rev))).http, 200);
   assert.equal((await auto(bo, "a5", "sought", { request: "new5" })).http, 200);
   assert.equal((await auto(ada, "a5", "approve", { rev })).http, 200);
-  await until("the ask being taken back", async () => (await read(ada, "new5")).status === "Withdrawn");
+  await until("the request being taken back", async () => (await read(ada, "new5")).status === "Withdrawn");
   assert.equal((await autoNow("a5")).status, "Active");
 
   const courier = () => ({ subject: "molten-courier", roles: ["courier"] });
@@ -284,7 +284,7 @@ test("an ask for a yes to an automation is taken back when the automation change
 
 // ---- Somebody who left
 
-test("somebody who left the forge is not waited for: the ask is counted among the rest", async () => {
+test("somebody who left the forge is not waited for: the request is counted among the rest", async () => {
   const leaves = async (who) => assert.equal((await up.move(ada(), "Forge", "home", "remove", { who })).http, 200);
   await up.join("p-di", "Di");
   // Everyone has to agree, and the one who has not answered leaves: the rest agree already.
@@ -303,21 +303,21 @@ test("somebody who left the forge is not waited for: the ask is counted among th
   assert.equal((await read(ada, "left1")).status, "Open", "one of two is not more than half");
 
   await leaves("p-di");
-  const settled = await until("the ask settling without her", async () => { const now = await read(ada, all); return now.status === "Settled" && now; });
+  const settled = await until("the request settling without her", async () => { const now = await read(ada, all); return now.status === "Settled" && now; });
   assert.deepEqual([settled.outcome, settled.gone], ["Yes", ["p-di"]]);
-  const lapsed = await until("the ask of her alone lapsing", async () => { const now = await read(ada, alone); return now.status === "Lapsed" && now; });
+  const lapsed = await until("the request of her alone lapsing", async () => { const now = await read(ada, alone); return now.status === "Lapsed" && now; });
   assert.deepEqual([lapsed.outcome, lapsed.reason], ["No", "unreachable"]);
-  const waits = await until("the other ask knowing she left", async () => { const now = await read(ada, most); return now.gone.length === 1 && now; });
+  const waits = await until("the other request knowing she left", async () => { const now = await read(ada, most); return now.gone.length === 1 && now; });
   assert.equal(waits.status, "Open", "one of the two who stay is not more than half");
   await said(bo, most, "Ramen");
   assert.equal((await read(ada, most)).outcome, "Ramen");
   assert.equal((await until("the poll hearing the outcome", async () => { const now = await pollNow("left1"); return now.status === "Decided" && now; })).place, "Tacos");
 
-  // An ask of somebody who is gone already is counted without them from the start, and with them once they are back.
+  // A request of somebody who is gone already is counted without them from the start, and with them once they are back.
   const late = await asked({ rule: "everyone", voters: ["p-ada", "p-di"] });
-  await until("the ask knowing she is gone", async () => (await read(ada, late)).gone.length === 1);
+  await until("the request knowing she is gone", async () => (await read(ada, late)).gone.length === 1);
   await up.join("p-di", "Di");
-  await until("the ask knowing she is back", async () => (await read(ada, late)).gone.length === 0);
+  await until("the request knowing she is back", async () => (await read(ada, late)).gone.length === 0);
   await said(ada, late, "Yes");
   assert.equal((await read(ada, late)).status, "Open", "she is waited for again");
   await refused(move(bo, late, "recount", { gone: ["p-di"] }), "a person saying who left");
@@ -330,7 +330,7 @@ test("an app asks through its import, the request says which app that was, and t
   assert.equal((await poll(ada, "l1", "start", { question: "Where to?", places: ["Tacos", "Ramen"], voters: ["p-ada", "p-bo"], within: 0 })).http, 200);
   await until("the poll being asked", async () => (await pollNow("l1")).status === "Open");
   const request = await read(bo, "l1");
-  assert.deepEqual([request.from_app, request.title, request.asker], ["lunch", "Where to?", null]);
+  assert.deepEqual([request.from_app, request.title, request.requester], ["lunch", "Where to?", null]);
   await said(ada, "l1", "Ramen");
   await said(bo, "l1", "Ramen");
   const ended = await until("the poll hearing the outcome", async () => { const now = await pollNow("l1"); return now.status === "Decided" && now; });
@@ -347,20 +347,20 @@ test("an app asks, takes back and hears in its own forge, and nothing of it reac
   const pollThere = async (id) => (await up.read(there, "Poll", id, "lunch")).fields;
   const start = (places) => ({ question: "Where to?", places, voters: ["p-ada"], within: 0 });
 
-  // An app of the one forge asks: the other forge's Requests has no such ask.
+  // An app of the one forge asks: the other forge's Requests has no such request.
   assert.equal((await up.move(there, "Poll", "n1", "start", start(["Soup", "Salad"]), "lunch")).http, 200);
   await until("the poll next door being asked", async () => (await pollThere("n1")).status === "Open");
   assert.equal((await requestThere("n1")).from_app, "lunch");
   assert.equal((await up.read(ada(), "Request", "n1", "requests")).http, 404);
 
-  // The same app in both forges, with an ask of the same id in each: taking the one back, and settling it, leaves the other.
+  // The same app in both forges, with a request of the same id in each: taking the one back, and settling it, leaves the other.
   for (const id of ["both1", "both2"]) {
     await poll(ada, id, "start", start(["Tacos", "Ramen"]));
     await up.move(there, "Poll", id, "start", start(["Soup", "Salad"]), "lunch");
     await until("both polls being asked", async () => (await pollNow(id)).status === "Open" && (await pollThere(id)).status === "Open");
   }
   assert.equal((await up.move(there, "Poll", "both1", "cancel", {}, "lunch")).http, 200);
-  await until("the ask next door being taken back", async () => (await requestThere("both1")).status === "Withdrawn");
+  await until("the request next door being taken back", async () => (await requestThere("both1")).status === "Withdrawn");
   await refused(up.move(there, "Request", "both2", "answer", { choice: "Tacos" }, "requests"), "a choice of the other forge's ask");
   assert.equal((await up.move(there, "Request", "both2", "answer", { choice: "Soup" }, "requests")).http, 200);
   await until("the poll next door hearing it", async () => (await pollThere("both2")).place === "Soup");
@@ -373,19 +373,19 @@ test("an app asks, takes back and hears in its own forge, and nothing of it reac
   assert.equal(await deploy(source), 200, "the same source is taken when it names its own forge's");
 });
 
-test("an ask that an app raises says whose move there set it off, and by which agent, and gives them no right over it", async () => {
+test("a request that an app raises says whose move there set it off, and by which agent, and gives them no right over it", async () => {
   const agent = () => ({ subject: "p-bo", agent: "claude-code@k1", agentKind: "assistant" });
   for (const [id, who, name] of [["by1", agent, "claude-code@k1"], ["by2", bo, ""]]) {
     assert.equal((await poll(who, id, "start", { question: "Where to?", places: ["Tacos", "Ramen"], voters: ["p-ada"], within: 0 })).http, 200);
     await until("the poll being asked", async () => (await pollNow(id)).status === "Open");
     const request = await read(ada, id);
-    assert.deepEqual([request.from_app, request.asker, request.raised_by, request.ask_agent], ["lunch", null, "p-bo", name]);
-    await refused(move(bo, id, "withdraw"), "whom an app names is not its asker");
+    assert.deepEqual([request.from_app, request.requester, request.raised_by, request.requester_agent], ["lunch", null, "p-bo", name]);
+    await refused(move(bo, id, "withdraw"), "whom an app names is not its requester");
   }
-  assert.equal((await read(ada, await asked())).raised_by, null, "a person's own ask has its asker");
+  assert.equal((await read(ada, await asked())).raised_by, null, "a person's own request has its requester");
 });
 
-test("an app hears of an ask that lapsed or was taken back, too", async () => {
+test("an app hears of a request that lapsed or was taken back, too", async () => {
   await poll(ada, "l2", "start", { question: "And tomorrow?", places: ["Tacos", "Ramen"], voters: ["p-ada", "p-bo"], within: 0 });
   await until("the poll being asked", async () => (await pollNow("l2")).status === "Open");
   await said(ada, "l2", "Tacos");
@@ -399,13 +399,13 @@ test("an app hears of an ask that lapsed or was taken back, too", async () => {
   assert.notEqual(back.ended, split.ended, "and it keeps which of the two it was");
 });
 
-test("whoever started a poll calls it off, which takes its ask back, and nobody else but an admin does", async () => {
+test("whoever started a poll calls it off, which takes its request back, and nobody else but an admin does", async () => {
   await poll(bo, "l5", "start", { question: "Saturday?", places: ["Tacos", "Ramen"], voters: ["p-ada", "p-bo", "p-cy"], within: 3600 });
   await until("the poll being asked", async () => (await pollNow("l5")).status === "Open");
   await refused(poll(cy, "l5", "cancel"), "somebody else calling it off");
   await refused(move(bo, "l5", "recall"), "a person taking back as the app");
   assert.equal((await poll(bo, "l5", "cancel")).http, 200);
-  await until("the ask being taken back", async () => (await read(ada, "l5")).status === "Withdrawn");
+  await until("the request being taken back", async () => (await read(ada, "l5")).status === "Withdrawn");
   const off = await until("the poll hearing of it", async () => { const now = await pollNow("l5"); return now.status === "Undecided" && now; });
   assert.equal(off.place, "");
   await refused(poll(bo, "l5", "cancel"), "calling off what is over");
@@ -416,14 +416,14 @@ test("whoever started a poll calls it off, which takes its ask back, and nobody 
   await until("that poll hearing of it", async () => (await pollNow("l6")).status === "Undecided");
 });
 
-test("a poll hears why its ask lapsed where the courier says, and why it was never asked", async () => {
+test("a poll hears why its request lapsed where the courier says, and why it was never asked", async () => {
   const courier = () => ({ subject: "molten-courier", roles: ["courier"] });
   await poll(ada, "l7", "start", { question: "Monday?", places: ["Tacos", "Ramen"], voters: ["p-ada", "p-bo"], within: 0 });
   await until("the poll being asked", async () => (await pollNow("l7")).status === "Open");
   assert.equal((await poll(courier, "l7", "decided", { request: "l7", status: "Lapsed", outcome: "", about: "", reason: "time" })).http, 200);
   const late = await pollNow("l7");
   assert.deepEqual([late.status, late.ended, late.why], ["Undecided", "Lapsed", "time"]);
-  // An ask of the poll's own id is there already, so Requests will not take the poll's.
+  // A request of the poll's own id is there already, so Requests will not take the poll's.
   assert.equal((await move(ada, "l8", "ask", asks())).http, 200);
   assert.equal((await poll(ada, "l8", "start", { question: "Tuesday?", places: ["Tacos", "Ramen"], voters: ["p-ada"], within: 0 })).http, 200);
   const not = await until("the poll hearing that it was not asked", async () => { const now = await pollNow("l8"); return now.status === "Unasked" && now; });

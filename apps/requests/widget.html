@@ -27,13 +27,13 @@
 <script src="/apps/molten/ui/bridge.js"></script>
 <script>
 // What waits for whoever is looking, small: on the home screen, and wherever a shell has a place for an inbox.
-// Each ask of two choices is answered here in one tap. Anything longer opens the app.
+// Each request of two choices is answered here in one tap. Anything longer opens the app.
 (async () => {
   const $ = (id) => document.getElementById(id);
   const h = (tag, props = {}, ...children) => { const node = Object.assign(document.createElement(tag), props); node.append(...children.flat().filter(Boolean)); return node; };
   const me = await molten.ready;
   const mine = me.viewer.id;
-  // Whoever takes part answers, and an ask of a role is for whoever holds that role or more.
+  // Whoever takes part answers, and a request of a role is for whoever holds that role or more.
   const RANK = ["viewer", "participant", "editor", "admin"];
   const holds = (role) => RANK.indexOf(me.viewer.role) >= RANK.indexOf(role);
   const mayAnswer = holds("participant");
@@ -82,15 +82,15 @@
   let rows = [];
   const due = (r) => (r.fields.due ? new Date(r.fields.due).getTime() : Infinity);
   function draw() {
-    // An ask of nobody by name does not wait for its own asker.
+    // A request of nobody by name does not wait for its own requester.
     const mineToAnswer = rows.filter((r) => mayAnswer && r.fields.status === "Open" && r.fields.answers[mine] === undefined
-      && (r.fields.voters.includes(mine) || (r.fields.voters.length === 0 && r.fields.asker !== mine && (!r.fields.role || holds(r.fields.role)))))
+      && (r.fields.voters.includes(mine) || (r.fields.voters.length === 0 && r.fields.requester !== mine && (!r.fields.role || holds(r.fields.role)))))
       // What runs out first is first, and after those the newest: as the app's own page has them.
       .sort((a, b) => (due(a) === due(b) ? b.fields.created - a.fields.created : due(a) - due(b)));
     for (const id of [...held.keys()]) if (!mineToAnswer.some((r) => r.id === id)) undo(id);
     const waiting = mineToAnswer.filter((r) => !held.has(r.id));
     $("count").textContent = waiting.length;
-    $("unit").textContent = waiting.length === 1 ? "ask waits for you" : "asks wait for you";
+    $("unit").textContent = waiting.length === 1 ? "request waits for you" : "requests wait for you";
     /** Somebody, or the agent of theirs that did it for them. */
     const byOf = (id, agent) => (id === mine ? (agent ? "your" : "you") : `${me.people[id]?.name ?? "somebody"}${agent ? "'s" : ""}`) + (agent ? ` agent${whichAgent(id, agent)}` : "");
     $("waiting").replaceChildren(...mineToAnswer.slice(0, 3).map((row) => {
@@ -99,7 +99,7 @@
       const said = held.get(row.id)?.choice;
       const li = h("li", {},
         h("span", { className: "title", textContent: f.title }),
-        h("span", { className: "from", textContent: `from ${f.asker ? byOf(f.asker, f.ask_agent) : `${appOf(f.from_app)}${f.raised_by && !f.raised_by.startsWith("molten-") ? `, by ${byOf(f.raised_by, f.ask_agent)}` : ""}`} · ${terms(f)}` }),
+        h("span", { className: "from", textContent: `from ${f.requester ? byOf(f.requester, f.requester_agent) : `${appOf(f.from_app)}${f.raised_by && !f.raised_by.startsWith("molten-") ? `, by ${byOf(f.raised_by, f.requester_agent)}` : ""}`} · ${terms(f)}` }),
         said !== undefined
           ? h("div", { className: "choices held" }, h("span", { textContent: `You said ${said}` }), h("button", { type: "button", className: "plain", textContent: "Undo", ariaLabel: `Undo ${said}: ${f.title}`, onclick: () => undo(row.id) }))
           : h("div", { className: "choices" }, quick

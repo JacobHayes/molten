@@ -8,9 +8,9 @@ const LOOK_MS: u64 = 250
 /// How long a provider may be silent in the middle of an answer.
 const SILENT_MS: u64 = 120_000
 
-struct ToolAsk { id: str = "", name: str = "", args: str = "" }
+struct ToolCalled { id: str = "", name: str = "", args: str = "" }
 
-struct Answer { text: str = "", asks: Vec<ToolAsk> = [], finish: str = "", input: u64 = 0, output: u64 = 0 }
+struct Answer { text: str = "", calls: Vec<ToolCalled> = [], finish: str = "", input: u64 = 0, output: u64 = 0 }
 
 /// One request to the model: `on_event` hears each piece of the answer when it comes. Only a `local` one may go to this
 /// machine or its network, or without TLS.
@@ -79,12 +79,12 @@ fn take_chunk(mut answer: Answer, chunk: std.json.Value, on_event: |Event| -> ()
     for part in items_at(delta, "tool_calls") {
         let at = count_at(part, "index")
         if at > 127 { fail failed("the provider asked for too many tools at once") }
-        while answer.asks.len() <= at { answer.asks.push(ToolAsk {}) }
+        while answer.calls.len() <= at { answer.calls.push(ToolCalled {}) }
         let id = text_at(part, "id")
-        if id != "" { answer.asks[at].id = id }
+        if id != "" { answer.calls[at].id = id }
         let called = value_at(part, "function")
-        answer.asks[at].name.push(text_at(called, "name"))
-        answer.asks[at].args.push(text_at(called, "arguments"))
+        answer.calls[at].name.push(text_at(called, "name"))
+        answer.calls[at].args.push(text_at(called, "arguments"))
     }
 }
 
@@ -130,17 +130,17 @@ fn run_native(connection: std.json.Value, turn: Turn, stop: std.tasks.CancelSour
             on_event(.Usage { input: ended.input, output: ended.output })
             if said.finish == "length" { ended.stop = "max_tokens"; return ended }
             if said.finish == "content_filter" { ended.stop = "refusal"; return ended }
-            if said.asks.len() == 0 { return ended }
+            if said.calls.len() == 0 { return ended }
             // What the model said goes back to it as it was.
             messages.push(object([("role", js("assistant")), ("content", js(said.text)), ("tool_calls", list([
-                object([("id", js(ask.id)), ("type", js("function")), ("function", object([("name", js(ask.name)), ("arguments", js(if ask.args == "" { "{}" } else { ask.args }))]))])
-                for ask in said.asks
+                object([("id", js(call.id)), ("type", js("function")), ("function", object([("name", js(call.name)), ("arguments", js(if call.args == "" { "{}" } else { call.args }))]))])
+                for call in said.calls
             ]))]))
-            for ask in said.asks {
-                on_event(.ToolCall { id: ask.id.clone(), title: ask.name.clone() })
-                let (result, ok) = call_tool(turn.mcp_url, ask.name, parsed(ask.args))
-                on_event(.ToolEnded { id: ask.id.clone(), status: if ok { "completed" } else { "failed" } })
-                messages.push(object([("role", js("tool")), ("tool_call_id", js(ask.id)), ("content", js(result))]))
+            for call in said.calls {
+                on_event(.ToolCall { id: call.id.clone(), title: call.name.clone() })
+                let (result, ok) = call_tool(turn.mcp_url, call.name, parsed(call.args))
+                on_event(.ToolEnded { id: call.id.clone(), status: if ok { "completed" } else { "failed" } })
+                messages.push(object([("role", js("tool")), ("tool_call_id", js(call.id)), ("content", js(result))]))
             }
         }
         ended.stop = "max_turn_requests"

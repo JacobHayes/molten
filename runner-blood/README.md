@@ -28,7 +28,7 @@ other users of the machine can read them, so give it no real key.
 - **`gate.blood`**: a small local server for each run that stands between the model and the kernel's tools. It adds
   the token, which the model never sees, and keeps the run to its apps.
 - **`loop.blood`**: follows the kernel, takes up runs, writes the answer into the run while it grows, and ends the run.
-  Up to four runs go on at once, two for one forge and one for one conversation.
+  Up to four runs go on at once, two for one forge and one for one chat.
 
 ## What was found by running it
 

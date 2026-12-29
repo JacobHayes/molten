@@ -1,5 +1,5 @@
 // A starter app: quick polls. Somebody asks a question with a few answers to pick from, everyone who may takes one
-// pick, or as many as fit them if the asker said so, and the bars move on every screen as they do. Whoever asked, or an editor, closes it, and opens it again if that was too soon. Viewers watch.
+// pick, or as many as fit them if whoever asked said so, and the bars move on every screen as they do. Whoever asked, or an editor, closes it, and opens it again if that was too soon. Viewers watch.
 @temper.automaton(name: "polls", visibility: "private", summary: "Quick polls: a question, a few answers, one pick each or several.", roles: ["viewer", "participant", "editor", "admin"])
 @temper.statement("permit role(admin) on automaton propose")
 @temper.statement("permit role(admin) on automaton deploy")
@@ -10,8 +10,8 @@
 @temper.statement("permit role(participant) on Poll moves [ask, vote, unvote]")
 @temper.statement("permit role(editor) on Poll moves [ask, vote, unvote, close, reopen, drop]")
 @temper.statement("permit role(admin) on Poll moves [ask, vote, unvote, close, reopen, drop]")
-// A poll is also its asker's to close and to open again, whatever their role is by then.
-@temper.statement("permit role(participant) on Poll moves [close, reopen] when is_asker")
+// A poll is also to close and to open again for whoever asked it, whatever their role is by then.
+@temper.statement("permit role(participant) on Poll moves [close, reopen] when asked_it")
 
 pub enum PollStatus { Open, Closed, Dropped }
 
@@ -31,7 +31,7 @@ pub struct Poll {
 @derive(temper.Transitions)
 impl Poll {
     @temper.predicate
-    pub fn is_asker(self, ctx: temper.Context) -> bool {
+    pub fn asked_it(self, ctx: temper.Context) -> bool {
         Some(self.asked_by) == ctx.acting_for()
     }
 

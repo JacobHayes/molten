@@ -62,10 +62,10 @@ fn Molten.every(m: Molten, record: str) -> Vec<std.json.Value> needs { Reach } f
     all
 }
 
-/// The token of the asker's agent: good for these apps of the forge alone and for two minutes. The gateway refuses it
-/// when the asker has left the forge.
+/// The token of the user's agent: good for these apps of the forge alone and for two minutes. The gateway refuses it
+/// when the user has left the forge.
 fn Molten.agent_token(m: Molten, job: Job) -> str needs { Reach } fails { Failed } {
-    let ask: Vec<(str, std.json.Value)> = [("person", js(job.asker)), ("tenant", js(job.forge)), ("agent", js(short("${job.app}-agent", 64))), ("agent_kind", js("assistant"))]
+    let ask: Vec<(str, std.json.Value)> = [("person", js(job.user)), ("tenant", js(job.forge)), ("agent", js(short("${job.app}-agent", 64))), ("agent_kind", js("assistant"))]
     if job.wide { ask.push(("wide", yes(true))) } else { ask.push(("apps", list([js(job.app)]))) }
     let said = send(http.ClientRequest.post("${m.gateway}/auth/agent").with_json_body(object(move ask).encode()), m.token("agents.token")?, 10_000)?
     text_at(said, "token")

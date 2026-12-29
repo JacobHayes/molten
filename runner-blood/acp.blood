@@ -261,7 +261,7 @@ fn converse(mut agent: Agent, connection: std.json.Value, cwd: str, turn: Turn, 
         agent.ask("session/set_config_option", object([("sessionId", js(agent.session)), ("configId", js(option)), ("value", js(model))]), stop, on_event)?
     }
     if turn.history.len() > 0 {
-        front.push("Earlier in this conversation:\n\n")
+        front.push("Earlier in this chat:\n\n")
         for said in turn.history { front.push("${if said.role == "user" { "They asked" } else { "You answered" }}: ${said.text}\n\n") }
         front.push("Now they ask:\n\n")
     }

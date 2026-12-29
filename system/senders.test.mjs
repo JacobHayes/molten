@@ -106,7 +106,7 @@ before(async () => {
   await done(move(kim(), "Forge", "home", "join", { code: invite, name: "Kim" }));
   await done(move(kim(), "AgentKey", "wide", "make_wide", { name: "Kim's agent", forge: "home" }));
   await done(move(kim(), "Forge", "home", "want_key", { key: "wide", name: "Kim's agent" }));
-  await done(move(kim(), "Run", "r1", "ask", { forge: "home", app: "lists", thread: "main", wide: false, text: "Slowly.", brief: "" }));
+  await done(move(kim(), "Run", "r1", "start", { forge: "home", app: "lists", thread: "main", wide: false, text: "Slowly.", brief: "" }));
 });
 after(async () => {
   await stack?.stop();

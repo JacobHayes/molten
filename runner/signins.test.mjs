@@ -88,7 +88,7 @@ test("a browser on another machine: the address that did not open is handed on, 
   provider.seen.responses.length = 0;
   await until("the Agent app", async () => (await ask(owner(), "GET", "Forge('home')")).fields.apps.includes("agent"));
   const runs = [code(), code()];
-  for (const id of runs) assert.equal((await ask(owner(), "POST", `Run('${id}')/App.ask`, { forge: "home", app: "agent", thread: id, wide: false, text: "hi", brief: "" })).http, 200);
+  for (const id of runs) assert.equal((await ask(owner(), "POST", `Run('${id}')/App.start`, { forge: "home", app: "agent", thread: id, wide: false, text: "hi", brief: "" })).http, 200);
   for (const id of runs) assert.equal((await until("the run's end", async () => { const { fields } = await ask(owner(), "GET", `Run('${id}')`); return ["Done", "Failed"].includes(fields.status) && fields; })).reply, "ok");
   assert.deepEqual(provider.seen.responses.map((r) => r.body.model), ["plan-large", "plan-large"]);
 });

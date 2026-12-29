@@ -7,7 +7,7 @@
 //   wrote and how it ended, writes a file that is then on the disk, reads it back, is refused a path outside the
 //   folder, and stops a command that runs. An agent from outside asks for a command over MCP: nothing runs until a
 //   person says yes to exactly that command, and what is denied, here from the home screen, never runs. The agent
-//   cannot say yes itself. What it says an ask is for is shown beside it, and a no can carry the person's words back.
+//   cannot say yes itself. What it says a request is for is shown beside it, and a no can carry the person's words back.
 //   A yes that is given for good lets the agent run exactly that again without asking, until a person takes it back.
 //   Somebody who only watches sees the machines, and neither what ran on them nor a way to run or answer. The program stopped is a machine away, what
 //   ran on it says at once that it was cut short, and started again it is live. A program that is killed without a
@@ -240,8 +240,8 @@ try {
 
   const marker = join(folder, "made-by-agent");
   const asked = await agent("use_app", { app: name, thing: "Job", move: "exec", id: "agent-touch", input: { workspace, command: "touch made-by-agent && echo done", reason: "Ada asked for a marker file." }, why: "Ada asked for a marker." });
-  assert.ok(asked.ok, `the agent's ask is taken: ${asked.text}`);
-  const waiting = app(ada).locator('#waiting li[data-ask="agent-touch"]');
+  assert.ok(asked.ok, `the agent's request is taken: ${asked.text}`);
+  const waiting = app(ada).locator('#waiting li[data-request="agent-touch"]');
   await waiting.waitFor();
   assert.equal(await waiting.getByLabel("The command").textContent(), "touch made-by-agent && echo done", "the person is shown exactly the command");
   assert.equal(await waiting.getByLabel("What the agent says it is for").textContent(), "Ada asked for a marker file.", "and what the agent says it is for");
@@ -262,10 +262,10 @@ try {
   assert.ok(refused.ok);
   // The home screen has what waits, too: that is where a phone opens.
   await open(ada);
-  const glance = ada.frameLocator(`[data-widget="${name}/asks"] iframe`);
-  assert.equal(await glance.locator('li[data-ask="agent-rm"] pre').textContent(), "rm -rf notes", "the home screen shows the command as well");
-  await glance.locator('li[data-ask="agent-rm"]').getByRole("button", { name: "Deny" }).click();
-  await glance.locator('li[data-ask="agent-rm"]').waitFor({ state: "detached" });
+  const glance = ada.frameLocator(`[data-widget="${name}/requests"] iframe`);
+  assert.equal(await glance.locator('li[data-request="agent-rm"] pre').textContent(), "rm -rf notes", "the home screen shows the command as well");
+  await glance.locator('li[data-request="agent-rm"]').getByRole("button", { name: "Deny" }).click();
+  await glance.locator('li[data-request="agent-rm"]').waitFor({ state: "detached" });
   await ada.screenshot({ path: join(shots, "machines-home.png"), fullPage: true });
   await ada.locator(`[data-app="${name}"]`).getByRole("link", { name: "Open" }).click();
   await job(ada, "rm -rf notes", "Denied").waitFor();
@@ -282,7 +282,7 @@ try {
   const counted = join(folder, "counted");
   const lines = () => (existsSync(counted) ? readFileSync(counted, "utf8").trim().split("\n").length : 0);
   await agent("use_app", { app: name, thing: "Job", move: "exec", id: "agent-count", input: { workspace, command: "echo once >> counted", reason: "Counting the runs." }, why: "Counting." });
-  await app(ada).locator('#waiting li[data-ask="agent-count"]').getByRole("button", { name: /^Always allow/ }).click();
+  await app(ada).locator('#waiting li[data-request="agent-count"]').getByRole("button", { name: /^Always allow/ }).click();
   await app(ada).locator('#jobs li[data-job="agent-count"][data-status="Done"][data-standing="true"]').waitFor();
   assert.equal(lines(), 1, "what was allowed for good ran");
   const again = await agent("use_app", { app: name, thing: "Job", move: "again", id: "agent-count", why: "Counting once more." });
@@ -290,8 +290,8 @@ try {
   await until("the second run of what was allowed for good", () => lines() === 2);
   assert.equal(await app(ada).locator("#waiting li").count(), 0, "and nothing waited for a yes");
   // The same asked anew, as an agent that knows nothing of the yes would ask it, does not wait either.
-  const anewAsk = await agent("use_app", { app: name, thing: "Job", move: "exec", id: "agent-count-anew", input: { workspace, command: "echo once >> counted", reason: "Counting again." }, why: "Counting." });
-  assert.ok(anewAsk.ok, anewAsk.text);
+  const askedAnew = await agent("use_app", { app: name, thing: "Job", move: "exec", id: "agent-count-anew", input: { workspace, command: "echo once >> counted", reason: "Counting again." }, why: "Counting." });
+  assert.ok(askedAnew.ok, askedAnew.text);
   await until("the same command, asked anew, having run without a yes", () => lines() === 3);
   await app(ada).locator('#jobs li[data-job="agent-count-anew"][data-status="Done"][data-under="agent-count"]').waitFor();
   // Another agent of the same person was not given it: it waits for its own yes, and cannot use the first one's.
@@ -301,7 +301,7 @@ try {
   assert.equal((await second("use_app", { app: name, thing: "Job", move: "again", id: "agent-count", why: "Trying." })).ok, false, "another agent cannot run what was allowed for good for this one");
   const others = await second("use_app", { app: name, thing: "Job", move: "exec", id: "agent-count-second", input: { workspace, command: "echo once >> counted" }, why: "Counting too." });
   assert.ok(others.ok, others.text);
-  const theirs = app(ada).locator('#waiting li[data-ask="agent-count-second"]');
+  const theirs = app(ada).locator('#waiting li[data-request="agent-count-second"]');
   await theirs.waitFor();
   await sleep(1500);
   assert.equal(lines(), 3, "the same command from another agent of the same person has not run");
@@ -316,7 +316,7 @@ try {
   assert.equal(lines(), 6);
   // Anything else still waits: the yes was for exactly that command.
   await agent("use_app", { app: name, thing: "Job", move: "exec", id: "agent-count-other", input: { workspace, command: "echo twice >> counted" }, why: "Counting otherwise." });
-  await app(ada).locator('#waiting li[data-ask="agent-count-other"]').getByRole("button", { name: "Deny", exact: true }).click();
+  await app(ada).locator('#waiting li[data-request="agent-count-other"]').getByRole("button", { name: "Deny", exact: true }).click();
   await app(ada).locator('#jobs li[data-job="agent-count-other"][data-status="Denied"]').waitFor();
   const notStanding = await agent("use_app", { app: name, thing: "Job", move: "again", id: "agent-touch", why: "Trying." });
   assert.equal(notStanding.ok, false, "a yes that was given once is good once");
@@ -327,16 +327,16 @@ try {
   const tookBack = await agent("use_app", { app: name, thing: "Job", move: "again", id: "agent-count", why: "Trying." });
   assert.equal(tookBack.ok, false, "and a yes that stood is taken back by a person");
   await agent("use_app", { app: name, thing: "Job", move: "exec", id: "agent-count-late", input: { workspace, command: "echo once >> counted" }, why: "Counting once the yes is gone." });
-  await app(ada).locator('#waiting li[data-ask="agent-count-late"]').waitFor();
+  await app(ada).locator('#waiting li[data-request="agent-count-late"]').waitFor();
   await sleep(1500);
   assert.equal(lines(), 6, "after which it does not run, asked either way");
-  await app(ada).locator('#waiting li[data-ask="agent-count-late"]').getByRole("button", { name: "Deny", exact: true }).click();
-  await app(ada).locator('#waiting li[data-ask="agent-count-late"]').waitFor({ state: "detached" });
+  await app(ada).locator('#waiting li[data-request="agent-count-late"]').getByRole("button", { name: "Deny", exact: true }).click();
+  await app(ada).locator('#waiting li[data-request="agent-count-late"]').waitFor({ state: "detached" });
   step("a yes given for good lets the agent run exactly that again without asking, by asking it anew or with `again`, until a person takes it back");
 
-  // A second press, meant for the ask that was just answered, is no answer to the one that moved into its place.
+  // A second press, meant for the request that was just answered, is no answer to the one that moved into its place.
   for (const id of ["agent-twice-1", "agent-twice-2"]) await agent("use_app", { app: name, thing: "Job", move: "exec", id, input: { workspace, command: `echo ${id}` }, why: "Twice." });
-  const twice = (id) => app(ada).locator(`#waiting li[data-ask="${id}"]`);
+  const twice = (id) => app(ada).locator(`#waiting li[data-request="${id}"]`);
   await twice("agent-twice-2").waitFor();
   const pressed = await twice("agent-twice-1").getByRole("button", { name: "Approve" }).boundingBox();
   await twice("agent-twice-1").getByRole("button", { name: "Approve" }).click();
@@ -344,16 +344,16 @@ try {
   await ada.mouse.click(pressed.x + pressed.width / 2, pressed.y + pressed.height / 2);
   await job(ada, "echo agent-twice-1", "Done").waitFor();
   await sleep(500);
-  assert.equal(await twice("agent-twice-2").count(), 1, "the next ask still waits after a double press on the one before it");
+  assert.equal(await twice("agent-twice-2").count(), 1, "the next request still waits after a double press on the one before it");
   await twice("agent-twice-2").getByRole("button", { name: "Deny", exact: true }).click();
   await job(ada, "echo agent-twice-2", "Denied").waitFor();
-  step("a double press on one ask does not answer the next");
+  step("a double press on one request does not answer the next");
 
   // An agent can name a workspace that is not there, and is told so when it asks.
   const nowhere = await agent("use_app", { app: name, thing: "Job", move: "exec", id: "agent-nowhere", input: { workspace: "no-such-workspace", command: "ls" }, why: "Guessing." });
-  assert.equal(nowhere.ok, false, "an ask for a workspace that does not exist is refused");
-  assert.equal(await app(ada).locator('#waiting li[data-ask="agent-nowhere"]').count(), 0, "and nobody is asked for a yes to it");
-  step("an ask that names no real workspace is refused at once");
+  assert.equal(nowhere.ok, false, "a request for a workspace that does not exist is refused");
+  assert.equal(await app(ada).locator('#waiting li[data-request="agent-nowhere"]').count(), 0, "and nobody is asked for a yes to it");
+  step("a request that names no real workspace is refused at once");
 
   // ---- Pictures of the whole page, for a person to look at
   await app(ada).locator('#jobs li[data-what="echo molten-$((6 * 7)) && pwd"] summary').first().click();
@@ -363,7 +363,7 @@ try {
   await job(ada, longCommand, "Done").waitFor();
   await app(ada).locator(`#jobs li[data-what=${JSON.stringify(longCommand)}] summary`).click();
   await agent("use_app", { app: name, thing: "Job", move: "exec", id: "agent-shot", input: { workspace, command: `npm test -- --watch=false --reporter=${"dot,".repeat(40)} && find . -name '*.log' -newer package.json -print` }, why: "For the picture." });
-  await app(ada).locator('#waiting li[data-ask="agent-shot"]').waitFor();
+  await app(ada).locator('#waiting li[data-request="agent-shot"]').waitFor();
   const link = await invite(ada, "viewer");
   await open(ada);
   await ada.locator(`[data-app="${name}"]`).getByRole("link", { name: "Open" }).click();
@@ -372,7 +372,7 @@ try {
       const context = await browser.newContext({ viewport: { width, height }, colorScheme: scheme, storageState: await ada.context().storageState(), hasTouch: label === "phone", isMobile: label === "phone" });
       const view = await context.newPage();
       await view.goto(`${stack.url.gateway}/apps/molten/ui/#/f/${forge}/${name}`);
-      await app(view).locator('#waiting li[data-ask="agent-shot"]').waitFor();
+      await app(view).locator('#waiting li[data-request="agent-shot"]').waitFor();
       await app(view).locator('#jobs li[data-status="Done"]').first().waitFor();
       await app(view).locator('#jobs li[data-what="echo molten-$((6 * 7)) && pwd"] summary').first().click();
       const tall = await app(view).locator("main").evaluate((el) => el.scrollHeight);
@@ -384,7 +384,7 @@ try {
       assert.ok(wide <= 1, `the page fits a ${label} in ${scheme} (${wide}px over)`);
       // The yes and the no are on the screen, whole, without going sideways.
       for (const answer of ["Approve", "Deny"]) {
-        const box = await app(view).locator('#waiting li[data-ask="agent-shot"]').getByRole("button", { name: answer }).boundingBox();
+        const box = await app(view).locator('#waiting li[data-request="agent-shot"]').getByRole("button", { name: answer }).boundingBox();
         assert.ok(box.x >= 0 && box.x + box.width <= width && box.width >= 60, `${answer} is in reach on a ${label} (${Math.round(box.x)} to ${Math.round(box.x + box.width)} of ${width})`);
       }
       await view.screenshot({ path: join(shots, `machines-${label}-${scheme}.png`), fullPage: true });
@@ -392,7 +392,7 @@ try {
     }
   }
   // A no can say why, and the agent reads that on the job.
-  const shot = app(ada).locator('#waiting li[data-ask="agent-shot"]');
+  const shot = app(ada).locator('#waiting li[data-request="agent-shot"]');
   await shot.getByRole("button", { name: /^Say no/ }).click();
   await shot.getByLabel("Why not").fill("Run the tests in the other workspace.");
   await shot.getByLabel("Why not").press("Enter");

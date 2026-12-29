@@ -23,7 +23,7 @@ const AT = /^[^\u0000-\u001f\u007f]{0,200}$/;
 /** The most bytes of one file: what the node keeps for a record, and what the gateway passes on. */
 export const FILE_MOST = 8 * 1024 * 1024;
 
-/** The connection that would pay for what `who` asks in a forge, as the runner picks it (runner/connections.mjs). */
+/** The connection that would pay for the runs of `who` in a forge, as the runner picks it (runner/connections.mjs). */
 export function connectionFor(connections, forge, who) {
   // A connection that is somebody else's and not lent is not this viewer's to read, and comes without fields.
   // One that its owner has not signed in to yet answers nobody.
@@ -92,18 +92,18 @@ function recordsOf(described) {
 const ROLES = ["viewer", "participant", "editor", "admin"];
 
 /**
- * How far an ask of the Requests app is, from its record and the forge's list of people: what `molten.requests.state`
+ * How far a request of the Requests app is, from its record and the forge's list of people: what `molten.requests.state`
  * answers. It is asked of those it names, or else of everyone in the forge who holds the role it asks for (any role
- * but viewer if it asks for none), its own asker left out unless they answered.
+ * but viewer if it asks for none), its own requester left out unless they answered.
  */
-export function askState(ask, forge) {
-  const answers = ask.answers && typeof ask.answers === "object" ? Object.keys(ask.answers) : [];
-  const named = Array.isArray(ask.voters) ? ask.voters.map(String) : [];
-  const least = Math.max(ROLES.indexOf(ask.role || "participant"), 1);
-  const gone = Array.isArray(ask.gone) ? ask.gone.map(String) : [];
-  const of = named.length > 0 ? named.filter((id) => !gone.includes(id) || answers.includes(id)) : Object.keys(forge.members ?? {}).filter((id) => ROLES.indexOf(forge.members[id]) >= least && id !== ask.asker);
-  const waiting = ask.status === "Open" ? of.filter((id) => !answers.includes(id)) : [];
-  return { status: String(ask.status ?? ""), outcome: String(ask.outcome ?? ""), answered: answers.length, asked: Math.max(of.length, answers.length + waiting.length), waiting };
+export function requestState(request, forge) {
+  const answers = request.answers && typeof request.answers === "object" ? Object.keys(request.answers) : [];
+  const named = Array.isArray(request.voters) ? request.voters.map(String) : [];
+  const least = Math.max(ROLES.indexOf(request.role || "participant"), 1);
+  const gone = Array.isArray(request.gone) ? request.gone.map(String) : [];
+  const of = named.length > 0 ? named.filter((id) => !gone.includes(id) || answers.includes(id)) : Object.keys(forge.members ?? {}).filter((id) => ROLES.indexOf(forge.members[id]) >= least && id !== request.requester);
+  const waiting = request.status === "Open" ? of.filter((id) => !answers.includes(id)) : [];
+  return { status: String(request.status ?? ""), outcome: String(request.outcome ?? ""), answered: answers.length, asked: Math.max(of.length, answers.length + waiting.length), waiting };
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -250,10 +250,10 @@ export class Host {
     // Model runs and going elsewhere are for a page that is shown in a forge.
     if (ctx.forge) {
       const mine = (r) => r.fields?.app === app && r.fields.forge === forge;
-      /** A thread of this app in this forge, as the viewer may read it. */
-      const thread = async (id) => {
-        const found = row(await this.request("", SYSTEM, "GET", at("Thread", check("the id", ID, id))));
-        if (!mine(found)) throw { status: 404, code: "no_such_thread", why: "this app has no such thread" };
+      /** A chat of this app in this forge, as the viewer may read it. */
+      const chat = async (id) => {
+        const found = row(await this.request("", SYSTEM, "GET", at("Chat", check("the id", ID, id))));
+        if (!mine(found)) throw { status: 404, code: "no_such_chat", why: "this app has no such chat" };
         return found;
       };
       /** An app of this forge that the viewer can open, this one included, as `ready` lists it. */
@@ -271,8 +271,8 @@ export class Host {
         const now = ctx.forge();
         const me = this.#session.subject;
         const base = { wide: (now.fields.wide ?? []).includes(app) };
-        // In a thread that somebody else keeps, they pay, and what they pay with is theirs to know.
-        const kept = id ? await thread(id).catch(() => null) : null;
+        // In a chat that somebody else keeps, they pay, and what they pay with is theirs to know.
+        const kept = id ? await chat(id).catch(() => null) : null;
         if (kept && kept.fields.owner !== me) return { ...base, connected: null, payer: kept.fields.owner, title: null, mine: false, running: true };
         const [connections, service] = await Promise.all([this.#list("", SYSTEM, "Connection", { top: 500 }), this.request("", SYSTEM, "GET", at("Service", "runner")).catch(() => null)]);
         const pays = connectionFor(connections, now, me);
@@ -321,12 +321,12 @@ export class Host {
           return fields.bytes ? this.#file(forge, FILES.app, FILES.record, id, far(sub)) : new Blob([fields.text ?? ""]);
         },
         "agent.run": ({ id, text, thread, shared, wide, brief, files }) => this.#move("", SYSTEM, {
-          record: "Run", id, name: "ask", key: id,
-          // Which app and which forge is the shell's to say, and who asks is whoever is signed in.
+          record: "Run", id, name: "start", key: id,
+          // Which app and which forge is the shell's to say, and whose run it is is whoever is signed in.
           input: { forge, app, thread: String(thread ?? "main"), shared: shared === true, wide: wide === true, text: String(text ?? ""), brief: String(brief ?? ""), files: filesOf(files, app) },
         }),
         // A file that goes with a question: Molten's own automaton keeps it for this app and this person, and shows
-        // it to nobody else until it was asked with.
+        // it to nobody else until it was sent.
         "agent.attach": async ({ id, name, kind, data, sub }) => {
           const called = String(name || "file").replace(/[\u0000-\u001f\u007f]+/g, " ").slice(-120);
           const made = await this.#upload("", SYSTEM, { record: "Attachment", id, data, input: { forge, app, name: called, kind: String(kind ?? "").slice(0, 120) } }, far(sub));
@@ -342,24 +342,24 @@ export class Host {
           const wanted = (r) => mine(r) && (thread === null || thread === undefined || r.fields.thread === thread);
           subs.set(sub, this.#feed("", SYSTEM, "Run").subscribe((rows, gone = []) => emit({ sub, rows: rows.filter(wanted), gone })));
         },
-        "agent.open": ({ id }) => this.#move("", SYSTEM, { record: "Thread", id, name: "open", key: id, input: { forge, app } }),
-        "agent.threads": ({ sub }) => {
-          subs.set(sub, this.#feed("", SYSTEM, "Thread").subscribe((rows, gone = []) => emit({ sub, rows: rows.filter(mine), gone })));
+        "agent.open": ({ id }) => this.#move("", SYSTEM, { record: "Chat", id, name: "open", key: id, input: { forge, app } }),
+        "agent.chats": ({ sub }) => {
+          subs.set(sub, this.#feed("", SYSTEM, "Chat").subscribe((rows, gone = []) => emit({ sub, rows: rows.filter(mine), gone })));
         },
-        "agent.invite": async ({ id, readers, askers }) => {
-          await thread(id);
+        "agent.invite": async ({ id, readers, users }) => {
+          await chat(id);
           const ids = (list) => (Array.isArray(list) ? list.map(String) : []);
-          return this.#move("", SYSTEM, { record: "Thread", id, name: "share", input: { readers: ids(readers), askers: ids(askers) }, key: MoltenBridge.randomId() });
+          return this.#move("", SYSTEM, { record: "Chat", id, name: "share", input: { readers: ids(readers), users: ids(users) }, key: MoltenBridge.randomId() });
         },
         "agent.close": async ({ id }) => {
-          await thread(id);
-          return this.#move("", SYSTEM, { record: "Thread", id, name: "close", input: {}, key: MoltenBridge.randomId() });
+          await chat(id);
+          return this.#move("", SYSTEM, { record: "Chat", id, name: "close", input: {}, key: MoltenBridge.randomId() });
         },
         "agent.reopen": async ({ id }) => {
-          await thread(id);
-          return this.#move("", SYSTEM, { record: "Thread", id, name: "reopen", input: {}, key: MoltenBridge.randomId() });
+          await chat(id);
+          return this.#move("", SYSTEM, { record: "Chat", id, name: "reopen", input: {}, key: MoltenBridge.randomId() });
         },
-        "agent.status": ({ thread: id }) => status(id),
+        "agent.status": ({ chat: id }) => status(id),
         // A run of this app in this forge is stopped. Whether this person may stop it is the node's to say.
         "agent.stop": async ({ id }) => {
           // A run that is not this person's to read is not said to be there.
@@ -372,19 +372,19 @@ export class Host {
           const found = await opened(named);
           return { title: found.title, records: recordsOf(await this.request(forge, found.name, "GET", "openapi")) };
         },
-        // An ask in the forge's Requests app, made as the viewer. What an ask takes is that app's to say.
+        // A request in the forge's Requests app, made as the viewer. What a request takes is that app's to say.
         "requests.raise": async ({ id, input }) => {
           const requests = requestsOf();
-          if (!input || typeof input !== "object" || Array.isArray(input) || JSON.stringify(input).length > 16_384) throw { status: 400, code: "bad_input", why: "An ask is an object of up to 16 KB." };
+          if (!input || typeof input !== "object" || Array.isArray(input) || JSON.stringify(input).length > 16_384) throw { status: 400, code: "bad_input", why: "A request is an object of up to 16 KB." };
           const made = await this.#move(forge, requests, { record: "Request", id, name: "ask", input, key: id });
           return { id: made.id };
         },
-        // How far an ask in the forge's Requests app is, read with the viewer's own token for that app, so that
+        // How far a request in the forge's Requests app is, read with the viewer's own token for that app, so that
         // the node says whether it is theirs to read. Only how far it is goes to the page, and nothing anyone said.
         "requests.state": async ({ id }) => {
           const found = await this.request(forge, requestsOf(), "GET", at("Request", check("the id", ID, id))).then(row, (error) => { if (error.status === 404) return null; throw error; });
-          if (!found?.fields) throw { status: 404, code: "no_such_request", why: "There is no such ask in this forge's Requests." };
-          return askState(found.fields, ctx.forge().fields);
+          if (!found?.fields) throw { status: 404, code: "no_such_request", why: "There is no such request in this forge's Requests." };
+          return requestState(found.fields, ctx.forge().fields);
         },
         "requests.watch": ({ id, sub }) => {
           check("the id", ID, id);
@@ -393,8 +393,8 @@ export class Host {
           subs.get(sub)?.();
           subs.set(sub, this.#feed(forge, requestsOf(), "Request").subscribe((rows, gone = []) => {
             const found = rows.find((r) => r.id === id);
-            // An ask that is not there when the asks were read, or is there no more, is said to be none.
-            const now = found?.fields ? askState(found.fields, ctx.forge().fields) : (first || gone.includes(id)) && !found ? null : undefined;
+            // A request that is not there when the requests were read, or is there no more, is said to be none.
+            const now = found?.fields ? requestState(found.fields, ctx.forge().fields) : (first || gone.includes(id)) && !found ? null : undefined;
             first = false;
             if (now === undefined || JSON.stringify(now) === said) return;
             said = JSON.stringify(now);

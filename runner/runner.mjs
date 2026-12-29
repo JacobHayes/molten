@@ -6,12 +6,12 @@
 // to them, end them, put a refused move to the people of a forge, say what a forge calls an app that an agent built,
 // and read provider connections.
 //
-// Each run is paid for by a connection of whoever asked, or one lent to their forge, and never by anyone else's.
+// Each run is paid for by a connection of its user, or one lent to their forge, and never by anyone else's.
 // What is secret about a connection is sealed to a key that only this process holds (`sealing.mjs`).
 //
 // The runner holds no signing key. It has two tokens that whoever starts it keeps fresh in files: one for that
 // role, and one that the gateway takes at `/auth/agent`. There it asks for the agent's token for each call: the
-// person who asked as its subject, good for their forge alone and for two minutes. A run that may touch the whole forge
+// run's user as its subject, good for their forge alone and for two minutes. A run that may touch the whole forge
 // has one for every app of it, those it builds too, and any other has one that names its apps. The node reads that
 // person's role in each app from the forge's list as it is at that moment, so the node decides what the agent may
 // do, and a move it refuses is noted as refused.
@@ -46,8 +46,8 @@ const DECIDE_MS = 90_000;
 const LOOK_MS = 20_000;
 /** The tools that only say who and where the agent is, which are not worth a line in the run unless they are refused. */
 const QUIET = new Set(["whoami", "find_app"]);
-/** How many rows of one refused `use_app` with `many` are put to the forge's people, each as an ask of its own. */
-const ASKS_MOST = 8;
+/** How many rows of one refused `use_app` with `many` are put to the forge's people, each as a request of its own. */
+const REQUESTS_MOST = 8;
 /** The tools that are about one app, and the argument that names it. */
 const ABOUT = { inspect_app: "app", use_app: "app", evolve_app: "app", set_app_interface: "app", app_history: "app", delete_app: "app", set_app_hook: "app", replicate_app: "from" };
 /** The most apps that a token can name. One for a whole forge names none. */
@@ -56,9 +56,9 @@ const NAMED_MOST = 16;
 /** What an agent is told about an app of the catalog, by its name, and only where the run reaches it. */
 const ABOUT_APPS = {
   requests: `\`requests\` is this forge's Requests app. What an app asks of people (an approval, a vote, an answer) it asks through it, by that name, as "Asking people something from an app" shows.`,
-  automations: `\`automations\` is this forge's Automations app. What should happen at a time or on a schedule is an Automation record in it: \`use_app\` with thing \`Automation\`, move \`schedule\` and a new id. Its input is { title, text, apps, every: "day" | "week" | "once", at: "09:00" (for once also "2027-03-01T17:30"), days: ["mon", "thu"] for a week, zone }, or for every so many minutes or hours { title, text, apps, every: "minutes" | "hours", n: 30, at: "" } where \`at\` may instead be the time the beat starts, where \`text\` is what the forge's agent is asked each time and \`apps\` the apps it is held to (\`[]\` is the whole forge, which waits for an admin's yes); or, to make a move each time in place of asking the agent, { title, text: "", apps: [], every, at, zone, app, record, move_name, thing, input } with \`input\` as a JSON text and \`thing\` the record's id or "" for a new one. \`zone\` is the person's time zone as you were told it; with none known give \`offset\`, the minutes their clock is ahead of UTC.`,
+  automations: `\`automations\` is this forge's Automations app. What should happen at a time or on a schedule is an Automation record in it: \`use_app\` with thing \`Automation\`, move \`schedule\` and a new id. Its input is { title, text, apps, every: "day" | "week" | "once", at: "09:00" (for once also "2027-03-01T17:30"), days: ["mon", "thu"] for a week, zone }, or for every so many minutes or hours { title, text, apps, every: "minutes" | "hours", n: 30, at: "" } where \`at\` may instead be the time the beat starts, where \`text\` is what the forge's agent is told each time and \`apps\` the apps it is held to (\`[]\` is the whole forge, which waits for an admin's yes); or, to make a move each time in place of messaging the agent, { title, text: "", apps: [], every, at, zone, app, record, move_name, thing, input } with \`input\` as a JSON text and \`thing\` the record's id or "" for a new one. \`zone\` is the person's time zone as you were told it; with none known give \`offset\`, the minutes their clock is ahead of UTC.`,
   files: `\`files\` is this forge's Files app, and \`read_file\` with the ref \`files/File/<id>\` reads any file in it: text, a picture, what is written in a PDF or an office document, and what is in a zip. A small text file is a File record with its whole text in \`text\`: File.write { name, folder, kind, text } makes one under a new id, and File.rewrite { text } changes what it says. File.trash keeps a file thirty days (File.restore brings it back); File.purge, an editor's or an admin's, deletes it for good, and a file that is \`Gone\` has nothing left to read.`,
-  machines: `In \`machines\` a Job you ask for (exec, read, write) comes back \`Waiting\` until a person approves it. Give each a \`reason\`, one sentence on what it is for, which they read beside Approve. Say that it waits, and end your turn there: do not ask again, and do not wait or look again in the same turn for one that still waits or runs long. Once the job has ended, however long that takes, you are told so in this conversation and go on from there. A job that comes back \`Denied\` has the person's words in \`note\`. Where a job from before with exactly the same ask has \`standing\` true, a person allowed it for good: make \`again\` on that job and it runs without waiting. Its \`workspace\` is the id of a Workspace record that is Open, on a Host that is Live: look those up first, since any other id is refused. \`stop\` on a job takes back what you asked for yourself.`,
+  machines: `In \`machines\` a Job you ask for (exec, read, write) comes back \`Waiting\` until a person approves it. Give each a \`reason\`, one sentence on what it is for, which they read beside Approve. Say that it waits, and end your turn there: do not ask again, and do not wait or look again in the same turn for one that still waits or runs long. Once the job has ended, however long that takes, you are told so in this chat and go on from there. A job that comes back \`Denied\` has the person's words in \`note\`. Where a job from before with exactly the same request has \`standing\` true, a person allowed it for good: make \`again\` on that job and it runs without waiting. Its \`workspace\` is the id of a Workspace record that is Open, on a Host that is Live: look those up first, since any other id is refused. \`stop\` on a job takes back what you asked for yourself.`,
 };
 /** What an agent that builds is told where the forge lacks an app of the catalog that the guide sends it to. */
 const WITHOUT_APPS = {
@@ -202,7 +202,7 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
     const answer = await fetch(`${gateway}/auth/agent`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${tokens.agents()}` },
-      body: JSON.stringify({ person: ctx.asker, tenant: ctx.forge.id, agent: ctx.agent, agent_kind: ctx.builds ? "builder" : "assistant", ...reach }),
+      body: JSON.stringify({ person: ctx.user, tenant: ctx.forge.id, agent: ctx.agent, agent_kind: ctx.builds ? "builder" : "assistant", ...reach }),
     });
     const said = await answer.json().catch(() => ({}));
     if (!answer.ok) throw Object.assign(new Error(said.error ?? `the gateway gave the agent no token (${answer.status})`), { status: answer.status });
@@ -212,14 +212,14 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
 
   const files = fileReader({ gateway, molten, tokens, agentToken });
 
-  /** Answer one MCP message of a run's model: pass it on to the connector as the asker's agent, or say why not. */
+  /** Answer one MCP message of a run's model: pass it on to the connector as the user's agent, or say why not. */
   async function toolGate(ctx, message) {
     const pass = async (token) => {
       const answer = await fetch(mcp, { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify(jobs.ask(ctx.id, message)) });
       if (answer.status === 403) throw new Error((await answer.json().catch(() => null))?.error ?? "the gateway refused this call");
       return answer.status === 202 || answer.status === 204 ? null : answer.json();
     };
-    // The gateway refuses a token only when the asker has left the forge.
+    // The gateway refuses a token only when the user has left the forge.
     const forward = async () => pass(await agentToken(ctx).catch((error) => { throw error.status === 403 ? ctx.end(new Error("You are no longer in this forge, so this was stopped.")) : error; }));
     // What says which tools there are and how apps are written is the same for everyone, and is asked as the runner.
     if (message.method !== "tools/call") {
@@ -234,18 +234,18 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
       const args = message.params.arguments ?? {};
       const { result, said } = await files.read(ctx, args);
       const app = String(args.ref ?? "").split("/")[0];
-      ctx.note({ tool: READ_FILE.name, app: ctx.apps.has(app) ? app : "", outcome: result.isError ? "failed" : "ok", said: short(said, 400), ask: "" });
+      ctx.note({ tool: READ_FILE.name, app: ctx.apps.has(app) ? app : "", outcome: result.isError ? "failed" : "ok", said: short(said, 400), request: "" });
       return { jsonrpc: "2.0", id: message.id, result };
     }
     if (message.params?.name === "construction_manual") {
       ctx.read = true;
-      ctx.note({ tool: "construction_manual", app: "", outcome: "ok", said: short(String(message.params.arguments?.topic ?? ""), 400), ask: "" });
+      ctx.note({ tool: "construction_manual", app: "", outcome: "ok", said: short(String(message.params.arguments?.topic ?? ""), 400), request: "" });
       return pass(tokens.own());
     }
     const { name, arguments: args = {} } = message.params ?? {};
     const about = ABOUT[name] ? String(args[ABOUT[name]] ?? "") : "";
     let makes = name === "construct_app" ? nameIn(args.temper) : "";
-    const note = (outcome, said, ask = "") => { if (outcome !== "ok" || !QUIET.has(name)) ctx.note({ tool: String(name), app: makes || about, outcome, said: short(said, 400), ask }); };
+    const note = (outcome, said, request = "") => { if (outcome !== "ok" || !QUIET.has(name)) ctx.note({ tool: String(name), app: makes || about, outcome, said: short(said, 400), request }); };
     const refuse = (why) => { note("refused", why); return text(message.id, why, true); };
 
     if (name === "find_app") return text(message.id, JSON.stringify({ forge: ctx.forge.title, apps: [...ctx.apps].map((app) => ({ name: app, title: ctx.title(app) })) }));
@@ -258,7 +258,7 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
     }
     if (!ABOUT[name] && name !== "construct_app") {
       // Who the agent is, as the node sees it. A run with no app has nothing to ask it.
-      if (ctx.apps.size === 0) return text(message.id, JSON.stringify({ subject: ctx.asker, forge: ctx.forge.title, apps: [] }));
+      if (ctx.apps.size === 0) return text(message.id, JSON.stringify({ subject: ctx.user, forge: ctx.forge.title, apps: [] }));
       return forward();
     }
     // The node would say that there is no such app. This says which there are.
@@ -272,7 +272,7 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
     }
     if (name === "delete_app") {
       if (ctx.held) return refuse("This agent is held to the apps it was given and deletes none.");
-      // An app is deleted only on a yes that the person gave after they were asked about that app, in this conversation.
+      // An app is deleted only on a yes that the person gave after they were asked about that app, in this chat.
       if (!ctx.confirmed(about)) return refuse(`Nothing was deleted. Deleting \`${about}\` ("${ctx.title(about)}") takes the app and every record in it away from everyone in ${ctx.forge.title}, for good. Ask ${ctx.name} now whether to delete "${ctx.title(about)}" for good, and stop there. Only if their next message says yes, call delete_app again. If they only want it off the home screen, an admin puts it away under Manage, which keeps its records.`);
     }
     const said = await forward();
@@ -297,23 +297,23 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
       }
       const input = JSON.stringify(args.input ?? {});
       const askable = name === "use_app" && !args.many && input.length <= 2000;
-      const ask = askable ? await ctx.refer({ app: about, thing: String(args.thing ?? ""), move_name: String(args.move ?? ""), record: String(args.id ?? ""), input }) : "";
-      note("refused", `${args.thing ?? ""} ${args.move ?? ""}`.trim() || words, ask);
-      if (ask && result) result.content.push({ type: "text", text: PUT });
+      const request = askable ? await ctx.refer({ app: about, thing: String(args.thing ?? ""), move_name: String(args.move ?? ""), record: String(args.id ?? ""), input }) : "";
+      note("refused", `${args.thing ?? ""} ${args.move ?? ""}`.trim() || words, request);
+      if (request && result) result.content.push({ type: "text", text: PUT });
       return said;
     }
     // A call with `many` answers well even when rows of it were refused. Each row that the person's role does
-    // not let them make is put to the forge as an ask of its own, and the rest of the answer stands.
+    // not let them make is put to the forge as a request of its own, and the rest of the answer stands.
     if (name === "use_app" && Array.isArray(args.many)) {
       let rows = [];
       try { rows = JSON.parse(words).refused ?? []; } catch { /* not the answer of a call with many */ }
       const barred = rows.filter((row) => NOT_LET.test(JSON.stringify(row.refused ?? ""))).map((row) => args.many[Number(row.index)]).filter(Boolean);
       let put = 0;
-      for (const row of barred.slice(0, ASKS_MOST)) {
+      for (const row of barred.slice(0, REQUESTS_MOST)) {
         const input = JSON.stringify(row.input ?? {});
-        const ask = input.length <= 2000 ? await ctx.refer({ app: about, thing: String(args.thing ?? ""), move_name: String(args.move ?? ""), record: String(row.id ?? ""), input }) : "";
-        note("refused", `${args.thing ?? ""} ${args.move ?? ""}`.trim(), ask);
-        if (ask) put++;
+        const request = input.length <= 2000 ? await ctx.refer({ app: about, thing: String(args.thing ?? ""), move_name: String(args.move ?? ""), record: String(row.id ?? ""), input }) : "";
+        note("refused", `${args.thing ?? ""} ${args.move ?? ""}`.trim(), request);
+        if (request) put++;
       }
       if (put > 0) result.content.push({ type: "text", text: `${put === barred.length ? "The refused rows were" : `${put} of the ${barred.length} refused rows were`} each put to the people of the forge. One of them who may do it can approve it, and it is then done as them. Tell the person that they wait for that, and do not send them again.` });
       if (barred.length === rows.length && rows.length > 0 && rows.length === args.many.length) return said;
@@ -418,7 +418,7 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
 
   async function run(row) {
     const id = row.id;
-    const { asker, forge: forgeId, app, wide, text: asked, brief } = row.fields;
+    const { user, forge: forgeId, app, wide, brief } = row.fields;
     const at = `Forge('${encodeURIComponent(forgeId)}')`;
     const secret = randomBytes(24).toString("hex");
     const ending = new AbortController();
@@ -433,28 +433,28 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
     live.set(id, () => { stopped = true; ending.abort(); });
     try {
       const forge = await molten("GET", at).catch(() => null);
-      const role = forge?.fields.members[asker];
+      const role = forge?.fields.members[user];
       if (!role) throw new Error("You are not in this forge.");
       if (!forge.fields.apps.includes(app)) throw new Error(`There is no app ${app} in this forge.`);
       if (wide && !forge.fields.wide.includes(app)) throw new Error(`An admin of ${forge.fields.title} has not let ${app} act in the forge's other apps.`);
-      // A run in a thread that somebody keeps is paid for by that thread's owner, whoever asks.
-      const thread = await molten("GET", `Thread('${encodeURIComponent(row.fields.thread)}')`).then((t) => (isIn(row, t) ? t : null), () => null);
-      if (thread && thread.fields.owner !== asker && !thread.fields.askers.includes(asker)) throw new Error("Whoever keeps this conversation has not let you ask in it.");
-      const payer = thread?.fields.owner ?? asker;
-      if (!forge.fields.members[payer]) throw new Error("Whoever keeps this conversation is no longer in this forge.");
-      await files.keep(row, thread ? readersOf(thread, asker, forge) : []);
+      // A run in a chat that somebody keeps is paid for by that chat's owner, whoever's it is.
+      const chat = await molten("GET", `Chat('${encodeURIComponent(row.fields.thread)}')`).then((t) => (isIn(row, t) ? t : null), () => null);
+      if (chat && chat.fields.owner !== user && !chat.fields.users.includes(user)) throw new Error("Whoever keeps this chat has not let you write in it.");
+      const payer = chat?.fields.owner ?? user;
+      if (!forge.fields.members[payer]) throw new Error("Whoever keeps this chat is no longer in this forge.");
+      await files.keep(row, chat ? readersOf(chat, user, forge) : []);
       const connection = pick(await every("Connection"), forge, payer);
-      if (!connection) throw new Error(payer === asker ? NO_MODEL : `No model connected: ${forge.fields.names[payer]} keeps this conversation and has none.`);
-      const barred = unfit(connection, forge, asker);
+      if (!connection) throw new Error(payer === user ? NO_MODEL : `No model connected: ${forge.fields.names[payer]} keeps this chat and has none.`);
+      const barred = unfit(connection, forge, user);
       if (barred) throw new Error(barred);
       const called = connection.fields.title;
       const opened = await usable(connection).catch((error) => { throw new Error(`The model connection "${called}" cannot be used: ${error.message}.`); });
       try {
         // A connection that names no model runs the one that the runner found when it tried it.
         const model = opened.model ?? (() => { try { return JSON.parse(connection.fields.checked).model; } catch { return ""; } })();
-        await move(id, "start", { connection: connection.id, model: String(model ?? ""), payer });
+        await move(id, "take", { connection: connection.id, model: String(model ?? ""), payer });
         started = true;
-        if (thread) await move(id, "show", { readers: readersOf(thread, asker, forge) });
+        if (chat) await move(id, "show", { readers: readersOf(chat, user, forge) });
       } catch {
         return; // Another runner took it up, or it has ended.
       }
@@ -466,23 +466,23 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
       const reach = (apps) => (wide ? apps.filter((name) => only.size === 0 || only.has(name)) : [app]);
       let titles = forge.fields.titles ?? {};
       ctx = {
-        id, asker, role, wide, moves,
+        id, user, role, wide, moves,
         held: only.size > 0 || moves.length > 0,
         title: (name) => titleOf(name, titles),
         entitle: async (name, title) => {
           await molten("POST", `${at}/App.entitle`, { app: name, title }).then(() => { titles = { ...titles, [name]: title }; }, (error) => log(`run ${id}: ${name} was not given its title: ${error.message}`));
         },
-        /** Whether the asker was asked about deleting this app in the turn before this one, which is what their yes answers. */
+        /** Whether the user was asked about deleting this app in the turn before this one, which is what their yes answers. */
         confirmed: (name) => {
-          const before = [...(threads.get(threadOf(row))?.values() ?? [])].filter((t) => t.id !== id && t.fields.asker === asker && (t.fields.status === "Done" || t.fields.status === "Failed")).sort((a, b) => a.fields.created - b.fields.created).at(-1);
+          const before = [...(threads.get(threadOf(row))?.values() ?? [])].filter((t) => t.id !== id && t.fields.user === user && (t.fields.status === "Done" || t.fields.status === "Failed")).sort((a, b) => a.fields.created - b.fields.created).at(-1);
           return !!before?.fields.steps.some((step) => step.tool === "delete_app" && step.app === name && step.outcome === "refused");
         },
-        name: forge.fields.names[asker],
+        name: forge.fields.names[user],
         agent: `${app}-agent`.slice(0, 64),
         builds: wide && only.size === 0 && moves.length === 0 && (role === "admin" || role === "editor"),
         forge: { id: forgeId, title: forge.fields.title },
         apps: new Set(reach(forge.fields.apps)),
-        /** The ids of the files that were attached in this conversation, and the ones of any kind that were looked into. */
+        /** The ids of the files that were attached in this chat, and the ones of any kind that were looked into. */
         attached: new Set(),
         looked: new Map(),
         signal: ending.signal,
@@ -507,22 +507,22 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
           }
           log(`run ${id}: ${name} was built, and its forge's people are not its people yet`);
         },
-        refer: async (ask) => {
-          const askId = randomBytes(12).toString("hex");
-          return molten("POST", `${at}/App.refer`, { id: askId, turn: id, by: asker, ...ask }).then(() => askId, (error) => { log(`run ${id}: an ask was not put: ${error.message}`); return ""; });
+        refer: async (request) => {
+          const requestId = randomBytes(12).toString("hex");
+          return molten("POST", `${at}/App.refer`, { id: requestId, turn: id, by: user, ...request }).then(() => requestId, (error) => { log(`run ${id}: a request was not put: ${error.message}`); return ""; });
         },
       };
       gates.set(secret, ctx);
-      // What went before: in a thread that somebody keeps, all of it; otherwise what this asker asked themselves.
-      // Whoever may ask in a kept thread reads all that its owner paid for, so this does not wait for each run to be
+      // What went before: in a chat that somebody keeps, all of it; otherwise what this user wrote themselves.
+      // Whoever may write in a kept chat reads all that its owner paid for, so this does not wait for each run to be
       // shown to them after a change of who it is shared with.
       const earlier = [...(threads.get(threadOf(row))?.values() ?? [])]
-        .filter((t) => t.id !== id && t.fields.status === "Done" && (thread ? t.fields.asker === asker || t.fields.payer === thread.fields.owner : t.fields.asker === asker))
+        .filter((t) => t.id !== id && t.fields.status === "Done" && (chat ? t.fields.user === user || t.fields.payer === chat.fields.owner : t.fields.user === user))
         .sort((a, b) => a.fields.created - b.fields.created).slice(-12);
       for (const t of [...earlier, row]) for (const file of t.fields.files ?? []) if (!file.app) ctx.attached.add(file.id);
       const history = earlier
         .flatMap((t) => [
-          { role: "user", text: `${t.fields.asker === asker || t.id.startsWith(WOKEN) ? t.fields.text : `${forge.fields.names[t.fields.asker] ?? "Somebody else"} asked: ${t.fields.text}`}${mention(t.fields.files)}` },
+          { role: "user", text: `${t.fields.user === user || t.id.startsWith(WOKEN) ? t.fields.text : `${forge.fields.names[t.fields.user] ?? "Somebody else"} wrote: ${t.fields.text}`}${mention(t.fields.files)}` },
           { role: "assistant", text: t.fields.reply },
         ]);
       // What each app is called and has to show, so that the agent neither guesses a name nor says a page is missing.
@@ -573,11 +573,11 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
           written = "";
           if (!words) return;
           before = words;
-          if (kept++ < SAID_MOST) ctx.note({ tool: "", app: "", outcome: "ok", said: short(words, 400), ask: "" });
+          if (kept++ < SAID_MOST) ctx.note({ tool: "", app: "", outcome: "ok", said: short(words, 400), request: "" });
           flush();
         } else if (event.type === "note") {
           // A file that did not go to the model as it is: the person has it said beside the answer, by Molten itself.
-          ctx.note({ tool: "", app: "", outcome: "failed", said: short(event.text, 400), ask: "" });
+          ctx.note({ tool: "", app: "", outcome: "failed", said: short(event.text, 400), request: "" });
         } else if (event.type === "usage") {
           usage.in = Number(event.inputTokens ?? usage.in) || 0;
           usage.out = Number(event.outputTokens ?? usage.out) || 0;
@@ -585,7 +585,7 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
       };
       const handed = await files.handed(ctx, row.fields.files ?? []);
       const backend = harness.createBackend(opened);
-      const result = await backend.run({ system: prompt, prompt: asked, files: handed, history, mcpUrl: `http://127.0.0.1:${port}/t/${secret}`, model: opened.model, signal: ending.signal, onEvent });
+      const result = await backend.run({ system: prompt, prompt: row.fields.text, files: handed, history, mcpUrl: `http://127.0.0.1:${port}/t/${secret}`, model: opened.model, signal: ending.signal, onEvent });
       clearTimeout(due);
       await streaming;
       await notes;
@@ -618,7 +618,7 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
       // A run that was stopped has ended already, and nothing more is written to it.
       if (!stopped) {
         // A run that was never taken up is taken up to be ended.
-        if (!started) await move(id, "start", { connection: "", model: "", payer: "" }).catch(() => {});
+        if (!started) await move(id, "take", { connection: "", model: "", payer: "" }).catch(() => {});
         const left = ctx?.left() ?? "";
         await move(id, "abandon", { why: short([why || "The agent failed.", left].filter(Boolean).join(" "), 400) }).catch(() => {});
       }
@@ -632,8 +632,8 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
 
   // ---- One decide call
   //
-  // A decide call comes as a run (docs/decide.md) and is no conversation: there is no agent, no tool, no history
-  // and no thread, so it is answered here, apart from the runs and never behind them. It is its asker's as a run
+  // A decide call comes as a run (docs/decide.md) and is no chat: there is no agent, no tool, no history
+  // and no thread, so it is answered here, apart from the runs and never behind them. It is its user's as a run
   // is: they have to be in the forge, and a connection of theirs or the one lent to their forge pays.
 
   /** The connections as they were last heard of, so that a call does not read them all. Null until they were read once. */
@@ -641,22 +641,22 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
 
   async function answerDecide(row, call) {
     const id = row.id;
-    const { asker, forge: forgeId, app } = row.fields;
+    const { user, forge: forgeId, app } = row.fields;
     const ending = new AbortController();
     const timer = setTimeout(() => ending.abort(), DECIDE_MS);
     let started = false;
     try {
       const forge = await molten("GET", `Forge('${encodeURIComponent(forgeId)}')`).catch(() => null);
-      if (!forge?.fields.members[asker]) throw new Error("You are not in this forge.");
+      if (!forge?.fields.members[user]) throw new Error("You are not in this forge.");
       if (!forge.fields.apps.includes(app)) throw new Error(`There is no app ${app} in this forge.`);
       // One that was connected a moment ago may not have been heard of yet.
-      const connection = (connections && pick([...connections.values()], forge, asker)) ?? pick(await every("Connection"), forge, asker);
+      const connection = (connections && pick([...connections.values()], forge, user)) ?? pick(await every("Connection"), forge, user);
       if (!connection) throw new Error(NO_MODEL);
-      const barred = unfit(connection, forge, asker);
+      const barred = unfit(connection, forge, user);
       if (barred) throw new Error(barred);
       const opened = await usable(connection, { needed: false }).catch((error) => { throw new Error(`The model connection "${connection.fields.title}" cannot be used: ${error.message}.`); });
       try {
-        await move(id, "start", { connection: connection.id, model: short(String(call.model || opened.decideModel || ""), 120), payer: asker });
+        await move(id, "take", { connection: connection.id, model: short(String(call.model || opened.decideModel || ""), 120), payer: user });
         started = true;
       } catch {
         return; // Another runner took it up, or it has ended.
@@ -668,7 +668,7 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
     } catch (error) {
       const why = ending.signal.aborted ? "the call took too long" : String(error.message ?? error);
       log(`decide ${id} failed: ${why}`);
-      if (!started) await move(id, "start", { connection: "", model: "", payer: "" }).catch(() => {});
+      if (!started) await move(id, "take", { connection: "", model: "", payer: "" }).catch(() => {});
       // What is about the provider account is said in its one sentence, as a run says it.
       await move(id, "abandon", { why: short(!ending.signal.aborted && error?.plain ? error.plain : started ? `Nothing was decided: ${why}` : why, 400) }).catch(() => {});
     } finally {
@@ -694,35 +694,35 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
 
   // ---- Whose turn it is
   //
-  // The runs of one conversation are answered one at a time, in the order they were asked, so that each is told
-  // what the one before it came to. A conversation is a thread that somebody keeps, whoever asks in it, or else
-  // what one person asked under one name. A run that waits its turn takes up no room: it does not count as going.
+  // The runs of one chat are answered one at a time, in the order they were started, so that each is told
+  // what the one before it came to. That is a chat that somebody keeps, whoever writes in it, or else
+  // what one user started under one name. A run that waits its turn takes up no room: it does not count as going.
 
-  const kept = new Map(); // thread id -> the Thread record, as last heard of
+  const kept = new Map(); // thread -> the Chat record, as last heard of
   const unkept = new Set(); // names of threads that were looked for and are no record
   const sought = new Set(); // thread ids that are being looked for just now
-  const busy = new Map(); // conversation -> the run of it that is going
+  const busy = new Map(); // queue -> the run of it that is going
   const told = new Map(); // run id -> { behind, at, saying }: what the run was last told it waits behind, and when
   const WAIT_MS = 45_000;
 
-  /** Whether it is known yet if a run's thread is one that somebody keeps. One that is not is looked for once. */
+  /** Whether it is known yet if a run's thread is a chat that somebody keeps. One that is not is looked for once. */
   function placed(row) {
     const id = row.fields.thread;
     if (kept.has(id) || unkept.has(id)) return true;
     if (!sought.has(id)) {
       sought.add(id);
-      molten("GET", `Thread('${encodeURIComponent(id)}')`).then((thread) => { if (!kept.has(id)) kept.set(id, thread); }, () => unkept.add(id)).finally(() => { sought.delete(id); pump(); });
+      molten("GET", `Chat('${encodeURIComponent(id)}')`).then((chat) => { if (!kept.has(id)) kept.set(id, chat); }, () => unkept.add(id)).finally(() => { sought.delete(id); pump(); });
     }
     return false;
   }
   /**
-   * Whether a run belongs to a thread that somebody keeps: its owner's own do, and those that were meant for it
-   * (`Run.shared`). Anybody may open a thread under a name that others' pages use for conversations of their own.
+   * Whether a run belongs to a chat that somebody keeps: its owner's own do, and those that were meant for it
+   * (`Run.shared`). Anybody may open a chat under a name that others' pages use for threads of their own.
    */
-  const isIn = (row, thread) => thread.fields.status === "Open" && thread.fields.forge === row.fields.forge && thread.fields.app === row.fields.app && (thread.fields.owner === row.fields.asker || row.fields.shared === true);
-  const conversationOf = (row) => {
-    const thread = kept.get(row.fields.thread);
-    return thread && isIn(row, thread) ? threadOf(row) : `${threadOf(row)}/${row.fields.asker}`;
+  const isIn = (row, chat) => chat.fields.status === "Open" && chat.fields.forge === row.fields.forge && chat.fields.app === row.fields.app && (chat.fields.owner === row.fields.user || row.fields.shared === true);
+  const queueOf = (row) => {
+    const chat = kept.get(row.fields.thread);
+    return chat && isIn(row, chat) ? threadOf(row) : `${threadOf(row)}/${row.fields.user}`;
   };
 
   /** Say to each run that waits which run it waits behind, when that changes and now and then: a run that hears nothing fails by itself. */
@@ -731,46 +731,46 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
     for (const id of told.keys()) if (!waiting.some((row) => row.id === id)) told.delete(id);
     for (const row of waiting) {
       if (!kept.has(row.fields.thread) && !unkept.has(row.fields.thread)) continue;
-      const conversation = conversationOf(row);
-      const behind = last.get(conversation) ?? "";
-      last.set(conversation, row.id);
+      const queue = queueOf(row);
+      const behind = last.get(queue) ?? "";
+      last.set(queue, row.id);
       const said = told.get(row.id) ?? told.set(row.id, { behind: null, at: 0, saying: Promise.resolve() }).get(row.id);
       if (said.behind === behind && Date.now() - said.at < WAIT_MS) continue;
       said.behind = behind;
       said.at = Date.now();
       // One after the other, so that what is said last is what stays. A run that was taken up or has ended refuses it.
       said.saying = said.saying.then(() => move(row.id, "wait", { behind })).catch(() => {});
-      // In a thread that somebody keeps, whoever reads it sees the question wait, if its asker may ask there.
-      const thread = conversation === threadOf(row) ? kept.get(row.fields.thread) : null;
-      if (!thread || said.shown || !members.has(thread.fields.forge) || (thread.fields.owner !== row.fields.asker && !thread.fields.askers.includes(row.fields.asker))) continue;
+      // In a chat that somebody keeps, whoever reads it sees the message wait, if its user may write there.
+      const chat = queue === threadOf(row) ? kept.get(row.fields.thread) : null;
+      if (!chat || said.shown || !members.has(chat.fields.forge) || (chat.fields.owner !== row.fields.user && !chat.fields.users.includes(row.fields.user))) continue;
       said.shown = true;
-      said.saying = said.saying.then(() => move(row.id, "show", { readers: readersOf(thread, row.fields.asker) })).catch(() => {});
+      said.saying = said.saying.then(() => move(row.id, "show", { readers: readersOf(chat, row.fields.user) })).catch(() => {});
     }
   }
   const telling = setInterval(tellWaiting, 15_000);
   stopping.signal.addEventListener("abort", () => clearInterval(telling));
 
   /**
-   * Take up what waits: the oldest first, one of a conversation at a time, and no forge has more than its share
+   * Take up what waits: the oldest first, one of a chat at a time, and no forge has more than its share
    * going while another waits.
    */
   function pump() {
     waiting.sort((a, b) => (a.fields.created ?? 0) - (b.fields.created ?? 0));
     while (running < AT_ONCE) {
-      const next = waiting.findIndex((row) => placed(row) && !busy.has(conversationOf(row)) && (going.get(row.fields.forge) ?? 0) < AT_ONCE_IN_FORGE);
+      const next = waiting.findIndex((row) => placed(row) && !busy.has(queueOf(row)) && (going.get(row.fields.forge) ?? 0) < AT_ONCE_IN_FORGE);
       if (next < 0) break;
       const [row] = waiting.splice(next, 1);
       const forge = row.fields.forge;
-      const conversation = conversationOf(row);
+      const queue = queueOf(row);
       running++;
       going.set(forge, (going.get(forge) ?? 0) + 1);
-      busy.set(conversation, row.id);
+      busy.set(queue, row.id);
       run(row).finally(async () => {
-        // How it ended is read before the next of its conversation starts, which is told what went before.
+        // How it ended is read before the next of its chat starts, which is told what went before.
         await molten("GET", `Run('${encodeURIComponent(row.id)}')`).then((now) => { if (now?.fields) take([now]); }, () => {});
         running--;
         going.set(forge, going.get(forge) - 1);
-        busy.delete(conversation);
+        busy.delete(queue);
         pump();
       });
     }
@@ -790,7 +790,7 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
         const queued = waiting.findIndex((w) => w.id === row.id);
         if (queued >= 0) waiting.splice(queued, 1);
       }
-      if (row.fields.status !== "Asked" || taken.has(row.id)) continue;
+      if (row.fields.status !== "Queued" || taken.has(row.id)) continue;
       taken.add(row.id);
       // A decide call is answered apart from the runs: it waits behind none of them, and none behind it.
       const call = readCall(row.fields.text);
@@ -798,9 +798,9 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
         toDecide.push([row, call]);
         continue;
       }
-      // Somebody who asks faster than they are answered waits with a few, and is told so for the rest.
-      if (waiting.filter((w) => w.fields.asker === row.fields.asker).length >= WAITING_EACH) {
-        move(row.id, "start", { connection: "", model: "", payer: "" }).then(() => move(row.id, "abandon", { why: "You have several questions waiting already. Ask again when some are answered." })).catch(() => {});
+      // Somebody who writes faster than they are answered waits with a few, and is told so for the rest.
+      if (waiting.filter((w) => w.fields.user === row.fields.user).length >= WAITING_EACH) {
+        move(row.id, "take", { connection: "", model: "", payer: "" }).then(() => move(row.id, "abandon", { why: "You have several messages waiting already. Send more when some are answered." })).catch(() => {});
         continue;
       }
       waiting.push(row);
@@ -810,34 +810,34 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
     jobs.ran(rows);
   }
 
-  // ---- Threads: who reads the runs of each
+  // ---- Chats: who reads the runs of each
 
   const members = new Map(); // forge -> who is in it, as last heard of
 
-  /** Who reads a run of a thread besides whoever asked it: of the people it is shared with, those who are in its forge. */
-  const readersOf = (thread, asker, forge = null) => {
-    const here = forge ? forge.fields.members : members.get(thread.fields.forge);
-    return [...new Set([thread.fields.owner, ...thread.fields.readers, ...thread.fields.askers])].filter((who) => who !== asker && here && Object.hasOwn(here, who)).sort();
+  /** Who reads a run of a chat besides its user: of the people it is shared with, those who are in its forge. */
+  const readersOf = (chat, user, forge = null) => {
+    const here = forge ? forge.fields.members : members.get(chat.fields.forge);
+    return [...new Set([chat.fields.owner, ...chat.fields.readers, ...chat.fields.users])].filter((who) => who !== user && here && Object.hasOwn(here, who)).sort();
   };
 
-  // One change of a thread at a time, in the order they were made, and each run is kept as it was written:
+  // One change of a chat at a time, in the order they were made, and each run is kept as it was written:
   // otherwise a change that is overtaken by the next leaves a run shown to somebody who was taken off.
   let sharing = Promise.resolve();
   const reshareInTurn = (rows) => {
-    // Which threads are kept says which runs wait for which (`conversationOf`).
+    // Which chats are kept says which runs wait for which (`queueOf`).
     for (const row of rows) { kept.set(row.id, row); unkept.delete(row.id); }
     pump();
-    return (sharing = sharing.then(() => reshare(rows)).catch((error) => log(`threads were not looked at: ${error.message}`)));
+    return (sharing = sharing.then(() => reshare(rows)).catch((error) => log(`chats were not looked at: ${error.message}`)));
   };
 
-  /** A thread was shared anew, so the runs that are shown in it are shown to those people now. */
+  /** A chat was shared anew, so the runs that are shown in it are shown to those people now. */
   async function reshare(rows) {
-    for (const thread of rows) {
-      const runs = [...(threads.get(`${thread.fields.forge}/${thread.fields.app}/${thread.id}`)?.values() ?? [])];
+    for (const chat of rows) {
+      const runs = [...(threads.get(`${chat.fields.forge}/${chat.fields.app}/${chat.id}`)?.values() ?? [])];
       for (const one of runs) {
-        // A run that was refused its thread was never shown in it.
-        if (one.fields.payer !== thread.fields.owner) continue;
-        const now = thread.fields.status === "Open" ? readersOf(thread, one.fields.asker) : [];
+        // A run that was refused its chat was never shown in it.
+        if (one.fields.payer !== chat.fields.owner) continue;
+        const now = chat.fields.status === "Open" ? readersOf(chat, one.fields.user) : [];
         if (JSON.stringify([...one.fields.readers].sort()) === JSON.stringify(now)) continue;
         // Its files first: whoever sees the run asks for them at once.
         await files.keep(one, now).catch((error) => log(`run ${one.id}: who reads its files was not written: ${error.message}`));
@@ -949,7 +949,7 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
     take(runs);
     heardRuns();
   }, take);
-  // Which run asked for a job is known once the runs are, and so is which runs are shown in a thread.
+  // Which run asked for a job is known once the runs are, and so is which runs are shown in a chat.
   let heardForges;
   const forgesHeard = new Promise((done) => { heardForges = done; });
   const forges = (rows) => {
@@ -957,13 +957,13 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
     for (const { id, fields } of rows) {
       const before = members.get(id);
       members.set(id, fields.members);
-      // Whoever came or left reads the runs of the forge's threads from now on, or no more.
-      if (before && Object.keys(before).sort().join() !== Object.keys(fields.members).sort().join()) reshareInTurn([...kept.values()].filter((thread) => thread.fields.forge === id));
+      // Whoever came or left reads the runs of the forge's chats from now on, or no more.
+      if (before && Object.keys(before).sort().join() !== Object.keys(fields.members).sort().join()) reshareInTurn([...kept.values()].filter((chat) => chat.fields.forge === id));
     }
   };
   runsHeard.then(() => follow("Forge", (rows) => { forges(rows); heardForges(); }, forges));
   follow("Connection", check, check);
-  forgesHeard.then(() => follow("Thread", reshareInTurn, reshareInTurn));
+  forgesHeard.then(() => follow("Chat", reshareInTurn, reshareInTurn));
 
   return {
     stop: async () => {

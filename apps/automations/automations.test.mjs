@@ -201,16 +201,16 @@ test("one that reaches the whole forge waits for an admin's yes", async () => {
   assert.equal((await read(bob, "wide")).status, "Active");
 });
 
-test("a prompt that comes due is asked for its owner with nobody there, once, and held to its apps", async () => {
+test("a prompt that comes due is started for its owner with nobody there, once, and held to its apps", async () => {
   const later = plan(Date.now() + 60 * MINUTE, { does: "prompt", text: "Sort the chores", app: "", record: "", move_name: "", input: "" });
   assert.equal((await move(bob, "sort", "create", later)).http, 200);
   assert.equal((await move(bob, "sort", "run_now")).http, 200);
   assert.notEqual((await move(bob, "sort", "run_now")).http, 200);
-  // Nobody has a page open: the tender takes it up and asks for the run as Bob.
+  // Nobody has a page open: the tender takes it up and starts the run as Bob.
   const taken = await until("the tender taking it up", async () => { const f = await read(bob, "sort"); return f.state === "Running" && f; });
   assert.equal(taken.run, runId("home", "sort", 1));
-  const run = await until("the run being asked", async () => { const r = await up.read(bob(), "Run", taken.run); return r.http === 200 && r.fields; });
-  assert.deepEqual([run.asker, run.forge, run.app, run.thread, run.wide, run.text], ["p-bob", "home", APP, threadOf("home", "sort"), true, "Sort the chores"]);
+  const run = await until("the run being there", async () => { const r = await up.read(bob(), "Run", taken.run); return r.http === 200 && r.fields; });
+  assert.deepEqual([run.user, run.forge, run.app, run.thread, run.wide, run.text], ["p-bob", "home", APP, threadOf("home", "sort"), true, "Sort the chores"]);
   assert.deepEqual(run.only, ["chores"], "the apps it is limited to are what the run is held to");
   assert.notEqual((await up.read(cy(), "Run", taken.run)).http, 200, "it is Bob's run, and nobody else reads it");
   // How it went is the runner's to say, also of what is Bob's own.
@@ -313,15 +313,15 @@ impl Try {
 }
 `;
 
-test("another app of the forge stops no automation and takes back none of its asks", async () => {
+test("another app of the forge stops no automation and takes back none of its requests", async () => {
   assert.equal((await move(bob, "mine", "create", plan(Date.now() + 60 * MINUTE))).http, 200);
   await up.deploy(HOSTILE, "hostile");
-  for (const [id, tries, of] of [["t1", "block", "mine"], ["t2", "recall", "an-ask"]]) {
+  for (const [id, tries, of] of [["t1", "block", "mine"], ["t2", "recall", "a-request"]]) {
     assert.equal((await up.move(ada(), "Try", id, tries, { id: of }, "hostile")).http, 200);
     assert.equal(await until("the answer", async () => { const { status } = (await up.read(ada(), "Try", id, "hostile")).fields; return status !== "Sent" && status; }), "No");
   }
   assert.equal((await read(bob, "mine")).status, "Active");
-  assert.equal((await up.read(ada(), "Recall", "an-ask", APP)).http, 404);
+  assert.equal((await up.read(ada(), "Recall", "a-request", APP)).http, 404);
   assert.equal((await move(bob, "mine", "remove")).http, 200);
 });
 

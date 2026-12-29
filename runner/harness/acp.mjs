@@ -267,7 +267,7 @@ export async function runAcp(profile, turn, without = []) {
   };
   signal?.addEventListener("abort", cancel, { once: true });
   try {
-    const before = history.length ? `Earlier in this conversation:\n\n${history.map((h) => `${h.role === "user" ? "They asked" : "You answered"}: ${h.text}`).join("\n\n")}\n\nNow they ask:\n\n` : "";
+    const before = history.length ? `Earlier in this chat:\n\n${history.map((h) => `${h.role === "user" ? "They wrote" : "You answered"}: ${h.text}`).join("\n\n")}\n\nNow they write:\n\n` : "";
     // The files come with the question, after what was said before it.
     const takes = { ...takesOf(profile, init), ...Object.fromEntries(without.map((sort) => [sort, 0])) };
     const parts = partsOf(prompt, files, takes, { without, ...(profile.opensFiles ? { put: putInto(opened.cwd) } : {}) });

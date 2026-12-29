@@ -33,7 +33,7 @@ try {
   await ada.getByLabel("Your name").fill("Ada");
   await ada.getByLabel("Your first forge").fill("Hayes house");
   await ada.getByRole("button", { name: "Set up" }).click();
-  await ada.locator("[data-slot-ask]").waitFor();
+  await ada.locator("[data-slot-chat]").waitFor();
   for (const template of ["chores", "notes"]) {
     await open(ada, "manage", "apps");
     await ada.locator(`[data-template="${template}"]`).getByRole("button", { name: /^Install/ }).click();
@@ -68,7 +68,7 @@ try {
     await page.goto(home);
     await page.waitForFunction(() => window.usable);
     const usable = await page.evaluate(() => window.usable);
-    await page.frameLocator("[data-slot-ask] iframe").getByRole("status").filter({ visible: true }).waitFor();
+    await page.frameLocator("[data-slot-chat] iframe").getByRole("status").filter({ visible: true }).waitFor();
     const sent = [...asked.values()].filter((r) => !r.cached).sort((a, b) => a.from - b.from);
     const before = sent.filter((r) => r.to <= usable);
     // How long the chain is that ends in each request: one more than the longest that had ended when it began.

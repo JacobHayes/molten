@@ -1,7 +1,7 @@
 // The shell: what Molten itself draws and does in a browser, and has to be trusted with (docs/shell.md). Signing
 // in, the bar with its forges and the menu behind your name, the frames that apps' pages are kept apart in, your
 // provider connections, managing a forge, and what an agent was not allowed and waits for a yes. Everything else
-// on a screen is an app's page: in a slot of the shell (`ask`, `inbox`, `home`), as a widget, or opened by itself.
+// on a screen is an app's page: in a slot of the shell (`chat`, `inbox`, `home`), as a widget, or opened by itself.
 //
 // It reads and changes Molten's own records the way any app's page does: through the bridge (`bridge.js`) and the
 // host behind it, with moves on the `molten_system` automaton. Nothing here is asked of a server of Molten's own.
@@ -52,11 +52,11 @@ const state = {
   catalog: new Map(),
   /** Who was heard in the forge on screen, and when. */
   here: new Map(),
-  /** Which of the asks that wait in the forge on screen this person may answer with a yes: ask id -> whether. */
+  /** Which of the requests that wait in the forge on screen this person may answer with a yes: request id -> whether. */
   mayDo: new Map(),
   /** How many things each app says wait for this person: "forge/app" -> count (`molten.badge`). */
   badges: new Map(),
-  /** The runs this person may read, for whether they have asked the agent anything yet. */
+  /** The runs this person may read, for whether they have sent the agent anything yet. */
   runs: [],
   /** The links this person made to sign another device in, where the node lets them be read. */
   devices: [],
@@ -604,7 +604,7 @@ function frameContext(forge, app, kind, page) {
       state.badges.set(key, count);
       render();
     },
-    follow: { at: hear("at"), people: hear("people"), ...(kind === "ask" ? { "agent.begin": (say) => {
+    follow: { at: hear("at"), people: hear("people"), ...(kind === "chat" ? { "agent.begin": (say) => {
       const one = Object.assign((text) => say(text), { forge: forge.id });
       beginning.add(one);
       return () => beginning.delete(one);
@@ -725,10 +725,10 @@ function patch(parent, wanted) {
 }
 
 function dropFrames(keep) {
-  // What fills the ask slot and the inbox slot stays from screen to screen of a forge.
+  // What fills the chat slot and the inbox slot stays from screen to screen of a forge.
   const forge = keep && keep.split(":")[1];
   for (const [key, frame] of mounted) {
-    if (keep && (key.startsWith(`${keep}|`) || key.startsWith(`ask:${forge}|`) || key.startsWith(`inbox:${forge}|`))) continue;
+    if (keep && (key.startsWith(`${keep}|`) || key.startsWith(`chat:${forge}|`) || key.startsWith(`inbox:${forge}|`))) continue;
     frame.unmount();
     frame.el.remove();
     mounted.delete(key);
@@ -1013,7 +1013,7 @@ const barOf = (forge, title) => [h("header", { class: "bar" },
 /** The pages that fill a slot of the shell here, as "app/page" or "app" for an app's main page. */
 const inSlots = (forge) => new Set(Object.values(forge.fields.slots ?? {}));
 const SLOTS = {
-  ask: { title: "Ask", where: "At the foot of every screen of this forge." },
+  chat: { title: "Chat", where: "At the foot of every screen of this forge." },
   inbox: { title: "Inbox", where: "Behind a button on the bar of every screen, with the count that its app says waits for you." },
   home: { title: "Home", where: "In place of the people, widgets and apps of the home screen." },
 };
@@ -1089,22 +1089,22 @@ function waitingTile(forge) {
 }
 
 /** Building an app takes an editor or an admin, and something that answers them. */
-const mayBuild = (forge) => ["editor", "admin"].includes(forge.fields.members[me()]) && !!slotOf(forge, "ask");
+const mayBuild = (forge) => ["editor", "admin"].includes(forge.fields.members[me()]) && !!slotOf(forge, "chat");
 const STARTER = "Let's build an app that ";
 
 /** The ways to more apps: a template, for an admin to install, and one of your own, which the agent is asked for. */
 function moreApps(forge) {
   const template = isAdmin(forge) && h("a", { href: at(forge, `${MANAGE}/apps`), "data-install-way": true }, "Use a template");
-  const own = mayBuild(forge) && h("button", { type: "button", class: "plain", "data-build-way": true, onclick: () => beginAsking(forge, STARTER) }, template ? "build your own" : "Build your own");
+  const own = mayBuild(forge) && h("button", { type: "button", class: "plain", "data-build-way": true, onclick: () => beginMessage(forge, STARTER) }, template ? "build your own" : "Build your own");
   return (template || own) && h("span", { class: "more-apps" }, template, template && own && " or ", own);
 }
 
-/** Put the start of a question in the box that asks the agent, for the person to finish. */
-function beginAsking(forge, text) {
-  document.querySelector("[data-slot-ask] iframe")?.focus();
+/** Put the start of a message in the chat bar, for the person to finish. */
+function beginMessage(forge, text) {
+  document.querySelector("[data-slot-chat] iframe")?.focus();
   for (const say of beginning) if (say.forge === forge.id) say(text);
 }
-const beginning = new Set(); // what each page in an ask slot that can be handed the start of a question is told it with
+const beginning = new Set(); // what each page in a chat slot that can be handed the start of a message is told it with
 
 // ---- The first things to do in a forge, for whoever runs it
 
@@ -1117,13 +1117,13 @@ const putAway = (forge) => `molten.started.${forge.id}.${me()}`;
 function firstSteps(forge) {
   if (!isAdmin(forge) || localStorage.getItem(putAway(forge))) return null;
   const { apps, members, invites = {}, wanted = {} } = forge.fields;
-  const asks = slotOf(forge, "ask");
+  const chats = slotOf(forge, "chat");
   const pays = connectionFor(state.connections, forge, me());
   // The steward gives a new forge the Agent app. Adding one is having another.
   const own = apps.filter((app) => app !== "agent");
   const steps = [
     { id: "model", title: "Connect a model", done: !!pays,
-      say: pays ? `${pays.fields.title} pays for what you ask here.` : "The agent needs one to think with. Use an API key, a subscription, or an agent program you already have.",
+      say: pays ? `${pays.fields.title} pays for your chats here.` : "The agent needs one to think with. Use an API key, a subscription, or an agent program you already have.",
       act: h("a", { class: "button", href: at(forge, SETTINGS) }, "Connect") },
     { id: "app", title: "Add an app", done: own.length > 0,
       say: own.length > 0 ? `${forge.fields.title} has ${own.slice(0, 3).map((app) => titled(forge, app)).join(", ")}${own.length > 3 ? " and more" : ""}.` : Object.keys(wanted).length > 0 ? "One is on its way." : "Start from a template (tasks, notes, files, polls) and change it as you like, or have the agent build one.",
@@ -1134,8 +1134,8 @@ function firstSteps(forge) {
     { id: "device", title: "Add a second device", done: localStorage.getItem("molten.linked") === me() || state.devices.some((d) => d.fields?.status === "Used") || ways.has(),
       say: "Your phone, say. It is also the way back in if this browser forgets you, as a passkey is (in Settings).",
       act: h("button", { type: "button", "data-step-device": true, onclick: (e) => attempt(showDevice, e.target) }, "Link a device") },
-    asks && { id: "ask", title: "Ask the agent", done: state.runs.some((r) => r.fields?.asker === me() && r.fields.forge === forge.id),
-      say: "In the box at the foot of every screen: “What can you do here?”, or “Build us a meal planner”." },
+    chats && { id: "chat", title: "Message the agent", done: state.runs.some((r) => r.fields?.user === me() && r.fields.forge === forge.id),
+      say: "In the chat bar at the foot of every screen: “What can you do here?”, or “Build us a meal planner”." },
   ].filter(Boolean);
   const left = steps.filter((step) => !step.done).length;
   if (left === 0) return null;
@@ -1153,7 +1153,7 @@ const away = () => h("div", { hidden: true });
 
 function homeScreen(forge) {
   const filled = slotOf(forge, "home");
-  const asking = forge.fields.slots?.ask;
+  const chats = forge.fields.slots?.chat;
   let body;
   if (filled) {
     // The forge's own home: a page of one of its apps, where the shell would have put people, widgets and apps.
@@ -1184,11 +1184,11 @@ function homeScreen(forge) {
     // that is moved loads again.
     h("main", { class: filled ? "home filled" : "home" },
       firstSteps(forge) ?? away(),
-      asksSection(forge) ?? away(),
+      requestsSection(forge) ?? away(),
       body,
-      // Nothing was put in the ask slot. Whoever could put something there is told where, and nobody else.
-      !asking && isAdmin(forge) && h("p", { class: "quiet", "data-ask-hint": true }, "Nothing answers questions here yet. ", h("a", { href: at(forge, `${MANAGE}/apps`) }, "Add an agent from the templates"), ".")),
-    askSlot(forge),
+      // Nothing was put in the chat slot. Whoever could put something there is told where, and nobody else.
+      !chats && isAdmin(forge) && h("p", { class: "quiet", "data-chat-hint": true }, "There is no agent to chat with here yet. ", h("a", { href: at(forge, `${MANAGE}/apps`) }, "Add an agent from the templates"), ".")),
+    chatSlot(forge),
     toast(),
   ];
 }
@@ -1296,7 +1296,7 @@ function settingsScreen(forge) {
       h("section", null, h("h2", null, "Agents from outside"), h("div", { class: "manage-body" }, connect(forge))),
       reachOf(forge),
       ways.server()),
-    askSlot(forge),
+    chatSlot(forge),
     toast(),
   ];
 }
@@ -1324,7 +1324,7 @@ function appsOf(forge) {
   const trusted = apps.filter((app) => wide.includes(app) || hasAgent(app));
   return h("section", { "data-manage": "apps", "data-keep": "apps" }, h("h3", null, "Apps"),
     apps.length + gone.length === 0 && h("p", { class: "quiet" }, "There is none yet. Install a template, or ask an agent to build one: it lands here by itself."),
-    trusted.length > 0 && h("p", { class: "hint" }, "An agent that acts forge-wide may use and change every app here, and build new ones, as whoever asks it."),
+    trusted.length > 0 && h("p", { class: "hint" }, "An agent that acts forge-wide may use and change every app here, and build new ones, as whoever it works for."),
     h("ul", null,
       apps.map((app) => h("li", { class: "stack", "data-app-row": app, "data-wide": wide.includes(app) },
         h("div", { class: "row" },
@@ -1364,7 +1364,7 @@ function catalogOf(forge) {
             // What the template asks for is said in full, and is not given without a yes of its own.
             t.fields.wide === true && h("label", { class: "check" },
               h("input", { type: "checkbox", name: "wide", required: true }),
-              h("span", null, "I let this app's agent use and change every app in this forge, and build new ones, as whoever asks it.")),
+              h("span", null, "I let this app's agent use and change every app in this forge, and build new ones, as whoever it works for.")),
             h("button", { "aria-label": `Install ${t.fields.title}` }, "Install")));
       }),
       unlisted.map((id) => h("li", { "data-template": id, "data-state": "wanted" }, h("span", null, worded(id)), h("span", { class: "badge ring" }, "Being installed")))));
@@ -1461,7 +1461,7 @@ function manageScreen(forge, r) {
         Object.entries(MANAGING).map(([part, title]) => h("a", { href: at(forge, `${MANAGE}/${part}`), "aria-current": r.section === part ? "page" : null, "data-part": part }, title)),
         h("a", { href: at(forge, `${MANAGE}/all`), "aria-current": r.section === "" ? "page" : null, "data-part": "all" }, "All")),
       shown.map((part) => h("section", { class: "part", "data-part-of": part }, r.section === "" && h("h2", null, MANAGING[part]), parts[part]()))),
-    askSlot(forge),
+    chatSlot(forge),
     toast(),
   ];
 }
@@ -1511,7 +1511,7 @@ function appScreen(forge, r) {
       launcherButton(), inboxButton(forge), saying.button(), meMenu(forge, true)),
     inboxSlot(forge),
     stage,
-    askSlot(forge),
+    chatSlot(forge),
     toast(),
   ];
 }
@@ -1803,41 +1803,41 @@ const door = (forge, app) => {
   const name = `${forge.id}/${app}`;
   return doors.get(name) ?? doors.set(name, host.serve({ app, forge: () => forgeOf(forge.id) ?? forge })).get(name);
 };
-const waiting = (forge) => Object.entries(forge.fields.asks ?? {}).filter(([, ask]) => ask.state === "Waiting" && forge.fields.apps.includes(ask.app));
-const inputOf = (ask) => { try { return JSON.parse(ask.input); } catch { return {}; } };
+const waiting = (forge) => Object.entries(forge.fields.requests ?? {}).filter(([, request]) => request.state === "Waiting" && forge.fields.apps.includes(request.app));
+const inputOf = (request) => { try { return JSON.parse(request.input); } catch { return {}; } };
 
-/** Find out which waiting asks this person could do themselves. The node says, for their own role. */
-async function lookAtAsks() {
+/** Find out which waiting requests this person could do themselves. The node says, for their own role. */
+async function lookAtRequests() {
   const forge = currentForge(route());
   if (!forge) return;
   const unknown = waiting(forge).filter(([id]) => !state.mayDo.has(id));
   if (unknown.length === 0) return;
-  await Promise.all(unknown.map(async ([id, ask]) => {
-    const [said] = await door(forge, ask.app).call("can", { moves: [{ record: ask.thing, id: ask.record || undefined, move: ask.move_name, input: inputOf(ask) }] }).catch(() => [{ allowed: false }]);
+  await Promise.all(unknown.map(async ([id, request]) => {
+    const [said] = await door(forge, request.app).call("can", { moves: [{ record: request.thing, id: request.record || undefined, move: request.move_name, input: inputOf(request) }] }).catch(() => [{ allowed: false }]);
     state.mayDo.set(id, said.allowed);
   }));
   render();
 }
 
-/** Say yes by making the move as oneself, and then say that it was made. The ask's id makes it at most once. */
-async function approve(forge, id, ask) {
-  await door(forge, ask.app).call("move", { record: ask.thing, id: ask.record || id, name: ask.move_name, input: inputOf(ask), key: id });
+/** Say yes by making the move as oneself, and then say that it was made. The request's id makes it at most once. */
+async function approve(forge, id, request) {
+  await door(forge, request.app).call("move", { record: request.thing, id: request.record || id, name: request.move_name, input: inputOf(request), key: id });
   await sys.move("Forge", forge.id, "answer", { id, approve: true });
 }
 
-/** Whether an ask is for something that runs on somebody's machine: a job of the Machines app, which a person's own move starts. */
-const runs = (ask) => ask.app === "machines" && ask.thing === "Job" && ["exec", "read", "write", "again"].includes(ask.move_name);
+/** Whether a request is for something that runs on somebody's machine: a job of the Machines app, which a person's own move starts. */
+const runs = (request) => request.app === "machines" && request.thing === "Job" && ["exec", "read", "write", "again"].includes(request.move_name);
 
-function asksSection(forge) {
+function requestsSection(forge) {
   const mine = waiting(forge).filter(([id]) => state.mayDo.get(id));
   if (mine.length === 0) return null;
-  return h("section", { "data-asks": true }, h("h2", null, "Waiting for a yes"),
-    h("ul", { class: "asks" }, mine.map(([id, ask]) => h("li", { "data-ask": id },
+  return h("section", { "data-requests": true }, h("h2", null, "Waiting for a yes"),
+    h("ul", { class: "requests" }, mine.map(([id, request]) => h("li", { "data-request": id },
       h("div", { class: "grow" },
-        h("p", null, `${forge.fields.names[ask.by] ?? "Somebody"}'s agent was not allowed to: ${ask.thing} ${ask.move_name} in ${titled(forge, ask.app)}`),
-        h("p", { class: "quiet" }, [ask.record && `on ${ask.record}`, ...Object.entries(inputOf(ask)).map(([k, v]) => `${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`)].filter(Boolean).join(" · ")),
-        h("p", null, runs(ask) ? "If you say yes, this runs on the machine at once, as you. Nobody is asked again." : "If you say yes, it is done at once, as you.")),
-      h("button", { class: "primary", onclick: (e) => attempt(() => approve(forge, id, ask), e.target) }, runs(ask) ? "Run it" : "Do it"),
+        h("p", null, `${forge.fields.names[request.by] ?? "Somebody"}'s agent was not allowed to: ${request.thing} ${request.move_name} in ${titled(forge, request.app)}`),
+        h("p", { class: "quiet" }, [request.record && `on ${request.record}`, ...Object.entries(inputOf(request)).map(([k, v]) => `${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`)].filter(Boolean).join(" · ")),
+        h("p", null, runs(request) ? "If you say yes, this runs on the machine at once, as you. Nobody is asked again." : "If you say yes, it is done at once, as you.")),
+      h("button", { class: "primary", onclick: (e) => attempt(() => approve(forge, id, request), e.target) }, runs(request) ? "Run it" : "Do it"),
       h("button", { class: "plain", onclick: (e) => attempt(() => sys.move("Forge", forge.id, "answer", { id, approve: false }), e.target) }, "No")))));
 }
 
@@ -1883,22 +1883,22 @@ function slotOf(forge, slot) {
   return { app, page: page || undefined, version: page ? known.pages.find((p) => p.name === page).version : known.main };
 }
 
-/** Where the person is, for the page in the ask slot to tell its agent. */
+/** Where the person is, for the page in the chat slot to tell its agent. */
 let lookingAt = { app: null, page: null, screen: "" };
 
 /**
- * The ask slot: on every screen of a forge, whatever the forge's admins put there to ask an agent with. Nothing
- * of an agent is the shell's own: what is asked and what is answered are that page's, through `molten.agent`.
+ * The chat slot: on every screen of a forge, whatever the forge's admins put there to chat with an agent. Nothing
+ * of an agent is the shell's own: what is written and what is answered are that page's, through `molten.agent`.
  */
-function askSlot(forge) {
-  const filled = slotOf(forge, "ask");
+function chatSlot(forge) {
+  const filled = slotOf(forge, "chat");
   // A frame that is taken out of the page loads again when it is put back, so one that is not wanted is let go.
-  if (!filled) return syncFrames(`ask:${forge.id}`, []);
-  const [frame] = syncFrames(`ask:${forge.id}`, [{
+  if (!filled) return syncFrames(`chat:${forge.id}`, []);
+  const [frame] = syncFrames(`chat:${forge.id}`, [{
     key: `${filled.app}|${filled.page ?? ""}|${filled.version}|${forge.fields.members[me()]}`,
-    make: () => h("footer", { class: "agent", "data-slot-ask": filled.app }),
-    mount: (el) => mountFrame(el, host, frameContext(forge, filled.app, "ask", filled.page), {
-      page: filled.page, title: "Ask", mayVanish: true,
+    make: () => h("footer", { class: "agent", "data-slot-chat": filled.app }),
+    mount: (el) => mountFrame(el, host, frameContext(forge, filled.app, "chat", filled.page), {
+      page: filled.page, title: "Chat", mayVanish: true,
       // A page that asks for no height takes no room at all: no edge, no padding, and nothing to tab into. It
       // goes on running, and is back as soon as it asks for some.
       onResize: (height) => {
@@ -2000,7 +2000,7 @@ function render() {
   if (r.screen === "manage" && !isAdmin(forge)) history.replaceState(history.state, "", at(forge));
   if (r.screen === "app") entitle(`${waitsIn(forge)} ${titled(forge, r.app)}`.trim(), forge.fields.title), show(`app:${forge.id}`, appScreen(forge, r));
   else if (r.screen === "settings") entitle("Settings", forge.fields.title), show(`settings:${forge.id}`, settingsScreen(forge));
-  else if (r.screen === "feedback") entitle("Feedback", forge.fields.title), show(`feedback:${forge.id}`, [barOf(forge, "Feedback"), saying.screenOf(forge), askSlot(forge), toast()]);
+  else if (r.screen === "feedback") entitle("Feedback", forge.fields.title), show(`feedback:${forge.id}`, [barOf(forge, "Feedback"), saying.screenOf(forge), chatSlot(forge), toast()]);
   else if (r.screen === "manage" && isAdmin(forge)) entitle("Manage", forge.fields.title), show(`manage:${forge.id}`, manageScreen(forge, r));
   else entitle(`${waitsIn(forge)} ${forge.fields.title}`.trim()), show(`home:${forge.id}`, homeScreen(forge));
   tellFrames();
@@ -2142,7 +2142,7 @@ async function boot() {
     // What is followed from here on waits until the first screen is drawn with its apps, and what was asked for ahead of time
     // is good for that screen alone.
     lookAtApps().finally(() => { setTimeout(host.settle, 100); early.gets.clear(); early.tokens.clear(); saying.follow(); });
-    lookAtAsks();
+    lookAtRequests();
     lookAtManage();
     andThen();
   });
@@ -2172,9 +2172,9 @@ async function boot() {
     sys.watch("Run", (rows) => {
       if (started) lookAtApps();
       started = true;
-      // Whether this person has asked the agent anything yet is one of the first things to do in a forge.
-      const asked = rows.filter((run) => !run.pending && run.fields?.asker === me());
-      if (asked.length !== state.runs.length) { state.runs = asked; render(); }
+      // Whether this person has sent the agent anything yet is one of the first things to do in a forge.
+      const own = rows.filter((run) => !run.pending && run.fields?.user === me());
+      if (own.length !== state.runs.length) { state.runs = own; render(); }
     });
   });
   // Each step in the browser's history is marked with where it was made from, so that a page which says the place
@@ -2191,7 +2191,7 @@ async function boot() {
     scrollTo(0, 0);
     render();
     lookAtApps();
-    lookAtAsks();
+    lookAtRequests();
     lookAtThemes(route().screen === "manage");
     lookAtManage();
   });

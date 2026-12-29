@@ -23,15 +23,15 @@
   pre { margin: 0; padding: var(--space-2) var(--space-3); background: var(--color-sunken); border: var(--border-width) solid var(--color-border); border-radius: var(--radius-sm); white-space: pre-wrap; overflow-wrap: anywhere; max-width: 100%; }
   pre.out { max-height: 320px; overflow: auto; }
   pre.out:empty::before { content: attr(data-empty); color: var(--color-muted); font-family: var(--font-body); }
-  .ask { border-left: 3px solid var(--color-warning); padding-left: var(--space-3) !important; }
-  .ask .actions { width: 100%; flex-wrap: wrap; }
-  /* For a moment after the asks have moved, a press goes to none of them: it was aimed at what was there before. */
+  .request { border-left: 3px solid var(--color-warning); padding-left: var(--space-3) !important; }
+  .request .actions { width: 100%; flex-wrap: wrap; }
+  /* For a moment after the requests have moved, a press goes to none of them: it was aimed at what was there before. */
   #waiting.moving .actions, #waiting.moving form.why { pointer-events: none; opacity: 0.5; }
-  .ask .actions, .ask form.why { transition: opacity 120ms; }
-  .ask .actions button { flex: 1; }
-  .ask .actions button.plain { flex: none; }
-  .ask form.why { display: flex; gap: var(--space-2); width: 100%; flex-wrap: wrap; }
-  .ask form.why input { flex: 1 1 220px; min-width: 0; }
+  .request .actions, .request form.why { transition: opacity 120ms; }
+  .request .actions button { flex: 1; }
+  .request .actions button.plain { flex: none; }
+  .request form.why { display: flex; gap: var(--space-2); width: 100%; flex-wrap: wrap; }
+  .request form.why input { flex: 1 1 220px; min-width: 0; }
   .reason { color: var(--color-muted); overflow-wrap: anywhere; }
   .reason::before { content: "\201C"; }
   .reason::after { content: "\201D"; }
@@ -77,7 +77,7 @@
   <header><h1>Machines</h1><p class="quiet" id="who"></p></header>
   <p class="error" id="error" role="alert" hidden></p>
 
-  <section class="panel" id="asks" hidden aria-label="Waiting for a yes">
+  <section class="panel" id="requests" hidden aria-label="Waiting for a yes">
     <h3 class="label">Waiting for a yes</h3>
     <ul class="rows" id="waiting"></ul>
   </section>
@@ -106,7 +106,7 @@
       <ul class="rows" id="hosts"></ul>
       <p class="quiet" id="no-hosts" hidden>No computer is attached to this forge yet.</p>
       <p class="quiet" id="attach-how" hidden>Attaching one gives you a command to run on that computer. It starts a small program there that calls out to Molten, so the computer needs no open port, and nothing runs on it until you have admitted it here.</p>
-      <p class="quiet" id="ask-admin" hidden>An admin of the forge attaches one, and admits it once its program has started.</p>
+      <p class="quiet" id="request-admin" hidden>An admin of the forge attaches one, and admits it once its program has started.</p>
       <form id="attach" hidden>
         <div class="row">
           <label class="grow">Attach a machine<input name="title" required maxlength="40" placeholder="What to call it, like Jacob's laptop"></label>
@@ -134,7 +134,7 @@
   <details class="more">
     <summary>How an agent uses a machine</summary>
     <div class="stack">
-      <p>An agent uses this app's moves like any other app's, with <code>use_app</code> over MCP. What it asks waits here, with whose agent it is and what that agent is called, until an editor or admin says yes to exactly that command. Then it reads the job for what came of it. An agent of this forge is told by itself: once the job has ended, it goes on where it was asked.</p>
+      <p>An agent uses this app's moves like any other app's, with <code>use_app</code> over MCP. What it requests waits here, with whose agent it is and what that agent is called, until an editor or admin says yes to exactly that command. Then it reads the job for what came of it. An agent of this forge is told by itself: once the job has ended, it goes on where it was asked.</p>
       <ul class="moves">
         <li><code>Job.exec { workspace, command, reason }</code><span>Runs a shell command in the workspace's folder</span></li>
         <li><code>Job.read { workspace, path, reason }</code><span>Reads a text file of the workspace</span></li>
@@ -143,7 +143,7 @@
         <li><code>Job.stop</code><span>Takes back what the agent asked for and has not started, or ends it while it runs</span></li>
       </ul>
       <p class="quiet">"Always allow" is a yes that stands: exactly the same command, asked again in the same workspace by the same agent of the same person, runs without waiting. Another agent of that person still asks. It holds until somebody presses "Stop allowing" on the job that was allowed.</p>
-      <p class="quiet">Each makes a <code>Job</code> under an id of the agent's choosing. <code>workspace</code> is the id of a <code>Workspace</code> record that is <code>Open</code>, on a machine that is <code>Live</code>: any other is refused. <code>reason</code> may be left out: it is a sentence on what the ask is for, shown beside it to whoever answers, and a no comes back with the person's own words in <code>note</code>. A job's <code>status</code> goes from <code>Waiting</code> to <code>Queued</code>, <code>Running</code> and <code>Done</code> (or <code>Denied</code>, <code>Failed</code>, <code>Stopped</code>); <code>exit</code> is how the command ended and <code>output</code> the last 8,000 characters it wrote, or the first 8,000 of a file. A command is ended after ten minutes.</p>
+      <p class="quiet">Each makes a <code>Job</code> under an id of the agent's choosing. <code>workspace</code> is the id of a <code>Workspace</code> record that is <code>Open</code>, on a machine that is <code>Live</code>: any other is refused. <code>reason</code> may be left out: it is a sentence on what the request is for, shown beside it to whoever answers, and a no comes back with the person's own words in <code>note</code>. A job's <code>status</code> goes from <code>Waiting</code> to <code>Queued</code>, <code>Running</code> and <code>Done</code> (or <code>Denied</code>, <code>Failed</code>, <code>Stopped</code>); <code>exit</code> is how the command ended and <code>output</code> the last 8,000 characters it wrote, or the first 8,000 of a file. A command is ended after ten minutes.</p>
       <p class="quiet">Editors and admins see every job and what it wrote. Anybody else sees the jobs they asked for themselves, and those on a machine that they attached.</p>
     </div>
   </details>
@@ -180,7 +180,7 @@
   const mayAttach = me.viewer.role === "admin";
   const mayRun = mayAttach || me.viewer.role === "editor";
   $("who").textContent = mayRun
-    ? `${me.forge.title} · you run commands directly, and say yes or no to what an agent asks`
+    ? `${me.forge.title} · you run commands directly, and say yes or no to what an agent requests`
     : `${me.forge.title} · you are watching. Editors and admins run commands, and see what they wrote`;
   $("attach").hidden = !mayAttach;
 
@@ -262,8 +262,8 @@
   };
   const VERB = { Exec: "run", Read: "read", Write: "write" };
   // Whose agent asked, and which: what a yes for good is given to.
-  const asker = (job) => (job.fields.by_agent ? `${nameOf(job.fields.asker)}${job.fields.asker === me.viewer.id ? "r" : "'s"} agent${whichAgent(job.fields.asker, job.fields.agent)}` : nameOf(job.fields.asker));
-  const itsAgent = (job) => (job.fields.asker === me.viewer.id ? asker(job).replace("Your", "your") : asker(job)); // within a sentence
+  const requester = (job) => (job.fields.by_agent ? `${nameOf(job.fields.requester)}${job.fields.requester === me.viewer.id ? "r" : "'s"} agent${whichAgent(job.fields.requester, job.fields.agent)}` : nameOf(job.fields.requester));
+  const itsAgent = (job) => (job.fields.requester === me.viewer.id ? requester(job).replace("Your", "your") : requester(job)); // within a sentence
 
   // ---- Machines
 
@@ -315,7 +315,7 @@
     const there = hosts.filter((x) => x.fields.status !== "Gone").sort((a, b) => a.fields.created - b.fields.created);
     $("hosts").replaceChildren(...there.map(hostRow));
     $("no-hosts").hidden = there.length > 0;
-    $("ask-admin").hidden = mayAttach || there.length > 0;
+    $("request-admin").hidden = mayAttach || there.length > 0;
     $("attach-how").hidden = !mayAttach || there.length > 0;
     // Where a command can be run now: the open folders of machines that are live.
     const select = $("run").workspace;
@@ -342,7 +342,7 @@
     closed: "That workspace is closed or its machine was removed, so this cannot run.",
     away: "That machine is not answering. A yes can be given once it is live again.",
   };
-  // When an ask is answered or a new one comes, the others move. A second press that was meant for the one that
+  // When a request is answered or a new one comes, the others move. A second press that was meant for the one that
   // was there a moment ago is not an answer to the one that is there now.
   const SETTLE = 700;
   let moved = 0; // when what waits last changed places on this page
@@ -351,12 +351,12 @@
     unknown: "There is no such workspace. The Workspace records have the ids.",
     closed: "That workspace is closed or its machine was removed. The Workspace records that are Open are the ones to use.",
   };
-  const saying = new Set(); // the asks somebody here is writing a no for
-  const askRows = new Map(); // job id -> { li, as }: a row is made again only when what it shows has changed
-  function askRow(job) {
+  const saying = new Set(); // the requests somebody here is writing a no for
+  const requestRows = new Map(); // job id -> { li, as }: a row is made again only when what it shows has changed
+  function requestRow(job) {
     const f = job.fields;
     const why = stuck(f.workspace);
-    // Two people can answer one ask at the same moment. The second finds it answered, which is no error of theirs.
+    // Two people can answer one request at the same moment. The second finds it answered, which is no error of theirs.
     const answerIt = async (move, input) => {
       try { await molten.move("Job", job.id, move, input); } catch (error) {
         for (let i = 0; i < 10 && jobs.find((j) => j.id === job.id)?.fields.status === "Waiting"; i++) await new Promise((r) => setTimeout(r, 150));
@@ -364,7 +364,7 @@
       }
     };
     const deny = (words, button) => settled() && act(() => answerIt("deny", { why: words }), button);
-    const redraw = () => { askRows.delete(job.id); drawJobs(); };
+    const redraw = () => { requestRows.delete(job.id); drawJobs(); };
     let answer = h("small", {}, "An editor or admin answers this.");
     if (mayRun && saying.has(job.id)) {
       // A no with the person's own words, which the agent reads on the job.
@@ -382,9 +382,9 @@
         h("button", { onclick: (e) => deny(GONE[why] ?? "", e.target) }, GONE[why] ? "Dismiss" : "Deny"),
         !GONE[why] && h("button", { class: "plain", "aria-label": `Say no to ${f.what}, and why`, onclick: () => { saying.add(job.id); redraw(); } }, "No, because…"));
     }
-    return h("li", { class: "ask", dataset: { id: job.id, ask: job.id, agent: f.agent, ...(why ? { stuck: why } : {}) } },
+    return h("li", { class: "request", dataset: { id: job.id, request: job.id, agent: f.agent, ...(why ? { stuck: why } : {}) } },
       h("div", { class: "grow stack", style: "gap: var(--space-2)" },
-        h("p", {}, `${asker(job)} asks to ${VERB[f.kind]}${f.kind === "Exec" ? "" : " a file"} in `, h("b", {}, where(job)), h("small", {}, ` · ${ago(f.created)}`)),
+        h("p", {}, `${requester(job)} asks to ${VERB[f.kind]}${f.kind === "Exec" ? "" : " a file"} in `, h("b", {}, where(job)), h("small", {}, ` · ${ago(f.created)}`)),
         f.reason && h("p", { class: "reason", "aria-label": "What the agent says it is for" }, f.reason),
         h("pre", { class: "mono", "aria-label": f.kind === "Exec" ? "The command" : "The file" }, f.what),
         f.kind === "Write" && f.text !== "" && h("pre", { class: "mono out", "aria-label": "What the file would hold" }, f.text),
@@ -454,7 +454,7 @@
         when.textContent = f.status === "Running" && f.started ? `for ${span(Date.now() - f.started)}` : ago(at(now));
         // `exit` is how a command ended, and there is none for what never ran or was only read or written.
         const ended = f.kind === "Exec" && f.exit >= 0 && (f.status === "Done" || f.status === "Stopped");
-        said.textContent = `${asker(now)} · ${where(now)}${f.answered_by ? ` · ${f.status === "Denied" ? "denied" : f.standing || f.under ? "always allowed" : "approved"} by ${byName(f.answered_by)}` : ""}${ended ? ` · exit ${f.exit}` : ""}${over && f.started && f.kind === "Exec" ? ` · took ${span((f.ended ?? f.updated) - f.started)}` : ""}${f.past_of ? " · an earlier run" : ""}`;
+        said.textContent = `${requester(now)} · ${where(now)}${f.answered_by ? ` · ${f.status === "Denied" ? "denied" : f.standing || f.under ? "always allowed" : "approved"} by ${byName(f.answered_by)}` : ""}${ended ? ` · exit ${f.exit}` : ""}${over && f.started && f.kind === "Exec" ? ` · took ${span((f.ended ?? f.updated) - f.started)}` : ""}${f.past_of ? " · an earlier run" : ""}`;
         why.textContent = f.reason ?? "";
         why.hidden = !f.reason;
         note.textContent = f.status === "Waiting" ? "Waiting for an editor or admin to say yes."
@@ -487,15 +487,15 @@
   }
 
   function drawJobs() {
-    // Until the workspaces are read, an ask would look as if it named none.
+    // Until the workspaces are read, a request would look as if it named none.
     if (!loaded.has("Workspace") || !loaded.has("Host")) return;
     const waiting = jobs.filter((j) => j.fields.status === "Waiting").sort((a, b) => a.fields.created - b.fields.created);
-    for (const id of [...askRows.keys()]) if (!waiting.some((j) => j.id === id)) { askRows.delete(id); saying.delete(id); }
-    const asks = waiting.map((job) => {
+    for (const id of [...requestRows.keys()]) if (!waiting.some((j) => j.id === id)) { requestRows.delete(id); saying.delete(id); }
+    const requests = waiting.map((job) => {
       // While somebody writes their no, the row stays as it is under their hands.
       const as = saying.has(job.id) ? "saying" : `${stuck(job.fields.workspace)} ${where(job)} ${ago(job.fields.created)}`;
-      let row = askRows.get(job.id);
-      if (!row || row.as !== as) askRows.set(job.id, (row = { li: askRow(job), as }));
+      let row = requestRows.get(job.id);
+      if (!row || row.as !== as) requestRows.set(job.id, (row = { li: requestRow(job), as }));
       return row.li;
     });
     const order = waiting.map((j) => j.id).join(" ");
@@ -505,8 +505,8 @@
       $("waiting").classList.add("moving");
       setTimeout(() => { if (settled()) $("waiting").classList.remove("moving"); }, SETTLE + 20);
     }
-    if (asks.length !== $("waiting").children.length || asks.some((li, i) => $("waiting").children[i] !== li)) $("waiting").replaceChildren(...asks);
-    $("asks").hidden = waiting.length === 0;
+    if (requests.length !== $("waiting").children.length || requests.some((li, i) => $("waiting").children[i] !== li)) $("waiting").replaceChildren(...requests);
+    $("requests").hidden = waiting.length === 0;
 
     // A job that has lain for longer than a machine takes says that its machine has gone without a word.
     for (const job of jobs) {
@@ -672,7 +672,7 @@
     const text = kind === "write" ? form.text.value : "";
     const Kind = { exec: "Exec", read: "Read", write: "Write" }[kind];
     act(async () => {
-      await molten.move("Job", id, kind, input, { optimistic: { status: "Queued", workspace: input.workspace, kind: Kind, what, text, asker: me.viewer.id, by_agent: false, answered_by: null, output: "", cut: false, exit: -1, note: "", stopping: false, tails: 0, reason: "", started: null, created: Date.now(), updated: Date.now() } });
+      await molten.move("Job", id, kind, input, { optimistic: { status: "Queued", workspace: input.workspace, kind: Kind, what, text, requester: me.viewer.id, by_agent: false, answered_by: null, output: "", cut: false, exit: -1, note: "", stopping: false, tails: 0, reason: "", started: null, created: Date.now(), updated: Date.now() } });
       form.what.value = "";
       fit();
       if (kind === "write") form.text.value = "";

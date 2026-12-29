@@ -1,12 +1,12 @@
 {
   "template": true,
   "title": "Agent",
-  "summary": "Talk with the forge's agent: have it build apps, change them and use them for you, alone or in a conversation you share.",
+  "summary": "Chat with the forge's agent: have it build apps, change them and use them for you, alone or in a chat you share.",
   "wide": true,
-  "fills": { "slot": "ask", "page": "ask" },
+  "fills": { "slot": "chat", "page": "chat" },
   "source": "agent.blood",
   "pages": [
     { "name": null, "title": "Agent", "kind": "page", "file": "page.html" },
-    { "name": "ask", "title": "Ask", "kind": "page", "file": "page.html" }
+    { "name": "chat", "title": "Chat", "kind": "page", "file": "page.html" }
   ]
 }

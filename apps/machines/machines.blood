@@ -17,7 +17,7 @@
 //
 // What a timer or another record of this app moves here is let to this app alone (`permit itself`), so an app of the
 // forge that imports this one lets no job through and ends none.
-@temper.automaton(name: "machines", visibility: "private", summary: "Computers attached to the forge: run a command or read and write a file in one of their folders. An agent's ask waits for a person's yes.", roles: ["viewer", "participant", "editor", "admin", "runner"])
+@temper.automaton(name: "machines", visibility: "private", summary: "Computers attached to the forge: run a command or read and write a file in one of their folders. What an agent requests waits for a person's yes.", roles: ["viewer", "participant", "editor", "admin", "runner"])
 @temper.statement("permit role(admin) on automaton propose")
 @temper.statement("permit role(admin) on automaton deploy")
 @temper.statement("permit role(viewer) on Host read *")
@@ -328,10 +328,10 @@ pub enum JobKind { Exec, Read, Write }
 // `agent` is the name of the agent that asked, as the node says it (`claude-code@<key id>`, or `<app>-agent` for
 // the forge's own), and "" where a person asked.
 // `standing` says that a person allowed exactly this for good: the same asked anew by the same agent of the same person
-// (`asker` and `agent`) runs without a new yes, and so does that agent's `again` on this job. `under` is the job whose
+// (`requester` and `agent`) runs without a new yes, and so does that agent's `again` on this job. `under` is the job whose
 // standing yes this one ran under, if it did. `quiet` is for how many seconds the machine may say nothing of it while it runs before it is taken for lost.
 // `ended` is when it ended. `turn` is the model run that asked for it, where the forge's own agent did: the runner
-// writes it, and goes on with that conversation once the job has ended. `past_of` is the job that this was a run of
+// writes it, and goes on with that chat once the job has ended. `past_of` is the job that this was a run of
 // before that was run `again`: such a record is only read. `keeper` and `program_key` are its workspace's.
 @derive(temper.Entity)
 @temper.timer(name: "patience", action: "stall", wait_from_record: "if self.status == JobStatus.Running { seconds(self.quiet) } else { seconds(30) }")
@@ -341,7 +341,8 @@ pub struct Job {
     pub kind: JobKind,
     pub what: String,
     pub text: String,
-    pub asker: User,
+    @temper.was("asker")
+    pub requester: User,
     pub by_agent: bool,
     // Who said yes or no to what an agent asked.
     pub answered_by: Option<User>,
@@ -369,7 +370,7 @@ pub struct Job {
 impl Job {
     @temper.predicate
     pub fn is_theirs(self, ctx: temper.Context) -> bool {
-        Some(self.asker) == ctx.acting_for() || Some(self.keeper) == ctx.acting_for()
+        Some(self.requester) == ctx.acting_for() || Some(self.keeper) == ctx.acting_for()
     }
 
     // Whether whoever this is is the program of the machine that this job is for.
@@ -395,7 +396,7 @@ impl Job {
         if !waits {
             temper.arm_timer("patience")
         }
-        Job { status: if waits { JobStatus.Waiting } else { JobStatus.Queued }, workspace: as_text(workspace.id), kind: JobKind.Exec, what: command, text: "", asker: ctx.user(), by_agent: waits, answered_by: None, output: "", cut: false, exit: -1, note: if waits { "Waiting for a person to say yes. What came of it is on this job afterwards." } else { "" }, stopping: false, tails: 0, reason: why, started: None, standing: false, quiet: 90, under: "", agent: ctx.agent_name(), ended: None, turn: if waits { run } else { "" }, past_of: "", keeper: workspace.keeper, program_key: workspace.program_key }
+        Job { status: if waits { JobStatus.Waiting } else { JobStatus.Queued }, workspace: as_text(workspace.id), kind: JobKind.Exec, what: command, text: "", requester: ctx.user(), by_agent: waits, answered_by: None, output: "", cut: false, exit: -1, note: if waits { "Waiting for a person to say yes. What came of it is on this job afterwards." } else { "" }, stopping: false, tails: 0, reason: why, started: None, standing: false, quiet: 90, under: "", agent: ctx.agent_name(), ended: None, turn: if waits { run } else { "" }, past_of: "", keeper: workspace.keeper, program_key: workspace.program_key }
     }
 
     // Read a text file of a workspace, by its path within the folder. `output` is what it holds.
@@ -416,7 +417,7 @@ impl Job {
         if !waits {
             temper.arm_timer("patience")
         }
-        Job { status: if waits { JobStatus.Waiting } else { JobStatus.Queued }, workspace: as_text(workspace.id), kind: JobKind.Read, what: path, text: "", asker: ctx.user(), by_agent: waits, answered_by: None, output: "", cut: false, exit: -1, note: if waits { "Waiting for a person to say yes. What came of it is on this job afterwards." } else { "" }, stopping: false, tails: 0, reason: why, started: None, standing: false, quiet: 90, under: "", agent: ctx.agent_name(), ended: None, turn: if waits { run } else { "" }, past_of: "", keeper: workspace.keeper, program_key: workspace.program_key }
+        Job { status: if waits { JobStatus.Waiting } else { JobStatus.Queued }, workspace: as_text(workspace.id), kind: JobKind.Read, what: path, text: "", requester: ctx.user(), by_agent: waits, answered_by: None, output: "", cut: false, exit: -1, note: if waits { "Waiting for a person to say yes. What came of it is on this job afterwards." } else { "" }, stopping: false, tails: 0, reason: why, started: None, standing: false, quiet: 90, under: "", agent: ctx.agent_name(), ended: None, turn: if waits { run } else { "" }, past_of: "", keeper: workspace.keeper, program_key: workspace.program_key }
     }
 
     // Write a text file of a workspace, whole, by its path within the folder.
@@ -440,7 +441,7 @@ impl Job {
         if !waits {
             temper.arm_timer("patience")
         }
-        Job { status: if waits { JobStatus.Waiting } else { JobStatus.Queued }, workspace: as_text(workspace.id), kind: JobKind.Write, what: path, text: text, asker: ctx.user(), by_agent: waits, answered_by: None, output: "", cut: false, exit: -1, note: if waits { "Waiting for a person to say yes. What came of it is on this job afterwards." } else { "" }, stopping: false, tails: 0, reason: why, started: None, standing: false, quiet: 90, under: "", agent: ctx.agent_name(), ended: None, turn: if waits { run } else { "" }, past_of: "", keeper: workspace.keeper, program_key: workspace.program_key }
+        Job { status: if waits { JobStatus.Waiting } else { JobStatus.Queued }, workspace: as_text(workspace.id), kind: JobKind.Write, what: path, text: text, requester: ctx.user(), by_agent: waits, answered_by: None, output: "", cut: false, exit: -1, note: if waits { "Waiting for a person to say yes. What came of it is on this job afterwards." } else { "" }, stopping: false, tails: 0, reason: why, started: None, standing: false, quiet: 90, under: "", agent: ctx.agent_name(), ended: None, turn: if waits { run } else { "" }, past_of: "", keeper: workspace.keeper, program_key: workspace.program_key }
     }
 
     // A person says yes to exactly what the record says. With `always` the yes stands: exactly the same, asked anew
@@ -467,7 +468,7 @@ impl Job {
         if !self.standing {
             fail "Nobody allowed this for good. Ask for it anew with exec, read or write."
         }
-        if ctx.is_agent() && (ctx.agent_name() != self.agent || ctx.user() != self.asker) {
+        if ctx.is_agent() && (ctx.agent_name() != self.agent || ctx.user() != self.requester) {
             fail "This was allowed for good for another agent. Ask for it yourself with exec, read or write."
         }
         if self.status != JobStatus.Done && self.status != JobStatus.Failed && self.status != JobStatus.Stopped {
@@ -477,7 +478,7 @@ impl Job {
         if len(run) > 96 {
             fail "That is no model run's id."
         }
-        temper.send(Job, ctx.mint(), "keep", { status: self.status, workspace: self.workspace, kind: self.kind, what: self.what, text: self.text, asker: self.asker, answered_by: self.answered_by, output: self.output, cut: self.cut, exit: self.exit, note: if self.status == JobStatus.Failed { self.note } else { "" }, reason: self.reason, started: self.started, ended: self.ended.or_else(ctx.now()), agent: self.agent, keeper: self.keeper })
+        temper.send(Job, ctx.mint(), "keep", { status: self.status, workspace: self.workspace, kind: self.kind, what: self.what, text: self.text, requester: self.requester, answered_by: self.answered_by, output: self.output, cut: self.cut, exit: self.exit, note: if self.status == JobStatus.Failed { self.note } else { "" }, reason: self.reason, started: self.started, ended: self.ended.or_else(ctx.now()), agent: self.agent, keeper: self.keeper })
         self.turn = if ctx.is_agent() { run } else { "" }
         self.ended = None
         self.status = JobStatus.Queued
@@ -492,11 +493,11 @@ impl Job {
 
     // What a job came to before it was run `again`: the job itself hands it over, and it stays as it is.
     @temper.action
-    pub fn keep(status: JobStatus, workspace: String, kind: JobKind, what: String, text: String, asker: User, answered_by: Option<User>, output: String, cut: bool, exit: i64, note: String, reason: String, started: Option<Time>, ended: Time, agent: String, keeper: User, ctx: temper.Context) -> Job {
+    pub fn keep(status: JobStatus, workspace: String, kind: JobKind, what: String, text: String, requester: User, answered_by: Option<User>, output: String, cut: bool, exit: i64, note: String, reason: String, started: Option<Time>, ended: Time, agent: String, keeper: User, ctx: temper.Context) -> Job {
         if status == JobStatus.Waiting || status == JobStatus.Queued || status == JobStatus.Running {
             fail "This has not ended yet."
         }
-        Job { status: status, workspace: workspace, kind: kind, what: what, text: text, asker: asker, by_agent: true, answered_by: answered_by, output: output, cut: cut, exit: exit, note: note, stopping: false, tails: 0, reason: reason, started: started, standing: false, quiet: 90, under: "", agent: agent, ended: Some(ended), turn: "", past_of: as_text(ctx.sender()), keeper: keeper, program_key: "" }
+        Job { status: status, workspace: workspace, kind: kind, what: what, text: text, requester: requester, by_agent: true, answered_by: answered_by, output: output, cut: cut, exit: exit, note: note, stopping: false, tails: 0, reason: reason, started: started, standing: false, quiet: 90, under: "", agent: agent, ended: Some(ended), turn: "", past_of: as_text(ctx.sender()), keeper: keeper, program_key: "" }
     }
 
     // The machine's program saw exactly what this job is, asked anew (`job`), while the yes to this one stands. This
@@ -509,16 +510,16 @@ impl Job {
         if !self.standing {
             fail "Nobody allowed this for good."
         }
-        temper.send(Job, job, "waved", { workspace: self.workspace, exec: self.kind == JobKind.Exec, read: self.kind == JobKind.Read, what: self.what, text: self.text, asker: self.asker, agent: self.agent, by: self.answered_by })
+        temper.send(Job, job, "waved", { workspace: self.workspace, exec: self.kind == JobKind.Exec, read: self.kind == JobKind.Read, what: self.what, text: self.text, requester: self.requester, agent: self.agent, by: self.answered_by })
     }
 
     // A yes that stands, for exactly this: it runs without waiting.
     @temper.action
-    pub fn waved(mut self, workspace: String, exec: bool, read: bool, what: String, text: String, asker: User, agent: String, by: Option<User>, ctx: temper.Context) {
+    pub fn waved(mut self, workspace: String, exec: bool, read: bool, what: String, text: String, @temper.was("asker") requester: User, agent: String, by: Option<User>, ctx: temper.Context) {
         if self.status != JobStatus.Waiting {
             fail "This is not waiting for an answer."
         }
-        if workspace != self.workspace || exec != (self.kind == JobKind.Exec) || read != (self.kind == JobKind.Read) || what != self.what || text != self.text || asker != self.asker || agent != self.agent {
+        if workspace != self.workspace || exec != (self.kind == JobKind.Exec) || read != (self.kind == JobKind.Read) || what != self.what || text != self.text || requester != self.requester || agent != self.agent {
             fail "That yes was for something else."
         }
         self.answered_by = by
@@ -561,7 +562,7 @@ impl Job {
     // Take back what has not started, or have the machine end what runs: a person does, and the agent that asked.
     @temper.action
     pub fn stop(mut self, ctx: temper.Context) {
-        if !ctx.is_person() && (ctx.agent_name() != self.agent || ctx.user() != self.asker) {
+        if !ctx.is_person() && (ctx.agent_name() != self.agent || ctx.user() != self.requester) {
             fail "Another agent asked for this. A person stops it, or the agent that asked."
         }
         if self.status != JobStatus.Waiting && self.status != JobStatus.Queued && self.status != JobStatus.Running {
@@ -696,6 +697,6 @@ impl Job {
 
     @temper.step_rule("What was asked, by whom and where, stays as it was.")
     pub fn asked_stays(before: Job, after: Job) -> bool {
-        after.asker == before.asker && after.by_agent == before.by_agent && after.agent == before.agent && after.workspace == before.workspace && after.kind == before.kind && after.what == before.what && after.text == before.text && after.reason == before.reason
+        after.requester == before.requester && after.by_agent == before.by_agent && after.agent == before.agent && after.workspace == before.workspace && after.kind == before.kind && after.what == before.what && after.text == before.text && after.reason == before.reason
     }
 }

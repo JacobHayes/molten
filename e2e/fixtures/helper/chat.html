@@ -4,14 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>Ask</title>
+<title>Chat</title>
 <link rel="stylesheet" href="/apps/molten/ui/page.css">
 <style>
   body { background: transparent; padding: var(--space-2) var(--gap); }
   #runs { max-width: 1120px; margin: 0 auto; max-height: 220px; overflow-y: auto; }
   #runs > li { display: grid; gap: var(--space-1); }
   #runs:empty { display: none; }
-  .asked { font-weight: 600; }
+  .wrote { font-weight: 600; }
   .reply { white-space: pre-wrap; overflow-wrap: anywhere; }
   .steps { list-style: none; margin: 0; padding: 0 0 0 var(--space-3); border-left: var(--border-width) solid var(--color-edge); color: var(--color-muted); }
   .steps li[data-outcome="refused"], .steps li[data-outcome="failed"], li[data-status="Failed"] .reply { color: var(--color-error); }
@@ -22,9 +22,9 @@
 <body>
 <ol class="rows" id="runs"></ol>
 <p class="quiet" id="none" hidden>No provider is connected for you here. <button type="button" class="plain" id="settings">Connect one</button></p>
-<form class="row" id="ask">
-  <label>Ask the agent <input id="text" required maxlength="8000" autocomplete="off"></label>
-  <button class="primary">Ask</button>
+<form class="row" id="chat">
+  <label>Message the agent <input id="text" required maxlength="8000" autocomplete="off"></label>
+  <button class="primary">Send</button>
 </form>
 <script src="/apps/molten/ui/bridge.js"></script>
 <script>
@@ -44,13 +44,13 @@
   molten.agent.watch("main", (runs) => {
     $("runs").replaceChildren(...runs.slice(-3).map((run) => {
       const { status: state, text, reply, steps } = run.fields;
-      const li = el("li", {}, el("p", { className: "asked", textContent: text }));
+      const li = el("li", {}, el("p", { className: "wrote", textContent: text }));
       li.dataset.run = run.id;
       li.dataset.status = state;
       if (steps.length > 0) li.append(el("ul", { className: "steps" }, ...steps.map((s) => {
         const step = el("li", { textContent: `${s.tool} ${s.app}: ${s.said}` });
         step.dataset.outcome = s.outcome;
-        if (s.ask) step.dataset.ask = s.ask;
+        if (s.ask) step.dataset.request = s.ask;
         return step;
       })));
       li.append(el("p", { className: "reply", textContent: reply }));
@@ -59,7 +59,7 @@
     $("runs").scrollTop = $("runs").scrollHeight;
     molten.resize(document.body.offsetHeight);
   });
-  $("ask").onsubmit = async (e) => {
+  $("chat").onsubmit = async (e) => {
     e.preventDefault();
     const text = $("text").value;
     $("text").value = "";

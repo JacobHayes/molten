@@ -1,6 +1,6 @@
-// A stand-in for an agent app, for the checks: the least an app needs to fill the shell's ask slot. Its pages are
-// `ask.html`, which asks model runs through the bridge, and `front.html`, which fills the home slot.
-@temper.automaton(name: "helper", visibility: "private", summary: "Asks an agent, for the checks.", roles: ["viewer", "participant", "editor", "admin"])
+// A stand-in for an agent app, for the checks: the least an app needs to fill the shell's chat slot. Its pages are
+// `chat.html`, which starts model runs through the bridge, and `front.html`, which fills the home slot.
+@temper.automaton(name: "helper", visibility: "private", summary: "Chats with an agent, for the checks.", roles: ["viewer", "participant", "editor", "admin"])
 @temper.statement("permit role(admin) on automaton propose")
 @temper.statement("permit role(admin) on automaton deploy")
 @temper.statement("permit role(viewer) on Pin read *")

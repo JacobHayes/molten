@@ -1,8 +1,8 @@
 // What the end-to-end check, the pictures and the page for the owner share: a stack of their own with the stand-in
 // for the model, apps put on it from outside, and the few things a person does on every screen.
 //
-// A new forge gets the Agent app (`apps/agent`) in its ask slot from the steward, so that is what is asked through
-// here. It is driven only by what its page promises anyone: the label of its box, its Ask button, `data-run` and
+// A new forge gets the Agent app (`apps/agent`) in its chat slot from the steward, so that is what is written to through
+// here. It is driven only by what its page promises anyone: the label of its box, its Send button, `data-run` and
 // `data-status` on a run, `data-outcome` on a step, and `role="status"` on what it says when no provider is
 // connected. What else that app does is checked by its own `apps/agent/e2e.mjs`.
 import { randomBytes } from "node:crypto";
@@ -177,30 +177,30 @@ export const inView = (locator) => locator.evaluate((el) => {
   return box.height > 0 && box.top >= 0 && box.bottom <= innerHeight && box.left >= 0 && box.right <= innerWidth;
 });
 
-/** The page in the ask slot. */
-export const asking = (page) => page.frameLocator("[data-slot-ask] iframe");
+/** The page in the chat slot. */
+export const chatBar = (page) => page.frameLocator("[data-slot-chat] iframe");
 
-/** The box that is asked in, once whatever fills the ask slot offers one: it does not without a provider. */
-export const askBox = (page) => asking(page).getByLabel("Ask the agent").filter({ visible: true });
+/** The box that is written in, once whatever fills the chat slot offers one: it does not without a provider. */
+export const chatBox = (page) => chatBar(page).getByLabel("Message the agent").filter({ visible: true });
 
-/** What the page in the ask slot says when nothing would pay for a run. It has a button that leads to Settings. */
-export const noProvider = (page) => asking(page).getByRole("status").filter({ visible: true });
+/** What the page in the chat slot says when nothing would pay for a run. It has a button that leads to Settings. */
+export const noProvider = (page) => chatBar(page).getByRole("status").filter({ visible: true });
 
-/** Ask the agent through whatever fills the ask slot, and wait for the run to end. Answers with the run. */
-export async function ask(page, text) {
-  const run = await asked(page, text);
-  await run.and(asking(page).locator('[data-status="Done"], [data-status="Failed"]')).waitFor({ timeout: 45_000 });
+/** Write to the agent through whatever fills the chat slot, and wait for the run to end. Answers with the run. */
+export async function chat(page, text) {
+  const run = await sent(page, text);
+  await run.and(chatBar(page).locator('[data-status="Done"], [data-status="Failed"]')).waitFor({ timeout: 45_000 });
   return run;
 }
 
-/** Ask, and answer with the run as soon as it is there, while it may still be running. */
-export async function asked(page, text) {
-  const box = asking(page);
+/** Send, and answer with the run as soon as it is there, while it may still be running. */
+export async function sent(page, text) {
+  const box = chatBar(page);
   const runs = box.locator("[data-run]");
-  // The same thing may have been asked before, so the run is the one that was not there.
+  // The same thing may have been written before, so the run is the one that was not there.
   const were = await runs.evaluateAll((all) => all.map((node) => node.dataset.run));
-  await askBox(page).fill(text);
-  await box.getByRole("button", { name: "Ask", exact: true }).click();
+  await chatBox(page).fill(text);
+  await box.getByRole("button", { name: "Send", exact: true }).click();
   const run = box.locator(`[data-run]${were.map((id) => `:not([data-run="${id}"])`).join("")}`).last();
   await run.waitFor();
   return box.locator(`[data-run="${await run.getAttribute("data-run")}"]`);

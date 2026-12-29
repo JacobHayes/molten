@@ -186,7 +186,7 @@
       why_not: urgent.answer ? "" : `The model gave no answer: ${urgent.not_answered}.`.slice(0, 400),
     };
   };
-  /** Write down what an ask that is under way comes to. `named` is the model the person named for it, if any. */
+  /** Write down what a question that is under way comes to. `named` is the model the person named for it, if any. */
   async function settle(row, getting, named) {
     let said;
     try {
@@ -236,7 +236,7 @@
   const hold = () => molten.keep({ asking: held }).catch(() => {});
   let runs = null;             // this person's decide runs, once they are read
   let read = false;            // whether the messages are read
-  const waits = new Map();     // run id -> { resolve, reject }: the asks that were picked up again
+  const waits = new Map();     // run id -> { resolve, reject }: the questions that were picked up again
   const asRun = (run) => { try { return JSON.parse(run.fields.text); } catch { return null; } };
   function pickUp() {
     if (runs === null || !read) return;

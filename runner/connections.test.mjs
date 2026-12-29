@@ -9,7 +9,7 @@ import { postForEvents } from "./harness/sse.mjs";
 test("a connection is for others than its owner only where its owner cannot answer in the provider's place", () => {
   const forge = { fields: { members: { ada: "admin", bob: "viewer", cat: "editor" } } };
   const of = (owner, baseUrl, kind = "native") => ({ fields: { owner, title: "Mine", kind, settings: JSON.stringify(baseUrl ? { baseUrl } : {}) } });
-  const fits = (connection, asker) => unfit(connection, forge, asker) === "";
+  const fits = (connection, user) => unfit(connection, forge, user) === "";
   assert.ok(fits(of("bob", "https://models.example/v1"), "bob"));
   assert.ok(!fits(of("bob", "https://models.example/v1"), "ada"));
   for (const odd of ["https://api.openai.com.example/v1", "https://api.openai.com:8443/v1", "https://api.openai.com@models.example/v1", "nothing"]) assert.ok(!fits(of("bob", odd), "ada"), odd);

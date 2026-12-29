@@ -39,7 +39,7 @@ try {
   await ada.getByLabel("Your name").fill("Ada");
   await ada.getByLabel("Your first forge").fill("Hayes house");
   await ada.getByRole("button", { name: "Set up" }).click();
-  await ada.locator("[data-slot-ask]").waitFor();
+  await ada.locator("[data-slot-chat]").waitFor();
   await open(ada, "manage", "apps");
   await ada.locator('[data-template="chores"]').getByRole("button", { name: /^Install/ }).click();
   await ada.locator('[data-template="chores"][data-state="installed"]').waitFor({ timeout: 30_000 });

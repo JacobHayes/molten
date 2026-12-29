@@ -1,5 +1,5 @@
 /// The gate between a run's model and the node's tools. The model gets an address with a secret in it and no token;
-/// the gate adds the token of the asker's agent, holds the run to its apps, and keeps a line of each call in the run.
+/// the gate adds the token of the user's agent, holds the run to its apps, and keeps a line of each call in the run.
 ///
 /// Each run has a gate of its own, on a port of its own, which goes when the run does.
 namespace molten_runner
@@ -7,7 +7,7 @@ namespace molten_runner
 /// One run, as its gate and its agent need to know it.
 struct Job {
     id: str,
-    asker: str,
+    user: str,
     forge: str,
     app: str,
     wide: bool,
@@ -75,5 +75,5 @@ fn pass(m: Molten, asked: std.json.Value, token: str) -> http.Response needs { h
 
 /// Keep a step in the run. One that cannot be kept is only a line less.
 fn note(m: Molten, job: Job, tool: str, app: str, outcome: str, said: str) needs { Reach } {
-    m.move_(one("Run", job.id), "note", [("tool", js(tool)), ("app", js(app)), ("outcome", js(outcome)), ("said", js(short(said, 400))), ("ask", js(""))]) ?? ()
+    m.move_(one("Run", job.id), "note", [("tool", js(tool)), ("app", js(app)), ("outcome", js(outcome)), ("said", js(short(said, 400))), ("request", js(""))]) ?? ()
 }

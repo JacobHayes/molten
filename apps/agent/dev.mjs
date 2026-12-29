@@ -7,7 +7,7 @@
 //
 // It starts a fresh install on ports 18060 to 18063 (MOLTEN_PORT says another first one), makes Ada its owner
 // with a forge called Home, and gives Ada a provider connection that the stand-in harness answers. The forge has the
-// Agent app that the steward gives every forge, in the shell's ask slot. A browser becomes Ada by a device link, and
+// Agent app that the steward gives every forge, in the shell's chat slot. A browser becomes Ada by a device link, and
 // anybody else by an invite link. The data is in a temporary directory that goes when it stops.
 //
 // `raise(options)` is the same for the tests: `agent.test.mjs` and `e2e.mjs`.

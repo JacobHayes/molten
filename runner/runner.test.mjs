@@ -1,4 +1,4 @@
-// Model runs from asking to answer, on a real node, gateway and steward, with a harness that stands in for a model.
+// Model runs from message to answer, on a real node, gateway and steward, with a harness that stands in for a model.
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -30,7 +30,7 @@ after(async () => {
 
 /** Somebody, by a token for Molten's own records and one for the apps of the forge that all of this is in. */
 const person = (subject) => ({ own: stack.token({ subject, ttl: 3600 }), home: stack.token({ subject, tenant: "home", ttl: 3600 }) });
-/** The runner, as the tender asks runs with its role. */
+/** The runner, as the tender starts runs with its role. */
 const asRunner = () => ({ own: stack.token({ subject: "molten-runner", roles: ["runner"] }) });
 async function ask(who, method, path, body, app = SYSTEM) {
   const headers = { Authorization: `Bearer ${app === SYSTEM ? who.own : who.home}` };
@@ -50,11 +50,11 @@ async function until(what, look, ms = 20_000) {
   }
 }
 
-/** Ask a run as somebody and wait for how it ends. */
+/** Start a run as somebody and wait for how it ends. */
 async function run(who, input) {
   const id = code();
-  const asked = await move(who, "Run", id, "ask", { forge: "home", app: "chores", thread: "main", wide: true, brief: "", ...input });
-  assert.equal(asked.http, 200, JSON.stringify(asked));
+  const started = await move(who, "Run", id, "start", { forge: "home", app: "chores", thread: "main", wide: true, brief: "", ...input });
+  assert.equal(started.http, 200, JSON.stringify(started));
   return until("the run's end", async () => {
     const now = await read(who, "Run", id);
     return now.fields.status === "Done" || now.fields.status === "Failed" ? now.fields : null;
@@ -97,7 +97,7 @@ test("a forge's people are the people of an app that an agent builds in it, with
   await move(ada, "Forge", "home", "set_role", { who: "p-bob", role: "viewer" });
 });
 
-test("a run is refused without a provider, uses its asker's own connection, and a lent one only once an admin says so", async () => {
+test("a run is refused without a provider, uses its user's own connection, and a lent one only once an admin says so", async () => {
   assert.equal((await run(ada, { text: "Who pays?", wide: false })).status, "Failed");
 
   await connect(ada, "ka", "adas-secret", "stub-1");
@@ -139,7 +139,7 @@ test("nobody but its owner has a run go to an address of a viewer's choosing, or
   await move(ada, "Forge", "home", "use_connection", { connection: "ka" });
 });
 
-test("an agent acts in the forge's other apps only for an app that an admin trusted, and as whoever asked", async () => {
+test("an agent acts in the forge's other apps only for an app that an admin trusted, and as its user", async () => {
   const narrow = await run(ada, { text: 'Add "Dishes"', wide: true });
   assert.equal(narrow.status, "Failed", "wide is refused until an admin lets the app");
   await move(ada, "Forge", "home", "trust", { app: "chores", wide: true });
@@ -148,7 +148,7 @@ test("an agent acts in the forge's other apps only for an app that an admin trus
   assert.equal(added.reply, 'Added "Dishes".');
   assert.equal(added.steps[0].outcome, "ok");
   const asBob = await run(bob, { text: 'Add "Windows"' });
-  assert.equal(asBob.steps[0].outcome, "refused", "the node refuses the agent what it refuses the viewer who asked");
+  assert.equal(asBob.steps[0].outcome, "refused", "the node refuses the agent what it refuses the viewer whose run it is");
 
   const built = await run(ada, { text: "Build an app called ledger" });
   assert.equal(built.reply, "I built ledger.");
@@ -159,7 +159,7 @@ test("an agent acts in the forge's other apps only for an app that an admin trus
   assert.ok(!(await read(ada, "Forge", "home")).fields.apps.includes("mine"));
 
   const inOne = await run(ada, { text: "Look into ledger", wide: false });
-  assert.match(inOne.reply, /cannot reach ledger/, "a run that is not wide touches the app that asked and no other");
+  assert.match(inOne.reply, /cannot reach ledger/, "a run that is not wide touches the app that started it and no other");
 });
 
 test("what a model says before its tools is kept as steps in order, and what it says after the last one is the answer", async () => {
@@ -176,36 +176,36 @@ test("what a model says before its tools is kept as steps in order, and what it 
   assert.equal((await run(ada, { text: 'Add "Moss"' })).steps.length, 1, "a model that only answers has no such steps");
 });
 
-test("a thread that somebody keeps is paid for by its owner, whoever asks, and each asker's agent does what that asker may", async () => {
-  await move(ada, "Thread", "t9", "open", { forge: "home", app: "chores" });
+test("a chat that somebody keeps is paid for by its owner, whoever writes, and each user's agent does what that user may", async () => {
+  await move(ada, "Chat", "t9", "open", { forge: "home", app: "chores" });
   await run(ada, { text: "Remember the heron", thread: "t9" });
   const shut = await run(bob, { text: "Who pays?", thread: "t9", shared: true, wide: false });
-  assert.equal(shut.status, "Failed", "nobody asks in a thread they were not let into");
+  assert.equal(shut.status, "Failed", "nobody writes in a chat they were not let into");
   assert.deepEqual(shut.readers, [], "and what they tried is not shown in it");
 
-  await move(ada, "Thread", "t9", "share", { readers: ["p-bob"], askers: [] });
+  await move(ada, "Chat", "t9", "share", { readers: ["p-bob"], users: [] });
   await until("the earlier run being shown", async () => (await ask(bob, "GET", "Run")).rows.some((r) => r.fields.text === "Remember the heron"));
-  assert.equal((await run(bob, { text: "Who pays?", thread: "t9", shared: true, wide: false })).status, "Failed", "reading is not asking");
+  assert.equal((await run(bob, { text: "Who pays?", thread: "t9", shared: true, wide: false })).status, "Failed", "reading is not writing");
 
-  await move(ada, "Thread", "t9", "share", { readers: [], askers: ["p-bob"] });
+  await move(ada, "Chat", "t9", "share", { readers: [], users: ["p-bob"] });
   const paid = await run(bob, { text: "Who pays?", thread: "t9", shared: true, wide: false });
-  assert.match(paid.reply, /key adas-secret/, "the owner's connection pays, though the asker has one of their own");
+  assert.match(paid.reply, /key adas-secret/, "the owner's connection pays, though the user has one of their own");
   assert.equal(paid.payer, "p-ada");
-  assert.equal(paid.asker, "p-bob", "and the run says who asked");
-  assert.ok((await read(ada, "Run", (await ask(ada, "GET", "Run")).rows.find((r) => r.fields.asker === "p-bob" && r.fields.thread === "t9" && r.fields.status === "Done").id)).fields.reply, "the owner reads what was asked in their thread");
+  assert.equal(paid.user, "p-bob", "and the run says whose it is");
+  assert.ok((await read(ada, "Run", (await ask(ada, "GET", "Run")).rows.find((r) => r.fields.user === "p-bob" && r.fields.thread === "t9" && r.fields.status === "Done").id)).fields.reply, "the owner reads what was written in their chat");
   const told = await run(bob, { text: "What did they ask?", thread: "t9", shared: true, wide: false });
-  assert.match(told.reply, /heron/, "the model is told what went before in the thread");
+  assert.match(told.reply, /heron/, "the model is told what went before in the chat");
   const tried = await run(bob, { text: 'Add "Windows"', thread: "t9", shared: true });
   assert.equal(tried.steps[0].outcome, "refused", "a viewer's agent adds nothing, though the owner could");
 
-  // A thread under a name that others use for a conversation of their own takes nothing of theirs in.
-  await move(bob, "Thread", "their-own", "open", { forge: "home", app: "chores" });
-  await move(bob, "Thread", "their-own", "share", { readers: [], askers: ["p-ada"] });
+  // A chat under a name that others use for a thread of their own takes nothing of theirs in.
+  await move(bob, "Chat", "their-own", "open", { forge: "home", app: "chores" });
+  await move(bob, "Chat", "their-own", "share", { readers: [], users: ["p-ada"] });
   const own = await run(ada, { text: "Who pays?", thread: "their-own", wide: false });
-  assert.match(own.reply, /key adas-secret/, "who asked it pays for it");
+  assert.match(own.reply, /key adas-secret/, "whose it is pays for it");
   assert.deepEqual([own.payer, own.readers], ["p-ada", []], "and nobody else reads it");
 
-  // Whoever leaves the forge reads the thread's runs no more, and does again once they are back.
+  // Whoever leaves the forge reads the chat's runs no more, and does again once they are back.
   const shown = async () => (await ask(bob, "GET", "Run")).rows.some((r) => r.fields.text === "Remember the heron");
   assert.ok(await shown());
   await move(ada, "Forge", "home", "remove", { who: "p-bob" });
@@ -215,11 +215,11 @@ test("a thread that somebody keeps is paid for by its owner, whoever asks, and e
   assert.equal((await move(bob, "Forge", "home", "join", { code: back, name: "Bob" })).http, 200);
   await until("the runs being shown to them again", shown);
 
-  await move(ada, "Thread", "t9", "share", { readers: [], askers: [] });
+  await move(ada, "Chat", "t9", "share", { readers: [], users: [] });
   await until("the runs being taken from view", async () => !(await ask(bob, "GET", "Run")).rows.some((r) => r.fields.text === "Remember the heron"));
 
   await run(ada, { text: "Remember the secret", thread: "loose" });
-  assert.doesNotMatch((await run(bob, { text: "What did they ask?", thread: "loose", wide: false })).reply, /secret/, "a thread that nobody keeps is each asker's own");
+  assert.doesNotMatch((await run(bob, { text: "What did they ask?", thread: "loose", wide: false })).reply, /secret/, "a thread that nobody keeps is each user's own");
 });
 
 test("a decide call is answered apart from the runs: by no agent, and while runs wait their turn", async () => {
@@ -228,17 +228,17 @@ test("a decide call is answered apart from the runs: by no agent, and while runs
   const slow = [];
   for (let i = 0; i < 4; i++) {
     slow.push(code());
-    assert.equal((await move(ada, "Run", slow[i], "ask", { forge: "home", app: "chores", thread: `slow-${i}`, wide: false, text: "Slowly show me markdown", brief: "" })).http, 200);
+    assert.equal((await move(ada, "Run", slow[i], "start", { forge: "home", app: "chores", thread: `slow-${i}`, wide: false, text: "Slowly show me markdown", brief: "" })).http, 200);
   }
   const decided = await run(ada, { text: call(), thread: "molten.decide", wide: false });
-  const waiting = (await Promise.all(slow.map((id) => read(ada, "Run", id)))).filter((r) => r.fields.status === "Asked").length;
+  const waiting = (await Promise.all(slow.map((id) => read(ada, "Run", id)))).filter((r) => r.fields.status === "Queued").length;
   assert.equal(decided.status, "Done", decided.reply);
-  assert.ok(waiting > 0, "it was answered while runs that were asked before it still waited");
+  assert.ok(waiting > 0, "it was answered while runs that were started before it still waited");
   const said = JSON.parse(decided.reply);
   assert.deepEqual(said.answers.heads, { answer: "yes", probability: 0.5 });
   assert.equal(said.provider, "fixed");
   assert.deepEqual(decided.steps, [], "nothing of an agent's is in it");
-  assert.equal(decided.connection, "ka", "the asker's connection pays, as for a run");
+  assert.equal(decided.connection, "ka", "the user's connection pays, as for a run");
   assert.equal(decided.payer, "p-ada");
   assert.equal(decided.tokens_in, 7, "and what it used is counted");
 
@@ -250,44 +250,44 @@ test("a decide call is answered apart from the runs: by no agent, and while runs
   await until("the slow runs ending", async () => (await Promise.all(slow.map((id) => read(ada, "Run", id)))).every((r) => r.fields.status === "Done"), 40_000);
 });
 
-test("the runner's role asks a run for somebody who is not there, and it is that person's in every way", async () => {
+test("the runner's role starts a run for somebody who is not there, and it is that person's in every way", async () => {
   const runner = asRunner();
-  const asks = (asker, text, only = []) => ({ asker, forge: "home", app: "chores", thread: "auto", wide: true, text, brief: "", only, moves: [] });
+  const starts = (user, text, only = []) => ({ user, forge: "home", app: "chores", thread: "auto", wide: true, text, brief: "", only, moves: [] });
   const ended = (who, id) => until("the run's end", async () => {
     const now = await read(who, "Run", id);
     return now.fields?.status === "Done" || now.fields?.status === "Failed" ? now.fields : null;
   });
-  assert.notEqual((await move(bob, "Run", code(), "ask_for", asks("p-ada", 'Add "Not mine to ask"'))).http, 200, "a person asks in nobody else's name");
+  assert.notEqual((await move(bob, "Run", code(), "start_for", starts("p-ada", 'Add "Not mine to start"'))).http, 200, "a person starts runs in nobody else's name");
 
   const forAda = code();
-  assert.equal((await move(runner, "Run", forAda, "ask_for", asks("p-ada", 'Add "Gutters"'))).http, 200);
+  assert.equal((await move(runner, "Run", forAda, "start_for", starts("p-ada", 'Add "Gutters"'))).http, 200);
   const done = await ended(ada, forAda);
   assert.equal(done.reply, 'Added "Gutters".');
-  assert.equal(done.asker, "p-ada", "they read it as the one who asked");
+  assert.equal(done.user, "p-ada", "they read it as their own");
   assert.equal(done.connection, "ka", "and their own connection pays");
 
   const forBob = code();
-  assert.equal((await move(runner, "Run", forBob, "ask_for", asks("p-bob", 'Add "Windows"'))).http, 200);
+  assert.equal((await move(runner, "Run", forBob, "start_for", starts("p-bob", 'Add "Windows"'))).http, 200);
   const refused = await ended(bob, forBob);
   assert.equal(refused.steps[0].outcome, "refused", "the agent does what that person may, which for a viewer is not this");
   assert.equal(refused.connection, "kb");
 
   const held = code();
-  assert.equal((await move(runner, "Run", held, "ask_for", asks("p-ada", "Look into ledger", ["chores"]))).http, 200);
+  assert.equal((await move(runner, "Run", held, "start_for", starts("p-ada", "Look into ledger", ["chores"]))).http, 200);
   assert.match((await ended(ada, held)).reply, /cannot reach ledger/, "a run that is held to some apps reaches no other, though it is wide");
   const builds = code();
-  assert.equal((await move(runner, "Run", builds, "ask_for", asks("p-ada", "Build an app called shed", ["chores"]))).http, 200);
+  assert.equal((await move(runner, "Run", builds, "start_for", starts("p-ada", "Build an app called shed", ["chores"]))).http, 200);
   await ended(ada, builds);
   assert.ok(!(await read(ada, "Forge", "home")).fields.apps.includes("shed"), "and builds none");
   const free = code();
-  assert.equal((await move(runner, "Run", free, "ask_for", asks("p-ada", "Look into ledger"))).http, 200);
+  assert.equal((await move(runner, "Run", free, "start_for", starts("p-ada", "Look into ledger"))).http, 200);
   assert.equal((await ended(ada, free)).reply, "Here is ledger.", "one that is held to none reaches every app of the forge");
 });
 
-test("a run that its asker or its thread's owner stops ends at once, and the agent writes no more to it", async () => {
+test("a run that its user or its chat's owner stops ends at once, and the agent writes no more to it", async () => {
   const going = async (who, input) => {
     const id = code();
-    assert.equal((await move(who, "Run", id, "ask", { forge: "home", app: "chores", thread: "main", wide: false, brief: "", text: "Slowly show me markdown", ...input })).http, 200);
+    assert.equal((await move(who, "Run", id, "start", { forge: "home", app: "chores", thread: "main", wide: false, brief: "", text: "Slowly show me markdown", ...input })).http, 200);
     await until("the run being taken up", async () => (await read(who, "Run", id)).fields.status === "Running");
     return id;
   };
@@ -301,48 +301,48 @@ test("a run that its asker or its thread's owner stops ends at once, and the age
   await sleep(1500);
   assert.equal((await read(ada, "Run", mine)).fields.reply, "Stopped.", "the agent was stopped, and wrote no more");
 
-  await move(ada, "Thread", "t-stop", "open", { forge: "home", app: "chores" });
-  await move(ada, "Thread", "t-stop", "share", { readers: [], askers: ["p-bob"] });
+  await move(ada, "Chat", "t-stop", "open", { forge: "home", app: "chores" });
+  await move(ada, "Chat", "t-stop", "share", { readers: [], users: ["p-bob"] });
   const theirs = await going(bob, { thread: "t-stop", shared: true });
-  assert.equal((await move(ada, "Run", theirs, "stop")).http, 200, "whoever keeps the thread, and pays, stops a run in it");
+  assert.equal((await move(ada, "Run", theirs, "stop")).http, 200, "whoever keeps the chat, and pays, stops a run in it");
   const done = await run(ada, { text: "Who pays?", wide: false });
   assert.ok(done.status === "Done" && done.ended >= done.created, "a run that was answered says when, too");
 });
 
-test("the runs of one conversation are answered one at a time in the order asked, and one that waits takes up no room", async () => {
-  await move(ada, "Thread", "t-turns", "open", { forge: "home", app: "chores" });
-  await move(ada, "Thread", "t-turns", "share", { readers: [], askers: ["p-bob"] });
-  const asks = async (who, text, thread = "t-turns") => {
+test("the runs of one chat are answered one at a time in the order written, and one that waits takes up no room", async () => {
+  await move(ada, "Chat", "t-turns", "open", { forge: "home", app: "chores" });
+  await move(ada, "Chat", "t-turns", "share", { readers: [], users: ["p-bob"] });
+  const starts = async (who, text, thread = "t-turns") => {
     const id = code();
-    assert.equal((await move(who, "Run", id, "ask", { forge: "home", app: "chores", thread, shared: true, wide: false, brief: "", text })).http, 200);
+    assert.equal((await move(who, "Run", id, "start", { forge: "home", app: "chores", thread, shared: true, wide: false, brief: "", text })).http, 200);
     return id;
   };
   const fields = async (who, id) => (await read(who, "Run", id)).fields;
   const ended = (who, id) => until("the run's end", async () => { const f = await fields(who, id); return f.status === "Done" || f.status === "Failed" ? f : null; }, 40_000);
 
-  const first = await asks(ada, "Slowly show me markdown about the heron");
+  const first = await starts(ada, "Slowly show me markdown about the heron");
   await until("the first being taken up", async () => (await fields(ada, first)).status === "Running");
-  const second = await asks(bob, "What did they ask?");
-  const third = await asks(ada, "What did they ask?");
+  const second = await starts(bob, "What did they ask?");
+  const third = await starts(ada, "What did they ask?");
   await until("the second waiting behind the first", async () => (await fields(bob, second)).behind === first);
   await until("the third waiting behind the second", async () => (await fields(ada, third)).behind === second);
-  assert.deepEqual([(await fields(bob, second)).status, (await fields(ada, third)).status], ["Asked", "Asked"]);
-  // Two wait, and the forge still has its room for what is asked elsewhere.
-  const elsewhere = await ended(ada, await asks(ada, "Who pays?", "t-elsewhere"));
+  assert.deepEqual([(await fields(bob, second)).status, (await fields(ada, third)).status], ["Queued", "Queued"]);
+  // Two wait, and the forge still has its room for what is written elsewhere.
+  const elsewhere = await ended(ada, await starts(ada, "Who pays?", "t-elsewhere"));
   assert.equal(elsewhere.status, "Done");
   assert.equal((await fields(ada, first)).status, "Running", "it was answered while the first still went on and two waited");
-  assert.equal((await fields(bob, second)).status, "Asked");
+  assert.equal((await fields(bob, second)).status, "Queued");
 
   const answered = await ended(bob, second);
   assert.match(answered.reply, /heron/, "the second is told what the first was asked, and so was taken up after it ended");
   assert.equal((await fields(ada, first)).status, "Done");
-  assert.match((await ended(ada, third)).reply, /Bob asked: What did they ask/, "and the third what the second was");
+  assert.match((await ended(ada, third)).reply, /Bob wrote: What did they ask/, "and the third what the second was");
 
   // One that is stopped or fails lets the next go, and one that is taken back while it waits is passed over.
-  const slow = await asks(ada, "Slowly show me markdown");
+  const slow = await starts(ada, "Slowly show me markdown");
   await until("the slow one being taken up", async () => (await fields(ada, slow)).status === "Running");
-  const back = await asks(bob, "Who pays?");
-  const next = await asks(ada, "Who pays?");
+  const back = await starts(bob, "Who pays?");
+  const next = await starts(ada, "Who pays?");
   await until("the next waiting behind the one before it", async () => (await fields(ada, next)).behind === back);
   assert.equal((await move(bob, "Run", back, "stop")).http, 200, "a question that waits is taken back");
   await until("the next waiting behind the slow one", async () => (await fields(ada, next)).behind === slow);
@@ -350,13 +350,13 @@ test("the runs of one conversation are answered one at a time in the order asked
   assert.equal((await ended(ada, next)).status, "Done", "the next goes once the one ahead was stopped");
   assert.equal((await fields(bob, back)).reply, "Stopped.", "and what was taken back was never answered");
 
-  // What one person asks under a name that nobody keeps waits for their own, and for nobody else's.
-  const mine = await asks(ada, "Slowly show me markdown", "loose-turns");
+  // What one person writes under a name that nobody keeps waits for their own, and for nobody else's.
+  const mine = await starts(ada, "Slowly show me markdown", "loose-turns");
   await until("it being taken up", async () => (await fields(ada, mine)).status === "Running");
-  const theirs = await ended(bob, await asks(bob, "Who pays?", "loose-turns"));
+  const theirs = await ended(bob, await starts(bob, "Who pays?", "loose-turns"));
   assert.equal(theirs.status, "Done");
-  assert.equal((await fields(ada, mine)).status, "Running", "somebody else's conversation of the same name does not wait for it");
-  const after = await asks(ada, "What did they ask?", "loose-turns");
+  assert.equal((await fields(ada, mine)).status, "Running", "somebody else's thread of the same name does not wait for it");
+  const after = await starts(ada, "What did they ask?", "loose-turns");
   assert.match((await ended(ada, after)).reply, /Slowly show me markdown/);
 });
 
@@ -389,11 +389,11 @@ test("the agent is told what each app is called and has to show, and an app it b
   assert.deepEqual(inspected.steps.map((s) => [s.tool, s.app, s.outcome]), [["inspect_app", "ledger", "ok"]], "what the agent reads is a step too");
 });
 
-test("rows of one call that the asker may not make are each put to the forge as an ask", async () => {
+test("rows of one call that the user may not make are each put to the forge as a request", async () => {
   const tried = await run(bob, { text: 'Add these: "Sweep", "Mop"' });
-  const asks = Object.entries((await read(ada, "Forge", "home")).fields.asks).filter(([, a]) => a.turn !== "" && ["Sweep", "Mop"].includes(JSON.parse(a.input).title));
-  assert.deepEqual(asks.map(([, a]) => [a.by, a.app, a.thing, a.move_name, a.state, JSON.parse(a.input).title]).sort(), [["p-bob", "chores", "Chore", "add", "Waiting", "Mop"], ["p-bob", "chores", "Chore", "add", "Waiting", "Sweep"]]);
-  assert.deepEqual(tried.steps.filter((s) => s.outcome === "refused").map((s) => s.ask).sort(), asks.map(([id]) => id).sort(), "and each refused step says which ask it became");
+  const requests = Object.entries((await read(ada, "Forge", "home")).fields.requests).filter(([, a]) => a.turn !== "" && ["Sweep", "Mop"].includes(JSON.parse(a.input).title));
+  assert.deepEqual(requests.map(([, a]) => [a.by, a.app, a.thing, a.move_name, a.state, JSON.parse(a.input).title]).sort(), [["p-bob", "chores", "Chore", "add", "Waiting", "Mop"], ["p-bob", "chores", "Chore", "add", "Waiting", "Sweep"]]);
+  assert.deepEqual(tried.steps.filter((s) => s.outcome === "refused").map((s) => s.ask).sort(), requests.map(([id]) => id).sort(), "and each refused step says which request it became");
   const mine = await run(ada, { text: 'Add these: "Dust", "Air"' });
   assert.ok(mine.steps.every((s) => s.outcome === "ok"), "somebody who may make them just makes them");
 });
@@ -418,15 +418,15 @@ test("a run that is held to some moves makes those and no other", async () => {
   const runner = asRunner();
   const held = async (text, moves) => {
     const id = code();
-    assert.equal((await move(runner, "Run", id, "ask_for", { asker: "p-ada", forge: "home", app: "chores", thread: "held", wide: true, text, brief: "", only: ["chores"], moves })).http, 200);
+    assert.equal((await move(runner, "Run", id, "start_for", { user: "p-ada", forge: "home", app: "chores", thread: "held", wide: true, text, brief: "", only: ["chores"], moves })).http, 200);
     return until("the run's end", async () => { const now = await read(ada, "Run", id); return now.fields?.status === "Done" || now.fields?.status === "Failed" ? now.fields : null; });
   };
-  assert.equal((await held('Add "Held to finish"', ["chores/Chore.finish"])).steps[0].outcome, "refused", "a move that is not among them is refused, though its asker may make it");
+  assert.equal((await held('Add "Held to finish"', ["chores/Chore.finish"])).steps[0].outcome, "refused", "a move that is not among them is refused, though its user may make it");
   assert.equal((await held('Add "Held to add"', ["chores/Chore.add"])).steps[0].outcome, "ok");
   assert.equal((await held('Add "Held to every move"', ["chores/Chore.*"])).steps[0].outcome, "ok");
 });
 
-test("of the connections there are, the one that pays is the asker's own or the one lent to their forge", () => {
+test("of the connections there are, the one that pays is the user's own or the one lent to their forge", () => {
   const c = (id, owner, more = {}) => ({ id, fields: { status: "Live", forge: "f", owner, lent: false, created: 1, ...more } });
   const forge = (fields) => ({ id: "f", fields: { connection: "", prefers: {}, ...fields } });
   assert.equal(pick([c("a", "ada")], forge({}), "bob"), null);
@@ -458,9 +458,9 @@ test("an app is called what its forge says, else its name in words", () => {
 });
 
 test("a job that has ended on a machine wakes the run that asked for it, in its own forge, and jobs with one id in two forges are two", async () => {
-  const over = { status: "Done", asker: "p-ada", app: "chores", thread: "t", brief: "", wide: true, reply: "" };
+  const over = { status: "Done", user: "p-ada", app: "chores", thread: "t", brief: "", wide: true, reply: "" };
   const runs = { r1: { id: "r1", fields: { ...over, forge: "home" } }, r2: { id: "r2", fields: { ...over, forge: "cabin" } } };
-  const job = (turn) => ({ id: "j", fields: { status: "Done", kind: "Exec", what: "ls", exit: 0, asker: "p-ada", agent: "chores-agent", turn, ended: Date.now() } });
+  const job = (turn) => ({ id: "j", fields: { status: "Done", kind: "Exec", what: "ls", exit: 0, requester: "p-ada", agent: "chores-agent", turn, ended: Date.now() } });
   // The third forge's job names a run of the first.
   const jobs = { home: job("r1"), cabin: job("r2"), barn: job("r1") };
   const woken = [], stop = new AbortController();
@@ -515,20 +515,20 @@ async function put(who, record, input, bytes, app = SYSTEM) {
   assert.equal(answer.status, 200);
   return id;
 }
-/** Attach a file to what somebody is about to ask from Chores, and answer with what the run says of it. */
+/** Attach a file to what somebody is about to send from Chores, and answer with what the run says of it. */
 async function attach(who, name, bytes, kind = "text/plain") {
   return { app: "", thing: "", id: await put(who, "Attachment", { forge: "home", app: "chores", name, kind }, bytes), name, kind, size: bytes.length };
 }
 const attachmentAs = async (who, { id }) => { const answer = await fetch(`${stack.url.node}${OWN_AT_NODE}/Attachment('${id}')/$value`, { headers: { Authorization: `Bearer ${who.own}` } }); return answer.ok ? answer.text() : null; };
 
-test("a model is handed the files that came with a question, and reads them again later in that conversation and in no other", async () => {
+test("a model is handed the files that came with a message, and reads them again later in that chat and in no other", async () => {
   const list = await attach(ada, "list.txt", Buffer.from("Buy a heron"));
   const picture = await attach(ada, "hall.png", aPng(), "image/png");
   const seen = await run(ada, { text: "What came with this?", thread: "with-files", files: [list, picture] });
   assert.match(seen.reply, /list\.txt: text, 11 bytes, \w+, "Buy a heron"/);
   assert.ok(seen.reply.includes(`hall.png: image, ${aPng().length} bytes, ${createHash("sha256").update(aPng()).digest("hex").slice(0, 12)}`));
 
-  assert.match((await run(ada, { text: "What did they ask?", thread: "with-files" })).reply, new RegExp(`attachment/${list.id}`), "the model is told what came with an earlier question");
+  assert.match((await run(ada, { text: "What did they ask?", thread: "with-files" })).reply, new RegExp(`attachment/${list.id}`), "the model is told what came with an earlier message");
   const again = await run(ada, { text: `Read the file attachment/${list.id}`, thread: "with-files" });
   assert.match(again.reply, /Buy a heron/);
   assert.deepEqual(again.steps.map((s) => [s.tool, s.outcome, s.said]), [["read_file", "ok", "list.txt"]]);
@@ -545,18 +545,18 @@ test("nobody hands a model a file that somebody else attached", async () => {
   assert.equal(await attachmentAs(bob, hers), null);
 });
 
-test("the files of a kept conversation are read by the people who read it, and by them only", async () => {
-  await move(ada, "Thread", "t-files", "open", { forge: "home", app: "chores" });
+test("the files of a kept chat are read by the people who read it, and by them only", async () => {
+  await move(ada, "Chat", "t-files", "open", { forge: "home", app: "chores" });
   const file = await attach(ada, "plan.txt", Buffer.from("Paint it green"));
   await run(ada, { text: "What came with this?", thread: "t-files", files: [file] });
   assert.equal(await attachmentAs(bob, file), null);
-  await move(ada, "Thread", "t-files", "share", { readers: [], askers: ["p-bob"] });
+  await move(ada, "Chat", "t-files", "share", { readers: [], users: ["p-bob"] });
   await until("Bob being let read the file", async () => (await attachmentAs(bob, file)) === "Paint it green");
   assert.match((await run(bob, { text: `Read the file attachment/${file.id}`, thread: "t-files", shared: true, wide: false })).reply, /Paint it green/);
   const his = await attach(bob, "answer.txt", Buffer.from("Rather blue"));
   await run(bob, { text: "What came with this?", thread: "t-files", shared: true, wide: false, files: [his] });
-  assert.equal(await attachmentAs(ada, his), "Rather blue", "whoever keeps the conversation reads what is attached in it");
-  await move(ada, "Thread", "t-files", "share", { readers: [], askers: [] });
+  assert.equal(await attachmentAs(ada, his), "Rather blue", "whoever keeps the chat reads what is attached in it");
+  await move(ada, "Chat", "t-files", "share", { readers: [], users: [] });
   await until("Bob being let read it no more", async () => (await attachmentAs(bob, file)) === null);
 });
 

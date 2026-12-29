@@ -141,9 +141,38 @@ pub fn is_asker(self, ctx: temper.Context) -> bool { Some(self.asked_by) == ctx.
 The page cannot ask about such a move with `molten.can` before there is a record, so it reads the record: Tasks
 offers the box to reword where the role may anyway, or `added_by` is the viewer.
 
+### What the node refuses, and what it only says
+
+Some things that read well do nothing in this language, and the node refuses a source that has one, with its line
+and column:
+
+- **A function on `mut self` without `@temper.action`.** It would be no move. A helper takes `self` and only reads.
+- **`"${x}"` or `"$x"` in a text, for a name the move knows.** A text is kept as it is written. `format("Pay {}?",
+  [payee])` puts texts together, and `as_text(n)` makes one of a number. A move knows a person by id and not by
+  name, so a line with a name in it is put together in the page.
+- **A timer's wait that is worked out where it is armed.** It is written out (`temper.arm_timer("late", days(2))`),
+  or a field of the record gives it in milliseconds: `@temper.timer(name: "late", action: "lapse",
+  wait_from_record: "self.wait")` above the struct, and `temper.arm_timer("late")` in the move, as
+  `apps/automations` does.
+- **A new version that takes a case out of an enum that records hold, renames it or puts one before it.** New
+  cases go after the last.
+
+Two things it takes without a word, and they do not do what they say in other languages:
+
+- **A call on a line of its own.** `self.log.push(line)` changes nothing. A record changes only by `self.field =
+  ...`: `self.log = self.log.append(line)`, `.add(x)` for a set, `.put(k, v)` for a map.
+- **A field that is read after it was set in the same move.** It reads as it was before the move. Hold a value
+  that two fields need in a `let` first.
+
+A move that no statement permits is taken, and nobody can make it. The answer to the deploy names it under
+`advisories`. An agent of Molten's is told so in the same turn, and if it leaves one, its answer ends by saying so.
+
+`ctx.agent_name()` is the name of the agent that makes a move, and `""` for a person: for a record that should say
+which it was.
+
 Check the source before it goes anywhere: `.molten/kernel/<commit>/bin/temper-blood admit apps/tasks/tasks.blood`
 prints the policy, the walk from status to status, and what was not reached. "Advisories: None" is what to aim
-for. A move whose conditions weigh several inputs has more mixes of values than are tried, which is one reason
+for, though the moves that nobody may make are named only by a deploy. A move whose conditions weigh several inputs has more mixes of values than are tried, which is one reason
 a chore's plan is three small moves (`plan`, `repeat`, `share`) and not one with everything in it; a record that
 can count on without end, as a chore that comes back does, says that the walk stopped early, and that is all it
 says. A guard on a list is reached when two distinct texts get past it (Polls refuses a blank answer and the same

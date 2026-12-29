@@ -117,6 +117,23 @@ export function plainly(raw, title = "") {
 /** Whether what came as a model's answer is an agent program's own error and no answer at all. */
 const noAnswer = (text) => /^\s*(?:API Error\b|Error: \d{3}\b|\{\s*"type"\s*:\s*"error")/i.test(text);
 
+/**
+ * What the node advises about a version it took, out of the answer to `construct_app` or `evolve_app`: `nobody`, the
+ * moves that no statement permits anybody as `[record, move]`, and `other`, what else is worth a look. That its
+ * walk stopped at a limit is no fault of the source and is left out.
+ */
+export function advised(answer) {
+  let all = [];
+  try { all = JSON.parse(answer).proof.advisories ?? []; } catch { /* an answer without them */ }
+  const nobody = [], other = [];
+  for (const said of all) {
+    const unlet = said.match(/^(\w+): no policy statement permits the move `(\w+)`/);
+    if (unlet) nobody.push([unlet[1], unlet[2]]);
+    else if (!/the walk stopped|more mixes of input values/.test(said)) other.push(said);
+  }
+  return { nobody, other };
+}
+
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const short = (text, most) => (text.length > most ? `${text.slice(0, most - 1)}…` : text);
 
@@ -304,10 +321,15 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
       await ctx.arrived(makes);
     }
     if (makes) ctx.apps.add(makes);
-    // The node admits a move that no statement lets anybody make. Nothing says so until a page tries it.
+    // The node admits some things that a person would call unfinished, and says so only deep in its answer.
     if (name === "construct_app" || name === "evolve_app") {
-      const nobody = unpermitted(typeof args.temper === "string" ? args.temper : args.temper?.spec);
-      if (nobody.length > 0) result.content.push({ type: "text", text: `This is deployed, but no statement lets anybody make ${nobody.map((move) => `\`${move}\``).join(", ")}, so every try is refused. Evolve the app with each in a \`moves [...]\` list: of the roles of the people whose page makes it, of \`automaton\` when the app itself makes it, of \`role(courier)\` when it hears a request's outcome.` });
+      const { nobody, other } = advised(words);
+      ctx.unlet.set(makes || about, nobody);
+      const told = [
+        nobody.length > 0 ? `This is deployed and not finished: no statement lets anybody make ${nobody.map(([record, move]) => `\`${move}\` on a ${record}`).join(", or ")}, so every try is refused. Evolve the app now, with each in a \`moves [...]\` list: of every role whose people make it from the page, of \`automaton\` when the app itself makes it, of \`role(courier)\` when it hears a request's outcome. A move that nobody needs you take out of the source.` : "",
+        other.length > 0 ? `The check of this version also says: ${other.join(" ")} If people do need that and cannot get there, evolve the app. If they can, leave it.` : "",
+      ].filter(Boolean).join("\n");
+      if (told) result.content.push({ type: "text", text: told });
       const unheard = deaf(typeof args.temper === "string" ? args.temper : args.temper?.spec);
       if (unheard.length > 0) result.content.push({ type: "text", text: `This is deployed, but ${unheard.map((move) => `\`${move}\``).join(", ")} will never hear a request's outcome: the courier makes it, which is no answer to an effect, so its \`ctx.by_effect_answer()\` check refuses it. Evolve the app with that check taken out of that move.` });
     }
@@ -323,14 +345,6 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
     if (typeof source !== "string") return [];
     const heard = [...source.matchAll(/@temper\.statement\("permit role\(courier\)[^"]*\bmoves\s*\[([^\]]*)\]/g)].flatMap((m) => m[1].split(",").map((move) => move.trim()));
     return [...new Set(heard)].filter((move) => new RegExp(`\\bfn\\s+${move}\\s*\\((?:(?!@temper\\.)[^])*?by_effect_answer`).test(source));
-  }
-
-  /** The moves of a source that none of its statements permits. Empty when it cannot be told. */
-  function unpermitted(source) {
-    if (typeof source !== "string" || /moves\s*\*|@temper\.permit\(/.test(source)) return [];
-    const let_ = new Set([...source.matchAll(/@temper\.statement\("permit[^"]*\bmoves\s*\[([^\]]*)\]/g)].flatMap((m) => m[1].split(",").map((move) => move.trim())));
-    const moves = [...source.matchAll(/@temper\.action\s+pub\s+fn\s+(\w+)/g)].map((m) => m[1]);
-    return let_.size === 0 ? [] : [...new Set(moves.filter((move) => !let_.has(move)))];
   }
 
   /** For whoever works on what agents are told (`e2e/guide-check.mjs`): a source the node refused, and why. */
@@ -439,6 +453,7 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
         /** The app was deleted at the node, so it leaves the forge. */
         lost: async (name) => {
           ctx.apps.delete(name);
+          ctx.unlet.delete(name);
           for (let tries = 0; tries < 40; tries++) {
             const now = (await molten("GET", at)).fields;
             if (!now.apps.includes(name)) return;
@@ -455,6 +470,10 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
         begun: new Set(),
         /** Those of them that the node has made an app of since. */
         built: new Set(),
+        /** App -> the moves of its version of now that nobody may make (`advised`), for the apps this run built or changed. */
+        unlet: new Map(),
+        /** What the agent left unfinished, for the person: "" if nothing. It stands in the run's answer, so the next turn knows of it too. */
+        left: () => [...ctx.unlet].filter(([, moves]) => moves.length > 0).map(([name, moves]) => `Not finished in ${ctx.title(name)}: its rules let nobody do ${moves.map(([record, move]) => `"${move.replaceAll("_", " ")}" on a ${worded(record)}`).join(" or ")}. Ask me to mend that.`).join("\n"),
         tokens: new Map(),
         note: (step) => { notes = notes.then(() => move(id, "note", step)).catch((error) => log(`run ${id}: a step was not noted: ${error.message}`)); },
         begin: async (name) => {
@@ -605,7 +624,8 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
       // A run that used up its turns stopped in the middle of its work, and what it last wrote is no answer.
       if (result.stopReason === "max_turn_requests") throw fail("max_turn_requests", "The agent used up its turns before it was finished. What it did so far stays done. Ask it to go on.");
       const cut = result.stopReason === "max_tokens" ? "\n\n(The answer was cut short: the model reached its limit.)" : "";
-      await move(id, "finish", { reply: short((said || "Done.") + cut, 32000), tokens_in: usage.in, tokens_out: usage.out });
+      const left = ctx.left();
+      await move(id, "finish", { reply: short((said || "Done.") + cut, 31000) + (left && `\n\n${short(left, 900)}`), tokens_in: usage.in, tokens_out: usage.out });
       if (usage.in + usage.out > 0) await molten("POST", `${at}/App.tally`, { app, tokens: usage.in + usage.out }).catch((error) => log(`run ${id}: its tokens were not counted: ${error.message}`));
     } catch (error) {
       await notes;
@@ -615,7 +635,8 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
       if (!stopped) {
         // A run that was never taken up is taken up to be ended.
         if (!started) await move(id, "start", { connection: "", model: "", payer: "" }).catch(() => {});
-        await move(id, "abandon", { why: short(why || "The agent failed.", 400) }).catch(() => {});
+        const left = ctx?.left() ?? "";
+        await move(id, "abandon", { why: short([why || "The agent failed.", left].filter(Boolean).join(" "), 400) }).catch(() => {});
       }
     } finally {
       live.delete(id);

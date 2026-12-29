@@ -1,7 +1,7 @@
 // Whether real models get Molten's primitives right from what they are told (`runner/guide.md`,
 // `runner/building.md`, the sentences about apps in `runner/runner.mjs`): asking people through Requests,
-// decide on a page, a file kept as a blob, and an automation. It is not part of `mise run e2e`: it asks real
-// models, which costs money, and what they build is judged by using it, partly by hand.
+// decide on a page, a file kept as a blob, an automation, and what the language refuses. It is not part of
+// `mise run e2e`: it asks real models, which costs money, and what they build is judged by using it, partly by hand.
 //
 //   node e2e/guide-check.mjs up                        a stack on MOLTEN_PORT (18030) until it is stopped, with
 //                                                      Ada as its owner. Start it anew for each round: the name
@@ -23,11 +23,13 @@
 //   node e2e/guide-check.mjs prefer <forge> <model>    which connection answers Ada there, decide calls included
 //
 // `<model>` is `haiku` (anthropic/claude-haiku-4.5 through OpenRouter, a model by API) or `claude` (Claude Code
-// wrapped, on this machine's own sign-in). `<case>` is one of CASES below. A forge is named after its case and
-// model, as in `reqh`. MOLTEN_AS makes a request as somebody else than Ada: `p-bo` is Bo, a participant.
+// wrapped, on this machine's own sign-in, with the model that MOLTEN_GUIDE_CLAUDE names, if it is set). `<case>`
+// is one of CASES below. A forge is named after its case and model, as in `reqh`. MOLTEN_AS makes a request as
+// somebody else than Ada: `p-bo` is Bo, a participant.
 //
 // MOLTEN_GUIDE_CHECK is the check's folder (the data, what was built, pictures), `molten-guide-check` under the
-// temporary folder if not given. The OpenRouter key is read from the file MOLTEN_OPENROUTER_ENV names
+// temporary folder if not given. Only the connection of the model that is asked is made, so `claude` calls no
+// provider by API. For `haiku` the OpenRouter key is read from the file MOLTEN_OPENROUTER_ENV names
 // (~/.config/codemap/openrouter.env if not given), sealed into the connection, and written nowhere.
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -53,12 +55,14 @@ export const CASES = {
   requests: "Make me a bills app. Anyone can add a bill with who it's for and how much, but before a bill is paid somebody else in the house has to approve it.",
   decide: "I'd like a suggestions box for the house. When someone drops in a suggestion it should work out by itself whether it's urgent or not and mark it.",
   file: "Build a recipes app where each recipe has a name, what goes in it, and a photo of the dish that we can upload.",
+  // What tempts to put texts together in a move, to share a helper that changes the record, and to work out a timer's wait.
+  loans: "Make an app for lending our things to each other. You say what you borrow and for how many days, and once those days are over it should turn overdue by itself. Bringing it back or borrowing it for some days longer should be easy. And each thing keeps a history, with a line for everything that happened to it, like 'borrowed for 3 days' or 'brought back, a scratch on the lid'.",
   automation: "Make a simple chores list, and have it add a 'water the plants' chore every morning at 8 by itself.",
 };
 
 const CONNECTIONS = {
   haiku: { title: "Haiku by OpenRouter", native: { api: "openai-completions", baseUrl: "https://openrouter.ai/api/v1", model: "anthropic/claude-haiku-4.5" } },
-  claude: { title: "Claude Code", kind: "claude-code" },
+  claude: { title: "Claude Code", kind: "claude-code", settings: process.env.MOLTEN_GUIDE_CLAUDE ? { model: process.env.MOLTEN_GUIDE_CLAUDE } : {} },
 };
 const connectionOf = (model) => CONNECTIONS[model] ?? (() => { throw new Error(`a model is one of: ${Object.keys(CONNECTIONS).join(", ")}`); })();
 
@@ -126,11 +130,9 @@ async function up() {
   }
 }
 
-/** A forge of Ada's with Bo in it, the apps of the catalog, and both connections. Nothing if it is there. */
+/** A forge of Ada's with Bo in it and the apps of the catalog. Nothing if it is there. */
 async function found(forge) {
   if ((await read("Forge", forge)).http === 200) return;
-  const key = readFileSync(process.env.MOLTEN_OPENROUTER_ENV ?? join(homedir(), ".config/codemap/openrouter.env"), "utf8").match(/^\s*(?:export\s+)?[A-Z_]*KEY[A-Z_]*\s*=\s*["']?([^"'\s]+)/m)?.[1];
-  if (!key) throw new Error("there is no OpenRouter key in that file");
   fine(await move("Forge", forge, "found", { title: "Home", name: "Ada" }), "the forge");
   const secret = code();
   fine(await move("Forge", forge, "invite", { code: secret, role: "participant" }), "the invite");
@@ -143,17 +145,25 @@ async function found(forge) {
     await until(`${template} in ${forge}`, async () => (await api("GET", `${template}_${forge}/surfaces`)).http === 200, 90_000);
   }
   await until(`the Agent app in ${forge}`, async () => (await api("GET", `agent_${forge}/surfaces`)).http === 200, 90_000);
-  const service = await until("the runner saying what it offers", async () => (await read("Service", "runner")).fields?.sealing_key && (await read("Service", "runner")).fields);
-  for (const [model, { title, native, kind }] of Object.entries(CONNECTIONS)) {
-    const id = `k-${model}-${forge}`;
-    if (native) fine(await move("Connection", id, "add", { forge, title, settings: JSON.stringify(native), sealed: await seal(JSON.parse(service.sealing_key), key, id) }), `the connection ${title}`);
-    else fine(await move("Connection", id, "add_on_host", { forge, kind, title, settings: "{}", sealed: "" }), `the connection ${title}`);
-    const checked = await until(`the runner trying ${title}`, async () => (await read("Connection", id)).fields?.checked, 120_000);
-    if (!JSON.parse(checked).ok) throw new Error(`${title} does not work: ${JSON.parse(checked).reason}`);
-  }
 }
 
-const prefer = async (forge, model) => fine(await move("Forge", forge, "prefer", { connection: `k-${connectionOf(model) && model}-${forge}` }), "the preference");
+/** Ada's connection for a model in a forge, made and tried if it is not there. A provider's key is read only for one that has one. */
+async function connected(forge, model) {
+  const { title, native, kind, settings } = connectionOf(model);
+  const id = `k-${model}-${forge}`;
+  if ((await read("Connection", id)).http === 200) return id;
+  const service = await until("the runner saying what it offers", async () => (await read("Service", "runner")).fields?.sealing_key && (await read("Service", "runner")).fields);
+  if (native) {
+    const key = readFileSync(process.env.MOLTEN_OPENROUTER_ENV ?? join(homedir(), ".config/codemap/openrouter.env"), "utf8").match(/^\s*(?:export\s+)?[A-Z_]*KEY[A-Z_]*\s*=\s*["']?([^"'\s]+)/m)?.[1];
+    if (!key) throw new Error("there is no OpenRouter key in that file");
+    fine(await move("Connection", id, "add", { forge, title, settings: JSON.stringify(native), sealed: await seal(JSON.parse(service.sealing_key), key, id) }), `the connection ${title}`);
+  } else fine(await move("Connection", id, "add_on_host", { forge, kind, title, settings: JSON.stringify(settings), sealed: "" }), `the connection ${title}`);
+  const checked = await until(`the runner trying ${title}`, async () => (await read("Connection", id)).fields?.checked, 120_000);
+  if (!JSON.parse(checked).ok) throw new Error(`${title} does not work: ${JSON.parse(checked).reason}`);
+  return id;
+}
+
+const prefer = async (forge, model) => fine(await move("Forge", forge, "prefer", { connection: await connected(forge, model) }), "the preference");
 
 /** What an app's own page tells the model besides the guide: the Agent app's, read from its page. */
 function agentBrief() {

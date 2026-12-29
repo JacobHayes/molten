@@ -1,7 +1,7 @@
 // A recipe with a picture: fill what the form asks, attach a small picture where the page takes one (in the form,
 // or once the recipe is there and opened), and say which pictures the page then shows and what the record keeps.
 // A picture that came back has a width. `args[0]` is the type of the app's record, `Recipe` if not given.
-const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAFUlEQVR4nGP8z4AdMOEQHzoSAEQuAQ/rKQ3LAAAAAElFTkSuQmCC", "base64");
+const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAFklEQVR42mM4UaFBEmIY1TCqYfhqAAADaGgQ4a3ZQQAAAABJRU5ErkJggg==", "base64");
 export default async ({ frame, sleep, all, app, args }) => {
   const fields = frame.locator('input:not([type=file]):not([type=hidden]):not([type=checkbox]), textarea');
   const file = frame.locator('input[type=file]');

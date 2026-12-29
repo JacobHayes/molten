@@ -5,7 +5,8 @@
 //
 //   node e2e/guide-check.mjs up                        a stack on MOLTEN_PORT (18030) until it is stopped, with
 //                                                      Ada as its owner. Start it anew for each round: the name
-//                                                      of an app that was built is taken for good
+//                                                      of an app that was built is taken for good. `up again` goes
+//                                                      on with what the last one kept
 //   node e2e/guide-check.mjs ask <model> <case|text> [forge]
 //                                                      ask as Ada in a forge of the run's own (Agent, Requests,
 //                                                      Files, Automations, Triage, and Bo as a second person) and
@@ -20,11 +21,13 @@
 //                                                      that uses the page: `e2e/fixtures/guide-check/` has some
 //   node e2e/guide-check.mjs api <GET|POST> <path> [json]   one request to the node, under /automatons/
 //   node e2e/guide-check.mjs records <app> <Record>    every record of a type
-//   node e2e/guide-check.mjs prefer <forge> <model>    which connection answers Ada there, decide calls included
+//   node e2e/guide-check.mjs prefer <forge> <model>    which connection answers Ada there, decide calls included:
+//                                                      `standin` tries what was built with decide and asks no model
 //
 // `<model>` is `haiku` (anthropic/claude-haiku-4.5 through OpenRouter, a model by API) or `claude` (Claude Code
-// wrapped, on this machine's own sign-in, with the model that MOLTEN_GUIDE_CLAUDE names, if it is set). `<case>`
-// is one of CASES below. A forge is named after its case and model, as in `reqh`. MOLTEN_AS makes a request as
+// wrapped, on this machine's own sign-in, with the model that MOLTEN_GUIDE_CLAUDE names, if it is set). `standin`
+// is no model but `decide-standin.mjs`, on the port after the stack's four or MOLTEN_GUIDE_STANDIN, for `prefer`
+// alone. `<case>` is one of CASES below. A forge is named after its case and model, as in `reqh`. MOLTEN_AS makes a request as
 // somebody else than Ada: `p-bo` is Bo, a participant.
 //
 // MOLTEN_GUIDE_CHECK is the check's folder (the data, what was built, pictures), `molten-guide-check` under the
@@ -39,13 +42,17 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { seal } from "../runner/sealing.mjs";
 import { SYSTEM, startStack } from "../scripts/dev.mjs";
+import { standIn } from "./decide-standin.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const dir = resolve(process.env.MOLTEN_GUIDE_CHECK ?? join(tmpdir(), "molten-guide-check"));
 const dataDir = join(dir, "data");
 const port = Number(process.env.MOLTEN_PORT ?? 18030);
+const standInPort = Number(process.env.MOLTEN_GUIDE_STANDIN ?? port + 4);
 const url = { gateway: `http://127.0.0.1:${port}`, node: `http://127.0.0.1:${port + 1}` };
 const ADA = "p-ada";
+/** Where Ada is, for the page's clock and what the agent is told of it. */
+const ZONE = "Europe/Berlin";
 const TEMPLATES = ["requests", "files", "automations", "triage"];
 const code = () => randomBytes(12).toString("hex");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -62,6 +69,7 @@ export const CASES = {
 
 const CONNECTIONS = {
   haiku: { title: "Haiku by OpenRouter", native: { api: "openai-completions", baseUrl: "https://openrouter.ai/api/v1", model: "anthropic/claude-haiku-4.5" } },
+  standin: { title: "Stand-in", native: { api: "openai-completions", baseUrl: `http://127.0.0.1:${standInPort}/v1`, model: "stand-in-chat", decide: "openrouter" }, key: "a-key-for-the-stand-in" },
   claude: { title: "Claude Code", kind: "claude-code", settings: process.env.MOLTEN_GUIDE_CLAUDE ? { model: process.env.MOLTEN_GUIDE_CLAUDE } : {} },
 };
 const connectionOf = (model) => CONNECTIONS[model] ?? (() => { throw new Error(`a model is one of: ${Object.keys(CONNECTIONS).join(", ")}`); })();
@@ -108,20 +116,25 @@ async function all(app, record) {
   return rows;
 }
 
-async function up() {
-  for (let p = port; p < port + 4; p++) if (await fetch(`http://127.0.0.1:${p}/`).then(() => true, () => false)) throw new Error(`something listens on 127.0.0.1:${p} already`);
-  rmSync(dir, { recursive: true, force: true });
+async function up(again) {
+  for (const p of [port, port + 1, port + 2, port + 3, standInPort]) if (await fetch(`http://127.0.0.1:${p}/`).then(() => true, () => false)) throw new Error(`something listens on 127.0.0.1:${p} already`);
+  if (!again) rmSync(dir, { recursive: true, force: true });
   mkdirSync(join(dir, "tmp"), { recursive: true });
   // The wrapped agent starts each run in a folder of its own under the temporary folder: the check's own.
   process.env.TMPDIR = join(dir, "tmp");
   // Every source the node refuses an agent is kept, with why: that is what the guide is mended from.
   process.env.MOLTEN_RUNNER_REFUSED = join(dir, "refused");
+  // The stand-in is on this machine, which a connection may name only where that is switched on.
+  process.env.MOLTEN_ALLOW_LOCAL_PROVIDERS = "1";
+  const provider = await standIn(standInPort);
   const stack = await startStack({ dataDir, port, tender: { every: 1000 } });
   let stopping = null;
-  for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => { stopping ??= stack.stop().then(() => process.exit(0)); });
+  for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => { stopping ??= Promise.all([stack.stop(), provider.stop()]).then(() => process.exit(0)); });
   try {
-    fine(await move("Install", "main", "claim", { setup_code: new URL(stack.ownerLink).hash.split("=")[1] }), "the claim");
-    await until("the owner's grant", async () => (await move("Forge", "first", "found", { title: "First", name: "Ada" })).http === 200);
+    if (!again) {
+      fine(await move("Install", "main", "claim", { setup_code: new URL(stack.ownerLink).hash.split("=")[1] }), "the claim");
+      await until("the owner's grant", async () => (await move("Forge", "first", "found", { title: "First", name: "Ada" })).http === 200);
+    }
     console.log(`up: ${url.gateway}/apps/molten/ui/   the node is at ${url.node}   pid ${process.pid}`);
   } catch (error) {
     console.error(error);
@@ -149,12 +162,12 @@ async function found(forge) {
 
 /** Ada's connection for a model in a forge, made and tried if it is not there. A provider's key is read only for one that has one. */
 async function connected(forge, model) {
-  const { title, native, kind, settings } = connectionOf(model);
+  const { title, native, kind, settings, key: given } = connectionOf(model);
   const id = `k-${model}-${forge}`;
   if ((await read("Connection", id)).http === 200) return id;
   const service = await until("the runner saying what it offers", async () => (await read("Service", "runner")).fields?.sealing_key && (await read("Service", "runner")).fields);
   if (native) {
-    const key = readFileSync(process.env.MOLTEN_OPENROUTER_ENV ?? join(homedir(), ".config/codemap/openrouter.env"), "utf8").match(/^\s*(?:export\s+)?[A-Z_]*KEY[A-Z_]*\s*=\s*["']?([^"'\s]+)/m)?.[1];
+    const key = given ?? readFileSync(process.env.MOLTEN_OPENROUTER_ENV ?? join(homedir(), ".config/codemap/openrouter.env"), "utf8").match(/^\s*(?:export\s+)?[A-Z_]*KEY[A-Z_]*\s*=\s*["']?([^"'\s]+)/m)?.[1];
     if (!key) throw new Error("there is no OpenRouter key in that file");
     fine(await move("Connection", id, "add", { forge, title, settings: JSON.stringify(native), sealed: await seal(JSON.parse(service.sealing_key), key, id) }), `the connection ${title}`);
   } else fine(await move("Connection", id, "add_on_host", { forge, kind, title, settings: JSON.stringify(settings), sealed: "" }), `the connection ${title}`);
@@ -165,11 +178,14 @@ async function connected(forge, model) {
 
 const prefer = async (forge, model) => fine(await move("Forge", forge, "prefer", { connection: await connected(forge, model) }), "the preference");
 
-/** What an app's own page tells the model besides the guide: the Agent app's, read from its page. */
+/** What an app's own page tells the model besides the guide: the Agent app's, read from its page, with the clock of a person in Berlin. */
 function agentBrief() {
-  const said = readFileSync(join(root, "apps/agent/page.html"), "utf8").match(/const BRIEF = (\[[\s\S]*?\]\.join\("\\n"\));/)?.[1];
-  if (!said) throw new Error("the Agent app's page no longer says its brief as `const BRIEF = [...]`");
-  return `${new Function(`return ${said}`)()}\n\nThe person is on the forge's home screen, which lists its apps and their widgets.`;
+  const page = readFileSync(join(root, "apps/agent/page.html"), "utf8");
+  const said = page.match(/const BRIEF = (\[[\s\S]*?\]\.join\("\\n"\));/)?.[1];
+  const clock = page.match(/ {2}function clock\(\) \{[\s\S]*?\n {2}\}/)?.[0];
+  if (!said || !clock) throw new Error("the Agent app's page no longer says its brief as `const BRIEF = [...]` and `function clock() {...}`");
+  process.env.TZ = ZONE;
+  return `${new Function(`return ${said}`)()}\n\n${new Function(`${clock}\nreturn clock()`)()}\n\nThe person is on the forge's home screen, which lists its apps and their widgets.`;
 }
 
 /** Write what an app is to the check's folder: its source and each of its pages. */
@@ -221,7 +237,7 @@ async function look(forge, app, script, ...args) {
   const browser = await chromium.launch();
   const said = [];
   try {
-    const context = await browser.newContext({ viewport: { width: 1180, height: 900 }, timezoneId: "Europe/Berlin" });
+    const context = await browser.newContext({ viewport: { width: 1180, height: 900 }, timezoneId: ZONE });
     const page = await context.newPage();
     page.on("pageerror", (error) => said.push(`threw: ${error.message}`));
     page.on("console", (message) => { if (message.type() === "error") said.push(`error: ${message.text()}`); });
@@ -250,7 +266,7 @@ async function look(forge, app, script, ...args) {
 
 const [command, ...args] = process.argv.slice(2);
 if (command !== "up" && !existsSync(join(dataDir, "gateway.key"))) throw new Error(`no check is up under ${dir}: start one with \`node e2e/guide-check.mjs up\``);
-if (command === "up") await up();
+if (command === "up") await up(args[0] === "again");
 else if (command === "ask") console.log(await ask(args[0], args[1], args[2]));
 else if (command === "round") await Promise.all((args.length > 1 ? args.slice(1) : Object.keys(CASES)).map((what) => ask(args[0], what).then((said) => console.log(`==== ${what}\n${said}`), (error) => console.log(`==== ${what}\n${error.stack}`))));
 else if (command === "look") await look(...args);

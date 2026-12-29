@@ -1,0 +1,39 @@
+# The app that Molten's screens are shown in (docs/client.md). It is built to see that it does, and kept nowhere. By
+# itself, since only what is named here changes it and a Mac to build it on can be long in coming.
+name: Client
+on:
+  push:
+    branches: [main]
+    paths: ["client/**", "shell/icon.svg", ".github/workflows/client.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: client-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  client:
+    strategy:
+      fail-fast: false
+      matrix:
+        on: [ubuntu-24.04, macos-15]
+    name: client (${{ matrix.on }})
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 45
+    defaults:
+      run: { working-directory: client }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            client/target
+          key: client-${{ matrix.on }}-${{ hashFiles('client/Cargo.lock') }}
+      - uses: jdx/mise-action@52c224d3fd1306f28093070a2459b5ad26d3fcf7 # v5.8.0
+        with: { install_args: node }
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends libwebkit2gtk-4.1-dev librsvg2-dev libxdo-dev
+      - run: npm ci --silent && npm run icons --silent
+      - run: cargo fmt --check && cargo clippy --all-targets --locked -- -D warnings && cargo test --locked
+      - run: npm run tauri --silent -- build

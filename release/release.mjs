@@ -164,5 +164,5 @@ writeFileSync(join(kept, `${tag}.md`), notes());
 say(`${tag} is in ${out}: ${[...assets, "SHA256SUMS"].join(", ")}`);
 say(`what it says of itself is in ${join(kept, `${tag}.md`)}`);
 if (said.publish) {
-  sh("gh", ["release", "create", tag, "--repo", REPOSITORY.replace("https://github.com/", ""), "--target", git("rev-parse", "HEAD"), "--title", `Molten ${version}`, "--notes-file", join(kept, `${tag}.md`), ...(version.includes("-") ? ["--prerelease"] : []), ...[...assets, "SHA256SUMS"].map((name) => join(out, name))], { stdio: "inherit" });
+  sh("gh", ["release", "create", tag, "--repo", REPOSITORY.replace("https://github.com/", ""), "--verify-tag", "--title", `Molten ${version}`, "--notes-file", join(kept, `${tag}.md`), ...(version.includes("-") ? ["--prerelease"] : []), ...[...assets, "SHA256SUMS"].map((name) => join(out, name))], { stdio: "inherit" });
 } else say("nothing was published. `--publish` does");

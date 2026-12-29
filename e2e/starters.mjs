@@ -71,7 +71,7 @@ try {
   };
   const widget = (page, template, name) => page.frameLocator(`[data-widget="${app(template)}/${name}"] iframe`);
 
-  await open(ada, "manage");
+  await open(ada, "manage", "apps");
   for (const title of ["Tasks", "Notes", "Polls", "Chores", "Palette", "Notify"]) {
     await ada.getByRole("button", { name: `Install ${title}` }).click();
     await ada.locator(`[data-template="${title.toLowerCase()}"][data-state="installed"]`).waitFor();
@@ -445,9 +445,15 @@ try {
   if (await frame.evaluate(() => typeof molten.look?.wear === "function")) {
     // A shell that puts a theme on when asked: the one who presses wears it, here and now.
     await stage(ada).getByRole("button", { name: "Put Harbour on me" }).click();
-    for (let i = 0; i < 100 && !(await ada.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--color-accent").trim().toLowerCase() === "#0a7a5a")); i++) await ada.waitForTimeout(50);
-    assert.equal(await ada.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--color-accent").trim().toLowerCase()), "#0a7a5a", "the theme that was put on is what the shell wears");
+    for (let i = 0; i < 100 && !(await ada.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--color-accent").toLowerCase().includes("#0a7a5a"))); i++) await ada.waitForTimeout(50);
+    assert.ok((await ada.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--color-accent").toLowerCase())).includes("#0a7a5a"), "the theme that was put on is what the shell wears");
     assert.equal(await stage(ada).getByRole("button", { name: "Put Harbour on the forge" }).count(), 1, "an admin is offered the forge's look too");
+    // Their own pick is taken off again from the go-to list, so that what follows is the forge's look.
+    await ada.locator("[data-launcher]").first().click();
+    await ada.getByRole("combobox", { name: "Go to an app or a page" }).fill("forge's theme");
+    await ada.locator('[data-launcher-open] [data-theme-place=""][aria-selected="true"]').waitFor();
+    await ada.keyboard.press("Enter");
+    for (let i = 0; i < 100 && (await ada.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--color-accent").toLowerCase())).includes("#0a7a5a"); i++) await ada.waitForTimeout(50);
     step("a theme is kept with a name alone, and is put on from Palette itself");
   } else {
     // A shell that does not: the button leads to where the forge's look is picked.

@@ -321,6 +321,8 @@
           /** The owner says who else reads the thread and who of them may ask in it: ids of people of the forge. */
           share: (id, { readers = [], askers = [] } = {}) => transport.call("agent.invite", { id, readers, askers }),
           close: (id) => transport.call("agent.close", { id }),
+          /** The owner takes a closed thread up again: it is theirs alone, with what was said in it. */
+          reopen: (id) => transport.call("agent.reopen", { id }),
           /** This app's threads that the viewer keeps or was let into, now and on each change. */
           watch(draw) {
             const sub = `t${++count}`;

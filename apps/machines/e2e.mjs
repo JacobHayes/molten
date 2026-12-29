@@ -81,7 +81,7 @@ try {
   const forge = new URL(ada.url()).hash.split("/")[2];
   const name = `machines_${forge}`;
 
-  await open(ada, "manage");
+  await open(ada, "manage", "apps");
   await ada.locator('[data-template="machines"]').getByRole("button", { name: "Install Machines" }).click();
   await ada.locator('[data-template="machines"][data-state="installed"]').waitFor();
   await open(ada);

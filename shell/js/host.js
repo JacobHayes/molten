@@ -88,7 +88,8 @@ export function askState(ask, forge) {
   const answers = ask.answers && typeof ask.answers === "object" ? Object.keys(ask.answers) : [];
   const named = Array.isArray(ask.voters) ? ask.voters.map(String) : [];
   const least = Math.max(ROLES.indexOf(ask.role || "participant"), 1);
-  const of = named.length > 0 ? named : Object.keys(forge.members ?? {}).filter((id) => ROLES.indexOf(forge.members[id]) >= least && id !== ask.asker);
+  const gone = Array.isArray(ask.gone) ? ask.gone.map(String) : [];
+  const of = named.length > 0 ? named.filter((id) => !gone.includes(id) || answers.includes(id)) : Object.keys(forge.members ?? {}).filter((id) => ROLES.indexOf(forge.members[id]) >= least && id !== ask.asker);
   const waiting = ask.status === "Open" ? of.filter((id) => !answers.includes(id)) : [];
   return { status: String(ask.status ?? ""), outcome: String(ask.outcome ?? ""), answered: answers.length, asked: Math.max(of.length, answers.length + waiting.length), waiting };
 }
@@ -249,7 +250,7 @@ export class Host {
         const pays = connectionFor(connections, forge, me);
         // What the last try of the paying connection found, so a page can say that it does not answer.
         let checked = null;
-        try { const read = JSON.parse(pays?.fields.checked || "null"); if (read && typeof read === "object") checked = { ok: read.ok === true, model: typeof read.model === "string" ? read.model : null, ...(read.ok !== true && typeof read.plain === "string" && read.plain ? { why: read.plain.slice(0, 200) } : {}) }; } catch { /* not checked yet */ }
+        try { const read = JSON.parse(pays?.fields.checked || "null"); if (read && typeof read === "object") checked = { ok: read.ok === true, model: typeof read.model === "string" ? read.model : null, models: (Array.isArray(read.models) ? read.models : []).map((m) => (typeof m === "string" ? m : m?.id)).filter((m) => typeof m === "string").slice(0, 500), ...(read.ok !== true && typeof read.plain === "string" && read.plain ? { why: read.plain.slice(0, 200) } : {}) }; } catch { /* not checked yet */ }
         return { ...base, connected: !!pays, payer: me, title: pays?.fields.title ?? null, mine: pays?.fields.owner === me, running: !!service?.fields?.sealing_key, checked };
       };
       // Whether a run would find a model, said now and again whenever a connection, the forge or the runner
@@ -298,6 +299,10 @@ export class Host {
         "agent.close": async ({ id }) => {
           await thread(id);
           return this.#move(SYSTEM, { record: "Thread", id, name: "close", input: {}, key: MoltenBridge.randomId() });
+        },
+        "agent.reopen": async ({ id }) => {
+          await thread(id);
+          return this.#move(SYSTEM, { record: "Thread", id, name: "reopen", input: {}, key: MoltenBridge.randomId() });
         },
         "agent.status": ({ thread: id }) => status(id),
         // A run of this app in this forge is stopped. Whether this person may stop it is the node's to say.

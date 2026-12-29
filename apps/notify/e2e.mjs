@@ -33,7 +33,7 @@ try {
   await ada.getByRole("button", { name: "Set up" }).click();
   await ada.locator("main.home").waitFor();
 
-  await open(ada, "manage");
+  await open(ada, "manage", "apps");
   await ada.getByRole("button", { name: "Install Notify" }).click();
   await ada.locator('[data-template="notify"][data-state="installed"]').waitFor();
 
@@ -95,7 +95,7 @@ try {
   step("the app's call reaches the service with the key");
 
   await ada.goBack();
-  await open(ada, "manage");
+  await open(ada, "manage", "secrets");
   await row.and(ada.locator('[data-secret-state="set"]')).waitFor();
   await row.getByRole("button", { name: "Replace ntfy_token" }).click();
   assert.equal(await row.getByLabel("Where it may be sent").inputValue(), "https://ntfy.sh");

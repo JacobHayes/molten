@@ -46,7 +46,7 @@ try {
   await ada.locator(".person", { hasText: "Ada" }).waitFor();
   const forge = new URL(ada.url()).hash.split("/")[2];
   const at = `${stack.url.gateway}/apps/molten/ui/#/f/${forge}/triage_${forge}`;
-  await open(ada, "manage");
+  await open(ada, "manage", "apps");
   await ada.locator('[data-template="triage"]').getByRole("button", { name: "Install Triage" }).click();
   await ada.locator('[data-template="triage"][data-state="installed"]').waitFor();
   await open(ada, "settings");
@@ -104,7 +104,8 @@ try {
   await addNote("Can you pick up Sam from practice? Maybe today.");
   await judged(triage, "pick up Sam");
   await judged(theirs, "pick up Sam");
-  await Promise.all([note(triage, "pick up Sam").getByRole("button", { name: "Needs me" }).click(), note(theirs, "pick up Sam").getByRole("button", { name: "Can wait" }).tap()]);
+  // The two presses are at one moment: the second is not a tap, which would first scroll and may find the row redrawn.
+  await Promise.all([note(triage, "pick up Sam").getByRole("button", { name: "Needs me" }).dispatchEvent("click"), note(theirs, "pick up Sam").getByRole("button", { name: "Can wait" }).dispatchEvent("click")]);
   // Whoever of the two the node heard last is whose word stands, and both pages say the same of it.
   const called = note(triage, "pick up Sam").locator("[data-called-by]");
   const over = note(triage, "pick up Sam").locator("[data-over-by]");

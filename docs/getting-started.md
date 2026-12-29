@@ -50,7 +50,7 @@ three consequences worth knowing on the first day:
 
 - **Add a second device before you need one.** The menu behind your name has "Sign in another device": a link that
   works once, within ten minutes. Open it on your phone and it is you there too.
-- **A browser that forgets you cannot get back in by itself.** It shows "You are not in any forge". Use a device
+- **A browser that forgets you cannot get back in by itself.** It shows "You are not in a forge yet". Use a device
   link from a browser where you are still signed in. If none is left, somebody has to invite you again, and you
   come back as a new person.
 - **"Sign out" is that, at once.** It asks nothing and forgets you on that browser. Other devices stay signed in.

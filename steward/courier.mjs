@@ -17,6 +17,11 @@
 // more input, for a hearing move that declares `reason: String`; a move that does not is told without it. The move is made once however often it is tried, and an
 // app lets it with `"courier"` among its roles and `permit role(courier) on <Record> moves [<move>]`.
 //
+// It also says who left. A record that waits for people keeps who was asked by name (`voters`) and who of them is
+// gone (`gone`), and while its `status` is "Open" the courier keeps `gone` true to the forge's people with the move
+// `recount { gone }`: when the record is made, and whenever somebody joins or leaves the forge. The app counts its
+// rule among the rest. An app's own records do not say who is in its forge, and the courier reads that.
+//
 // It has a token of its own, of the one role `courier`, so an app that hears outcomes lets in nothing that can do
 // more than tell it. Which app is whose forge's it has from the steward, which reads that anyway
 // (`startSteward`'s answer).
@@ -28,7 +33,28 @@ export function startCourier(steward, { token }) {
   const { follow, templates, log, stopping } = steward;
   const call = steward.caller(token);
   const forgeOf = new Map(); // app -> the forge it is bound to
-  const following = new Set(); // the apps whose records are followed
+  const following = new Map(); // the apps whose records are followed -> the record type
+  const peopleOf = new Map(); // forge -> the ids of its people
+
+  /** Say who of those a record asked by name is no longer in the forge, where that is not what it says already. */
+  async function recount(app, record, row) {
+    const { status, voters, gone } = row.fields ?? {};
+    const people = peopleOf.get(forgeOf.get(app));
+    if (status !== "Open" || !people || !Array.isArray(voters) || voters.length === 0 || !Array.isArray(gone)) return;
+    const left = voters.filter((who) => !people.has(who)).sort();
+    if (left.join("\n") === [...gone].sort().join("\n")) return;
+    const said = await call("POST", `/automatons/${app}/${record}${quoted(row.id)}/App.recount`, { gone: left });
+    if (!said.ok && said.status >= 500) throw new Error(said.why);
+  }
+  /** The same for every open record of an app: at its start, and when its forge's people change. */
+  async function recountAll(app, record) {
+    for (let page = `${record}?$filter=${encodeURIComponent("status eq 'Open'")}&$top=500`; page;) {
+      const said = await call("GET", `/automatons/${app}/tdata/${page}`);
+      if (!said.ok) throw new Error(said.why);
+      for (const row of said.body.rows) await recount(app, record, row);
+      page = said.body.next ? `${record}${said.body.next}&$top=500` : null;
+    }
+  }
 
   async function tell(app, row) {
     const { from_app, on_record, on_id, on_move, status, outcome, about } = row.fields;
@@ -53,6 +79,7 @@ export function startCourier(steward, { token }) {
     const path = (rest) => `/automatons/${app}/tdata/${rest}`;
     const each = async (rows) => {
       for (const row of rows) {
+        await recount(app, record, row).catch(() => {});
         if (row.fields?.told !== "Waiting") { waiting.delete(row.id); continue; }
         const trouble = await tell(app, row).catch(() => false);
         if (trouble === false) { waiting.set(row.id, row); continue; }
@@ -75,6 +102,7 @@ export function startCourier(steward, { token }) {
             await each(said.body.rows);
             page = said.body.next ? `${record}${said.body.next}&$top=500` : null;
           }
+          await recountAll(app, record);
           after = start.body.after;
         }
         // Asked for a short while at a time, so that what could not be told is tried again soon.
@@ -102,9 +130,21 @@ export function startCourier(steward, { token }) {
       else forgeOf.delete(row.id);
       const template = bound && [...templates.values()].find((t) => t.tells && row.id === `${t.name}_${clean(forge)}`);
       if (template && !following.has(row.id)) {
-        following.add(row.id);
+        following.set(row.id, template.tells);
         serve(row.id, template.tells);
       } else if (!template) following.delete(row.id);
+    }
+  });
+
+  follow("Forge", async (rows) => {
+    for (const row of rows) {
+      const people = new Set(Object.keys(row.fields.members ?? {}));
+      const had = peopleOf.get(row.id);
+      peopleOf.set(row.id, people);
+      if (had && had.size === people.size && [...people].every((who) => had.has(who))) continue;
+      for (const [app, record] of following) {
+        if (forgeOf.get(app) === row.id) await recountAll(app, record).catch((error) => log(`${app}: who left was not said: ${error.message}`));
+      }
     }
   });
 }

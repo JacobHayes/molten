@@ -218,7 +218,12 @@ try {
   await glance(bo).getByRole("button", { name: "Answer Where to today?" }).click();
   await waiting(bo, "Where to today?").and(stage(bo).locator("[data-at]")).waitFor();
   await waiting(bo, "Where to today?").getByRole("button", { name: "Ramen" }).click();
-  await poll.getByRole("button", { name: "Open in Requests" }).click();
+  // Where the shell says how far an ask is (`molten.requests.watch`), the poll shows it, and whom it waits for.
+  if (await stage(ada).locator("body").evaluate(() => typeof molten.requests?.watch === "function")) {
+    await poll.locator(".progress", { hasText: /^1 of \d answered, waiting for you/ }).waitFor();
+    assert.ok(!(await poll.locator(".progress").textContent()).includes("Bo"), "whoever answered is not waited for");
+  }
+  await poll.getByRole("button", { name: /in Requests$/ }).click();
   await waiting(ada, "Where to today?").and(stage(ada).locator("[data-at]")).waitFor();
   assert.equal(await stage(ada).locator("[data-at]").count(), 1, "the one ask that the poll named is marked");
   assert.match(new URL(ada.url()).hash, new RegExp(`/${up.requests}\\?at=`), "and is in the address");
@@ -331,6 +336,46 @@ try {
   await stage(bo).locator('#detail-view[data-automation="Spring clean"][data-status="Active"]').waitFor();
   assert.equal((await up.read(up.person(up.ada), "Automation", clean.id, up.automations)).fields.approved_via, clean.fields.asked, "the yes that the courier carried is the one the automation runs on");
   step("an automation for the whole forge that is saved on its page asks the admins through the shell, and runs once one of them approves in their inbox");
+
+  // ---- Changed after it asked, the automation has its old ask taken back, so no admin approves what is gone
+  await stage(bo).getByRole("button", { name: "All automations" }).click();
+  await stage(bo).getByRole("button", { name: "New automation" }).click();
+  await stage(bo).getByLabel("What to call it").fill("Autumn clean");
+  await stage(bo).getByLabel("What the agent is asked").fill("Tidy every app");
+  await stage(bo).getByRole("checkbox", { name: /whole forge/ }).check();
+  await stage(bo).getByRole("button", { name: "Save" }).click();
+  await stage(bo).locator('#detail-view[data-automation="Autumn clean"][data-status="Waiting"]').waitFor();
+  const autumn = async () => (await up.ask(up.person(up.ada), "GET", "tdata/Automation?$top=50", undefined, up.automations)).rows.find((r) => r.fields.title === "Autumn clean");
+  const firstAsk = (await until("the page noting where it asked", async () => { const row = await autumn(); return row?.fields.asked ? row : null; })).fields.asked;
+  await inbox(ada);
+  await stage(ada).locator(`#waiting [data-request="${firstAsk}"]`).waitFor();
+  await stage(bo).getByRole("button", { name: "Change" }).click();
+  await stage(bo).getByLabel("What the agent is asked").fill("Delete what is old in every app");
+  await stage(bo).getByRole("button", { name: "Save" }).click();
+  const secondAsk = (await until("the page asking anew", async () => { const row = await autumn(); return row?.fields.asked && row.fields.asked !== firstAsk ? row : null; })).fields.asked;
+  await stage(ada).locator(`#waiting [data-request="${secondAsk}"]`).waitFor();
+  await stage(ada).locator(`#waiting [data-request="${firstAsk}"]`).waitFor({ state: "detached" });
+  await stage(ada).locator(`#past [data-request="${firstAsk}"][data-status="Withdrawn"]`).waitFor();
+  assert.equal(await stage(ada).locator('#waiting [data-title=\'Let "Autumn clean" reach the whole forge?\']').count(), 1, "one ask waits for the admin, of the automation as it is now");
+  await shot(ada, "08b-stale-ask-gone");
+  // And a yes on the automation's own page leaves no ask behind in anyone's inbox.
+  assert.equal((await up.move(up.person(up.ada), "Automation", (await autumn()).id, "approve", { rev: (await autumn()).fields.rev }, up.automations)).http, 200);
+  await stage(ada).locator(`#waiting [data-request="${secondAsk}"]`).waitFor({ state: "detached" });
+  await stage(ada).locator(`#past [data-request="${secondAsk}"][data-status="Withdrawn"]`).waitFor();
+  step("an automation that changes after it asked has its old ask taken back, and so has one that an admin said yes to on its page");
+
+  // ---- Somebody who was asked by name leaves the forge: the ask does not wait for them
+  await up.join("p-ed", "Ed", "participant");
+  await ask(ada, { title: "Move the standup to ten?", who: ["Bo", "Ed"], rule: "Everyone agreeing" });
+  await inbox(bo);
+  await waiting(bo, "Move the standup to ten?").getByRole("button", { name: "Yes" }).click();
+  await open(ada, "Move the standup to ten?").locator(".foot", { hasText: /1 of 2 answered.*Ed/ }).waitFor();
+  assert.equal((await up.move(up.person(up.ada), "Forge", "home", "remove", { who: "p-ed" })).http, 200);
+  await ended(ada, "Move the standup to ten?").and(stage(ada).locator('[data-status="Settled"][data-outcome="Yes"]')).waitFor();
+  await ended(ada, "Move the standup to ten?").locator("summary").click();
+  await ended(ada, "Move the standup to ten?").getByText(/left the forge/).waitFor();
+  await shot(ada, "08c-settled-without-who-left");
+  step("an ask of everyone by name settles when the one it still waited for leaves the forge, and says that she was not counted");
 
   // ---- How it looks, where pictures are wanted
   if (shots) {

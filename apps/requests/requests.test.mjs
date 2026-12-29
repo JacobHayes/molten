@@ -184,6 +184,9 @@ test("an approval of a move carries the move exactly, and only that kind names o
   await refused(move(ada, "act4", "ask", asks({ kind: "yes_no", ...act })), "another kind that names a move");
 });
 
+const poll = (who, id, name, input = {}) => up.move(who(), "Poll", id, name, input, up.lunch);
+const pollNow = async (id) => (await up.read(ada(), "Poll", id, up.lunch)).fields;
+
 // ---- A whole-forge automation seeks an admin's yes here, and makes the move itself when it is given
 
 const auto = (who, id, name, input = {}) => up.move(who(), "Automation", id, name, input, up.automations);
@@ -237,10 +240,73 @@ test("a yes counts only for the automation as it was asked, and only if admins w
   assert.equal((await auto(ada, "a4", "approve", { rev: (await autoNow("a4")).rev })).http, 200);
 });
 
+test("an ask for a yes to an automation is taken back when the automation changes, or is settled on its own page", async () => {
+  assert.equal((await auto(bo, "a5", "schedule", wide())).http, 200);
+  assert.equal((await move(bo, "old5", "ask", seeks("a5", 0))).http, 200);
+  assert.equal((await auto(bo, "a5", "sought", { request: "old5", app: up.requests })).http, 200);
+  assert.equal((await auto(bo, "a5", "reschedule", wide({ text: "Delete everything" }))).http, 200);
+  const back = await until("the ask of what it was before being taken back", async () => { const now = await read(ada, "old5"); return now.status === "Withdrawn" && now; });
+  assert.deepEqual([back.reason, back.told], ["changed", "Nobody"], "and nobody is told of an outcome that is none");
+  await refused(move(ada, "old5", "answer", { choice: "Approve" }), "a yes to what is gone");
+  assert.equal((await autoNow("a5")).status, "Waiting");
+
+  // Asked anew, and an admin says yes on the automation's own page: no other admin is left with the ask.
+  const rev = (await autoNow("a5")).rev;
+  assert.equal((await move(bo, "new5", "ask", seeks("a5", rev))).http, 200);
+  assert.equal((await auto(bo, "a5", "sought", { request: "new5", app: up.requests })).http, 200);
+  assert.equal((await auto(ada, "a5", "approve", { rev })).http, 200);
+  await until("the ask being taken back", async () => (await read(ada, "new5")).status === "Withdrawn");
+  assert.equal((await autoNow("a5")).status, "Active");
+
+  const courier = () => up.stack.token({ subject: "molten-courier", roles: ["courier"] });
+  const plain = await asked({ voters: ["p-bo"] });
+  await refused(move(courier, plain, "recalled", { request: plain, status: "Wanted" }), "taking back, this way, what is no approval of a move");
+  await refused(move(ada, "new5", "recalled", { request: "new5", status: "Wanted" }), "a person taking back as the courier");
+});
+
+// ---- Somebody who left
+
+test("somebody who left the forge is not waited for: the ask is counted among the rest", async () => {
+  const leaves = async (who) => assert.equal((await up.move(ada(), "Forge", "home", "remove", { who })).http, 200);
+  await up.join("p-di", "Di");
+  // Everyone has to agree, and the one who has not answered leaves: the rest agree already.
+  const all = await asked({ rule: "everyone", voters: ["p-ada", "p-bo", "p-di"] });
+  await said(ada, all, "Yes");
+  await said(bo, all, "Yes");
+  // More than half of three is two, of the two who stay it is both: one answer does not settle it.
+  const most = await asked({ kind: "pick", choices: ["Tacos", "Ramen"], rule: "majority", voters: ["p-ada", "p-bo", "p-di"] });
+  await said(ada, most, "Ramen");
+  // Asked of the one who leaves alone, nobody is left to answer.
+  const alone = await asked({ voters: ["p-di"], fallback: "No" });
+  // And a poll, which hears of it.
+  await poll(ada, "left1", "start", { question: "Where to?", places: ["Tacos", "Ramen"], voters: ["p-ada", "p-di"], within: 0 });
+  await until("the poll being asked", async () => (await pollNow("left1")).status === "Open");
+  await said(ada, "left1", "Tacos");
+  assert.equal((await read(ada, "left1")).status, "Open", "one of two is not more than half");
+
+  await leaves("p-di");
+  const settled = await until("the ask settling without her", async () => { const now = await read(ada, all); return now.status === "Settled" && now; });
+  assert.deepEqual([settled.outcome, settled.gone], ["Yes", ["p-di"]]);
+  const lapsed = await until("the ask of her alone lapsing", async () => { const now = await read(ada, alone); return now.status === "Lapsed" && now; });
+  assert.deepEqual([lapsed.outcome, lapsed.reason], ["No", "unreachable"]);
+  const waits = await until("the other ask knowing she left", async () => { const now = await read(ada, most); return now.gone.length === 1 && now; });
+  assert.equal(waits.status, "Open", "one of the two who stay is not more than half");
+  await said(bo, most, "Ramen");
+  assert.equal((await read(ada, most)).outcome, "Ramen");
+  assert.equal((await until("the poll hearing the outcome", async () => { const now = await pollNow("left1"); return now.status === "Decided" && now; })).place, "Tacos");
+
+  // An ask of somebody who is gone already is counted without them from the start, and with them once they are back.
+  const late = await asked({ rule: "everyone", voters: ["p-ada", "p-di"] });
+  await until("the ask knowing she is gone", async () => (await read(ada, late)).gone.length === 1);
+  await up.join("p-di", "Di");
+  await until("the ask knowing she is back", async () => (await read(ada, late)).gone.length === 0);
+  await said(ada, late, "Yes");
+  assert.equal((await read(ada, late)).status, "Open", "she is waited for again");
+  await refused(move(bo, late, "recount", { gone: ["p-di"] }), "a person saying who left");
+});
+
 // ---- Another app asks, and hears
 
-const poll = (who, id, name, input = {}) => up.move(who(), "Poll", id, name, input, up.lunch);
-const pollNow = async (id) => (await up.read(ada(), "Poll", id, up.lunch)).fields;
 
 test("an app asks through its import, the request says which app that was, and the app hears the outcome", async () => {
   assert.equal((await poll(ada, "l1", "start", { question: "Where to?", places: ["Tacos", "Ramen"], voters: ["p-ada", "p-bo"], within: 0 })).http, 200);

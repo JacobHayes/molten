@@ -276,8 +276,10 @@
     const said = f.answers[mine];
     const due = left(f.due);
     const answered = Object.keys(f.answers).length;
-    const of = f.voters.length > 0 ? ` of ${f.voters.length}` : "";
-    const still = f.voters.filter((id) => f.answers[id] === undefined).map((id) => (id === mine ? "you" : nameOf(id)));
+    // Somebody asked by name who left the forge without answering is not waited for, nor counted.
+    const gone = (f.gone ?? []).filter((id) => f.answers[id] === undefined);
+    const of = f.voters.length > 0 ? ` of ${f.voters.length - gone.length}` : "";
+    const still = f.voters.filter((id) => f.answers[id] === undefined && !gone.includes(id)).map((id) => (id === mine ? "you" : nameOf(id)));
     const may = mayAnswer() && asked(f);
     let answer = null;
     if (may && f.kind === "Text") {
@@ -309,6 +311,7 @@
       answered > (may && f.kind === "Text" && said !== undefined ? 1 : 0) && saidList(f, may && f.kind === "Text" ? mine : undefined),
       h("p", { className: "foot" },
         h("span", { className: "grow" }, `${ruleOf(f)} · ${answered}${of} answered`, still.length > 0 && answered > 0 ? ` · waiting on ${list(still)}` : still.length > 0 ? ` · asked of ${list(still)}` : f.role ? ` · asked of ${ROLES[f.role] ?? f.role}` : "",
+          gone.length > 0 && ` · ${gone.length === 1 ? "one who was asked has" : `${gone.length} who were asked have`} left the forge`,
           f.fallback && ` · if ${f.due ? "it is not decided in time" : "they cannot agree"}, it is ${f.kind === "Text" ? `“${f.fallback}”` : f.fallback}`),
         (f.asker === mine || me.viewer.role === "admin") && !taking.has(row.id) && h("button", { className: "plain", type: "button", textContent: "Take back", ariaLabel: `Take back ${f.title}`,
           onclick: () => { if (answered === 0) return withdraw(row); taking.add(row.id); draw(); } })),
@@ -324,12 +327,14 @@
     const badge = f.status === "Settled"
       ? h("span", { className: "badge good", textContent: f.kind === "Text" ? (f.rule === "First" ? "Answered" : "Answers in") : f.outcome })
       : f.status === "Lapsed" ? h("span", { className: "badge warn", textContent: f.outcome && f.kind !== "Text" ? `${f.outcome}, by default` : ranOut(f) ? "Time ran out" : "No agreement" })
-      : h("span", { className: "badge ring", textContent: "Taken back" });
+      : h("span", { className: "badge ring", textContent: f.reason === "changed" ? "No longer needed" : "Taken back" });
     const answers = Object.keys(f.answers).length;
-    const silent = f.voters.filter((id) => f.answers[id] === undefined).map((id) => (id === mine ? "you" : nameOf(id)));
+    const gone = (f.gone ?? []).filter((id) => f.answers[id] === undefined);
+    const silent = f.voters.filter((id) => f.answers[id] === undefined && !gone.includes(id)).map((id) => (id === mine ? "you" : nameOf(id)));
     // How it came to end without being decided, and what it then is.
     const then = f.outcome ? `, so it is what ${f.asker ? (f.asker === mine ? "you" : nameOf(f.asker)) : appOf(f.from_app)} said it would then be: ${f.kind === "Text" ? `“${f.outcome}”` : f.outcome}.` : ".";
-    const why = f.status !== "Lapsed" ? null
+    const why = f.status === "Withdrawn" && f.reason === "changed" ? `${appTitle(f.from_app)} took it back: what it would have approved has changed, or was settled there.`
+      : f.status !== "Lapsed" ? null
       : ranOut(f) ? `Its time ran out before ${f.kind === "Text" ? "enough answered" : "enough agreed"}${then}`
       : `Those asked could no longer agree${then}`;
     return h("li", { data: { request: row.id, title: f.title, status: f.status, outcome: f.outcome } },
@@ -342,6 +347,7 @@
         why && h("p", { textContent: why }),
         answers > 0 ? saidList(f) : h("p", { className: "quiet", textContent: "Nobody answered." }),
         answers > 0 && silent.length > 0 && h("p", { className: "quiet", textContent: `No answer from ${list(silent)}.` }),
+        gone.length > 0 && h("p", { className: "quiet", textContent: `${gone.length === 1 ? "One who was asked" : `${gone.length} who were asked`} left the forge before answering, and ${gone.length === 1 ? "was" : "were"} not counted.` }),
         h("p", { className: "quiet" }, `${kindOf(f)} from `, fromOf(f), ` · ${ruleOf(f).toLowerCase()} · ${when(f.updated ?? f.created)}${f.told === "Failed" ? ` · ${appTitle(f.from_app)} did not hear of it: ${f.trouble}` : ""}`))),
       troubles.has(row.id) && h("p", { className: "error", role: "alert", textContent: "It had ended before your answer arrived, so yours is not counted." }));
   }

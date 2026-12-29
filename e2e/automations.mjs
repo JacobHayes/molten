@@ -142,6 +142,19 @@ try {
   await stage(ada).locator('#detail-view[data-automation="Said plainly"]').getByRole("button", { name: "Remove" }).click();
   step("one that an agent said plainly (every week, mon and thu, 07:30 in New York) has its times worked out and reads like any other");
 
+  // Every so many hours is said plainly too, and reads and changes like one from the form.
+  const often = await up.move(up.person(up.ada), "Automation", "often", "schedule", { title: "Every so often", text: "look into chores", apps: ["chores"], every: "hours", at: "", n: 2 }, APP);
+  assert.equal(often.http, 200, JSON.stringify(often));
+  await until("its beat being worked out", async () => !(await up.read(up.person(up.ada), "Automation", "often", APP)).fields.unplanned);
+  await item(ada, "Every so often").click();
+  await detail(ada).locator("dd", { hasText: "Every 2 hours" }).waitFor();
+  await detail(ada).getByRole("button", { name: "Change" }).click();
+  assert.equal(await stage(ada).getByLabel("How often").inputValue(), "every");
+  assert.deepEqual([await stage(ada).getByLabel("Every", { exact: true }).inputValue(), await stage(ada).getByLabel("Unit").inputValue()], ["2", "hours"]);
+  await stage(ada).getByRole("button", { name: "Cancel" }).click();
+  await stage(ada).locator('#detail-view[data-automation="Every so often"]').getByRole("button", { name: "Remove" }).click();
+  step("one that an agent said plainly as every 2 hours runs on that beat and is changed in the form");
+
   // Somebody who may not drop chores: theirs fails, and the screen says why.
   const bo = await browserOf(await up.inviteLink("participant"));
   await bo.getByLabel("Your name").fill("Bo");

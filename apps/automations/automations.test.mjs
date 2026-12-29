@@ -80,6 +80,17 @@ test("said plainly, as an agent says it, its times are worked out for it", async
   assert.equal(once.next, Math.floor(soon.getTime() / MINUTE) * MINUTE);
   assert.equal(once.cycle.length, 0);
 
+  // Every so many minutes or hours: from now on, or starting at a time.
+  assert.equal((await move(bob, "plain", "reschedule", says({ every: "minutes", at: "", n: 90, zone: "UTC" }))).http, 200);
+  const often = await until("its beat", async () => { const now = await read(ada, "plain"); return !now.unplanned && now; });
+  assert.deepEqual([often.cycle, often.wall, JSON.parse(often.plan).kind], [[90 * MINUTE], false, "every"]);
+  assert.ok(Math.abs(often.next - (Date.now() + 90 * MINUTE)) < MINUTE, "the first is one gap from now");
+  assert.equal((await move(bob, "plain", "reschedule", says({ every: "hours", at: "09:00", n: 2, zone: "UTC" }))).http, 200);
+  const beat = await until("its beat from nine", async () => { const now = await read(ada, "plain"); return !now.unplanned && now.cycle[0] === 120 * MINUTE && now; });
+  assert.deepEqual([new Date(beat.next).getUTCHours() % 2, new Date(beat.next).getUTCMinutes()], [1, 0], "on the odd hours, as nine is");
+  assert.ok(beat.next > Date.now() && beat.next <= Date.now() + 24 * 60 * MINUTE, "starting at the next nine, or on from the one that passed");
+  await Promise.all([{ every: "hours" }, { every: "minutes", n: 0 }, { every: "day", n: 2 }].map(async (odd, i) => assert.notEqual((await move(bob, `bad-n${i}`, "schedule", says({ at: "", ...odd }))).http, 200, JSON.stringify(odd))));
+
   // What is no time stops it, and says what is wrong.
   assert.equal((await move(bob, "odd", "schedule", says({ at: "teatime" }))).http, 200);
   const odd = await until("it saying that this is no time", async () => { const now = await read(ada, "odd"); return now.status === "Blocked" && now; });
@@ -128,8 +139,13 @@ test("a time that the clock change skips over is moved once, not again the day a
   const first = Date.now() - 2 * day + 800;
   const turn = first + 2 * day - 30 * MINUTE;
   assert.equal((await move(bob, "gap", "create", plan(first, { cycle: [day], wall: true, s1_at: turn, s1_by: 60 * MINUTE, input: JSON.stringify({ title: "Nightly" }) }))).http, 200);
-  const f = await until("its clock counting past the change", async () => { const now = await read(ada, "gap"); return now.next > Date.now() && now; });
-  assert.equal(f.next, first + 3 * day - 60 * MINUTE);
+  // That night the time on the wall is not there (2:30, where 2:00 becomes 3:00): it runs at the next that is,
+  // 3:30, which is the same instant as the day before, and not an hour early.
+  const f = await until("its clock counting up to the change", async () => { const now = await read(ada, "gap"); return now.next > Date.now() - 400 && now; });
+  assert.equal(f.next, first + 2 * day);
+  const on = await until("its clock counting past the change", async () => { const now = await read(ada, "gap"); return now.next > first + 2 * day && now; });
+  assert.equal(on.next, first + 3 * day - 60 * MINUTE, "and at its own time on the wall from the day after");
+  assert.equal((await move(bob, "gap", "remove")).http, 200);
 });
 
 test("the tender keeps the clock changes of an automation's zone current for an owner who does not look", async () => {

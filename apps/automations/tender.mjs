@@ -12,8 +12,9 @@
 //   - the clocks of an automation's zone: "every day at 9" is counted by the record from the next two times they
 //     change, which the owner's page writes. For an owner who does not look for a long time, this writes them.
 //
-//   - one that was said plainly (`Automation.schedule`: "every day at 09:00"): it works out the instants, in the
-//     zone that was named, or the owner's, or this machine's.
+//   - one that was said plainly (`Automation.schedule`: "every day at 09:00", "every 2 hours"): it works out the
+//     instants, in the zone that was named, or the owner's, or this machine's;
+//   - an ask in Requests for a yes that the automation has since made stale (`Recall`) is the courier's to carry.
 //
 // It also tells each copy which apps its forge has, for the page to offer when an automation is limited to some.
 //
@@ -81,7 +82,7 @@ const WEEK = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
 /**
  * What `Automation.schedule` said plainly, as what the record counts with: `{ plan, zone, first, cycle, wall, s1_at,
  * s1_by, s2_at, s2_by }` for `Automation.planned`, or `{ why }` when it is no time. `fields` are the record's
- * (`every`, `at`, `days`, `zone`, `offset`), and `fallback` the zone where it names neither a zone nor an offset.
+ * (`every`, `at`, `days`, `zone`, `offset`, `count`), and `fallback` the zone where it names neither a zone nor an offset.
  */
 export function planFor(fields, fallback, now = Date.now()) {
   const fixed = !fields.zone && Number.isFinite(fields.offset) && Math.abs(fields.offset) <= 900;
@@ -101,6 +102,21 @@ export function planFor(fields, fallback, now = Date.now()) {
   const full = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{1,2}):(\d{2})/.exec(fields.at ?? "");
   const clock = /^(\d{1,2}):(\d{2})$/.exec((fields.at ?? "").trim());
   const [h, mi] = (full ? full.slice(4, 6) : clock ? clock.slice(1, 3) : []).map(Number);
+  if (fields.every === "minutes" || fields.every === "hours") {
+    // Every so many, from now on, or starting at a time where one is given: "every 2 hours" at 09:00 is 9, 11, 1,
+    // from today's nine if that is still to come, and else on from it.
+    const n = Math.floor(Number(fields.count));
+    if (!(n >= 1 && n <= 1000)) return { why: `Every how many ${fields.every} is said as n, from 1 to 1000.` };
+    const gap = n * (fields.every === "minutes" ? MIN : 60 * MIN);
+    let start = now + gap;
+    if ((fields.at ?? "").trim()) {
+      if (!(h >= 0 && h < 24 && mi >= 0 && mi < 60)) return { why: `"${fields.at}" is no time. Say it like 09:00, or leave it out to start from now.` };
+      const [y, mo, d] = full ? full.slice(1, 4).map(Number) : dateIn(0);
+      start = instant(y, mo, d, h, mi);
+      if (start <= now) start += Math.ceil((now - start + 1) / gap) * gap;
+    }
+    return { plan: JSON.stringify({ kind: "every", n, unit: fields.every, start }), zone, first: start, cycle: [gap], wall: false, s1_at: a.at, s1_by: a.by, s2_at: b.at, s2_by: b.by };
+  }
   if (!(h >= 0 && h < 24 && mi >= 0 && mi < 60)) return { why: `"${fields.at}" is no time. Say it like 09:00${fields.every === "once" ? ", or 2027-03-01T17:30 for a day that is not the next one" : ""}.` };
   const time = `${String(h).padStart(2, "0")}:${String(mi).padStart(2, "0")}`;
   if (fields.every === "once" && full) {

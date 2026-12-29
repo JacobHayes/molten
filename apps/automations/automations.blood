@@ -12,7 +12,7 @@
 // change (`s1`, `s2`), so that "every day at 9" stays at 9. The node knows no zone but UTC.
 //
 // An agent, or anything else that has no browser to count in, says it plainly instead (`schedule`): every day,
-// week or once, at a time on the wall, in a zone or at an offset. Such a one is `unplanned` until the tender has
+// week or once, at a time on the wall, in a zone or at an offset, or every so many minutes or hours. Such a one is `unplanned` until the tender has
 // worked the instants out (`planned`). Its clock is armed by its owner all the same, and looks again every few
 // seconds until then.
 @temper.automaton(name: "automations", visibility: "private", summary: "What a forge does by itself: prompts and moves at a time, or on a schedule.", roles: ["viewer", "participant", "editor", "admin", "runner", "courier"])
@@ -41,6 +41,12 @@
 @temper.statement("permit role(runner) on Automation moves [began, settled, retune, planned, unplannable]")
 // An admin's yes may come through the forge's Requests app, whose outcome the courier carries (docs/requests.md).
 @temper.statement("permit role(courier) on Automation moves [decided]")
+// An ask in Requests for a yes to what has changed since, or was settled here, is taken back: the automation
+// notes which (`Recall`), and the courier, which carries between a forge's apps, tells Requests.
+@temper.statement("permit automaton on Recall moves [want]")
+@temper.statement("permit role(courier) on Recall moves [told]")
+@temper.statement("permit role(courier) on Recall read *")
+@temper.statement("permit role(admin) on Recall read *")
 @temper.statement("permit role(runner) on Tender moves [report]")
 @temper.statement("permit role(runner) on Tender read *")
 @temper.statement("permit role(viewer) on Tender read *")
@@ -142,6 +148,16 @@ pub struct Automation {
     pub days: Vec<String>,
     @temper.initial(0)
     pub offset: i64,
+    // Every how many, where `every` is "minutes" or "hours".
+    @temper.initial(0)
+    pub count: i64,
+    // The app the ask of `asked` is in: the forge's Requests app, as the page that asked said it.
+    @temper.initial("")
+    pub asked_in: String,
+    // By how many ms `next` is later than the beat it is counted on: a time on the wall that a clock change
+    // skipped runs that much later that once (2:30 at 3:30), and at its own time again from the day after.
+    @temper.initial(0)
+    pub late: i64,
 }
 
 @derive(temper.Transitions)
@@ -163,6 +179,13 @@ impl Automation {
         }
     }
 
+    pub fn number(said: Option<i64>) -> i64 {
+        match said {
+            Some(n) => n,
+            None => 0,
+        }
+    }
+
     pub fn list(said: Option<Vec<String>>) -> Vec<String> {
         match said {
             Some(them) => them,
@@ -170,8 +193,9 @@ impl Automation {
         }
     }
 
-    pub fn plainly(every: String, at: String, days: Vec<String>, zone: String, offset: i64, moves: Vec<String>) -> bool {
-        (every == "day" || every == "week" || every == "once") && at != "" && len(at) <= 32 && days.length() <= 7 && days.all({ d => len(d) <= 12 })
+    pub fn plainly(every: String, at: String, days: Vec<String>, zone: String, offset: i64, moves: Vec<String>, count: i64) -> bool {
+        (((every == "day" || every == "week" || every == "once") && at != "" && count == 0) || ((every == "minutes" || every == "hours") && count >= 1 && count <= 1000))
+            && len(at) <= 32 && days.length() <= 7 && days.all({ d => len(d) <= 12 })
             && (every != "week" || days.length() > 0) && len(zone) <= 64 && (offset == 100000 || (offset >= -900 && offset <= 900))
             && moves.length() <= 32 && moves.all({ m => m != "" && len(m) <= 200 })
     }
@@ -198,7 +222,7 @@ impl Automation {
             next: first, cycle: cycle, step: 0, wall: wall, s1_at: s1_at, s1_by: s1_by, s2_at: s2_at, s2_by: s2_by,
             skip_until: first - seconds(1), wait: wait, why: "",
             n: 0, state: FiringState.Idle, firing_due: ctx.now(), by_hand: false, began: ctx.now(), run: "", history: [],
-            streak: 0, rev: 0, asked: "", approved_via: "", moves: [], unplanned: false, every: "", at: "", days: [], offset: 0,
+            streak: 0, rev: 0, asked: "", approved_via: "", moves: [], unplanned: false, every: "", at: "", days: [], offset: 0, count: 0, asked_in: "", late: 0,
         }
     }
 
@@ -206,18 +230,19 @@ impl Automation {
     // "week" (with `days`, as "mon" to "sun") or "once"; `at` the time on the wall, "09:00", or for once also
     // "2027-03-01T17:30"; `zone` an IANA zone, or `offset` the minutes that wall is ahead of UTC. With neither it
     // is the zone of its owner's other automations, or the install's. A move is named by `app`, `record`,
-    // `move_name` and its `input`; without them `text` is what the agent is asked. The tender works the instants
-    // out (`planned`) within a few seconds, or says why it cannot.
+    // `move_name` and its `input`; without them `text` is what the agent is asked. Every so many minutes or hours
+    // is `every: "minutes"` or `"hours"` with `n`, from now on, or from `at` where one is given. The tender works
+    // the instants out (`planned`) within a few seconds, or says why it cannot.
     @temper.action
-    pub fn schedule(title: String, text: String, apps: Set<String>, every: String, at: String, days: Option<Vec<String>>, zone: Option<String>, offset: Option<i64>, app: Option<String>, record: Option<String>, thing: Option<String>, move_name: Option<String>, input: Option<String>, moves: Option<Vec<String>>, ctx: temper.Context) -> Automation {
+    pub fn schedule(title: String, text: String, apps: Set<String>, every: String, at: String, days: Option<Vec<String>>, zone: Option<String>, offset: Option<i64>, app: Option<String>, record: Option<String>, thing: Option<String>, move_name: Option<String>, input: Option<String>, moves: Option<Vec<String>>, n: Option<i64>, ctx: temper.Context) -> Automation {
         let does = if text(app) != "" { Does.make_move } else { Does.prompt }
         let reach = if text(app) != "" { Set(text(app)) } else { apps }
         let off = match offset {
             Some(minutes) => minutes,
             None => 100000,
         }
-        if !well_said(title, does, text, text(app), text(record), text(thing), text(move_name), text(input), reach, "", text(zone), []) || !plainly(every, at, list(days), text(zone), off, list(moves)) {
-            fail "An automation has a title, something to do (text for the agent, or app, record and move_name), and a time: every day, week (with days) or once, at a time like 09:00."
+        if !well_said(title, does, text, text(app), text(record), text(thing), text(move_name), text(input), reach, "", text(zone), []) || !plainly(every, at, list(days), text(zone), off, list(moves), number(n)) {
+            fail "An automation has a title, something to do (text for the agent, or app, record and move_name), and a time: every day, week (with days) or once, at a time like 09:00, or every minutes or hours with n, how many."
         }
         temper.arm_timer("due")
         Automation {
@@ -227,14 +252,14 @@ impl Automation {
             next: ctx.now(), cycle: [], step: 0, wall: false, s1_at: ctx.now(), s1_by: 0, s2_at: ctx.now(), s2_by: 0,
             skip_until: ctx.now(), wait: seconds(3), why: "",
             n: 0, state: FiringState.Idle, firing_due: ctx.now(), by_hand: false, began: ctx.now(), run: "", history: [],
-            streak: 0, rev: 0, asked: "", approved_via: "", moves: list(moves), unplanned: true, every: every, at: at, days: list(days), offset: off,
+            streak: 0, rev: 0, asked: "", approved_via: "", moves: list(moves), unplanned: true, every: every, at: at, days: list(days), offset: off, count: number(n), asked_in: "", late: 0,
         }
     }
 
     // Said anew, plainly. Like `edit`, it leaves one that its owner paused paused, and waits for an admin again
     // if it reaches the whole forge.
     @temper.action
-    pub fn reschedule(mut self, title: String, text: String, apps: Set<String>, every: String, at: String, days: Option<Vec<String>>, zone: Option<String>, offset: Option<i64>, app: Option<String>, record: Option<String>, thing: Option<String>, move_name: Option<String>, input: Option<String>, moves: Option<Vec<String>>, ctx: temper.Context) {
+    pub fn reschedule(mut self, title: String, text: String, apps: Set<String>, every: String, at: String, days: Option<Vec<String>>, zone: Option<String>, offset: Option<i64>, app: Option<String>, record: Option<String>, thing: Option<String>, move_name: Option<String>, input: Option<String>, moves: Option<Vec<String>>, n: Option<i64>, ctx: temper.Context) {
         if self.status == AutomationStatus.Removed {
             fail "This automation is gone."
         }
@@ -244,10 +269,13 @@ impl Automation {
             Some(minutes) => minutes,
             None => 100000,
         }
-        if !well_said(title, does, text, text(app), text(record), text(thing), text(move_name), text(input), reach, "", text(zone), []) || !plainly(every, at, list(days), text(zone), off, list(moves)) {
-            fail "An automation has a title, something to do (text for the agent, or app, record and move_name), and a time: every day, week (with days) or once, at a time like 09:00."
+        if !well_said(title, does, text, text(app), text(record), text(thing), text(move_name), text(input), reach, "", text(zone), []) || !plainly(every, at, list(days), text(zone), off, list(moves), number(n)) {
+            fail "An automation has a title, something to do (text for the agent, or app, record and move_name), and a time: every day, week (with days) or once, at a time like 09:00, or every minutes or hours with n, how many."
         }
         let paused = self.status == AutomationStatus.Paused && (self.apps.size() > 0 || agreed(self.approved_by, self.approved_via))
+        if self.asked != "" && self.asked_in != "" {
+            temper.send(Recall, temper.id(Recall, self.asked), "want", { app: self.asked_in })
+        }
         self.title = title
         self.does = does
         self.text = text
@@ -269,6 +297,8 @@ impl Automation {
         self.at = at
         self.days = list(days)
         self.offset = off
+        self.count = number(n)
+        self.late = 0
         self.step = 0
         self.wait = seconds(3)
         self.why = if paused { self.why } else { "" }
@@ -299,6 +329,7 @@ impl Automation {
         self.s1_by = s1_by
         self.s2_at = s2_at
         self.s2_by = s2_by
+        self.late = 0
         self.skip_until = first - seconds(1)
     }
 
@@ -330,6 +361,9 @@ impl Automation {
         let wait = if first > ctx.now() { first - ctx.now() } else { 0 }
         let paused = self.status == AutomationStatus.Paused && (self.apps.size() > 0 || agreed(self.approved_by, self.approved_via))
         let over = self.status == AutomationStatus.Ended && cycle.length() == 0 && first <= ctx.now()
+        if self.asked != "" && self.asked_in != "" {
+            temper.send(Recall, temper.id(Recall, self.asked), "want", { app: self.asked_in })
+        }
         self.title = title
         self.does = does
         self.text = text
@@ -355,6 +389,7 @@ impl Automation {
         self.s1_by = s1_by
         self.s2_at = s2_at
         self.s2_by = s2_by
+        self.late = 0
         self.skip_until = first - seconds(1)
         self.wait = wait
         self.why = if paused { self.why } else { "" }
@@ -387,6 +422,9 @@ impl Automation {
         if seen != self.rev {
             fail "This automation was changed since. Look at it again."
         }
+        if self.asked != "" && self.asked_in != "" {
+            temper.send(Recall, temper.id(Recall, self.asked), "want", { app: self.asked_in })
+        }
         self.approved_by = Some(ctx.user())
         self.asked = ""
         self.status = AutomationStatus.Active
@@ -397,22 +435,33 @@ impl Automation {
         if self.status != AutomationStatus.Waiting {
             fail "This automation does not wait for a yes."
         }
+        if self.asked != "" && self.asked_in != "" {
+            temper.send(Recall, temper.id(Recall, self.asked), "want", { app: self.asked_in })
+        }
         self.status = AutomationStatus.Paused
         self.asked = ""
         self.why = "An admin said no to this reaching the whole forge. Limit it to some apps, or ask again."
         temper.cancel_timer("due")
     }
 
-    // Its owner notes the ask in Requests that seeks an admin's yes, so that the page can lead to it.
+    // Its owner notes the ask in Requests that seeks an admin's yes, so that the page can lead to it, and which
+    // app that is (`app`), so that the ask is taken back once it is of something else. An ask that it replaces is.
     @temper.action
-    pub fn sought(mut self, request: String) {
+    pub fn sought(mut self, request: String, app: Option<String>) {
         if self.status != AutomationStatus.Waiting {
             fail "This automation does not wait for a yes."
         }
         if request == "" || len(request) > 96 {
             fail "A request's id is short."
         }
+        if len(text(app)) > 96 {
+            fail "An app's name is short."
+        }
+        if self.asked != "" && self.asked != request && self.asked_in != "" {
+            temper.send(Recall, temper.id(Recall, self.asked), "want", { app: self.asked_in })
+        }
         self.asked = request
+        self.asked_in = text(app)
     }
 
     // What the ask in Requests came to, from the courier. It counts only if it was the forge's admins who were
@@ -457,13 +506,18 @@ impl Automation {
         let noted = if passed && once { kept(ended, Past { n: 0, due: due, at: now, outcome: Outcome.skipped, said: "Its time passed while it was not running.", run: "", by_hand: false }) } else if passed || starts { ended } else if waiting { kept(ended, Past { n: 0, due: due, at: now, outcome: Outcome.skipped, said: "It waits for an admin's yes.", run: "", by_hand: false }) } else { kept(ended, Past { n: 0, due: due, at: now, outcome: Outcome.skipped, said: "The run before it was still going.", run: "", by_hand: false }) }
         let total = self.cycle.fold(0, { sum, gap => sum + gap })
         let behind = if once || now <= due { 0 } else { (now - due) / total }
-        let raw = if once { due } else { due + behind * total + self.cycle.nth(self.step % self.cycle.length()) }
+        let beat = due - self.late
+        let raw = if once { due } else { beat + behind * total + self.cycle.nth(self.step % self.cycle.length()) }
         // A clock change counts once. Without that, a time the change skips over (2:30 on the night the clocks go
         // forward) would land before the change and be moved again the day after, an hour early from then on.
-        let over1 = !once && self.wall && self.s1_at > due && self.s1_at <= raw
-        let over2 = !once && self.wall && self.s2_at > due && self.s2_at <= raw
+        let over1 = !once && self.wall && self.s1_at > beat && self.s1_at <= raw
+        let over2 = !once && self.wall && self.s2_at > beat && self.s2_at <= raw
         let first = if over1 { raw - self.s1_by } else { raw }
-        let after = if over2 { first - self.s2_by } else { first }
+        let on_beat = if over2 { first - self.s2_by } else { first }
+        // And a time inside the hour the change skips does not exist that night: the wall goes from 2:00 to 3:00,
+        // so 2:30 is run at 3:30, the next time there is, and at 2:30 again from the day after (`late`).
+        let late = if over2 && self.s2_by > 0 && on_beat < self.s2_at { self.s2_by } else if over1 && !over2 && self.s1_by > 0 && on_beat < self.s1_at { self.s1_by } else { 0 }
+        let after = on_beat + late
         let wait = if after > now { after - now } else { 0 }
         // One that was said plainly looks again until its instants are worked out, and gives up after two minutes.
         // Once they are, its time is still ahead: the clock is set to it, and nothing else happens.
@@ -485,6 +539,7 @@ impl Automation {
             self.state = if starts { FiringState.Due } else if stale { FiringState.Idle } else { self.state }
             self.skip_until = if starts { now } else { self.skip_until }
             self.next = after
+            self.late = late
             self.s1_by = if over1 { 0 } else { self.s1_by }
             self.s2_by = if over2 { 0 } else { self.s2_by }
             self.step = self.step + 1
@@ -595,6 +650,10 @@ impl Automation {
         if self.status == AutomationStatus.Removed {
             fail "This automation is gone."
         }
+        if self.asked != "" && self.asked_in != "" {
+            temper.send(Recall, temper.id(Recall, self.asked), "want", { app: self.asked_in })
+        }
+        self.asked = ""
         self.status = AutomationStatus.Removed
         temper.cancel_timer("due")
     }
@@ -607,6 +666,38 @@ impl Automation {
     @temper.step_rule("An automation stays its owner's, and one that is gone stays gone.")
     pub fn owner_stays(before: Automation, after: Automation) -> bool {
         after.owner == before.owner && (before.status != AutomationStatus.Removed || after.status == AutomationStatus.Removed)
+    }
+}
+
+// An ask in the forge's Requests app that is to be taken back, under the ask's own id. The courier makes
+// `Request('<id>').recalled` in `from_app` for each one that waits, and says here how that went (steward/courier.mjs).
+pub enum RecallStatus { Wanted }
+
+@derive(temper.Entity)
+pub struct Recall {
+    pub status: RecallStatus,
+    pub told: String,
+    pub from_app: String,
+    pub on_record: String,
+    pub on_id: String,
+    pub on_move: String,
+    pub trouble: String,
+}
+
+@derive(temper.Transitions)
+impl Recall {
+    @temper.action
+    pub fn want(app: String, ctx: temper.Context) -> Recall {
+        Recall { status: RecallStatus.Wanted, told: "Waiting", from_app: app, on_record: "Request", on_id: as_text(ctx.own_id()), on_move: "recalled", trouble: "" }
+    }
+
+    @temper.action
+    pub fn told(mut self, trouble: String) {
+        if self.told != "Waiting" {
+            fail "Nothing waits to be told."
+        }
+        self.trouble = trouble
+        self.told = if trouble == "" { "Done" } else { "Failed" }
     }
 }
 

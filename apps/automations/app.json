@@ -4,6 +4,7 @@
   "summary": "Have the agent do something, or make a move, at a time or on a schedule.",
   "wide": true,
   "fills": null,
+  "tells": "Recall",
   "source": "automations.blood",
   "pages": [
     { "name": null, "file": "page.html" },

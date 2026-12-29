@@ -18,6 +18,11 @@ Another app asks by sending it a move, and hears the outcome as a move of its ow
   have answered is confirmed on its card.
 - **An ask that ended** says why: decided, taken back, or lapsed because its time ran out or because those asked
   could no longer agree (`reason`), and who never answered.
+- **Somebody who was asked by name and left the forge** is not waited for. The ask counts its rule among the
+  rest and those who had answered, says that one who was asked has left, and settles, or lapses, if that is all
+  it waited for.
+- **An approval that is no longer needed** (the automation it was for changed, or an admin said yes on the
+  automation's own page) leaves every inbox by itself and is listed under what came of them as such.
 - **An ask from an app** names the app, as a link back to the very record that asked
   (`molten.navigate({ app: from_app, at: on_id })`).
 - **An approval of a move** (`perform`) shows the one move exactly as the app that asked will make it: record
@@ -51,8 +56,8 @@ Another app asks by sending it a move, and hears the outcome as a move of its ow
 It ends as `Settled`, with the answer that met the rule as its `outcome`; as `Lapsed`, with `fallback`, when its
 time ran out (`reason: "time"`) or, among people asked by name, those still to answer could no longer make any
 choice meet the rule (two of three already disagree under `everyone`: `reason: "unreachable"`); or as
-`Withdrawn`. A refusal of `ask` or `raise` says the one
-thing that is wrong. While it is open,
+`Withdrawn` (`reason: "changed"` where the app whose move it approved had it taken back: below). A refusal of
+`ask` or `raise` says the one thing that is wrong. While it is open,
 somebody who answered may answer again. An ask in words counts answers and compares none: under `first` the
 outcome is the words, and under the other rules it is empty and the answers are on the record.
 
@@ -96,6 +101,21 @@ and `Automation.decided` approves only on `about == format("admin approves Autom
 where `rev` counts up with every change of the automation. In the records a `perform` is an `Approve` with
 `act_record`, `act_id`, `act_move` and `act_input` set, and `from_app` the app.
 
+An app takes back an approval of its move that is of something else by now, without importing Requests: it
+keeps a record that says so, and the courier makes `Request.recalled` (which only the role `courier` may). The
+ask ends `Withdrawn` with `reason: "changed"`, and nobody is told an outcome. Automations does this whenever an
+automation with an open ask is changed, approved or declined on its own page, or removed
+([automations.md](automations.md), "The yes").
+
+## Who has left
+
+`majority` and `everyone` are counted among people asked by name, and an app's records do not say who is in its
+forge. The courier reads the forge's people, so it says: for every open ask with names it keeps `gone` (who of
+`voters` is not in the forge) true with the move `Request.recount { gone }`, when the ask is made and whenever
+somebody joins or leaves. Requests then counts the rule among those who stay and those who answered before they
+left: two of three have said yes under `everyone` and the third leaves, and it settles; the only person asked
+leaves, and it lapses (`reason: "unreachable"`). Somebody who comes back is waited for again.
+
 ## From another app
 
 ```blood
@@ -134,6 +154,10 @@ pub fn decided(mut self, request: String, status: String, outcome: String, about
   an ask lapsed, `"time"` or `"unreachable"`, which the request keeps in `reason`; without it both arrive as
   `Lapsed` alike. Nobody has to have a page open. The request then says `told: Done`, or
   `Failed` with the refusal in `trouble`, which its line under "What came of them" shows.
+- How far an open ask is, the app's page reads from the shell, since it reads no records but its own:
+  `molten.requests.watch(id, fn)` (or `state(id)`) gives `{ status, outcome, answered, asked, waiting }`
+  ([shell.md](shell.md)). Lunch shows it on each open poll, "2 of 3 answered, waiting for Bo", and makes the
+  button "Answer in Requests" for whoever it waits for. In a shell without those calls the line is not there.
 
 ### Why the outcome comes by the courier
 
@@ -141,7 +165,8 @@ An automaton sends only to automatons its source names, so Requests cannot answe
 was written. Listening (`@temper.subscribe`) would work without anything in between, and is capped by the kernel
 at 16 listeners for one record type. So a template whose records name a move to be told says which record type in
 `app.json` (`"tells": "Request"`), and the courier (`steward/courier.mjs`, which runs beside the steward) makes
-those moves: once each, only to an app of the same forge, again later if the node could not be reached. It has a
+those moves: once each, only to an app of the same forge, again later if the node could not be reached. For the
+same reason it is the courier that says who left the forge (above). It has a
 token of its own with the one role `courier`, so an app that lets that role make its hearing move lets in nothing
 else: not the steward, which may deploy and give grants, and nobody of the forge. Any app that keeps the fields
 that file lists can be answered the same way.
@@ -154,9 +179,6 @@ from.
 
 ## Not there yet
 
-- Somebody who leaves the forge stays among those an open ask was asked of by name. `majority` and `everyone`
-  then wait for the deadline, or for the ask to be taken back: an app's records do not say who is in its forge.
-  An ask of a `role` has no such trouble.
 - A person's `perform` names the move that hears of it, so a hearing move that the courier may make should check
   what it is told (the request's id, or `about` as above) and not take any outcome as its own.
 - Any app on the install may send `raise` to a forge's Requests. Only the forge's people read or answer it, and

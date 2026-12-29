@@ -314,7 +314,12 @@
       planning.add(key);
       const days = (f.days ?? []).map((d) => DAYS.findIndex((name) => name.toLowerCase() === String(d).trim().toLowerCase().slice(0, 3))).filter((d) => d >= 0);
       const clockAt = /^\d{1,2}:\d{2}$/.test(f.at.trim()) ? f.at.trim().padStart(5, "0") : null, start = new Date(f.at).getTime();
-      const plan = f.every === "once" ? { kind: "once", start: clockAt ? schedule({ kind: "daily", time: clockAt })?.first : start } : clockAt && (f.every === "day" ? { kind: "daily", time: clockAt } : { kind: "weekly", time: clockAt, days });
+      const gap = (f.count ?? 0) * (f.every === "minutes" ? MIN : HOUR);
+      // Starting at a time: today's if that is still to come, and else on from it. With none, one gap from now.
+      const nextAt = clockAt && schedule({ kind: "daily", time: clockAt })?.first;
+      const from = clockAt ? (new Date(nextAt).toDateString() === new Date().toDateString() ? nextAt : nextAt - DAY) : Number.isFinite(start) ? start : Date.now() + gap;
+      const plan = (f.every === "minutes" || f.every === "hours") ? (gap >= MIN && { kind: "every", n: f.count, unit: f.every, start: from <= Date.now() ? from + Math.ceil((Date.now() - from + 1) / gap) * gap : from })
+        : f.every === "once" ? { kind: "once", start: clockAt ? schedule({ kind: "daily", time: clockAt })?.first : start } : clockAt && (f.every === "day" ? { kind: "daily", time: clockAt } : { kind: "weekly", time: clockAt, days });
       const s = plan && (plan.kind !== "weekly" || days.length) && schedule(plan);
       if (!s || !Number.isFinite(s.first)) continue;
       const [a, b] = shifts(Date.now());
@@ -360,7 +365,8 @@
       about: "", choices: [], rule: "first", need: 0, voters: [], fallback: "", within: 7 * 24 * 3600,
       role: "admin", app: me.app, record: "Automation", id, move: "approve", input: JSON.stringify({ rev: f.rev ?? 0 }), on_move: "decided",
     }).catch(() => null);
-    if (made?.id) await move(id, "sought", { request: made.id }).catch(() => {});
+    // Which app the ask is in goes along, so that the automation can have it taken back when it is of something else.
+    if (made?.id) await move(id, "sought", { request: made.id, app: requestsApp() ?? "" }).catch(() => move(id, "sought", { request: made.id }).catch(() => {}));
   }
   /** The Requests app of this forge, if the shell says it has one. */
   const requestsApp = () => me.apps?.find((a) => /^requests(_|$)/.test(a.name))?.name;
@@ -437,7 +443,7 @@
     // The moves its agent is held to, where whoever made it named some: `app/Record.move`.
     const held = (f.moves ?? []).map((m) => { const [app, rest] = m.split("/"); return rest ? `${rest} in ${appName(app)}` : m; });
     const facts = el("dl", {},
-      el("dt", { textContent: "When" }), el("dd", { textContent: f.unplanned ? `Every ${f.every === "once" ? "" : f.every} at ${f.at}`.replace("Every  at", "Once, at") : saysFor(f) }),
+      el("dt", { textContent: "When" }), el("dd", { textContent: f.unplanned ? (f.every === "minutes" || f.every === "hours" ? says({ kind: "every", n: f.count, unit: f.every }) : `Every ${f.every === "once" ? "" : f.every} at ${f.at}`.replace("Every  at", "Once, at")) : saysFor(f) }),
       el("dt", { textContent: "Next" }), el("dd", { textContent: f.status === "Active" && f.state === "Idle" && !doomed(f) ? `${when(f.next)}, ${until(f.next)}` : `${nextSays(f)}${["Paused", "Blocked"].includes(f.status) && f.state === "Idle" && mine(f) && can && nextIfResumed(f) ? ` · if resumed now, next ${when(nextIfResumed(f))}` : ""}` }),
       el("dt", { textContent: "As" }), el("dd", { textContent: `${nameOf(f.owner)}${mine(f) ? " (you)" : ""}, with what ${mine(f) ? "you" : "they"} may do at that moment` }),
       el("dt", { textContent: "May touch" }), el("dd", { textContent: reach }),

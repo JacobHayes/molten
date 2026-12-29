@@ -423,7 +423,7 @@ impl Job {
         self.answered_by = Some(ctx.user())
         self.note = ""
         self.standing = always.or_else(false)
-        if self.standing {
+        if always.or_else(false) {
             self.note = "Allowed for good: exactly this, asked again in this workspace, runs without waiting for a yes."
         }
         self.status = JobStatus.Queued
@@ -537,7 +537,7 @@ impl Job {
         self.quiet = wait
         self.status = JobStatus.Running
         self.started = Some(ctx.now())
-        if self.quiet == 7 {
+        if wait == 7 {
             temper.arm_timer("patience", seconds(7))
         } else {
             temper.arm_timer("patience", seconds(90))

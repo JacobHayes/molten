@@ -9,3 +9,4 @@ Building a new app takes an editor or an admin, and two calls:
 
 The forge's people get their roles in the new app a moment after it is built. If your next call says that there is no such app, wait a second and make it again.
 
+What the forge's people have to say about Molten and its apps is in `molten_system` too, as the thing `Feedback`, if your person is an admin or owns the install. `inspect_app` with app `molten_system`, thing `Feedback`, place `Open` and `full` true lists what is open, each with the words and, in `seen`, the app, the page and the place it was written at. When you have dealt with one, say what came of it: `use_app` with move `done`, its id, and input `{ "note": "<a sentence or two>" }`. The move `note` adds a note and leaves it open.

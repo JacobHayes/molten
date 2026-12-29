@@ -6,6 +6,7 @@
 // It reads and changes Molten's own records the way any app's page does: through the bridge (`bridge.js`) and the
 // host behind it, with moves on the `molten_system` automaton. Nothing here is asked of a server of Molten's own.
 import { BRIDGE, early } from "./built.js";
+import { feedback } from "./feedback.js";
 import { mountFrame, setLook } from "./frames.js";
 import { connectionFor, Host } from "./host.js";
 import { models } from "./models.js";
@@ -191,6 +192,7 @@ function route() {
   // No app is called `-`, so what is the shell's own in a forge is under it. Managing has parts with addresses of
   // their own: `/-/manage/people`, `apps`, `look` and `secrets`. Without one it is the first of them, and
   // `/-/manage/all` is every part on one long screen (`section` is then "").
+  if (p === "f" && forge && app === "-" && page === "feedback") return { screen: "feedback", forge };
   if (p === "f" && forge && app === "-") return page === "manage" ? { screen: "manage", forge, section: Object.hasOwn(MANAGING, part ?? "") ? part : part === "all" ? "" : Object.keys(MANAGING)[0] } : { screen: "settings", forge };
   if (p !== "f" || !forge) return { screen: "home" };
   if (!app) return { screen: "home", forge };
@@ -213,6 +215,7 @@ function notTheOnlyAdmin(forge, what) {
 const at = (forge, rest = "") => `#/f/${forge.id}${rest}`;
 const SETTINGS = "/-/settings";
 const MANAGE = "/-/manage";
+const FEEDBACK = "/-/feedback";
 
 function currentForge(r) {
   return forgeOf(r.forge) ?? forgeOf(localStorage.getItem("molten.forge")) ?? state.forges[0] ?? null;
@@ -222,7 +225,7 @@ function currentForge(r) {
 
 function single(title, lead, ...kids) {
   return [
-    h("header", { class: "bar" }, mark()),
+    h("header", { class: "bar" }, mark(), h("span", { class: "grow" }), saying.button()),
     h("main", { class: "card-screen panel" }, h("h2", null, title), lead && h("p", { class: "quiet" }, lead), state.notice && h("p", { class: "error", role: "alert" }, state.notice), kids),
   ];
 }
@@ -501,7 +504,12 @@ function frameContext(forge, app, kind, page) {
       render();
     },
     follow: { at: hear("at"), people: hear("people") },
-    extra: { looking: () => lookingAt },
+    extra: {
+      looking: () => lookingAt,
+      // The box to write feedback in, over the screen. The keys for it are of the whole screen, and a page that opens
+      // it by itself is what it is about.
+      "feedback.open": ({ about, keys }) => saying.open(keys ? { near: { app, page } } : { about, from: { app, page, here } }),
+    },
     // A page has one of its own app's themes put on (`molten.look.wear`): for whoever is looking, as their own
     // pick is, or for the whole forge, which an admin is asked about here and nobody else is offered.
     wear: async (id, wide) => {
@@ -837,6 +845,7 @@ function meMenu(forge, inApp = false) {
       state.notice && h("p", { class: "error in-sheet", role: "alert" }, state.notice),
       h("nav", { class: "ways" },
         h("a", { class: "button", href: at(forge, SETTINGS) }, "Settings"),
+        h("a", { class: "button", href: at(forge, FEEDBACK) }, "Feedback"),
         isAdmin(forge) && h("a", { class: "button", href: at(forge, MANAGE) }, "Manage this forge")),
       form(({ name: next }) => sys.move("Forge", forge.id, "rename", { name: next }),
         h("div", { class: "row" }, h("label", { class: "grow" }, "Your name here", h("input", { name: "name", required: true, maxlength: 40, value: name })), h("button", null, "Save"))),
@@ -876,7 +885,7 @@ function forgeSwitch(forge) {
 
 /** The bar of a screen of the shell's own that is not the home screen. */
 const barOf = (forge, title) => [h("header", { class: "bar" },
-  h("a", { class: "button plain", href: at(forge), "aria-label": "Home" }, "←"), h("h1", { class: "grow" }, title), launcherButton(), inboxButton(forge), meMenu(forge, true)), inboxSlot(forge)];
+  h("a", { class: "button plain", href: at(forge), "aria-label": "Home" }, "←"), h("h1", { class: "grow" }, title), launcherButton(), inboxButton(forge), saying.button(), meMenu(forge, true)), inboxSlot(forge)];
 
 // ---- Home
 
@@ -1035,7 +1044,7 @@ function homeScreen(forge) {
     ];
   }
   return [
-    h("header", { class: "bar" }, mark(), h("div", { class: "grow where" }, forgeSwitch(forge), filled && appsWay(forge)), launcherButton(), inboxButton(forge), meMenu(forge, !!filled)),
+    h("header", { class: "bar" }, mark(), h("div", { class: "grow where" }, forgeSwitch(forge), filled && appsWay(forge)), launcherButton(), inboxButton(forge), saying.button(), meMenu(forge, !!filled)),
     inboxSlot(forge),
     // Each part that comes and goes keeps its place while it is away, so that nothing under it moves: a frame
     // that is moved loads again.
@@ -1365,7 +1374,7 @@ function appScreen(forge, r) {
   return [
     h("header", { class: "bar" }, h("a", { class: "button plain", href: at(forge), "aria-label": "Home" }, "←"), appSwitch(forge, r.app),
       h("nav", { class: "tabs grow" }, tabs.length > 1 && tabs.map((t) => h("a", { href: at(forge, `/${r.app}${t.name ? `/${t.name}` : ""}`), "aria-current": (t.name ?? undefined) === r.page ? "page" : null }, t.title))),
-      launcherButton(), inboxButton(forge), meMenu(forge, true)),
+      launcherButton(), inboxButton(forge), saying.button(), meMenu(forge, true)),
     inboxSlot(forge),
     stage,
     askSlot(forge),
@@ -1391,6 +1400,7 @@ function placesIn(forge) {
     places.push(...all);
   }
   places.push({ title: "Settings", kind: "Models and your agents", to: at(forge, SETTINGS) });
+  places.push({ title: "Feedback", kind: "What was said, and what came of it", to: at(forge, FEEDBACK) });
   if (isAdmin(forge)) for (const [part, title] of Object.entries(MANAGING)) places.push({ title: `Manage: ${title}`, kind: "For admins", to: at(forge, `${MANAGE}/${part}`) });
   for (const other of state.forges) if (other.id !== forge.id) places.push({ title: other.fields.title, kind: "Forge", to: at(other) });
   return places;
@@ -1426,6 +1436,7 @@ function shutLauncher() {
 function openLauncher() {
   const forge = state.loaded && currentForge(route());
   if (!forge || launcher.el) return;
+  saying.shut();
   launcher.back = document.activeElement?.matches?.("[data-launcher]") ? document.activeElement : null;
   document.querySelector(".menu[open]")?.removeAttribute("open");
   const list = h("ul", { role: "listbox", id: "launcher-list", "aria-label": "Places" });
@@ -1543,6 +1554,35 @@ function asksSection(forge) {
       h("button", { class: "primary", onclick: (e) => attempt(() => approve(forge, id, ask), e.target) }, runs(ask) ? "Run it" : "Do it"),
       h("button", { class: "plain", onclick: (e) => attempt(() => sys.move("Forge", forge.id, "answer", { id, approve: false }), e.target) }, "No")))));
 }
+
+// ---- Feedback
+
+/**
+ * What is on the screen, for feedback to say. `from` is the frame of a page that opened the box by itself, and
+ * `near` one that the keys for it were pressed in, which counts where no app is open.
+ */
+function whereNow({ from, near } = {}) {
+  const r = route();
+  const forge = state.loaded ? currentForge(r) : null;
+  const shown = forge && !(r.screen === "join" && !forgeOf(r.forge));
+  const screen = !shown ? (r.screen === "claim" || r.screen === "join" ? r.screen : "nowhere") : r.screen === "manage" ? `manage/${r.section || "all"}` : r.screen;
+  const it = !shown ? null : from ?? (r.screen === "app" ? { app: r.app, page: r.page, here: () => true } : near) ?? null;
+  const known = it && state.catalog.get(it.app);
+  const page = it?.page ? known?.pages.find((p) => p.name === it.page) : null;
+  const wears = lookOf(shown ? forge : null);
+  return {
+    forge: shown ? forge : null, screen,
+    app: it?.app ?? "", app_title: it ? titled(it.app).slice(0, 120) : "", page: it?.page ?? "", page_title: it?.page ? page?.title || worded(it.page) : "",
+    at: it?.here?.() ? r.at ?? "" : "",
+    page_version: (it?.page ? page?.version : known?.main) ?? 0,
+    theme: wears.ref, mode: wears.mode === "system" ? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light") : wears.mode,
+  };
+}
+/** The box, its button and the list (feedback.js). */
+const saying = feedback({
+  h, form, attempt, state, me, words, worded, forgeOf, at, pageAt, where: whereNow, render: () => render(), get sys() { return sys; },
+  clear: () => { shutLauncher(); document.querySelector(".menu[open]")?.removeAttribute("open"); },
+});
 
 // ---- Slots: the parts of the shell that an app of the forge fills
 
@@ -1670,6 +1710,7 @@ function render() {
   if (r.screen === "manage" && !isAdmin(forge)) history.replaceState(history.state, "", at(forge));
   if (r.screen === "app") entitle(`${waitsIn(forge)} ${titled(r.app)}`.trim(), forge.fields.title), show(`app:${forge.id}`, appScreen(forge, r));
   else if (r.screen === "settings") entitle("Settings", forge.fields.title), show(`settings:${forge.id}`, settingsScreen(forge));
+  else if (r.screen === "feedback") entitle("Feedback", forge.fields.title), show(`feedback:${forge.id}`, [barOf(forge, "Feedback"), saying.screenOf(forge), askSlot(forge), toast()]);
   else if (r.screen === "manage" && isAdmin(forge)) entitle("Manage", forge.fields.title), show(`manage:${forge.id}`, manageScreen(forge, r));
   else entitle(`${waitsIn(forge)} ${forge.fields.title}`.trim()), show(`home:${forge.id}`, homeScreen(forge));
   tellFrames();

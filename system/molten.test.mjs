@@ -548,6 +548,45 @@ test("a run for somebody who is not there may be held to some moves, and only th
   assert.equal((await move(steward(), "Template", "t1", "list", { title: "One", summary: "", wide: false, fills: "" })).fields.agent, false);
 });
 
+test("feedback is read by its author, the install's owner and the forge's admins, and nobody else", async () => {
+  const seen = { forge_title: "Second", screen: "app", app: "chores", app_title: "Chores", page: "", at: "c1", about: "", element: "", browser: "a browser", page_version: 3, shell: "shell-x", width: 390, height: 844, device: "phone", theme: "molten", mode: "dark" };
+  const send = (who, id, input = {}) => move(who, "Feedback", id, "send", { forge: "home", name: "Dee", text: "The list jumps when I add one.", seen, ...input });
+  const dee = person("p-dee");
+  const eve = person("p-eve");
+  const sent = (await send(dee, "f1")).fields;
+  assert.deepEqual([sent.status, sent.author, sent.text, sent.seen, sent.readers, sent.notes], ["Open", "p-dee", "The list jumps when I add one.", seen, [], []]);
+  assert.notEqual((await send(dee, "f2", { text: "" })).http, 200);
+  assert.notEqual((await send(dee, "f2", { seen: { ...seen, at: "x".repeat(201) } })).http, 200);
+
+  // Ada owns the install, and eve is let read it as an admin of its forge once the steward says that she is one.
+  assert.equal((await read(ada, "Feedback", "f1")).fields.text, sent.text);
+  assert.equal((await read(eve, "Feedback", "f1")).http, 403);
+  assert.equal((await ask(eve, "GET", "Feedback")).rows.length, 0);
+  await refused(move(eve, "Feedback", "f1", "take", { readers: ["p-eve"], molten: "", kernel: "" }), dee, "Feedback", "f1");
+  assert.equal((await read(steward(), "Feedback", "f1")).fields.text, undefined, "the steward reads whose it is and not what it says");
+  assert.equal((await move(steward(), "Feedback", "f1", "take", { readers: ["p-eve"], molten: "aaa", kernel: "bbb" })).http, 200);
+  assert.equal((await read(eve, "Feedback", "f1")).fields.text, sent.text);
+  await move(steward(), "Feedback", "f1", "take", { readers: ["p-eve"], molten: "ccc", kernel: "ddd" });
+  const kept = (await read(eve, "Feedback", "f1")).fields;
+  assert.deepEqual([kept.molten, kept.kernel], ["aaa", "bbb"], "what ran when it came in stays as it was said");
+
+  // Its author adds to it, and those it is for say what came of it.
+  assert.equal((await move(dee, "Feedback", "f1", "note", { text: "Only on the phone." })).http, 200);
+  await refused(move(dee, "Feedback", "f1", "done", {}), dee, "Feedback", "f1");
+  const agent = stack.token({ subject: "p-eve", agent: "Claude Code", agentKind: "builder" });
+  assert.equal((await ask(agent, "GET", "tdata/Feedback?$filter=status eq 'Open'")).rows.length, 1);
+  const done = (await move(agent, "Feedback", "f1", "done", { note: "It keeps its place now." })).fields;
+  assert.equal(done.status, "Done");
+  assert.deepEqual(done.notes.map((n) => [n.by, n.agent, n.text]), [["p-dee", "", "Only on the phone."], ["p-eve", "Claude Code", "It keeps its place now."]]);
+  await refused(move(eve, "Feedback", "f1", "done", {}), dee, "Feedback", "f1");
+  const owners = stack.token({ subject: "p-ada", agent: "Claude Code", agentKind: "builder" });
+  assert.equal((await move(owners, "Feedback", "f1", "reopen")).fields.status, "Open", "an agent of the install's owner acts on all of it");
+  assert.equal((await move(system(), "Feedback", "f1", "done")).fields.status, "Done", "and so does the service, for the command on the machine");
+
+  await move(steward(), "Feedback", "f1", "take", { readers: [], molten: "", kernel: "" });
+  assert.equal((await read(eve, "Feedback", "f1")).http, 403, "whoever is no admin any more reads it no more");
+});
+
 async function until(look) {
   for (let i = 0; i < 200; i++) {
     if (await look()) return;

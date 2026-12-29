@@ -332,3 +332,35 @@ main.home.filled > [data-ask-hint] { margin-bottom: var(--space-4); }
 .ways-in { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-3); }
 .ways-in li { display: grid; gap: var(--space-1); padding-top: var(--space-3); border-top: var(--border-width) solid var(--color-border); }
 .ways-in code { overflow-wrap: anywhere; color: var(--color-text); }
+
+/* Feedback: the button on every bar, the box it opens over any screen, and the list of what was said. The box is at
+   the top, where the keyboard of a phone does not reach. */
+.feedback-button { flex: none; color: var(--color-muted); }
+.feedback-button:hover { color: var(--color-text); }
+@media (pointer: coarse) { .feedback-button { min-width: var(--touch-target); } }
+.feedback-away {
+  position: fixed; inset: 0; z-index: 9; display: flex; justify-content: center; align-items: flex-start; overflow-y: auto;
+  padding: calc(min(12vh, 100px) + env(safe-area-inset-top)) var(--gap) var(--gap); background: color-mix(in srgb, var(--color-ground) 70%, transparent);
+}
+.feedback-box { width: min(480px, 100%); background: var(--color-surface); border: var(--border-width) solid var(--color-frame); border-radius: var(--radius-lg); box-shadow: var(--shadow-md); }
+.feedback-box form { display: grid; gap: var(--space-3); padding: var(--space-3) var(--space-4) var(--space-4); }
+.feedback-box header, .feedback-box footer { display: flex; align-items: center; gap: var(--space-3); }
+.feedback-box h2 { flex: 1; font: 600 var(--type-base-size) / 1.3 var(--font-heading); text-transform: none; letter-spacing: 0; overflow-wrap: anywhere; }
+.feedback-box header button { flex: none; width: 32px; min-height: 32px; margin-right: calc(-1 * var(--space-2)); padding: 0; text-decoration: none; font-size: 1.2em; line-height: 1; }
+.feedback-box textarea { width: 100%; resize: vertical; }
+.feedback-box footer .grow { flex: 1; min-width: 0; }
+.feedback-box [data-feedback-about] { overflow-wrap: anywhere; }
+@media (max-width: 560px) { .feedback-away { padding-top: calc(var(--gap) + env(safe-area-inset-top)); } }
+.feedback-sent {
+  position: fixed; z-index: 9; top: calc(var(--touch-target) + var(--space-4) + env(safe-area-inset-top) + var(--space-2)); left: 50%; transform: translateX(-50%);
+  padding: var(--space-2) var(--space-4); background: var(--color-surface); border: var(--border-width) solid var(--color-frame); border-radius: var(--radius-md); box-shadow: var(--shadow-md); white-space: nowrap;
+}
+.feedback-head { justify-content: space-between; }
+.feedback-head .segments { width: auto; }
+.feedback-list, .feedback-list .notes { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-3); }
+.feedback-list > li { display: grid; gap: var(--space-2); padding: var(--space-3) var(--space-4); border: var(--border-width) solid var(--color-edge); border-radius: var(--radius-sm); background: var(--color-surface); }
+.feedback-list > li[data-state="Done"] { background: var(--color-sunken); }
+.feedback-list .words { white-space: pre-wrap; overflow-wrap: anywhere; }
+.feedback-list .quiet { font-size: var(--type-label-size); overflow-wrap: anywhere; }
+.feedback-list .notes { gap: var(--space-2); }
+.feedback-list .notes > li { padding-left: var(--space-3); border-left: 2px solid var(--color-edge); }

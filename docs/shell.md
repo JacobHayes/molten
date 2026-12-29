@@ -18,6 +18,8 @@ So the shell keeps only what a page could not be trusted with, and what has to b
 - **The go-to list** (the button on every bar, Ctrl or Cmd with K): the forge's apps, pages and the shell's own
   screens to type in and go to. It takes a theme's name too: Enter puts that theme on for the person, where they
   are.
+- **Feedback** (the button on every bar, Ctrl or Cmd with /, and the list at `#/f/<forge>/-/feedback`): what a
+  person has to say about what they see, with where they were. See [feedback.md](feedback.md).
 - **The screen of somebody who is in no forge.** It says which of three things happened: they left the forge they
   were in, they are in it no more (an admin took them out, or they left on another device), or they were never in
   one. It goes by what this browser last showed them, since a forge's record is no longer theirs to read. In the
@@ -205,6 +207,8 @@ A page in a sandboxed frame has no clipboard, no downloads and no storage of its
   app's tile on the home screen, and on the inbox button when a page of the app fills the inbox. The shell
   holds the last count said in this browser tab, so the page that fills the inbox, or a widget, which are open
   whenever the home screen is, is the one to say it.
+- `molten.feedback.open({ about })`: the shell's feedback box, over the page, with up to 200 characters of the page's
+  own on what it is about. The page does not learn what is written.
 - `molten.ready` lists the forge's apps that the viewer can open: `apps: [{ name, title, pages: [{ name, title,
   kind }] }]`, beside `people`. `molten.onPeople((me) => ...)` is called with all of `ready` as it is now when
   somebody joins, leaves or changes role, or an app is installed, removed or renamed.

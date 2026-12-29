@@ -21,6 +21,7 @@
 //   molten.navigate({ app, with: { file: id } });          // `with`: something handed over once, to the page gone to,
 //   molten.onArrive((what) => show(what.file));            //   which hears it and nobody else
 //   molten.keep({ tab: "done" }); await molten.kept();     // `keep`: how the page was left, for this browser tab alone
+//   molten.feedback.open({ about: "The sums are wrong" }); // the shell's box to tell Molten's people something, from a press
 //   molten.navigate({ manage: true, section: "secrets" }); // the shell's own screens: Manage (admins), `{ settings: true }`
 //
 // What every page may ask of the shell, since a page in a frame cannot do it itself:
@@ -530,6 +531,16 @@
       navigate: (to = {}) => transport.call("navigate", to),
 
       /**
+       * The box that the shell has on every screen to say what is off, missing or good (docs/feedback.md), opened
+       * from a press in this page. What is sent says this app and page, the place in it (`at`) and what the person
+       * sees it on. `about` is up to 200 characters of the page's own that go with it and that the person is shown,
+       * such as which thing they pressed at. The page hears nothing of what is written or whether it is sent.
+       */
+      feedback: {
+        open: ({ about = "" } = {}) => transport.call("feedback.open", { about: String(about ?? "") }),
+      },
+
+      /**
        * Hear what a page handed over (`with`) when it sent somebody here by `navigate`: `fn(what)`, for what waits when
        * this page opens and for whatever comes while it is open. It comes from another app's page, so it is to be
        * read as carefully as anything typed. Answers with a way to stop.
@@ -767,6 +778,12 @@
       if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== "k" || event.defaultPrevented) return;
       event.preventDefault();
       transport.call("go-to", {}).catch(() => {});
+    });
+    // And with / the box for feedback. A page that has the keys for something of its own keeps them.
+    addEventListener("keydown", (event) => {
+      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.key !== "/" || event.defaultPrevented) return;
+      event.preventDefault();
+      transport.call("feedback.open", { keys: true }).catch(() => {});
     });
   }
 })();

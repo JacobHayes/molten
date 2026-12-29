@@ -52,8 +52,12 @@
 // has is taken back with the reason (`Forge.not_there`), and an app of a forge that was deleted at the node leaves
 // the forge (`Forge.lost`).
 //
+// And it says who reads what people wrote about Molten (`Feedback`, docs/feedback.md): the admins that its forge has
+// now, if whoever wrote it is in that forge, with the commits that were running when it came in.
+//
 // It holds a token of the roles `steward`, which Molten's own automaton lets read who is in each forge and which
 // app is whose, and `admin`, which an app has to let give grants, deploy and copy.
+import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -99,6 +103,18 @@ export function readTemplates(dir, log = () => {}) {
 export function outsideGuide() {
   const here = dirname(fileURLToPath(import.meta.url));
   return `${readFileSync(join(here, "outside.md"), "utf8")}\n${readFileSync(join(here, "../runner/building.md"), "utf8")}`;
+}
+
+const adminsOf = (members) => Object.keys(members).filter((who) => members[who] === "admin").sort();
+
+/** The commits that Molten and its kernel run at, as far as this copy of Molten knows them: "" where it does not. */
+export function commits() {
+  const top = join(dirname(fileURLToPath(import.meta.url)), "..");
+  const said = (look) => { try { return look().trim().slice(0, 64); } catch { return ""; } };
+  return {
+    molten: said(() => process.env.MOLTEN_COMMIT || execFileSync("git", ["-C", top, "rev-parse", "HEAD"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] })),
+    kernel: said(() => readFileSync(join(top, ".molten/kernel/current"), "utf8")) || said(() => readFileSync(join(top, "scripts/kernel.commit"), "utf8")),
+  };
 }
 
 /**
@@ -230,6 +246,34 @@ export async function startSteward({ node, system, token, templates: folder, ker
         wait = Math.min(wait * 2, 15_000);
       }
     }
+  }
+
+  // ---- Who reads what people said of Molten
+
+  const admins = new Map(); // forge -> its admins, as they were when its feedback was last looked at
+  const ran = commits();
+
+  /** Have each piece of feedback read by the admins its forge has now, if its author is in that forge at all. */
+  async function show(rows) {
+    for (const { id, fields } of rows) {
+      const found = fields.forge ? await call("GET", one("Forge", fields.forge)) : { status: 404 };
+      // Without an answer nobody is let go of or let in. The next change or start looks again.
+      if (!found.ok && ![403, 404].includes(found.status)) throw new Error(found.why);
+      const members = found.body?.fields?.members ?? {};
+      const readers = members[fields.author] ? adminsOf(members) : [];
+      // What is said already is not said again, or it would be news to this for ever.
+      if ((fields.molten || fields.kernel || !(ran.molten || ran.kernel)) && String([...fields.readers].sort()) === String(readers)) continue;
+      const said = await call("POST", `${one("Feedback", id)}/App.take`, { readers, ...ran });
+      if (!said.ok) log(`the feedback ${id} was not shown to the admins of ${fields.forge}: ${said.why}`);
+    }
+  }
+
+  /** The feedback of each forge whose admins are others than they were. */
+  async function showAgain(rows) {
+    const changed = rows.filter((row) => row.fields.members && admins.get(row.id) !== String(adminsOf(row.fields.members)));
+    if (changed.length === 0) return;
+    await show((await every("Feedback")).filter((one) => changed.some((row) => row.id === one.fields.forge)));
+    for (const row of changed) admins.set(row.id, String(adminsOf(row.fields.members)));
   }
 
   // ---- Pages
@@ -509,11 +553,13 @@ export async function startSteward({ node, system, token, templates: folder, ker
     }
     await follow("Forge", async (rows) => {
       wants(rows);
+      await showAgain(rows).catch((error) => { if (!stopping.signal.aborted) log(`who reads the forges' feedback was not looked at: ${error.message}`); });
       await tidy(rows).catch((error) => { if (!stopping.signal.aborted) log(`the forges' lists were not looked at: ${error.message}`); });
     });
   }
 
   follow("App", tend);
+  follow("Feedback", show);
   arrivals();
   catalog();
 

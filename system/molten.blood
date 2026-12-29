@@ -73,6 +73,19 @@
 @temper.statement("permit role(runner) on Connection moves [checked]")
 @temper.statement("permit role(runner) on Service moves [announce]")
 @temper.statement("permit person on Service read *")
+@temper.statement("permit person on Feedback moves [send]")
+@temper.statement("permit person on Feedback read * when is_author")
+@temper.statement("permit person on Feedback read * when is_reader")
+@temper.statement("permit person on Feedback moves [note] when is_author")
+@temper.statement("permit person on Feedback moves [note, done, reopen] when is_reader")
+@temper.statement("permit agent on Feedback read * when is_reader")
+@temper.statement("permit agent on Feedback moves [note, done, reopen] when is_reader")
+@temper.statement("permit role(owner) on Feedback read *")
+@temper.statement("permit role(owner) on Feedback moves [note, done, reopen]")
+@temper.statement("permit role(system) on Feedback read *")
+@temper.statement("permit role(system) on Feedback moves [note, done, reopen]")
+@temper.statement("permit role(steward) on Feedback read [status, forge, author, readers, molten, kernel]")
+@temper.statement("permit role(steward) on Feedback moves [take]")
 @temper.statement("permit role(steward) on Template moves [list]")
 @temper.statement("permit person on Template read *")
 @temper.statement("permit role(steward) on Template read *")
@@ -1608,5 +1621,149 @@ impl Guide {
             fail "That is too long."
         }
         self.text = text
+    }
+}
+
+pub enum FeedbackStatus { Open, Done }
+
+// Where somebody was when they wrote, as their browser said it. Nothing here is a reason to let anyone do anything.
+pub struct Seen {
+    pub forge_title: String,
+    // The shell's screen ("home", "app", "settings"), and with an app the app, its page and the place in it.
+    pub screen: String,
+    pub app: String,
+    pub app_title: String,
+    pub page: String,
+    pub at: String,
+    // What a page said the feedback is about, when a page opened the box.
+    pub about: String,
+    // What was picked on the screen, by its role, its words and a selector, or "" if nothing was.
+    pub element: String,
+    // The version of the app's page, and the name of the shell's own build.
+    pub page_version: i64,
+    pub shell: String,
+    pub width: i64,
+    pub height: i64,
+    // "phone", "tablet" or "computer".
+    pub device: String,
+    // What the browser calls itself.
+    pub browser: String,
+    pub theme: String,
+    // "light" or "dark", as it was on the screen.
+    pub mode: String,
+}
+
+pub struct FeedbackNote {
+    pub by: Option<User>,
+    // The agent that wrote it for them, or "" if they did themselves.
+    pub agent: String,
+    pub text: String,
+    pub at: Time,
+}
+
+// What somebody has to say about Molten or an app of it, written where they noticed it. It is for whoever can do
+// something about it: the install's owner, the admins of the forge it was written in, and the agents of either.
+@derive(temper.Entity)
+pub struct Feedback {
+    pub status: FeedbackStatus,
+    pub author: User,
+    // What the others of the forge call them, since the install's owner may not be in it.
+    pub name: String,
+    // The forge it was written in, or "" for somebody who is in none.
+    pub forge: String,
+    pub text: String,
+    pub seen: Seen,
+    // The forge's admins, as the steward keeps it. Empty when the author is not in the forge they named.
+    pub readers: Set<User>,
+    // The commits that Molten and its kernel ran at when it came in, as the steward says.
+    pub molten: String,
+    pub kernel: String,
+    pub notes: Vec<FeedbackNote>,
+}
+
+@derive(temper.Transitions)
+impl Feedback {
+    @temper.predicate
+    pub fn is_author(self, ctx: temper.Context) -> bool {
+        Some(self.author) == ctx.acting_for()
+    }
+
+    @temper.predicate
+    pub fn is_reader(self, ctx: temper.Context) -> bool {
+        match ctx.acting_for() {
+            Some(u) => self.readers.contains(u),
+            None => false,
+        }
+    }
+
+    pub fn said_in_short(seen: Seen) -> bool {
+        len(seen.forge_title) <= 60 && len(seen.screen) <= 40 && len(seen.app) <= 96 && len(seen.app_title) <= 120 && len(seen.page) <= 96 && len(seen.at) <= 200 && len(seen.about) <= 200 && len(seen.element) <= 400 && len(seen.browser) <= 300 && len(seen.shell) <= 60 && len(seen.device) <= 40 && len(seen.theme) <= 162 && len(seen.mode) <= 20
+    }
+
+    @temper.action
+    pub fn send(forge: String, name: String, text: String, seen: Seen, ctx: temper.Context) -> Feedback {
+        if text == "" || len(text) > 8000 {
+            fail "Say it in 1 to 8000 characters."
+        }
+        if len(forge) > 96 || len(name) > 40 || !self.said_in_short(seen) {
+            fail "Where it was written is said in short."
+        }
+        Feedback { status: FeedbackStatus.Open, author: ctx.user(), name: name, forge: forge, text: text, seen: seen, readers: Set(), molten: "", kernel: "", notes: [] }
+    }
+
+    // The steward says who else reads it, now and whenever the forge has other admins, and what was running when it
+    // came in, which stays as it was first said.
+    @temper.action
+    pub fn take(mut self, readers: Set<User>, molten: String, kernel: String) {
+        if len(molten) > 64 || len(kernel) > 64 {
+            fail "A commit is said by its hash."
+        }
+        if self.molten == "" && self.kernel == "" {
+            self.molten = molten
+            self.kernel = kernel
+        }
+        self.readers = readers
+    }
+
+    pub fn with_note(notes: Vec<FeedbackNote>, by: Option<User>, agent: String, text: String, at: Time) -> Vec<FeedbackNote> {
+        if text == "" { notes } else { notes.append(FeedbackNote { by: by, agent: agent, text: text, at: at }) }
+    }
+
+    @temper.action
+    pub fn note(mut self, text: String, ctx: temper.Context) {
+        if text == "" || len(text) > 4000 || self.notes.length() >= 50 {
+            fail "A note has 1 to 4000 characters, and there are 50 at most."
+        }
+        self.notes = self.with_note(self.notes, ctx.acting_for(), ctx.agent_name(), text, ctx.now())
+    }
+
+    // It was dealt with, or will not be. The note may say what came of it, and may be left out.
+    @temper.action
+    pub fn done(mut self, note: Option<String>, ctx: temper.Context) {
+        if self.status != FeedbackStatus.Open {
+            fail "This is done already."
+        }
+        let text = match note {
+            Some(n) => n,
+            None => "",
+        }
+        if len(text) > 4000 || text != "" && self.notes.length() >= 50 {
+            fail "A note has 4000 characters at most, and there are 50 at most."
+        }
+        self.notes = self.with_note(self.notes, ctx.acting_for(), ctx.agent_name(), text, ctx.now())
+        self.status = FeedbackStatus.Done
+    }
+
+    @temper.action
+    pub fn reopen(mut self) {
+        if self.status != FeedbackStatus.Done {
+            fail "This is open."
+        }
+        self.status = FeedbackStatus.Open
+    }
+
+    @temper.step_rule("What was written stays as it was written.")
+    pub fn words_stay(before: Feedback, after: Feedback) -> bool {
+        after.author == before.author && after.forge == before.forge && after.text == before.text && after.seen == before.seen
     }
 }

@@ -118,3 +118,13 @@ test("an editor says when a chore is due, and a chore with no plan is done once"
   await move(bob, id, "finish");
   assert.equal((await read(bob, id)).status, "Done");
 });
+
+test("a participant puts a chore on the list, and what it says stays an editor's to change", async () => {
+  const id = code();
+  const added = await move(bob, id, "add", { title: "Water the plants" });
+  assert.equal(added.http, 200, JSON.stringify(added));
+  assert.equal((await read(ada, id)).title, "Water the plants");
+  assert.notEqual((await move(bob, id, "reword", { title: "Water my plants" })).http, 200);
+  assert.notEqual((await move(bob, id, "drop")).http, 200);
+  assert.equal((await move(bob, id, "finish")).http, 200);
+});

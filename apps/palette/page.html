@@ -18,6 +18,12 @@
   .rows:empty { display: none; }
   .rows > li[data-pending] { opacity: 0.55; }
   .rows > li[data-editing] .grow { font-weight: 600; }
+  /* A theme's name and colours on one line, and what can be done with it beside that or, without the room, under it. */
+  .rows > li { flex-wrap: wrap; }
+  .rows > li > .grow { flex: 1 1 8rem; }
+  .rows > li > .does { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+  .rows > li > .does:empty { display: none; }
+  #said:empty { display: none; }
 
   /* The colours to pick, each a swatch with its name, and how round the corners are. */
   .picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: var(--space-3); }
@@ -39,6 +45,7 @@
 <main>
   <header><h1>Palette</h1><p class="quiet" id="where">Themes this forge wrote for itself. An admin picks one for the forge under Manage this forge, Look, and anyone picks one for themselves in the menu behind their name.</p></header>
   <p class="error" id="error" role="alert" hidden></p>
+  <p class="quiet" id="said" role="status"></p>
   <section class="panel"><h3 class="label">Themes</h3><ul class="rows" id="themes"></ul><p class="quiet" id="none" hidden></p>
     <div class="ends" id="wear" hidden><button type="button" id="wear-mine">Pick one for yourself</button><button type="button" id="wear-forge" hidden>Pick the forge's</button></div>
   </section>
@@ -63,7 +70,7 @@
       </div>
       <label class="check"><input type="checkbox" id="night"> Show it in the dark</label>
       <p class="quiet" id="dark-note">The colours you pick are for the light. The ones for the dark are worked out from them, and are yours to change in the values below, under <span class="mono">dark</span>.</p>
-      <label>Its values, as JSON<textarea name="tokens" rows="6" maxlength="8000" required spellcheck="false" placeholder='{ "tokens": { "color-accent": "#0a7a5a", "radius-md": "8px" }, "dark": { "color-accent": "#5fd0a8" } }'></textarea></label>
+      <label>Its values, as JSON<textarea name="tokens" rows="6" maxlength="8000" required spellcheck="false"></textarea></label>
       <p class="quiet">The colours above write these for you. Every name a theme can set, fonts and sizes too, is in Molten's docs/themes.md.</p>
       <div class="ends"><button class="primary" id="keep">Keep it</button><button type="button" id="cancel" hidden>Cancel</button></div>
     </form>
@@ -169,20 +176,41 @@
     form.tokens.value = JSON.stringify({ contract: 1, ...theme, tokens }, null, 1);
     shown();
   }
+  /** A new theme starts as what the colours to pick show, so that it can be kept as it is or changed from there. */
+  function fresh() {
+    form.tokens.value = "";
+    for (const pick of picks) { pick.value = DEFAULTS[pick.dataset.pick]; picked(pick); }
+  }
   for (const pick of picks) pick.addEventListener("input", () => picked(pick));
   form.tokens.addEventListener("input", shown);
   $("night").addEventListener("change", shown);
 
-  // ---- Wearing one. A theme is put on in the shell: for oneself in the menu behind one's name, and for the forge
-  // under Manage, Look, which is an admin's. The buttons lead there, on a shell that can be asked to.
+  // ---- Wearing one. A shell that can be asked to puts a theme on from here (`molten.look.wear`): for whoever is
+  // looking, or for the whole forge, which is an admin's and which the shell asks about first. On a shell that
+  // cannot, the buttons lead to where a theme is picked: the menu behind one's name, and Manage, Look.
   const admin = me.viewer.role === "admin";
+  const wears = () => typeof molten.look?.wear === "function";
   const leads = typeof molten.describe === "function"; // the shell that goes to a part of Manage when asked
   $("wear-mine").onclick = () => molten.navigate({ settings: true }).catch(fail);
   $("wear-forge").hidden = !(admin && leads);
   $("wear-forge").onclick = () => molten.navigate({ manage: true, section: "look" }).catch(fail);
-  $("where").textContent = admin
+  $("where").textContent = wears()
+    ? (admin ? "Themes this forge wrote for itself. Put one on yourself, or on the forge for everyone who has not picked their own." : "Themes this forge wrote for itself. Put one on yourself. An admin picks the forge's.")
+    : admin
     ? "Themes this forge wrote for itself. Pick one for yourself in the menu behind your name, and the forge's under Manage this forge, Look."
     : "Themes this forge wrote for itself. Pick one for yourself in the menu behind your name. An admin picks the forge's.";
+  /** Put a theme on, and say so. Somebody who says no to the shell's question has only changed their mind. */
+  async function wear(row, forge, button) {
+    $("error").hidden = true;
+    $("said").textContent = "";
+    button.disabled = true;
+    try {
+      await molten.look.wear(row.id, { forge });
+      $("said").textContent = forge ? `${me.forge.title} wears ${row.fields.title} now, for everyone who has not picked a look of their own.` : `You wear ${row.fields.title} now, in this forge.`;
+    } catch (error) {
+      if (error?.code !== "not_given") fail(error);
+    } finally { button.disabled = false; }
+  }
 
   // ---- Writing a new one, or one that is kept again
   let rows = [];
@@ -191,6 +219,7 @@
     editing = row?.id ?? null;
     form.reset();
     if (row) { form.title.value = row.fields.title; form.tokens.value = row.fields.tokens; }
+    else fresh();
     $("write-label").textContent = row ? `Change ${row.fields.title}` : "Write one";
     $("keep").textContent = row ? "Save changes" : "Keep it";
     $("cancel").hidden = !row;
@@ -231,18 +260,29 @@
   function draw() {
     const kept = rows.filter((r) => r.fields.status === "Kept").sort((a, b) => a.fields.created - b.fields.created);
     $("none").hidden = kept.length > 0;
-    $("wear").hidden = kept.length === 0;
+    $("wear").hidden = kept.length === 0 || wears();
     $("none").textContent = mayAdd ? "None yet. Pick a few colours below and keep them." : "None yet.";
     $("themes").replaceChildren(...kept.map((row) => {
       const li = document.createElement("li");
       li.dataset.theme = row.fields.title;
       if (row.pending) li.dataset.pending = "";
       if (row.id === editing) li.dataset.editing = "";
-      li.append(chips(row.fields.tokens), Object.assign(document.createElement("span"), { className: "grow", textContent: row.fields.title }));
+      const does = Object.assign(document.createElement("span"), { className: "does" });
+      li.append(chips(row.fields.tokens), Object.assign(document.createElement("span"), { className: "grow", textContent: row.fields.title }), does);
+      if (wears() && !row.pending) {
+        const mine = Object.assign(document.createElement("button"), { type: "button", textContent: "Put it on me", onclick: () => wear(row, false, mine) });
+        mine.setAttribute("aria-label", `Put ${row.fields.title} on me`);
+        does.append(mine);
+        if (admin) {
+          const all = Object.assign(document.createElement("button"), { type: "button", textContent: "Put it on the forge", onclick: () => wear(row, true, all) });
+          all.setAttribute("aria-label", `Put ${row.fields.title} on the forge`);
+          does.append(all);
+        }
+      }
       if (mayAdd && !row.pending) {
         const change = Object.assign(document.createElement("button"), { className: "plain", textContent: "Change", onclick: () => edit(row) });
         change.setAttribute("aria-label", `Change ${row.fields.title}`);
-        li.append(change);
+        does.append(change);
       }
       if (mayDrop) {
         const drop = Object.assign(document.createElement("button"), { className: "plain", textContent: "Drop" });
@@ -252,13 +292,13 @@
           if (editing === row.id) edit(null);
           act(() => molten.move("Theme", row.id, "drop", {}, { optimistic: (f) => ({ ...f, status: "Dropped" }) }));
         };
-        li.append(drop);
+        does.append(drop);
       }
       return li;
     }));
   }
 
-  shown();
+  fresh();
   molten.watch("Theme", (now) => { rows = now; draw(); });
 })();
 </script>

@@ -32,11 +32,11 @@ import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 
-export const VERSION = "0.2";
+export const VERSION = "0.3";
 /** How much of a command's output, or of a file, goes back: the automaton keeps records small. */
 const KEEP_BYTES = 8000;
 /** The moves a machine's key is for. The Machines page asks for a key that is held to these. */
-export const MOVES = ["Host.join", "Host.beat", "Host.leave", "Workspace.offer", "Workspace.again", "Workspace.close", "Job.take", "Job.tail", "Job.finish", "Job.fault"];
+export const MOVES = ["Host.join", "Host.beat", "Host.leave", "Workspace.offer", "Workspace.again", "Workspace.close", "Job.take", "Job.tail", "Job.finish", "Job.fault", "Job.vouch"];
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const home = () => process.env.MOLTEN_MACHINE_HOME ?? join(homedir(), ".config", "molten-machine");
@@ -330,9 +330,27 @@ export function startMachine(config, { log = (line) => console.log(`${stamp()} $
   let quiet = 90; // for how many seconds a job may say nothing before the forge takes it for lost
   let keepAlive = 30_000;
   const working = new Set(); // what is being worked on, each a promise
+  // What a person allowed for good: exactly that, asked anew by the same person's agent, does not wait. The job
+  // that holds the yes says so to the new one (`Job.vouch`), and the new one checks that it is the same.
+  const standing = new Map(); // what was asked -> the job whose yes to it stands
+  const vouched = new Set(); // the asks that were passed on once
+  const same = (f) => JSON.stringify([f.asker, f.workspace, f.kind, f.what, f.text]);
   async function jobs(rows) {
     for (const row of rows) {
+      if (!row.fields) continue;
+      if (row.fields.standing) standing.set(same(row.fields), row.id);
+      else if (standing.get(same(row.fields)) === row.id) standing.delete(same(row.fields));
+    }
+    for (const row of rows) {
       const { status: at, workspace, stopping: asked } = row.fields ?? {};
+      if (at === "Waiting" && workspaces.has(workspace) && status === "Live" && !leaving && !vouched.has(row.id)) {
+        const yes = standing.get(same(row.fields));
+        if (yes && yes !== row.id) {
+          vouched.add(row.id);
+          log(`${config.title}: allowed for good before, so it does not wait: ${row.fields.what}`);
+          move("Job", yes, "vouch", { job: row.id }).catch(() => {});
+        }
+      }
       if (at === "Running" && asked && running.has(row.id)) end(running.get(row.id));
       // A job of this machine that is called running and that this program never took was left by a run of the
       // program that ended without a word. Nobody is at it any more, and whoever watches is told at once.

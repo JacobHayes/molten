@@ -72,7 +72,7 @@
   $("add").hidden = !mayAdd;
   // Whoever is offered no box to add a chore in is told whose that is, so that it is not looked for.
   $("watching").hidden = mayAdd;
-  $("watching").textContent = mayTick ? "Tick a chore off when you have done it. Editors and admins add chores here." : "You are watching: editors and admins add chores here, and participants tick them off.";
+  $("watching").textContent = "You are watching: participants add chores here and tick them off.";
 
   // ---- Days. A chore's day is kept as noon of that day here, and said as people say days.
   const DAY = 86_400_000;
@@ -284,7 +284,7 @@
     // What was done last is on top.
     keep($("done"), by("Done").sort((a, b) => b.fields.updated - a.fields.updated));
     $("none").hidden = by("Open").length > 0;
-    $("none").textContent = by("Done").length > 0 ? "Everything is done." : mayAdd ? "Nothing to do. Add the first chore above." : "Nothing to do. Editors and admins add chores here.";
+    $("none").textContent = by("Done").length > 0 ? "Everything is done." : mayAdd ? "Nothing to do. Add the first chore above." : "Nothing to do. Participants add chores here.";
     $("done-section").hidden = by("Done").length === 0;
     // What is off the list stays findable for whoever may put it back, the latest on top.
     const off = mayRestore ? by("Dropped").sort((a, b) => b.fields.updated - a.fields.updated) : [];

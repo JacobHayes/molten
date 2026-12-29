@@ -87,3 +87,33 @@ test("a poll takes no blank answer and no answer twice", async () => {
   const asked = await move(bob, code(), "ask", { question: "Which?", options: ["Sea", "Hills", "Town"] });
   assert.equal(asked.http, 200, JSON.stringify(asked));
 });
+
+test("a poll that takes several picks keeps each person's, and gives one back at a time", async () => {
+  const id = code();
+  const asked = await move(bob, id, "ask", { question: "Which days?", options: ["Mon", "Tue", "Wed"], many: true });
+  assert.equal(asked.http, 200, JSON.stringify(asked));
+  assert.equal((await move(cat, id, "vote", { choice: 0 })).http, 200);
+  assert.equal((await move(cat, id, "vote", { choice: 2 })).http, 200);
+  assert.equal((await move(cat, id, "vote", { choice: 2 })).http, 200, "the same pick twice is one pick");
+  assert.equal((await move(ada, id, "vote", { choice: 2 })).http, 200);
+  const picks = async () => Object.fromEntries(Object.entries((await read(bob, id)).picks).map(([who, mine]) => [who, [...mine].sort()]));
+  assert.deepEqual(Object.values(await picks()).sort(), [[0, 2], [2]]);
+  assert.equal((await move(cat, id, "unvote", { choice: 0 })).http, 200);
+  assert.deepEqual(Object.values(await picks()).sort(), [[2], [2]]);
+  assert.equal((await move(cat, id, "unvote", { choice: 2 })).http, 200);
+  assert.deepEqual(Object.values(await picks()), [[2]], "somebody with no pick left is not in the poll");
+  assert.equal((await move(ada, id, "unvote")).http, 200, "and without saying which, all of one's picks go");
+  assert.deepEqual(await picks(), {});
+});
+
+test("a poll that takes one pick each still moves the pick", async () => {
+  const id = code();
+  await move(bob, id, "ask", { question: "Which day?", options: ["Mon", "Tue"] });
+  await move(cat, id, "vote", { choice: 0 });
+  await move(cat, id, "vote", { choice: 1 });
+  const now = await read(bob, id);
+  assert.equal(now.many, false);
+  assert.deepEqual(Object.values(now.votes), [1]);
+  assert.equal((await move(cat, id, "unvote")).http, 200);
+  assert.deepEqual((await read(bob, id)).votes, {});
+});

@@ -29,17 +29,19 @@
 @temper.statement("permit role(editor) on Job read *")
 @temper.statement("permit role(admin) on Job read *")
 // An admin attaches, admits and removes a machine. `join`, `beat` and `leave` are its program's.
-@temper.statement("permit role(admin) on Host moves [attach, renew, admit, retire, join, beat, leave, doubt]")
-@temper.statement("permit role(editor) on Host moves [join, beat, leave, doubt]")
+@temper.statement("permit role(admin) on Host moves [attach, renew, admit, retire, join, beat, leave, doubt, orphan]")
+@temper.statement("permit role(editor) on Host moves [join, beat, leave, doubt, orphan]")
 @temper.statement("permit automaton on Host moves [lapse]")
 // A workspace is offered by the machine's program, from the folders it was started with.
 @temper.statement("permit role(editor) on Workspace moves [offer, again, close]")
 @temper.statement("permit role(admin) on Workspace moves [offer, again, close]")
+@temper.statement("permit automaton on Workspace moves [pass]")
 // Editors and admins ask, and say yes or no to what an agent asked. `take`, `tail`, `finish` and `fault` are the
-// machine's program's. Each move says in itself whether a person, an agent or the program may make it.
-@temper.statement("permit role(editor) on Job moves [exec, read, write, approve, deny, stop, again, revoke, take, tail, finish, fault]")
-@temper.statement("permit role(admin) on Job moves [exec, read, write, approve, deny, stop, again, revoke, take, tail, finish, fault]")
-@temper.statement("permit automaton on Job moves [stall]")
+// machine's program's, and so is `vouch`, which passes a yes that stands on to the same thing asked anew. Each move
+// says in itself whether a person, an agent or the program may make it.
+@temper.statement("permit role(editor) on Job moves [exec, read, write, approve, deny, stop, again, revoke, vouch, take, tail, finish, fault]")
+@temper.statement("permit role(admin) on Job moves [exec, read, write, approve, deny, stop, again, revoke, vouch, take, tail, finish, fault]")
+@temper.statement("permit automaton on Job moves [stall, waved, orphaned]")
 
 pub enum HostStatus { Offered, Joined, Live, Away, Gone }
 
@@ -199,6 +201,17 @@ impl Host {
         temper.cancel_timer("patience")
     }
 
+    // A machine that is away and stays away is at nothing any more. Whoever sees that names a job that is still
+    // called running in one of its workspaces, and the job is told, by way of the workspace: each of the two checks
+    // that the word came from where the job really is, so only a job of this machine ends by it.
+    @temper.action
+    pub fn orphan(mut self, workspace: temper.Id<Workspace>, job: temper.Id<Job>) {
+        if self.status != HostStatus.Away {
+            fail "This machine is not away."
+        }
+        temper.send(Workspace, workspace, "pass", { job: job })
+    }
+
     @temper.action
     pub fn lapse(mut self, ctx: temper.Context) {
         if !ctx.by_timer() {
@@ -271,6 +284,15 @@ impl Workspace {
         self.status = WorkspaceStatus.Closed
     }
 
+    // Its machine went away for good while a job ran here: the job is told (`Host.orphan`).
+    @temper.action
+    pub fn pass(mut self, job: temper.Id<Job>, ctx: temper.Context) {
+        if !ctx.by_message() || as_text(ctx.sender()) != self.host {
+            fail "Only a workspace's own machine says that it has gone."
+        }
+        temper.send(Job, job, "orphaned", {})
+    }
+
     @temper.step_rule("A workspace stays on its machine, in its folder.")
     pub fn place_stays(before: Workspace, after: Workspace) -> bool {
         after.host == before.host && after.path == before.path
@@ -284,8 +306,9 @@ pub enum JobKind { Exec, Read, Write }
 // `text` is what `Write` puts in the file. `output` is the end of what the command wrote, or the file that was
 // read, and `cut` says that there was more. `exit` is how the command ended, and -1 before it has. `reason` is what
 // an agent said it asks this for, in a sentence, for whoever answers it. `started` is when a machine took it up.
-// `standing` says that a person allowed exactly this for good: `again` runs it once more without a new yes. `quiet`
-// is for how many seconds the machine may say nothing of it while it runs before it is taken for lost.
+// `standing` says that a person allowed exactly this for good: the same asked anew by the same person's agent runs
+// without a new yes, and so does `again` on this job. `under` is the job whose standing yes this one ran under, if
+// it did. `quiet` is for how many seconds the machine may say nothing of it while it runs before it is taken for lost.
 @derive(temper.Entity)
 @temper.timer(name: "patience", action: "stall")
 pub struct Job {
@@ -313,11 +336,13 @@ pub struct Job {
     pub standing: bool,
     @temper.initial(90)
     pub quiet: i64,
+    @temper.initial("")
+    pub under: String,
 }
 
 @derive(temper.Transitions)
 impl Job {
-    // Run a shell command in a workspace: `workspace` is the id of a Workspace record that is Open. `reason` is one sentence on what it is for, which the person who answers reads beside the command. Read the record afterwards for `status`, `exit` and `output`. If a job from before with exactly this command has `standing` true, make `again` on that job instead: it runs without waiting for a yes.
+    // Run a shell command in a workspace: `workspace` is the id of a Workspace record that is Open. `reason` is one sentence on what it is for, which the person who answers reads beside the command. Read the record afterwards for `status`, `exit` and `output`. What a person has allowed for good (exactly this command in this workspace) runs without waiting for a yes.
     @temper.action
     pub fn exec(workspace: String, command: String, reason: Option<String>, ctx: temper.Context) -> Job {
         if workspace == "" || len(workspace) > 96 || command == "" || len(command) > 2000 {
@@ -334,7 +359,7 @@ impl Job {
         if !waits {
             temper.arm_timer("patience", seconds(30))
         }
-        Job { status: if waits { JobStatus.Waiting } else { JobStatus.Queued }, workspace: workspace, kind: JobKind.Exec, what: command, text: "", asker: ctx.user(), by_agent: waits, answered_by: None, output: "", cut: false, exit: -1, note: if waits { "Waiting for a person to say yes. Read this job again for what came of it." } else { "" }, stopping: false, tails: 0, reason: why, started: None, standing: false, quiet: 90 }
+        Job { status: if waits { JobStatus.Waiting } else { JobStatus.Queued }, workspace: workspace, kind: JobKind.Exec, what: command, text: "", asker: ctx.user(), by_agent: waits, answered_by: None, output: "", cut: false, exit: -1, note: if waits { "Waiting for a person to say yes. Read this job again for what came of it." } else { "" }, stopping: false, tails: 0, reason: why, started: None, standing: false, quiet: 90, under: "" }
     }
 
     // Read a text file of a workspace, by its path within the folder. `output` is what it holds.
@@ -354,7 +379,7 @@ impl Job {
         if !waits {
             temper.arm_timer("patience", seconds(30))
         }
-        Job { status: if waits { JobStatus.Waiting } else { JobStatus.Queued }, workspace: workspace, kind: JobKind.Read, what: path, text: "", asker: ctx.user(), by_agent: waits, answered_by: None, output: "", cut: false, exit: -1, note: if waits { "Waiting for a person to say yes. Read this job again for what came of it." } else { "" }, stopping: false, tails: 0, reason: why, started: None, standing: false, quiet: 90 }
+        Job { status: if waits { JobStatus.Waiting } else { JobStatus.Queued }, workspace: workspace, kind: JobKind.Read, what: path, text: "", asker: ctx.user(), by_agent: waits, answered_by: None, output: "", cut: false, exit: -1, note: if waits { "Waiting for a person to say yes. Read this job again for what came of it." } else { "" }, stopping: false, tails: 0, reason: why, started: None, standing: false, quiet: 90, under: "" }
     }
 
     // Write a text file of a workspace, whole, by its path within the folder.
@@ -377,11 +402,12 @@ impl Job {
         if !waits {
             temper.arm_timer("patience", seconds(30))
         }
-        Job { status: if waits { JobStatus.Waiting } else { JobStatus.Queued }, workspace: workspace, kind: JobKind.Write, what: path, text: text, asker: ctx.user(), by_agent: waits, answered_by: None, output: "", cut: false, exit: -1, note: if waits { "Waiting for a person to say yes. Read this job again for what came of it." } else { "" }, stopping: false, tails: 0, reason: why, started: None, standing: false, quiet: 90 }
+        Job { status: if waits { JobStatus.Waiting } else { JobStatus.Queued }, workspace: workspace, kind: JobKind.Write, what: path, text: text, asker: ctx.user(), by_agent: waits, answered_by: None, output: "", cut: false, exit: -1, note: if waits { "Waiting for a person to say yes. Read this job again for what came of it." } else { "" }, stopping: false, tails: 0, reason: why, started: None, standing: false, quiet: 90, under: "" }
     }
 
-    // A person says yes to exactly what the record says. With `always` the yes stands: `again` on this job runs
-    // exactly the same once more, as often as it is asked, until a person takes that back with `revoke`.
+    // A person says yes to exactly what the record says. With `always` the yes stands: exactly the same, asked anew
+    // by the same person's agent or with `again` on this job, runs without waiting, as often as it is asked, until a
+    // person takes that back with `revoke`.
     @temper.action
     pub fn approve(mut self, always: Option<bool>, ctx: temper.Context) {
         if !ctx.is_person() {
@@ -394,7 +420,7 @@ impl Job {
         self.note = ""
         self.standing = always.or_else(false)
         if self.standing {
-            self.note = "Allowed for good: the move `again` on this job runs exactly this once more, without waiting for a yes."
+            self.note = "Allowed for good: exactly this, asked again in this workspace, runs without waiting for a yes."
         }
         self.status = JobStatus.Queued
         temper.arm_timer("patience", seconds(30))
@@ -416,7 +442,36 @@ impl Job {
         self.stopping = false
         self.tails = 0
         self.started = None
-        self.note = "Allowed for good: the move `again` on this job runs exactly this once more, without waiting for a yes."
+        self.note = "Allowed for good: exactly this, asked again in this workspace, runs without waiting for a yes."
+        temper.arm_timer("patience", seconds(30))
+    }
+
+    // The machine's program saw exactly what this job is, asked anew (`job`), while the yes to this one stands. This
+    // job tells that one what it was allowed, and that one checks that it is the same in every part.
+    @temper.action
+    pub fn vouch(mut self, job: temper.Id<Job>) {
+        if !self.standing {
+            fail "Nobody allowed this for good."
+        }
+        temper.send(Job, job, "waved", { workspace: self.workspace, exec: self.kind == JobKind.Exec, read: self.kind == JobKind.Read, what: self.what, text: self.text, asker: self.asker, by: self.answered_by })
+    }
+
+    // A yes that stands, for exactly this: it runs without waiting.
+    @temper.action
+    pub fn waved(mut self, workspace: String, exec: bool, read: bool, what: String, text: String, asker: User, by: Option<User>, ctx: temper.Context) {
+        if !ctx.by_message() {
+            fail "Only a yes that stands lets a job through."
+        }
+        if self.status != JobStatus.Waiting {
+            fail "This is not waiting for an answer."
+        }
+        if workspace != self.workspace || exec != (self.kind == JobKind.Exec) || read != (self.kind == JobKind.Read) || what != self.what || text != self.text || asker != self.asker {
+            fail "That yes was for something else."
+        }
+        self.answered_by = by
+        self.under = as_text(ctx.sender())
+        self.note = "A person allowed exactly this for good, so it did not wait."
+        self.status = JobStatus.Queued
         temper.arm_timer("patience", seconds(30))
     }
 
@@ -562,6 +617,20 @@ impl Job {
             self.note = "The machine went quiet while this ran."
             self.status = JobStatus.Failed
         }
+    }
+
+    // Its machine went away and stayed away (`Host.orphan`, by way of the workspace).
+    @temper.action
+    pub fn orphaned(mut self, ctx: temper.Context) {
+        if !ctx.by_message() || as_text(ctx.sender()) != self.workspace {
+            fail "Only a job's own machine says that it has gone."
+        }
+        if self.status != JobStatus.Running {
+            fail "This is not running."
+        }
+        self.note = "The machine went quiet while this ran."
+        self.status = JobStatus.Failed
+        temper.cancel_timer("patience")
     }
 
     @temper.invariant("Only what an agent asked waits for a yes.")

@@ -11,8 +11,9 @@
 //   A yes that is given for good lets the agent run exactly that again without asking, until a person takes it back.
 //   Somebody who only watches sees the log and no way to run or answer. The program stopped is a machine away, what
 //   ran on it says at once that it was cut short, and started again it is live. A program that is killed without a
-//   word is found out by the first thing asked of it, and a new command brings it back. A machine whose program
-//   dies and stays gone is away when its time runs out, and what ran on it fails. A machine that is removed takes
+//   word is found out by the first thing asked of it, what ran on it fails a few seconds later, and a new command
+//   brings it back. A machine whose program dies and stays gone with nobody looking is away when its time runs out,
+//   and what ran on it fails. A machine that is removed takes
 //   its program's key with it.
 //
 //   The command holds a code where this Molten's shell gives one (`molten.key.make({ code: true })`), and the key
@@ -290,6 +291,15 @@ try {
   assert.ok(again.ok, `the agent runs it again itself: ${again.text}`);
   await until("the second run of what was allowed for good", () => lines() === 2);
   assert.equal(await app(ada).locator("#waiting li").count(), 0, "and nothing waited for a yes");
+  // The same asked anew, as an agent that knows nothing of the yes would ask it, does not wait either.
+  const anewAsk = await agent("use_app", { app: name, thing: "Job", move: "exec", id: "agent-count-anew", input: { workspace, command: "echo once >> counted", reason: "Counting again." }, why: "Counting." });
+  assert.ok(anewAsk.ok, anewAsk.text);
+  await until("the same command, asked anew, having run without a yes", () => lines() === 3);
+  await app(ada).locator('#jobs li[data-job="agent-count-anew"][data-status="Done"][data-under="agent-count"]').waitFor();
+  // Anything else still waits: the yes was for exactly that command.
+  await agent("use_app", { app: name, thing: "Job", move: "exec", id: "agent-count-other", input: { workspace, command: "echo twice >> counted" }, why: "Counting otherwise." });
+  await app(ada).locator('#waiting li[data-ask="agent-count-other"]').getByRole("button", { name: "Deny", exact: true }).click();
+  await app(ada).locator('#jobs li[data-job="agent-count-other"][data-status="Denied"]').waitFor();
   const notStanding = await agent("use_app", { app: name, thing: "Job", move: "again", id: "agent-touch", why: "Trying." });
   assert.equal(notStanding.ok, false, "a yes that was given once is good once");
   await app(ada).locator('#jobs li[data-job="agent-count"][data-status="Done"]').waitFor();
@@ -297,9 +307,13 @@ try {
   await app(ada).locator('#jobs li[data-job="agent-count"][data-standing="false"]').waitFor();
   const tookBack = await agent("use_app", { app: name, thing: "Job", move: "again", id: "agent-count", why: "Trying." });
   assert.equal(tookBack.ok, false, "and a yes that stood is taken back by a person");
-  await sleep(500);
-  assert.equal(lines(), 2, "after which it does not run");
-  step("a yes given for good lets the agent run exactly that again without asking, until a person takes it back");
+  await agent("use_app", { app: name, thing: "Job", move: "exec", id: "agent-count-late", input: { workspace, command: "echo once >> counted" }, why: "Counting once the yes is gone." });
+  await app(ada).locator('#waiting li[data-ask="agent-count-late"]').waitFor();
+  await sleep(1500);
+  assert.equal(lines(), 3, "after which it does not run, asked either way");
+  await app(ada).locator('#waiting li[data-ask="agent-count-late"]').getByRole("button", { name: "Deny", exact: true }).click();
+  await app(ada).locator('#waiting li[data-ask="agent-count-late"]').waitFor({ state: "detached" });
+  step("a yes given for good lets the agent run exactly that again without asking, by asking it anew or with `again`, until a person takes it back");
 
   // A second press, meant for the ask that was just answered, is no answer to the one that moved into its place.
   for (const id of ["agent-twice-1", "agent-twice-2"]) await agent("use_app", { app: name, thing: "Job", move: "exec", id, input: { workspace, command: `echo ${id}` }, why: "Twice." });
@@ -411,13 +425,18 @@ try {
   step("a machine that was taken for gone while its program is there is live again in a moment");
 
   // ---- The program killed without a word: the first thing asked of it finds that out, for every screen
+  await run(ada, "Command", "echo left behind; sleep 300");
+  await job(ada, "echo left behind; sleep 300", "Running").waitFor();
   box.child.kill("SIGKILL");
   await box.ended;
   await sleep(300);
   assert.equal(await host.getAttribute("data-status"), "Live", "a program that dies without a word leaves its machine called live");
   await run(ada, "Command", "echo is anybody there");
   await app(bo).locator('#hosts li[data-host="Build box"][data-status="Away"]').waitFor({ timeout: 20_000 });
-  step("a machine whose program died without a word is away for everyone once it leaves what was asked of it lying");
+  // What ran on it does not wait out its own minute and a half: a machine that stays away is at nothing.
+  const wentAway = Date.now();
+  await job(bo, "echo left behind; sleep 300", "Failed").waitFor({ timeout: 15_000 });
+  step(`a machine whose program died without a word is away for everyone once it leaves what was asked of it lying, and what ran on it fails ${Math.round((Date.now() - wentAway) / 1000)} s later`);
 
   // Whoever attached it gets a new command for it, with the folders it had, and the old key is good for nothing.
   const oldKey = kept(code);
@@ -444,7 +463,7 @@ try {
     const given = await molten.key.make({ name: "Machine: Quick box", moves, code: true });
     await molten.move("Host", id, "attach", { title: "Quick box", key: given.id, patience });
     return { id, code: given.code ?? null, key: given.key ?? null, origin: given.origin };
-  }, { moves: ["Host.join", "Host.beat", "Host.leave", "Workspace.offer", "Workspace.again", "Workspace.close", "Job.take", "Job.tail", "Job.finish", "Job.fault"], patience: PATIENCE });
+  }, { moves: ["Host.join", "Host.beat", "Host.leave", "Workspace.offer", "Workspace.again", "Workspace.close", "Job.take", "Job.tail", "Job.finish", "Job.fault", "Job.vouch"], patience: PATIENCE });
   const quickCode = quick.code ? `${quick.code}.${quick.id}` : `mm1.${Buffer.from(JSON.stringify({ app: name, host: quick.id, key: quick.key })).toString("base64url")}`;
   const quickBox = program([programFile, "join", quick.origin, quickCode, "--folder", quickFolder]);
   const quickHost = app(ada).locator('#hosts li[data-host="Quick box"]');
@@ -456,16 +475,22 @@ try {
   await sleep((PATIENCE + 3) * 1000);
   assert.equal(await quickHost.getAttribute("data-status"), "Live", "a machine whose program is there stays live");
   assert.equal(await job(ada, "echo on the quick one; sleep 300", "Running").count(), 1, "and what runs on it runs on");
+  // Nobody has the page open now, so nothing but time says that the machine has gone.
+  for (const page of [ada, bo]) await open(page);
+  const check = { Authorization: `Bearer ${stack.token({ subject: "check", roles: ["admin"] })}` };
+  const quickJob = async () => (await fetch(`${stack.url.node}/automatons/${name}/tdata/Job?$top=500`, { headers: check }).then((r) => r.json())).rows.find((row) => row.fields.what === "echo on the quick one; sleep 300").fields.status;
   quickBox.child.kill("SIGKILL");
   const killed = Date.now();
   // The node itself may go down and come up in between, where this stack can do that: time that ran out is not lost.
   if (stack.restart) { await sleep(2000); await stack.restart("node", { signal: "SIGKILL", wait: 2000 }); }
-  await job(ada, "echo on the quick one; sleep 300", "Failed").waitFor({ timeout: 25_000 });
+  await until("what ran on the quick one failing", async () => (await quickJob()) === "Failed", 25_000);
   const failedAfter = Date.now() - killed;
-  await app(ada).locator('#hosts li[data-host="Quick box"][data-status="Away"]').waitFor({ timeout: (PATIENCE + 15) * 1000 });
+  await until("the quick one being away", async () => (await statusOf(quick.id)) === "Away", (PATIENCE + 15) * 1000);
   const awayAfter = Date.now() - killed;
   assert.ok(awayAfter <= (PATIENCE + 10) * 1000, `the machine is away when its time has run out (${Math.round(awayAfter / 1000)} s after its program was killed, of ${PATIENCE})`);
-  step(`a machine whose program is killed is away when its time runs out (${Math.round(awayAfter / 1000)} s of ${PATIENCE}), and what ran on it fails (${Math.round(failedAfter / 1000)} s)${stack.restart ? ", with the node killed and started again in between" : ""}`);
+  for (const page of [ada, bo]) await page.locator(`[data-app="${name}"]`).getByRole("link", { name: "Open" }).click();
+  await app(ada).locator('#hosts li[data-host="Quick box"][data-status="Away"]').waitFor();
+  step(`with nobody looking, a machine whose program is killed is away when its time runs out (${Math.round(awayAfter / 1000)} s of ${PATIENCE}), and what ran on it fails (${Math.round(failedAfter / 1000)} s)${stack.restart ? ", with the node killed and started again in between" : ""}`);
 
   // ---- Removing it
   await host.getByRole("button", { name: "Remove Build box" }).click();

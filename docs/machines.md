@@ -66,9 +66,9 @@ The app's own automaton is the queue. Nothing here needed a new part of the kern
 
 | Record | What it is | Moves |
 | --- | --- | --- |
-| `Host` | One attached computer: `Offered`, `Joined`, `Live`, `Away` or `Gone` | `attach`, `admit`, `retire` (an admin, in person); `renew` (whoever attached it, with a new key); `join`, `beat`, `leave` (the program); `doubt` (an editor's or admin's page that sees it leave a job lying); `lapse` (a timer, a little over four minutes after the last word) |
-| `Workspace` | A folder on a machine that jobs start in | `offer`, `again`, `close` (the program, from the folders it was started with) |
-| `Job` | One thing asked: `Exec`, `Read` or `Write` | `exec`, `read`, `write`, `stop`, `again` (an editor or admin, or their agent); `approve`, `deny`, `revoke` (an editor or admin, in person); `take`, `tail`, `finish`, `fault` (the program); `stall` (a timer) |
+| `Host` | One attached computer: `Offered`, `Joined`, `Live`, `Away` or `Gone` | `attach`, `admit`, `retire` (an admin, in person); `renew` (whoever attached it, with a new key); `join`, `beat`, `leave` (the program); `doubt` (an editor's or admin's page that sees it leave a job lying, or say nothing of one that runs); `orphan` (such a page, for a job still called running on a machine that stays away); `lapse` (a timer, a little over four minutes after the last word) |
+| `Workspace` | A folder on a machine that jobs start in | `offer`, `again`, `close` (the program, from the folders it was started with); `pass` (a message from its machine, on the way to a job) |
+| `Job` | One thing asked: `Exec`, `Read` or `Write` | `exec`, `read`, `write`, `stop`, `again` (an editor or admin, or their agent); `approve`, `deny`, `revoke` (an editor or admin, in person); `take`, `tail`, `finish`, `fault`, `vouch` (the program); `waved`, `orphaned` (messages from another job and from its workspace); `stall` (a timer) |
 
 A job that a person asks is `Queued` at once. One that an agent asks is `Waiting` until a person approves or
 denies it: the automaton tells the two apart (`ctx.is_agent()`), and `approve` takes a person (`ctx.is_person()`),
@@ -82,10 +82,15 @@ comes back in the job's `note`, which is where an agent reads it. `started` is w
 and the log says from it how long a command took. A command may be several lines, run as one script.
 
 **A yes that stands.** "Always allow" on an ask is `approve { always: true }`. The job is then `standing`, and
-`again` on that job runs exactly the same thing once more, in the same workspace, without waiting: the record
-keeps what was asked (`what`, `text`, `workspace` cannot change), so it is that command and no other. The agent
-is told so in the job's `note`. A person takes it back with "Stop allowing" (`revoke`). It is one yes for one
-exact command, not a pattern, and it lasts until it is taken back.
+exactly the same thing, asked anew in the same workspace by the same person's agent, runs without waiting. The
+agent needs to know nothing of it: it asks with `exec`, `read` or `write` as ever. The machine's program sees the
+new ask beside the job whose yes stands and names it to that job (`vouch`); that job tells the new one what it
+was allowed, and the new one runs only if it is the same in every part (`waved`: workspace, kind, command or
+path, text and asker), so a program cannot let anything else through. The new job says which yes it ran under
+(`under`). `again` on the standing job runs it once more as well. A person takes the yes back with "Stop
+allowing" (`revoke`) on the job that was allowed. It is one yes for one exact command, not a pattern, and it lasts
+until it is taken back. A machine attached before this (its key is not for `Job.vouch`, or its program is older)
+keeps asking each time until "New command" gives it a new key and program.
 
 An ask that names a workspace that does not exist, or one that is closed or whose machine was removed, has no
 yes to give: it can only be dismissed, and the agent is told why in `note`.
@@ -99,11 +104,17 @@ so `run` does not come back to it. So does a program whose key Molten no longer 
 A program that dies without a word (no power, no network, `kill -9`) cannot say anything. Three things find it
 out:
 
-- What it was running fails after a minute and a half without a word from it (`stall`).
+- What it was running fails after a minute and a half without a word from it (`stall`), if nobody is looking.
+  Somebody's page is quicker. A job that runs says so every half minute at least, so a page that has seen nothing
+  of one for forty seconds, and nothing else from its machine either, asks with `doubt`. A machine that is still
+  `Away` four seconds later is at nothing any more, and the page says so for each job still called running on it
+  (`Host.orphan`, which goes by way of the workspace to the job, each checking that the word came from where the
+  job is): the job fails with "The machine went quiet while this ran."
 - The first thing asked of it lies `Queued`. A page that sees a job lie for ten seconds shows the machine as "Not
   answering", and an editor's or admin's page says so on the record with `doubt`: the machine is `Away` for every
   screen and the home widget. A program that is there after all sees that, says it is there, and is `Live` again
-  in the same second, and takes the job up.
+  in the same second, and takes the job up. One that is not has its running jobs failed four seconds later, as
+  above.
 - If nothing is asked of it, the timer `patience` runs out a little over four minutes after its last word, and
   `lapse` makes it `Away`. The page does not wait for that: after two and a half minutes of silence it shows "Not
   answering", offers nothing to run on it, and gives no yes for what an agent asks of it.
@@ -131,7 +142,9 @@ An agent uses these like any app's moves, with `use_app` over the MCP connector:
 | `use_app { app, thing: "Job", move: "read", id, input: { workspace, path, reason } }` | Ask for a text file |
 | `use_app { app, thing: "Job", move: "write", id, input: { workspace, path, text, reason } }` | Ask to write a text file, whole |
 | `use_app { app, thing: "Job", move: "stop", id }` | Take an ask back, or end what runs |
-| `use_app { app, thing: "Job", move: "again", id }` | Run a job once more that a person allowed for good (`standing`), without waiting |
+
+What a person allowed for good ("Always allow") does not wait when it is asked again with the same `exec`,
+`read` or `write`: nothing else is needed.
 
 `reason` may be left out, and should not be: it is one sentence on what the ask is for, and the person reads it
 beside the Approve button. A job that was `Denied` has the person's own words in `note`, if they gave any.

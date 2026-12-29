@@ -1,6 +1,6 @@
 // A starter app: quick polls. Somebody asks a question with a few answers to pick from, everyone who may takes one
-// pick, and the bars move on every screen as they do. Whoever asked, or an editor, closes it, and opens it again if that was too soon. Viewers watch.
-@temper.automaton(name: "polls", visibility: "private", summary: "Quick polls: a question, a few answers, one pick each.", roles: ["viewer", "participant", "editor", "admin"])
+// pick, or as many as fit them if the asker said so, and the bars move on every screen as they do. Whoever asked, or an editor, closes it, and opens it again if that was too soon. Viewers watch.
+@temper.automaton(name: "polls", visibility: "private", summary: "Quick polls: a question, a few answers, one pick each or several.", roles: ["viewer", "participant", "editor", "admin"])
 @temper.statement("permit role(admin) on automaton propose")
 @temper.statement("permit role(admin) on automaton deploy")
 @temper.statement("permit role(viewer) on Poll read *")
@@ -23,6 +23,11 @@ pub struct Poll {
     // Who picked which option, by its place in `options`. A person is in here once, so has one pick.
     pub votes: Map<User, i64>,
     pub asked_by: User,
+    // Whether a person may pick several of the answers. Then their picks are in `picks`, and `votes` stays empty.
+    @temper.initial(false)
+    pub many: bool,
+    @temper.initial(Map())
+    pub picks: Map<User, Set<i64>>,
 }
 
 @derive(temper.Transitions)
@@ -33,7 +38,7 @@ impl Poll {
     }
 
     @temper.action
-    pub fn ask(question: String, options: Vec<String>, ctx: temper.Context) -> Poll {
+    pub fn ask(question: String, options: Vec<String>, many: Option<bool>, ctx: temper.Context) -> Poll {
         if question == "" || len(question) > 140 {
             fail "A poll has a question of up to 140 characters."
         }
@@ -46,10 +51,10 @@ impl Poll {
         if options.fold(Set(), { seen, o => seen.add(o) }).size() < options.length() {
             fail "Two of the answers are the same."
         }
-        Poll { status: PollStatus.Open, question: question, options: options, votes: Map(), asked_by: ctx.user() }
+        Poll { status: PollStatus.Open, question: question, options: options, votes: Map(), asked_by: ctx.user(), many: many ?? false, picks: Map() }
     }
 
-    // Picking again moves the pick: the map holds one for each person.
+    // Picking again moves the pick: the map holds one for each person. In a poll that takes several, it is one more.
     @temper.action
     pub fn vote(mut self, choice: i64, ctx: temper.Context) {
         if self.status != PollStatus.Open {
@@ -58,15 +63,33 @@ impl Poll {
         if choice < 0 || choice >= self.options.length() {
             fail "That is not one of the answers."
         }
-        self.votes = self.votes.put(ctx.user(), choice)
+        if self.many {
+            let had = match self.picks.get(ctx.user()) {
+                Some(mine) => mine,
+                None => Set(),
+            }
+            self.picks = self.picks.put(ctx.user(), had.add(choice))
+        } else {
+            self.votes = self.votes.put(ctx.user(), choice)
+        }
     }
 
+    // Takes one's pick back. In a poll that takes several, `choice` says which, and without it all of them go.
     @temper.action
-    pub fn unvote(mut self, ctx: temper.Context) {
+    pub fn unvote(mut self, choice: Option<i64>, ctx: temper.Context) {
         if self.status != PollStatus.Open {
             fail "This poll is closed."
         }
         self.votes = self.votes.remove(ctx.user())
+        let mine = match self.picks.get(ctx.user()) {
+            Some(had) => had,
+            None => Set(),
+        }
+        let left = match choice {
+            Some(one) => mine.exclude(Set(one)),
+            None => Set(),
+        }
+        self.picks = if left.size() == 0 { self.picks.remove(ctx.user()) } else { self.picks.put(ctx.user(), left) }
     }
 
     @temper.action

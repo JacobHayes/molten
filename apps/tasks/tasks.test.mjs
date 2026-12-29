@@ -74,3 +74,18 @@ test("a participant rewords the task they added, and nobody else's", async () =>
   assert.notEqual((await move(bob, hers, "reword", { title: "Mine now" })).http, 200);
   assert.equal((await move(ada, mine, "reword", { title: "Buy oat milk" })).http, 200, "an admin rewords any of them");
 });
+
+test("a task says what it is about, in its adder's words or an editor's", async () => {
+  const mine = code();
+  const hers = code();
+  assert.equal((await move(bob, mine, "add", { title: "Book the van", about: "The big one, for Saturday." })).http, 200);
+  assert.equal((await read(ada, mine)).about, "The big one, for Saturday.");
+  await move(ada, hers, "add", { title: "Call the plumber" });
+  assert.equal((await read(bob, hers)).about, "", "a task without one has none");
+  assert.equal((await move(bob, mine, "describe", { about: "The small one will do." })).http, 200);
+  assert.equal((await read(ada, mine)).about, "The small one will do.");
+  assert.notEqual((await move(bob, hers, "describe", { about: "Mine now" })).http, 200, "somebody else's task is not a participant's to describe");
+  assert.equal((await move(ada, mine, "describe", { about: "" })).http, 200, "an admin describes any of them, and takes the words away");
+  assert.equal((await read(bob, mine)).about, "");
+  assert.notEqual((await move(ada, mine, "describe", { about: "x".repeat(501) })).http, 200);
+});

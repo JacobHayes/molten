@@ -37,9 +37,23 @@
   const [vote] = await molten.can([{ record: "Poll", move: "vote", input: { choice: 0 } }]);
   const mayVote = vote.allowed || vote.code !== "not_allowed";
 
-  const pick = (row, choice) => (row.fields.votes[me.viewer.id] === choice
-    ? molten.move("Poll", row.id, "unvote", {}, { optimistic: (f) => { const { [me.viewer.id]: mine, ...votes } = f.votes; return { ...f, votes }; } })
-    : molten.move("Poll", row.id, "vote", { choice }, { optimistic: (f) => ({ ...f, votes: { ...f.votes, [me.viewer.id]: choice } }) })).catch(() => {});
+  // Who picked what. A poll that takes one pick each has it in `votes`, and one that takes several in `picks`.
+  const pickers = (f) => Object.keys(f.many ? f.picks ?? {} : f.votes);
+  const picksOf = (f, id) => (f.many ? f.picks?.[id] ?? [] : f.votes[id] === undefined ? [] : [f.votes[id]]);
+  const without = (map, id) => { const { [id]: gone, ...rest } = map; return rest; };
+  const pick = (row, choice) => {
+    const id = me.viewer.id;
+    const mine = picksOf(row.fields, id);
+    const left = mine.filter((c) => c !== choice);
+    const asked = !row.fields.many
+      ? (mine.includes(choice)
+        ? molten.move("Poll", row.id, "unvote", {}, { optimistic: (f) => ({ ...f, votes: without(f.votes, id) }) })
+        : molten.move("Poll", row.id, "vote", { choice }, { optimistic: (f) => ({ ...f, votes: { ...f.votes, [id]: choice } }) }))
+      : (mine.includes(choice)
+        ? molten.move("Poll", row.id, "unvote", { choice }, { optimistic: (f) => ({ ...f, picks: left.length > 0 ? { ...f.picks, [id]: left } : without(f.picks ?? {}, id) }) })
+        : molten.move("Poll", row.id, "vote", { choice }, { optimistic: (f) => ({ ...f, picks: { ...(f.picks ?? {}), [id]: [...mine, choice] } }) }));
+    return asked.catch(() => {});
+  };
 
   let shown = null;  // the id of the poll whose answers are on the screen
   let row = null;
@@ -47,7 +61,7 @@
     const newest = (status) => rows.filter((r) => r.fields.status === status).sort((a, b) => b.fields.created - a.fields.created);
     const open = newest("Open");
     // What waits for whoever is looking: the open polls they may pick in and have not. The app's tile says how many.
-    const waiting = mayVote ? open.filter((r) => !r.pending && r.fields.votes[me.viewer.id] === undefined) : [];
+    const waiting = mayVote ? open.filter((r) => !r.pending && picksOf(r.fields, me.viewer.id).length === 0) : [];
     molten.badge(waiting.length);
     // The newest poll that waits for a pick comes first. With none, the open poll that is on the screen stays,
     // or the newest that is open. With none open, how the last one came out.
@@ -67,15 +81,17 @@
       }));
     }
     if (row) {
-      const { status, question, votes } = row.fields;
-      const total = Object.keys(votes).length;
+      const { status, question } = row.fields;
+      const who = pickers(row.fields);
+      const total = who.length;
+      const mine = picksOf(row.fields, me.viewer.id);
       document.body.dataset.status = status;
       $("question").textContent = question;
       [...$("options").querySelectorAll("button")].forEach((button, choice) => {
-        const count = Object.values(votes).filter((v) => v === choice).length;
+        const count = who.filter((id) => picksOf(row.fields, id).includes(choice)).length;
         button.style.setProperty("--share", `${total > 0 ? Math.round((count / total) * 100) : 0}%`);
         button.lastChild.textContent = count;
-        button.setAttribute("aria-pressed", String(votes[me.viewer.id] === choice));
+        button.setAttribute("aria-pressed", String(mine.includes(choice)));
         button.disabled = status !== "Open" || !mayVote || !!row.pending;
       });
     }

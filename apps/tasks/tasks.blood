@@ -1,7 +1,8 @@
 // A starter app: a forge's task board. A task sits in one of three columns, to do, doing and done, and may be
-// somebody's, and may have a day it is due. Everyone in the forge sees the board. Participants add tasks, say
-// when they are due, move them between the columns, take them for themselves and reword the ones they added.
-// Editors also hand a task to anybody, reword any of them, take them off the board and put them back.
+// somebody's, and may have a day it is due and a few lines on what it is about. Everyone in the forge sees the
+// board. Participants add tasks, say when they are due, move them between the columns, take them for themselves,
+// and reword and describe the ones they added. Editors also hand a task to anybody, reword and describe any of
+// them, take them off the board and put them back.
 //
 // docs/building-apps.md walks through this app as its example.
 @temper.automaton(name: "tasks", visibility: "private", summary: "A task board for a forge: to do, doing, done, and whose each task is.", roles: ["viewer", "participant", "editor", "admin"])
@@ -12,10 +13,10 @@
 @temper.statement("permit role(editor) on Task read *")
 @temper.statement("permit role(admin) on Task read *")
 @temper.statement("permit role(participant) on Task moves [add, start, finish, reopen, take, release, plan]")
-// A task is also its adder's to reword, so that a typo in one's own task is one's own to fix.
-@temper.statement("permit role(participant) on Task moves [reword] when is_adder")
-@temper.statement("permit role(editor) on Task moves [add, start, finish, reopen, take, release, assign, reword, plan, drop, restore]")
-@temper.statement("permit role(admin) on Task moves [add, start, finish, reopen, take, release, assign, reword, plan, drop, restore]")
+// A task is also its adder's to reword and describe, so that a typo in one's own task is one's own to fix.
+@temper.statement("permit role(participant) on Task moves [reword, describe] when is_adder")
+@temper.statement("permit role(editor) on Task moves [add, start, finish, reopen, take, release, assign, reword, describe, plan, drop, restore]")
+@temper.statement("permit role(admin) on Task moves [add, start, finish, reopen, take, release, assign, reword, describe, plan, drop, restore]")
 
 // The status is the column.
 pub enum TaskStatus { Todo, Doing, Done }
@@ -33,6 +34,9 @@ pub struct Task {
     // Who added it. Tasks from before this was kept have nobody.
     @temper.initial(None)
     pub added_by: Option<User>,
+    // A few lines on what it is about, or nothing.
+    @temper.initial("")
+    pub about: String,
 }
 
 @derive(temper.Transitions)
@@ -47,11 +51,27 @@ impl Task {
     }
 
     @temper.action
-    pub fn add(title: String, due: Option<Time>, ctx: temper.Context) -> Task {
+    pub fn add(title: String, due: Option<Time>, about: Option<String>, ctx: temper.Context) -> Task {
         if !self.fits(title) {
             fail "A task has a title of up to 120 characters."
         }
-        Task { status: TaskStatus.Todo, title: title, assignee: None, off: false, due: due, added_by: Some(ctx.user()) }
+        let said = about ?? ""
+        if len(said) > 500 {
+            fail "What a task is about is said in up to 500 characters."
+        }
+        Task { status: TaskStatus.Todo, title: title, assignee: None, off: false, due: due, added_by: Some(ctx.user()), about: said }
+    }
+
+    // What it is about, in a few lines. Nothing takes that away.
+    @temper.action
+    pub fn describe(mut self, about: String) {
+        if self.off {
+            fail "This task is off the board."
+        }
+        if len(about) > 500 {
+            fail "What a task is about is said in up to 500 characters."
+        }
+        self.about = about
     }
 
     // The day it is due, or none: `due` left out takes the day away.

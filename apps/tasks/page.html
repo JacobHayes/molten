@@ -47,6 +47,12 @@
   .face .said { display: grid; gap: 2px; min-width: 0; }
   .face .due { color: var(--color-muted); font-size: var(--type-label-size); }
   .face .due[data-late] { color: var(--color-error); }
+  /* What it is about: a couple of lines on the face, and all of it once the task is open. */
+  .face .about { color: var(--color-muted); font-size: var(--type-label-size); overflow-wrap: anywhere; white-space: pre-line;
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+  [data-status="Done"] .face .about { display: none; }
+  .task[data-open] .face .about, div.face .about { display: block; }
+  .more textarea { width: 100%; resize: vertical; }
   [data-status="Done"] .face .due { display: none; }
   [data-status="Done"] .face .title { color: var(--color-muted); text-decoration: line-through; }
   .whose { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; }
@@ -124,7 +130,10 @@
     return new Date(ms).toLocaleDateString(undefined, n < 7 ? { weekday: "long" } : { weekday: "short", day: "numeric", month: "short" });
   }
   // A box that stops taking letters says so, instead of dropping them without a word.
-  const full = (box) => { $("limit").hidden = box.value.length < box.maxLength; };
+  const full = (box, what = "a task") => {
+    $("limit").hidden = box.value.length < box.maxLength;
+    $("limit").textContent = `That is as long as ${what} gets: ${box.maxLength} characters.`;
+  };
   $("add").title.addEventListener("input", (event) => full(event.target));
   $("watching").hidden = mayAdd || mayChange;
 
@@ -137,6 +146,8 @@
   const give = (row, move, to) => act(() => molten.move("Task", row.id, move, move === "assign" ? { to } : {}, { optimistic: (f) => ({ ...f, assignee: to }) }));
   const reword = (row, title) => title && title !== row.fields.title
     && act(() => molten.move("Task", row.id, "reword", { title }, { optimistic: (f) => ({ ...f, title }) }));
+  const describe = (row, about) => about !== (row.fields.about ?? "")
+    && act(() => molten.move("Task", row.id, "describe", { about }, { optimistic: (f) => ({ ...f, about }) }));
   const plan = (row, due) => (due ?? null) !== (row.fields.due ?? null)
     && act(() => molten.move("Task", row.id, "plan", due ? { due } : {}, { optimistic: (f) => ({ ...f, due }) }));
   // A task that is taken off is gone for everyone at once, so the way back is offered for a while.
@@ -162,7 +173,7 @@
     $("limit").hidden = true;
     if (!title) return;
     show("Todo");
-    act(() => molten.move("Task", molten.newId(), "add", due ? { title, due } : { title }, { optimistic: { status: "Todo", title, assignee: null, off: false, due, added_by: me.viewer.id, created: Date.now() } }));
+    act(() => molten.move("Task", molten.newId(), "add", due ? { title, due } : { title }, { optimistic: { status: "Todo", title, assignee: null, off: false, due, added_by: me.viewer.id, about: "", created: Date.now() } }));
   });
 
   // ---- The board
@@ -238,6 +249,8 @@
     if (mayReword(row)) {
       const name = el("input", { value: title, maxLength: 120, oninput: () => full(name), onchange: () => { $("limit").hidden = true; reword(row, name.value.trim()); } });
       more.append(el("label", {}, "What it says", name));
+      const about = el("textarea", { value: row.fields.about ?? "", rows: 3, maxLength: 500, placeholder: "A few lines, if it needs them", oninput: () => full(about, "what a task is about"), onchange: () => { $("limit").hidden = true; describe(row, about.value.trim()); } });
+      more.append(el("label", {}, "What it is about", about));
     }
     const buttons = el("div", { className: "row" });
     if (mayTake) {
@@ -251,7 +264,7 @@
   }
 
   function card(row) {
-    const { status, title, assignee, due } = row.fields;
+    const { status, title, assignee, due, about } = row.fields;
     const li = el("li", { className: "task card" });
     li.dataset.task = title;
     li.dataset.status = status;
@@ -259,7 +272,7 @@
     const said = () => {
       const when = due && el("span", { className: "due" }, day(due));
       if (when && daysTo(due) < 0) when.dataset.late = "";
-      return el("span", { className: "said" }, el("span", { className: "title" }, title), when);
+      return el("span", { className: "said" }, el("span", { className: "title" }, title), about ? el("span", { className: "about" }, about) : null, when);
     };
     if (row.pending) li.dataset.pending = "";
 
@@ -287,7 +300,7 @@
   // nothing out from under a finger or a cursor.
   const built = new Map(); // id -> { shows, node }
   function cardOf(row) {
-    const shows = JSON.stringify([row.fields.status, row.fields.title, row.fields.assignee, row.fields.due, row.fields.added_by, row.fields.due && daysTo(row.fields.due), !!row.pending, open === row.id, me.people]);
+    const shows = JSON.stringify([row.fields.status, row.fields.title, row.fields.about, row.fields.assignee, row.fields.due, row.fields.added_by, row.fields.due && daysTo(row.fields.due), !!row.pending, open === row.id, me.people]);
     const had = built.get(row.id);
     if (had?.shows === shows) return had.node;
     const node = card(row);

@@ -100,6 +100,11 @@ try {
   // A participant takes a task and moves it by tapping, on a phone, where one column shows at a time.
   assert.equal(await column(bo, "Doing").isVisible(), false, "a phone shows one column at a time");
   await task(bo, "Book the van").getByRole("button", { name: "Book the van" }).click();
+  // Whoever added a task says what it is about, and everyone reads that on its card.
+  await task(bo, "Book the van").getByLabel("What it is about").fill("The big one, for Saturday morning.");
+  await task(bo, "Book the van").getByLabel("What it says").focus();
+  for (const page of [ada, cy]) await task(page, "Book the van").getByText("The big one, for Saturday morning.").waitFor();
+  assert.equal(await task(bo, "Book the van").getByRole("button", { name: "Take it" }).isVisible(), true, "the task stays open under the hands of whoever described it");
   await task(bo, "Book the van").getByRole("button", { name: "Take it" }).click();
   await task(ada, "Book the van").getByText("Bo", { exact: true }).waitFor();
   await task(bo, "Book the van").getByRole("group", { name: "Move to" }).getByRole("button", { name: "Doing" }).click();
@@ -378,12 +383,44 @@ try {
   await stage(cy).locator('[data-poll="Where do we eat?"][data-status="Closed"]').waitFor();
   step("a closed poll is opened again by whoever asked, takes a pick, and is closed again");
 
+  // A poll that takes several picks from each person, when whoever asks says so.
+  await stage(bo).getByRole("button", { name: "Ask something" }).click();
+  await stage(bo).getByLabel("The question").fill("Which days suit?");
+  await stage(bo).getByLabel("Answer 1").fill("Friday");
+  await stage(bo).getByLabel("Answer 2").fill("Saturday");
+  await stage(bo).getByLabel("People may pick several").check();
+  await stage(bo).getByRole("button", { name: "Ask", exact: true }).click();
+  const day = (page, what) => stage(page).locator(`[data-poll="Which days suit?"] [data-option="${what}"]`);
+  const days = async (page, want) => { for (const [what, n] of Object.entries(want)) await day(page, what).locator(".num").filter({ hasText: new RegExp(`^${n}$`) }).waitFor(); };
+  await day(ada, "Friday").click();
+  await day(ada, "Saturday").click();
+  await day(bo, "Saturday").click();
+  for (const page of [ada, bo, cy]) await days(page, { Friday: 1, Saturday: 2 });
+  assert.deepEqual([await day(ada, "Friday").getAttribute("aria-pressed"), await day(ada, "Saturday").getAttribute("aria-pressed")], ["true", "true"], "both of one's picks are marked");
+  await snap(bo, "polls-phone-several");
+  // One pick is given back by itself, and the home screen's widget takes several as well.
+  await day(ada, "Friday").click();
+  for (const page of [bo, cy]) await days(page, { Friday: 0, Saturday: 2 });
+  await open(ada);
+  await widget(ada, "polls", "open").locator('[data-option="Friday"]').click();
+  await days(cy, { Friday: 1, Saturday: 2 });
+  await stage(bo).locator('[data-poll="Which days suit?"]').getByRole("button", { name: "Close" }).click();
+  await stage(cy).locator('[data-poll="Which days suit?"][data-status="Closed"]').waitFor();
+  step("a poll that was asked for several picks takes as many as fit each person, and gives one back at a time");
+
   // ---- Chores, Palette and Notify, from the catalog like the rest
   for (const page of [ada, cy]) await openApp(page, "chores");
   const chore = (page, title) => stage(page).locator(`[data-chore="${title}"]`);
   await stage(ada).getByLabel("A new chore").fill("Feed the cat");
   await stage(ada).getByRole("button", { name: "Add", exact: true }).click();
   await chore(cy, "Feed the cat").waitFor();
+  // Somebody who takes part adds a chore too. What is on the list otherwise stays an editor's to decide.
+  await openApp(bo, "chores");
+  await stage(bo).getByLabel("A new chore").fill("Water the plants");
+  await stage(bo).getByRole("button", { name: "Add", exact: true }).click();
+  await chore(cy, "Water the plants").waitFor();
+  assert.equal(await stage(bo).getByRole("button", { name: "Take Water the plants off the list" }).count(), 0, "taking a chore off the list is not a participant's");
+  assert.equal(await stage(cy).getByLabel("A new chore").isVisible(), false, "and a viewer adds nothing");
   await stage(ada).getByRole("button", { name: "Take Feed the cat off the list" }).click();
   await chore(cy, "Feed the cat").waitFor({ state: "detached" });
   await ada.reload();
@@ -399,16 +436,26 @@ try {
   await stage(ada).getByLabel("What it is called").fill("Harbour");
   await stage(ada).getByLabel("Accent").fill("#0a7a5a");
   await stage(ada).getByRole("button", { name: "Keep it" }).click();
-  await stage(ada).getByRole("button", { name: "Pick the forge's" }).click();
-  await ada.locator('main[data-screen="manage"][data-section="look"] [data-manage="look"]').waitFor();
-  assert.ok(new URL(ada.url()).hash.endsWith("/-/manage/look"), "Palette's button for the forge's theme is the address of Manage, Look");
-  await openApp(ada, "notify");
-  // The line that leads to Secrets is shown once a note did not get through, and no note is sent to the real service here.
-  await stage(ada).locator("#key").evaluate((line) => { line.hidden = false; });
-  await stage(ada).getByRole("button", { name: "Go to Secrets" }).click();
-  await ada.locator('main[data-screen="manage"][data-section="secrets"] [data-manage="secrets"]').waitFor();
-  assert.ok(new URL(ada.url()).hash.endsWith("/-/manage/secrets"), "Notify's button is the address of Manage, Secrets");
-  step("Palette and Notify send an admin to the part of Manage they are about");
+  await stage(ada).locator('[data-theme="Harbour"]').waitFor();
+  // A theme can be kept as the form offers it, with a name and nothing else touched.
+  await stage(ada).getByLabel("What it is called").fill("Plain");
+  await stage(ada).getByRole("button", { name: "Keep it" }).click();
+  await stage(ada).locator('[data-theme="Plain"]').waitFor();
+  const frame = await (await ada.locator("main.stage iframe").elementHandle()).contentFrame();
+  if (await frame.evaluate(() => typeof molten.look?.wear === "function")) {
+    // A shell that puts a theme on when asked: the one who presses wears it, here and now.
+    await stage(ada).getByRole("button", { name: "Put Harbour on me" }).click();
+    for (let i = 0; i < 100 && !(await ada.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--color-accent").trim().toLowerCase() === "#0a7a5a")); i++) await ada.waitForTimeout(50);
+    assert.equal(await ada.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--color-accent").trim().toLowerCase()), "#0a7a5a", "the theme that was put on is what the shell wears");
+    assert.equal(await stage(ada).getByRole("button", { name: "Put Harbour on the forge" }).count(), 1, "an admin is offered the forge's look too");
+    step("a theme is kept with a name alone, and is put on from Palette itself");
+  } else {
+    // A shell that does not: the button leads to where the forge's look is picked.
+    await stage(ada).getByRole("button", { name: "Pick the forge's" }).click();
+    await ada.locator('main[data-screen="manage"][data-section="look"] [data-manage="look"]').waitFor();
+    assert.ok(new URL(ada.url()).hash.endsWith("/-/manage/look"), "Palette's button for the forge's theme is the address of Manage, Look");
+    step("a theme is kept with a name alone, and Palette sends an admin to where the forge's look is picked");
+  }
 
   // ---- The look: every page is drawn from the theme's names, in the light and in the dark
   const storage = await ada.context().storageState();
@@ -421,7 +468,7 @@ try {
       page.setDefaultTimeout(15_000);
       const picture = async (name) => { if (shots) { await page.evaluate(() => document.fonts.ready); await page.waitForTimeout(400); await page.screenshot({ path: join(shots, `${name}-${size}-${scheme}.png`), fullPage: true }); } };
       await page.goto(home);
-      await widget(page, "polls", "open").getByText("Where do we eat?").waitFor();
+      await widget(page, "polls", "open").getByText("Which days suit?").waitFor();
       await widget(page, "tasks", "mine").locator("#count").filter({ hasText: /\d/ }).waitFor();
       await widget(page, "notes", "recent").locator('[data-note="Trip plan"]').waitFor();
       for (const [template, name] of [["tasks", "mine"], ["notes", "recent"], ["polls", "open"]]) {

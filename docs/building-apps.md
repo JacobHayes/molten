@@ -112,9 +112,9 @@ Roles are the four a forge gives, and the policy at the top of the source says w
 @temper.statement("permit role(viewer) on Task read *")
 ...
 @temper.statement("permit role(participant) on Task moves [add, start, finish, reopen, take, release, plan]")
-@temper.statement("permit role(participant) on Task moves [reword] when is_adder")
-@temper.statement("permit role(editor) on Task moves [add, start, finish, reopen, take, release, assign, reword, plan, drop, restore]")
-@temper.statement("permit role(admin) on Task moves [add, start, finish, reopen, take, release, assign, reword, plan, drop, restore]")
+@temper.statement("permit role(participant) on Task moves [reword, describe] when is_adder")
+@temper.statement("permit role(editor) on Task moves [add, start, finish, reopen, take, release, assign, reword, describe, plan, drop, restore]")
+@temper.statement("permit role(admin) on Task moves [add, start, finish, reopen, take, release, assign, reword, describe, plan, drop, restore]")
 ```
 
 A role holds only what is written for it, so each line is spelled out: an editor does not get what a participant
@@ -123,8 +123,8 @@ has unless it says so. What the starters settled on, and what fits most apps of 
 | Role | What it is for | In Tasks |
 | --- | --- | --- |
 | viewer | watches | reads the board |
-| participant | does the everyday things, as themselves | adds, moves, takes a task and lets go of it, says when it is due, rewords the ones they added |
-| editor | also arranges things for others, and removes | hands tasks to anybody, rewords any, takes them off |
+| participant | does the everyday things, as themselves | adds, moves, takes a task and lets go of it, says when it is due, rewords and describes the ones they added |
+| editor | also arranges things for others, and removes | hands tasks to anybody, rewords and describes any, takes them off |
 | admin | the same, and may change the app itself | the same, and `propose` and `deploy` |
 
 `take` has no input, so a participant can name nobody but themselves; `assign(to: Option<User>)` names anybody,
@@ -225,8 +225,12 @@ A page in a frame cannot reach past it, so the shell does a few things for it. T
   takes less refuses, and Notes then keeps only what was typed since the last save.
 - `molten.navigate({ settings: true })` goes to the person's own settings, and
   `molten.navigate({ manage: true, section: "secrets" })` to a part of Manage (`"people"`, `"apps"`, `"look"`,
-  `"secrets"`). Notify leads an admin to Secrets when a note went out with no key, and Palette to Look. A page
-  only leads there: setting a key and putting a theme on are the shell's.
+  `"secrets"`). Notify leads an admin to Secrets when a note went out with no key. A page only leads there:
+  setting a key is the shell's.
+- `molten.look.wear(id, { forge })` puts a theme of the app's own on (a `Theme` record, docs/themes.md): for
+  whoever is looking, or with `forge: true` for the whole forge, which is an admin's and which the shell asks
+  about first. Palette has a button for each on every theme where the shell has this (`molten.look?.wear`), and
+  leads to the menu behind one's name and to Manage, Look where it has not.
 - A limit is said, not met in silence: where a box stops taking letters (`maxlength`), the starters show a
   line that says so.
 

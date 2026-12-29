@@ -1,5 +1,6 @@
-// The Secrets screen end to end, in a real browser without a head: an admin installs an app that names a key, sees
-// that it is needed, sets it with where it may go, sends a note that reaches the service with it, replaces it and
+// The Secrets screen end to end, in a real browser without a head: an admin installs an app that names a key, sends
+// a note before the key is set, which is lost without a call being made, and is led from the app's page to Secrets.
+// There the key is shown as needed; the admin sets it with where it may go, sends a note that reaches the service with it, replaces it and
 // takes it away. The service is a server of this check's own, which the node is told to send the app's calls to.
 //
 //   node apps/notify/e2e.mjs
@@ -35,6 +36,24 @@ try {
   await open(ada, "manage");
   await ada.getByRole("button", { name: "Install Notify" }).click();
   await ada.locator('[data-template="notify"][data-state="installed"]').waitFor();
+
+  // Before any key is set: a note is lost, the page says what is missing, and its button leads an admin to Secrets.
+  const forge = new URL(ada.url()).hash.split("/")[2];
+  await open(ada);
+  await ada.locator(`[data-app="notify_${forge}"]`).getByRole("link", { name: "Open" }).click();
+  const early = ada.frameLocator("main.stage iframe");
+  assert.equal(await early.locator("#key").isVisible(), false, "nothing is said about a key before a note was lost");
+  await early.getByLabel("Topic").fill("kitchen");
+  await early.getByLabel("Note").fill("Is anybody there");
+  await early.getByRole("button", { name: "Send" }).click();
+  await early.locator('li[data-status="Lost"]').waitFor({ timeout: 30_000 });
+  await early.locator("#key").waitFor();
+  assert.deepEqual(heard, [], "a note that has no key to go with is not sent to the service at all");
+  if (shots) await ada.screenshot({ path: join(shots, "notify-lost.png"), fullPage: true });
+  await early.getByRole("button", { name: "Go to Secrets" }).click();
+  await ada.locator('main[data-screen="manage"][data-section="secrets"] [data-manage="secrets"]').waitFor();
+  assert.ok(new URL(ada.url()).hash.endsWith("/-/manage/secrets"), "the button's address is Manage, Secrets");
+  step("a note sent with no key set is lost without a call, and the page leads an admin to Secrets");
   const section = ada.locator('[data-manage="secrets"]');
   const row = section.locator('[data-secret="ntfy_token"]');
   await row.and(ada.locator('[data-secret-state="needed"]')).waitFor({ timeout: 30_000 });
@@ -72,6 +91,7 @@ try {
   await page.getByRole("button", { name: "Send" }).click();
   await page.locator('li[data-status="Sent"]').waitFor();
   assert.deepEqual(heard, [`Bearer ${KEY}`]);
+  assert.equal(await page.locator("#key").isVisible(), false, "once a note got through, nothing is said about a key any more");
   step("the app's call reaches the service with the key");
 
   await ada.goBack();

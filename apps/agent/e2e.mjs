@@ -45,12 +45,18 @@ const embedded = (page, where = "main.stage") => page.locator(`${where} .embed[d
 /** The app's page as a frame, to run something in. */
 const frameOf = async (page, selector) => (await page.locator(selector).elementHandle()).contentFrame();
 const openAgent = async (page) => { await page.goto(`${HOME}/${APP}`); await stage(page).locator("#compose").waitFor(); };
+/** The exchange in which this was asked. What an answer says of earlier ones is not looked at. */
+const exchange = (frame, text) => frame.locator(".turn").filter({ has: frame.locator(".asked .text", { hasText: text }) });
 /** Ask in the app's page and wait for the run to end. Answers with its exchange. */
 async function ask(page, text, { wait = true } = {}) {
+  // The same words may have been asked before in this conversation: the exchange is the one that was not there yet.
+  const all = exchange(stage(page), text);
+  const ids = () => all.evaluateAll((turns) => turns.map((turn) => turn.dataset.run));
+  const had = new Set(await ids());
   await stage(page).getByRole("textbox", { name: "Ask the agent" }).fill(text);
   await stage(page).getByRole("button", { name: "Ask", exact: true }).click();
-  const turn = stage(page).locator(".turn").filter({ has: stage(page).locator(".asked .text", { hasText: text }) }).last();
-  await turn.waitFor();
+  const id = await until(`"${text}" being asked`, async () => (await ids()).find((one) => !had.has(one)));
+  const turn = stage(page).locator(`.turn[data-run="${id}"]`);
   if (wait) await turn.and(stage(page).locator('[data-status="Done"], [data-status="Failed"]')).waitFor();
   return turn;
 }
@@ -281,9 +287,9 @@ try {
   await strip(ada).locator('.turn[data-status="Running"], .turn[data-status="Asked"]').waitFor();
   await strip(ada).getByRole("textbox", { name: "Ask the agent" }).fill("What did they ask?");
   await strip(ada).getByRole("button", { name: "Ask", exact: true }).click();
-  const second = strip(ada).locator(".turn", { has: strip(ada).locator(".asked .text", { hasText: "What did they ask?" }) });
+  const second = exchange(strip(ada), "What did they ask?");
   await second.waitFor();
-  await strip(ada).locator(".turn", { has: strip(ada).locator(".asked .text", { hasText: "Who pays, slowly?" }) }).waitFor();
+  await exchange(strip(ada), "Who pays, slowly?").waitFor();
   await shot(ada, "08a-strip-waiting");
   await second.and(strip(ada).locator('[data-status="Done"]')).waitFor();
   assert.ok((await second.locator(".md").textContent()).includes("Who pays, slowly?"), "and is answered after it, knowing of it");
@@ -306,13 +312,13 @@ try {
   await atRest(ada, resting + 48);
   await shot(ada, "08b-strip-at-rest");
   await strip(ada).locator("#shown-toggle").click();
-  await strip(ada).locator(".turn", { hasText: "What did they ask?" }).waitFor();
+  await exchange(strip(ada), "What did they ask?").waitFor();
   // A reload loses nothing: the strip has the same exchange, at rest.
   await ada.reload();
   await strip(ada).locator("#shown-toggle").waitFor();
   await atRest(ada, resting + 48);
   await strip(ada).locator("#shown-toggle").click();
-  await strip(ada).locator(".turn", { hasText: "What did they ask?" }).waitFor();
+  await exchange(strip(ada), "What did they ask?").waitFor();
   await strip(ada).locator("#shown-open").click();
   await ada.waitForURL((url) => url.hash.split("?")[0] === `#/f/home/${APP}`);
   await stage(ada).locator(".asked .text", { hasText: "Who pays, slowly?" }).waitFor();
@@ -337,7 +343,7 @@ try {
   await stage(ada).locator("#people").click();
   await rights("Bo").getByLabel("Can read").check();
   await stage(bo).locator(`[data-session="${session}"]`).waitFor();
-  await stage(bo).locator(".turn", { hasText: "Show me mermaid" }).waitFor();
+  await exchange(stage(bo), "Show me mermaid").waitFor();
   await until("Ada's runs reaching Bo", async () => (await stage(bo).locator(".turn").count()) === (await stage(ada).locator(".turn").count()));
   assert.equal(await stage(bo).locator(".turn .who").first().textContent(), "Ada");
   assert.ok(await stage(bo).locator("#compose").isHidden(), "somebody who only reads has no box to ask in");
@@ -349,7 +355,7 @@ try {
   // Asking anyway, past the page, is refused by the runner and shown to nobody but him.
   const sneaked = randomBytes(16).toString("hex");
   assert.equal((await up.move(up.person(boId), "Run", sneaked, "ask", { forge: "home", app: APP, thread: session, wide: false, text: "Who pays, uninvited?", brief: "" })).http, 200);
-  const refused = stage(bo).locator(".turn", { hasText: "Who pays, uninvited?" });
+  const refused = exchange(stage(bo), "Who pays, uninvited?");
   await refused.and(stage(bo).locator('[data-status="Failed"]')).waitFor();
   assert.ok((await refused.locator(".error").textContent()).trim().length > 0, "a run that failed says why");
   assert.ok(!(await runsOf(up.ada)).some((row) => row.id === sneaked), "the owner is not shown a run that was never in their conversation");
@@ -367,7 +373,7 @@ try {
   const answer = await paid.locator(".md").textContent();
   assert.ok(answer.includes("adas-key") && !answer.includes("bos-key"), `the owner's provider pays, though the asker has one of their own: ${answer}`);
   assert.equal(await paid.locator(".who").textContent(), "You");
-  const seenByAda = stage(ada).locator(".turn", { hasText: "Who pays?" }).and(stage(ada).locator('[data-status="Done"]')).last();
+  const seenByAda = exchange(stage(ada), "Who pays?").and(stage(ada).locator('[data-status="Done"]')).last();
   await seenByAda.waitFor();
   assert.equal(await seenByAda.locator(".who").textContent(), "Bo", "each turn says who asked, and the owner sees it");
   const boRun = (await runsOf(up.ada)).find((row) => row.fields.text === "Who pays?").fields;
@@ -376,7 +382,7 @@ try {
   // The answer is drawn a moment after the run says it is done.
   let wentBefore = "";
   for (let i = 0; i < 100 && !(wentBefore = await bos.locator(".md").textContent()); i++) await bo.waitForTimeout(50);
-  assert.ok(wentBefore.includes("Show me mermaid"), `the model is told what went before in the conversation: ${wentBefore}`);
+  assert.ok(wentBefore.includes("Who pays, slowly?"), `the model is told what went before in the conversation: ${wentBefore}`);
 
   // Bo is a viewer of the forge. Ada, who pays, is its admin and added a chore above. His agent may not.
   assert.ok(await stage(bo).locator("#wide").isChecked());
@@ -459,8 +465,8 @@ try {
   await openAgent(phone);
   await stage(phone).locator(".asked .text", { hasText: "Show me everything" }).waitFor();
   assert.ok(await stage(phone).locator(".side").isHidden(), "on a phone the conversation has the screen");
-  await stage(phone).locator(".turn", { has: stage(phone).locator(".asked .text", { hasText: "Show me mermaid" }) }).locator('[data-rich="mermaid"] iframe').contentFrame().locator("#out svg").waitFor();
-  await stage(phone).locator(".turn", { has: stage(phone).locator(".asked .text", { hasText: "Show me mermaid" }) }).scrollIntoViewIfNeeded();
+  await exchange(stage(phone), "Show me mermaid").locator('[data-rich="mermaid"] iframe').contentFrame().locator("#out svg").waitFor();
+  await exchange(stage(phone), "Show me mermaid").scrollIntoViewIfNeeded();
   await shot(phone, "13-phone-dark");
   await stage(phone).locator("#show-side").click();
   await stage(phone).locator("[data-session]").first().waitFor();
@@ -490,14 +496,14 @@ try {
   await ask(ada, "Who pays, later?");
   await ada.goto(HOME);
   await strip(ada).locator("#shown-toggle").click();
-  await strip(ada).locator(".turn", { hasText: "Who pays, privately?" }).waitFor();
+  await exchange(strip(ada), "Who pays, privately?").waitFor();
   await strip(ada).locator("#shown-open").click();
   await stage(ada).locator(`[data-session="${apart.thread}"][aria-current="true"]`).waitFor();
-  await stage(ada).locator(".turn", { hasText: "Who pays, privately?" }).waitFor();
-  assert.equal(await stage(ada).locator(".turn", { hasText: "Who pays, later?" }).count(), 0, "it is the answer's conversation that opens, not the latest");
+  await exchange(stage(ada), "Who pays, privately?").waitFor();
+  assert.equal(await exchange(stage(ada), "Who pays, later?").count(), 0, "it is the answer's conversation that opens, not the latest");
   await ada.reload();
   await stage(ada).locator(`[data-session="${apart.thread}"][aria-current="true"]`).waitFor();
-  await stage(ada).locator(".turn", { hasText: "Who pays, privately?" }).waitFor();
+  await exchange(stage(ada), "Who pays, privately?").waitFor();
   step("the strip's answer opens in its own conversation, and a reload stays in the conversation that was open");
 
   // ---- What is asked while the agent answers waits its turn, through a reload too
@@ -510,7 +516,7 @@ try {
   await stage(ada).locator(".turn[data-behind]", { hasText: "Who pays, afterwards?" }).waitFor();
   await box.fill("Never mind this one");
   await send.click();
-  const dropped = stage(ada).locator(".turn", { hasText: "Never mind this one" });
+  const dropped = exchange(stage(ada), "Never mind this one");
   await dropped.and(stage(ada).locator("[data-behind]")).waitFor();
   const waitingRuns = (await runsOf(up.ada)).filter((row) => /afterwards|Never mind/.test(row.fields.text));
   assert.deepEqual(waitingRuns.map((row) => row.fields.status), ["Asked", "Asked"], "both are runs that wait");
@@ -522,16 +528,27 @@ try {
   await dropped.locator("[data-stop]").click();
   await dropped.and(stage(ada).locator("[data-stopped]")).waitFor();
   // A run that is going can be stopped where the shell has a way to, and the next question is then answered.
-  const going = stage(ada).locator(".turn", { hasText: "Show me everything, very slowly" });
+  const going = exchange(stage(ada), "Show me everything, very slowly");
   await going.locator("[data-stop]").click();
   await going.and(stage(ada).locator("[data-stopped]")).waitFor();
-  const after = stage(ada).locator(".turn", { hasText: "Who pays, afterwards?" });
+  const after = exchange(stage(ada), "Who pays, afterwards?");
   await after.and(stage(ada).locator('[data-status="Done"]')).waitFor({ timeout: 40_000 });
   assert.equal(await stage(ada).locator(".turn[data-behind]").count(), 0);
   const ends = Object.fromEntries((await runsOf(up.ada)).filter((row) => row.fields.thread === apart.thread).map((row) => [row.fields.text, row.fields]));
   assert.equal(ends["Never mind this one"].model, "", "the one taken back was never put to a model");
   assert.ok(ends["Who pays, afterwards?"].ended >= ends["Show me everything, very slowly"].ended, "and the other was answered after the one before it ended");
   step("a question asked while the agent answers is a run that waits its turn, through a reload too, and can be taken back");
+
+  // ---- What the agent does by itself, because a job on a machine ended, is not drawn as something Ada said
+  const began = await up.move(up.stack.token({ subject: "molten-runner", roles: ["runner"] }), "Run", "job-e2e", "ask_for", { asker: up.ada, forge: "home", app: up.name, thread: apart.thread, wide: false, text: "On the machine, `npm test` ended with exit 0.", brief: "", only: [] });
+  assert.equal(began.http, 200, JSON.stringify(began));
+  const alone = stage(ada).locator('.turn[data-run="job-e2e"]');
+  await alone.and(stage(ada).locator('[data-status="Done"]')).waitFor();
+  assert.notEqual(await alone.locator(".who").textContent(), await after.locator(".who").textContent(), "a turn that nobody typed names no person");
+  const sides = await Promise.all([alone, after].map(async (turn) => { const [asked, whole] = await Promise.all([turn.locator(".asked").boundingBox(), turn.boundingBox()]); return Math.round(asked.x - whole.x); }));
+  assert.ok(sides[0] === 0 && sides[1] > 0, `it stands on the agent's side: ${sides}`);
+  await shot(ada, "15c-by-itself");
+  step("a turn that the agent took by itself is drawn as the agent's, not as the person's words");
 
   // ---- A conversation that was closed is still its owner's to read
   await stage(ada).locator("#people").click();
@@ -540,7 +557,7 @@ try {
   await stage(ada).locator(`[data-session="${apart.thread}"]`).waitFor({ state: "detached" });
   await stage(ada).locator("[data-closed-fold]").click();
   await stage(ada).locator(`[data-session="${apart.thread}"][data-closed]`).click();
-  await stage(ada).locator(".turn", { hasText: "Who pays, afterwards?" }).waitFor();
+  await exchange(stage(ada), "Who pays, afterwards?").waitFor();
   assert.ok(await stage(ada).locator("#compose").isHidden(), "nothing more is asked in it");
   assert.ok(await stage(ada).locator("#read-only").isVisible(), "and it says why");
   await shot(ada, "16-closed");

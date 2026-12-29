@@ -141,6 +141,8 @@ try {
 
   // What was taken off stays findable for whoever may put it back, after the Undo is gone.
   await add(ada, "Mow the lawn");
+  // Seen there first, or its being gone there says nothing of the move that took it off.
+  await task(cy, "Mow the lawn").waitFor();
   await task(ada, "Mow the lawn").getByRole("button", { name: "Mow the lawn" }).click();
   await task(ada, "Mow the lawn").getByRole("button", { name: "Take off the board" }).click();
   await task(cy, "Mow the lawn").waitFor({ state: "detached" });

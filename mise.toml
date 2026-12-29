@@ -6,13 +6,17 @@ node = "26"
 
 [env]
 MOLTEN_KERNEL_REPO = "https://github.com/JacobHayes/temper-blood.git"
-# `molten` plus sessions, role tokens and sandboxed pages in the gateway. Each build follows the branch, and
-# .molten/kernel/current says which commit is running. MOLTEN_KERNEL_COMMIT holds it to one.
+# `molten` plus sessions, role tokens and sandboxed pages in the gateway. scripts/kernel.commit names the commit
+# that is built and run; `mise run kernel-bump` moves it to the head of this branch.
 MOLTEN_KERNEL_REF = "molten-gateway"
 
 [tasks.kernel]
-description = "Build the kernel binaries at the head of its branch into .molten/kernel/"
+description = "Build the kernel binaries at the commit in scripts/kernel.commit into .molten/kernel/"
 run = "scripts/kernel.sh"
+
+[tasks.kernel-bump]
+description = "Move scripts/kernel.commit to the head of the kernel's branch and build it (commit the file once the checks pass)"
+run = "scripts/kernel.sh bump"
 
 [tasks.dev]
 description = "Run Molten on 127.0.0.1: node, gateway, MCP connector, steward, runner and tender, with data under .molten/data"

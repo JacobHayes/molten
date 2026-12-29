@@ -221,8 +221,10 @@ try {
   const scroller = stage(ada).locator("#scroll");
   const foot = await scroller.boundingBox();
   const edge = foot.y + foot.height;
-  await scroller.evaluate((box, by) => { box.scrollTop -= by; }, edge - (await widget.locator(".room").boundingBox()).y - 25);
+  // The scroll is set again on each look: the answer above may still be settling when it is first measured.
   await until("the other page being cut at the edge of what it scrolls in", async () => {
+    const room = await widget.locator(".room").boundingBox();
+    if (room && Math.abs(edge - room.y - 25) > 2) await scroller.evaluate((box, by) => { box.scrollTop -= by; }, edge - room.y - 25);
     const cut = await ada.locator("main.stage .embed[data-shown]").boundingBox();
     return cut && Math.abs(cut.y + cut.height - edge) <= 2 && cut.height < 40;
   });

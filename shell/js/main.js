@@ -1783,11 +1783,6 @@ async function boot() {
     const asked = rows.filter((run) => !run.pending && run.fields?.asker === me());
     if (asked.length !== state.runs.length) { state.runs = asked; render(); }
   });
-  // A link that was used is a second device. Where the node lets nobody read these, there are none to see.
-  sys.watch("DeviceLink", (rows) => {
-    const used = rows.filter((d) => d.fields?.status === "Used");
-    if (used.length !== state.devices.length) { state.devices = used; render(); }
-  });
   // Each step in the browser's history is marked with where it was made from, so that a page which says the place
   // before it (`molten.setAt`) is taken back there and makes no step.
   history.replaceState({ molten: true, from: history.state?.from ?? null }, "");

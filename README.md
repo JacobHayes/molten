@@ -46,8 +46,8 @@ mise run token   # a token for the install's owner's own agent, to deploy apps f
 mise run owner-link   # while Molten runs: a link that signs one browser in as the owner, once and within ten minutes; the others stay signed in
 ```
 
-The kernel is built from the head of the fork's `molten-gateway` branch at each start, if the branch has moved;
-`.molten/kernel/current` says which commit is running, and `MOLTEN_KERNEL_COMMIT` holds it to one.
+The kernel is built from the fork's `molten-gateway` branch:
+`scripts/kernel.commit` names the kernel commit that is built and run, so a restart never brings a newer one; `mise run kernel-bump` moves it to the head of the branch.
 
 To keep an instance running, it is the same command with its own data and
 address: `MOLTEN_DATA=/var/lib/molten MOLTEN_PORT=18030 MOLTEN_URL=https://molten.example mise run dev`.

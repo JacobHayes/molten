@@ -2,9 +2,11 @@
 # Build temper-blood's node, gateway and MCP connector into .molten/kernel/<commit>/bin, and note that commit in
 # .molten/kernel/current, which is what `scripts/dev.mjs` runs.
 #
-# The commit is the head of the branch $MOLTEN_KERNEL_REF of $MOLTEN_KERNEL_REPO as it is now, so a start picks up
-# what was pushed. Without a network it is the one that was built last. To hold it still or to look into an old
-# build, name it in $MOLTEN_KERNEL_COMMIT. With $MOLTEN_KERNEL_SRC the source comes from that local clone.
+# The commit is the one named in scripts/kernel.commit: the kernel this revision of Molten was checked with, so a
+# restart never brings a kernel nobody tried. `scripts/kernel.sh bump` writes the head of the branch
+# $MOLTEN_KERNEL_REF of $MOLTEN_KERNEL_REPO there (to be committed after the checks pass). $MOLTEN_KERNEL_COMMIT
+# names another for one run, and `head` there follows the branch. With $MOLTEN_KERNEL_SRC the source comes from
+# that local clone.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -13,7 +15,12 @@ repo=${MOLTEN_KERNEL_REPO:?set in mise.toml}
 ref=${MOLTEN_KERNEL_REF:?set in mise.toml}
 src=${MOLTEN_KERNEL_SRC:-}
 commit=${MOLTEN_KERNEL_COMMIT:-}
+pin="$root/scripts/kernel.commit"
 mkdir -p "$kernel"
+
+if [ "${1:-}" = "bump" ]; then commit=head; fi
+if [ -z "$commit" ] && [ -f "$pin" ]; then commit=$(tr -d '[:space:]' < "$pin"); fi
+if [ "$commit" = "head" ]; then commit=""; fi
 
 if [ -z "$commit" ]; then
   if [ -n "$src" ]; then
@@ -49,6 +56,7 @@ if ! { [ -x "$dest/bin/temper-blood" ] && [ -x "$dest/bin/temper-blood-gateway" 
   rm -rf "$dest/src"
 fi
 
+if [ "${1:-}" = "bump" ]; then echo "$commit" > "$pin"; echo "kernel: scripts/kernel.commit names $commit"; fi
 if [ "$(cat "$kernel/current" 2>/dev/null || true)" != "$commit" ]; then
   echo "kernel: $ref is at $commit"
   echo "$commit" > "$kernel/current"

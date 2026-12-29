@@ -238,8 +238,7 @@ const [mayAdd, mayMove, mayAssign] = asked.map((a) => a.allowed || a.code !== "n
 stays. This is a courtesy to the person. The policy in the automaton is what holds, and the end-to-end check
 tries the moves past the buttons to see that it does.
 
-One `molten.can` takes 64 moves at most and is refused whole beyond that. A page that asks about each row of a
-list that may grow asks in parts, or it stops drawing the day the list is long.
+One `molten.can` may ask about every row of a list: the shell asks the node in parts of 64 (2048 moves at most).
 
 `me.people` has everyone in the forge by id, which is where an assignee's name and the list to pick one from
 come from. Somebody may join later: when a record names an id that is not in it, ask again with `molten.who()`.

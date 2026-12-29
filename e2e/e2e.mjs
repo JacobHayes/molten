@@ -899,6 +899,8 @@ try {
   const [theirs, own] = (await called(inChores, 'return molten.can([{ app: arg, record: "Pin", move: "keep", input: { text: "x" } }, { record: "Chore", move: "add", input: { title: "x" } }]);', helperApp)).value;
   assert.ok(theirs.allowed && own.allowed, "a page asks whether the viewer may make a move of another app of the forge");
   assert.equal((await called(inChores, 'return molten.can([{ app: "ledger", record: "Theme", move: "add" }]);')).error.code, "no_such_app");
+  const many = (await called(inChores, 'return molten.can(Array.from({ length: 150 }, (_, n) => ({ record: "Chore", move: "add", input: { title: "x" + n } })));')).value;
+  assert.deepEqual([many.length, many.every((a) => a.allowed === own.allowed)], [150, true], "a page asks about a long list at once and is answered for each");
   step("a page reads another app's record types, moves and inputs, and asks whether the viewer may make them");
 
   const long = "k".repeat(40_000);

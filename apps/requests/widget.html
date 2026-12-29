@@ -74,8 +74,10 @@
   };
   const hold = (id, choice) => { held.set(id, { choice, timer: setTimeout(() => send(id), HOLD) }); draw(); };
   const undo = (id) => { clearTimeout(held.get(id)?.timer); held.delete(id); draw(); };
-  // Leaving the home screen sends what is held.
-  window.addEventListener("pagehide", () => { for (const id of [...held.keys()]) send(id); });
+  // Leaving the home screen sends what is held, and so does putting the phone or the tab away.
+  const sendAll = () => { for (const id of [...held.keys()]) send(id); };
+  window.addEventListener("pagehide", sendAll);
+  document.addEventListener("visibilitychange", () => { if (document.hidden) sendAll(); });
 
   let rows = [];
   const due = (r) => (r.fields.due ? new Date(r.fields.due).getTime() : Infinity);

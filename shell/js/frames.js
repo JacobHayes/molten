@@ -16,6 +16,7 @@ import { BRIDGE, CUT, early } from "./built.js";
 import { bundledFont } from "./theme.js";
 
 const frames = new Set(); // { iframe, transport, pass, entered }
+const leaving = new Map(); // the pass of a frame that was just taken away, to its transport
 let look = null; // what `theme.js` calls a message: { contract, title, mode, vars, fonts }
 
 function dress(frame) {
@@ -71,7 +72,10 @@ addEventListener("message", async (event) => {
   let frame = null;
   for (const one of frames) if (one.iframe.contentWindow === event.source) frame = one;
   const m = event.data;
-  if (!frame || !m || m.molten !== 1) return;
+  if (!m || m.molten !== 1) return;
+  // What a page sends as it is taken away (`pagehide`: a text not saved yet, an answer held for a moment) comes when
+  // its window is gone. A move is still made, and there is nobody left to answer.
+  if (!frame) return m.op === "move" && leaving.get(m.pass)?.call(m.op, m.args).catch(() => {});
   if (m.enter === true) {
     // A sandboxed frame's origin is opaque, so `*` is the only target there is. The window is the one made here.
     if (!frame.entered) event.source.postMessage({ molten: 1, pass: frame.pass }, "*");
@@ -351,6 +355,8 @@ function mountOnce(container, host, ctx, { page, title, onResize, onGone, onLeft
     embeds?.close();
     transport.close();
     frames.delete(frame);
+    leaving.set(frame.pass, transport);
+    setTimeout(() => leaving.delete(frame.pass), 2000);
     iframe.remove();
   };
   const say = (text) => {

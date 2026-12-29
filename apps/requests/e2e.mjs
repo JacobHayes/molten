@@ -111,11 +111,14 @@ try {
   await glance(bo).getByRole("button", { name: "Undo Yes: Shall we get the big tent?" }).click();
   assert.equal(await glance(bo).locator("#count").textContent(), "1", "what was taken back waits again");
   assert.equal((await up.read(up.person("p-bo"), "Request", await glance(bo).locator('[data-title="Shall we get the big tent?"]').getAttribute("data-request"), "requests")).fields.status, "Open", "and nothing was sent");
+  // One that is left standing counts, also where he goes on to something else before that moment is over.
   await glance(bo).getByRole("button", { name: "Yes: Shall we get the big tent?" }).click();
-  await glance(bo).locator('[data-title="Shall we get the big tent?"]').waitFor({ state: "detached" });
-  assert.equal(await glance(bo).locator("#count").textContent(), "0");
+  await glance(bo).getByRole("button", { name: "Undo Yes: Shall we get the big tent?" }).waitFor();
+  await bo.goto(`${HOME}/lunch`);
   await ended(ada, "Shall we get the big tent?").and(stage(ada).locator('[data-status="Settled"][data-outcome="Yes"]')).waitFor();
   await open(ada, "Shall we get the big tent?").waitFor({ state: "detached" });
+  await (await home(bo)).locator('[data-title="Shall we get the big tent?"]').waitFor({ state: "detached" });
+  assert.equal(await glance(bo).locator("#count").textContent(), "0");
   await ended(ada, "Shall we get the big tent?").locator("summary").click();
   await ended(ada, "Shall we get the big tent?").locator(".said li", { hasText: "Bo" }).waitFor();
   await shot(ada, "03-decided");

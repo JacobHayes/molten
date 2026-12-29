@@ -634,6 +634,7 @@
   setInterval(() => { if (!editing) draw(); }, 60_000);
   // What is typed and not saved yet is saved when the page is left.
   addEventListener("pagehide", save);
+  document.addEventListener("visibilitychange", () => { if (document.hidden) save(); });
 })();
 </script>
 </body>

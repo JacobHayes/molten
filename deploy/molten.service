@@ -17,7 +17,8 @@ WorkingDirectory=%h/molten
 ExecStart=%h/.local/bin/mise run dev
 # mise, and through its shims node and the `claude` command that the runner calls.
 Environment=PATH=%h/.local/bin:%h/.local/share/mise/shims:/usr/local/bin:/usr/bin:/bin
-# Where the gateway listens. The node, the connector and the runner take the three ports after it on 127.0.0.1.
+# Where the gateway listens, and two ports after it the MCP connector, which agents from outside use. The node (one
+# port after) and the runner (three after) are always on 127.0.0.1.
 Environment=MOLTEN_LISTEN=127.0.0.1
 Environment=MOLTEN_PORT=18030
 # The address people open, as their browser has it. Links that Molten prints start with it.

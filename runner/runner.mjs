@@ -22,6 +22,7 @@ import { createServer } from "node:http";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ON_HOST, open, pick } from "./connections.mjs";
+import { followJobs } from "./jobs.mjs";
 import { MARK, decide, decideFields, readCall } from "./decide/index.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -53,7 +54,7 @@ const ABOUT_APPS = {
   requests: (app) => `\`${app}\` is this forge's Requests app. What an app asks of people (an approval, a vote, an answer) it asks through it, by that name, as "Asking people something from an app" shows.`,
   automations: (app) => `\`${app}\` is this forge's Automations app. What should happen at a time or on a schedule is an Automation record in it: \`use_app\` with thing \`Automation\`, move \`schedule\` and a new id. Its input is { title, text, apps, every: "day" | "week" | "once", at: "09:00" (for once also "2027-03-01T17:30"), days: ["mon", "thu"] for a week, zone }, or for every so many minutes or hours { title, text, apps, every: "minutes" | "hours", n: 30, at: "" } where \`at\` may instead be the time the beat starts, where \`text\` is what the forge's agent is asked each time and \`apps\` the apps it is held to (\`[]\` is the whole forge, which waits for an admin's yes); or, to make a move each time in place of asking the agent, { title, text: "", apps: [], every, at, zone, app, record, move_name, thing, input } with \`input\` as a JSON text and \`thing\` the record's id or "" for a new one. \`zone\` is the person's time zone as you were told it; with none known give \`offset\`, the minutes their clock is ahead of UTC.`,
   files: (app) => `In \`${app}\` a small text file is a File record with its whole text in \`text\`: File.write { name, folder, kind, text } makes one under a new id, and File.rewrite { text } changes what it says. File.trash keeps a file thirty days (File.restore brings it back); File.purge, an editor's or an admin's, deletes it for good, and a file that is \`Gone\` has nothing left to read.`,
-  machines: (app) => `In \`${app}\` a Job you ask for (exec, read, write) comes back \`Waiting\` until a person approves it. Give each a \`reason\`, one sentence on what it is for, which they read beside Approve. Say that it waits, and read the job again once they have answered: do not ask again. A job that comes back \`Denied\` has the person's words in \`note\`. Where a job from before with exactly the same ask has \`standing\` true, a person allowed it for good: make \`again\` on that job and it runs without waiting. Its \`workspace\` is the id of a Workspace record that is Open, on a Host that is Live.`,
+  machines: (app) => `In \`${app}\` a Job you ask for (exec, read, write) comes back \`Waiting\` until a person approves it. Give each a \`reason\`, one sentence on what it is for, which they read beside Approve. Say that it waits, and end your turn there: do not ask again, and do not wait or look again in the same turn for one that still waits or runs long. Once the job has ended, however long that takes, you are told so in this conversation and go on from there. A job that comes back \`Denied\` has the person's words in \`note\`. Where a job from before with exactly the same ask has \`standing\` true, a person allowed it for good: make \`again\` on that job and it runs without waiting. Its \`workspace\` is the id of a Workspace record that is Open, on a Host that is Live: look those up first, since any other id is refused. \`stop\` on a job takes back what you asked for yourself.`,
 };
 /** What an agent that builds is told where the forge lacks an app of the catalog that the guide sends it to. */
 const WITHOUT_APPS = {
@@ -167,10 +168,10 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
   const allowed = new Set(kinds.map((k) => k.kind));
 
   /** One request about Molten's own records, as the runner. */
-  async function molten(method, path, body) {
+  async function molten(method, path, body, app = system, signal = stopping.signal) {
     const headers = { Authorization: `Bearer ${tokens.own()}` };
     if (method === "POST") Object.assign(headers, { "Content-Type": "application/json", "Idempotency-Key": randomBytes(12).toString("hex") });
-    const answer = await fetch(`${gateway}/api/automatons/${system}/tdata/${path}`, { method, headers, body: body && JSON.stringify(body), signal: method === "GET" ? stopping.signal : undefined });
+    const answer = await fetch(`${gateway}/api/automatons/${app}/tdata/${path}`, { method, headers, body: body && JSON.stringify(body), signal: method === "GET" ? signal : undefined });
     const said = await answer.json().catch(() => null);
     if (!answer.ok) throw Object.assign(new Error(said?.why ?? said?.error ?? `Molten answered ${answer.status}`), { status: answer.status });
     return said;
@@ -203,9 +204,9 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
   }
 
   /** Answer one MCP message of a run's model: pass it on to the connector as the asker's agent, or say why not. */
-  async function toolGate(ctx, message) {
+  async function toolGate(ctx, message, turned = jobs.ask(ctx.id, message)) {
     const pass = async (token) => {
-      const answer = await fetch(mcp, { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify(message) });
+      const answer = await fetch(mcp, { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify(turned) });
       if (answer.status === 403) throw new Error((await answer.json().catch(() => null))?.error ?? "the gateway refused this call");
       return answer.status === 202 || answer.status === 204 ? null : answer.json();
     };
@@ -265,6 +266,8 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
     }
     const result = said?.result;
     const words = result?.content?.map((c) => c.text ?? "").join("\n") ?? said?.error?.message ?? "";
+    // A Machines app from before a job kept which run asked for it does not take that.
+    if (turned !== message && jobs.unknown(words)) return toolGate(ctx, message, message);
     if (!result || result.isError) {
       if (makes) await ctx.unbegin(makes);
       if (refused && (name === "construct_app" || name === "evolve_app")) keepRefused(ctx, makes || about, args.temper, words);
@@ -308,6 +311,7 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
       if (barred.length === rows.length && rows.length > 0 && rows.length === args.many.length) return said;
     }
     note("ok", String(args.why ?? (name === "use_app" ? `${args.thing} ${args.move}` : name === "inspect_app" ? String(args.thing ?? "") : "")));
+    if (name === "use_app" || name === "inspect_app") jobs.read(ctx.id, about, words);
     if (name === "delete_app") await ctx.lost(about);
     // What people call an app is the title of its main page, kept by the forge.
     if (name === "set_app_interface" && !args.page && ctx.builds) {
@@ -378,17 +382,20 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
 
   // Who the agent is here, and then how apps are built, which agents from outside are told too (`steward/outside.md`).
   const guide = `${readFileSync(join(here, "guide.md"), "utf8")}\n${readFileSync(join(here, "building.md"), "utf8")}`;
-  const every = async (record) => {
+  const every = async (record, app) => {
     const all = [];
     let page = `${record}?$top=500`;
     while (page) {
-      const said = await molten("GET", page);
+      const said = await molten("GET", page, undefined, app);
       all.push(...said.rows);
       page = said.next ? `${record}${said.next}&$top=500` : null;
     }
     return all;
   };
   const threadOf = (row) => `${row.fields.forge}/${row.fields.app}/${row.fields.thread}`;
+  const byId = new Map(); // run id -> its row, as last heard of
+  // What a run asked of a machine and that ended after it (`jobs.mjs`).
+  const jobs = followJobs({ molten, every, runs: (id) => byId.get(id), inThread: (row) => [...(threads.get(threadOf(row))?.values() ?? [])], signal: stopping.signal, log });
   const NO_MODEL = "No model connected. Connect one in Settings, or ask an admin to share one with this forge.";
 
   async function run(row) {
@@ -439,7 +446,7 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
       templates = new Map((await every("Template").catch(() => [])).map((t) => [t.id, t.fields.title]));
       let titles = forge.fields.titles ?? {};
       ctx = {
-        asker, role, wide, moves,
+        id, asker, role, wide, moves,
         held: only.size > 0 || moves.length > 0,
         title: (name) => titleOf(name, { id: forgeId, fields: { titles } }, templates),
         entitle: async (name, title) => {
@@ -795,6 +802,7 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
       // What the runner wrote itself may be newer than what comes round.
       if ((thread.get(row.id)?.position ?? -1) > (row.position ?? 0)) continue;
       thread.set(row.id, row);
+      byId.set(row.id, row);
       // A run that ended at the node while its agent works here was stopped, by a person or by its own clock.
       if (row.fields.status === "Failed") {
         live.get(row.id)?.();
@@ -818,6 +826,7 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
     }
     pump();
     pumpDecide();
+    jobs.ran(rows);
   }
 
   // ---- Threads: who reads the runs of each
@@ -926,10 +935,15 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
       await sleep(wait);
     }
   })();
+  let heardRuns;
+  const runsHeard = new Promise((done) => { heardRuns = done; });
   follow("Run", async (runs) => {
     await mend(runs).catch((error) => log(`names that were left half taken were not looked at: ${error.message}`));
     take(runs);
+    heardRuns();
   }, take);
+  // Which run asked for a job is known once the runs are.
+  runsHeard.then(() => follow("App", jobs.apps, jobs.apps));
   follow("Connection", check, check);
   follow("Thread", reshareInTurn, reshareInTurn);
 

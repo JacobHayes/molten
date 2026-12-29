@@ -115,7 +115,7 @@
         </div>
       </form>
       <div class="stack" id="attached" hidden>
-        <p>Run this on <b id="attached-name"></b>, in a terminal, with Node 20 or newer. <span id="attached-how"></span></p>
+        <p>Run this on <b id="attached-name"></b>, in a terminal, with Node.js 20 or newer installed (<code>node --version</code> says which). Paste both lines. <span id="attached-how"></span></p>
         <label>Command<textarea class="snippet" id="command" readonly aria-label="Command to run on the machine"></textarea></label>
         <div class="row"><button type="button" class="primary" id="copy">Copy</button><button type="button" id="shown">Done</button><small id="copied" role="status"></small></div>
         <p class="quiet" id="service-how">To have the machine come back by itself after that computer restarts, add <code>--service</code> to the end of the last line, or run <code id="service-line"></code> there later. That keeps the program going as a service of that user (Linux with systemd, macOS).</p>
@@ -135,15 +135,17 @@
   <details class="more">
     <summary>How an agent uses a machine</summary>
     <div class="stack">
-      <p>An agent uses this app's moves like any other app's, with <code>use_app</code> over MCP. What it asks waits here, with whose agent it is and what that agent is called, until an editor or admin says yes to exactly that command. Then it reads the job for what came of it.</p>
+      <p>An agent uses this app's moves like any other app's, with <code>use_app</code> over MCP. What it asks waits here, with whose agent it is and what that agent is called, until an editor or admin says yes to exactly that command. Then it reads the job for what came of it. An agent of this forge is told by itself: once the job has ended, it goes on where it was asked.</p>
       <ul class="moves">
         <li><code>Job.exec { workspace, command, reason }</code><span>Runs a shell command in the workspace's folder</span></li>
         <li><code>Job.read { workspace, path, reason }</code><span>Reads a text file of the workspace</span></li>
         <li><code>Job.write { workspace, path, text, reason }</code><span>Writes a text file of the workspace, whole, up to 8,000 characters</span></li>
-        <li><code>Job.stop</code><span>Takes back what has not started, or ends what runs</span></li>
+        <li><code>Job.again</code><span>Runs once more what a person allowed it for good. What it came to before stays in the log</span></li>
+        <li><code>Job.stop</code><span>Takes back what the agent asked for and has not started, or ends it while it runs</span></li>
       </ul>
       <p class="quiet">"Always allow" is a yes that stands: exactly the same command, asked again in the same workspace by the same agent of the same person, runs without waiting. Another agent of that person still asks. It holds until somebody presses "Stop allowing" on the job that was allowed.</p>
-      <p class="quiet">Each makes a <code>Job</code> under an id of the agent's choosing. <code>workspace</code> is the id of a <code>Workspace</code> record that is <code>Open</code>, on a machine that is <code>Live</code>. <code>reason</code> may be left out: it is a sentence on what the ask is for, shown beside it to whoever answers, and a no comes back with the person's own words in <code>note</code>. A job's <code>status</code> goes from <code>Waiting</code> to <code>Queued</code>, <code>Running</code> and <code>Done</code> (or <code>Denied</code>, <code>Failed</code>, <code>Stopped</code>); <code>exit</code> is how the command ended and <code>output</code> the last 8,000 characters it wrote, or the first 8,000 of a file. A command is ended after ten minutes.</p>
+      <p class="quiet">Each makes a <code>Job</code> under an id of the agent's choosing. <code>workspace</code> is the id of a <code>Workspace</code> record that is <code>Open</code>, on a machine that is <code>Live</code>: any other is refused. <code>reason</code> may be left out: it is a sentence on what the ask is for, shown beside it to whoever answers, and a no comes back with the person's own words in <code>note</code>. A job's <code>status</code> goes from <code>Waiting</code> to <code>Queued</code>, <code>Running</code> and <code>Done</code> (or <code>Denied</code>, <code>Failed</code>, <code>Stopped</code>); <code>exit</code> is how the command ended and <code>output</code> the last 8,000 characters it wrote, or the first 8,000 of a file. A command is ended after ten minutes.</p>
+      <p class="quiet">Editors and admins see every job and what it wrote. Anybody else sees the jobs they asked for themselves, and those on a machine that they attached.</p>
     </div>
   </details>
 </main>
@@ -164,7 +166,7 @@
     return el;
   };
   // The moves a machine's own program makes, which its key is held to (machine/molten-machine.mjs).
-  const MOVES = ["Host.join", "Host.beat", "Host.leave", "Workspace.offer", "Workspace.again", "Workspace.close", "Job.take", "Job.tail", "Job.finish", "Job.fault", "Job.vouch"];
+  const MOVES = ["Host.join", "Host.beat", "Host.leave", "Workspace.offer", "Workspace.again", "Workspace.close", "Job.take", "Job.tail", "Job.finish", "Job.fault", "Job.vouch", "Job.rekey"];
   const SHOWN = 40;
   // Where the command that attaches a machine puts its program on that computer.
   const PROGRAM = "~/.config/molten-machine/molten-machine.mjs";
@@ -175,14 +177,11 @@
   const me = await molten.ready;
   const nameOf = (id) => (id === me.viewer.id ? "You" : me.people[id]?.name ?? "Somebody");
   const byName = (id) => (id === me.viewer.id ? "you" : nameOf(id));
-  const asked = await molten.can([
-    { record: "Job", move: "exec", input: { workspace: "x", command: "x" } },
-    { record: "Host", move: "attach", input: { title: "x", key: "" } },
-  ]);
-  const [mayRun, mayAttach] = asked.map((a) => a.allowed || a.code !== "not_allowed");
+  const mayAttach = me.viewer.role === "admin";
+  const mayRun = mayAttach || me.viewer.role === "editor";
   $("who").textContent = mayRun
     ? `${me.forge.title} · you run commands directly, and say yes or no to what an agent asks`
-    : `${me.forge.title} · you are watching. Editors and admins run commands`;
+    : `${me.forge.title} · you are watching. Editors and admins run commands, and see what they wrote`;
   $("attach").hidden = !mayAttach || !molten.key;
   $("no-keys").hidden = !mayAttach || !!molten.key;
 
@@ -232,7 +231,8 @@
   const runs = new Map(); // job id -> when this page first saw it run
   const orphaned = new Set(); // the jobs this page said were left behind
   /** For how long a job that runs on this machine may say nothing before the machine is asked whether it is there. */
-  const silentFor = (host) => ((host.fields.patience ?? 250) >= 250 ? 40_000 : 3500);
+  // Its program says so four times in what a job may be quiet for, and every half minute at the latest (`pace` there).
+  const silentFor = (host) => Math.max(3500, Math.min(40_000, (host.fields.patience ?? 250) * 120));
   const answers = (host) => host?.fields.status === "Live" && silence(host) < QUIET && !isDeaf(host);
   /** Why a job in this workspace would not run now, or null when it would. */
   const stuck = (id) => {
@@ -268,6 +268,9 @@
 
   // ---- Machines
 
+  // A machine's key lasts thirty days. From a week before its end the row says so, while there is time to change it.
+  const ENDING = 7 * 86_400_000;
+  const endsIn = (host) => (host.fields.key_ends ? host.fields.key_ends - Date.now() : Infinity);
   const HOST = { Offered: ["ring", "Not started"], Joined: ["warn", "Wants in"], Live: ["good", "Live"], Away: ["ring", "Away"] };
   function hostRow(host) {
     const f = host.fields;
@@ -275,6 +278,7 @@
     const [mark, word] = quiet ? ["warn", "Not answering"] : HOST[f.status];
     const mine = f.keeper === me.viewer.id;
     const folders = workspaces.filter((w) => w.fields.host === host.id && w.fields.status === "Open");
+    const left = f.status === "Offered" ? Infinity : endsIn(host);
     const said = f.name ? `${f.name} · ${f.os} · runs as ${f.user}` : "Waiting for its program to start, with the command that was shown when it was attached.";
     const again = mine ? "\"New command\" makes another" : `${nameOf(f.keeper)} attached it and can get a new command, or remove it and attach it again`;
     return h("li", { dataset: { host: f.title, status: f.status, answers: String(answers(host)) } },
@@ -286,16 +290,19 @@
         f.status === "Live" && !quiet && h("small", {}, `Heard ${ago(f.seen)}.`),
         quiet && h("small", {}, `${isDeaf(host) ? "It has not taken up what was asked of it, and was" : "Called live, but"} last heard ${ago(f.seen)}: its computer may be asleep, off or without network. Nothing runs on it until it speaks again. If its program has stopped, start it there with "node ${programOf(host)} run".`),
         f.status === "Away" && h("small", {}, `Its program is not running, or cannot reach Molten. Last heard ${ago(f.seen)}. Start it there with "node ${programOf(host)} run", or with "service" in place of "run" to have it start by itself from now on. If its key ran out or was taken back, ${again}.`),
+        left < ENDING && h("small", { class: "note", dataset: { ending: f.title } }, `${left <= 0 ? "Its key has ended" : `Its key ends ${left < 86_400_000 ? "within a day" : `in ${Math.floor(left / 86_400_000)} ${left < 2 * 86_400_000 ? "day" : "days"}`}, and it stops working then`}. ${mine ? "\"New command\" gives it another" : `${nameOf(f.keeper)} attached it and can give it another with "New command"`}. Its folders and log stay.`),
         folders.length > 0 && h("ul", { class: "folders" }, folders.map((w) => h("li", { dataset: { workspace: w.fields.title } }, h("span", {}, w.fields.title), h("code", { class: "quiet" }, w.fields.path)))),
       ),
       mayAttach && h("div", { class: "actions" },
         f.status === "Joined" && h("button", { class: "primary", "aria-label": `Admit ${f.title}`, onclick: (e) => act(() => molten.move("Host", host.id, "admit"), e.target) }, "Admit"),
-        mine && molten.key && ["Offered", "Away"].includes(f.status) && h("button", { "aria-label": `New command for ${f.title}`, onclick: (e) => act(() => renew(host), e.target) }, "New command"),
+        mine && molten.key && (["Offered", "Away"].includes(f.status) || quiet || left < ENDING) && h("button", { "aria-label": `New command for ${f.title}`, onclick: (e) => act(() => renew(host), e.target) }, "New command"),
         h("button", { class: "plain", "aria-label": `Remove ${f.title}`, onclick: (e) => act(async () => {
           const theirs = (job) => workspaceOf(job.fields.workspace)?.fields.host === host.id;
           const busy = () => jobs.some((j) => j.fields.status === "Running" && theirs(j));
           if (!confirm(`Remove ${f.title}? Its program stops taking commands${busy() ? ", and what runs on it now is ended" : ""}.`)) return;
           await molten.move("Host", host.id, "retire");
+          // Its folders are no workspaces any more, also where its program is not there to say so.
+          for (const w of folders) molten.move("Workspace", w.id, "close").catch(() => {});
           // Its program says what it cut short with the key it has, so the key is good for a moment longer.
           for (let i = 0; i < 25 && busy(); i++) await new Promise((r) => setTimeout(r, 200));
           // The key is its keeper's to take back. Somebody else removing the machine leaves it, good for nothing here.
@@ -400,7 +407,7 @@
   }
   // When a job came into the log: when a machine took it up, or else when it was asked, or answered if an agent
   // asked it. So what was approved just now is on top, however long it had waited.
-  const at = (job) => job.fields.started ?? (job.fields.by_agent && job.fields.status !== "Waiting" ? job.fields.updated : job.fields.created);
+  const at = (job) => job.fields.started ?? (job.fields.past_of ? job.fields.ended : null) ?? (job.fields.by_agent && job.fields.status !== "Waiting" ? job.fields.updated : job.fields.created);
   const rows = new Map(); // job id -> { li, draw }
   const unfolded = new Set(); // the jobs that were unfolded by themselves while they ran
   function jobRow(job) {
@@ -439,6 +446,7 @@
         li.dataset.standing = String(!!f.standing);
         li.dataset.under = f.under ?? "";
         li.dataset.agent = f.agent ?? "";
+        li.dataset.past = f.past_of ?? "";
         mark.className = `badge ${kind}`;
         mark.textContent = word;
         what.textContent = f.kind === "Exec" ? f.what : `${VERB[f.kind]} ${f.what}`;
@@ -448,7 +456,7 @@
         when.textContent = f.status === "Running" && f.started ? `for ${span(Date.now() - f.started)}` : ago(at(now));
         // `exit` is how a command ended, and there is none for what never ran or was only read or written.
         const ended = f.kind === "Exec" && f.exit >= 0 && (f.status === "Done" || f.status === "Stopped");
-        said.textContent = `${asker(now)} · ${where(now)}${f.answered_by ? ` · ${f.status === "Denied" ? "denied" : f.standing || f.under ? "always allowed" : "approved"} by ${byName(f.answered_by)}` : ""}${ended ? ` · exit ${f.exit}` : ""}${over && f.started && f.kind === "Exec" ? ` · took ${span(f.updated - f.started)}` : ""}`;
+        said.textContent = `${asker(now)} · ${where(now)}${f.answered_by ? ` · ${f.status === "Denied" ? "denied" : f.standing || f.under ? "always allowed" : "approved"} by ${byName(f.answered_by)}` : ""}${ended ? ` · exit ${f.exit}` : ""}${over && f.started && f.kind === "Exec" ? ` · took ${span((f.ended ?? f.updated) - f.started)}` : ""}${f.past_of ? " · an earlier run" : ""}`;
         why.textContent = f.reason ?? "";
         why.hidden = !f.reason;
         note.textContent = f.status === "Waiting" ? "Waiting for an editor or admin to say yes."
@@ -561,7 +569,8 @@
       before = row.li;
     }
     $("no-jobs").hidden = sorted.length > 0;
-    $("no-jobs").textContent = jobs.length > 0 ? "Nothing has run yet." : "Nothing was asked of a machine yet.";
+    $("no-jobs").textContent = !mayRun ? "You see what you asked for yourself, and what runs on a machine that you attached. Editors and admins see the rest."
+      : jobs.length > 0 ? "Nothing has run yet." : "Nothing was asked of a machine yet.";
     $("older").hidden = sorted.length <= SHOWN;
     $("older").textContent = `and ${sorted.length - SHOWN} older`;
   }

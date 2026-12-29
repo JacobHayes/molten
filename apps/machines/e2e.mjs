@@ -9,7 +9,7 @@
 //   person says yes to exactly that command, and what is denied, here from the home screen, never runs. The agent
 //   cannot say yes itself. What it says an ask is for is shown beside it, and a no can carry the person's words back.
 //   A yes that is given for good lets the agent run exactly that again without asking, until a person takes it back.
-//   Somebody who only watches sees the log and no way to run or answer. The program stopped is a machine away, what
+//   Somebody who only watches sees the machines, and neither what ran on them nor a way to run or answer. The program stopped is a machine away, what
 //   ran on it says at once that it was cut short, and started again it is live. A program that is killed without a
 //   word is found out by the first thing asked of it, what ran on it fails a few seconds later, and a new command
 //   brings it back. A machine whose program dies and stays gone with nobody looking is away when its time runs out,
@@ -354,14 +354,11 @@ try {
   await job(ada, "echo agent-twice-2", "Denied").waitFor();
   step("a double press on one ask does not answer the next");
 
-  // An agent can name a workspace that is not there. That gets no yes, only a way to clear it.
-  await agent("use_app", { app: name, thing: "Job", move: "exec", id: "agent-nowhere", input: { workspace: "no-such-workspace", command: "ls" }, why: "Guessing." });
-  const nowhere = app(ada).locator('#waiting li[data-ask="agent-nowhere"]');
-  await nowhere.waitFor();
-  assert.equal(await nowhere.getByRole("button").count(), 1, "an ask for a workspace that does not exist has no yes to give");
-  await nowhere.getByRole("button").click();
-  await app(ada).locator('#jobs li[data-job="agent-nowhere"][data-status="Denied"]').waitFor();
-  step("an ask that names no real workspace can only be cleared away");
+  // An agent can name a workspace that is not there, and is told so when it asks.
+  const nowhere = await agent("use_app", { app: name, thing: "Job", move: "exec", id: "agent-nowhere", input: { workspace: "no-such-workspace", command: "ls" }, why: "Guessing." });
+  assert.equal(nowhere.ok, false, "an ask for a workspace that does not exist is refused");
+  assert.equal(await app(ada).locator('#waiting li[data-ask="agent-nowhere"]').count(), 0, "and nobody is asked for a yes to it");
+  step("an ask that names no real workspace is refused at once");
 
   // ---- Pictures of the whole page, for a person to look at
   await app(ada).locator('#jobs li[data-what="echo molten-$((6 * 7)) && pwd"] summary').first().click();
@@ -417,13 +414,16 @@ try {
   await bo.getByRole("button", { name: "Join" }).click();
   await bo.locator(".person", { hasText: "Bo (you)" }).waitFor();
   await bo.locator(`[data-app="${name}"]`).getByRole("link", { name: "Open" }).click();
-  await app(bo).locator('#jobs li[data-status="Done"]').first().waitFor();
+  await app(bo).locator('#hosts li[data-host="Build box"][data-status="Live"]').waitFor();
+  await app(bo).locator("#no-jobs").waitFor();
+  assert.equal(await app(bo).locator("#jobs li").count(), 0, "a viewer sees nothing of what others ran");
+  await bo.screenshot({ path: join(shots, "machines-viewer.png"), fullPage: true });
   assert.equal(await app(bo).locator("#run-panel").isVisible(), false, "a viewer has no way to run a command");
   assert.equal(await app(bo).locator("#attach").isVisible(), false, "or to attach a machine");
   const direct = await (await bo.locator("main.stage iframe").elementHandle()).contentFrame();
   const tried = await direct.evaluate((w) => molten.move("Job", molten.newId(), "exec", { workspace: w, command: "id" }).then(() => "made", (e) => e.code), workspace);
   assert.equal(tried, "not_allowed", "and the node refuses a viewer who asks anyway");
-  step("a viewer sees the machines and the log, and runs nothing");
+  step("a viewer sees the machines, nothing of what was run on them, and runs nothing");
 
   // ---- One program for one machine
   const beside = program([programFile, "run"]);
@@ -433,7 +433,7 @@ try {
     const given = await molten.key.make({ name: "Machine: Build box", moves, code: true });
     await molten.move("Host", id, "renew", { key: given.id });
     return given;
-  }, { id: hostOf(code), moves: ["Host.join", "Host.beat", "Host.leave", "Workspace.offer", "Workspace.again", "Workspace.close", "Job.take", "Job.tail", "Job.finish", "Job.fault", "Job.vouch"] });
+  }, { id: hostOf(code), moves: ["Host.join", "Host.beat", "Host.leave", "Workspace.offer", "Workspace.again", "Workspace.close", "Job.take", "Job.tail", "Job.finish", "Job.fault", "Job.vouch", "Job.rekey"] });
   const before = kept(code);
   const handing = program([programFile, "join", address, `${swapped.code}.${hostOf(code)}`, "--folder", folder, "--name", "buildbox-1"]);
   assert.equal(await handing.ended, 0, `a join for a machine that is run here already hands over and ends: ${handing.said.text}`);
@@ -478,7 +478,7 @@ try {
   await app(bo).locator('#hosts li[data-host="Build box"][data-status="Away"]').waitFor({ timeout: 20_000 });
   // What ran on it does not wait out its own minute and a half: a machine that stays away is at nothing.
   const wentAway = Date.now();
-  await job(bo, "echo left behind; sleep 300", "Failed").waitFor({ timeout: 15_000 });
+  await job(ada, "echo left behind; sleep 300", "Failed").waitFor({ timeout: 15_000 });
   step(`a machine whose program died without a word is away for everyone once it leaves what was asked of it lying, and what ran on it fails ${Math.round((Date.now() - wentAway) / 1000)} s later`);
 
   // Whoever attached it gets a new command for it, with the folders it had, and the old key is good for nothing.
@@ -506,7 +506,7 @@ try {
     const given = await molten.key.make({ name: "Machine: Quick box", moves, code: true });
     await molten.move("Host", id, "attach", { title: "Quick box", key: given.id, patience });
     return { id, code: given.code ?? null, key: given.key ?? null, origin: given.origin };
-  }, { moves: ["Host.join", "Host.beat", "Host.leave", "Workspace.offer", "Workspace.again", "Workspace.close", "Job.take", "Job.tail", "Job.finish", "Job.fault", "Job.vouch"], patience: PATIENCE });
+  }, { moves: ["Host.join", "Host.beat", "Host.leave", "Workspace.offer", "Workspace.again", "Workspace.close", "Job.take", "Job.tail", "Job.finish", "Job.fault", "Job.vouch", "Job.rekey"], patience: PATIENCE });
   const quickCode = quick.code ? `${quick.code}.${quick.id}` : `mm1.${Buffer.from(JSON.stringify({ app: name, host: quick.id, key: quick.key })).toString("base64url")}`;
   const quickBox = program([programFile, "join", quick.origin, quickCode, "--folder", quickFolder]);
   const quickHost = app(ada).locator('#hosts li[data-host="Quick box"]');

@@ -1,12 +1,13 @@
 // What the machine's program decides by itself, without a node: which paths are a workspace's, how much of an
 // output is kept, and what it takes for a code. The rest of it is checked end to end in `e2e.mjs`.
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { after, test } from "node:test";
-import { endOf, pace, plain, readCode, serviceFile, starting, within, writeCode } from "../../machine/molten-machine.mjs";
+import { endOf, endOfKey, pace, plain, readCode, serviceFile, starting, startMachine, tellEvery, within, writeCode } from "../../machine/molten-machine.mjs";
 
 const dir = realpathSync(mkdtempSync(join(tmpdir(), "molten-machine-test-")));
 const folder = join(dir, "work");
@@ -90,4 +91,96 @@ test("the service starts with the Node it was set up with, and once that is gone
   assert.deepEqual(starts().slice(0, 2), ["v24.0.1 a b.mjs run", next], "what a command runs finds the same Node");
   rmSync(nodes, { recursive: true });
   assert.equal(starts()[0], "other a b.mjs run");
+});
+
+// ---- Its key, against a stand-in for Molten
+
+const DAY = 86_400_000;
+const program = resolve(import.meta.dirname, "../../machine/molten-machine.mjs");
+const keyUntil = (at, name = "k") => `x.${Buffer.from(JSON.stringify({ exp: Math.floor(at / 1000), name })).toString("base64url")}.y`;
+/** A Molten that takes the keys in `takes`, has one machine and no jobs, and gives `next` for a key that is renewed. */
+async function molten({ takes, next = null }) {
+  const asked = [];
+  const server = createServer((request, response) => {
+    const key = request.headers.authorization?.slice(7);
+    const path = decodeURIComponent(request.url);
+    const say = (status, body) => { response.writeHead(status, { "Content-Type": "application/json" }); response.end(JSON.stringify(body)); };
+    asked.push({ key, path });
+    if (path === "/auth/renew") return next ? say(200, { key: next, expiresAt: endOfKey(next) }) : say(404, { error: "no such page" });
+    if (!takes.has(key)) return say(401, { error: "not taken" });
+    const host = { status: "Live", title: "Box", patience: 250, program_key: "machine@k" };
+    if (path.includes("$events")) return path.includes("timeout_ms=0") ? say(200, { after: 1, rows: [] }) : setTimeout(() => say(200, { after: 1, rows: [] }), 300);
+    if (request.method === "GET") return say(200, { rows: [] });
+    return say(200, { id: "h", fields: host });
+  });
+  await new Promise((done) => server.listen(Number(process.env.MOLTEN_TEST_SERVICE_PORT ?? 0), "127.0.0.1", done));
+  return { asked, url: `http://127.0.0.1:${server.address().port}`, close: () => { server.closeAllConnections(); return new Promise((done) => server.close(done)); } };
+}
+const seen = async (what, look) => { for (const end = Date.now() + 10_000; ; await new Promise((r) => setTimeout(r, 50))) { const now = look(); if (now) return now; if (Date.now() > end) throw new Error(`${what} did not happen`); } };
+
+test("a key that Molten refuses leaves the machine kept, with what it needs, and `run` goes back to it", async () => {
+  const good = keyUntil(Date.now() + 20 * DAY);
+  const takes = new Set();
+  const up = await molten({ takes });
+  const kept = join(dir, "kept");
+  const file = join(kept, "h.json");
+  mkdirSync(kept);
+  const config = { url: up.url, app: "machines_f", host: "h", key: good, title: "Box", folders: [{ path: folder, title: "work" }] };
+  writeFileSync(file, JSON.stringify(config));
+  const start = (...args) => {
+    const child = spawn(process.execPath, [program, ...args], { env: { ...process.env, MOLTEN_MACHINE_HOME: kept }, stdio: ["ignore", "pipe", "pipe"] });
+    const said = { text: "" };
+    for (const out of [child.stdout, child.stderr]) out.on("data", (d) => { said.text += d; });
+    return { child, said, ended: new Promise((done) => child.once("exit", done)) };
+  };
+  try {
+    const refused = start("run");
+    assert.notEqual(await refused.ended, 0);
+    const { needs, ...rest } = JSON.parse(readFileSync(file, "utf8"));
+    assert.deepEqual(rest, config, "what was kept is as it was");
+    assert.ok(needs, "with what it needs");
+    const list = start("list");
+    await list.ended;
+    assert.ok(list.said.text.includes(needs), "which `list` says too");
+    // It was a moment's trouble: the same key is taken again.
+    takes.add(good);
+    const back = start("run");
+    await seen("the machine being back", () => JSON.parse(readFileSync(file, "utf8")).needs === undefined);
+    back.child.kill("SIGTERM");
+    await back.ended;
+  } finally { await up.close(); }
+});
+
+test("a key is changed for the next one before it ends where Molten gives one, and else the program says that it ends", async () => {
+  const [old, next] = [keyUntil(Date.now() + 5 * DAY, "old"), keyUntil(Date.now() + 30 * DAY, "next")];
+  const attempt = async (given, key = old) => {
+    const up = await molten({ takes: new Set([old, next]), next: given });
+    const lines = [], changed = [];
+    const config = { url: up.url, app: "machines_f", host: "h", key, folders: [{ path: folder, title: "work" }] };
+    const machine = startMachine(config, { log: (line) => lines.push(line), renewed: (now, was) => changed.push([now.key, was]) });
+    try {
+      await seen("the machine joining", () => lines.some((line) => line.includes("joined")));
+      await new Promise((r) => setTimeout(r, 400));
+      return { config, lines, changed, asked: [...up.asked] };
+    } finally { await machine.stop(); await up.close(); }
+  };
+  const swapped = await attempt(next);
+  assert.deepEqual([swapped.config.key, swapped.changed], [next, [[next, old]]]);
+  assert.ok(swapped.asked.some((one) => one.key === next && one.path.includes("App.join")), "it says with the new key when that ends");
+  const told = await attempt(null);
+  assert.equal(told.config.key, old);
+  assert.ok(told.lines.some((line) => line.includes("New command")), "whoever runs it is told what to press");
+  const fresh = await attempt(null, next);
+  assert.ok(!fresh.asked.some((one) => one.path === "/auth/renew") && !fresh.lines.some((line) => line.includes("New command")), "a key that lasts is left alone");
+});
+
+test("a command that writes for hours is told of more seldom, and never more seldom than the forge waits", () => {
+  const { quiet } = pace();
+  let at = 0;
+  for (let told = 0; told < 2000; told++) {
+    const next = tellEvery(told);
+    assert.ok(next >= tellEvery(Math.max(0, told - 1)) && next * 2 < quiet * 1000);
+    at += next;
+  }
+  assert.ok(at > 10 * 3600_000, "two thousand times is more than ten hours");
 });

@@ -45,12 +45,12 @@ const free = (port) => new Promise((done) => {
  * API, links for a browser, and `stop`, which also takes the data away.
  *
  * `harness` is the module that stands in for a model, or "none" for no runner. The tender is the stack's own, as
- * on a real install, looking more often. `tender: false` starts none, so that only a browser takes up what is due.
+ * on a real install. `tender: false` starts none, so that only a browser takes up what is due.
  */
 export async function raise({ port = Number(process.env.MOLTEN_PORT ?? 18072), name = "automations_home", harness = join(root, "e2e/stub-harness.mjs"), tender = true } = {}) {
   for (let p = port; p < port + 4; p++) if (!(await free(p))) throw new Error(`port ${p} is in use`);
   const dir = mkdtempSync(join(tmpdir(), "molten-automations-"));
-  const stack = await startStack({ dataDir: dir, port, harness, templates: join(dir, "no-templates"), tender: tender && { every: 300 } });
+  const stack = await startStack({ dataDir: dir, port, harness, templates: join(dir, "no-templates"), tender });
   const stop = async () => {
     await stack.stop();
     rmSync(dir, { recursive: true, force: true });

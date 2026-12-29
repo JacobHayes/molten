@@ -3,7 +3,9 @@
 export const describeKinds = () => [{ kind: "native", enabledByDefault: true, title: "Scripted", secret: "optional", usesHostLogin: false, models: "fetched", fields: [{ name: "api", required: true, values: ["openai-completions"] }], note: "For the tests." }];
 export const checkConnection = async () => ({ ok: true, models: [], model: null });
 export const createBackend = () => ({
-  async run({ prompt, mcpUrl, onEvent = () => {} }) {
+  async run({ system = "", prompt, mcpUrl, onEvent = () => {} }) {
+    // What is no script was not written by the test: it is said back, with what else the model was told.
+    if (!prompt.startsWith("[")) return { stopReason: "end_turn", text: JSON.stringify({ prompt, system }), usage: { inputTokens: 1, outputTokens: 1 } };
     const got = [];
     for (const [name, args] of JSON.parse(prompt)) {
       onEvent({ type: "tool_call", id: `call-${got.length}`, title: name, status: "in_progress", input: args });

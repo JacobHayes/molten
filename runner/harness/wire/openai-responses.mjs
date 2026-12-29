@@ -1,4 +1,5 @@
 // The OpenAI Responses API, streamed. Nothing is stored with the provider: each request carries the whole turn.
+import { refusal } from "../failure.mjs";
 import { postForEvents } from "../sse.mjs";
 
 export const defaults = { baseUrl: "https://api.openai.com/v1", headers: (secret) => ({ Authorization: `Bearer ${secret}` }) };
@@ -31,8 +32,8 @@ export async function stream({ baseUrl, headers, model, system, messages, tools,
     else if (data.type === "response.reasoning_summary_text.delta" || data.type === "response.reasoning_text.delta") onEvent({ type: "thought", text: data.delta });
     else if (data.type === "response.output_item.done") raw.push(data.item);
     else if (data.type === "response.completed" || data.type === "response.incomplete") done = data.response;
-    else if (data.type === "response.failed") throw new Error(data.response?.error?.message ?? data.response?.error?.code ?? "the provider failed");
-    else if (data.type === "error") throw new Error(data.message ?? data.error?.message ?? "the provider failed");
+    else if (data.type === "response.failed") throw refusal({ error: data.response?.error, address: baseUrl });
+    else if (data.type === "error") throw refusal({ error: data.error ?? { message: data.message, code: data.code }, address: baseUrl });
   }
   if (!done) throw new Error("the provider's answer broke off");
   const reason = done.incomplete_details?.reason;

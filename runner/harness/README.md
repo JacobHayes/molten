@@ -25,8 +25,29 @@ const { stopReason, text, usage, error } = await backend.run({ system, prompt, h
 An `acp` connection was tried with OpenCode (`{ "command": "opencode", "args": ["acp"] }`, its model and key in
 `env`), and `openai-responses` and `anthropic-messages` with OpenRouter as well as their own providers.
 
-`describeKinds()` says what each needs. `checkConnection(connection)` says whether one works and lists its models,
-without sending a prompt.
+`describeKinds()` says what each needs. `checkConnection(connection)` says whether one works and lists its models.
+A wrapped agent is started and asked for a session. A `native` connection is asked for its models and then, with a
+key and a model, one question of a few tokens, sent as a run sends its own: many providers list their models for
+any key, and no list says whether the account can pay.
+
+## What a provider's refusal comes to
+
+`failure.mjs` is the one place that reads a provider's status and its own error codes, for every wire API and for
+decide calls, and the one place that words what a person is told:
+
+| kind | from | the sentence |
+| --- | --- | --- |
+| `no_credit` | 402; OpenAI's `insufficient_quota` under a 429; Anthropic's "credit balance is too low" under a 400 | The provider account at OpenRouter is out of credit. |
+| `key_refused` | 401; a 403 that is not about what was asked | OpenRouter refused the key. |
+| `too_many` | 429, `rate_limit_*` | OpenRouter is getting too many requests right now. Try again in a moment. |
+
+The provider is called by its name where it has one, and else by its host. A run that fails this way resolves with
+`errorCode` (the kind) and `plain` (the sentence) beside `error` (the provider's own words, for the log);
+`checkConnection` answers `code` and `plain` beside `reason`; and an error that `decide` throws has `kind` and
+`plain`. So a run's reply, a decide call's `not_decided` and the line under "Does not work" in Settings are the
+same sentence. A run asks a provider that said `too_many` once more, after the wait the provider names
+(`Retry-After`, `retry-after-ms`, "try again in 1.2s") if that is 20 seconds or less, or after 2 seconds if it
+names none.
 
 A custom provider is a `native` connection with its own `baseUrl`. A custom wire API is one function, added with
 `registerWire(name, { stream, defaults })`; `native.mjs` says what it takes and gives.
@@ -59,4 +80,4 @@ runs on. There is no Anthropic sign-in here and there will not be one: Anthropic
 ## Tests
 
 `node --test runner/harness/`. They use `fake-agent.mjs` (an ACP agent) and `testing.mjs` (an MCP endpoint) and
-no real model.
+no real model. `failure.test.mjs` has a provider of its own turn each wire API down in each of the three ways.

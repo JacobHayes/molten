@@ -591,7 +591,8 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
       // What the provider or the agent's program said is for the log. People get one plain line.
       const fail = (raw, line = plainly(raw, called)) => { log(`run ${id}: the model did not answer: ${String(raw).replace(/\s+/g, " ").slice(0, 1000)}`); return new Error(line); };
       if (result.stopReason === "error" || result.stopReason === "cancelled") {
-        throw fail(result.error || "stopped without an answer", result.errorCode === "not_signed_in" ? `The model connection "${called}" is not signed in on this machine.` : result.error ? undefined : "The model stopped without an answer.");
+        // A refusal about the provider account has its one sentence from the harness (`harness/failure.mjs`).
+        throw fail(result.error || "stopped without an answer", result.plain ? result.plain : result.errorCode === "not_signed_in" ? `The model connection "${called}" is not signed in on this machine.` : result.error ? undefined : "The model stopped without an answer.");
       }
       // A model that wrote nothing after its last tool said its answer before it. A harness that says nothing as
       // it goes gives the answer whole.
@@ -661,7 +662,8 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
       const why = ending.signal.aborted ? "the call took too long" : String(error.message ?? error);
       log(`decide ${id} failed: ${why}`);
       if (!started) await move(id, "start", { connection: "", model: "", payer: "" }).catch(() => {});
-      await move(id, "abandon", { why: short(started ? `Nothing was decided: ${why}` : why, 400) }).catch(() => {});
+      // What is about the provider account is said in its one sentence, as a run says it.
+      await move(id, "abandon", { why: short(!ending.signal.aborted && error?.plain ? error.plain : started ? `Nothing was decided: ${why}` : why, 400) }).catch(() => {});
     } finally {
       clearTimeout(timer);
     }
@@ -770,7 +772,7 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
         try {
           const opened = await open(row, { unseal: sealing.unseal, allowed, local: localProviders });
           const said = await harness.checkConnection(opened);
-          result = { ok: !!said.ok, reason: said.reason ?? "", model: said.model ?? opened.model ?? "", models: (said.models ?? []).slice(0, 150).map((m) => ({ id: String(m.id), name: String(m.name ?? m.id).slice(0, 60) })) };
+          result = { ok: !!said.ok, reason: said.reason ?? "", ...(said.plain ? { code: String(said.code ?? ""), plain: String(said.plain) } : {}), model: said.model ?? opened.model ?? "", models: (said.models ?? []).slice(0, 150).map((m) => ({ id: String(m.id), name: String(m.name ?? m.id).slice(0, 60) })) };
         } catch (error) {
           result = { ok: false, reason: String(error.message ?? error), models: [] };
         }

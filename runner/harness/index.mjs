@@ -8,6 +8,8 @@
 //   { type: "usage", ... }   { type: "stop", stopReason, error }
 //
 // The stop reasons are ACP's (`end_turn`, `max_tokens`, `max_turn_requests`, `refusal`, `cancelled`) and `error`.
+// An error that is about the provider account also says which kind it is (`errorCode`: `no_credit`, `key_refused`
+// or `too_many`) and the one sentence for a person (`plain`): `failure.mjs` reads and words those, for every wire.
 import { checkAcp, runAcp } from "./acp.mjs";
 import { profiles } from "./agents.mjs";
 import { listModels, providerOf, runNative, wireNames } from "./native.mjs";
@@ -67,6 +69,14 @@ export function describeKinds() {
   ];
 }
 
+/** A check that the provider turned down, in the provider's own words and, where it is of a known kind, in ours. */
+function refused(error) {
+  const reason = String(error?.message ?? error);
+  if (error?.kind) return { ok: false, reason, code: error.kind, plain: error.plain };
+  if (error?.status === 401 || error?.status === 403) return { ok: false, reason: `the provider did not take the key: ${reason}` };
+  return { ok: false, reason };
+}
+
 const isAcp = (connection) => Object.hasOwn(profiles, connection.kind);
 
 function credentialsOf(connection) {
@@ -112,9 +122,15 @@ export function createBackend(connection, { onSecret = () => {} } = {}) {
   };
 }
 
+/** How long the one small question of a check may take. A model that is slow to wake is not said to be broken. */
+const PROBE_MS = 20_000;
+
 /**
- * Whether a connection works, without spending anything: `{ ok, reason, models: [{ id, name }], model }`.
- * A wrapped agent is started and asked for a session; a native provider is asked for its models.
+ * Whether a connection works: `{ ok, reason, models: [{ id, name }], model }`. A wrapped agent is started and
+ * asked for a session, which spends nothing. A native provider is asked for its models, and then, with a key and
+ * a model, one question of a few tokens, sent as a run sends its own: a list of models says nothing about whether
+ * the account can pay, and many providers list them for any key. A provider that turns that question down fails
+ * the check, with which kind of refusal it is in `code` and its sentence in `plain` where `failure.mjs` knows it.
  */
 export async function checkConnection(connection) {
   try {
@@ -126,10 +142,20 @@ export async function checkConnection(connection) {
       if (chatgpt.stale(credentials)) return { ok: false, reason: "the sign-in has to be renewed first" };
       key = credentials.accessToken;
     }
-    const models = await listModels(providerOf(connection, key), AbortSignal.timeout(15_000));
-    return { ok: true, models, model: connection.model ?? null };
+    const provider = providerOf(connection, key);
+    const models = await listModels(provider, AbortSignal.timeout(15_000));
+    const found = { ok: true, models, model: connection.model ?? null };
+    if (!key || !connection.model || connection.auth === "openai-chatgpt") return found;
+    const asking = AbortSignal.timeout(PROBE_MS);
+    try {
+      await provider.stream({ baseUrl: provider.baseUrl, headers: provider.headers, model: provider.model, system: "", messages: [{ role: "user", text: "Say ok." }], tools: [], signal: asking, ...provider.options, onEvent: () => {} });
+    } catch (error) {
+      // Only what the provider itself said counts: no answer in time, or one that broke off, is not a refusal.
+      if (!error?.status && !error?.kind) return found;
+      return { ...refused(error), models };
+    }
+    return found;
   } catch (error) {
-    if (error.status === 401 || error.status === 403) return { ok: false, reason: `the provider did not take the key: ${error.message}` };
-    return { ok: false, reason: String(error.message ?? error) };
+    return refused(error);
   }
 }

@@ -126,11 +126,16 @@ export async function start(port, { templates = [], harness = join(here, "stub-h
 const hashOf = (page) => new URL(page.url()).hash;
 const forgeIn = (page) => hashOf(page).split("/")[2];
 
-/** Go to a screen of the shell's own in the forge that is open: `""` for home, `settings` or `manage`. */
-export async function open(page, screen = "") {
-  const to = `#/f/${forgeIn(page)}${screen ? `/-/${screen}` : ""}`;
+/**
+ * Go to a screen of the shell's own in the forge that is open: `""` for home, `settings` or `manage`. Manage has
+ * parts, each at an address of its own: `part` is `people`, `apps`, `look` or `secrets`. A script that names none
+ * gets every part on one screen (`/-/manage/all`), so that it finds whatever it looks for; what a person gets at
+ * the bare address is the first part, which is `open(page, "manage", "people")`.
+ */
+export async function open(page, screen = "", part = "") {
+  const to = `#/f/${forgeIn(page)}${screen ? `/-/${screen}` : ""}${screen === "manage" ? `/${part || "all"}` : ""}`;
   if (hashOf(page) !== to) await page.evaluate((hash) => { location.hash = hash; }, to);
-  await page.locator(screen ? `main[data-screen="${screen}"]` : "main.home:not([data-screen])").waitFor();
+  await page.locator(screen === "manage" ? `main[data-screen="manage"][data-section="${part}"]` : screen ? `main[data-screen="${screen}"]` : "main.home:not([data-screen])").waitFor();
 }
 
 /** The menu behind a person's own name, open. */
@@ -141,9 +146,12 @@ export async function menu(page) {
   return sheet;
 }
 
-/** Wait for the screen of somebody who is signed in and in no forge: a card that asks for nothing, with no forge's screen behind it. */
-export async function noForge(page) {
-  await page.locator("main.card-screen").waitFor();
+/**
+ * Wait for the screen of somebody who is signed in and in no forge, with no forge's screen behind it. The screen
+ * says what happened (`data-nowhere`): `why` is "left", "removed" or "new", or nothing for any of them.
+ */
+export async function noForge(page, why = "") {
+  await page.locator(why ? `main[data-nowhere="${why}"]` : "main[data-nowhere]").waitFor();
   await page.waitForFunction(() => !document.querySelector("main.home, main.stage, main[data-screen], main.card-screen form"));
 }
 
@@ -236,7 +244,7 @@ export async function forgeAgent(page, name) {
 
 /** Have an admin make an invite link for a role. */
 export async function invite(admin, role) {
-  await open(admin, "manage");
+  await open(admin, "manage", "people");
   await admin.getByLabel("They come in as").selectOption(role);
   // A link from before may still be shown: the new one is the one that is not it.
   const shown = admin.locator('[data-manage="invites"] .link input');

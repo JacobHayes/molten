@@ -15,15 +15,24 @@ So the shell keeps only what a page could not be trusted with, and what has to b
   browser (`js/qr.js`). A form sends once: a second press waits for the first to be answered. The browser's tab
   is called after the screen, with how many things the forge's apps say wait for the person. What goes wrong is
   said over the screen, wherever on it the person is, until they put it away.
+- **The go-to list** (the button on every bar, Ctrl or Cmd with K): the forge's apps, pages and the shell's own
+  screens to type in and go to. It takes a theme's name too: Enter puts that theme on for the person, where they
+  are.
+- **The screen of somebody who is in no forge.** It says which of three things happened: they left the forge they
+  were in, they are in it no more (an admin took them out, or they left on another device), or they were never in
+  one. It goes by what this browser last showed them, since a forge's record is no longer theirs to read. The
+  screen carries which it is as `data-nowhere` (`left`, `removed` or `new`).
 - **What waits for a yes.** Saying yes makes a move as you, so no page may draw the question or press the button.
 - **Settings** (`#/f/<forge>/-/settings`, for everyone): your provider connections, which one pays for your next
   run here, lending one to the forge, and keys for agents of your own from outside: for the apps that are here, or
   for the whole forge, which an admin approves first. A provider key is typed here
   and nowhere else. It is sealed in the browser to the runner's public key, and only the sealed text is sent.
-- **Manage** (`#/f/<forge>/-/manage`, for admins): invites, people and roles, the forge's apps and whether each
-  one's agent may act forge-wide, the keys for the whole forge that people asked for (approve, decline, take back),
-  the apps that can be installed, what fills the slots, the look, and Secrets: the keys that the forge's apps call
-  outside services with. An open invite keeps its link to copy again until it is used or taken back. A key is typed there and nowhere else, and always set together
+- **Manage** (`#/f/<forge>/-/manage`, for admins), in four parts with a tab and an address each. People
+  (`/-/manage/people`, which the bare address is too): invites, people and roles, and the keys for the whole forge
+  that people asked for (approve, decline, take back). Apps (`/apps`): the apps that can be installed, the forge's
+  apps and whether each one's agent may act forge-wide, and what fills the slots. Look (`/look`). Secrets
+  (`/secrets`): the keys that the forge's apps call outside services with. A last tab, All (`/-/manage/all`), is
+  every part on one long screen. An open invite keeps its link to copy again until it is used or taken back. A key is typed there and nowhere else, and always set together
   with the address it may be sent to (below).
 - **The frames and the bridge** (`bridge.js`): the shell makes each call a page asks for, for that frame's app and
   as whoever is looking.
@@ -150,7 +159,7 @@ Where somebody is comes in three kinds, and a page uses each for what it is.
 - A link to a thing in another app is `at`. `with` is for what does not belong in an address, up to 2 KB of JSON.
 - `navigate` also leads to the shell's own screens: `{}` is the forge's home, `{ settings: true }` the person's
   settings, and `{ manage: true }` the screen an admin manages the forge on, with `section` (`"people"`, `"apps"`,
-  `"look"` or `"secrets"`) for the part of it to bring into view. Somebody who is no admin is not sent there: the
+  `"look"` or `"secrets"`) for the part of it to open, and People without one. Somebody who is no admin is not sent there: the
   call rejects with `not_allowed`, so the page can say who to ask. The page `index` of an app is its main page.
 
 A frame is made anew when the app is updated, when the viewer's role changes, and when a page makes a history
@@ -194,6 +203,20 @@ much, and no page makes a move in another app:
   ([requests.md](requests.md)): it makes `Request.ask` there as the viewer, with `input` passed on as given (up to
   16 KB), and answers `{ id }`. In a forge that has no Requests app it rejects with `{ code: "no_requests" }`.
   The Requests app is the forge's copy of the template (`requests_<forge id>`), or an app called `requests`.
+- `await molten.requests.state(id)` says how far such an ask is, for a page that shows the progress of what it
+  asked: `{ status, outcome, answered, asked, waiting }`. `status` is `Open`, `Settled`, `Lapsed` or `Withdrawn`,
+  `outcome` what it came to (`""` while it is open), `answered` and `asked` are counts, and `waiting` the ids of
+  those who have not answered yet, whose names `ready.people` has. An ask of nobody by name is asked of everyone
+  in the forge who holds the role it asks for (any but viewer if it asks for none), its asker left out. Nothing of
+  what anybody said is told. `molten.requests.watch(id, fn)` says the same now and whenever it changes (`fn(null)`
+  for an ask that is not there), and answers with a way to stop. The id is the one `raise` answered, or the one a
+  move of the app's own gave `Request.raise`; the shell reads the ask with the viewer's own token for Requests, so
+  it is told only of asks that the viewer may read. An id that is none is `no_such_request`.
+- `await molten.look.wear(id)` puts one of the page's own app's themes on for whoever is looking: its `Theme`
+  record of that id ([themes.md](themes.md)), as picking it in the menu behind their name does. With
+  `{ forge: true }` it becomes the forge's theme: the shell asks the person first, and only an admin is asked
+  (`not_allowed` for anybody else, `not_worn` after a no). `no_such_theme` for an id the app keeps no theme under.
+  It answers `{ theme, forge }`. A page wears only its own app's themes.
 
 ## Dropped files and folders
 

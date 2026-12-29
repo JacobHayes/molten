@@ -1,22 +1,12 @@
 // Reading a streamed answer: server-sent events with JSON in them.
+import { failure } from "./failure.mjs";
 
-/** The error a provider's answer stands for: its own words where it gave some. */
-export async function failure(response) {
-  const body = await response.text().catch(() => "");
-  let said = "";
-  try {
-    const json = JSON.parse(body);
-    said = json.error?.message ?? json.message ?? (typeof json.error === "string" ? json.error : "");
-    const code = json.error?.code ?? json.error?.type;
-    if (code && typeof code === "string") said = said ? `${said} (${code})` : code;
-  } catch { said = body.slice(0, 300); }
-  return Object.assign(new Error(said ? `the provider answered ${response.status}: ${said}` : `the provider answered ${response.status}`), { status: response.status });
-}
+export { failure };
 
 /** POST `body` as JSON and give each event of the stream that comes back as `{ event, data }`, `data` parsed. */
 export async function* postForEvents(url, { headers, body, signal }) {
   const response = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", Accept: "text/event-stream", ...headers }, body: JSON.stringify(body), signal });
-  if (!response.ok) throw await failure(response);
+  if (!response.ok) throw await failure(response, url);
   const decoder = new TextDecoder();
   let buffer = "";
   const parse = (block) => {

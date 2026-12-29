@@ -185,8 +185,9 @@ function route() {
   const cut = hash.indexOf("?");
   const [, p, forge, app, page, part] = (cut < 0 ? hash : hash.slice(0, cut)).split("/");
   // No app is called `-`, so what is the shell's own in a forge is under it. Managing has parts with addresses of
-  // their own: `/-/manage/people`, `apps`, `look` and `secrets`. Without one it is all of them.
-  if (p === "f" && forge && app === "-") return page === "manage" ? { screen: "manage", forge, section: Object.hasOwn(MANAGING, part ?? "") ? part : "" } : { screen: "settings", forge };
+  // their own: `/-/manage/people`, `apps`, `look` and `secrets`. Without one it is the first of them, and
+  // `/-/manage/all` is every part on one long screen (`section` is then "").
+  if (p === "f" && forge && app === "-") return page === "manage" ? { screen: "manage", forge, section: Object.hasOwn(MANAGING, part ?? "") ? part : part === "all" ? "" : Object.keys(MANAGING)[0] } : { screen: "settings", forge };
   if (p !== "f" || !forge) return { screen: "home" };
   if (!app) return { screen: "home", forge };
   const place = cut < 0 ? "" : new URLSearchParams(hash.slice(cut + 1)).get("at") ?? "";
@@ -262,9 +263,32 @@ function joinScreen(r) {
   }, nameField(), h("button", { class: "primary" }, "Join")));
 }
 
+// The forge this browser last showed its person, and whether they left it from here: what the screen for somebody
+// who is in no forge has to go by. The forge's own record is no longer theirs to read.
+const lastForge = () => {
+  try { const was = JSON.parse(localStorage.getItem("molten.was")); return was?.who === me() && typeof was.title === "string" ? was : null; } catch { return null; }
+};
+const noteForge = (forge, left = false) => {
+  const now = JSON.stringify({ who: me(), id: forge.id, title: forge.fields.title, left });
+  if (localStorage.getItem("molten.was") !== now) localStorage.setItem("molten.was", now);
+};
+
+/**
+ * The screen of somebody who is signed in and in no forge. It says which of three things happened: they left the
+ * forge they were in, they are in it no more without having left it here, or they were never in one.
+ */
 function nowhereScreen() {
-  if (!state.mayFound) return single("Nothing here yet", state.wasIn ? "You left the forge you were in, or were taken out of it. To come back, ask somebody in it for an invite link." : "You are not in any forge. Ask somebody in one for an invite link.");
-  return single("Make a forge", "A forge holds apps and the people who use them.", form(({ name, title }) => found(title, name), nameField(), h("label", null, "Its name", h("input", { name: "title", required: true, maxlength: 60, value: "Home" })), h("button", { class: "primary" }, "Make it")));
+  const was = lastForge();
+  const why = !was && !state.wasIn ? "new" : was?.left ? "left" : "removed";
+  const back = "To come back, ask somebody in it for an invite link.";
+  const [title, lead] = why === "left" ? [`You left ${was.title}`, `You are signed in, and in no forge now. ${back}`]
+    : why === "removed" ? [`You are no longer in ${was?.title ?? "the forge you were in"}`, `An admin took you out of it, or you left it on another device. ${back}`]
+      : ["You are not in a forge yet", "You are signed in, and that is all so far. A forge is joined by an invite link: ask somebody who is in one to send you theirs."];
+  const screen = state.mayFound
+    ? single(why === "new" ? "Make a forge" : title, why === "new" ? "A forge holds apps and the people who use them." : `${lead} Or make a forge of your own: it holds apps and the people who use them.`, form(({ name, title: called }) => found(called, name), nameField(), h("label", null, "Its name", h("input", { name: "title", required: true, maxlength: 60, value: "Home" })), h("button", { class: "primary" }, "Make it")))
+    : single(title, lead);
+  screen[1].dataset.nowhere = why;
+  return screen;
 }
 
 // ---- The catalog: which pages each app in the forge has
@@ -387,13 +411,6 @@ function tellFrames() {
 /** Models write an app's main page as `index`. It is that, unless the app has a page of that very name. */
 const mainIfIndex = (app, page) => (page === "index" && !state.catalog.get(app)?.pages.some((p) => p.name === "index") ? undefined : page);
 
-/** Bring a part of Manage into view, once the screen that a page sent an admin to has been drawn. */
-function seekPart(section, tries = 0) {
-  const part = route().screen === "manage" ? document.querySelector(`[data-screen="manage"] [data-manage="${section}"]`) : null;
-  if (part) return part.scrollIntoView({ block: "start" });
-  if (tries < 20) setTimeout(() => seekPart(section, tries + 1), 50);
-}
-
 function frameContext(forge, app, kind, page) {
   const current = () => forgeOf(forge.id) ?? forge;
   // Only a page that is open by itself is at a place: the one that the address names.
@@ -432,11 +449,8 @@ function frameContext(forge, app, kind, page) {
       if (settings) return go(at(now, SETTINGS));
       if (manage) {
         if (!isAdmin(now)) throw { status: 403, code: "not_allowed", why: "Only an admin manages a forge." };
-        // A part of Manage has an address of its own. A smaller piece of one is brought into view on the whole screen.
-        if (section && Object.hasOwn(MANAGING, section)) return go(at(now, `${MANAGE}/${section}`));
-        go(at(now, MANAGE));
-        if (section) seekPart(section);
-        return;
+        // A part of Manage has an address of its own. Without one it is the first part.
+        return go(at(now, section && Object.hasOwn(MANAGING, section) ? `${MANAGE}/${section}` : MANAGE));
       }
       if (to && !now.fields.apps.includes(to)) throw { status: 404, code: "no_such_app", why: "there is no such app in this forge" };
       go(to ? pageAt(now, to, mainIfIndex(to, named), where) : at(now));
@@ -461,6 +475,23 @@ function frameContext(forge, app, kind, page) {
     },
     follow: { at: hear("at"), people: hear("people") },
     extra: { looking: () => lookingAt },
+    // A page has one of its own app's themes put on (`molten.look.wear`): for whoever is looking, as their own
+    // pick is, or for the whole forge, which an admin is asked about here and nobody else is offered.
+    wear: async (id, wide) => {
+      const now = current();
+      const ref = `${app}/${id}`;
+      if (wide && !isAdmin(now)) throw { status: 403, code: "not_allowed", why: "Only an admin picks the theme of a forge." };
+      const read = await host.request(app, "GET", `tdata/Theme('${encodeURIComponent(id)}')`).catch(() => null);
+      const [kept] = keptThemes(read?.fields ? [{ id, fields: read.fields }] : []);
+      if (!kept) throw { status: 404, code: "no_such_theme", why: "This app keeps no theme of that id." };
+      if (wide && !confirm(`Make "${kept.fields.title}" the theme of ${now.fields.title}?\n\nEveryone here sees it, unless they picked one for themselves. ${titled(app)} asks for this.`)) throw { status: 403, code: "not_worn", why: "You did not change the forge's theme." };
+      // The theme is known here before the move is answered, so that it is on the screen with the answer.
+      if (!state.appThemes.get(app)?.some((t) => t.id === id && t.fields.tokens === kept.fields.tokens)) state.appThemes.set(app, [...(state.appThemes.get(app) ?? []).filter((t) => t.id !== id), kept].sort((a, b) => a.id.localeCompare(b.id)));
+      if (wide) await sys.move("Forge", now.id, "set_theme", { theme: ref });
+      else await sys.move("Forge", now.id, "look", { theme: ref, mode: now.fields.looks?.[me()]?.mode ?? "system" });
+      render();
+      return { theme: ref, forge: wide };
+    },
     // What a page may have shown inside it (frames.js): a page of an app of this same forge, which the viewer is
     // then given as themselves. With no page named it is the app's widget, or else its main page.
     // `main` asks for the main page even of an app that has a widget, and the page `index` is the main page too.
@@ -778,7 +809,8 @@ function meMenu(forge, inApp = false) {
         h("div", { class: "row" }, h("label", { class: "grow" }, "A new forge", h("input", { name: "title", required: true, maxlength: 60, placeholder: "Its name" })), h("button", null, "Make it"))),
       h("button", { type: "button", class: "plain", onclick: (e) => attempt(() => {
         notTheOnlyAdmin(forge, "leave");
-        return confirm(`Leave ${forge.fields.title}? You will need an invite to come back.`) ? sys.move("Forge", forge.id, "leave") : null;
+        if (!confirm(`Leave ${forge.fields.title}? You will need an invite to come back.`)) return null;
+        return sys.move("Forge", forge.id, "leave").then(() => noteForge(forge, true));
       }, e.target) }, `Leave ${forge.fields.title}`),
       h("button", { type: "button", class: "plain", onclick: () => confirm(signOutWords()) && session.leave().then(() => location.reload()) }, "Sign out")));
 }
@@ -1245,8 +1277,8 @@ function manageScreen(forge, r) {
     h("main", { class: "home", "data-screen": "manage", "data-section": r.section },
       // The screen is long, most of all on a phone. Each part is one press away, at an address of its own.
       h("nav", { class: "parts", "aria-label": "Parts of managing this forge" },
-        h("a", { href: at(forge, MANAGE), "aria-current": r.section === "" ? "page" : null }, "All"),
-        Object.entries(MANAGING).map(([part, title]) => h("a", { href: at(forge, `${MANAGE}/${part}`), "aria-current": r.section === part ? "page" : null, "data-part": part }, title))),
+        Object.entries(MANAGING).map(([part, title]) => h("a", { href: at(forge, `${MANAGE}/${part}`), "aria-current": r.section === part ? "page" : null, "data-part": part }, title)),
+        h("a", { href: at(forge, `${MANAGE}/all`), "aria-current": r.section === "" ? "page" : null, "data-part": "all" }, "All")),
       shown.map((part) => h("section", { class: "part", "data-part-of": part }, r.section === "" && h("h2", null, MANAGING[part]), parts[part]()))),
     askSlot(forge),
     toast(),
@@ -1325,6 +1357,22 @@ function placesIn(forge) {
   return places;
 }
 
+/**
+ * The themes there are to put on, for the same list: typed by name, and Enter puts one on for this person alone,
+ * as picking it in the menu behind their name does. They are found only by what is typed, so that the list of
+ * places stays one of places.
+ */
+function themesIn(forge) {
+  const mine = forge.fields.looks?.[me()] ?? { theme: "", mode: "system" };
+  const on = themeNamed(mine.theme, forge)?.ref ?? "";
+  const put = (theme) => () => attempt(() => sys.move("Forge", forge.id, "look", { theme, mode: mine.mode }));
+  const theirs = themeNamed(forge.fields.theme, forge)?.title ?? BUILT_IN[DEFAULT].title;
+  return [
+    ...themeChoices(forge).map((c) => ({ title: c.title, kind: c.ref === on ? "Theme, on for you now" : "Theme: put it on for you", theme: c.ref, act: put(c.ref) })),
+    { title: `This forge's theme (${theirs})`, kind: on === "" ? "Theme, on for you now" : "Theme: back to the forge's", theme: "", act: put("") },
+  ];
+}
+
 const launcher = { el: null, back: null };
 
 function shutLauncher() {
@@ -1344,11 +1392,13 @@ function openLauncher() {
   const list = h("ul", { role: "listbox", id: "launcher-list", "aria-label": "Places" });
   let found = [];
   let on = 0;
-  const pick = (to) => {
+  const pick = (place) => {
     launcher.back = null;
     shutLauncher();
-    // Going to where one already is changes nothing, and the list is closed all the same.
-    go(to);
+    // A theme is put on where the person is. Going to where one already is changes nothing, and the list is
+    // closed all the same.
+    if (place.act) place.act();
+    else go(place.to);
   };
   const mark_ = () => {
     [...list.children].forEach((li, i) => li.setAttribute("aria-selected", String(i === on)));
@@ -1357,14 +1407,15 @@ function openLauncher() {
   };
   const draw = () => {
     const asked = input.value.toLowerCase().split(/\s+/).filter(Boolean);
-    found = placesIn(forge).filter((place) => asked.every((word) => `${place.title} ${place.kind}`.toLowerCase().includes(word)));
+    const matches = (place) => asked.every((word) => `${place.title} ${place.kind}`.toLowerCase().includes(word));
+    found = [...placesIn(forge).filter(matches), ...(asked.length > 0 ? themesIn(forgeOf(forge.id) ?? forge).filter(matches) : [])];
     on = Math.min(on, Math.max(found.length - 1, 0));
-    list.replaceChildren(...found.map((place, i) => h("li", { role: "option", id: `launcher-${i}`, "data-place": place.to, onclick: () => pick(place.to), onpointermove: () => { if (on !== i) { on = i; mark_(); } } },
+    list.replaceChildren(...found.map((place, i) => h("li", { role: "option", id: `launcher-${i}`, "data-place": place.to ?? null, "data-theme-place": place.act ? place.theme : null, onclick: () => pick(place), onpointermove: () => { if (on !== i) { on = i; mark_(); } } },
       h("span", { class: "grow" }, place.title), place.waits > 0 && h("span", { class: "count", "aria-label": `${place.waits} waiting` }, String(place.waits)), h("span", { class: "quiet" }, place.kind))));
     if (found.length === 0) list.append(h("li", { class: "quiet none" }, "Nothing here is called that."));
     mark_();
   };
-  const input = h("input", { type: "text", role: "combobox", "aria-expanded": "true", "aria-controls": "launcher-list", "aria-autocomplete": "list", "aria-label": "Go to an app or a page", placeholder: "Go to…", autocomplete: "off", autocapitalize: "none", spellcheck: "false", enterkeyhint: "go",
+  const input = h("input", { type: "text", role: "combobox", "aria-expanded": "true", "aria-controls": "launcher-list", "aria-autocomplete": "list", "aria-label": "Go to an app or a page", placeholder: "Go to, or put on a theme…", autocomplete: "off", autocapitalize: "none", spellcheck: "false", enterkeyhint: "go",
     oninput: () => { on = 0; draw(); },
     onkeydown: (event) => {
       if (event.key === "ArrowDown" || event.key === "ArrowUp") {
@@ -1373,7 +1424,7 @@ function openLauncher() {
         mark_();
       } else if (event.key === "Enter") {
         event.preventDefault();
-        if (found[on]) pick(found[on].to);
+        if (found[on]) pick(found[on]);
       } else if (event.key === "Escape") {
         event.preventDefault();
         event.stopPropagation();
@@ -1567,6 +1618,7 @@ function render() {
   if (!forge) return entitle(), wear(lookOf(null)), show(null, nowhereScreen());
   strayed(r);
   localStorage.setItem("molten.forge", forge.id);
+  noteForge(forge);
   showLook(forge);
   attend(forge.id);
   lookingAt = { app: r.screen === "app" ? r.app : null, page: r.page ?? null, screen: r.screen === "app" ? "" : r.screen === "manage" && !isAdmin(forge) ? "home" : r.screen };

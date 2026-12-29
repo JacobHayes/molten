@@ -111,7 +111,14 @@ try {
   assert.equal(await ada.locator("[data-ask-hint]").count(), 0, "nobody is pointed to Manage for an agent that is there");
   assert.equal(await ada.locator(`[data-widget^="${agentApp}/"]`).count(), 0, "the page in the ask slot is not a tile on the home screen as well");
   await ada.locator(`[data-app="${agentApp}"]`, { hasText: "Agent" }).getByRole("link", { name: "Open" }).waitFor();
-  await open(ada, "manage");
+  // Manage by its bare address, as the menu leads to it, is its first part and not all of them.
+  await (await menu(ada)).getByRole("link", { name: "Manage this forge" }).click();
+  await ada.locator('main[data-screen="manage"][data-section="people"] [data-manage="people"]').waitFor();
+  assert.equal(await ada.locator('[data-manage="apps"], [data-manage="look"], [data-manage="secrets"]').count(), 0, "the other parts are a tab away, and not under this one");
+  assert.deepEqual(await ada.locator('nav.parts [aria-current="page"]').evaluateAll((all) => all.map((a) => a.dataset.part)), ["people"], "the tab of the part that is shown is the current one");
+  await ada.locator('nav.parts [data-part="all"]').click();
+  await ada.locator('main[data-screen="manage"][data-section=""] [data-manage="secrets"]').waitFor();
+  await open(ada, "manage", "apps");
   await ada.locator('[data-template="agent"][data-state="installed"]').waitFor();
   const agentRow = ada.locator(`[data-app-row="${agentApp}"]`);
   assert.match(await agentRow.innerText(), /^Agent\b/, "a forge's copy of a template is called as the template is");
@@ -179,7 +186,7 @@ try {
   step("what is asked through the slot is answered in it, as the model writes");
 
   // ---- The agent builds an app
-  await open(ada, "manage");
+  await open(ada, "manage", "apps");
   await ada.getByLabel("Let the agent of Agent act in every app of this forge").uncheck();
   await ada.locator(`[data-app-row="${agentApp}"]:not([data-wide])`).waitFor();
   assert.ok(Number(await agentRow.locator("[data-used]").getAttribute("data-used")) > 0, "what an app's runs used is counted for it");
@@ -190,7 +197,7 @@ try {
   await ask(ada, "Build us a chores app");
   await sleep(500);
   assert.equal(await ada.locator('[data-app="chores"]').count(), 0, "an app's agent builds nothing unless an admin lets it act in the forge");
-  await open(ada, "manage");
+  await open(ada, "manage", "apps");
   await ada.getByLabel("Let the agent of Agent act in every app of this forge").check();
   await ada.locator(`[data-app-row="${agentApp}"][data-wide]`).waitFor();
   await ada.reload();
@@ -241,7 +248,7 @@ try {
   const { graticule, ember } = BUILT_IN;
   await open(bo);
   await wears("a forge starts in the default theme", widget(bo), graticule, "light");
-  await open(ada, "manage");
+  await open(ada, "manage", "look");
   await ada.getByLabel("Theme of this forge").selectOption({ label: ember.title });
   await wears("somebody else who is there sees the forge's new theme in a widget, without a reload", widget(bo), ember, "light");
   await wears("and in the shell around it", bo, ember, "light");
@@ -265,13 +272,15 @@ try {
   await pageOf(ada).getByLabel("Its values, as JSON").fill(JSON.stringify(moss));
   await pageOf(ada).getByRole("button", { name: "Keep it" }).click();
   await pageOf(ada).locator('li[data-theme="Moss"]:not([data-pending])').waitFor();
-  await open(ada, "manage");
+  await open(ada, "manage", "look");
   await ada.locator('[data-theme-pick] option', { hasText: "Moss (Palette)" }).first().waitFor({ state: "attached" });
   await ada.getByLabel("Theme of this forge").selectOption({ label: "Moss (Palette)" });
   await wears("a theme that an app keeps is the forge's once an admin picks it", asking(ada), moss, "light");
   assert.equal(await ada.evaluate(() => getComputedStyle(document.body).backgroundColor), shade(graticule, "light", "color-ground"), "what is not a plain value never reaches the screen");
   await ada.locator('[data-manage="look"] [data-theme-left-out]').waitFor();
+  await open(ada, "manage", "apps");
   await ada.getByRole("button", { name: "Remove Palette" }).click();
+  await open(ada, "manage", "look");
   await wears("and when the app leaves the forge, so does its theme", asking(ada), graticule, "light");
 
   // A theme that the forge keeps for itself, in its own record.
@@ -306,7 +315,7 @@ try {
   await look.locator("[data-theme-hard]").waitFor({ state: "detached" });
   const stranger = await person();
   await stranger.goto(`${stack.url.gateway}/apps/molten/ui/`);
-  await noForge(stranger);
+  await noForge(stranger, "new");
   const outside = await stranger.evaluate(async (id) => {
     const { token } = await (await fetch("/auth/session", { method: "POST" })).json();
     const get = (path) => fetch(`/api/automatons/molten_system/tdata/${path}`, { headers: { Authorization: `Bearer ${token}` } }).then((r) => r.status);
@@ -372,7 +381,7 @@ try {
   const finish = (id) => asBo(`/automatons/chores/Chore('${id}')/App.finish`, { method: "POST", headers: { "Idempotency-Key": `k${Date.now()}` } });
   const cat = log.rows.find((r) => r.fields.title === "Feed the cat").id;
   assert.equal(await finish(cat), 403);
-  await open(ada, "manage");
+  await open(ada, "manage", "people");
   await ada.getByLabel("Role of Bo").selectOption("participant");
   await pageOf(bo).getByRole("button", { name: "Finish Take out the bins" }).and(pageOf(bo).locator(":enabled")).click();
   await openApp(ada);
@@ -380,7 +389,7 @@ try {
   assert.equal(await finish(cat), 200, "a token says nothing of a role: the same one does what its holder's new role lets them");
   step("promoted to participant, the second person finishes a chore in the page they had open, and the owner sees who did it");
 
-  await open(ada, "manage");
+  await open(ada, "manage", "people");
   await ada.getByLabel("Role of Bo").selectOption("viewer");
   await pageOf(bo).getByRole("button", { name: "Reopen Take out the bins" }).and(pageOf(bo).locator(":disabled")).waitFor();
   assert.equal(await asBo(`/automatons/chores/Chore('${cat}')/App.reopen`, { method: "POST", headers: { "Idempotency-Key": `k${Date.now()}` } }), 403, "and a role that is taken away is gone with the next request");
@@ -491,7 +500,7 @@ try {
   await inAda.evaluate(() => molten.badge(3));
   await open(ada);
   await ada.locator('[data-app="chores"] [data-badge="3"]').waitFor();
-  await open(ada, "manage");
+  await open(ada, "manage", "apps");
   assert.equal(await ada.locator("[data-inbox]").count(), 0, "with nothing in the inbox slot the bar has no inbox");
   await ada.locator('[data-slot-pick="inbox"]').selectOption("chores/glance");
   await ada.locator('[data-slot-inbox="chores"]').waitFor({ state: "attached" });
@@ -513,7 +522,7 @@ try {
   await ada.locator('[data-app="chores"]').click({ position: { x: 6, y: 6 } });
   await pageOf(ada).locator("li[data-chore]").first().waitFor();
   await ada.locator("[data-inbox]").waitFor();
-  await open(ada, "manage");
+  await open(ada, "manage", "apps");
   await ada.locator('[data-slot-pick="inbox"]').selectOption("");
   await ada.locator("[data-inbox]").waitFor({ state: "detached" });
   await open(ada);
@@ -525,7 +534,10 @@ try {
   await open(bo);
   await menu(bo);
   await bo.getByRole("button", { name: "Leave Hayes house" }).click();
-  await noForge(bo);
+  await noForge(bo, "left");
+  // What happened is still said after a reload, when nothing of the forge is theirs to read.
+  await bo.reload();
+  await noForge(bo, "left");
   await ada.locator('[data-manage="people"] li', { hasText: "Bo" }).waitFor({ state: "detached" });
   assert.equal((await tokenOf(bo, "chores")).status, 403, "whoever left gets no token for the forge's apps");
   assert.notEqual(await asBo("/automatons/chores/Chore"), 200, "and the one they hold reads nothing more");
@@ -559,7 +571,7 @@ try {
   const cyKey = await waits.getAttribute("data-key");
   const early = await cy.context().request.post(`${stack.url.gateway}/auth/key`, { data: { key: cyKey, place: forge, agent: "cys-builder", wide: true, agent_kind: "builder" } });
   assert.equal(early.status(), 403, "a key for the whole forge is given to nobody before an admin approved it");
-  await open(ada, "manage");
+  await open(ada, "manage", "people");
   await ada.locator(`[data-wide-key="${cyKey}"][data-state="waiting"]`).getByRole("button", { name: "Approve Cy's builder" }).click();
   await ada.locator(`[data-wide-key="${cyKey}"][data-state="approved"]`).waitFor();
   const builder = await forgeAgent(cy, "Cy's builder");
@@ -581,7 +593,7 @@ try {
   assert.equal((await tokenOf(ada, "trips")).status, 200, "what an agent from outside built is the forge's, and its people have their roles in it");
   step("an agent from outside with a key for the whole forge, once an admin approved it, takes a name and builds an app that is the forge's, with its page");
 
-  await open(ada, "manage");
+  await open(ada, "manage", "people");
   await ada.getByRole("button", { name: "Take back Cy's builder" }).click();
   await ada.locator(`[data-wide-key="${cyKey}"]`).waitFor({ state: "detached" });
   await until("a key whose approval was taken back is good no more", async () => (await builder("inspect_app", { app: "trips" })).status === 401);
@@ -594,7 +606,7 @@ try {
   await ada.locator("[data-connect] [data-key]", { hasText: "Ada's builder" }).getByRole("button", { name: "Take back" }).click();
   await ada.locator("[data-connect] [data-key]", { hasText: "Ada's builder" }).waitFor({ state: "detached" });
   await until("a key that its person took back is good no more", async () => (await own("inspect_app", { app: "trips" })).status === 401);
-  await open(ada, "manage");
+  await open(ada, "manage", "apps");
   await ada.getByRole("button", { name: "Remove Trips" }).click();
   await ada.locator('[data-app-row="trips"]').waitFor({ state: "detached" });
   await open(ada, "settings");
@@ -606,9 +618,9 @@ try {
   assert.equal((await adas("inspect_app", { app: "chores" })).status, 401, "a key that was taken back is good no more");
 
   await open(cy);
-  await open(ada, "manage");
+  await open(ada, "manage", "people");
   await ada.getByRole("button", { name: "Remove Cy" }).click();
-  await noForge(cy);
+  await noForge(cy, "removed");
   const gone = await cys("use_app", { app: "chores", thing: "Chore", move: "add", input: { title: "Left behind" }, why: "Trying after removal." });
   assert.equal(gone.ok, false, `the key of somebody who was removed does nothing with its very next call: ${gone.text}`);
   const stamps = (await node(checkAdmin(), "GET", "/automatons/chores/Chore")).body.rows.map((r) => r.fields.title);
@@ -627,7 +639,7 @@ try {
   await steps(fresh, "ok").waitFor();
   assert.equal((await tokenOf(ada, "errands")).status, 200, "an app that the agent built is the forge's once it is built");
   await ada.locator('[data-app="errands"]').waitFor();
-  await open(ada, "manage");
+  await open(ada, "manage", "apps");
   await ada.getByRole("button", { name: "Remove Errands" }).click();
   await ada.locator('[data-app-row="errands"]').waitFor({ state: "detached" });
   step("an agent builds under no name that an app outside the forge has, and what it builds is the forge's from then on");
@@ -642,7 +654,7 @@ try {
   step("an app that is taken out of a forge is offered back to it, and added again");
 
   // An app that was deployed from outside is offered by name, by the install's owner, and added.
-  await open(ada, "manage");
+  await open(ada, "manage", "apps");
   const offer = ada.getByLabel("An app deployed from outside, by name");
   // What is refused far down a long screen is said where the person is looking, and what they typed stays.
   await offer.fill("chores");
@@ -670,6 +682,7 @@ try {
   await ada.locator('[data-app-row="ledger"]').waitFor({ state: "detached" });
   // Two presses of one form at once make one thing.
   const invitesBefore = Object.keys((await forgeOf(ada, forge)).invites).length;
+  await open(ada, "manage", "people");
   await ada.evaluate(() => { const form = document.querySelector('[data-manage="invites"] form'); form.requestSubmit(); form.requestSubmit(); });
   await ada.locator('[data-manage="invites"] .link input').waitFor();
   await sleep(500);
@@ -677,6 +690,7 @@ try {
   step("an app that the install's owner deployed from outside comes into a forge when she names it; a mistyped name is taken back, a refusal shows where the person is, and a form is sent once");
 
   // Another app from the catalog, whose agent would act forge-wide: that takes a yes of its own.
+  await open(ada, "manage", "apps");
   const helper = ada.locator('[data-template="helper"]');
   const helperApp = `helper_${forge}`;
   await helper.getByRole("button", { name: "Install Helper" }).click();
@@ -712,7 +726,7 @@ try {
   await until("the strip being back, and no taller than it may be", async () => (await strip.locator("iframe").evaluate((frame) => frame.style.height)) === "640px" && (await strip.boundingBox()).height > tall);
   await inStrip.evaluate((height) => molten.resize(height), tall);
 
-  await open(ada, "manage");
+  await open(ada, "manage", "apps");
   await ada.locator('[data-slot-pick="home"]').selectOption(`${helperApp}/front`);
   await open(ada);
   const front = ada.frameLocator("[data-slot-home] iframe");
@@ -723,7 +737,7 @@ try {
   await ada.locator("[data-apps-way]").selectOption({ label: "Chores" });
   await pageOf(ada).locator("li[data-chore]").first().waitFor();
   assert.ok(new URL(ada.url()).hash.endsWith("/chores"), "a home screen that a page fills still has a way to each app");
-  await open(ada, "manage");
+  await open(ada, "manage", "apps");
   await ada.locator('[data-slot-pick="home"]').selectOption("");
   await ada.locator('[data-slot-pick="ask"]').selectOption("");
   await open(ada);
@@ -735,7 +749,7 @@ try {
   await dee.locator('[data-app="chores"]').waitFor();
   assert.equal(await dee.locator("[data-ask-hint], [data-slot-ask]").count(), 0, "somebody who could put nothing in the ask slot is told nothing about it");
   await dee.context().close();
-  await open(ada, "manage");
+  await open(ada, "manage", "apps");
   await ada.locator('[data-slot-pick="ask"]').selectOption(`${agentApp}/ask`);
   await ada.locator(`[data-slot-ask="${agentApp}"]`).waitFor();
   await askBox(ada).waitFor();
@@ -905,12 +919,14 @@ try {
   await pageOf(eve).locator("body").waitFor();
   const evesChores = await until("Eve's page is up", async () => { const f = await stage(eve); return (await f?.evaluate(() => typeof window.molten === "object").catch(() => false)) && f; });
   assert.equal((await called(evesChores, "return molten.navigate({ manage: true });")).error.code, "not_allowed", "somebody who is no admin is not sent to Manage");
+  assert.equal((await called(evesChores, 'return molten.look.wear("any", { forge: true });')).error.code, "not_allowed", "nor does a page of theirs change what the forge looks like");
+  assert.equal((await called(evesChores, 'return molten.look.wear("any");')).error.code, "no_such_theme", "and an app that keeps no themes has none to put on");
   step("a page sends an admin to a part of Manage");
 
   // An ask through the forge's Requests app, which this forge gets now.
   const anAsk = { kind: "yes_no", title: "Order more stamps?", body: "", about: "", choices: [], rule: "first", need: 0, voters: [], fallback: "", within: 0 };
   assert.equal((await called(evesChores, "return molten.requests.raise(arg);", anAsk)).error.code, "no_requests", "a forge without Requests says so");
-  await open(ada, "manage");
+  await open(ada, "manage", "apps");
   await ada.locator('[data-template="requests"]').getByRole("button", { name: /^Install/ }).click();
   await ada.locator('[data-template="requests"][data-state="installed"]').waitFor({ timeout: 30_000 });
   const requestsApp = `requests_${forge}`;
@@ -918,9 +934,22 @@ try {
   const raised = await until("the ask is made once the forge has Requests", async () => { const said = await called(evesChores, "return molten.requests.raise(arg);", anAsk); refusal = said.error; return said.value; }).catch((error) => { throw new Error(`${error.message}: ${JSON.stringify(refusal)}`); });
   const kept = (await node(checkAdmin(), "GET", `/automatons/${requestsApp}/Request('${raised.id}')`)).body;
   assert.equal(kept.fields.title, anAsk.title, "what a page raises is an ask in the forge's Requests app");
-  assert.equal(kept.fields.asker, await eve.evaluate(() => fetch("/auth/session", { method: "POST" }).then((r) => r.json()).then((s) => s.subject)), "made as whoever is looking");
+  const eveId = await eve.evaluate(() => fetch("/auth/session", { method: "POST" }).then((r) => r.json()).then((s) => s.subject));
+  assert.equal(kept.fields.asker, eveId, "made as whoever is looking");
+  // How far the ask is, for the page that raised it: who has not answered yet, and how it ended.
+  const adaId = await ada.evaluate(() => fetch("/auth/session", { method: "POST" }).then((r) => r.json()).then((s) => s.subject));
+  const far = (await called(evesChores, "return molten.requests.state(arg);", raised.id)).value;
+  assert.deepEqual({ status: far.status, outcome: far.outcome, answered: far.answered, left: far.asked - far.waiting.length }, { status: "Open", outcome: "", answered: 0, left: 0 });
+  assert.ok(far.waiting.includes(adaId) && !far.waiting.includes(eveId), "an ask of nobody by name waits for those who may answer, and not for whoever asked");
+  assert.deepEqual(Object.keys(far).sort(), ["answered", "asked", "outcome", "status", "waiting"], "nothing else of the ask is told");
+  assert.equal((await called(evesChores, 'return molten.requests.state("no-such-ask");')).error.code, "no_such_request");
+  await called(evesChores, "window.heard = []; molten.requests.watch(arg, (state) => window.heard.push(state));", raised.id);
+  await until("the page that watches is told how far the ask is", () => evesChores.evaluate(() => window.heard.at(-1)?.status === "Open"));
+  assert.equal((await node(checkAdmin(), "POST", `/automatons/${requestsApp}/Request('${raised.id}')/App.answer`, { choice: "Yes" })).status, 200);
+  const ended = await until("and when somebody answers, how it ended", () => evesChores.evaluate(() => { const last = window.heard.at(-1); return last?.status === "Settled" && last; }));
+  assert.deepEqual({ answered: ended.answered, waiting: ended.waiting, outcome: ended.outcome.toLowerCase() }, { answered: 1, waiting: [], outcome: "yes" });
   await eve.context().close();
-  step("a page raises an ask through the forge's Requests app, as the viewer");
+  step("a page raises an ask through the forge's Requests app, as the viewer, and follows how far it is");
 
   // A code in place of a key, which a program somewhere else trades for the key, once.
   await openApp(ada, "chores");
@@ -991,7 +1020,7 @@ try {
   step("files and folders dropped over a page reach it through the shell, with their folders");
 
   // A theme that the forge wears from an app's record is on every screen the moment the record is revised.
-  await open(ada, "manage");
+  await open(ada, "manage", "apps");
   await ada.locator('[data-template="palette"]').getByRole("button", { name: /^Install/ }).click();
   await ada.locator('[data-template="palette"][data-state="installed"]').waitFor({ timeout: 30_000 });
   const tide = (text) => ({ tokens: { "color-text": text } });
@@ -999,7 +1028,7 @@ try {
   await until("the palette takes a theme", async () => (await themed("add", "#123456")).status === 200);
   // The themes to pick from are read when Manage is come to.
   await open(ada);
-  await open(ada, "manage");
+  await open(ada, "manage", "look");
   await ada.locator("[data-theme-pick] option", { hasText: "Tide (" }).first().waitFor({ state: "attached" });
   await ada.getByLabel("Theme of this forge").selectOption(await ada.locator('[data-manage="look"] option', { hasText: "Tide (" }).first().getAttribute("value"));
   await wears("the forge wears a theme that an app keeps", asking(ada), tide("#123456"), "light");
@@ -1008,6 +1037,39 @@ try {
   await wears("in the shell too", ada, tide("#5a1e6b"), "light");
   await ada.getByLabel("Theme of this forge").selectOption({ index: 0 });
   step("a theme that is worn from an app's record changes on the screen when the record is revised");
+
+  // A page of the app that keeps a theme puts it on: for whoever is looking, and for the forge by an admin.
+  await ada.evaluate((to) => { location.hash = to; }, `#/f/${forge}/palette_${forge}`);
+  await ada.locator("main.stage iframe").waitFor();
+  const inPalette = await until("the palette's page is up", async () => { const f = await stage(ada); return (await f?.evaluate(() => typeof window.molten?.look?.wear === "function").catch(() => false)) && f; });
+  await wears("before anything is put on, the default", ada, BUILT_IN.graticule, "light");
+  assert.deepEqual((await called(inPalette, 'return molten.look.wear("tide");')).value, { theme: `palette_${forge}/tide`, forge: false });
+  await wears("a page puts one of its app's own themes on for whoever is looking", ada, tide("#5a1e6b"), "light");
+  await wears("in every frame", asking(ada), tide("#5a1e6b"), "light");
+  assert.equal((await called(inPalette, 'return molten.look.wear("no-such");')).error.code, "no_such_theme");
+  // These pages say yes to what they are asked, which an admin is before the forge's theme changes.
+  assert.deepEqual((await called(inPalette, 'return molten.look.wear("tide", { forge: true });')).value, { theme: `palette_${forge}/tide`, forge: true });
+  await until("the forge's theme is the app's", async () => (await forgeOf(ada, forge)).theme === `palette_${forge}/tide`);
+
+  // The go-to list takes a theme's name too, and Enter puts it on for this person alone.
+  const goTo = async (typed) => {
+    await ada.locator("[data-launcher]").first().click();
+    await ada.getByRole("combobox", { name: "Go to an app or a page" }).fill(typed);
+  };
+  await goTo("");
+  assert.equal(await ada.locator("[data-launcher-open] [data-theme-place]").count(), 0, "with nothing typed the list is one of places");
+  await ada.keyboard.press("Escape");
+  await goTo("ember");
+  await ada.locator('[data-launcher-open] [data-theme-place="ember"][aria-selected="true"]').waitFor();
+  await ada.keyboard.press("Enter");
+  await wears("a theme typed into the go-to list is on after Enter", ada, BUILT_IN.ember, "light");
+  assert.equal(new URL(ada.url()).hash, `#/f/${forge}/palette_${forge}`, "and the person is where they were");
+  await goTo("forge's theme");
+  await ada.locator('[data-launcher-open] [data-theme-place=""]').click();
+  await wears("and the forge's own is one of them", ada, tide("#5a1e6b"), "light");
+  await open(ada, "manage", "look");
+  await ada.getByLabel("Theme of this forge").selectOption({ index: 0 });
+  step("a page puts its app's theme on for the viewer or, with an admin's yes, for the forge, and the go-to list puts a theme on by name");
   }
 
   for (const page of [ada, phone]) assert.deepEqual(page.failures.map(String), [], "no page threw anything");

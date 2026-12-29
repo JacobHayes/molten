@@ -98,6 +98,15 @@ An admin picks the forge's with the move `Forge.set_theme`, and anyone in the fo
 light, dark or as their device has it with `Forge.look`. The forge's is under Manage, and a person's own in the
 menu behind their name.
 
+Two more ways lead to the same two moves:
+
+- **The go-to list** (Ctrl or Cmd with K, or its button on the bar) takes a theme's name: type "ember", press
+  Enter, and it is on for you where you are. Every theme there is to pick is found that way, and "This forge's
+  theme" takes your own pick off again.
+- **A page of the app that keeps a theme** puts it on with one press: `await molten.look.wear(id)` for whoever is
+  looking, and `molten.look.wear(id, { forge: true })` for the whole forge, which the shell asks an admin about
+  first and offers nobody else. `id` is the id of the app's own `Theme` record; a page wears no other app's.
+
 ## A theme is typed
 
 A theme is data that anybody in a forge may have written, so it can say only what the names allow. The shell reads

@@ -12,6 +12,8 @@
 //   const stop = molten.embed({ app: "chores", page: "glance" }, element);   // another app's page, live, where `element` is
 //   const { title, records } = await molten.describe("chores");   // another app's record types, their moves and inputs
 //   const { id } = await molten.requests.raise({ kind, title, ... });   // an ask in the forge's Requests app, as the viewer
+//   molten.requests.watch(id, ({ status, outcome, answered, asked, waiting }) => draw());   // and how far it is
+//   await molten.look.wear("moss");                        // one of this app's own Theme records, put on for the viewer
 //
 // Where somebody is, in three kinds (docs/shell.md, "A place in an app"):
 //   molten.navigate({ app, page, at: id });                // `at`: a place in an app, such as a record's id. It is in the
@@ -415,6 +417,41 @@
        */
       requests: {
         raise: (input = {}) => transport.call("requests.raise", { id: randomId(), input }),
+        /**
+         * How far an ask in the forge's Requests app is, by its id: one that this app raised (`raise` here, or the
+         * move `Request.raise` from its source), or any that the viewer may read. Answers `{ status, outcome,
+         * answered, asked, waiting }`: `status` is "Open", "Settled", "Lapsed" or "Withdrawn", `outcome` what it
+         * came to ("" while it is open), `answered` how many have answered, `asked` how many it is asked of, and
+         * `waiting` the ids of those who have not answered yet (`ready.people` has their names). Asked of nobody by
+         * name, it is asked of everyone in the forge who may answer. Nothing of what anyone said is told. Rejects
+         * with `{ code: "no_requests" }` in a forge without Requests, and `no_such_request` for an id that is none.
+         */
+        state: (id) => transport.call("requests.state", { id }),
+        /**
+         * The same, now and again whenever it changes: `fn(state)`, and `fn(null)` for an ask that is not there
+         * (`fn(null, error)` if it could not be followed at all). Answers with a way to stop.
+         */
+        watch(id, fn) {
+          const sub = `q${++count}`;
+          handlers.set(sub, (event) => fn(event.value ?? null));
+          transport.call("requests.watch", { id, sub }).catch((error) => fn(null, error));
+          return () => {
+            handlers.delete(sub);
+            transport.call("unwatch", { sub }).catch(() => {});
+          };
+        },
+      },
+
+      /**
+       * What Molten looks like, from an app that keeps themes (records called `Theme` with a `title`, the theme's
+       * JSON in `tokens` and the status `Kept`: docs/themes.md). `wear(id)` puts this app's own Theme record of
+       * that id on for whoever is looking, in this forge, as picking it in the menu behind their name does. With
+       * `{ forge: true }` it becomes the theme of the whole forge: the shell asks the person first, and only an
+       * admin may (`not_allowed` otherwise, `not_worn` if they say no). `no_such_theme` if the app keeps none of
+       * that id. Answers `{ theme, forge }`, `theme` being the name it is worn by.
+       */
+      look: {
+        wear: (id, { forge = false } = {}) => transport.call("look.wear", { id, forge: forge === true }),
       },
 
       /**

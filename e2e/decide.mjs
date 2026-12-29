@@ -9,7 +9,8 @@
 // connection form as a person would, and never written anywhere. That costs a fraction of a cent. A person has to
 // run that one: an agent's session is not let read a key file.
 //
-// MOLTEN_E2E_PORT is the first of five ports. Pictures go to MOLTEN_SHOTS if it is set: the app at a desk and on
+// MOLTEN_E2E_PORT is the first of four ports, and MOLTEN_E2E_SERVICE_PORT the stand-in's (the one after them if
+// not given). Pictures go to MOLTEN_SHOTS if it is set: the app at a desk and on
 // a phone, light and dark.
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync } from "node:fs";
@@ -27,7 +28,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // The stand-in is on this machine, which a person's connection may name only where that is switched on.
 if (!live) process.env.MOLTEN_ALLOW_LOCAL_PROVIDERS = "1";
-const provider = live ? null : await standIn(port + 4);
+const provider = live ? null : await standIn(Number(process.env.MOLTEN_E2E_SERVICE_PORT ?? port + 4));
 const key = live ? readFileSync(process.env.MOLTEN_OPENROUTER_ENV ?? join(homedir(), ".config/codemap/openrouter.env"), "utf8").match(/sk-or-[A-Za-z0-9_-]+/)?.[0] : "a-key-for-the-stand-in";
 if (!key) throw new Error("there is no OpenRouter key in that file");
 const up = await start(port, { harness: join(root, "runner/harness/index.mjs") });
@@ -66,7 +67,7 @@ try {
   const app = `triage_${forge}`;
   const home = `${stack.url.gateway}/apps/molten/ui/#/f/${forge}`;
 
-  await open(ada, "manage");
+  await open(ada, "manage", "apps");
   await ada.locator('[data-template="triage"]').getByRole("button", { name: "Install Triage" }).click();
   await ada.locator('[data-template="triage"][data-state="installed"]').waitFor();
   const triage = ada.frameLocator("main.stage iframe");

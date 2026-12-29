@@ -283,7 +283,7 @@ try {
 
   // ---- Every other app that comes with Molten, from the catalog
   const TEMPLATES = [["requests", "Requests"], ["lunch", "Lunch"], ["files", "Files"], ["automations", "Automations", true], ["machines", "Machines"], ["triage", "Triage"], ["tasks", "Tasks"], ["notes", "Notes"], ["polls", "Polls"], ["palette", "Palette"], ["notify", "Notify"]];
-  await open(ada, "manage");
+  await open(ada, "manage", "apps");
   for (const [id, title, wide] of TEMPLATES) {
     const offered = ada.locator(`[data-template="${id}"]`);
     // An app whose agent works across the forge is not installed without a yes to exactly that.
@@ -296,7 +296,7 @@ try {
   console.log("ok  installed every app of the catalog");
 
   // ---- Secrets, and Notify, which needs one
-  await open(ada, "manage");
+  await open(ada, "manage", "secrets");
   const secretsOf = ada.locator('[data-manage="secrets"]');
   const token = secretsOf.locator('[data-secret="ntfy_token"]');
   await token.and(ada.locator('[data-secret-state="needed"]')).waitFor({ timeout: 30_000 });
@@ -514,7 +514,7 @@ try {
   const theirs = cy.locator("[data-connect]");
   await theirs.locator('[data-key][data-key-state="waiting"]', { hasText: "Cy's build agent" }).waitFor();
   await snap(cy, "key-asked", { target: theirs });
-  await open(ada, "manage");
+  await open(ada, "manage", "people");
   const keys = ada.locator('[data-manage="keys"]');
   await keys.locator('[data-wide-key][data-state="waiting"]').waitFor();
   await snap(ada, "key-waiting", { target: keys });
@@ -709,13 +709,13 @@ try {
     await page.locator('nav.parts [data-part="apps"]').click();
     await page.locator('main[data-screen="manage"][data-section="apps"] [data-app-row]').first().waitFor();
     await shot("manage-apps", { whole: true });
-    await open(page, "manage");
+    await open(page, "manage", "look");
 
     await page.getByLabel("Theme of this forge").selectOption({ label: BUILT_IN.ember.title });
     await open(page);
     await widget(page).locator('li[data-chore="Fold the laundry"]').waitFor();
     await shot("ember", { whole: true });
-    await open(page, "manage");
+    await open(page, "manage", "look");
     await page.getByLabel("Theme of this forge").selectOption({ label: BUILT_IN.graticule.title });
 
     await page.goto(`${home}/${agentApp}`);
@@ -740,7 +740,7 @@ try {
   }
 
   // ---- Chores from the catalog, beside the one the agent built: a chore with a day, that comes back, in turns
-  await open(ada, "manage");
+  await open(ada, "manage", "apps");
   await ada.locator('[data-template="chores"]').getByRole("button", { name: "Install Chores" }).click();
   await ada.locator('[data-template="chores"][data-state="installed"]').waitFor({ timeout: 60_000 });
   const planned = await goApp(ada, appOf("chores"), "#add:not([hidden])");
@@ -759,7 +759,7 @@ try {
   await snap(ada, "chore-plan");
 
   // ---- One picture of one part of a screen
-  await open(ada, "manage");
+  await open(ada, "manage", "look");
   const look = ada.locator('[data-manage="look"]');
   await look.locator("details.more > summary").click();
   await look.getByLabel("What it is called").fill("Faint");

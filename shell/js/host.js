@@ -77,6 +77,22 @@ function recordsOf(described) {
   return [...records].slice(0, 64).map(([name, moves]) => ({ name, moves: [...moves.values()].slice(0, 64) }));
 }
 
+const ROLES = ["viewer", "participant", "editor", "admin"];
+
+/**
+ * How far an ask of the Requests app is, from its record and the forge's list of people: what `molten.requests.state`
+ * answers. It is asked of those it names, or else of everyone in the forge who holds the role it asks for (any role
+ * but viewer if it asks for none), its own asker left out unless they answered.
+ */
+export function askState(ask, forge) {
+  const answers = ask.answers && typeof ask.answers === "object" ? Object.keys(ask.answers) : [];
+  const named = Array.isArray(ask.voters) ? ask.voters.map(String) : [];
+  const least = Math.max(ROLES.indexOf(ask.role || "participant"), 1);
+  const of = named.length > 0 ? named : Object.keys(forge.members ?? {}).filter((id) => ROLES.indexOf(forge.members[id]) >= least && id !== ask.asker);
+  const waiting = ask.status === "Open" ? of.filter((id) => !answers.includes(id)) : [];
+  return { status: String(ask.status ?? ""), outcome: String(ask.outcome ?? ""), answered: answers.length, asked: Math.max(of.length, answers.length + waiting.length), waiting };
+}
+
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // A record of which the viewer may read nothing comes without fields that are its own.
 const readable = (fields) => fields && Object.keys(fields).some((name) => name !== "created" && name !== "updated");
@@ -215,6 +231,13 @@ export class Host {
         if (!found) throw { status: 404, code: "no_such_app", why: "This forge has no such app for you to open." };
         return found;
       };
+      /** The forge's Requests app: its copy of the template, or an app called `requests`. */
+      const requestsOf = () => {
+        const forge = ctx.forge();
+        const requests = [`requests_${forge.id}`, "requests"].find((name) => forge.fields.apps.includes(name));
+        if (!requests) throw { status: 404, code: "no_requests", why: "This forge has no Requests app. An admin can install it under Manage." };
+        return requests;
+      };
       const status = async (id) => {
         const forge = ctx.forge();
         const me = this.#session.subject;
@@ -226,7 +249,7 @@ export class Host {
         const pays = connectionFor(connections, forge, me);
         // What the last try of the paying connection found, so a page can say that it does not answer.
         let checked = null;
-        try { const read = JSON.parse(pays?.fields.checked || "null"); if (read && typeof read === "object") checked = { ok: read.ok === true, model: typeof read.model === "string" ? read.model : null }; } catch { /* not checked yet */ }
+        try { const read = JSON.parse(pays?.fields.checked || "null"); if (read && typeof read === "object") checked = { ok: read.ok === true, model: typeof read.model === "string" ? read.model : null, ...(read.ok !== true && typeof read.plain === "string" && read.plain ? { why: read.plain.slice(0, 200) } : {}) }; } catch { /* not checked yet */ }
         return { ...base, connected: !!pays, payer: me, title: pays?.fields.title ?? null, mine: pays?.fields.owner === me, running: !!service?.fields?.sealing_key, checked };
       };
       // Whether a run would find a model, said now and again whenever a connection, the forge or the runner
@@ -291,13 +314,35 @@ export class Host {
         },
         // An ask in the forge's Requests app, made as the viewer. What an ask takes is that app's to say.
         "requests.raise": async ({ id, input }) => {
-          const forge = ctx.forge();
-          const requests = [`requests_${forge.id}`, "requests"].find((name) => forge.fields.apps.includes(name));
-          if (!requests) throw { status: 404, code: "no_requests", why: "This forge has no Requests app. An admin can install it under Manage." };
+          const requests = requestsOf();
           if (!input || typeof input !== "object" || Array.isArray(input) || JSON.stringify(input).length > 16_384) throw { status: 400, code: "bad_input", why: "An ask is an object of up to 16 KB." };
           const made = await this.#move(requests, { record: "Request", id, name: "ask", input, key: id });
           return { id: made.id };
         },
+        // How far an ask in the forge's Requests app is, read with the viewer's own token for that app, so that
+        // the node says whether it is theirs to read. Only how far it is goes to the page, and nothing anyone said.
+        "requests.state": async ({ id }) => {
+          const found = await this.request(requestsOf(), "GET", at("Request", check("the id", ID, id))).then(row, (error) => { if (error.status === 404) return null; throw error; });
+          if (!found?.fields) throw { status: 404, code: "no_such_request", why: "There is no such ask in this forge's Requests." };
+          return askState(found.fields, ctx.forge().fields);
+        },
+        "requests.watch": ({ id, sub }) => {
+          check("the id", ID, id);
+          let said = "";
+          let first = true;
+          subs.get(sub)?.();
+          subs.set(sub, this.#feed(requestsOf(), "Request").subscribe((rows, gone = []) => {
+            const found = rows.find((r) => r.id === id);
+            // An ask that is not there when the asks were read, or is there no more, is said to be none.
+            const now = found?.fields ? askState(found.fields, ctx.forge().fields) : (first || gone.includes(id)) && !found ? null : undefined;
+            first = false;
+            if (now === undefined || JSON.stringify(now) === said) return;
+            said = JSON.stringify(now);
+            emit({ sub, value: now });
+          }));
+        },
+        // One of this app's own themes, put on: for the viewer, or for the forge by an admin who said yes here.
+        "look.wear": ({ id, forge }) => ctx.wear(check("the id", ID, id), forge === true),
         // A key for a program of this app's own that works from somewhere else, as the viewer: a machine's
         // program, a worker. The person is asked here, by the shell, and the key is held to this app and to the
         // moves that were named, so it never gives more than the page could do itself while it is open. What it

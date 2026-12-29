@@ -1,4 +1,5 @@
 // The OpenAI Chat Completions API, streamed. Many other providers and local servers speak it too.
+import { refusal } from "../failure.mjs";
 import { postForEvents } from "../sse.mjs";
 
 export const defaults = { baseUrl: "https://api.openai.com/v1", headers: (secret) => (secret ? { Authorization: `Bearer ${secret}` } : {}) };
@@ -25,7 +26,7 @@ export async function stream({ baseUrl, headers, model, system, messages, tools,
   let text = "";
   let finish = null;
   for await (const { data } of postForEvents(`${baseUrl}/chat/completions`, { headers, body, signal })) {
-    if (data.error) throw new Error(data.error.message ?? String(data.error));
+    if (data.error) throw refusal({ error: data.error, address: baseUrl });
     if (data.usage) Object.assign(usage, { inputTokens: data.usage.prompt_tokens ?? 0, outputTokens: data.usage.completion_tokens ?? 0 });
     const choice = data.choices?.[0];
     if (!choice) continue;

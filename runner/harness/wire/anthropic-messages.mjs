@@ -1,4 +1,5 @@
 // The Anthropic Messages API, streamed.
+import { refusal } from "../failure.mjs";
 import { postForEvents } from "../sse.mjs";
 
 export const defaults = { baseUrl: "https://api.anthropic.com/v1", headers: (secret) => ({ "x-api-key": secret, "anthropic-version": "2023-06-01" }) };
@@ -34,7 +35,7 @@ export async function stream({ baseUrl, headers, model, system, messages, tools,
   const usage = { inputTokens: 0, outputTokens: 0 };
   let stopReason = null;
   for await (const { data } of postForEvents(`${baseUrl}/messages`, { headers, body, signal })) {
-    if (data.type === "error") throw new Error(data.error?.message ?? "the provider failed");
+    if (data.type === "error") throw refusal({ error: data.error, address: baseUrl });
     if (data.type === "message_start") {
       const u = data.message?.usage ?? {};
       usage.inputTokens = (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0);

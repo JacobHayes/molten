@@ -15,6 +15,9 @@ const wires = new Map([
   ["openai-completions", openaiCompletions],
 ]);
 const MAX_TURNS = 40;
+/** How long a run waits before it asks a provider again that said it is asked too often: what the provider names, up to the most, or this. */
+const RETRY_S = 2;
+const RETRY_MOST_S = 20;
 
 /**
  * Add a wire API. `stream({ baseUrl, headers, model, system, messages, tools, signal, onEvent, ...options })`
@@ -51,7 +54,7 @@ export function providerOf(connection, secret = connection.secret) {
 /** The models a provider lists, as `[{ id, name }]`. */
 export async function listModels(provider, signal) {
   const response = await fetch(`${provider.baseUrl}/models`, { headers: provider.headers, signal });
-  if (!response.ok) throw await failure(response);
+  if (!response.ok) throw await failure(response, provider.baseUrl);
   const said = await response.json();
   // The ChatGPT plan route lists `models` by `slug`, and marks those that are meant to be shown.
   if (Array.isArray(said.models)) return said.models.filter((m) => m.visibility === undefined || m.visibility === "list").map((m) => ({ id: m.slug ?? m.id, name: m.display_name ?? m.slug ?? m.id }));
@@ -63,16 +66,36 @@ export async function runNative(provider, { system = "", prompt, history = [], m
   let text = "";
   const usage = { inputTokens: 0, outputTokens: 0 };
   const emit = (event) => { try { onEvent(event); } catch { /* A listener's fault is not the run's. */ } };
-  const end = (stopReason, error) => {
-    emit({ type: "stop", stopReason, ...(error ? { error } : {}) });
-    return { stopReason, text, usage, ...(error ? { error } : {}) };
+  // An error of one of the kinds that `failure.mjs` knows also says which (`errorCode`) and its sentence (`plain`).
+  const end = (stopReason, error, kind) => {
+    const said = { ...(error ? { error } : {}), ...(kind?.kind ? { errorCode: kind.kind, plain: kind.plain } : {}) };
+    emit({ type: "stop", stopReason, ...said });
+    return { stopReason, text, usage, ...said };
+  };
+  // A provider that is asked too often is asked once more in a run, after the wait it names if that is short.
+  let waited = false;
+  const ask = async (request) => {
+    for (;;) {
+      let begun = false;
+      try {
+        return await provider.stream({ ...request, onEvent: (event) => { begun = true; request.onEvent(event); } });
+      } catch (error) {
+        const wait = error?.retryAfter ?? RETRY_S;
+        if (waited || begun || error?.kind !== "too_many" || wait > RETRY_MOST_S || signal?.aborted) throw error;
+        waited = true;
+        await new Promise((done, stopped) => {
+          const timer = setTimeout(done, wait * 1000);
+          signal?.addEventListener("abort", () => { clearTimeout(timer); stopped(signal.reason); }, { once: true });
+        });
+      }
+    }
   };
   try {
     signal?.throwIfAborted();
     const tools = mcpUrl ? await listTools(mcpUrl, signal) : [];
     const messages = [...history.map((h) => ({ role: h.role, text: h.text })), { role: "user", text: prompt }];
     for (let turn = 0; turn < provider.maxTurns; turn++) {
-      const said = await provider.stream({
+      const said = await ask({
         baseUrl: provider.baseUrl, headers: provider.headers, model: model ?? provider.model, system, messages, tools, signal, ...provider.options,
         onEvent: (event) => { if (event.type === "text") text += event.text; emit(event); },
       });
@@ -94,6 +117,6 @@ export async function runNative(provider, { system = "", prompt, history = [], m
     return end("max_turn_requests");
   } catch (error) {
     if (signal?.aborted) return end("cancelled");
-    return end("error", String(error.message ?? error));
+    return end("error", String(error.message ?? error), error);
   }
 }

@@ -118,7 +118,8 @@ export function providerFor(connection, named) {
 /**
  * Decide. `connection` is a provider connection as the harness takes it, with `decide` and `decideModel` if its
  * owner set them. The call's own `provider` and `model` come first. Throws when the call as a whole fails; a
- * question that was not answered is said in its place.
+ * question that was not answered is said in its place. An error that is about the provider account (out of credit,
+ * the key refused, asked too often) has `plain`: the one sentence for a person (`harness/failure.mjs`).
  */
 export async function decide(connection, { state, questions, provider: named, model: asked } = {}, { harness, signal } = {}) {
   if (state === undefined || state === null || state === "") throw new Error("decide needs some state to decide about");
@@ -130,7 +131,8 @@ export async function decide(connection, { state, questions, provider: named, mo
   const chatWith = async (system, prompt) => {
     if (!harness) throw new Error("there is no chat model to ask");
     const result = await harness.createBackend(connection).run({ system, prompt, history: [], model: provider.name === "chat" ? model : undefined, signal });
-    if (result.stopReason === "error" || result.stopReason === "cancelled") throw new Error(result.error || "the model stopped without an answer");
+    // A refusal that is about the account keeps its kind and its sentence (`harness/failure.mjs`).
+    if (result.stopReason === "error" || result.stopReason === "cancelled") throw Object.assign(new Error(result.error || "the model stopped without an answer"), result.errorCode ? { kind: result.errorCode, plain: result.plain } : {});
     return { text: String(result.text ?? ""), usage: result.usage };
   };
   // A provider that says it is asked too often (an error with `status: 429`) is asked once more, after a moment.
@@ -140,7 +142,8 @@ export async function decide(connection, { state, questions, provider: named, mo
       said = await provider.decide({ connection, state, questions: checked, model, signal, chat: chatWith });
       break;
     } catch (error) {
-      if (again || error?.status !== 429 || signal?.aborted) throw error;
+      // An account that is out of credit is a 429 at some providers, and asking again changes nothing.
+      if (again || error?.status !== 429 || error.kind === "no_credit" || signal?.aborted) throw error;
       await new Promise((done) => setTimeout(done, Math.min(Math.max(Number(error.retryAfter) || 1, 0.2), 5) * 1000));
     }
   }

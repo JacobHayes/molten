@@ -46,10 +46,12 @@ export async function standIn(port, { other = () => undefined } = {}) {
     }
     if (request.url === "/v1/chat/completions") {
       // The chat provider of decide asks for one JSON object: each question's name with one of its allowed answers.
-      const asked = JSON.parse(body.messages.at(-1).content);
-      const said = Object.fromEntries(Object.entries(asked.questions).map(([name, q]) => [name, /refuse-this/.test(JSON.stringify(asked.state)) ? null : name === "made_up" ? "something else" : q.allowed[0]]));
+      // Anything else it is asked, such as the one small question of a connection's check, it answers in a word.
+      let asked = null;
+      try { asked = JSON.parse(body.messages.at(-1).content); } catch { /* not a decide call */ }
+      const said = !asked?.questions ? "ok" : Object.fromEntries(Object.entries(asked.questions).map(([name, q]) => [name, /refuse-this/.test(JSON.stringify(asked.state)) ? null : name === "made_up" ? "something else" : q.allowed[0]]));
       response.writeHead(200, { "Content-Type": "text/event-stream" });
-      response.write(`data: ${JSON.stringify({ choices: [{ delta: { content: `Here it is: ${JSON.stringify(said)}` } }] })}\n\n`);
+      response.write(`data: ${JSON.stringify({ choices: [{ delta: { content: typeof said === "string" ? said : `Here it is: ${JSON.stringify(said)}` } }] })}\n\n`);
       response.write(`data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: "stop" }], usage: { prompt_tokens: 50, completion_tokens: 12 } })}\n\n`);
       return response.end("data: [DONE]\n\n");
     }

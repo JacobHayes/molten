@@ -6,6 +6,8 @@
 //
 // It is asked with the connection's own key, at the connection's own base address.
 
+import { failure, refusal } from "../harness/failure.mjs";
+
 /** Asked when neither the call nor the connection names a model. The connection's `decideModel` is the way to pick. */
 export const DEFAULT_MODEL = "liquid/d1.3";
 
@@ -49,11 +51,11 @@ export default {
       body: JSON.stringify({ model, state, questions: Object.fromEntries(Object.entries(questions).map(([name, q]) => [name, toWire(q)])) }),
       signal: signal ?? AbortSignal.timeout(60_000),
     });
+    // A refusal is read where every provider's refusals are read (`harness/failure.mjs`): which kind it is, the
+    // sentence for it, and the wait the provider names.
+    if (!response.ok) throw await failure(response, base);
     const said = await response.json().catch(() => null);
-    if (!response.ok || !said?.answers) {
-      const why = String(said?.error?.message ?? (typeof said?.error === "string" ? said.error : "") ?? "").slice(0, 300) || `the provider answered ${response.status}`;
-      throw Object.assign(new Error(why), { status: response.status, retryAfter: Number(response.headers.get("retry-after")) || undefined });
-    }
+    if (!said?.answers) throw refusal({ error: said?.error ?? { message: "the provider gave no answers" }, address: base });
     return {
       answers: Object.fromEntries(Object.entries(questions).map(([name, q]) => [name, fromWire(q, said.answers[name])])),
       // The provider names the dated model that answered. `asked` is the name to ask it by again.

@@ -87,7 +87,7 @@ later, with its widget on the home screen.
 | App | What it is for | A participant may | An editor or admin also |
 | --- | --- | --- | --- |
 | Tasks | A board: to do, doing, done, and whose each task is | add tasks, take one or let go of it, move it along | reword, give a task to somebody, drop one |
-| Chores | A plain list to tick off, with who did what | tick a chore off and untick it | add and drop chores |
+| Chores | A plain list to tick off, with who did what | add chores, tick one off and untick it | reword and drop chores, and say when they are due and whose turn it is |
 | Notes | Notes in Markdown, with tables and tick boxes, saved as you type | write and edit any note | delete a note |
 | Files | Files in folders, with previews, up to 8 MiB each ([files.md](files.md)) | add files, and rename, move and delete their own | do that to anybody's, and make folders |
 | Requests | Ask people something and have it settle by a rule ([requests.md](requests.md)) | ask and answer | (an admin takes back anybody's ask) |
@@ -105,12 +105,7 @@ Requests puts an Inbox button on the bar of every screen, with a count of what w
 asks are, and it has no tile under "At a glance". Automations will not install until you tick the box under it,
 because its agent has to reach the forge's other apps to be of use.
 
-Two things that catch people out:
-
-- **Chores looks empty and dead to a participant.** Only editors and admins add chores, and the page does not say
-  so. Add them yourself, have the agent add them, or make the people who should add chores editors.
-- **Tasks or Chores?** Tasks if it matters whose it is and whether it is under way. Chores for a list anyone ticks
-  off.
+**Tasks or Chores?** Tasks if it matters whose it is and whether it is under way. Chores for a list anyone ticks off.
 
 ## 4. Let the others in
 
@@ -174,8 +169,7 @@ you are on, and "Open" takes you to the whole conversation. It works in the forg
 Things to try, in the order a first evening goes:
 
 - *"Add chores for this week: hoover the living room, change the sheets, clean the fridge."* It uses the apps
-  that are there. This takes ten seconds or so. (From an editor or an admin: a participant may not add chores, so
-  neither may the agent for them. *"Add a task: book the dentist"* is one anybody may ask.)
+  that are there. This takes ten seconds or so.
 - *"Build us a meal planner: a week, the dinner for each day and who cooks. Add a home screen widget for
   tonight's dinner."* It writes an app, which is in the forge for everybody a minute or two later, widget and
   all. The answer says "Working" until then; leave it be.

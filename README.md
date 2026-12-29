@@ -46,6 +46,7 @@ molten serve        # gateway, node, MCP connector and runner on 127.0.0.1:18030
 molten status       # what runs, where, from which version and kernel, who owns it, and whether each process answers
 molten doctor       # look for what is wrong, and what to do about it
 molten owner-link   # a link that signs one browser in as the owner, once and within ten minutes; the others stay signed in
+molten sign-in      # how people sign in besides with a link: passkeys, and Tailscale (docs/signing-in.md)
 molten logs [name]  # what the processes said, from files or the journal; -f follows
 molten backup <dir> # a copy of the records and keys that belongs together, taken while Molten runs
 molten rehearse     # start this version on a copy of the records and say what the node or the steward refuses
@@ -207,7 +208,8 @@ reached. An app is in the forge it was built in, for good. An admin may put it
 away: then nobody has a role in it, its records stay, and an admin brings it
 back. Agents are callers of their own, never a person in disguise.
 
-Others join by an invite link. A second device joins by a one-time link. An
+Others join by an invite link. A second device joins by a one-time link, a passkey
+or its person's Tailscale login ([docs/signing-in.md](docs/signing-in.md)). An
 admin changes what the forge is called (`Forge.retitle`).
 
 ### Using it
@@ -381,7 +383,7 @@ that any of the first can be offered upstream by itself. Among them:
 - Tenants: an automaton's name is its tenant's own, a token is of one tenant, and messages between automatons stay within one.
 - A search over the records of all of a tenant's automatons.
 - In the gateway: sign-in, role tokens for one automaton, tokens for a runner's agents, keys for people's own agents,
-  device links, sandboxed pages and `/.well-known/molten`. These last are not meant for upstream.
+  device links, passkeys, Tailscale, sandboxed pages and `/.well-known/molten`. These last are not meant for upstream.
 
 ## Build order
 

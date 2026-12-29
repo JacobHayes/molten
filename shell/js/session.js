@@ -19,13 +19,20 @@ async function post(path, body) {
 
 export class Session {
   subject = null;
+  /** How this browser signed in: `{ way, provider, title }`, or null for one that came by a link or is somebody new. */
+  via = null;
   #identity = null; // { token, expiresAt }
   #asking = null; // Promise<{ token, expiresAt }>, while it is asked for
   #tokens = new Map(); // `<forge>/<app>` -> Promise<{ token, expiresAt }>
 
   /** Sign in as whoever this browser was, or as somebody new. */
   async start() {
-    this.#took(await early.session ?? await post("/auth/session"));
+    // Who this is may be asked of the node, which is not there for a moment while Molten starts.
+    const ask = (tries) => post("/auth/session").catch((error) => {
+      if (!(error.status >= 500) || tries === 0) throw error;
+      return new Promise((done) => setTimeout(done, 1000)).then(() => ask(tries - 1));
+    });
+    this.#took(await early.session ?? await ask(20));
     return this.subject;
   }
 
@@ -36,17 +43,24 @@ export class Session {
 
   #took(said) {
     this.subject = said.subject;
+    this.via = said.via ?? null;
     this.#identity = said;
     return said;
   }
 
   /** Become whoever a device link was made by. */
   async useDeviceLink(id, code) {
-    const said = await post("/auth/device", { id, code });
-    this.subject = said.subject;
-    this.#identity = said;
+    this.#took(await post("/auth/device", { id, code }));
     this.#tokens.clear();
   }
+
+  // The other ways to sign in (`ways.js`). One that signs this browser in changes its cookie, and the page is opened again.
+  offers() { return post("/auth/offers"); }
+  /** Sign in as whoever Tailscale's login was added by, or with `add` make it this person's. */
+  tailscale({ add = false } = {}) { return post("/auth/tailscale", { add }); }
+  challenge() { return post("/auth/passkey-options"); }
+  passkey(said) { return post("/auth/passkey", said); }
+  drop(way) { return post("/auth/drop", { way }); }
 
   /**
    * A key for an agent of this person's own, for these apps of a forge. The gateway says it once.

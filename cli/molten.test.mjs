@@ -91,6 +91,19 @@ test("the owner's link signs in as the owner, once", async () => {
   assert.notEqual((await redeem()).status, 200);
 });
 
+test("a Tailscale login that is said to be the owner's signs in as them, through the proxy that is trusted and while it is on", async () => {
+  const arrives = async (login) => (await (await fetch(`http://127.0.0.1:${PORT}/auth/session`, { method: "POST", headers: { "Tailscale-User-Login": login } })).json()).subject;
+  assert.notEqual(await arrives("Ada@example.test"), "p-ada");
+  for (const wrong of [["tailscale", "on"], ["tailscale", "on", "--proxy", "localhost"], ["tailscale", "off", "--direct"], ["passkeys"], ["passwords", "on"]]) assert.notEqual((await about("sign-in", ...wrong)).code, 0, wrong.join(" "));
+  const on = await about("sign-in", "tailscale", "on", "--proxy", "127.0.0.1", "--owner", "Ada@example.test");
+  assert.equal(on.code, 0, on.err);
+  assert.equal(await arrives("ada@example.test"), "p-ada");
+  assert.notEqual(await arrives("bo@example.test"), "p-ada");
+  assert.equal((await about("sign-in", "tailscale", "on", "--owner", "ada@example.test")).code, 0, "saying it twice changes nothing");
+  assert.equal((await about("sign-in", "tailscale", "off")).code, 0);
+  assert.notEqual(await arrives("ada@example.test"), "p-ada");
+});
+
 test("doctor finds nothing wrong with what works", async () => {
   const { code, out } = await about("doctor", "--json");
   assert.deepEqual(JSON.parse(out).filter((one) => one.state === "fail"), []);

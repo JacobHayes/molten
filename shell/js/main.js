@@ -19,6 +19,7 @@ import { Finder, isEnough, marked, recordsOf, since, startsIn } from "./search.j
 import { secrets } from "./secrets.js";
 import { Session } from "./session.js";
 import { apply, BUILT_IN, compile, DEFAULT, message, MODES } from "./theme.js";
+import { waysIn as signingIn } from "./ways.js";
 
 // The bridge is a plain script, the same one that pages have.
 document.head.append(Object.assign(document.createElement("script"), { textContent: BRIDGE }));
@@ -162,12 +163,19 @@ const form = (onsubmit, ...kids) => h("form", { onsubmit: (e) => {
 
 // ---- Where we are
 
+/** A name as a link carries it, and back: a link that signs a browser in says as whom. */
+const wrapped = (name) => btoa(String.fromCharCode(...new TextEncoder().encode(name))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const unwrapped = (text) => { try { return new TextDecoder().decode(Uint8Array.from(atob(text.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0))).slice(0, 40); } catch { return ""; } };
+
 function route() {
   const hash = location.hash.slice(1);
   const [kind, rest] = hash.split("=");
   if (kind === "claim" && rest) return { screen: "claim", code: rest };
   if (kind === "join" && rest) return { screen: "join", forge: rest.split(".")[0], code: rest.split(".")[1] ?? "" };
-  if (kind === "device" && rest) return { screen: "device", id: rest.split(".")[0], code: rest.split(".")[1] ?? "" };
+  if (kind === "device" && rest) {
+    const [id, code = "", name = ""] = rest.split(".");
+    return { screen: "device", id, code, name: unwrapped(name) };
+  }
   // After the path, a place in the app that is open: `?at=<a text of the page's own>`.
   const cut = hash.indexOf("?");
   if (hash === "/new") return { screen: "new" };
@@ -274,27 +282,29 @@ async function found(title, name) {
 }
 
 function claimScreen(r) {
-  return single("Set up Molten", "This link makes you the owner of this server. It works once.", form(async ({ name, title }) => {
+  return single("Set up Molten", "This link makes you the owner of this server. It works once.", form(async ({ name, title, tailscale }) => {
     // A link that was used still works for whoever used it: making the forge tells the two apart.
     state.claiming = true;
     try {
       const refusal = await sys.move("Install", "main", "claim", { setup_code: r.code }).then(() => null, (error) => error);
       await found(title, name).catch((error) => { throw refusal ?? error; });
+      await ways.keep(tailscale);
     } finally {
       state.claiming = false;
     }
-  }, nameField(), h("label", null, "Your first forge", h("input", { name: "title", required: true, maxlength: 60, value: "Home" })), h("button", { class: "primary" }, "Set up")));
+  }, nameField(), ways.box(), h("label", null, "Your first forge", h("input", { name: "title", required: true, maxlength: 60, value: "Home" })), h("button", { class: "primary" }, "Set up")));
 }
 
 function joinScreen(r) {
-  return single("You are invited", "Say what the others should call you. No account is needed.", form(async ({ name }) => {
+  return single("You are invited", "Say what the others should call you. No account is needed.", form(async ({ name, tailscale }) => {
     await sys.move("Forge", r.forge, "join", { code: r.code, name }).catch((error) => {
       // The node says what it found. Whoever holds a link needs to hear what to do about it.
       if (error?.status === 404) throw { why: "This invite leads to a forge that is not there. Ask whoever sent it for a new link." };
       throw { why: `${words(error)} It may have been used, taken back, or be older than a week. Ask whoever sent it for a new link.` };
     });
+    await ways.keep(tailscale);
     go(`#/f/${r.forge}`);
-  }, nameField(), h("button", { class: "primary" }, "Join")));
+  }, nameField(), ways.box(), h("button", { class: "primary" }, "Join")));
 }
 
 // The forge this browser last showed its person, and whether they left it from here: what the screen for somebody
@@ -310,12 +320,13 @@ const noteForge = (forge, left = false) => {
 
 /**
  * What somebody can do whose browser Molten does not know: a phone that was just picked up, or a browser that forgot
- * them. There is no password, so each way in is a link, and where that link comes from is what this says. The field
+ * them. Whoever added a passkey or their Tailscale login uses that. For everybody else a way in is a link, and where that link comes from is what this says. The field
  * is for whoever has the link and no address bar to open it in, as on a phone's home screen.
  */
 function waysIn() {
   const way = (id, title, ...say) => h("li", { "data-way": id }, h("strong", null, title), h("p", { class: "quiet" }, say));
   return [
+    ways.offered(),
     h("ul", { class: "ways-in" },
       way("device", "You already use this Molten on another device", "There, press your name (or initials) at the top right, then “Sign in another device”. Point this device's camera at the code, or open the link here."),
       way("invite", "Somebody sent you an invite", "Open that link in this browser."),
@@ -334,7 +345,7 @@ function nowhereScreen() {
   const back = "To come back, ask somebody in it for an invite link.";
   const [title, lead] = why === "left" ? [`You left ${was.title}`, `You are in no forge now. ${back}`]
     : why === "removed" ? [`You are no longer in ${was?.title ?? "the forge you were in"}`, `An admin took you out of it, or you left it on another device. ${back}`]
-      : ["This browser is new here", "Molten does not know who you are on it yet. There is no password: a link lets you in."];
+      : ["This browser is new here", "Molten does not know who you are on it yet. There is no password."];
   const screen = state.mayFound
     ? single(why === "new" ? "Make a forge" : title, why === "new" ? "A forge holds apps and the people who use them." : `${lead} Or make a forge of your own: it holds apps and the people who use them.`, form(({ name, title: called }) => found(called, name), nameField(), h("label", null, "Its name", h("input", { name: "title", required: true, maxlength: 60, value: "Home" })), h("button", { class: "primary" }, "Make it")))
     : single(title, lead, why === "new" && waysIn());
@@ -910,12 +921,14 @@ async function offerDevice() {
   const id = sys.newId();
   const code = sys.newId();
   await sys.move("DeviceLink", id, "offer", { code });
-  state.shown.device = `${location.origin}${location.pathname}#device=${id}.${code}`;
+  state.shown.device = `${location.origin}${location.pathname}#device=${id}.${code}.${wrapped(state.forges.map((forge) => forge.fields.names[me()]).find(Boolean) ?? "")}`;
 }
 
 /** What signing out means, said before it is done: there is no password to come back with. */
 function signOutWords() {
-  const back = "This browser will forget you, and there is no password to come back with. To be you again here you need a link from “Sign in another device”, made in a browser that is still signed in. If this is the only one, make that link first, or you are locked out.";
+  const left = ways.left();
+  if (left.length > 0) return `Sign out of this browser? To come back, use ${left.join(" or ")}.`;
+  const back = "This browser will forget you, and there is no password to come back with. To be you again here you need a passkey (add one in Settings first), or a link from “Sign in another device”, made in a browser that is still signed in. If this is the only one, do that first, or you are locked out.";
   // Whoever owns the server has one more way, on the machine itself.
   return `Sign out of this browser? ${back}${state.mayFound ? " As the owner of this server you can also get a new owner link on the machine Molten runs on (molten owner-link)." : ""}`;
 }
@@ -1050,8 +1063,8 @@ function firstSteps(forge) {
     { id: "invite", title: "Invite somebody", done: Object.keys(members).length > 1,
       say: Object.keys(members).length > 1 ? `${Object.keys(members).length} people are here.` : Object.keys(invites).length > 0 ? "A link is made. It is done when they have opened it." : "A link lets one person in. No account is needed.",
       act: h("a", { class: "button", href: at(forge, `${MANAGE}/people`) }, "Make a link") },
-    { id: "device", title: "Add a second device", done: localStorage.getItem("molten.linked") === me() || state.devices.some((d) => d.fields?.status === "Used"),
-      say: "Your phone, say. It is also the way back in if this browser forgets you.",
+    { id: "device", title: "Add a second device", done: localStorage.getItem("molten.linked") === me() || state.devices.some((d) => d.fields?.status === "Used") || ways.has(),
+      say: "Your phone, say. It is also the way back in if this browser forgets you, as a passkey is (in Settings).",
       act: h("button", { type: "button", "data-step-device": true, onclick: (e) => attempt(showDevice, e.target) }, "Link a device") },
     asks && { id: "ask", title: "Ask the agent", done: state.runs.some((r) => r.fields?.asker === me() && r.fields.forge === forge.id),
       say: "In the box at the foot of every screen: “What can you do here?”, or “Build us a meal planner”." },
@@ -1116,6 +1129,9 @@ function homeScreen(forge) {
 
 /** What `models.js` draws with. */
 const ui = { h, form, attempt, state, me, isAdmin, titled, shows, tokenFor: (forge, app) => session.tokenFor(forge, app), render: () => render(), get sys() { return sys; } };
+const ways = signingIn({ ...ui, session, getSys: () => sys, readInstall: () => host.request("", SYSTEM, "GET", "tdata/Install('main')").then((said) => said.fields),
+  // One that was taken away is nobody's, so no change to it is told to whoever had it.
+  readAgain: () => host.refresh("") });
 
 /**
  * Where an agent that runs somewhere else reaches Molten, and what it is told to send. This is the one place that
@@ -1208,8 +1224,10 @@ function settingsScreen(forge) {
     barOf(forge, "Settings"),
     h("main", { class: "home", "data-screen": "settings" },
       h("section", null, h("h2", null, `Models in ${forge.fields.title}`), models(ui, forge)),
+      ways.section(),
       h("section", null, h("h2", null, "Agents from outside"), h("div", { class: "manage-body" }, connect(forge))),
-      reachOf(forge)),
+      reachOf(forge),
+      ways.server()),
     askSlot(forge),
     toast(),
   ];
@@ -1959,6 +1977,12 @@ function show(scope, nodes) {
   }
 }
 
+/** Ask before a browser that somebody uses becomes somebody else's. */
+function mayBecome(name, mine) {
+  const now = mine ? `This browser is signed in as ${mine}.` : "This browser is signed in already.";
+  return confirm(`${now} This link signs it in ${name ? `as ${name}` : "as somebody else"} instead. Go on?`);
+}
+
 async function boot() {
   early.over = true;
   wearKept();
@@ -1966,8 +1990,8 @@ async function boot() {
   const first = route();
   if (first.screen === "device") {
     // A browser that somebody uses already is not made somebody else's by one click on a link.
-    const here = await host.request("", SYSTEM, "GET", "tdata/Forge?$top=1").then((said) => said.rows.length > 0, () => false);
-    const go_on = !here || confirm("This browser is signed in already. Opening this link signs it in as whoever made the link instead, and what this browser was signed in as is gone from it. Go on?");
+    const here = await host.request("", SYSTEM, "GET", "tdata/Forge?$top=1").then((said) => said.rows, () => []);
+    const go_on = here.length === 0 || mayBecome(first.name, here[0].fields?.names?.[session.subject]);
     const failed = go_on ? await session.useDeviceLink(first.id, first.code).then(() => null, words) : null;
     history.replaceState(null, "", location.pathname);
     // This browser is then a second device of whoever made the link, which the first things to do in a forge ask for.
@@ -2030,6 +2054,7 @@ async function boot() {
       state.templates = rows.filter((t) => !t.pending);
       render();
     });
+    ways.follow();
     sys.watch("AgentKey", (rows) => {
       state.keys = rows.filter((k) => !k.pending).sort((a, b) => a.fields.created - b.fields.created);
       render();

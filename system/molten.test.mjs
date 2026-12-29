@@ -614,3 +614,35 @@ test("a file that was taken off again before it was asked with is gone, and a ru
   assert.deepEqual((await read(ada, "Run", "without")).fields.files, []);
   assert.notEqual((await move(ada, "Run", "too-many", "ask", { ...input, files: Array(11).fill(file) })).http, 200);
 });
+
+test("only the gateway says whose a login or a passkey is, one is one person's, and each person reads their own", async () => {
+  const mine = { who: "p-bob", provider: "tailscale", subject: "bob@example.test", title: "bob@example.test", key: "", host: "" };
+  for (const token of [bob, ada, runner(), steward(), stack.token({ subject: "p-ada", tenant: "home", agent: "outside", agentKind: "builder" })]) {
+    assert.notEqual((await move(token, "WayIn", "w1", "link", { ...mine, who: "p-ada" })).http, 200);
+  }
+  assert.equal((await move(system(), "WayIn", "w1", "link", mine)).http, 200);
+  assert.equal((await move(system(), "WayIn", "w2", "link", { ...mine, provider: "passkey", subject: "abc", key: "04", host: "molten.test" })).http, 200);
+  await refused(move(system(), "WayIn", "w1", "link_again", { who: "p-cat", title: "x", key: "", host: "" }), bob, "WayIn", "w1");
+
+  assert.deepEqual((await ask(bob, "GET", "WayIn")).rows.map((row) => row.id).sort(), ["w1", "w2"]);
+  for (const token of [cat, ada, stack.token({ subject: "p-bob", tenant: "home", agent: "outside", agentKind: "builder" })]) assert.notEqual((await read(token, "WayIn", "w1")).http, 200);
+  // The gateway lists a person's the same way, to know whether one is their last.
+  const theirs = await ask(system(), "GET", `WayIn?$filter=${encodeURIComponent("who eq 'p-bob'")}`);
+  assert.deepEqual(theirs.rows.map((row) => [row.id, row.fields.provider]).sort(), [["w1", "tailscale"], ["w2", "passkey"]]);
+
+  await refused(move(bob, "WayIn", "w1", "end"), bob, "WayIn", "w1");
+  assert.equal((await move(system(), "WayIn", "w1", "end")).fields.who, null);
+  assert.notEqual((await read(bob, "WayIn", "w1")).http, 200);
+  assert.equal((await move(system(), "WayIn", "w1", "link_again", { who: "p-cat", title: "x", key: "", host: "" })).fields.who, "p-cat");
+});
+
+test("the owner says how people sign in, and no agent of theirs does", async () => {
+  const input = { passkeys: false, proxies: ["127.0.0.1"], direct: true };
+  await refused(move(bob, "Install", "main", "set_sign_in", input), system(), "Install", "main");
+  await refused(move(stack.token({ subject: "p-ada", tenant: "home", agent: "outside", agentKind: "builder" }), "Install", "main", "set_sign_in", input), system(), "Install", "main");
+  await refused(move(system(), "Install", "main", "claim_for", { who: "p-bob" }), system(), "Install", "main");
+  assert.equal((await move(ada, "Install", "main", "set_sign_in", input)).http, 200);
+  const { passkeys, proxies, direct, owner, setup_code } = (await read(ada, "Install", "main")).fields;
+  assert.deepEqual({ passkeys, proxies, direct, owner, setup_code }, { ...input, owner: "p-ada", setup_code: undefined });
+  assert.equal((await read(bob, "Install", "main")).fields.proxies, undefined);
+});

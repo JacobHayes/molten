@@ -7,10 +7,13 @@
 @temper.automaton(name: "molten_system", visibility: "private", summary: "Molten's own records: forges, the people in them and the apps they hold. Before an agent builds or changes an app it reads Molten's guide: construction_manual with the topic molten.", roles: ["system", "owner", "runner", "steward"])
 @temper.statement("permit role(system) on automaton propose")
 @temper.statement("permit role(system) on automaton deploy")
-@temper.statement("permit role(system) on Install moves [prepare]")
+@temper.statement("permit role(system) on Install moves [prepare, claim_for, set_sign_in]")
 @temper.statement("permit role(system) on Install read *")
 @temper.statement("permit person on Install moves [claim]")
 @temper.statement("permit person on Install read [status]")
+@temper.statement("permit role(owner) on Install moves [set_sign_in]")
+@temper.statement("permit role(owner) on Install read [status, owner, passkeys, proxies, direct]")
+@temper.statement("forbid agent on Install moves [set_sign_in]")
 @temper.statement("permit role(owner) on Forge moves [found]")
 @temper.statement("permit person on Forge moves [join]")
 @temper.statement("permit person on Forge moves [rename, leave, look] when is_member")
@@ -50,6 +53,9 @@
 @temper.statement("permit person on DeviceLink moves [offer]")
 @temper.statement("permit role(system) on DeviceLink moves [redeem, offer_for]")
 @temper.statement("permit role(system) on DeviceLink read *")
+@temper.statement("permit role(system) on WayIn moves [link, link_again, end]")
+@temper.statement("permit role(system) on WayIn read *")
+@temper.statement("permit person on WayIn read [status, who, provider, subject, title, host, added] when is_owner")
 @temper.statement("permit person on Run moves [ask]")
 @temper.statement("permit person on Run moves [stop] when may_stop")
 @temper.statement("permit person on Thread moves [open]")
@@ -105,6 +111,15 @@ pub struct Install {
     pub status: InstallStatus,
     pub setup_code: String,
     pub owner: Option<User>,
+    // How people may sign in besides with a link. The gateway reads these with each sign-in (docs/signing-in.md).
+    @temper.initial(true)
+    pub passkeys: bool,
+    // The addresses of the proxies whose word on who somebody is at Tailscale is taken: IPv4, or a range as 10.0.0.0/8.
+    @temper.initial([])
+    pub proxies: Set<String>,
+    // Ask Tailscale itself who comes straight to this server at its Tailscale address.
+    @temper.initial(false)
+    pub direct: bool,
 }
 
 @derive(temper.Transitions)
@@ -114,7 +129,7 @@ impl Install {
         if len(setup_code) < 16 {
             fail "A setup code has 16 characters or more."
         }
-        Install { status: InstallStatus.Unclaimed, setup_code: setup_code, owner: None }
+        Install { status: InstallStatus.Unclaimed, setup_code: setup_code, owner: None, passkeys: true, proxies: Set(), direct: false }
     }
 
     @temper.action
@@ -129,6 +144,28 @@ impl Install {
         self.owner = Some(ctx.user())
         self.setup_code = ""
         self.status = InstallStatus.Claimed
+    }
+
+    // The same without the code, for whoever runs Molten on its machine: `molten sign-in tailscale on --owner`.
+    @temper.action
+    pub fn claim_for(mut self, who: User) {
+        if self.status != InstallStatus.Unclaimed {
+            fail "This install has its owner."
+        }
+        temper.give_grant(who, role("owner"))
+        self.owner = Some(who)
+        self.setup_code = ""
+        self.status = InstallStatus.Claimed
+    }
+
+    @temper.action
+    pub fn set_sign_in(mut self, passkeys: bool, proxies: Set<String>, direct: bool) {
+        if len(proxies) > 16 {
+            fail "A server trusts 16 proxies at most."
+        }
+        self.passkeys = passkeys
+        self.proxies = proxies
+        self.direct = direct
     }
 
     @temper.invariant("An install that was claimed has an owner, and its setup code is gone.")
@@ -842,6 +879,64 @@ impl DeviceLink {
     @temper.step_rule("A link stays one person's.")
     pub fn who_stays(before: DeviceLink, after: DeviceLink) -> bool {
         after.who == before.who
+    }
+}
+
+pub enum WayInStatus { Linked, Ended }
+
+// Who somebody is elsewhere, and which person that is here: their login at Tailscale, or a passkey on a device of theirs.
+// The id is made from the provider and the subject, so nobody's is two people's. Only the gateway makes these moves,
+// once it has seen for itself who is there. `key` is a passkey's public half, and `host` the name it is good for.
+@derive(temper.Entity)
+pub struct WayIn {
+    pub status: WayInStatus,
+    pub who: Option<User>,
+    pub provider: String,
+    pub subject: String,
+    pub title: String,
+    pub key: String,
+    pub host: String,
+    pub added: Time,
+}
+
+@derive(temper.Transitions)
+impl WayIn {
+    @temper.predicate
+    pub fn is_owner(self, ctx: temper.Context) -> bool {
+        self.who != None && self.who == ctx.acting_for()
+    }
+
+    @temper.action
+    pub fn link(who: User, provider: String, subject: String, title: String, key: String, host: String, ctx: temper.Context) -> WayIn {
+        if len(provider) == 0 || len(subject) == 0 || len(title) == 0 {
+            fail "A way in says who somebody is, and where."
+        }
+        WayIn { status: WayInStatus.Linked, who: Some(who), provider: provider, subject: subject, title: title, key: key, host: host, added: ctx.now() }
+    }
+
+    @temper.action
+    pub fn link_again(mut self, who: User, title: String, key: String, host: String, ctx: temper.Context) {
+        if self.status != WayInStatus.Ended {
+            fail "This is somebody's way in."
+        }
+        self.status = WayInStatus.Linked
+        self.who = Some(who)
+        self.title = title
+        self.key = key
+        self.host = host
+        self.added = ctx.now()
+    }
+
+    @temper.action
+    pub fn end(mut self) {
+        self.status = WayInStatus.Ended
+        self.who = None
+        self.key = ""
+    }
+
+    @temper.invariant("A way in that is linked is somebody's, and one that was ended is nobody's.")
+    pub fn linked_is_owned(self) -> bool {
+        (self.status == WayInStatus.Linked) == (self.who != None)
     }
 }
 

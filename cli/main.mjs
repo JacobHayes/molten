@@ -8,7 +8,7 @@ import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { bytes, doctor, doctorLines, status, statusLines } from "./checks.mjs";
 import {
-  agentsAt, call, COMMAND, DEFAULT_PORT, defaultData, findInstall, forgesOf, KERNEL_PROGRAMS, kernelOf, keyOf, leftBehind, mint, moltenCommit, noteRunning, ownership, packagesBehind, packagesElsewhere, packagesInstalled, portOf, release, root, runsOn, short, startAnew, tooOld, Trouble, unitOfThis,
+  agentsAt, call, COMMAND, DEFAULT_PORT, defaultData, findInstall, forgesOf, KERNEL_PROGRAMS, kernelOf, keyOf, leftBehind, mint, moltenCommit, nameOf, noteRunning, ownership, packagesBehind, packagesElsewhere, packagesInstalled, portOf, release, root, runsOn, short, startAnew, tooOld, Trouble, unitOfThis,
 } from "./install.mjs";
 import { showLogs } from "./logs.mjs";
 import { OWN_AT_NODE } from "../system/address.mjs";
@@ -48,6 +48,9 @@ const HELP = () => [
   line("status", "what runs, where, from which code, and who owns it"),
   line("doctor", "look for what is wrong, and say what to do about it"),
   line("owner-link", "print a link that signs one browser in as the owner, once and within ten minutes"),
+  line("sign-in", "how people sign in besides with a link, and `sign-in passkeys on|off` and"),
+  line("", "`sign-in tailscale on|off` to change it. --proxy <address> trusts what a proxy says of"),
+  line("", "somebody, --direct asks Tailscale itself, --owner <login> says whose this server is"),
   line("logs [name]", "what the processes said. -f follows, -n <lines> says how many"),
   line("backup <folder>", "copy the records and keys into a new folder, while Molten runs or not"),
   line("rehearse", "start this code on a copy of the records, on spare ports, and say what is refused."),
@@ -67,7 +70,7 @@ const HELP = () => [
   line("--data <folder>", "where its records are (or MOLTEN_DATA)"),
   line("--port <port>", "its first port (or MOLTEN_PORT)"),
   line("--json", "for status, doctor, rehearse, outbound and version: the same as JSON"),
-  line("--yes", "for owner-link, token, outbound, backup and rehearse --keep: do it to the one that was found, without asking"),
+  line("--yes", "for owner-link, sign-in, token, outbound, backup and rehearse --keep: do it to the one that was found, without asking"),
   "", "What `molten serve` reads from the environment:",
   line("MOLTEN_URL", "the address people open, which every link starts with"),
   line("MOLTEN_LISTEN", "the address to listen on: 127.0.0.1, or 0.0.0.0 for other computers to reach it"),
@@ -78,6 +81,7 @@ const OPTIONS = {
   data: { type: "string" }, port: { type: "string" }, json: { type: "boolean" }, help: { type: "boolean", short: "h" },
   follow: { type: "boolean", short: "f" }, lines: { type: "string", short: "n" }, keep: { type: "boolean" }, print: { type: "boolean" }, force: { type: "boolean" },
   to: { type: "string" }, forge: { type: "string" }, yes: { type: "boolean", short: "y" }, short: { type: "boolean" }, version: { type: "boolean" },
+  proxy: { type: "string", multiple: true }, direct: { type: "boolean" }, owner: { type: "string" },
 };
 
 /** Run a program with this terminal, and say so when it fails. */
@@ -138,7 +142,14 @@ const COMMANDS = {
     const code = randomBytes(24).toString("hex");
     const made = await call(install.at.node, own.system, "POST", `${OWN_AT_NODE}/DeviceLink('${id}')/App.offer_for`, { who: own.owner, code });
     if (made.status !== 200) throw new Trouble(`the link was not made: ${made.body?.why ?? made.status}`);
-    say(`Open this within ten minutes to sign that browser in as the install's owner. It works once:\n  ${at}#device=${id}.${code}`);
+    // A browser that is signed in as somebody else asks first, and says who the link is.
+    const name = await nameOf(install, own.owner);
+    say(`Open this within ten minutes to sign that browser in as the install's owner. It works once:\n  ${at}#device=${id}.${code}${name ? `.${Buffer.from(name).toString("base64url")}` : ""}`);
+  },
+
+  async "sign-in"(options, words) {
+    const { signIn } = await import("./sign-in.mjs");
+    await signIn(words, options, { find: (what) => agreed(options, what), say });
   },
 
   async logs(options, [name]) {

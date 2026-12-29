@@ -18,6 +18,7 @@
 //   MOLTEN_DECIDE_PROVIDERS       modules that each add a provider of decide calls, with commas between: docs/decide.md
 //   MOLTEN_ALLOW_KINDS            kinds of connection besides the ones that are on by default, as in `codex,acp`
 //   MOLTEN_SIGN_IN_PORT  the port of 127.0.0.1 that a subscription's sign-in comes back to, 1455 if not given
+//   MOLTEN_TAILSCALE_SOCKET  where Tailscale's own program listens, if not at /var/run/tailscale/tailscaled.sock
 //   MOLTEN_OPENAI_AT  an OpenAI to sign in at and ask instead of the real one, for the checks
 //   MOLTEN_NODE_FLAGS  more flags for the node, with spaces between
 //   MOLTEN_BINARIES  a folder with packed binaries of this version for other systems (`molten-darwin-arm64.gz`), to
@@ -174,6 +175,9 @@ export async function startStack({
       // What a person may say their own key's agent is: one that builds, or a program of an app that works elsewhere.
       "--agent-key-kinds", "builder,worker",
       "--device-link", "molten/DeviceLink=redeem,who",
+      // Tailscale and passkeys, as the install's record says they are on (docs/signing-in.md).
+      "--ways-in", "molten/WayIn=Install/main",
+      ...(process.env.MOLTEN_TAILSCALE_SOCKET ? ["--tailscale-socket", process.env.MOLTEN_TAILSCALE_SOCKET] : []),
       "--runner", RUNNER,
       // What a client asks before anybody signs in (docs/client.md). The gateway adds the server's key and id.
       "--well-known", 'molten={"product":"molten","shell":"/apps/molten/ui/","levels":{"client":1}}',

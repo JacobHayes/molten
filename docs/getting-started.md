@@ -38,6 +38,7 @@ signed in. Everything it keeps is under `~/.local/share/molten` (or `$MOLTEN_DAT
 | `molten backup <folder>` | a copy of the records and keys, taken while people use it. `molten serve --data <folder>` runs from one |
 | `molten rehearse` | before an upgrade: the new version on a copy of your records, and what it refuses ([how](../README.md#running-it-for-good)) |
 | `molten owner-link` | a way in for the owner (below) |
+| `molten sign-in` | how people sign in besides with a link: passkeys, and Tailscale ([signing-in.md](signing-in.md)) |
 | `molten token --forge <id>` | an hour's token for an agent of your own that builds apps in that forge. Without `--forge` it lists the forges |
 | `molten outbound` | which private addresses apps may reach. There are none until you add one: [below](#what-apps-can-reach) |
 | `molten service` | have Molten start by itself and stay up: it writes a service for this user and says the line that starts it |
@@ -66,13 +67,16 @@ nothing of each other: each has its own copy of an app, with its own records.
 The menu this guide keeps sending you to is the button with your name, at the top right of the home screen. An
 app's page has no such button: its arrow at the top left goes back to the home screen.
 
-There are no accounts and no passwords. Whoever opens a link is signed in on that browser, and stays so. That has
-three consequences worth knowing on the first day:
+There are no accounts and no passwords. Whoever opens a link is signed in on that browser, and stays so. What follows
+from that is worth knowing on the first day:
 
-- **Add a second device before you need one.** The menu behind your name has "Sign in another device": a link that
+- **Add a way back in before you need one.** Settings → How you sign in adds a passkey, which signs you in on any device that
+  has it, or your Tailscale login if the server is on your tailnet ([signing-in.md](signing-in.md)). A passkey needs
+  an `https` address or `http://localhost`.
+- **Or add a second device.** The menu behind your name has "Sign in another device": a link that
   works once, within ten minutes. Open it on your phone and it is you there too.
 - **A browser that forgets you cannot get back in by itself.** It shows "This browser is new here", with the ways in
-  and a field to paste a link into. Use a device link from a browser where you are still signed in. If none is left,
+  and a field to paste a link into. Use a passkey or Tailscale if you added one, or a device link from a browser where you are still signed in. If none is left,
   somebody has to invite you again, and you come back as a new person.
 - **The owner has one more way in.** On the machine Molten runs on, while it runs, `molten owner-link`
   prints a link that signs one browser in as the owner, once and within ten minutes. The owner's other browsers stay signed in.
@@ -138,6 +142,7 @@ page that did not come over `https`, though, and Molten needs them here:
 
 - **connecting a model with a key** fails with an error about `importKey`, because the browser will not seal the
   key;
+- **passkeys** are not offered;
 - putting Molten on a phone's home screen as an app may not work.
 
 Everything else was tried over plain `http` on a network address and works, the Copy buttons included.

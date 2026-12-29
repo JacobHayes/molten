@@ -144,6 +144,8 @@ try {
   // Before anybody connected a model, the forge says so where the agent would be asked, and under Settings.
   await noProvider(ada).waitFor();
   await snap(ada, "no-model-home");
+  // What an admin does first in a new forge is listed on its home screen, each step ticked once it is done.
+  await snap(ada, "first-steps", { target: ada.locator("[data-first-steps]") });
   await open(ada, "settings");
   await ada.locator('[data-pays=""]').waitFor();
   await snap(ada, "no-model-settings");
@@ -228,6 +230,10 @@ try {
   await open(ada);
   await ada.locator("[data-asks] li").waitFor();
   await bo.context().close();
+  // The strip at the foot when nothing is being asked: one line.
+  await ada.reload();
+  await askBox(ada).waitFor();
+  await snap(ada, "strip-rest", { target: ada.locator("[data-slot-ask]") });
 
   await clip("stream", `${home}/${agentApp}`, async (page, ready) => {
     const box = stage(page).getByLabel("Ask the agent").filter({ visible: true });
@@ -258,6 +264,14 @@ try {
   await told.locator(".steps li[data-said]").first().waitFor();
   await told.evaluate((turn) => turn.scrollIntoView({ block: "center" }));
   await snap(ada, "agent-how");
+  // A run that is going is stopped by whoever asked it.
+  await agent.getByLabel("Ask the agent").filter({ visible: true }).fill("Tell me about every chore, very slowly");
+  await agent.getByRole("button", { name: "Ask", exact: true }).click();
+  const halted = turnOf(ada, "Tell me about every chore, very slowly");
+  await halted.locator("[data-stop]").click();
+  await halted.and(agent.locator("[data-stopped]")).waitFor();
+  await halted.evaluate((turn) => turn.scrollIntoView({ block: "center" }));
+  await snap(ada, "agent-stopped");
   const shown = await askAgent("Show me the chores here");
   const embedded = (page) => page.locator("main.stage .embed[data-shown] iframe");
   const showEmbed = async (page) => {
@@ -424,6 +438,15 @@ try {
   await row(ada, "harbour.png").waitFor();
   place.back = placeOf(ada);
   await snap(ada, "files-back");
+  // A deleted file is kept for thirty days, and Deleted says how many are left.
+  await files.locator("#picker").setInputFiles({ name: "old-plan.txt", mimeType: "text/plain", buffer: Buffer.from("Last year's plan.\n") });
+  await row(ada, "old-plan.txt").waitFor();
+  await row(ada, "old-plan.txt").locator(".more").click();
+  await files.getByRole("menuitem", { name: "Delete", exact: true }).click();
+  await row(ada, "old-plan.txt").waitFor({ state: "detached" });
+  await files.locator("#trash-link").click();
+  await row(ada, "old-plan.txt").waitFor();
+  await snap(ada, "files-deleted");
 
   // ---- Machines: the real program, on a folder of this run's own
   const machinesApp = appOf("machines");
@@ -435,10 +458,11 @@ try {
   const command = secret(await until("the command", async () => (await field.inputValue().catch(() => "")) || null));
   const [fetchLine, joinLine] = command.split("\n");
   const [, address, code] = joinLine.match(/join (\S+) (\S+)/);
+  // The command holds a code that the program trades for its key, once. Neither is for a picture.
   secret(code);
-  secret(JSON.parse(Buffer.from(code.split(".")[1], "base64url").toString()).key);
+  secret(code.split(".")[0]);
   await machines.locator('#hosts li[data-host="Build box"][data-status="Offered"]').waitFor();
-  // The command holds a key, so it is covered.
+  // The command holds a one-time code, so it is covered.
   await snap(ada, "machine-command", { mask: [field] });
   await machines.getByRole("button", { name: "Done" }).click();
   // The program comes from Molten itself, as the command's first line fetches it, and is started as a person would.
@@ -457,7 +481,7 @@ try {
   const job = (what, status) => machines.locator(`#jobs li[data-what=${JSON.stringify(what)}][data-status="${status}"]`);
   async function run(kind, what, text) {
     await machines.getByRole("button", { name: kind, exact: true }).click();
-    await machines.locator('#run input[name="what"]').fill(what);
+    await machines.locator('#run [name="what"]').fill(what);
     if (text !== undefined) await machines.getByLabel("What the file holds").fill(text);
     await machines.locator("#run button.primary").click();
   }
@@ -481,7 +505,7 @@ try {
   // The key is a real one, of a stack that is gone a moment later. It is covered all the same.
   await snap(ada, "outside-agent", { target: outside, mask: [outside.locator("[data-secret] input"), snippet] });
   // That agent asks for a command on the machine. Nothing runs until a person says yes to exactly that command.
-  const asked = await fetch(made.url, { method: "POST", headers: { ...made.headers, "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "use_app", arguments: { app: machinesApp, thing: "Job", move: "exec", id: "agent-tests", input: { workspace, command: "npm test -- --watch=false" }, why: "Ada asked me to run the tests." } } }) }).then((answer) => answer.json());
+  const asked = await fetch(made.url, { method: "POST", headers: { ...made.headers, "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "use_app", arguments: { app: machinesApp, thing: "Job", move: "exec", id: "agent-tests", input: { workspace, command: "npm test -- --watch=false", reason: "To see that the tests pass before the fence plan goes in." }, why: "Ada asked me to run the tests." } } }) }).then((answer) => answer.json());
   if (!asked.result || asked.result.isError) throw new Error(`the agent's ask was not taken: ${JSON.stringify(asked).slice(0, 300)}`);
   await goApp(ada, machinesApp, '#waiting li[data-ask="agent-tests"]');
 
@@ -515,8 +539,8 @@ try {
   }, 60_000);
   await automations.getByLabel("What to call it").fill("Bins on Thursday");
   await automations.locator('select[name="app"]').selectOption("chores");
-  await automations.getByLabel("Type of record").fill("Chore");
-  await automations.getByLabel("Move", { exact: true }).fill("add");
+  await automations.locator('select[name="record_pick"]').selectOption("Chore");
+  await automations.locator('select[name="move_pick"]').selectOption("add");
   await automations.getByLabel("With what, as JSON").fill(JSON.stringify({ title: "Put the bins by the road" }));
   await automations.getByLabel("How often").selectOption("once");
   // This minute, on the wall where the browser is: it is due at once.
@@ -534,6 +558,28 @@ try {
   await detail.and(automations.locator('[data-automation="Herbs"]')).waitFor();
   await detail.getByRole("button", { name: "Run now" }).click();
   await detail.locator('[data-outcome="ok"]').waitFor({ timeout: 60_000 });
+
+  // One that would reach the whole forge waits for an admin, who is asked in their inbox to approve that one move.
+  const theirAutomations = await goApp(cy, automationsApp, "h1");
+  await theirAutomations.getByRole("button", { name: "New automation" }).click();
+  await theirAutomations.getByLabel("What to call it").fill("Spring clean");
+  await theirAutomations.getByLabel("What the agent is asked").fill("Look over every app and tidy what is stale");
+  await theirAutomations.getByRole("checkbox", { name: /whole forge/ }).check();
+  await theirAutomations.getByRole("button", { name: "Save" }).click();
+  await theirAutomations.locator('#detail-view[data-automation="Spring clean"][data-status="Waiting"]').waitFor();
+  await ada.locator('[data-inbox="2"]').click();
+  const approval = inbox(ada).locator("[data-request]", { hasText: "Spring clean" });
+  await approval.waitFor();
+  await snap(ada, "approval-move", { target: ada.locator("[data-slot-inbox]") });
+  // The inbox leads to the ask itself, where the move is shown exactly beside the answer.
+  await approval.getByRole("button", { name: /^Answer/ }).click();
+  const exact = stage(ada).locator("#waiting [data-request]", { hasText: "Spring clean" });
+  await exact.locator(".about pre").waitFor();
+  await snap(ada, "approval-open");
+  await exact.getByRole("button", { name: "Approve" }).click();
+  await theirAutomations.locator('#detail-view[data-automation="Spring clean"][data-status="Active"]').waitFor();
+  await ada.reload();
+  await ada.locator('[data-inbox="1"]').waitFor();
 
   // ---- Triage, whose questions the stand-in for a decision provider answers
   await open(ada, "settings");
@@ -641,6 +687,13 @@ try {
     await shot("menu");
     await page.keyboard.press("Escape");
 
+    // The go-to list, which every screen has on its bar and Ctrl or Cmd with K opens.
+    await page.locator("[data-launcher]").first().click();
+    await page.locator("[data-launcher-open] [role=option]").first().waitFor();
+    await shot("go-to");
+    await page.keyboard.press("Escape");
+    await page.locator("[data-launcher-open]").waitFor({ state: "detached" });
+
     await open(page, "settings");
     await page.locator("[data-connection][data-checked]").first().waitFor();
     await shot("settings", { whole: true });
@@ -652,6 +705,11 @@ try {
     // An invite that nobody used yet is a link that lets somebody in. None is open here, and none may be pictured.
     if (await page.locator('[data-manage="invites"] .link input').count()) throw new Error("an invite link would have been in a picture");
     await shot("manage", { whole: true });
+    // Each part of Manage has an address of its own.
+    await page.locator('nav.parts [data-part="apps"]').click();
+    await page.locator('main[data-screen="manage"][data-section="apps"] [data-app-row]').first().waitFor();
+    await shot("manage-apps", { whole: true });
+    await open(page, "manage");
 
     await page.getByLabel("Theme of this forge").selectOption({ label: BUILT_IN.ember.title });
     await open(page);
@@ -680,6 +738,25 @@ try {
     await page.context().close();
     console.log(`ok  pictured ${size}, ${scheme}`);
   }
+
+  // ---- Chores from the catalog, beside the one the agent built: a chore with a day, that comes back, in turns
+  await open(ada, "manage");
+  await ada.locator('[data-template="chores"]').getByRole("button", { name: "Install Chores" }).click();
+  await ada.locator('[data-template="chores"][data-state="installed"]').waitFor({ timeout: 60_000 });
+  const planned = await goApp(ada, appOf("chores"), "#add:not([hidden])");
+  await planned.getByLabel("A new chore").fill("Take the bins out");
+  await planned.getByLabel("The day it is due, if it has one").fill(new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10));
+  await planned.getByRole("button", { name: "Add", exact: true }).click();
+  const bins = planned.locator('[data-chore="Take the bins out"]');
+  await bins.getByRole("button", { name: "When Take the bins out is due" }).click();
+  const when = planned.locator("form.plan");
+  await when.getByLabel("Comes back").selectOption("7");
+  await when.getByLabel("Ada (you)", { exact: true }).check();
+  await when.getByLabel("Cy", { exact: true }).check();
+  await when.getByRole("button", { name: "Save" }).click();
+  await bins.locator(".meta", { hasText: "turn" }).waitFor();
+  await bins.locator(".meta", { hasText: "week" }).waitFor();
+  await snap(ada, "chore-plan");
 
   // ---- One picture of one part of a screen
   await open(ada, "manage");
@@ -802,6 +879,12 @@ ${figure("menu", "The menu behind your name: Settings, Manage, your name here, l
 <p>Until somebody connects a model, the forge says so in the two places where it matters, with the way to connect one.</p>
 ${single("no-model-home", "A new forge before any model is connected: the strip at the foot says so in one line, with a button that leads to Settings.")}
 ${single("no-model-settings", "Settings in the same forge: the line at the top says that a run would have nothing to pay for it.")}
+<h3>Getting started</h3>
+<p>A new forge lists what its admin does first: connect a model, install an app, invite somebody, add a second device, ask the agent. Each step is ticked when the forge's own records show it is done, and the list goes when all are, or when it is put away.</p>
+${single("first-steps", "The getting-started list on Home in a forge that was just made.")}
+<h3>Going somewhere</h3>
+<p>Every screen has <em>Go to</em> on its bar. It lists Home, every app and page of the forge and your other forges, narrows as you type, and opens with Ctrl or Cmd and K, also from inside an app's page.</p>
+${figure("go-to", "The go-to list open over Home.")}
 <h3>The inbox</h3>
 <p>The bar has an Inbox once an app fills that slot, which Requests does when it is installed. Its button carries the count of what waits for you on every screen, and opens a sheet where you answer.</p>
 ${figure("inbox", "The inbox open on Home: one question waits for Ada, the count is on the button, and she can answer in the sheet.")}
@@ -826,6 +909,10 @@ ${figure("embed", "An answer in the Agent app with the Chores widget live inside
 <h3>How it got there</h3>
 <p>What a model says between its tools is shown while it works, and then put away behind the answer. <em>How it got there</em> unfolds it, in order with what the agent did.</p>
 ${single("agent-how", "A finished run with How it got there unfolded: what the model said on the way, and the move it made, above its answer.")}
+<h3>At rest, and stopped</h3>
+<p>With nothing being asked, the strip at the foot shows the last answer as one line. A run that is going has a <em>Stop</em> beside it for whoever asked: the run ends there, and the next question is asked.</p>
+${single("strip-rest", "The strip at the foot of Home at rest: the last answer in one line, above the box.")}
+${single("agent-stopped", "A run that Ada stopped: it says so, and offers to ask again.")}
 
 <h2 id="models">Models</h2>
 <p>Each person connects their own model, per forge, under Settings. The key is sealed inside the browser for the runner alone before it is sent. Your own connection pays for what you ask, and a connection that its owner lends and an admin picks pays for people who have none.</p>
@@ -846,6 +933,8 @@ ${steps(
     "Under <em>What fills the shell</em>, set <em>Ask</em> to <em>Nothing</em> and back to <em>Agent: Ask</em>.",
   )}
 ${figure("manage", "Manage this forge, with every app of the catalog installed but Chores, which the agent built here instead.")}
+<p>Manage is in parts, each at an address of its own: People, Apps, Look and Secrets. <em>All</em> is every part on one screen.</p>
+${figure("manage-apps", "The Apps part of Manage by itself: the catalog, the forge's apps, and what fills the shell.")}
 
 <h2 id="requests">Requests and Lunch</h2>
 <p><strong>Requests</strong> asks people something: a yes or no, one of several, words, or an approval of one exact thing. Each ask says who decides it and by what rule, and settles by itself once the rule is met. <strong>Lunch</strong> is a small app that asks through Requests and shows what came back.</p>
@@ -857,15 +946,20 @@ ${app("lunch", "Lunch: a poll that was asked through Requests and decided once A
 <p>The files of a forge, in folders, with previews. A file goes from the browser to the node as its bytes, and the page says how far it is.</p>
 ${app("files", "Files: what the forge keeps, with a way to find a file by name and to upload more.")}
 ${single("files-upload", "A file of two megabytes on its way from the browser's own file picker, with a bar that shows how far it is.")}
+${single("files-deleted", "Deleted: a file that was deleted is kept for thirty days, and its row says how many are left. An editor or an admin can delete it for good before that.")}
 
 <h2 id="machines">Machines</h2>
 <p>A computer is attached to a forge by running Molten's program on it with a command that the page shows once. An admin admits it, and its folder is then a workspace to run commands and read and write files in. What an agent asks to run waits for a person's yes to exactly that command.</p>
-${single("machine-command", "Attaching a machine: the page shows the command to run on it. The command holds a key, so it is covered here.")}
+${single("machine-command", "Attaching a machine: the page shows the command to run on it. The command holds a short code that the program trades for its key once, within ten minutes. It is covered here all the same.")}
 ${app("machines", "Machines with one computer attached and live: a command an agent asked for waits for a yes or a no, and the log shows a command Ada ran with what it wrote. The line about the computer and the path of its folder are covered.")}
 
 <h2 id="automations">Automations</h2>
 <p>An automation has the agent do something, or makes one move in an app, at a time or on a schedule, as whoever set it up.</p>
 ${app("automations", "An automation that came due and fired by itself: its move added a chore, and the outcome is in its history.")}
+
+<p>An automation that would reach the whole forge waits for an admin. Where the forge has Requests, the admins are asked in their inbox to approve exactly that one move, and the automation runs once one of them does.</p>
+${single("approval-move", "Ada's inbox with the approval that Cy's automation asked for, above a question that she answers in one press.", true)}
+${single("approval-open", "The same ask opened in Requests: the move it would make is shown exactly, beside Approve and Decline.")}
 
 <h2 id="triage">Triage</h2>
 <p>Triage asks a short typed question about each message, <em>does somebody have to do something about this?</em>, and sorts the message by the answer and by how sure it is. Below your cut-off, it is your call.</p>
@@ -876,6 +970,7 @@ ${app("tasks", "Tasks: a board of to do, doing and done, with whose each task is
 ${app("notes", "Notes: a note written in Markdown, drawn with its ticks and its table. Editors and admins put a deleted note back.")}
 ${app("polls", "Polls: a question with bars that are as long as the picks are many, and who picked what. Whoever asked can open a closed poll again.")}
 ${app("chores", "Chores, the app the agent built at the start, with what Ada, the agent and the automations added. Editors reword a chore, and put back one that was taken off the list.")}
+${single("chore-plan", "Chores from the catalog: a chore with a day it is due, that comes back every week, with Ada and Cy taking turns.")}
 
 <h2 id="secrets">Secrets and Notify</h2>
 <p>An app that calls a service outside names the key it needs and never holds it. An admin sets the key under Manage, with the one address it may be sent to, and the screen never shows it again. <strong>Notify</strong> is the demo: it sends a note through ntfy with such a key.</p>

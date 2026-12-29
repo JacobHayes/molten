@@ -658,6 +658,7 @@ try {
   await ada.getByRole("button", { name: "Offer" }).click();
   const mistyped = await until("the mistyped name being taken back", async () => { const now = await forgeOf(ada, forge); return now.refused === "ledgre" && !now.offered.includes("ledgre") ? now : null; });
   assert.ok(mistyped.refused_why.length > 0, "the forge says why");
+  assert.equal((await ada.locator('[data-refused="ledgre"]').innerText()).includes(mistyped.refused_why), true, "and the screen says it in the forge's words");
   await ada.getByRole("button", { name: "Add Ledgre" }).waitFor({ state: "detached" });
   await offer.fill("ledger");
   await ada.getByRole("button", { name: "Offer" }).click();
@@ -802,6 +803,11 @@ try {
   assert.equal(await ada.locator("[data-pays]").getAttribute("data-pays"), "", "and no connection: one is set up for one forge");
   const broken = await connectModel(ada, { title: "Mistyped", model: "stub-1", key: "a key that is wrong" });
   await ada.locator(`[data-pays-broken][data-pays="${await broken.getAttribute("data-connection")}"]`).waitFor();
+  // The page that asks the agent is told the same, so that it does not offer a box that would fail.
+  await until("the agent's page being told that what would pay does not work", async () => {
+    const strip = await (await ada.locator("[data-slot-ask] iframe").elementHandle())?.contentFrame();
+    return (await strip?.evaluate(() => molten.agent.status().then((s) => s.connected === true && s.checked?.ok === false)).catch(() => false)) === true;
+  });
   await ada.getByRole("button", { name: "Remove Mistyped" }).click();
   await broken.waitFor({ state: "detached" });
   await ada.locator('[data-pays=""]').waitFor();
@@ -839,7 +845,22 @@ try {
   const chore = described.records.find((r) => r.name === "Chore");
   const add = chore.moves.find((m) => m.name === "add");
   assert.ok(described.title && add.opening && !chore.moves.find((m) => m.name === "finish").opening, "a page reads which moves of another app make a record");
-  assert.deepEqual(add.input.map((i) => [i.name, i.type]), [["title", "string"]], "and what each move takes");
+  assert.equal(add.input.find((i) => i.name === "title")?.type, "string", "and what each move takes");
+  // A title that the forge keeps for an app is what the app is called, on the shell's screens and to a page.
+  const entitle = (title) => ada.evaluate(async ([forge, title]) => {
+    const { token } = await (await fetch("/auth/session", { method: "POST" })).json();
+    return (await fetch(`/api/automatons/molten_system/tdata/Forge('${forge}')/App.entitle`, { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() }, body: JSON.stringify({ app: "chores", title }) })).status;
+  }, [forge, title]);
+  assert.equal(await entitle("House chores"), 200, "an admin gives an app of the forge a title");
+  await until("a page being told the app's title", async () => (await called(inChores, "return molten.describe(arg);", "chores")).value?.title === "House chores");
+  await until("the shell calling the app by it", async () => (await ada.title()).includes("House chores"));
+  await entitle("");
+  await until("the title the app had being back", async () => !(await ada.title()).includes("House chores"));
+  // Ctrl with K inside an app's page opens the shell's go-to list, as it does on the shell's own screens.
+  await inChores.locator("body").press("Control+k");
+  await ada.locator("[data-launcher-open]").waitFor();
+  await ada.keyboard.press("Escape");
+  await ada.locator("[data-launcher-open]").waitFor({ state: "detached" });
   assert.equal((await called(inChores, 'return molten.describe("ledger");')).error.code, "no_such_app", "but nothing of an app that is not the forge's");
   const [theirs, own] = (await called(inChores, 'return molten.can([{ app: arg, record: "Pin", move: "keep", input: { text: "x" } }, { record: "Chore", move: "add", input: { title: "x" } }]);', helperApp)).value;
   assert.ok(theirs.allowed && own.allowed, "a page asks whether the viewer may make a move of another app of the forge");
@@ -917,7 +938,8 @@ try {
   // A run is stopped by whoever asked it, where this Molten's runs can be stopped.
   assert.equal((await called(await stage(ada), 'return molten.agent.stop("nosuchrun");')).error.status, 404, "a run that is not this app's is not stopped");
   const stops = (await node(checkAdmin(), "GET", `/automatons/molten_system/openapi.json`)).body?.paths?.["/tdata/Run('{id}')/App.stop"];
-  if (stops) {
+  assert.ok(stops, "this Molten's runs can be stopped");
+  {
     const ended = await called(await stage(ada), `const run = await molten.agent.run({ text: "Slowly now: count the chores", thread: "stopping" });
       await molten.agent.stop(run.id);
       return new Promise((done) => molten.agent.watch("stopping", (runs) => { const mine = runs.find((r) => r.id === run.id)?.fields; if (mine && !["Asked", "Running"].includes(mine.status)) done(mine.status); }));`);

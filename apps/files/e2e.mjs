@@ -733,11 +733,6 @@ try {
 
   // ---- What the shell hands over of a drop, where it takes drops: files with the folders they came in
   const dropper = await browser.newContext({ viewport: { width: 1180, height: 820 } });
-  // The shell's side of `molten.onDrop` stands in here: the page's own handler is what is asked.
-  await dropper.addInitScript(() => {
-    let held;
-    Object.defineProperty(window, "molten", { configurable: true, get: () => held, set: (made) => { held = made; if (!window.parent || window.parent === window) return; made.onDrop = (handler) => { window.dropped = handler; }; } });
-  });
   const eli = await dropper.newPage();
   eli.setDefaultTimeout(20_000);
   await eli.goto(await up.inviteLink("editor"));
@@ -746,7 +741,28 @@ try {
   await eli.locator(".person", { hasText: "Eli (you)" }).waitFor();
   await openFiles(eli);
   const handed = { "Camp/list.txt": "tent\n", "Camp/maps/north.bin": [...randomBytes(5000)], "loose.txt": "by itself\n" };
-  await (await frame(eli)).evaluate((files) => window.dropped(Object.entries(files).map(([path, said]) => ({ file: new File([typeof said === "string" ? said : new Uint8Array(said)], path.split("/").at(-1)), path: path.split("/").slice(0, -1) }))), handed);
+  // A real drag from the computer: it comes in over the shell's bar, goes on over the page, and is dropped there,
+  // on the sheet that the shell laid over the frame.
+  const dropDir = mkdtempSync(join(tmpdir(), "molten-files-drop-"));
+  try {
+    for (const [path, said] of Object.entries(handed)) {
+      mkdirSync(join(dropDir, path, ".."), { recursive: true });
+      writeFileSync(join(dropDir, path), typeof said === "string" ? said : Buffer.from(said));
+    }
+    const line = await dropper.newCDPSession(eli);
+    const box = await eli.locator("main.stage iframe").boundingBox();
+    const [x, y] = [Math.round(box.x + box.width / 2), Math.round(box.y + box.height / 2)];
+    const files = [join(dropDir, "Camp"), join(dropDir, "loose.txt")];
+    const drag = (type, at = { x, y }) => line.send("Input.dispatchDragEvent", { type, ...at, data: { items: [], files, dragOperationsMask: 1 } });
+    await drag("dragEnter", { x, y: 10 });
+    await eli.locator("[data-drop-sheet]").waitFor({ state: "attached" });
+    await drag("dragOver");
+    await drag("drop");
+    await eli.locator("[data-drop-sheet]").waitFor({ state: "detached" });
+  } catch (error) {
+    rmSync(dropDir, { recursive: true, force: true });
+    throw error;
+  }
   await row(eli, "loose.txt").waitFor();
   await folder(eli, "Camp").locator(".open").click();
   await row(eli, "list.txt").waitFor();
@@ -755,8 +771,13 @@ try {
   const north = (await named("north.bin"))[0];
   assert.equal(sha(await kept(north.id)), sha(Buffer.from(handed["Camp/maps/north.bin"])), "a file the shell hands over from a dropped folder is kept as it was");
   assert.deepEqual((await all("Folder")).filter((r) => r.id === north.fields.folder).map((r) => r.fields.name), ["maps"]);
+  // One drop is taken once, though the shell and the page could both hear it.
+  await new Promise((done) => setTimeout(done, 1500));
+  for (const name of ["loose.txt", "list.txt", "north.bin"]) assert.equal((await named(name)).filter((r) => r.fields.status !== "Trashed" && r.fields.status !== "Gone").length, 1, `${name} was added once`);
+  assert.equal((await all("Folder")).filter((r) => r.fields.name === "Camp" && r.fields.status !== "Dropped").length, 1, "and its folder once");
+  rmSync(dropDir, { recursive: true, force: true });
   await dropper.close();
-  step("files and folders that the shell hands over from a drop land with their folders");
+  step("files and folders dropped from the computer over the page land with their folders, once");
 
   // ---- A phone, in the dark
   const phone = await browserOf(await up.deviceLink(up.ada), { viewport: { width: 390, height: 780 }, colorScheme: "dark", hasTouch: true, isMobile: true });

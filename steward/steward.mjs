@@ -260,7 +260,12 @@ export async function startSteward({ node, system, token, templates: folder, aba
   async function prepare() {
     const running = new Map((await must("the node's automatons were not read", "GET", "/status")).body.automatons.map((a) => [a.name, a]));
     const held = new Map((await every("App")).filter((a) => a.fields.status === "Bound").map((a) => [a.id, a.fields]));
-    for (const t of [...templates.values()]) {
+    // A template that builds on another (Lunch on Requests) can only come after it, so one that is refused is
+    // tried again once the others are there, for as long as that gets any further.
+    let waiting = [...templates.values()];
+    for (let last = false; waiting.length > 0; ) {
+     const again = [];
+     for (const t of waiting) {
       try {
         // A forge's own app of this name came first. It is the forge's, and no template.
         if (held.has(t.name)) throw new Error(`${t.name} is an app of the forge ${held.get(t.name).forge}`);
@@ -283,9 +288,13 @@ export async function startSteward({ node, system, token, templates: folder, aba
           await must("it was not listed", "POST", `${one("Template", t.name)}/App.list`, { title: t.title, summary: t.summary, wide: t.wide, fills, agent: t.agent });
         }
       } catch (error) {
+        if (!last) { again.push(t); continue; }
         templates.delete(t.name);
         log(`the template ${t.name} is not offered: ${error.message}`);
       }
+     }
+     last = again.length === waiting.length;
+     waiting = again;
     }
   }
 

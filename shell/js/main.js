@@ -75,6 +75,11 @@ function h(tag, props, ...kids) {
 const worded = (name) => name.replace(/[-_]+/g, " ").replace(/^./, (c) => c.toUpperCase());
 /** What an app is called. A forge's copy of a template is named `<template>_<forge id>`, and is called as the template is. */
 function titled(name) {
+  // A title an agent gave the app in its forge comes first.
+  for (const forge of state.forges) {
+    const given = forge.fields.titles?.[name];
+    if (typeof given === "string" && given) return given;
+  }
   for (const forge of state.forges) {
     if (!name.endsWith(`_${forge.id}`)) continue;
     const template = name.slice(0, -forge.id.length - 1);
@@ -427,8 +432,9 @@ function frameContext(forge, app, kind, page) {
       if (settings) return go(at(now, SETTINGS));
       if (manage) {
         if (!isAdmin(now)) throw { status: 403, code: "not_allowed", why: "Only an admin manages a forge." };
+        // A part of Manage has an address of its own. A smaller piece of one is brought into view on the whole screen.
+        if (section && Object.hasOwn(MANAGING, section)) return go(at(now, `${MANAGE}/${section}`));
         go(at(now, MANAGE));
-        // The part that was asked for is brought into view once the screen is there.
         if (section) seekPart(section);
         return;
       }
@@ -1097,13 +1103,13 @@ function forgeName(forge) {
 }
 
 function appsOf(forge) {
-  const { apps, offered, adding, refused, wide = [], used = {} } = forge.fields;
+  const { apps, offered, adding, refused, refused_why: why, wide = [], used = {} } = forge.fields;
   const trusted = apps.filter((app) => wide.includes(app) || hasAgent(app, forge));
   return h("section", { "data-manage": "apps", "data-keep": "apps" }, h("h3", null, "Apps"),
     apps.length + offered.length === 0 && h("p", { class: "quiet" }, "There is none yet. Install one, or ask an agent to build one: it lands here by itself."),
     adding && h("p", { class: "quiet" }, `Adding ${titled(adding)}…`),
-    // Where the node says why in its own words, they are shown. Before it did, there was one reason.
-    refused && h("p", { class: "error" }, /\s/.test(refused) ? refused : `${titled(refused)} belongs to another forge.`),
+    // The node says why in its own words.
+    refused && h("p", { class: "error", "data-refused": refused }, `${titled(refused)} was not added. ${why || "It belongs to another forge."}`),
     trusted.length > 0 && h("p", { class: "hint" }, "An agent that acts forge-wide may use and change every app here, and build new ones, as whoever asks it."),
     h("ul", null,
       apps.map((app) => h("li", { class: "stack", "data-app-row": app, "data-wide": wide.includes(app) },
@@ -1394,6 +1400,11 @@ addEventListener("keydown", (event) => {
   if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== "k") return;
   if (!state.loaded || !currentForge(route())) return;
   event.preventDefault();
+  if (launcher.el) shutLauncher(); else openLauncher();
+});
+// The same keys pressed inside an app's page, which its bridge passes on.
+addEventListener("molten-go-to", () => {
+  if (!state.loaded || !currentForge(route())) return;
   if (launcher.el) shutLauncher(); else openLauncher();
 });
 addEventListener("hashchange", () => { launcher.back = null; shutLauncher(); });

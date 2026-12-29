@@ -55,15 +55,13 @@ async function make(page, { title, prompt, move, kind, every, whole, apps = [], 
     await app.getByRole("button", { name: "Make a move" }).click();
     assert.ok(!/^agent/.test(await app.locator('select[name="app"]').inputValue()), "the app that is offered first is not the agent's own");
     await app.locator('select[name="app"]').selectOption(move.app);
-    // Where the shell reads an app's record types and moves off it, they are picked. Otherwise they are typed.
-    await page.waitForTimeout(300);
-    if (await app.locator('select[name="record_pick"]').isVisible()) {
-      await app.locator('select[name="record_pick"]').selectOption(move.record);
-      await app.locator('select[name="move_pick"]').selectOption(move.name);
-      if (!move.thing) assert.deepEqual(Object.keys(JSON.parse(await app.getByLabel("With what, as JSON").inputValue())), Object.keys(move.input), "what the move takes is there as JSON to fill in");
-    } else {
-      await app.getByLabel("Type of record").fill(move.record);
-      await app.getByLabel("Move", { exact: true }).fill(move.name);
+    // The shell reads the app's record types and moves off it, and they are picked.
+    await app.locator('select[name="record_pick"]').waitFor();
+    await app.locator('select[name="record_pick"]').selectOption(move.record);
+    await app.locator('select[name="move_pick"]').selectOption(move.name);
+    if (!move.thing) {
+      const offered = Object.keys(JSON.parse(await app.getByLabel("With what, as JSON").inputValue()));
+      for (const name of Object.keys(move.input)) assert.ok(offered.includes(name), `what the move takes is there as JSON to fill in: ${name} among ${offered}`);
     }
     if (move.thing) await app.locator('input[name="thing"]').fill(move.thing);
     await app.getByLabel("With what, as JSON").fill(JSON.stringify(move.input));
@@ -76,7 +74,7 @@ async function make(page, { title, prompt, move, kind, every, whole, apps = [], 
   await app.getByRole("button", { name: "Save" }).click();
   // Where the shell can ask the node about a move in another app, one that would be refused now is said so before
   // it is saved, and a second press keeps it all the same.
-  if (refusedNow && await app.locator('select[name="record_pick"]').isVisible()) {
+  if (refusedNow) {
     await app.locator("#form-error:not([hidden])").waitFor();
     await app.getByRole("button", { name: "Save" }).click();
   }

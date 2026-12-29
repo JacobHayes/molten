@@ -139,6 +139,7 @@ try {
   const command = await shown(ada);
   const { fetchLine, address, code } = parts(command);
   assert.notEqual(code, parts(lost).code, "a new command is another");
+  assert.ok(!holdsKey(code), "the shell gives a code, so the command holds no key");
   // Whoever finds the lost command has a key that is good for nothing.
   const lostKey = await keyOf(parts(lost).code);
   await until("the old key taken back", async () => (await takes(lostKey)) === 401);

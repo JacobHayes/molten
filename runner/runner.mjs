@@ -51,9 +51,9 @@ const MAKES = new Set(["construct_app", "replicate_app"]);
  */
 const ABOUT_APPS = {
   requests: (app) => `\`${app}\` is this forge's Requests app. What an app asks of people (an approval, a vote, an answer) it asks through it, by that name, as "Asking people something from an app" shows.`,
-  automations: (app, now) => `\`${app}\` is this forge's Automations app. What should happen at a time or on a schedule is an Automation record in it, as "Something that happens by itself" shows. The next time it is each hour in UTC, as a time in milliseconds: ${hours(now)}.`,
-  files: (app) => `In \`${app}\` a small text file is a File record with its whole text in \`text\`: File.write { name, folder, kind, text } makes one under a new id, and File.rewrite { text } changes what it says.`,
-  machines: (app) => `In \`${app}\` a Job you ask for (exec, read, write) comes back \`Waiting\` until a person approves it. Give each a \`reason\`, one sentence on what it is for, which they read beside Approve. Say that it waits, and read the job again once they have answered: do not ask again. A job that comes back \`Denied\` has the person's words in \`note\`. Its \`workspace\` is the id of a Workspace record that is Open, on a Host that is Live.`,
+  automations: (app) => `\`${app}\` is this forge's Automations app. What should happen at a time or on a schedule is an Automation record in it: \`use_app\` with thing \`Automation\`, move \`schedule\` and a new id. Its input is { title, text, apps, every: "day" | "week" | "once", at: "09:00" (for once also "2027-03-01T17:30"), days: ["mon", "thu"] for a week, zone }, where \`text\` is what the forge's agent is asked each time and \`apps\` the apps it is held to (\`[]\` is the whole forge, which waits for an admin's yes); or, to make a move each time in place of asking the agent, { title, text: "", apps: [], every, at, zone, app, record, move_name, thing, input } with \`input\` as a JSON text and \`thing\` the record's id or "" for a new one. \`zone\` is the person's time zone as you were told it; with none known give \`offset\`, the minutes their clock is ahead of UTC.`,
+  files: (app) => `In \`${app}\` a small text file is a File record with its whole text in \`text\`: File.write { name, folder, kind, text } makes one under a new id, and File.rewrite { text } changes what it says. File.trash keeps a file thirty days (File.restore brings it back); File.purge, an editor's or an admin's, deletes it for good, and a file that is \`Gone\` has nothing left to read.`,
+  machines: (app) => `In \`${app}\` a Job you ask for (exec, read, write) comes back \`Waiting\` until a person approves it. Give each a \`reason\`, one sentence on what it is for, which they read beside Approve. Say that it waits, and read the job again once they have answered: do not ask again. A job that comes back \`Denied\` has the person's words in \`note\`. Where a job from before with exactly the same ask has \`standing\` true, a person allowed it for good: make \`again\` on that job and it runs without waiting. Its \`workspace\` is the id of a Workspace record that is Open, on a Host that is Live.`,
 };
 /** What an agent that builds is told where the forge lacks an app of the catalog that the guide sends it to. */
 const WITHOUT_APPS = {
@@ -62,12 +62,9 @@ const WITHOUT_APPS = {
 };
 const copyOf = (template) => (app) => app === template || app.startsWith(`${template}_`);
 export const aboutApps = (apps, now = Date.now(), builds = false) => [
-  ...[...apps].flatMap((app) => Object.entries(ABOUT_APPS).filter(([template]) => copyOf(template)(app)).map(([, say]) => say(app, now))),
+  ...[...apps].flatMap((app) => Object.entries(ABOUT_APPS).filter(([template]) => copyOf(template)(app)).map(([, say]) => say(app))),
   ...(builds ? Object.entries(WITHOUT_APPS).filter(([template]) => ![...apps].some(copyOf(template))).map(([, say]) => say) : []),
 ].join("\n");
-
-/** The coming 24 full hours, each with its time in milliseconds: a model has no clock and adds long numbers badly. */
-const hours = (now) => Array.from({ length: 24 }, (_, i) => (Math.floor(now / 3_600_000) + 1 + i) * 3_600_000).map((t) => `${new Date(t).toISOString().slice(11, 16)} ${t}`).join(", ");
 
 /** What time it is, for a model that has no clock. */
 const clock = (now = Date.now()) => `It is ${new Date(now).toISOString().slice(0, 16).replace("T", " ")} UTC now, a ${["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][new Date(now).getUTCDay()]}.`;

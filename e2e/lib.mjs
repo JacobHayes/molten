@@ -238,8 +238,16 @@ export async function forgeAgent(page, name) {
 export async function invite(admin, role) {
   await open(admin, "manage");
   await admin.getByLabel("They come in as").selectOption(role);
+  // A link from before may still be shown: the new one is the one that is not it.
+  const shown = admin.locator('[data-manage="invites"] .link input');
+  const before = (await shown.count()) > 0 ? await shown.inputValue() : "";
   await admin.getByRole("button", { name: "Make a link" }).click();
-  return admin.locator('[data-manage="invites"] .link input').inputValue();
+  for (const end = Date.now() + 15_000; ;) {
+    const now = (await shown.count()) > 0 ? await shown.inputValue().catch(() => "") : "";
+    if (now && now !== before) return now;
+    if (Date.now() > end) throw new Error("no new invite link was shown");
+    await new Promise((done) => setTimeout(done, 50));
+  }
 }
 
 /** Set up a model by API in the settings that are open, as a person does, and wait until the runner tried it. */

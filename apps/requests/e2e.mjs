@@ -308,6 +308,30 @@ try {
   await stage(ada).locator('#detail-view[data-automation="Tidy up"][data-status="Active"]').waitFor();
   step("an approval of one exact move is shown to the admins it is asked of and to nobody less, and the app that asked makes the move once it is given");
 
+  // ---- The same from the Automations page itself, which asks through the shell (`molten.requests.raise`)
+  await bo.goto("about:blank");
+  await bo.goto(`${HOME}/${up.automations}`);
+  await stage(bo).getByRole("button", { name: "New automation" }).click();
+  await stage(bo).getByLabel("What to call it").fill("Spring clean");
+  await stage(bo).getByLabel("What the agent is asked").fill("Look over every app");
+  await stage(bo).getByRole("checkbox", { name: /whole forge/ }).check();
+  await stage(bo).getByRole("button", { name: "Save" }).click();
+  await stage(bo).locator('#detail-view[data-automation="Spring clean"][data-status="Waiting"]').waitFor();
+  const clean = await until("the page noting where it asked", async () => {
+    const row = (await up.ask(up.person(up.ada), "GET", "tdata/Automation?$top=50", undefined, up.automations)).rows.find((r) => r.fields.title === "Spring clean");
+    return row?.fields.asked ? row : null;
+  });
+  const asked = (await up.read(up.person(up.ada), "Request", clean.fields.asked, up.requests)).fields;
+  assert.equal(asked.asker, "p-bo", "the ask the page raised is made as whoever saved the automation");
+  assert.deepEqual([asked.role, asked.on_id, asked.on_move], ["admin", clean.id, "decided"], "of the forge's admins, about that automation");
+  await inbox(ada);
+  const cleanYes = stage(ada).locator(`#waiting [data-request="${clean.fields.asked}"]`);
+  await cleanYes.waitFor();
+  await cleanYes.getByRole("button", { name: "Approve" }).click();
+  await stage(bo).locator('#detail-view[data-automation="Spring clean"][data-status="Active"]').waitFor();
+  assert.equal((await up.read(up.person(up.ada), "Automation", clean.id, up.automations)).fields.approved_via, clean.fields.asked, "the yes that the courier carried is the one the automation runs on");
+  step("an automation for the whole forge that is saved on its page asks the admins through the shell, and runs once one of them approves in their inbox");
+
   // ---- How it looks, where pictures are wanted
   if (shots) {
     await ask(ada, { title: "What should the cat be called?", kind: "Words", who: ["Bo", "Cy"], rule: "Everyone answering", within: "A day" });

@@ -321,7 +321,7 @@ function mountOnce(container, host, ctx, { page, title, onResize, onGone, onLeft
     };
   };
   const near = () => { if ([...drops].some((one) => one.iframe === iframe)) cover(); };
-  const transport = host.serve({ ...ctx, page, follow: { ...ctx.follow, drop }, extra: { ...ctx.extra, ...embeds?.calls, "drop.near": near, resize: ({ height }) => onResize?.(heightOf(height, mayVanish)) } });
+  const transport = host.serve({ ...ctx, page, follow: { ...ctx.follow, drop }, extra: { ...ctx.extra, ...embeds?.calls, "drop.near": near, "drop.done": () => uncover(), "go-to": () => { dispatchEvent(new CustomEvent("molten-go-to")); }, resize: ({ height }) => onResize?.(heightOf(height, mayVanish)) } });
   transport.onEvent((event) => iframe.contentWindow?.postMessage({ molten: 1, event }, "*"));
 
   const frame = { iframe, transport, pass: MoltenBridge.randomId(), entered: false };

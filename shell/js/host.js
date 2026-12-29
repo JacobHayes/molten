@@ -224,7 +224,10 @@ export class Host {
         if (kept && kept.fields.owner !== me) return { ...base, connected: null, payer: kept.fields.owner, title: null, mine: false, running: true };
         const [connections, service] = await Promise.all([this.#list(SYSTEM, "Connection", { top: 500 }), this.request(SYSTEM, "GET", at("Service", "runner")).catch(() => null)]);
         const pays = connectionFor(connections, forge, me);
-        return { ...base, connected: !!pays, payer: me, title: pays?.fields.title ?? null, mine: pays?.fields.owner === me, running: !!service?.fields?.sealing_key };
+        // What the last try of the paying connection found, so a page can say that it does not answer.
+        let checked = null;
+        try { const read = JSON.parse(pays?.fields.checked || "null"); if (read && typeof read === "object") checked = { ok: read.ok === true, model: typeof read.model === "string" ? read.model : null }; } catch { /* not checked yet */ }
+        return { ...base, connected: !!pays, payer: me, title: pays?.fields.title ?? null, mine: pays?.fields.owner === me, running: !!service?.fields?.sealing_key, checked };
       };
       // Whether a run would find a model, said now and again whenever a connection, the forge or the runner
       // changes: a connection that is made, lent or picked counts the moment it is.

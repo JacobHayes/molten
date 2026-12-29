@@ -237,7 +237,7 @@ Asking people something from an app:
   }
 
   @temper.action
-  pub fn asked(mut self) {          // Requests took it. `not_asked` is the same, for when it did not
+  pub fn asked(mut self) {          // Requests took it. `not_asked(mut self, why: String)` is for when it did not: keep `why` and show it
       self.status = BillStatus.Waiting
   }
 
@@ -259,21 +259,19 @@ Asking people something from an app:
   ```
 
 - `kind` is `approve` (the outcome is `Approve` or `Decline`, and `about` says exactly what is approved), `yes_no` (`Yes` or `No`), `pick` (one of 2 to 8 `choices`) or `text` (their words). `rule` is `first`, `count` (with `need`), `majority` or `everyone`. `voters` is who is asked, or `Set()` for anyone in the forge. A move does not know who that is, so the page gives it, as an array of ids: `{ payee, amount, voters: Object.keys(me.people).filter((id) => id !== me.viewer.id) }` asks everybody else. `within` is seconds until it lapses to `fallback`, or 0 for no end. The request has the id it was sent with, here the bill's own.
-- `raise` refuses what does not fit and the app hears only `not_asked`, so check first in your own move, with a `fail` that says which: `title` 1 to 120 characters, each choice 1 to 60, `body` up to 2000, `about` up to 4000 (not empty for `approve`), `fallback` empty or one of the choices (any words for `text`), named `voters` for `majority` and `everyone`, `need` from 1 to their number for `count`, `within` up to 2592000.
+- `raise` refuses what does not fit and the app hears `not_asked` (with the reason, if it declares `why: String`), so check first in your own move, with a `fail` that says which: `title` 1 to 120 characters, each choice 1 to 60, `body` up to 2000, `about` up to 4000 (not empty for `approve`), `fallback` empty or one of the choices (any words for `text`), named `voters` for `majority` and `everyone`, `need` from 1 to their number for `count`, `within` up to 2592000.
 - `status` is `Settled`, `Lapsed` or `Withdrawn`; a hearing move that also declares `reason: Option<String>` is told why an ask lapsed, where Requests says (`time` or `unreachable`). `decided` is the only way a bill is approved: the app has no `approve` move and its page no such button, because people answer in Requests. The page shows where each record stands and links to its ask, `molten.navigate({ app: "requests_<forge id>", at: <the request's id> })`. Requests links back with `at` set to `on_id`, so show that record when `me.at` or `molten.onAt` names it.
 
 Something that happens by itself, at a time or again and again:
 
-- Give the app a plain move, and make an Automation record in the forge's Automations app (`automations_<forge id>`) that makes it, so that people see it there and can pause or change it. `use_app` with thing `Automation`, move `create`, a new id, and all of this as input:
+- Give the app a plain move, and make an Automation record in the forge's Automations app (`automations_<forge id>`) that makes it, so that people see it there and can pause or change it. `use_app` with thing `Automation`, move `schedule`, a new id, and this as input:
 
   ```json
-  { "title": "Water the plants", "does": "make_move", "app": "chores", "record": "Chore", "move_name": "add", "thing": "",
-    "input": "{\"title\":\"Water the plants\"}", "apps": ["chores"], "text": "",
-    "plan": "{\"kind\":\"daily\",\"time\":\"08:00\"}", "zone": "UTC", "first": <the next 08:00 UTC in milliseconds>, "cycle": [86400000], "wall": true,
-    "s1_at": 0, "s1_by": 0, "s2_at": 0, "s2_by": 0 }
+  { "title": "Water the plants", "text": "", "apps": [], "every": "day", "at": "08:00", "zone": "Europe/Berlin",
+    "app": "chores", "record": "Chore", "move_name": "add", "thing": "", "input": "{\"title\":\"Water the plants\"}" }
   ```
 
-  `thing` is the id of the record to move, or empty for a new record each time. `first` is the time of its first run in milliseconds since 1970: take it from the hours you were given with the Automations app. `cycle` is the gaps from one run to the next in milliseconds: `[]` runs once, `[86400000]` every day. `plan` is the same schedule as the Automations page shows it: `{"kind":"daily","time":"08:00"}`, `{"kind":"weekly","time":"08:00","days":[1,3,5]}` (0 is Sunday), `{"kind":"every","n":2,"unit":"hours","start":<first>}` or `{"kind":"once","start":<first>}`; `wall` is true for the first two. `zone` is the time zone the time is meant in: the person's if you know it, otherwise `UTC`, and then tell them it runs at that hour UTC. The move is made as the person you work for, so their role has to be let make it. For `"does": "prompt"`, `text` is what the forge's agent is asked each time and `apps` the apps it may touch.
+  `every` is `day`, `week` (with `days`, `["mon", "thu"]`) or `once` (`at` may then be `"2027-03-01T17:30"`). `zone` is the person's time zone as you were told it, or give `offset`, the minutes their clock is ahead of UTC. `thing` is the id of the record to move, or empty for a new record each time. The move is made as the person you work for, so their role has to be let make it. To have the forge's agent asked each time instead, leave out `app` to `input` and give `text` (what it is asked) and `apps` (the apps it is held to; `[]` is the whole forge, which waits for an admin's yes). `reschedule` on the record changes it, with the same input.
 
 An app that calls an outside service:
 

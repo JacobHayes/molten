@@ -498,11 +498,8 @@ try {
   await box.fill("");
   // A run that is going can be stopped where the shell has a way to, and the next question is then asked.
   const going = stage(ada).locator(".turn", { hasText: "Show me everything, very slowly" });
-  const canStop = await (await frameOf(ada, "main.stage > div > iframe")).evaluate(() => typeof molten.agent.stop === "function");
-  if (canStop) {
-    await going.locator("[data-stop]").click();
-    await going.and(stage(ada).locator("[data-stopped]")).waitFor();
-  } else assert.equal(await going.locator("[data-stop]").count(), 0, "no way to stop is offered where there is none");
+  await going.locator("[data-stop]").click();
+  await going.and(stage(ada).locator("[data-stopped]")).waitFor();
   const after = stage(ada).locator(".turn", { hasText: "Who pays, afterwards?" });
   await after.and(stage(ada).locator('[data-status="Done"]')).waitFor({ timeout: 40_000 });
   assert.equal(await stage(ada).locator(".held").count(), 0);

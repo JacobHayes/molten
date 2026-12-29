@@ -276,6 +276,11 @@ try {
   };
   await until("a new note is there after a reload", () => has(ada, "A first line."));
   if (!(await text(ada).isVisible())) await stage(ada).getByRole("button", { name: "Edit" }).click();
+  // Much more at once, as from a paste, and a reload before it was saved: the tab kept all of it.
+  await text(ada).fill(`${much} Pasted whole.`);
+  await ada.reload();
+  await until("a long paste that was not saved yet is there after a reload", () => has(ada, "The very end of it. Pasted whole."));
+  if (!(await text(ada).isVisible())) await stage(ada).getByRole("button", { name: "Edit" }).click();
   await text(ada).fill(much);
   await noteRow(cy, "Long one").getByRole("button").click();
   await read(cy).getByText("The very end of it.").waitFor();
@@ -388,6 +393,22 @@ try {
   await chore(cy, "Feed the cat").waitFor();
   for (const template of ["palette", "notify"]) await openApp(bo, template);
   step("a chore that is off the list is put back from the list of them, and Palette and Notify open from the catalog too");
+
+  // Their ways into the shell's own screens land on the part of Manage they name.
+  await openApp(ada, "palette");
+  await stage(ada).getByLabel("What it is called").fill("Harbour");
+  await stage(ada).getByLabel("Accent").fill("#0a7a5a");
+  await stage(ada).getByRole("button", { name: "Keep it" }).click();
+  await stage(ada).getByRole("button", { name: "Pick the forge's" }).click();
+  await ada.locator('main[data-screen="manage"][data-section="look"] [data-manage="look"]').waitFor();
+  assert.ok(new URL(ada.url()).hash.endsWith("/-/manage/look"), "Palette's button for the forge's theme is the address of Manage, Look");
+  await openApp(ada, "notify");
+  // The line that leads to Secrets is shown once a note did not get through, and no note is sent to the real service here.
+  await stage(ada).locator("#key").evaluate((line) => { line.hidden = false; });
+  await stage(ada).getByRole("button", { name: "Go to Secrets" }).click();
+  await ada.locator('main[data-screen="manage"][data-section="secrets"] [data-manage="secrets"]').waitFor();
+  assert.ok(new URL(ada.url()).hash.endsWith("/-/manage/secrets"), "Notify's button is the address of Manage, Secrets");
+  step("Palette and Notify send an admin to the part of Manage they are about");
 
   // ---- The look: every page is drawn from the theme's names, in the light and in the dark
   const storage = await ada.context().storageState();

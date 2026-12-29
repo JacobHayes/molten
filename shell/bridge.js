@@ -524,10 +524,12 @@
         transport.call("follow", { what: "drop", sub }).catch(() => {});
         // A drag that comes in over this page is the frame's to hear and not the shell's, so the shell is told.
         const near = (event) => { if ([...(event.dataTransfer?.types ?? [])].includes("Files")) transport.call("drop.near", {}).catch(() => {}); };
-        if (typeof addEventListener === "function") addEventListener("dragenter", near, true);
+        // And one that ends in this page, by a drop that the page took itself, leaves nothing over it.
+        const done = () => { transport.call("drop.done", {}).catch(() => {}); };
+        if (typeof addEventListener === "function") { addEventListener("dragenter", near, true); addEventListener("drop", done, true); }
         return () => {
           handlers.delete(sub);
-          if (typeof removeEventListener === "function") removeEventListener("dragenter", near, true);
+          if (typeof removeEventListener === "function") { removeEventListener("dragenter", near, true); removeEventListener("drop", done, true); }
           transport.call("unwatch", { sub }).catch(() => {});
         };
       },
@@ -721,5 +723,11 @@
       onTheme: { value: looks.onTheme, enumerable: true },
     });
     window.molten.ready.then((me) => { if (me.kind === "embed") passScroll(transport); }, () => {});
+    // Ctrl or Cmd with K opens the shell's go-to list from inside a page too.
+    addEventListener("keydown", (event) => {
+      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== "k" || event.defaultPrevented) return;
+      event.preventDefault();
+      transport.call("go-to", {}).catch(() => {});
+    });
   }
 })();

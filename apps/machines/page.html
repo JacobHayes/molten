@@ -115,10 +115,10 @@
         </div>
       </form>
       <div class="stack" id="attached" hidden>
-        <p>Run this on <b id="attached-name"></b>, in a terminal, with Node.js 20 or newer installed (<code>node --version</code> says which). Paste both lines. <span id="attached-how"></span></p>
+        <p>Run this on <b id="attached-name"></b>, in a terminal. It puts one file there, <code>~/.local/bin/molten</code>, and joins with it. <span id="attached-how"></span></p>
         <label>Command<textarea class="snippet" id="command" readonly aria-label="Command to run on the machine"></textarea></label>
         <div class="row"><button type="button" class="primary" id="copy">Copy</button><button type="button" id="shown">Done</button><small id="copied" role="status"></small></div>
-        <p class="quiet" id="service-how">To have the machine come back by itself after that computer restarts, add <code>--service</code> to the end of the last line, or run <code id="service-line"></code> there later. That keeps the program going as a service of that user (Linux with systemd, macOS).</p>
+        <p class="quiet" id="service-how">To have the machine come back by itself after that computer restarts, add <code>--service</code> to the end of the line, or run <code id="service-line"></code> there later. That keeps the program going as a service of that user (Linux with systemd, macOS).</p>
         <p class="note">Every <code>--folder</code> becomes a workspace. A command runs in a shell as the user who started the program and reaches everything that user can: their files, their keys, the network. The folder is where a command starts, not a fence. Use a user or a container that has only what you would hand over.</p>
       </div>
       <p class="quiet" id="no-keys" hidden>This Molten's shell cannot hand out a machine's key yet, so no machine can be attached from here.</p>
@@ -169,10 +169,11 @@
   const MOVES = ["Host.join", "Host.beat", "Host.leave", "Workspace.offer", "Workspace.again", "Workspace.close", "Job.take", "Job.tail", "Job.finish", "Job.fault", "Job.vouch", "Job.rekey"];
   const SHOWN = 40;
   // Where the command that attaches a machine puts its program on that computer.
-  const PROGRAM = "~/.config/molten-machine/molten-machine.mjs";
+  const PROGRAM = "~/.local/bin/molten machine";
   let shownFor = null; // the machine whose command is on the screen
   // Where a machine's program is on its computer: by its own word, or where the command puts it.
-  const programOf = (host) => host?.fields.program || PROGRAM;
+  /** What starts it, as somebody types it there: the `molten` command, or Node with the program's own file. */
+  const programOf = (host) => { const program = host?.fields.program || PROGRAM; return program.endsWith(".mjs") ? `node ${program}` : program; };
 
   const me = await molten.ready;
   const nameOf = (id) => (id === me.viewer.id ? "You" : me.people[id]?.name ?? "Somebody");
@@ -288,8 +289,8 @@
         f.status === "Offered" && h("small", {}, `Lost the command? ${again}.`),
         f.status === "Joined" && h("small", {}, mayAttach ? `Attached by ${byName(f.keeper)}. Admit it if this is the computer you expect. Nothing runs on it before that.` : `Attached by ${byName(f.keeper)}. Waiting for an admin to admit it.`),
         f.status === "Live" && !quiet && h("small", {}, `Heard ${ago(f.seen)}.`),
-        quiet && h("small", {}, `${isDeaf(host) ? "It has not taken up what was asked of it, and was" : "Called live, but"} last heard ${ago(f.seen)}: its computer may be asleep, off or without network. Nothing runs on it until it speaks again. If its program has stopped, start it there with "node ${programOf(host)} run".`),
-        f.status === "Away" && h("small", {}, `Its program is not running, or cannot reach Molten. Last heard ${ago(f.seen)}. Start it there with "node ${programOf(host)} run", or with "service" in place of "run" to have it start by itself from now on. If its key ran out or was taken back, ${again}.`),
+        quiet && h("small", {}, `${isDeaf(host) ? "It has not taken up what was asked of it, and was" : "Called live, but"} last heard ${ago(f.seen)}: its computer may be asleep, off or without network. Nothing runs on it until it speaks again. If its program has stopped, start it there with "${programOf(host)} run".`),
+        f.status === "Away" && h("small", {}, `Its program is not running, or cannot reach Molten. Last heard ${ago(f.seen)}. Start it there with "${programOf(host)} run", or with "service" in place of "run" to have it start by itself from now on. If its key ran out or was taken back, ${again}.`),
         left < ENDING && h("small", { class: "note", dataset: { ending: f.title } }, `${left <= 0 ? "Its key has ended" : `Its key ends ${left < 86_400_000 ? "within a day" : `in ${Math.floor(left / 86_400_000)} ${left < 2 * 86_400_000 ? "day" : "days"}`}, and it stops working then`}. ${mine ? "\"New command\" gives it another" : `${nameOf(f.keeper)} attached it and can give it another with "New command"`}. Its folders and log stay.`),
         folders.length > 0 && h("ul", { class: "folders" }, folders.map((w) => h("li", { dataset: { workspace: w.fields.title } }, h("span", {}, w.fields.title), h("code", { class: "quiet" }, w.fields.path)))),
       ),
@@ -698,9 +699,9 @@
       ? "The code in it works once, within ten minutes: the program trades it for a key of yours, which lasts 30 days and is listed under Settings, where you can take it back. If the code has run out, \"New command\" on the machine's row makes another."
       : "It holds a key: treat it as a password. The key is yours, lasts 30 days, and is listed under Settings, where you can take it back. If you lose the command, \"New command\" on the machine's row makes another.";
     $("attached").dataset.holds = given.code ? "code" : "key";
-    $("service-line").textContent = `node ${PROGRAM} service`;
-    // The program is kept beside what it remembers, not in whatever folder the command is pasted in.
-    $("command").value = `mkdir -p ~/.config/molten-machine && curl -fsSL ${given.origin}/apps/molten/ui/molten-machine.mjs -o ${PROGRAM}\nnode ${PROGRAM} join ${given.origin} ${code} ${folders.map((path) => `--folder ${quote(path)}`).join(" ")}`;
+    $("service-line").textContent = `${PROGRAM} service`;
+    // Fetched from this Molten, so the two are of one version. Where there is no binary for that computer the line runs the program with Node.
+    $("command").value = `curl -fsSL ${given.origin}/apps/molten/ui/install.sh | sh -s -- machine join ${given.origin} ${code} ${folders.map((path) => `--folder ${quote(path)}`).join(" ")}`;
     shownFor = id;
     $("copied").textContent = "";
     // The command takes the form's place until the person is done with it, and comes into sight.

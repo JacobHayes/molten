@@ -14,29 +14,20 @@ Three parts:
 
 ## Attaching one
 
-The computer needs `curl` and somebody who pastes a command into a terminal there. The lines below need Node.js 20 or
-newer as well (`node --version`). The `molten` binary does the same without, with the address and the code from them:
-
-```
-curl -fsSL <address>/apps/molten/ui/install.sh | sh -s -- machine join <address> <code> --folder <path>
-```
-
-That puts `molten` into `~/.local/bin`, from the Molten it joins if that has it for this kind of computer, and else
-from the release of the same version (the newest, if it runs from a checkout), and joins. Wherever this page says
-`node ~/.config/molten-machine/molten-machine.mjs`, it is `molten machine` there. If neither has a binary, the line
-falls back to the file for Node.
+The computer needs `curl` and somebody who pastes a command into a terminal there.
 
 1. An admin opens Machines, types a name under "Attach a machine", and a folder on that computer if they like
    (`~/projects/site`: the program expands `~`; left empty, the folder the command is pasted in is offered), and
-   says yes when the shell asks. The page shows two lines, with a Copy button:
+   says yes when the shell asks. The page shows one line, with a Copy button:
 
    ```
-   mkdir -p ~/.config/molten-machine && curl -fsSL <address>/apps/molten/ui/molten-machine.mjs -o ~/.config/molten-machine/molten-machine.mjs
-   node ~/.config/molten-machine/molten-machine.mjs join <address> <code> --folder <path>
+   curl -fsSL <address>/apps/molten/ui/install.sh | sh -s -- machine join <address> <code> --folder <path>
    ```
 
-   The first fetches the program from Molten and keeps it beside what it remembers, not in whatever folder the
-   command is pasted in. The second starts it. `<code>` is sixteen characters, a dot and the machine's id. It
+   It puts `molten` into `~/.local/bin`, from the Molten it joins if that has it for this kind of computer, and else
+   from the release of the same version (the newest, if it runs from a checkout), and joins. If neither has a binary,
+   the line keeps the program's file in `~/.config/molten-machine` and starts it with the Node.js that is there, 20 or
+   newer. Wherever this page says `molten machine`, it is `node ~/.config/molten-machine/molten-machine.mjs` then. `<code>` is sixteen characters, a dot and the machine's id. It
    works once, within ten minutes: the program trades it for the key at `<address>/auth/redeem`. So the command
    is short and holds no key. (A Molten whose shell gives no codes yet puts the key itself there, as `mm1.…`,
    and the page says so.) The command leaves the screen once its program has started. If the code has run out,
@@ -44,13 +35,13 @@ falls back to the file for Node.
    row: that makes a new key, takes the old one back and keeps the machine, its workspaces and its log.
 2. They run that on the computer, with one `--folder` for each folder to offer. The key is kept in
    `~/.config/molten-machine`, in a file only that user reads, so afterwards
-   `node ~/.config/molten-machine/molten-machine.mjs run` is enough, from any folder. The page shows that line
+   `molten machine run` is enough, from any folder. The page shows that line
    on a machine that is away, with the place the program itself says it is at.
 3. The machine shows up as "Wants in", with the computer's name, its system and the user the program runs as, and
    its folders as workspaces. An admin admits it. Nothing runs before that.
 
 To have a machine come back by itself after its computer restarts, add `--service` to the `join` line, or run
-`node ~/.config/molten-machine/molten-machine.mjs service` later. That keeps `run` going as a service of that
+`molten machine service` later. That keeps `run` going as a service of that
 user: a systemd user unit on Linux (`~/.config/systemd/user/molten-machine.service`), a launchd agent on macOS
 (`~/Library/LaunchAgents/dev.molten.molten-machine.plist`, which writes to `~/.config/molten-machine/service.log`).
 On Linux a user's services run while that user is signed in unless `loginctl enable-linger <user>` is set, and

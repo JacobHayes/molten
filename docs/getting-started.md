@@ -32,7 +32,7 @@ Copy that folder while Molten is stopped and you have a backup.
 
 | If it says | Then |
 | --- | --- |
-| `mermaid is not installed: run npm ci` | `npm ci` was skipped. Run it, then `mise run dev` again |
+| `esbuild is not installed: run npm ci`, or the same of mermaid | `npm ci` was skipped. Run it, then `mise run dev` again |
 | `no kernel is built: run mise run kernel` | `node scripts/dev.mjs` was run by hand before the kernel was built. Use `mise run dev` |
 | `gateway stopped (2). See …/logs/gateway.log`, or `the gateway did not come up` | Something else has the port, most often a Molten that is already running in another terminal (the log then ends with `cannot listen on the address`). The one that was running is unharmed. Use it, or give this one ports of its own with `MOLTEN_PORT=18130 mise run dev` (it takes four in a row) |
 | nothing about an owner link | Somebody has used it already. It is printed at each start until then |
@@ -50,11 +50,15 @@ three consequences worth knowing on the first day:
 
 - **Add a second device before you need one.** The menu behind your name has "Sign in another device": a link that
   works once, within ten minutes. Open it on your phone and it is you there too.
-- **A browser that forgets you cannot get back in by itself.** It shows "You are not in a forge yet". Use a device
-  link from a browser where you are still signed in. If none is left, somebody has to invite you again, and you
-  come back as a new person.
-- **"Sign out" is that, at once.** It asks nothing and forgets you on that browser. Other devices stay signed in.
-  Do not press it on your only one, least of all as the owner: nothing gives the owner link a second time.
+- **A browser that forgets you cannot get back in by itself.** It shows "This browser is new here", with the ways in
+  and a field to paste a link into. Use a device link from a browser where you are still signed in. If none is left,
+  somebody has to invite you again, and you come back as a new person.
+- **The owner has one more way in.** On the machine Molten runs on, in the same checkout and while it runs,
+  `mise run owner-link` prints a link that signs one browser in as the owner, once and within ten minutes. The
+  owner's other browsers stay signed in. It finds the Molten that was last started from that checkout, by hand or by
+  a service; for another one say its `MOLTEN_DATA`, `MOLTEN_PORT` and `MOLTEN_URL`.
+- **"Sign out" makes a browser forget you**, once you have said yes. Other devices stay signed in. Do not do it on
+  your only one.
 
 ## 3. Put some apps in
 

@@ -327,3 +327,8 @@ main.home.filled > [data-ask-hint] { margin-bottom: var(--space-4); }
   .first li { flex-wrap: wrap; }
   .first li .grow { flex: 1 1 60%; }
 }
+
+/* The ways in, for a browser that Molten does not know. */
+.ways-in { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-3); }
+.ways-in li { display: grid; gap: var(--space-1); padding-top: var(--space-3); border-top: var(--border-width) solid var(--color-border); }
+.ways-in code { overflow-wrap: anywhere; color: var(--color-text); }

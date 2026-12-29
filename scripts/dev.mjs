@@ -4,7 +4,9 @@
 //   node scripts/dev.mjs          run until stopped
 //   node scripts/dev.mjs token    print a token for an agent of your own that builds apps
 //   node scripts/dev.mjs owner-link   print a link that signs a browser in as the install's owner, once and within
-//                                 ten minutes, for an owner who has no signed-in browser left. Molten has to be running
+//                                 ten minutes, for an owner who has no signed-in browser left. Molten has to be
+//                                 running: it is the one last started from this checkout, unless MOLTEN_DATA,
+//                                 MOLTEN_PORT and MOLTEN_URL say another
 //
 // What the environment says:
 //   MOLTEN_DATA     where the records, keys and logs are kept. `.molten/data` if not given
@@ -36,10 +38,11 @@
 //                requests 18068, automations 18072                            MOLTEN_PORT
 import { execFileSync, spawn } from "node:child_process";
 import { generateKeyPairSync, randomBytes } from "node:crypto";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { buildShell } from "./shell.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const ISSUER = "molten";
@@ -47,6 +50,8 @@ const AUDIENCE = "records";
 const RUNNER = "molten-runner";
 const STEWARD = "molten-steward";
 const COURIER = "molten-courier";
+/** Where the Molten that was last started from this checkout is, for `owner-link`: `{ data, port, url }`. */
+const RUNNING = join(root, ".molten/running.json");
 /** The name of Molten's own automaton. The one before it was `molten`, with places where this has forges. */
 export const SYSTEM = "molten_system";
 
@@ -88,20 +93,6 @@ const inUse = (port, host) => new Promise((done) => {
 });
 
 /**
- * What pages load that Molten does not write itself, copied from node_modules to where the shell's files are
- * served (`/apps/molten/ui/vendor/`), so the repository does not carry them. Mermaid draws the diagrams of the
- * Agent app, in a frame of their own.
- */
-function vendor() {
-  const from = join(root, "node_modules/mermaid/dist/mermaid.min.js");
-  const to = join(root, "shell/vendor/mermaid.min.js");
-  if (!existsSync(from)) throw new Error("mermaid is not installed: run `npm ci`");
-  if (existsSync(to) && statSync(to).size === statSync(from).size && readFileSync(to).equals(readFileSync(from))) return;
-  mkdirSync(dirname(to), { recursive: true });
-  copyFileSync(from, to);
-}
-
-/**
  * Start node, gateway and connector, deploy the system automaton, and make sure an install that nobody owns has a
  * setup code. Answers with where each of them is, the one-time owner link if the install is unclaimed, a way to
  * mint tokens with the gateway's key, and `stop`.
@@ -121,12 +112,13 @@ export async function startStack({
   nodeFlags = (process.env.MOLTEN_NODE_FLAGS ?? "").split(" ").filter(Boolean),
 } = {}) {
   const bin = kernelBin();
-  vendor();
   // Said here, in words: a gateway that finds its port taken stops with nothing a person can read.
   for (const [at, host] of [[port, listen], [port + 1, "127.0.0.1"], [port + 2, listen], [port + 3, "127.0.0.1"]]) {
     if (await inUse(at, host)) throw new Error(`port ${at} is in use, probably by a Molten that is already running. Stop that one, or set MOLTEN_PORT to the first of four free ports for a second one`);
   }
   mkdirSync(join(dataDir, "logs"), { recursive: true });
+  // Built anew at every start, so whoever changes the shell starts this again.
+  const shell = await buildShell(join(dataDir, "shell"));
   const key = kept(join(dataDir, "gateway.key"), newSigningKey);
   const vaultKey = kept(join(dataDir, "vault.key"), () => randomBytes(32).toString("hex"));
   const url = { gateway: `http://${listen === "0.0.0.0" ? "127.0.0.1" : listen}:${port}`, node: `http://127.0.0.1:${port + 1}`, mcp: `http://${listen === "0.0.0.0" ? "127.0.0.1" : listen}:${port + 2}/mcp` };
@@ -169,7 +161,7 @@ export async function startStack({
       "temper-blood-gateway", "serve",
       "--temper", url.node, "--issuer", ISSUER, "--audience", AUDIENCE, "--listen", `${listen}:${port}`,
       "--pubkey-out", pubkeyFile,
-      "--dynamic", "--sandbox-pages", "--ui", `molten=${join(root, "shell")}`,
+      "--dynamic", "--sandbox-pages", "--ui", `molten=${shell}`,
       "--sessions", "--own-role", "system",
       "--roles-from", `${SYSTEM}/App=forge,Forge,members`, "--building-field", "building",
       "--agent-key", `${SYSTEM}/AgentKey=who`,
@@ -338,10 +330,15 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     const args = ["token", "--issuer", ISSUER, "--audience", AUDIENCE, "--subject", "builder", "--agent", "builder", "--agent-kind", "builder", "--role", "admin", "--ttl-secs", "3600"];
     process.stdout.write(execFileSync(join(kernelBin(), "temper-blood-gateway"), args, { env: { ...process.env, TEMPER_GATEWAY_KEY_HEX: key }, encoding: "utf8" }));
   } else if (process.argv[2] === "owner-link") {
-    const dataDir = resolve(process.env.MOLTEN_DATA ?? join(root, ".molten/data"));
-    const port = Number(process.env.MOLTEN_PORT ?? 18030);
+    // A Molten that a service runs has its data and address from the service, which a terminal does not know. So
+    // whatever runs from this checkout says where it is, and what this environment says goes before that.
+    const named = process.env.MOLTEN_DATA || process.env.MOLTEN_PORT;
+    const running = !named && existsSync(RUNNING) ? JSON.parse(readFileSync(RUNNING, "utf8")) : {};
+    const dataDir = resolve(process.env.MOLTEN_DATA ?? running.data ?? join(root, ".molten/data"));
+    const port = Number(process.env.MOLTEN_PORT ?? running.port ?? 18030);
     const node = `http://127.0.0.1:${port + 1}`;
-    const at = `${process.env.MOLTEN_URL ?? `http://127.0.0.1:${port}`}/apps/molten/ui/`;
+    const at = `${process.env.MOLTEN_URL ?? running.url ?? `http://127.0.0.1:${port}`}/apps/molten/ui/`;
+    if (!existsSync(join(dataDir, "gateway.key"))) throw new Error(`no Molten has run on ${dataDir}. Start it first (\`mise run dev\`), or name the MOLTEN_DATA and MOLTEN_PORT of the one that runs`);
     const args = ["token", "--issuer", ISSUER, "--audience", AUDIENCE, "--subject", "molten-setup", "--role", "system", "--ttl-secs", "60"];
     const system = execFileSync(join(kernelBin(), "temper-blood-gateway"), args, { env: { ...process.env, TEMPER_GATEWAY_KEY_HEX: readFileSync(join(dataDir, "gateway.key"), "utf8").trim() }, encoding: "utf8" }).trim();
     const install = await call(node, system, "GET", `/automatons/${SYSTEM}/Install('main')`).catch(() => null);
@@ -358,6 +355,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     }
   } else {
     const stack = await startStack();
+    writeFileSync(RUNNING, `${JSON.stringify({ data: resolve(process.env.MOLTEN_DATA ?? join(root, ".molten/data")), port: Number(process.env.MOLTEN_PORT ?? 18030), url: process.env.MOLTEN_URL })}\n`);
     console.log(`Molten is at ${process.env.MOLTEN_URL ?? stack.url.gateway}/   kernel ${kernel().commit.slice(0, 12)}`);
     console.log(`  agents come to ${process.env.MOLTEN_MCP_URL ?? stack.url.mcp}   the node itself is at ${stack.url.node}`);
     if (stack.ownerLink) console.log(`\nNobody owns this install yet. Open this once to become its owner:\n  ${stack.ownerLink}\n`);

@@ -7,15 +7,16 @@
 <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ced5dd">
 <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#12171b">
 <title>Molten</title>
+<link rel="preload" href="{{css}}" as="style" data-shell>
+<script type="module" src="{{js}}" onerror="moltenEarly.lost()"></script>
+{{preload}}
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-192.png">
-<link rel="stylesheet" href="fonts/fonts.css">
-<link rel="stylesheet" href="shell.css">
+<style>{{style}}</style>
 </head>
 <body>
-<div id="app"><p class="quiet center">Opening…</p></div>
-<script src="bridge.js"></script>
-<script type="module" src="js/main.js"></script>
+<div id="app"><header class="bar"><span class="mark"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2c4.6 5.9 8 9.700 8 14a8 8 0 0 1-16 0c0-4.300 3.400-8.100 8-14z" fill="currentColor"/></svg><span>Molten</span></span><h1 class="grow"></h1></header><main class="opening" aria-busy="true"><p class="quiet" role="status">Opening…</p></main></div>
+<script>{{script}}</script>
 </body>
 </html>

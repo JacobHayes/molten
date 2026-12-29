@@ -1,0 +1,26 @@
+/* The frame of the screen, before the shell's own styles are here: the bar and where things will be. It is put into
+   index.html with the default theme's values in front of it (scripts/shell.mjs). What the bar is made of has the
+   names and the measures it has in shell.css, so that nothing moves when that comes. */
+:root { color-scheme: light dark; --gap: clamp(calc(var(--space-unit) * 3), 2.4vw, calc(var(--space-unit) * 6)); }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--color-ground); color: var(--color-text); font: 400 var(--type-text-size) / var(--type-line-height) var(--font-body); letter-spacing: var(--type-letter-spacing); -webkit-font-smoothing: antialiased; }
+.bar {
+  display: flex; align-items: center; gap: calc(var(--space-unit) * 3); min-height: calc(var(--control-h) + var(--space-unit) * 4);
+  padding: calc(var(--space-unit) * 2 + env(safe-area-inset-top)) max(var(--gap), env(safe-area-inset-right)) calc(var(--space-unit) * 2) max(var(--gap), env(safe-area-inset-left));
+  background: var(--color-chrome); border-bottom: var(--border-width) solid var(--color-edge);
+}
+.bar .mark {
+  display: flex; align-items: center; gap: calc(var(--space-unit) * 2); color: var(--color-brand);
+  font: var(--type-heading-weight) var(--type-text-size) / 1 var(--font-heading); text-transform: var(--type-heading-case); letter-spacing: 0.08em;
+}
+.bar .mark svg { width: 20px; height: 20px; flex: none; }
+.bar h1 {
+  flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font: var(--type-heading-weight) var(--type-text-size) / 1.2 var(--font-heading); text-transform: var(--type-heading-case); letter-spacing: var(--type-heading-spacing);
+}
+.opening { width: min(1120px, 100%); margin: 0 auto; padding: calc(var(--space-unit) * 6) var(--gap); display: grid; gap: calc(var(--space-unit) * 4); grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); }
+.opening p { grid-column: 1 / -1; margin: 0; color: var(--color-muted); }
+.opening i { height: 96px; border: var(--border-width) solid var(--color-border); border-radius: var(--radius-sm); background: var(--color-surface); opacity: 0.6; }
+/* As shell.css has them: a finger's height on a touch screen, and no word beside the mark on a narrow one. */
+@media (pointer: coarse) { .bar { min-height: calc(44px + var(--space-unit) * 4); } }
+@media (max-width: 560px) { .bar { gap: calc(var(--space-unit) * 2); } .bar .mark span { display: none; } }

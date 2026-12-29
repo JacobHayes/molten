@@ -800,8 +800,28 @@ try {
   const used = await person();
   await used.goto(ownerLink);
   await noForge(used);
+  // A browser that Molten does not know is told each way in, and takes a link that is pasted, as somebody has to who
+  // opened Molten from a phone's home screen.
+  await used.reload();
+  await noForge(used, "new");
+  assert.deepEqual(await used.locator("[data-way]").evaluateAll((all) => all.map((way) => way.dataset.way)), ["device", "invite", "owner"]);
+  const paste = async (text) => { await used.locator("[data-ways-in] input").fill(text); await used.locator("[data-ways-in] button").click(); };
+  await paste("https://example.com/");
+  await used.getByRole("alert").waitFor();
+  await noForge(used, "new");
+  await paste(await invite(ada, "viewer"));
+  await used.getByRole("button", { name: "Join" }).waitFor();
+  await used.goto(`${stack.url.gateway}/apps/molten/ui/`);
+  await noForge(used, "new");
+  await menu(phone);
+  await phone.getByRole("button", { name: "Sign in another device" }).click();
+  await paste(await phone.locator(".menu .link input").inputValue());
+  await used.locator(".person", { hasText: "Ada (you)" }).waitFor();
+  await used.reload();
+  await used.locator(".person", { hasText: "Ada (you)" }).waitFor();
   await used.context().close();
   await other.context().close();
+  step("a browser that Molten does not know is told how to get in, and takes an invite or a device link that is pasted");
   step("a device link signs a phone in as the same person, once, with her connection and her conversation with the agent; the owner gets one from the machine, which works in a tab that is open already");
 
   await menu(ada);

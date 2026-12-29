@@ -43,7 +43,7 @@ mise run test    # what the system automaton allows and refuses, against a real 
 mise run e2e     # everything in headless browsers, with a stand-in for the model; pictures of a failure land in .molten/e2e
 mise run page    # a page on what is new and how to try it, with pictures and recordings of the real screens, into $MOLTEN_PAGE_DIR
 mise run token   # a token for the install's owner's own agent, to deploy apps from outside any forge
-mise run owner-link   # while Molten runs: a link that signs one browser in as the owner, once and within ten minutes
+mise run owner-link   # while Molten runs: a link that signs one browser in as the owner, once and within ten minutes; the others stay signed in
 ```
 
 The kernel is built from the head of the fork's `molten-gateway` branch at each start, if the branch has moved;
@@ -58,7 +58,7 @@ provider key only on a page that came that way.
 given); the node, the connector and the runner are always local, on the three
 ports after the gateway's. Browsers and agents alike come to the gateway. The owner link is printed at each start until
 somebody has used it. An owner who has since lost every signed-in browser gets back in with `mise run owner-link`,
-run on the machine with the same `MOLTEN_DATA` and `MOLTEN_PORT`. A start that finds one of its ports taken
+run in the same checkout while Molten runs. A start that finds one of its ports taken
 says which. `scripts/dev.mjs` lists the rest, and which ports the
 tests and the end-to-end checks take when nothing says otherwise.
 

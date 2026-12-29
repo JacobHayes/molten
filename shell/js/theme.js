@@ -6,6 +6,7 @@
 // somebody in the forge wrote, or one that an app keeps) can be put on the shell and into every app's frame.
 //
 // The first half of this file has no browser in it, so that node reads it too.
+import { FONT_FILES } from "./built.js";
 
 /** The version of the list of names below. A theme says which one it was written for. */
 export const CONTRACT = 1;
@@ -279,7 +280,8 @@ export function bundledFont(family) {
   if (!fontBytes.has(family)) {
     const slug = family.toLowerCase().replace(/ /g, "-");
     fontBytes.set(family, Promise.all(BUNDLED_FONTS[family].map(async (weight) => {
-      const answer = await fetch(new URL(`../fonts/${slug}-latin-${weight}.woff2`, import.meta.url));
+      // After whatever else is on its way: a page reads in the next family until then.
+      const answer = await fetch(new URL(FONT_FILES[`${slug}-latin-${weight}`], import.meta.url), { priority: "low" });
       if (!answer.ok) throw new Error(`no font ${slug} ${weight}`);
       return { family, weight, data: await answer.arrayBuffer() };
     })).catch(() => { fontBytes.delete(family); return []; }));

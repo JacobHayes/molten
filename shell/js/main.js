@@ -5,6 +5,7 @@
 //
 // It reads and changes Molten's own records the way any app's page does: through the bridge (`bridge.js`) and the
 // host behind it, with moves on the `molten_system` automaton. Nothing here is asked of a server of Molten's own.
+import { BRIDGE, early } from "./built.js";
 import { mountFrame, setLook } from "./frames.js";
 import { connectionFor, Host } from "./host.js";
 import { models } from "./models.js";
@@ -12,6 +13,9 @@ import { picture } from "./qr.js";
 import { secrets } from "./secrets.js";
 import { Session } from "./session.js";
 import { apply, BUILT_IN, compile, DEFAULT, message, MODES } from "./theme.js";
+
+// The bridge is a plain script, the same one that pages have.
+document.head.append(Object.assign(document.createElement("script"), { textContent: BRIDGE }));
 
 const ROLES = ["viewer", "participant", "editor", "admin"];
 const $app = document.getElementById("app");
@@ -269,24 +273,47 @@ const lastForge = () => {
   try { const was = JSON.parse(localStorage.getItem("molten.was")); return was?.who === me() && typeof was.title === "string" ? was : null; } catch { return null; }
 };
 const noteForge = (forge, left = false) => {
-  const now = JSON.stringify({ who: me(), id: forge.id, title: forge.fields.title, left });
+  // `early.js` goes by the name and the apps at the next start.
+  const now = JSON.stringify({ who: me(), id: forge.id, title: forge.fields.title, apps: forge.fields.apps, left });
   if (localStorage.getItem("molten.was") !== now) localStorage.setItem("molten.was", now);
 };
 
 /**
- * The screen of somebody who is signed in and in no forge. It says which of three things happened: they left the
+ * What somebody can do whose browser Molten does not know: a phone that was just picked up, or a browser that forgot
+ * them. There is no password, so each way in is a link, and where that link comes from is what this says. The field
+ * is for whoever has the link and no address bar to open it in, as on a phone's home screen.
+ */
+function waysIn() {
+  const way = (id, title, ...say) => h("li", { "data-way": id }, h("strong", null, title), h("p", { class: "quiet" }, say));
+  return [
+    h("ul", { class: "ways-in" },
+      way("device", "You already use this Molten on another device", "There, press your name (or initials) at the top right, then “Sign in another device”. Point this device's camera at the code, or open the link here."),
+      way("invite", "Somebody sent you an invite", "Open that link in this browser."),
+      way("owner", "You run this Molten", "On the machine it runs on, in Molten's folder, run ", h("code", null, "mise run owner-link"), " and open the link it prints. Your other browsers stay signed in.")),
+    h("form", { "data-ways-in": true, onsubmit: (e) => {
+      e.preventDefault();
+      const hash = /#(?:device|join|claim)=[\w.-]+/.exec(new FormData(e.target).get("link"))?.[0];
+      if (hash) return go(hash);
+      state.notice = "That is not one of Molten's links. It has #device=, #join= or #claim= in it.";
+      render();
+    } }, h("div", { class: "row" }, h("label", { class: "grow" }, "Or paste the link here", h("input", { name: "link", required: true, autocomplete: "off", autocapitalize: "none", spellcheck: "false" })), h("button", null, "Open"))),
+  ];
+}
+
+/**
+ * The screen of somebody who is in no forge. It says which of three things happened: they left the
  * forge they were in, they are in it no more without having left it here, or they were never in one.
  */
 function nowhereScreen() {
   const was = lastForge();
   const why = !was && !state.wasIn ? "new" : was?.left ? "left" : "removed";
   const back = "To come back, ask somebody in it for an invite link.";
-  const [title, lead] = why === "left" ? [`You left ${was.title}`, `You are signed in, and in no forge now. ${back}`]
+  const [title, lead] = why === "left" ? [`You left ${was.title}`, `You are in no forge now. ${back}`]
     : why === "removed" ? [`You are no longer in ${was?.title ?? "the forge you were in"}`, `An admin took you out of it, or you left it on another device. ${back}`]
-      : ["You are not in a forge yet", "You are signed in, and that is all so far. A forge is joined by an invite link: ask somebody who is in one to send you theirs."];
+      : ["This browser is new here", "Molten does not know who you are on it yet. There is no password: a link lets you in."];
   const screen = state.mayFound
     ? single(why === "new" ? "Make a forge" : title, why === "new" ? "A forge holds apps and the people who use them." : `${lead} Or make a forge of your own: it holds apps and the people who use them.`, form(({ name, title: called }) => found(called, name), nameField(), h("label", null, "Its name", h("input", { name: "title", required: true, maxlength: 60, value: "Home" })), h("button", { class: "primary" }, "Make it")))
-    : single(title, lead);
+    : single(title, lead, why === "new" && waysIn());
   screen[1].dataset.nowhere = why;
   return screen;
 }
@@ -688,10 +715,19 @@ function wearKept() {
   }
 }
 
+// Whether somebody has opened a place where a theme is picked. What an app's records are called takes a long answer,
+// so no app is asked for its themes before that. One that is worn is followed by itself (`followWorn`).
+let picking = false;
+function pickThemes() {
+  if (picking) return;
+  picking = true;
+  lookAtThemes();
+}
+
 /** Read the themes that the apps of the forge on screen keep: their records called Theme whose status is Kept. */
 async function lookAtThemes(again = false) {
   const forge = currentForge(route());
-  if (!forge || !state.loaded) return;
+  if (!picking || !forge || !state.loaded) return;
   let changed = false;
   for (const app of state.appThemes.keys()) if (!forge.fields.apps.includes(app)) changed = state.appThemes.delete(app) || changed;
   await Promise.all(forge.fields.apps.map(async (app) => {
@@ -707,7 +743,9 @@ async function lookAtThemes(again = false) {
     state.appThemes.set(app, themes);
     changed = true;
   }));
-  if (changed) render();
+  if (!changed) return;
+  render();
+  launcher.draw?.();
 }
 
 const swatches = (compiled) => h("span", { class: "swatches", "aria-hidden": "true" },
@@ -792,7 +830,7 @@ function meMenu(forge, inApp = false) {
   const name = forge.fields.names[me()];
   const link = state.shown.device;
   // Beside an app's own name and tabs there is less room, so on a narrow screen the initials stand for the name.
-  return h("details", { class: inApp ? "menu in-app" : "menu" },
+  return h("details", { class: inApp ? "menu in-app" : "menu", ontoggle: (e) => { if (e.target.open) pickThemes(); } },
     h("summary", { class: "button", "aria-label": "You" }, h("span", { class: "face" }, initials(name)), h("span", { class: "me-name" }, name)),
     h("div", { class: "sheet", "data-keep": "menu" },
       // On a narrow screen the sheet is as wide as the screen, and what went wrong is said in it and not over it.
@@ -812,7 +850,7 @@ function meMenu(forge, inApp = false) {
         if (!confirm(`Leave ${forge.fields.title}? You will need an invite to come back.`)) return null;
         return sys.move("Forge", forge.id, "leave").then(() => noteForge(forge, true));
       }, e.target) }, `Leave ${forge.fields.title}`),
-      h("button", { type: "button", class: "plain", onclick: () => confirm(signOutWords()) && session.leave().then(() => location.reload()) }, "Sign out")));
+      h("button", { type: "button", class: "plain", onclick: () => confirm(signOutWords()) && session.leave().then(() => { localStorage.removeItem("molten.was"); location.reload(); }) }, "Sign out")));
 }
 
 /** Make a link that signs another device in as this person, and show it in the menu. */
@@ -1117,6 +1155,7 @@ async function lookAtManage() {
   const r = route();
   const forge = currentForge(r);
   if (r.screen !== "manage" || !forge || !isAdmin(forge)) return;
+  pickThemes();
   const asked = [{ move: "retitle", what: "", input: { title: forge.fields.title } }, ...forge.fields.offered.map((app) => ({ move: "withdraw", what: app, input: { app } }))]
     .filter((a) => !state.mayAlso.has(`${forge.id}|${a.move}|${a.what}`));
   if (asked.length === 0) return;
@@ -1373,12 +1412,12 @@ function themesIn(forge) {
   ];
 }
 
-const launcher = { el: null, back: null };
+const launcher = { el: null, back: null, draw: null };
 
 function shutLauncher() {
   if (!launcher.el) return;
   launcher.el.remove();
-  launcher.el = null;
+  launcher.el = launcher.draw = null;
   // Whoever closes it without going anywhere is back at the button that opened it.
   launcher.back?.isConnected ? launcher.back.focus() : document.querySelector("[data-launcher]")?.focus();
   launcher.back = null;
@@ -1435,8 +1474,10 @@ function openLauncher() {
     h("div", { class: "launcher", role: "dialog", "aria-modal": "true", "aria-label": `Go somewhere in ${forge.fields.title}` }, input, list,
       h("p", { class: "hint keys" }, "↑ ↓ to move, Enter to go, Esc to close")));
   document.body.append(launcher.el);
+  launcher.draw = draw;
   draw();
   input.focus();
+  pickThemes();
 }
 
 /** The button on every bar that opens the list of where to go. Ctrl or Cmd with K does the same. */
@@ -1672,8 +1713,9 @@ function show(scope, nodes) {
 }
 
 async function boot() {
+  early.over = true;
   wearKept();
-  await session.start();
+  await Promise.all([early.styled, session.start()]);
   const first = route();
   if (first.screen === "device") {
     // A browser that somebody uses already is not made somebody else's by one click on a link.
@@ -1681,10 +1723,9 @@ async function boot() {
     const go_on = !here || confirm("This browser is signed in already. Opening this link signs it in as whoever made the link instead, and what this browser was signed in as is gone from it. Go on?");
     const failed = go_on ? await session.useDeviceLink(first.id, first.code).then(() => null, words) : null;
     history.replaceState(null, "", location.pathname);
-    if (!go_on) return location.reload();
     // This browser is then a second device of whoever made the link, which the first things to do in a forge ask for.
-    if (!failed) return localStorage.setItem("molten.linked", session.subject), location.reload();
-    state.notice = "This link does not sign anyone in. It may have been used, or have run out.";
+    if (go_on && !failed) localStorage.setItem("molten.linked", session.subject);
+    if (failed) state.notice = "This link does not sign anyone in. It may have been used, or have run out.";
   }
   sys = MoltenBridge.create(host.serve({ app: "molten_system", hello: async () => ({ app: "molten_system", viewer: { id: me() } }) }));
   // Whether this person owns the install, which is what lets them make forges. It is asked again when their
@@ -1710,7 +1751,9 @@ async function boot() {
     state.wasIn = state.wasIn || rows.length > 0;
     state.loaded = true;
     render();
-    lookAtApps();
+    // What is followed from here on waits until the first screen is drawn with its apps, and what was asked for ahead of time
+    // is good for that screen alone.
+    lookAtApps().finally(() => { setTimeout(host.settle, 100); early.gets.clear(); early.tokens.clear(); });
     lookAtAsks();
     lookAtManage();
   });
@@ -1730,9 +1773,12 @@ async function boot() {
     state.keys = rows.filter((k) => !k.pending).sort((a, b) => a.fields.created - b.fields.created);
     render();
   });
-  // An app that an agent built or changed is in the forge before its run says so.
+  // An app that an agent built or changed is in the forge before its run says so. The runs there were at the start
+  // say nothing of that.
+  let started = false;
   sys.watch("Run", (rows) => {
-    lookAtApps();
+    if (started) lookAtApps();
+    started = true;
     // Whether this person has asked the agent anything yet is one of the first things to do in a forge.
     const asked = rows.filter((run) => !run.pending && run.fields?.asker === me());
     if (asked.length !== state.runs.length) { state.runs = asked; render(); }

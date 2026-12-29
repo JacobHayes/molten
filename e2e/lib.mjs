@@ -147,12 +147,12 @@ export async function menu(page) {
 }
 
 /**
- * Wait for the screen of somebody who is signed in and in no forge, with no forge's screen behind it. The screen
+ * Wait for the screen of somebody who is in no forge, with no forge's screen behind it. The screen
  * says what happened (`data-nowhere`): `why` is "left", "removed" or "new", or nothing for any of them.
  */
 export async function noForge(page, why = "") {
   await page.locator(why ? `main[data-nowhere="${why}"]` : "main[data-nowhere]").waitFor();
-  await page.waitForFunction(() => !document.querySelector("main.home, main.stage, main[data-screen], main.card-screen form"));
+  await page.waitForFunction(() => !document.querySelector("main.home, main.stage, main[data-screen], main.card-screen form:not([data-ways-in])"));
 }
 
 /** Whether something is on the part of the page that shows now, all of it. */

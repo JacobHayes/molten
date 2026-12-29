@@ -12,6 +12,7 @@
 //
 // What the forge looks like goes down to every frame the same way: the names and values of the theme, which the
 // bridge puts on the page, and the bytes of Molten's own fonts, which a frame may not fetch from here itself.
+import { BRIDGE, CUT, early } from "./built.js";
 import { bundledFont } from "./theme.js";
 
 const frames = new Set(); // { iframe, transport, pass, entered }
@@ -32,6 +33,25 @@ function dress(frame) {
 export function setLook(said) {
   look = said;
   for (const frame of frames) if (frame.entered) dress(frame);
+}
+
+// A sandboxed frame shares no cache with the shell or with another frame, so each would fetch `page.css` and
+// `bridge.js` again. The shell has both already, and puts them into the page in place of the two tags for them. The
+// first part of the shell's own styles is `page.css`, which comes out of the browser's cache here.
+const pageCss = Promise.resolve(early.styled).then(async () => {
+  const answer = await fetch(document.querySelector("link[data-shell]").href);
+  const [page, rest] = (await answer.text()).split(CUT);
+  return answer.ok && rest !== undefined ? page : null;
+}).catch(() => null);
+const CSS_TAG = /<link rel="stylesheet" href="\/apps\/molten\/ui\/page\.css"\s*\/?>/;
+const BRIDGE_TAG = /<script src="\/apps\/molten\/ui\/bridge\.js"><\/script>/;
+
+/** A page that says itself what may run in it, or that names the two in another way, is left as it is. */
+function whole(html, css) {
+  const tag = BRIDGE_TAG.exec(html);
+  if (/http-equiv=["']?content-security-policy/i.test(tag ? html.slice(0, tag.index) : html)) return html;
+  const with_ = html.replace(BRIDGE_TAG, () => `<script>${BRIDGE}</script>`);
+  return css === null ? with_ : with_.replace(CSS_TAG, () => `<style>${css}</style>`);
 }
 
 /**
@@ -346,9 +366,9 @@ function mountOnce(container, host, ctx, { page, title, onResize, onGone, onLeft
   // the frame now gets none of the app's records: the app's own page is put up again in a frame of its own.
   iframe.addEventListener("load", () => { if (++loads > 1 && !gone && !onLeft?.()) say("This page left Molten. Open it again to carry on."); });
 
-  host.page(ctx.app, page).then((html) => {
+  Promise.all([host.page(ctx.app, page), pageCss]).then(([html, css]) => {
     if (gone) return;
-    iframe.srcdoc = dressed(html);
+    iframe.srcdoc = dressed(whole(html, css));
     frames.add(frame);
     container.append(iframe);
   }, () => { if (!gone) say("This page could not be opened."); });

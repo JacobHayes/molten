@@ -9,6 +9,8 @@
 // by their token. The node refuses them (403, or 404 for an app that is not there for them), and a socket is told
 // ERROR when the node next lists them nothing.
 
+import { take } from "./built.js";
+
 const RECORD = /^[A-Z][A-Za-z0-9_]{0,63}$/;
 const MOVE = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
 const APP = /^[a-z][a-z0-9_-]{0,63}$/;
@@ -122,6 +124,12 @@ export class Host {
   #arrivals = new Map(); // "forge/app" -> Set<fn(what)>: the pages of an app that are open and hear what comes
   #arriving = new Map(); // "forge/app" -> { what, at }: what was brought to an app that no page of it has heard yet
 
+  /**
+   * Resolves once the first screen is up. Until then no socket is opened, so that what is on the screen comes first.
+   * It does not wait for ever: a screen that cannot come is no reason not to follow anything.
+   */
+  settled = new Promise((done) => { this.settle = done; setTimeout(done, 5000); });
+
   constructor(session) {
     this.#session = session;
   }
@@ -131,6 +139,8 @@ export class Host {
    * once. Whatever else the node refuses is the caller's to hear, as `{ status, code, why }`.
    */
   async request(app, method, path, { body, key, signal } = {}) {
+    const asked = method === "GET" && await take("gets", `/api/automatons/${app}/${path}`);
+    if (asked) return asked;
     for (let attempt = 0; ; attempt++) {
       const headers = { Authorization: `Bearer ${await this.#session.tokenFor(app)}` };
       if (body !== undefined) headers["Content-Type"] = "application/json";
@@ -606,10 +616,13 @@ export class Host {
 
   #room(app, record, id) {
     const name = `${app}/${record}/${id}`;
-    if (!this.#rooms.has(name)) this.#rooms.set(name, new Room(this.#session, app, record, id, () => this.#rooms.delete(name)));
+    if (!this.#rooms.has(name)) this.#rooms.set(name, new Room(this.settled, this.#session, app, record, id, () => this.#rooms.delete(name)));
     return this.#rooms.get(name);
   }
 }
+
+/** The most records that are read in one request before a type is followed, which is the most the node gives. */
+const FIRST_MOST = 1000;
 
 /** Every record of one type that the viewer may read, kept up to date for as long as somebody watches. */
 class Feed {
@@ -655,6 +668,30 @@ class Feed {
     if (this.#loaded && changed.length > 0) for (const fn of this.#subs) fn(changed);
   }
 
+  /**
+   * Every record of the type, in one request and before any socket is open. The node says with them where the type's
+   * changes stand (`after`), which is where the first socket goes on from. A type with more records than one answer
+   * holds is read as it is when a socket opens.
+   */
+  async #first(after) {
+    try {
+      const said = await this.#host.request(this.#app, "GET", `tdata/$events?set=${this.#record}&$top=${FIRST_MOST}`, { signal: this.#stop.signal });
+      if (said.rows.length >= FIRST_MOST) return;
+      after.at = said.after;
+      this.#load(said.rows.map(row));
+    } catch (error) {
+      if (error?.status === 401 || error?.status === 403 || error?.status === 404) this.#out();
+    }
+  }
+
+  /** Take what there is, and tell everyone who watches that this is all of it, if they were told nothing yet. */
+  #load(rows) {
+    this.take(rows);
+    if (this.#loaded) return;
+    this.#loaded = true;
+    for (const fn of this.#subs) fn([...this.#rows.values()]);
+  }
+
   /** Every record there is for the viewer now, and none that is there no more. */
   async #all() {
     const get = (path) => this.#host.request(this.#app, "GET", path, { signal: this.#stop.signal });
@@ -669,20 +706,13 @@ class Feed {
     const there = new Set(all.map((r) => r.id));
     // One that came while these were read, from a move of this browser's own, is newer than what was read.
     this.drop([...before.keys()].filter((id) => !there.has(id) && this.#rows.get(id) === before.get(id)));
-    this.take(all);
-    if (!this.#loaded) {
-      this.#loaded = true;
-      for (const fn of this.#subs) fn([...this.#rows.values()]);
-    }
+    this.#load(all);
   }
 
   /** The viewer is let read nothing of this type, or no longer, so there is nothing of it for them. */
   #out() {
     this.drop([...this.#rows.keys()]);
-    if (!this.#loaded) {
-      this.#loaded = true;
-      for (const fn of this.#subs) fn([]);
-    }
+    this.#load([]);
   }
 
   /** Read again now, and do not wait if a socket was just refused: the viewer's role may have changed. */
@@ -703,17 +733,17 @@ class Feed {
    * One socket, from when it opens to when it closes. The gateway first shows a socket the record its path
    * names, of which there is none here, and the type is asked for once that is answered: a refusal that comes
    * after is then about the type. The gateway says where the type's changes stand, and then every change that
-   * this viewer may read. All the records are read once that first word has come, so nothing that changes in
-   * between is missed. Answers `{ code, refused }`: the code the socket closed with, and whether the node let the
+   * this viewer may read. With `whole`, all the records are read once that first word has come, so nothing that
+   * changes in between is missed. Answers `{ code, refused }`: the code the socket closed with, and whether the node let the
    * viewer read nothing here.
    */
-  #follow(token, after) {
+  #follow(token, after, whole) {
     return new Promise((closed) => {
       const base = location.origin.replace(/^http/, "ws");
       const socket = new WebSocket(`${base}/apps/${this.#app}/ws/${this.#record}/-?token=${token}`);
       this.#socket = socket;
       let asked = false;
-      let first = true;
+      let first = whole;
       let refused = false;
       let reading = Promise.resolve();
       const ask = () => {
@@ -756,7 +786,13 @@ class Feed {
     const signal = this.#stop.signal;
     const after = { at: null };
     let wait = 500;
+    await this.#first(after);
+    await this.#host.settled;
+    // The first socket goes on from what was just read. Any later one reads it all again.
+    let whole = after.at === null;
     while (!signal.aborted) {
+      // Without a place to go on from, the first word comes at once, and what may be read now is read then.
+      if (this.#poked) after.at = null, whole = true;
       this.#poked = false;
       let ended;
       let lived = false;
@@ -764,7 +800,8 @@ class Feed {
         const token = await this.#session.tokenFor(this.#app);
         if (signal.aborted) return;
         const began = Date.now();
-        ended = await this.#follow(token, after);
+        ended = await this.#follow(token, after, whole);
+        whole = true;
         lived = Date.now() - began > 5000;
       } catch (error) {
         // The gateway gives no token for an app to somebody who is not in its forge.
@@ -773,8 +810,8 @@ class Feed {
       if (signal.aborted) return;
       if (ended.refused) this.#out();
       // 1008 is the gateway's word for a token that has ended, and a socket that it does not open at all may be
-      // one whose token it no longer takes.
-      if (ended.code === 1008 || !lived) this.#session.forget(this.#app);
+      // one whose token it no longer takes. Being let read nothing says nothing against the token.
+      if (ended.code === 1008 || (!lived && !ended.refused)) this.#session.forget(this.#app);
       if (lived) wait = 500;
       if (this.#poked || (ended.code === 1008 && lived)) continue;
       // Somebody who may read nothing here is not asked about in a tight loop. `again` ends the wait.
@@ -793,9 +830,9 @@ class Room {
   #closed = false;
   #wait = 500;
 
-  constructor(session, app, record, id, done) {
+  constructor(settled, session, app, record, id, done) {
     this.#session = session; this.#app = app; this.#record = record; this.#id = id; this.#done = done;
-    this.#connect();
+    settled.then(() => this.#connect());
   }
 
   subscribe(fn) {

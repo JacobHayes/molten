@@ -5,6 +5,8 @@
 // that app alone. Neither says a role. The node reads a person's role in an app from the list of the app's forge
 // at every request, so a role that changes needs no new token, and one that is lost is refused by the node.
 
+import { early, take } from "./built.js";
+
 /** How long before its end a token is no longer handed out. */
 const MARGIN_MS = 30_000;
 
@@ -18,16 +20,21 @@ async function post(path, body) {
 export class Session {
   subject = null;
   #identity = null; // { token, expiresAt }
+  #asking = null; // Promise<{ token, expiresAt }>, while it is asked for
   #tokens = new Map(); // app -> Promise<{ token, expiresAt }>
 
   /** Sign in as whoever this browser was, or as somebody new. */
   async start() {
-    await this.#refresh();
+    this.#took(await early.session ?? await post("/auth/session"));
     return this.subject;
   }
 
-  async #refresh() {
-    const said = await post("/auth/session");
+  /** Asked once, however many wait for it. */
+  #refresh() {
+    return this.#asking ??= post("/auth/session").then((said) => this.#took(said)).finally(() => { this.#asking = null; });
+  }
+
+  #took(said) {
     this.subject = said.subject;
     this.#identity = said;
     return said;
@@ -87,7 +94,7 @@ export class Session {
     if (app === "molten_system") return this.identity();
     const held = await this.#tokens.get(app)?.catch(() => null);
     if (held && held.expiresAt - Date.now() >= MARGIN_MS) return held.token;
-    const asked = post("/auth/token", { app });
+    const asked = Promise.resolve(take("tokens", app)).then((said) => said ?? post("/auth/token", { app }));
     this.#tokens.set(app, asked);
     return (await asked).token;
   }

@@ -11,6 +11,8 @@
 //   MOLTEN_DECIDE_PROVIDERS  modules that each add a provider of decide calls, with commas between: docs/decide.md
 //   MOLTEN_ALLOW_KINDS    kinds of connection to switch on besides the harness's defaults, as in `codex,acp`
 //   MOLTEN_ALLOW_LOCAL_PROVIDERS  `1` lets a person's connection name a provider on this machine or its network
+//   MOLTEN_SIGN_IN_PORT   the port of this machine that a sign-in at OpenAI comes back to, 1455 if not given
+//   MOLTEN_OPENAI_AT      a stand-in for OpenAI's sign-in and API, for the checks
 //   MOLTEN_RUNNER_REFUSED  a folder that every source the node refuses an agent is written to, with why: for
 //                         working on what agents are told (`e2e/guide-check.mjs`). Nothing is kept if not given
 import { readFileSync } from "node:fs";
@@ -25,6 +27,8 @@ const held = (name) => () => readFileSync(join(need("MOLTEN_RUNNER_TOKENS"), nam
 
 await loadProviders((process.env.MOLTEN_DECIDE_PROVIDERS ?? "").split(",").map((p) => p.trim()).filter(Boolean));
 
+const standIn = process.env.MOLTEN_OPENAI_AT;
+
 const runner = await startRunner({
   gateway: need("MOLTEN_GATEWAY"),
   mcp: need("MOLTEN_MCP"),
@@ -35,6 +39,8 @@ const runner = await startRunner({
   sealing: sealingKey(need("MOLTEN_RUNNER_KEY")),
   allow: (process.env.MOLTEN_ALLOW_KINDS ?? "").split(",").map((k) => k.trim()).filter(Boolean),
   localProviders: process.env.MOLTEN_ALLOW_LOCAL_PROVIDERS === "1",
+  signInPort: Number(process.env.MOLTEN_SIGN_IN_PORT) || undefined,
+  openai: standIn && { baseUrl: `${standIn}/v1`, endpoints: { issuer: standIn, authorize: `${standIn}/authorize`, token: `${standIn}/token`, jwks: `${standIn}/jwks` } },
   refused: process.env.MOLTEN_RUNNER_REFUSED ?? "",
   log: (line) => console.error(`runner: ${line}`),
 });

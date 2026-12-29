@@ -19,6 +19,11 @@ function adapter(pkg, bin) {
   return manifest ? [join(dirname(manifest), require(manifest).bin[bin])] : [join(dirname(fileURLToPath(import.meta.url)), "fetched-adapter.mjs"), pkg, bin];
 }
 
+/** What each wrapped agent is a part of in a checkout, whose packages bring it along. */
+const COMES_WITH = { "claude-code": "@anthropic-ai/claude-agent-sdk", codex: "@openai/codex/package.json" };
+/** Whether the agent of a kind came with Molten's own packages, so that it need not be on the machine besides. */
+export const comesWithIts = (kind) => !!COMES_WITH[kind] && !!installed(COMES_WITH[kind]);
+
 /** The agent itself: in a checkout the one that came with its adapter, and in a release, which has none, the one on the PATH. */
 function agentOf(command, comesWith) {
   if (installed(comesWith)) return undefined;
@@ -28,7 +33,7 @@ function agentOf(command, comesWith) {
 }
 
 function claudeCode({ home, executable }) {
-  executable ??= agentOf("claude", "@anthropic-ai/claude-agent-sdk");
+  executable ??= agentOf("claude", COMES_WITH["claude-code"]);
   return {
     documents: true,
     command: process.execPath,
@@ -65,7 +70,7 @@ function codexServers(home) {
 }
 
 function codex({ home, executable }) {
-  executable ??= agentOf("codex", "@openai/codex/package.json");
+  executable ??= agentOf("codex", COMES_WITH.codex);
   const codexHome = home ?? process.env.CODEX_HOME ?? join(homedir(), ".codex");
   return {
     command: process.execPath,

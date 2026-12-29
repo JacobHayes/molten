@@ -1,49 +1,12 @@
 // The ChatGPT sign-in against an OpenAI of our own: one that registers a client, gives tokens and signs ID tokens.
 import assert from "node:assert/strict";
-import { createHash, createSign, generateKeyPairSync } from "node:crypto";
+import { createHash, generateKeyPairSync } from "node:crypto";
 import { test } from "node:test";
+import { fakeOpenAI as openai, idToken } from "./fake-openai.mjs";
 import { createBackend, openaiChatGPT } from "./index.mjs";
-import { bodyOf, fakeMcp, serve } from "./testing.mjs";
+import { fakeMcp } from "./testing.mjs";
 
-const { beginSignIn, finishSignIn, refresh, awaitCallback } = openaiChatGPT;
-const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
-const b64 = (value) => Buffer.from(typeof value === "string" ? value : JSON.stringify(value)).toString("base64url");
-
-function idToken(claims, key = privateKey) {
-  const head = `${b64({ alg: "RS256", kid: "k1" })}.${b64(claims)}`;
-  return `${head}.${createSign("RSA-SHA256").update(head).sign(key).toString("base64url")}`;
-}
-
-/** An OpenAI that takes the code `code-1`, and whose tokens count up with each refresh. `tweak` changes the ID token's claims. */
-async function openai({ tweak = (claims) => claims, scope = "openid offline_access resource.invoke chatgpt.tokens.use.direct" } = {}) {
-  const seen = { tokenForms: [], responses: [] };
-  let round = 0;
-  let nonce = null;
-  const server = await serve(async (request, response) => {
-    const json = (status, body) => { response.writeHead(status, { "Content-Type": "application/json" }); response.end(JSON.stringify(body)); };
-    if (request.url === "/jwks") return json(200, { keys: [{ ...publicKey.export({ format: "jwk" }), kid: "k1", alg: "RS256" }] });
-    if (request.url === "/token") {
-      let raw = "";
-      for await (const chunk of request) raw += chunk;
-      const form = Object.fromEntries(new URLSearchParams(raw));
-      seen.tokenForms.push(form);
-      if (form.grant_type === "authorization_code" && form.code !== "code-1") return json(400, { error: "invalid_grant" });
-      if (form.grant_type === "refresh_token" && form.refresh_token !== `refresh-${round}`) return json(400, { error: "invalid_grant" });
-      round++;
-      const claims = tweak({ iss: endpoints.issuer, aud: form.client_id, sub: "person-1", email: "p@example.com", nonce, exp: Math.floor(Date.now() / 1000) + 600 });
-      return json(200, { access_token: `access-${round}`, refresh_token: `refresh-${round}`, id_token: idToken(claims), token_type: "Bearer", expires_in: 3600, scope });
-    }
-    if (request.url === "/v1/responses") {
-      seen.responses.push({ authorization: request.headers.authorization, body: await bodyOf(request) });
-      response.writeHead(200, { "Content-Type": "text/event-stream" });
-      response.end(`data: ${JSON.stringify({ type: "response.output_text.delta", delta: "ok" })}\n\ndata: ${JSON.stringify({ type: "response.completed", response: { usage: {} } })}\n\n`);
-      return;
-    }
-    json(404, {});
-  });
-  const endpoints = { issuer: "https://issuer.test", authorize: `${server.url}/authorize`, token: `${server.url}/token`, jwks: `${server.url}/jwks` };
-  return { ...server, endpoints, seen, sawNonce: (value) => { nonce = value; } };
-}
+const { beginSignIn, finishSignIn, refresh } = openaiChatGPT;
 
 /** Begin a sign-in and give what the browser would come back with after the person agreed. */
 function begun(provider, more = {}) {
@@ -197,15 +160,4 @@ test("a sign-in that can no longer be renewed ends the run as an error", async (
   } finally {
     await provider.close();
   }
-});
-
-test("the browser's way back is heard on the loopback address", async () => {
-  const probe = await serve(() => {});
-  const port = new URL(probe.url).port;
-  await probe.close();
-  const redirectUri = `http://127.0.0.1:${port}/auth/callback`;
-  const heard = awaitCallback({ redirectUri });
-  await new Promise((r) => setTimeout(r, 50));
-  await fetch(`${redirectUri}?code=c&state=s`);
-  assert.equal(new URL(await heard).searchParams.get("code"), "c");
 });

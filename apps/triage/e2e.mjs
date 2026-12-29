@@ -11,7 +11,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { standIn } from "../../e2e/decide-standin.mjs";
-import { invite, open, root, start } from "../../e2e/lib.mjs";
+import { connectModel, invite, open, root, start } from "../../e2e/lib.mjs";
 
 const port = Number(process.env.MOLTEN_E2E_PORT ?? 18050);
 const step = (text) => console.log(`ok  ${text}`);
@@ -49,18 +49,8 @@ try {
   await open(ada, "manage", "apps");
   await ada.locator('[data-template="triage"]').getByRole("button", { name: "Install Triage" }).click();
   await ada.locator('[data-template="triage"][data-state="installed"]').waitFor();
-  await open(ada, "settings");
-  const add = ada.locator('[data-models="add"]');
-  if (await add.getByLabel("Provider").count()) await add.getByLabel("Provider").selectOption("");
-  await add.getByLabel("Wire API").selectOption("openai-completions");
-  await add.getByLabel("Base address").fill(`http://127.0.0.1:${door.address().port}/v1`);
-  await add.getByLabel("What to call it").fill("Decisions");
-  await add.getByLabel("Model", { exact: true }).fill("stand-in-chat");
-  await add.getByLabel("Key", { exact: true }).fill("a-key-for-the-stand-in");
-  await add.locator("details.more summary").click();
-  await add.getByLabel("Questions from apps are answered by").selectOption("openrouter");
-  await add.getByRole("button", { name: "Connect" }).click();
-  await ada.locator("[data-connection]", { hasText: "Decisions" }).and(ada.locator('[data-checked="ok"]')).waitFor();
+  const connected = await connectModel(ada, { title: "Decisions", model: "stand-in-chat", key: "a-key-for-the-stand-in", url: `http://127.0.0.1:${door.address().port}/v1`, decide: "openrouter" });
+  assert.equal(await connected.getAttribute("data-checked"), "ok");
 
   const triage = ada.frameLocator("main.stage iframe");
   const openTriage = async () => { await ada.goto(at); await triage.locator("#cut").waitFor(); };

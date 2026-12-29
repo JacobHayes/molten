@@ -262,13 +262,36 @@ export async function invite(admin, role) {
   }
 }
 
-/** Set up a model by API in the settings that are open, as a person does, and wait until the runner tried it. */
-export async function connectModel(page, { title, model, key }) {
+/** One of the ways to connect a model under Settings, open: `key`, `plan` or `program`. */
+export async function wayToConnect(page, way) {
   await open(page, "settings");
-  const add = page.locator('[data-models="add"]');
+  const at = page.locator(`[data-models="add"] [data-way="${way}"]`);
+  const line = at.locator("button[aria-expanded]");
+  if ((await line.getAttribute("aria-expanded")) !== "true") await line.click();
+  await at.locator(".way-body").waitFor();
+  return at;
+}
+
+/**
+ * Connect a model with a key under Settings, as a person does, and wait until the runner tried it. `url` is a
+ * provider that the form does not know, which speaks as OpenAI does. Without one it is a known provider whose address
+ * is taken out, for the stand-in for the harness, which calls none. `provider` is a known one as it is.
+ */
+export async function connectModel(page, { title, model, key, url, provider, decide }) {
+  const add = await wayToConnect(page, "key");
+  await add.getByLabel("Provider").selectOption(url ? "custom" : provider ?? "openrouter");
+  if (url) {
+    await add.getByLabel("Address").fill(url);
+    await add.getByLabel("It speaks").selectOption("openai-completions");
+  } else if (!provider || decide) await add.locator("details.more summary").click();
+  if (!url && !provider) await add.getByLabel("Address").fill("");
   await add.getByLabel("What to call it").fill(title);
   await add.getByLabel("Model", { exact: true }).fill(model);
   await add.getByLabel("Key", { exact: true }).fill(key);
+  if (decide) {
+    if (url) await add.locator("details.more summary").click();
+    await add.getByLabel("Questions from apps are answered by").selectOption(decide);
+  }
   await add.getByRole("button", { name: "Connect" }).click();
   const row = page.locator("[data-connection]", { hasText: title });
   await row.and(page.locator('[data-checked="ok"], [data-checked="no"]')).waitFor();

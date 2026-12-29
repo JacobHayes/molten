@@ -118,7 +118,26 @@ details.manage > summary:hover, details.more > summary:hover { color: var(--colo
 .hint { font: 400 var(--type-label-size) / 1.4 var(--font-body); text-transform: none; letter-spacing: var(--type-letter-spacing); color: var(--color-muted); }
 /* Something to know before going on. */
 .note { padding: var(--space-2) var(--space-3); background: var(--color-sunken); border-left: 2px solid var(--color-warning); overflow-wrap: anywhere; }
-.segments.wrap { display: flex; flex-wrap: wrap; }
+/* The ways to connect a model: each a line of its own that opens under itself. */
+.connect-ways { display: grid; margin: calc(-1 * var(--space-3)) calc(-1 * var(--space-4)) calc(-1 * var(--space-4)); }
+.way + .way { border-top: var(--border-width) solid var(--color-border); }
+.way > button { display: grid; justify-items: start; gap: 2px; width: 100%; height: auto; padding: var(--space-3) var(--space-4); border: 0; border-radius: 0; background: none; text-align: left; white-space: normal; font: 400 var(--type-text-size) / 1.4 var(--font-body); text-transform: none; letter-spacing: var(--type-letter-spacing); }
+.way > button:hover, .way > button[aria-expanded="true"] { background: var(--color-hover); }
+.way > button:focus-visible { outline-offset: -3px; }
+.way > button[data-off], .programs [aria-disabled="true"] { color: var(--color-muted); }
+.way > button[data-off] strong { font-weight: 400; }
+.way-body { display: grid; gap: var(--space-3); padding: var(--space-3) var(--space-4) var(--space-4); }
+:is(.way-body, [data-signing]) > button { justify-self: start; }
+.programs { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.programs [aria-pressed="true"] { background: var(--color-band); border-color: var(--color-text); }
+/* What cannot be connected here says why when it is pressed, so it stays there to press. */
+.programs > button[aria-disabled="true"] { pointer-events: auto; opacity: 1; cursor: help; }
+.programs [aria-disabled="true"] { border-style: dashed; border-color: var(--color-edge); background: transparent; }
+.steps { margin: 0; padding-left: 1.4em; }
+.manage-body .steps > li { display: list-item; padding: 0; border: 0; }
+.manage-body .steps > li + li { margin-top: var(--space-4); }
+.steps > li > * + * { margin-top: var(--space-2); }
+.steps form { display: grid; gap: var(--space-2); }
 /* What would pay for your next run here */
 .pays { display: flex; align-items: baseline; gap: var(--space-3); flex-wrap: wrap; margin-bottom: var(--space-4); padding: var(--space-3) var(--space-4); background: var(--color-surface); border: var(--border-width) solid var(--color-edge); border-radius: var(--radius-sm); }
 .pays > span:last-child { flex: 1 1 240px; min-width: 0; overflow-wrap: anywhere; }
@@ -182,6 +201,10 @@ main.home > section.first > header > h2 { margin: 0; flex: 1; color: var(--color
 .section-head h2 { font: 500 var(--type-label-size) / 1.4 var(--font-label); text-transform: var(--type-label-case); letter-spacing: var(--type-label-spacing); color: var(--color-muted); }
 .section-head a { font-size: var(--type-label-size); color: var(--color-muted); white-space: nowrap; }
 .section-head a:hover { color: var(--color-text); }
+.more-apps { font-size: var(--type-label-size); color: var(--color-muted); white-space: nowrap; }
+/* Two ways in one sentence: the button is a link among words, with room around it for a finger. */
+.more-apps :is(a, button) { display: inline-block; padding: var(--space-2) var(--space-1); margin: calc(-1 * var(--space-2)) 0; min-height: 0; height: auto; border: 0; background: none; font: inherit; letter-spacing: inherit; text-transform: none; color: var(--color-muted); text-decoration: underline; text-underline-offset: 3px; }
+.more-apps button:hover { color: var(--color-text); }
 .grid.one { grid-template-columns: minmax(0, 640px); }
 
 /* The list of where to go, over any screen. */
@@ -236,6 +259,7 @@ main.home > section.first > header > h2 { margin: 0; flex: 1; color: var(--color
 
 /* The menu behind your own name */
 .menu { position: relative; }
+.menu > summary:not(:focus-visible) { border-color: transparent; }
 .menu > summary { list-style: none; cursor: pointer; padding-left: 3px; max-width: min(260px, 44vw); justify-content: flex-start; }
 /* A long name is cut at its end, and the initials before it stay. */
 .me-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -359,9 +383,12 @@ main.home.filled > [data-ask-hint] { margin-bottom: var(--space-4); }
 @media (max-width: 560px), (max-height: 560px) { .feedback-away { padding-top: calc(var(--gap) + env(safe-area-inset-top)); } }
 .feedback-away[hidden] { display: none; }
 .feedback-box { position: relative; }
-.feedback-picked { min-height: var(--control-h); align-items: center; }
-.feedback-pick { margin-left: calc(-1 * var(--space-2) - var(--border-width)); }
-.feedback-picked .grow { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.feedback-picked { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; min-height: var(--control-h); }
+.feedback-chip { display: inline-flex; align-items: center; max-width: 100%; min-width: 0; padding: 2px var(--space-2); border: var(--border-width) solid var(--color-edge); border-radius: var(--radius-sm); background: var(--color-sunken); font-size: var(--type-label-size); line-height: 1.5; }
+.feedback-chip > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.feedback-chip > button { flex: none; margin: -2px calc(-1 * var(--space-2)) -2px 0; text-decoration: none; }
+p > .feedback-chip { display: inline; overflow-wrap: anywhere; margin-right: var(--space-1); box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.feedback-pick:first-child { margin-left: calc(-1 * var(--space-2) - var(--border-width)); }
 .feedback-button { position: relative; }
 .feedback-open { position: absolute; top: 2px; right: 2px; font: 500 var(--type-label-size) / 1 var(--font-mono); }
 /* The sheet that takes the press at what the feedback is about, and the outline of that. The line that says so lets a
@@ -373,6 +400,8 @@ main.home.filled > [data-ask-hint] { margin-bottom: var(--space-4); }
 }
 .feedback-point p button { pointer-events: auto; }
 .feedback-outline { position: fixed; pointer-events: none; outline: 2px solid var(--color-primary); outline-offset: 1px; border-radius: var(--radius-sm); }
+.feedback-outline.picked { background: color-mix(in srgb, var(--color-primary) 14%, transparent); }
+.feedback-point { outline: none; }
 .feedback-sent {
   position: fixed; z-index: 9; top: calc(var(--touch-target) + var(--space-4) + env(safe-area-inset-top) + var(--space-2)); left: 50%; transform: translateX(-50%);
   padding: var(--space-2) var(--space-4); background: var(--color-surface); border: var(--border-width) solid var(--color-frame); border-radius: var(--radius-md); box-shadow: var(--shadow-md); white-space: nowrap;

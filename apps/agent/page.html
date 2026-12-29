@@ -1340,6 +1340,17 @@ const Rich = (() => {
 
     const handed = tray({ holder: $("strip-files"), button: $("strip-attach"), picker: $("strip-picker"), box: form.text, error: $("strip-error") });
     let sending = false;
+    // The shell hands over the start of a question ("Let's build an app that"), to finish here. With no model yet the
+    // line that says so is what answers, and the words wait in the box for one. What somebody
+    // was writing already is not written over.
+    molten.agent.onBegin((text) => {
+      if (!form.text.value.trim()) form.text.value = String(text ?? "").slice(0, 2000);
+      if (!usable()) { hushed = false; remember(); draw(); $("strip-connect").focus(); return; }
+      draw();
+      form.text.focus();
+      form.text.setSelectionRange(form.text.value.length, form.text.value.length);
+    });
+
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
       let text = form.text.value.trim();

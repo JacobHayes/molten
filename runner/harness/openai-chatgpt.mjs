@@ -2,10 +2,9 @@
 // this app then calls the Responses API on their ChatGPT plan. See https://developers.openai.com/siwc/ .
 //
 // These are the steps, with nothing kept here: the caller stores what each step gives. OpenAI sends the browser
-// back to a loopback address (http://127.0.0.1:<port>/auth/callback) only, so the sign-in has to finish on the
-// machine the browser runs on.
+// back to a loopback address (http://127.0.0.1:<port>/auth/callback) only, which is the machine that the browser runs
+// on: `runner/signins.mjs` listens there, and takes the address from the person where that is another machine.
 import { createHash, createPublicKey, randomBytes, verify } from "node:crypto";
-import { createServer } from "node:http";
 
 export const ENDPOINTS = {
   issuer: "https://auth.openai.com",
@@ -44,22 +43,6 @@ export function beginSignIn({ hostId, appName, redirectUri = "http://127.0.0.1:1
   q.set("code_challenge_method", "S256");
   q.set("code_challenge", b64(createHash("sha256").update(pending.verifier).digest()));
   return { url: url.toString(), pending };
-}
-
-/** Wait for the browser to come back to `redirectUri` on this machine, and give the address it came back to. */
-export function awaitCallback({ redirectUri, signal }) {
-  const at = new URL(redirectUri);
-  return new Promise((done, failed) => {
-    const server = createServer((request, response) => {
-      const came = new URL(request.url, redirectUri);
-      if (came.pathname !== at.pathname) { response.writeHead(404).end(); return; }
-      response.writeHead(200, { "Content-Type": "text/plain; charset=utf-8" }).end("You can close this tab and go back to the app.");
-      server.close();
-      done(came.toString());
-    });
-    server.once("error", failed).listen(Number(at.port), "127.0.0.1");
-    signal?.addEventListener("abort", () => { server.close(); failed(signal.reason); }, { once: true });
-  });
 }
 
 async function tokens(form, { fetch: get = fetch, endpoints }) {

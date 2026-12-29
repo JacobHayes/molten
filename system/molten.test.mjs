@@ -494,14 +494,32 @@ test("a run for somebody who is not there may be held to some moves, and only th
   assert.equal((await move(steward(), "Template", "t1", "list", { title: "One", summary: "", wide: false, fills: "", agent: true })).fields.agent, true);
 });
 
+test("a sign-in is its owner's to begin and answer, and the runner's to end", async () => {
+  await move(ada, "Connection", "s1", "add_signing_in", { forge: "home", title: "Plan", settings: "{}" });
+  await refused(move(ada, "Connection", "s1", "came_back", { answer: "v1.a" }), ada, "Connection", "s1");
+  await refused(move(ada, "Connection", "s1", "signed_in", { sealed: "v1.mine" }), ada, "Connection", "s1");
+  assert.equal((await move(runner(), "Connection", "s1", "sign_in_at", { url: "https://example.com/in" })).http, 200);
+  assert.equal((await read(ada, "Connection", "s1")).fields.signing_says, "https://example.com/in");
+  assert.notEqual((await move(person("p-other"), "Connection", "s1", "came_back", { answer: "v1.a" })).http, 200);
+  const answered = await move(ada, "Connection", "s1", "came_back", { answer: "v1.a" });
+  assert.equal(answered.fields.signing, "answered");
+  assert.equal(answered.fields.answer, undefined, "what was handed on is the runner's alone to read");
+  assert.equal((await move(runner(), "Connection", "s1", "signed_in", { sealed: "v1.credentials" })).fields.signing, "settled");
+  assert.notEqual((await move(runner(), "Connection", "s1", "signed_in", { sealed: "v1.others" })).http, 200, "nobody signs in where nobody asked to");
+  assert.equal((await move(runner(), "Connection", "s1", "keep", { sealed: "v1.renewed" })).fields.sealed, "v1.renewed");
+});
+
 test("feedback is read by its author, the install's owner and the forge's admins, and nobody else", async () => {
   const seen = { forge_title: "Second", screen: "app", app: "chores", app_title: "Chores", page: "", at: "c1", about: "", element: "", browser: "a browser", page_version: 3, shell: "shell-x", width: 390, height: 844, device: "phone", theme: "molten", mode: "dark" };
-  const send = (who, id, input = {}) => move(who, "Feedback", id, "send", { forge: "home", name: "Dee", text: "The list jumps when I add one.", seen, ...input });
+  const send = (who, id, input = {}) => move(who, "Feedback", id, "send", { forge: "home", name: "Dee", text: "The list jumps when I add one.", seen, pointed: [], ...input });
   const dee = person("p-dee");
   const eve = person("p-eve");
   const sent = (await send(dee, "f1")).fields;
   assert.deepEqual([sent.status, sent.author, sent.text, sent.seen, sent.readers, sent.notes], ["Open", "p-dee", "The list jumps when I add one.", seen, [], []]);
   assert.notEqual((await send(dee, "f2", { text: "" })).http, 200);
+  const things = ['button "Open" (main > button)', "heading (h2)"];
+  assert.deepEqual((await send(dee, "f3", { pointed: things })).fields.pointed, things);
+  for (const pointed of [["x".repeat(601)], [""], Array(21).fill("text (p)")]) assert.notEqual((await send(dee, "f2", { pointed })).http, 200);
   assert.notEqual((await send(dee, "f2", { seen: { ...seen, at: "x".repeat(201) } })).http, 200);
 
   // Ada owns the install, and eve is let read it as an admin of its forge once the steward says that she is one.

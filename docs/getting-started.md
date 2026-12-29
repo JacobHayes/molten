@@ -80,11 +80,14 @@ three consequences worth knowing on the first day:
 
 ## 3. Put some apps in
 
-A new forge has one app, the Agent. The rest come from the catalog: **the menu behind your name → Manage this
-forge → Install an app**, a fair way down that page. Press Install on the ones you want; each is there a moment
-later, with its widget on the home screen.
+A new forge has one app, the Agent. The rest start from a template or are built for you. For a template: **"Use a
+template" beside Apps on the home screen**, or the menu behind your name → Manage this forge → Apps. Press Install on
+the ones you want; each is there a moment later, with its widget on the home screen. What you installed is this
+forge's own app from then on, and you or your agent can change anything about it.
 
-| App | What it is for | A participant may | An editor or admin also |
+"Build your own", beside it, starts a request to the agent for you to finish (step 7).
+
+| Template | What it is for | A participant may | An editor or admin also |
 | --- | --- | --- | --- |
 | Tasks | A board: to do, doing, done, and whose each task is | add tasks, take one or let go of it, move it along | reword, give a task to somebody, drop one |
 | Chores | A plain list to tick off, with who did what | add chores, tick one off and untick it | reword and drop chores, and say when they are due and whose turn it is |
@@ -96,7 +99,7 @@ later, with its widget on the home screen.
 | Lunch | A demo of one app asking through another: where to eat, asked through Requests | start a poll | |
 | Machines | Attach a computer and run commands on it ([machines.md](machines.md)) | | editors and admins only |
 
-The catalog has three more, which are demos to read or build on more than things a household needs: **Notify**
+There are three more, which are demos to read or build on more than things a household needs: **Notify**
 sends a note to phones through ntfy.sh, and does nothing until an admin sets its key under Manage, Secrets;
 **Palette** keeps themes the forge wrote; **Triage** has a model sort messages by whether they need you today.
 
@@ -150,13 +153,24 @@ Over `https`, "Add to Home Screen" in the phone's browser menu makes Molten an a
 Nothing in Molten thinks until somebody connects a model, and the foot of every screen says "No model connected"
 until then. **Menu behind your name → Settings → Connect a model.**
 
-- **A model by API**: pick the provider (OpenAI, Anthropic or OpenRouter fill in the address for you; "Another"
-  is for anything else that speaks one of the three wire APIs), type the model's name as the provider writes it,
-  and paste a key. The key is sealed in your browser for the runner and never shown again.
-- **Claude Code**, offered to the install's owner only: no key, the agent runs as Claude Code on the machine that
-  Molten runs on, with the sign-in of the user who started it. Pick the model once it says "Works".
+There are three ways, and any of them will do:
 
-A connection is yours, and pays for what you ask. To let the rest of the forge use it, tick **"Let this forge use
+- **API key.** The provider bills you for what is used. Pick the provider and paste a key. One that is not in the list
+  goes by its address ("Another, by its address"), if it speaks as OpenAI or Anthropic does. Without a model's name you
+  pick one from the provider's list once it says "Works". The key is sealed in your browser for the runner and never
+  shown again.
+- **ChatGPT subscription.** Your ChatGPT plan pays, within its limits. Press "Continue with ChatGPT", then "Open
+  OpenAI", and allow it there. OpenAI always sends you back to `127.0.0.1`, which is the machine your browser is on.
+  On the machine that Molten runs on, that finishes by itself. On a phone or another computer you end on a page that
+  does not open: copy its whole address from the address line, paste it in Molten and press Finish. A subscription is
+  for the person who signed in, so it is not lent to a forge.
+- **Agent program on Molten's computer**, for the install's owner only. Claude Code, Codex and others that are
+  installed there and signed in, on the account they are signed in with. Greyed ones say on a press what they need.
+  The program is only the model here: it works through the forge's apps as any model does, and runs a command on a
+  computer only by asking for it in the Machines app. Claude Code is allowed from the start. `MOLTEN_ALLOW_KINDS`
+  allows more where Molten is started: `codex`, and `acp` for the rest.
+
+A connection is yours, and pays for what you ask. To let the rest of the forge use a key or a program, tick **"Let this forge use
 it"** on the connection, then pick it under **Shared with this forge** on the same page (an admin's choice).
 From then on, people with no connection of their own are paid for by yours.
 [model-runs.md](model-runs.md) has the rules for who pays.

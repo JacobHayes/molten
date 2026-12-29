@@ -27,10 +27,13 @@ function addressOf(url, { forge, seen }) {
 
 function inWords(one) {
   const { seen } = one;
+  // What was written before there could be several has the one thing in `seen`.
+  const pointed = one.pointed?.length > 0 ? one.pointed : [seen.element].filter(Boolean);
   const lines = [
     `${one.id.slice(0, 8)}  ${one.status}  ${one.created.slice(0, 16).replace("T", " ")} UTC  ${one.name || "somebody in no forge"}${seen.forge_title ? `, ${seen.forge_title}` : ""}`,
     ...one.text.split("\n").map((line) => `  ${line}`),
-    `  where: ${seen.screen === "nowhere" ? "the " : seen.app ? `${seen.app_title} (${seen.app}${seen.page ? `, page ${seen.page}` : ""}), ` : ""}${seen.screen === "nowhere" ? "screen for somebody in no forge" : `${seen.screen} screen`}${seen.at ? `, at ${seen.at}` : ""}${seen.about ? `, about: ${seen.about}` : ""}${seen.element ? `, picked: ${seen.element}` : ""}`,
+    `  where: ${seen.screen === "nowhere" ? "the " : seen.app ? `${seen.app_title} (${seen.app}${seen.page ? `, page ${seen.page}` : ""}), ` : ""}${seen.screen === "nowhere" ? "screen for somebody in no forge" : `${seen.screen} screen`}${seen.at ? `, at ${seen.at}` : ""}${seen.about ? `, about: ${seen.about}` : ""}`,
+    ...pointed.map((what, i) => `  ${pointed.length > 1 ? `pointing at ${i + 1} of ${pointed.length}` : "pointing at"}: ${what}`),
     `  seen on: ${seen.device} ${seen.width}x${seen.height}, ${seen.mode} ${seen.theme},${seen.app ? ` page version ${seen.page_version},` : ""} Molten ${one.molten.slice(0, 12) || "?"}, shell ${seen.shell || "?"}, kernel ${one.kernel.slice(0, 12) || "?"}`,
     seen.browser && `  browser: ${seen.browser}`,
     one.address && `  ${one.address}`,

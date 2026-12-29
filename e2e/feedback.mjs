@@ -81,19 +81,33 @@ try {
   await write(bo, "This row is too tall.");
 
   // He points at a thing in the app's page. The press does nothing in the page itself.
-  const point = async (page, target, press) => {
-    await button(page)[press]();
-    await box(page).getByRole("button", { name: "Point at something" })[press]();
-    await page.locator("[data-feedback-point]").waitFor();
+  const chips = (page) => box(page).locator("[data-feedback-element]");
+  const picked = (page) => page.locator("[data-feedback-point] .picked");
+  const press = async (page, target) => {
     const { x, y, width, height } = await target.boundingBox();
-    await (press === "tap" ? page.touchscreen.tap(x + width / 2, y + height / 2) : page.mouse.click(x + width / 2, y + height / 2));
-    await box(page).locator("[data-feedback-element]").waitFor();
+    await (page === bo ? page.touchscreen.tap(x + width / 2, y + height / 2) : page.mouse.click(x + width / 2, y + height / 2));
+  };
+  const pointing = async (page) => {
+    await box(page).locator("[data-feedback-pointing]").click();
+    await page.locator("[data-feedback-point]").waitFor();
+  };
+  const done = (page) => page.locator("[data-feedback-point]").getByRole("button", { name: "Done", exact: true });
+  /** Point at some things in the box that is opened, one after another, and say that this is all. */
+  const point = async (page, ...targets) => {
+    await button(page).click();
+    await pointing(page);
+    for (const [i, target] of targets.entries()) {
+      await press(page, target);
+      await picked(page).nth(i).waitFor();
+    }
+    await done(page).click();
+    await chips(page).nth(targets.length - 1).waitFor();
   };
   await inside.evaluate((body) => {
     body.insertAdjacentHTML("afterbegin", '<button id="tall" onclick="this.dataset.pressed = true">Buy milk</button>');
   });
   const tall = bo.frameLocator("main.stage iframe").locator("#tall");
-  await point(bo, tall, "tap");
+  await point(bo, tall);
   await shot(bo, "phone-dark-pointed");
   await write(bo, "This button is odd.");
   assert.equal(await tall.getAttribute("data-pressed"), null, "pointing at a button does not press it");
@@ -113,9 +127,10 @@ try {
     for (let y = 560; y >= 160; y -= 40) await touch("touchMove", y);
     await touch("touchEnd");
   }
-  const { x, y, width, height: tallness } = await end.boundingBox();
-  await bo.touchscreen.tap(x + width / 2, y + tallness / 2);
-  await box(bo).locator("[data-feedback-element]", { hasText: "At the very end" }).waitFor();
+  await press(bo, end);
+  await picked(bo).waitFor();
+  await done(bo).tap();
+  await chips(bo).filter({ hasText: "At the very end" }).waitFor();
 
   // Without a connection it says so, and what is changed before the next try is what arrives.
   await box(bo).getByRole("textbox").fill("The end is far.");
@@ -129,9 +144,38 @@ try {
   // On the home screen what is pointed at may be the shell's own.
   await bo.getByRole("link", { name: "Home" }).tap();
   await bo.locator("main.home").waitFor();
-  await point(bo, bo.locator(`[data-app="${chores}"]`).getByRole("link", { name: "Open" }), "tap");
+  await point(bo, bo.locator(`[data-app="${chores}"]`).getByRole("link", { name: "Open" }));
   await write(bo, "Open is a big word.");
   assert.equal(new URL(bo.url()).hash.includes(chores), false, "nor does it follow a link");
+
+  // Several things in one go: pressing one again lets go of it, and one can be taken out in the box as well.
+  const home_ = [button(bo), bo.locator(".bar .menu > summary"), bo.locator(`[data-app="${chores}"]`).getByRole("link", { name: "Open" })];
+  await button(bo).tap();
+  await pointing(bo);
+  for (const [i, target] of home_.entries()) { await press(bo, target); await picked(bo).nth(i).waitFor(); }
+  await press(bo, home_[0]);
+  await picked(bo).nth(2).waitFor({ state: "detached" });
+  await shot(bo, "phone-dark-several");
+  await done(bo).tap();
+  assert.equal(await chips(bo).count(), 2);
+  assert.equal(await bo.locator(".menu .sheet").isVisible(), false, "pointing at the menu does not open it");
+  await box(bo).getByRole("textbox").fill("These two are too close.");
+  // What was picked is still picked when more is pointed at, and letting that be changes nothing.
+  await pointing(bo);
+  assert.equal(await picked(bo).count(), 2);
+  await press(bo, home_[0]);
+  await picked(bo).nth(2).waitFor();
+  await bo.locator("[data-feedback-point]").getByRole("button", { name: "Cancel" }).tap();
+  assert.equal(await chips(bo).count(), 2);
+  assert.equal(await box(bo).getByRole("textbox").inputValue(), "These two are too close.");
+  await shot(bo, "phone-dark-chips");
+  await chips(bo).first().getByRole("button").tap();
+  await chips(bo).nth(1).waitFor({ state: "detached" });
+  await pointing(bo);
+  await press(bo, home_[0]);
+  await picked(bo).nth(1).waitFor();
+  await done(bo).tap();
+  await write(bo, "These two are too close.");
   step("somebody on a phone says something from the home screen and from inside an app, in the shell's own box");
 
   // ---- Read by those it is for, with where he was
@@ -142,12 +186,16 @@ try {
     await item(admin, "This row is too tall").getByText("The row Buy milk").waitFor();
   }
   const rows = JSON.parse(command("--json"));
-  assert.deepEqual(rows.map((r) => r.text), ["The first screen has a lot on it.", "The list jumps when I add one.", "This row is too tall.", "This button is odd.", "The end is far away.", "Open is a big word."], "the command lists what is open, the oldest first");
-  const [home, jumps, row, odd, far, big] = rows;
-  assert.ok(odd.seen.app === chores && odd.seen.element.includes("Buy milk") && odd.seen.element.includes("#tall"), odd.seen.element);
-  assert.ok(far.seen.app === chores && far.seen.element.includes("At the very end"), far.seen.element);
-  assert.ok(big.seen.app === "" && big.seen.element.includes("Open"), big.seen.element);
-  assert.equal(home.seen.element, "");
+  assert.deepEqual(rows.map((r) => r.text), ["The first screen has a lot on it.", "The list jumps when I add one.", "This row is too tall.", "This button is odd.", "The end is far away.", "Open is a big word.", "These two are too close."], "the command lists what is open, the oldest first");
+  const [home, jumps, row, odd, far, big, close] = rows;
+  assert.ok(odd.seen.app === chores && odd.pointed.length === 1 && odd.pointed[0].includes("Buy milk") && odd.pointed[0].includes("#tall"), String(odd.pointed));
+  assert.ok(far.seen.app === chores && far.pointed[0].includes("At the very end"), String(far.pointed));
+  assert.ok(big.seen.app === "" && big.pointed[0].includes("Open"), String(big.pointed));
+  assert.deepEqual(home.pointed, []);
+  assert.equal(close.pointed.length, 2, "everything that was picked at the end is with it, and nothing that was let go of");
+  assert.ok(close.pointed[0].includes("Open") && close.pointed[1].includes("Send feedback"), String(close.pointed));
+  for (const one of close.pointed) assert.ok(command().includes(one), "the command says every one of them");
+  await item(ada, "These two").locator("[data-feedback-at]").nth(1).waitFor();
   assert.deepEqual([home.seen.screen, home.seen.app, home.name, home.seen.forge_title], ["home", "", "Bo", "Hayes house"]);
   assert.deepEqual([jumps.seen.screen, jumps.seen.app, jumps.seen.at, jumps.seen.about], ["app", chores, "shelf", ""]);
   assert.deepEqual([jumps.seen.width, jumps.seen.height, jumps.seen.device, jumps.seen.mode], [390, 844, "phone", "dark"]);
@@ -187,7 +235,20 @@ try {
   await shot(ada, "desk-light-box");
   await ada.keyboard.press("Escape");
   await box(ada).waitFor({ state: "detached" });
+  // The same goes for pointing: Escape lets it be and leaves the box, and Enter is that this is all.
   await ada.keyboard.press("Control+/");
+  await pointing(ada);
+  const title = ada.frameLocator("main.stage iframe").locator("h1, h2, button").first();
+  await press(ada, title);
+  await picked(ada).waitFor();
+  await ada.keyboard.press("Escape");
+  await box(ada).waitFor();
+  assert.equal(await chips(ada).count(), 0);
+  await pointing(ada);
+  await press(ada, title);
+  await picked(ada).waitFor();
+  await ada.keyboard.press("Enter");
+  await chips(ada).waitFor();
   await box(ada).getByRole("textbox").fill("A word on Chores.");
   await ada.keyboard.press("Control+Enter");
   await box(ada).waitFor({ state: "detached" });
@@ -205,7 +266,7 @@ try {
   await askForgeKey(cy, "Cy's agent");
   const agent = await forgeAgent(cy, "Cy's agent");
   const told = await agent("inspect_app", { app: "system/molten_system", thing: "Feedback", place: "Open", full: true });
-  assert.ok(told.ok && told.text.includes("This row is too tall.") && told.text.includes(chores) && !told.text.includes("The list jumps"), `an admin's agent reads what is open: ${told.text.slice(0, 300)}`);
+  assert.ok(told.ok && told.text.includes("This row is too tall.") && told.text.includes(chores) && close.pointed.every((one) => told.text.includes(one.split(" ")[0])) && !told.text.includes("The list jumps"), `an admin's agent reads what is open: ${told.text.slice(0, 300)}`);
   const ended = await agent("use_app", { app: "system/molten_system", thing: "Feedback", id: row.id, move: "done", input: { note: "One line now." } });
   assert.ok(ended.ok, ended.text);
   await list(cy);

@@ -8,7 +8,7 @@ Three parts:
 
 | Part | What it is |
 | --- | --- |
-| The Machines app | [`apps/machines`](../apps/machines). A template like any other: an admin installs it from the catalog. Its automaton is the queue and the log, its page is where people attach machines, run things and answer the agent, and its widget puts what waits for a yes on the home screen |
+| The Machines app | [`apps/machines`](../apps/machines). A template like any other: an admin installs it under Manage. Its automaton is the queue and the log, its page is where people attach machines, run things and answer the agent, and its widget puts what waits for a yes on the home screen |
 | The program | `molten machine`, a part of the `molten` binary, which Molten hands out for the systems it has it for. The same program is one file for Node.js 20 or newer with no packages, [`machine/molten-machine.mjs`](../machine/molten-machine.mjs), served at `/apps/molten/ui/molten-machine.mjs`. Somebody starts it on the computer. It dials out and never listens |
 | A key | The program is an agent of the kind `worker` with a key of whoever attached the machine, held to this one app and to the program's own moves. `molten.key.make` in the bridge gives it, after the shell has asked the person: as a code that the program trades for the key once, so the command holds no key |
 

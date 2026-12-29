@@ -9,10 +9,12 @@ The button with a speech bubble is on the bar of every screen, over an open app 
 same, in the shell and inside an app's page. Type, press Send (or Ctrl or Cmd with Enter), and carry on. What was
 not sent stays in this browser until it is.
 
-"Point at something" in the box takes the next press anywhere on the screen, in an app's page or widget too, and adds
-what is there: its role, the words on it and a selector. The press does nothing else, so a button can be pointed at
-without being pressed. The wheel or a finger still scrolls, an app's page too. What somebody typed in a field is not
-read. Pointed at in an app's widget, the feedback is on that app.
+"Point at something" in the box lets you press the things it is about, one after another and up to twenty, anywhere on
+the screen, in an app's page or widget too. Each is outlined, and pressing it again lets go of it. Done (or Enter)
+adds them to the box, where each can be taken out again, and Cancel (or Escape) leaves what was there. What is added
+of each is its role, the words on it and a selector. A press does nothing else, so a button can be pointed at without
+being pressed. The wheel or a finger still scrolls, an app's page too. What somebody typed in a field is not read.
+Where all of it is in one app's page or widget, the feedback is on that app.
 
 The box is the shell's, over everything, so it works whatever the app beneath does. An app's page can open it with
 `molten.feedback.open({ about })`, where `about` is up to 200 characters on what the person is looking at. The page
@@ -53,7 +55,7 @@ molten feedback note <id> --note "A question"
 molten feedback reopen <id>
 ```
 
-An id may be cut short, and `--help` lists all of this. It says which Molten it found, and `--data <folder>` names
+What was pointed at is in `pointed`, a list. An id may be cut short, and `--help` lists all of this. It says which Molten it found, and `--data <folder>` names
 another one. It reads the install's key in the data folder, so it reads what the owner does.
 
 From anywhere, through the MCP connector, with a key of either kind (Settings, under Agents from outside). The agent reads what the person whose key it is reads:

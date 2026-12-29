@@ -65,15 +65,16 @@
 @temper.statement("permit role(runner) on Attachment moves [keep]")
 @temper.statement("permit role(runner) on Attachment read *")
 @temper.statement("permit itself on Attachment moves [lapse]")
-@temper.statement("permit person on Connection moves [add]")
+@temper.statement("permit person on Connection moves [add, add_signing_in]")
 @temper.statement("permit role(owner) on Connection moves [add_on_host]")
-@temper.statement("permit person on Connection moves [set, lend, remove] when is_owner")
-@temper.statement("permit person on Connection read [status, owner, forge, kind, title, settings, lent, checked] when is_owner")
+@temper.statement("permit person on Connection moves [set, lend, remove, sign_in, came_back] when is_owner")
+@temper.statement("permit person on Connection read [status, owner, forge, kind, title, settings, lent, checked, signing, signing_says] when is_owner")
 @temper.statement("permit person on Connection read [status, owner, forge, kind, title, lent, checked] when is_lent")
 @temper.statement("permit role(runner) on Connection read *")
-@temper.statement("permit role(runner) on Connection moves [checked]")
-@temper.statement("permit role(runner) on Service moves [announce]")
-@temper.statement("permit person on Service read *")
+@temper.statement("permit role(runner) on Connection moves [checked, sign_in_at, signed_in, not_signed_in, keep]")
+@temper.statement("permit role(runner) on Service moves [announce, look_around]")
+@temper.statement("permit person on Service read [status, sealing_key, kinds, tools]")
+@temper.statement("permit role(owner) on Service read *")
 @temper.statement("permit person on Feedback moves [send]")
 @temper.statement("permit person on Feedback read * when is_author")
 @temper.statement("permit person on Feedback read * when is_reader")
@@ -1281,6 +1282,10 @@ impl Run {
 
 pub enum ConnectionStatus { Live, Removed }
 
+// How far a sign-in at a provider is, for a connection that is paid for with a person's subscription there: asked
+// for, at an address that they open, come back from, or not done. `settled` is every connection that waits for none.
+pub enum Signing { settled, asked, open, answered, failed }
+
 // A way to reach a model that one person set up for one forge, and pays for. What is secret about it is sealed to
 // the runner's key in the browser before it comes here, and nobody but the runner is let read even that.
 @derive(temper.Entity)
@@ -1297,6 +1302,14 @@ pub struct Connection {
     pub lent: bool,
     // What the runner found when it tried the connection, as JSON: whether it works, why not, and its models.
     pub checked: String,
+    @temper.initial(Signing.settled)
+    pub signing: Signing,
+    // The address to sign in at while that is open, and why it was not done when it was not.
+    @temper.initial("")
+    pub signing_says: String,
+    // The address that the person's browser was sent back to, sealed as a key is. It is good once.
+    @temper.initial("")
+    pub answer: String,
 }
 
 @derive(temper.Transitions)
@@ -1321,7 +1334,16 @@ impl Connection {
         if !self.fits(forge, "native", title, settings, sealed) {
             fail "A connection says which forge it is for and what it is called, in short."
         }
-        Connection { status: ConnectionStatus.Live, owner: ctx.user(), forge: forge, kind: "native", title: title, settings: settings, sealed: sealed, lent: false, checked: "" }
+        Connection { status: ConnectionStatus.Live, owner: ctx.user(), forge: forge, kind: "native", title: title, settings: settings, sealed: sealed, lent: false, checked: "", signing: Signing.settled, signing_says: "", answer: "" }
+    }
+
+    // One that is paid for with a subscription of the person's own, which they sign in to next.
+    @temper.action
+    pub fn add_signing_in(forge: String, title: String, settings: String, ctx: temper.Context) -> Connection {
+        if !self.fits(forge, "native", title, settings, "") {
+            fail "A connection says which forge it is for and what it is called, in short."
+        }
+        Connection { status: ConnectionStatus.Live, owner: ctx.user(), forge: forge, kind: "native", title: title, settings: settings, sealed: "", lent: false, checked: "", signing: Signing.asked, signing_says: "", answer: "" }
     }
 
     // One that runs a program on the machine Molten runs on, with that machine's own sign-in. Only the install's
@@ -1331,7 +1353,7 @@ impl Connection {
         if !self.fits(forge, kind, title, settings, sealed) {
             fail "A connection says which forge it is for and what it is called, in short."
         }
-        Connection { status: ConnectionStatus.Live, owner: ctx.user(), forge: forge, kind: kind, title: title, settings: settings, sealed: sealed, lent: false, checked: "" }
+        Connection { status: ConnectionStatus.Live, owner: ctx.user(), forge: forge, kind: kind, title: title, settings: settings, sealed: sealed, lent: false, checked: "", signing: Signing.settled, signing_says: "", answer: "" }
     }
 
     @temper.action
@@ -1360,11 +1382,75 @@ impl Connection {
         self.lent = lent
     }
 
+    // Its owner wants to sign in at the provider again. The runner says where.
+    @temper.action
+    pub fn sign_in(mut self) {
+        if self.status != ConnectionStatus.Live || self.kind != "native" {
+            fail "There is nothing to sign in to here."
+        }
+        self.signing = Signing.asked
+        self.signing_says = ""
+        self.answer = ""
+    }
+
+    @temper.action
+    pub fn sign_in_at(mut self, url: String) {
+        if self.status != ConnectionStatus.Live || self.signing != Signing.asked && self.signing != Signing.open || len(url) > 4000 {
+            fail "Nobody waits to sign in here."
+        }
+        self.signing = Signing.open
+        self.signing_says = url
+    }
+
+    // The provider sent its owner's browser back to an address on that browser's own machine, which they hand on.
+    @temper.action
+    pub fn came_back(mut self, answer: String) {
+        if self.status != ConnectionStatus.Live || self.signing != Signing.open || answer == "" || len(answer) > 12000 {
+            fail "This sign-in is over. Start it again."
+        }
+        self.signing = Signing.answered
+        self.answer = answer
+    }
+
+    @temper.action
+    pub fn signed_in(mut self, sealed: String) {
+        if self.status != ConnectionStatus.Live || self.signing == Signing.settled || sealed == "" || len(sealed) > 12000 {
+            fail "Nobody waits to sign in here."
+        }
+        self.sealed = sealed
+        self.signing = Signing.settled
+        self.signing_says = ""
+        self.answer = ""
+        self.checked = ""
+    }
+
+    @temper.action
+    pub fn not_signed_in(mut self, why: String) {
+        if self.status != ConnectionStatus.Live || self.signing == Signing.settled || len(why) > 600 {
+            fail "Nobody waits to sign in here."
+        }
+        self.signing = Signing.failed
+        self.signing_says = why
+        self.answer = ""
+    }
+
+    // The runner renewed the sign-in, which spends what was kept before.
+    @temper.action
+    pub fn keep(mut self, sealed: String) {
+        if self.status != ConnectionStatus.Live || self.sealed == "" || sealed == "" || len(sealed) > 12000 {
+            fail "There is nothing to keep here."
+        }
+        self.sealed = sealed
+    }
+
     @temper.action
     pub fn remove(mut self) {
         if self.status != ConnectionStatus.Live {
             fail "This connection is gone."
         }
+        self.signing = Signing.settled
+        self.signing_says = ""
+        self.answer = ""
         self.sealed = ""
         self.lent = false
         self.status = ConnectionStatus.Removed
@@ -1390,6 +1476,10 @@ pub struct Service {
     // Where an agent that runs somewhere else reaches the node's tools.
     @temper.initial("")
     pub tools: String,
+    // The agent programs the runner knows and which of them are on the machine that Molten runs on, as JSON. Only
+    // the install's owner, who alone can connect one, reads it.
+    @temper.initial("")
+    pub programs: String,
 }
 
 @derive(temper.Transitions)
@@ -1402,6 +1492,14 @@ impl Service {
         self.sealing_key = sealing_key
         self.kinds = kinds
         self.tools = tools
+    }
+
+    @temper.action(opening: ["Free"])
+    pub fn look_around(mut self, programs: String) {
+        if len(programs) > 8000 {
+            fail "That is too long."
+        }
+        self.programs = programs
     }
 }
 
@@ -1478,7 +1576,7 @@ pub struct Seen {
     pub at: String,
     // What a page said the feedback is about, when a page opened the box.
     pub about: String,
-    // What was picked on the screen, by its role, its words and a selector, or "" if nothing was.
+    // The one thing that was pointed at, in feedback from before there could be several: see `pointed`.
     pub element: String,
     // The version of the app's page, and the name of the shell's own build.
     pub page_version: i64,
@@ -1514,6 +1612,9 @@ pub struct Feedback {
     pub forge: String,
     pub text: String,
     pub seen: Seen,
+    // What they pointed at on the screen, in the order they did, each by its role, its words and a selector.
+    @temper.initial([])
+    pub pointed: Vec<String>,
     // The forge's admins, as the steward keeps it. Empty when the author is not in the forge they named.
     pub readers: Set<User>,
     // The commits that Molten and its kernel ran at when it came in, as the steward says.
@@ -1542,14 +1643,17 @@ impl Feedback {
     }
 
     @temper.action
-    pub fn send(forge: String, name: String, text: String, seen: Seen, ctx: temper.Context) -> Feedback {
+    pub fn send(forge: String, name: String, text: String, seen: Seen, pointed: Vec<String>, ctx: temper.Context) -> Feedback {
         if text == "" || len(text) > 8000 {
             fail "Say it in 1 to 8000 characters."
         }
         if len(forge) > 96 || len(name) > 40 || !self.said_in_short(seen) {
             fail "Where it was written is said in short."
         }
-        Feedback { status: FeedbackStatus.Open, author: ctx.user(), name: name, forge: forge, text: text, seen: seen, readers: Set(), molten: "", kernel: "", notes: [] }
+        if pointed.length() > 20 || pointed.any({ one => one == "" || len(one) > 600 }) {
+            fail "Point at 20 things at most, each said in short."
+        }
+        Feedback { status: FeedbackStatus.Open, author: ctx.user(), name: name, forge: forge, text: text, seen: seen, pointed: pointed, readers: Set(), molten: "", kernel: "", notes: [] }
     }
 
     // The steward says who else reads it, now and whenever the forge has other admins, and what was running when it
@@ -1605,6 +1709,6 @@ impl Feedback {
 
     @temper.step_rule("What was written stays as it was written.")
     pub fn words_stay(before: Feedback, after: Feedback) -> bool {
-        after.author == before.author && after.forge == before.forge && after.text == before.text && after.seen == before.seen
+        after.author == before.author && after.forge == before.forge && after.text == before.text && after.seen == before.seen && after.pointed == before.pointed
     }
 }

@@ -25,7 +25,8 @@ export const FILE_MOST = 8 * 1024 * 1024;
 /** The connection that would pay for what `who` asks in a forge, as the runner picks it (runner/connections.mjs). */
 export function connectionFor(connections, forge, who) {
   // A connection that is somebody else's and not lent is not this viewer's to read, and comes without fields.
-  const live = connections.filter((c) => c.fields?.status === "Live" && c.fields.forge === forge.id);
+  // One that its owner has not signed in to yet answers nobody.
+  const live = connections.filter((c) => c.fields?.status === "Live" && c.fields.forge === forge.id && ((c.fields.signing ?? "settled") === "settled" || c.fields.checked));
   const own = live.filter((c) => c.fields.owner === who).sort((a, b) => a.fields.created - b.fields.created);
   const lent = live.find((c) => c.id === forge.fields.connection && c.fields.lent);
   return own.find((c) => c.id === forge.fields.prefers?.[who]) ?? (forge.fields.prefers?.[who] === lent?.id ? lent : null) ?? own[0] ?? lent ?? null;
@@ -691,7 +692,10 @@ class Feed {
   /** Take records as they were read. Those that are news go to everyone who watches, once the type is loaded. */
   take(rows) {
     this.drop(rows.filter((r) => !r.fields).map((r) => r.id));
-    const changed = rows.filter((r) => r.fields && (!this.#rows.has(r.id) || r.position > this.#rows.get(r.id).position));
+    // The same record with other fields than before is news too: the viewer may read more of it by now, or less.
+    const fields = (r) => Object.keys(r.fields).length;
+    const news = (r, had) => !had || r.position > had.position || (r.position === had.position && fields(r) !== fields(had));
+    const changed = rows.filter((r) => r.fields && news(r, this.#rows.get(r.id)));
     for (const r of changed) this.#rows.set(r.id, r);
     if (this.#loaded && changed.length > 0) for (const fn of this.#subs) fn(changed);
   }

@@ -16,6 +16,7 @@ import { listModels, providerOf, runNative, wireNames } from "./native.mjs";
 import * as chatgpt from "./openai-chatgpt.mjs";
 
 export { registerWire } from "./native.mjs";
+export { hostPrograms } from "./programs.mjs";
 export * as openaiChatGPT from "./openai-chatgpt.mjs";
 
 const wrapped = (title, note, more = {}) => ({
@@ -34,30 +35,30 @@ const wrapped = (title, note, more = {}) => ({
 /** What kinds of connection there are and what each needs. `models: "fetched"` means `checkConnection` lists them. */
 export function describeKinds() {
   return [
-    { kind: "claude-code", enabledByDefault: true, systemPrompt: "replace", ...wrapped("Claude Code", "Claude Code with none of its own tools, settings or memory, on that user's Claude sign-in.") },
+    { kind: "claude-code", enabledByDefault: true, systemPrompt: "replace", ...wrapped("Claude Code", "Its own shell, file and web tools are switched off, and so are its settings and memory.") },
     {
       kind: "codex", enabledByDefault: false, systemPrompt: "replace",
-      ...wrapped("Codex", "Codex with its shell, web and agent tools off and a read-only sandbox. Its file patch tool cannot be switched off: it cannot write, but it can tell whether a file on the host holds a given line."),
+      ...wrapped("Codex", "Its own shell, web and agent tools are switched off. One is left that it has no switch for: it changes nothing, but can tell whether a file on that computer holds a given line."),
     },
     {
       kind: "acp", enabledByDefault: false, systemPrompt: "agent",
-      title: "Any ACP agent",
+      title: "Another agent program",
       fields: [
-        { name: "command", required: true, description: "The command that starts the agent." },
+        { name: "command", required: true, description: "The command that starts it, speaking ACP (the Agent Client Protocol)." },
         { name: "args", required: false, description: "Its arguments, as a list." },
         { name: "env", required: false, description: "Environment variables for it, as an object." },
         { name: "mcp", required: false, values: ["auto", "stdio"], description: "How the tools are handed over: over HTTP where the agent takes that, or always as a command." },
       ],
       secret: "none", usesHostLogin: true, models: "fetched",
-      note: "Runs a command on the host as Molten's OS user. Whether the agent has tools of its own is up to the command: this harness only refuses what the agent asks leave for.",
+      note: "Molten cannot switch off what this program does by itself. It turns down whatever the program asks leave for.",
     },
     {
       kind: "native", enabledByDefault: true, systemPrompt: "replace",
-      title: "A model by API",
+      title: "API key",
       fields: [
         { name: "api", required: true, values: wireNames(), description: "The wire API the provider speaks." },
         { name: "baseUrl", required: false, description: "Where the provider is, up to and including the version, as in https://api.openai.com/v1. Needed unless it is the wire API's own provider." },
-        { name: "model", required: true, description: "The model's id at the provider." },
+        { name: "model", required: false, description: "The model's id at the provider. Without one there is nothing to run, only models to pick from." },
         { name: "auth", required: false, values: ["api-key", "openai-chatgpt"], description: "What the secret is: an API key, or the credentials of a ChatGPT sign-in as JSON." },
         { name: "headers", required: false, description: "More headers for each request, as an object." },
         { name: "maxTokens", required: false, description: "The most tokens of one answer, where the wire API asks for a limit." },

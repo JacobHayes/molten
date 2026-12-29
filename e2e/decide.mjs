@@ -17,7 +17,7 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { standIn } from "./decide-standin.mjs";
-import { inView, invite, open, root, start } from "./lib.mjs";
+import { connectModel, inView, invite, open, root, start } from "./lib.mjs";
 
 const port = Number(process.env.MOLTEN_E2E_PORT ?? 18050);
 const live = process.env.MOLTEN_DECIDE_LIVE === "1";
@@ -34,26 +34,10 @@ if (!key) throw new Error("there is no OpenRouter key in that file");
 const up = await start(port, { harness: join(root, "runner/harness/index.mjs") });
 const { stack, person } = up;
 
-/** Connect a model by API under Settings, as a person does: OpenRouter itself, or the stand-in for it. */
+/** Connect a model with a key under Settings: OpenRouter itself, or the stand-in for it. */
 async function connect(page, { title, model, decide }) {
-  await open(page, "settings");
-  const add = page.locator('[data-models="add"]');
-  if (live) await add.getByLabel("Provider").selectOption("openrouter");
-  else {
-    // The stand-in is no provider the form knows by name.
-    if (await add.getByLabel("Provider").count()) await add.getByLabel("Provider").selectOption("");
-    await add.getByLabel("Wire API").selectOption("openai-completions");
-    await add.getByLabel("Base address").fill(provider.url);
-  }
-  await add.getByLabel("What to call it").fill(title);
-  await add.getByLabel("Model", { exact: true }).fill(model);
-  await add.getByLabel("Key", { exact: true }).fill(key);
-  if (decide) {
-    await add.locator("details.more summary").click();
-    await add.getByLabel("Questions from apps are answered by").selectOption(decide);
-  }
-  await add.getByRole("button", { name: "Connect" }).click();
-  await page.locator("[data-connection]", { hasText: title }).and(page.locator('[data-checked="ok"]')).waitFor();
+  const row = await connectModel(page, { title, model, key, decide, ...(live ? { provider: "openrouter" } : { url: provider.url }) });
+  assert.equal(await row.getAttribute("data-checked"), "ok");
 }
 
 try {

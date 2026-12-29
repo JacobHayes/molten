@@ -18,6 +18,8 @@
 //   MOLTEN_DECIDE_PROVIDERS       modules that each add a provider of decide calls, with commas between: docs/decide.md
 //   MOLTEN_ALLOW_KINDS            kinds of connection besides the ones that are on by default, as in `codex,acp`
 //   MOLTEN_ALLOW_LOCAL_PROVIDERS  `1` lets a connection name a provider on this machine or its network
+//   MOLTEN_SIGN_IN_PORT  the port of 127.0.0.1 that a subscription's sign-in comes back to, 1455 if not given
+//   MOLTEN_OPENAI_AT  an OpenAI to sign in at and ask instead of the real one, for the checks
 //   MOLTEN_NODE_FLAGS  more flags for the node, with spaces between
 //   MOLTEN_BINARIES  a folder with packed binaries of this version for other systems (`molten-darwin-arm64.gz`), to
 //                   hand to machines besides the one for this system: cli/offer.mjs

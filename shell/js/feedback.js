@@ -5,6 +5,8 @@
 // nothing of what is written.
 
 const MOST = 8000;
+/** How many things one piece of feedback can point at. */
+const THINGS = 20;
 const KEYS = `${/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl "}/`;
 /** The name of this very build of the shell, which is in the name of its script. */
 const BUILD = /shell-([0-9a-f]+)\.js/.exec(import.meta.url)?.[1] ?? "";
@@ -38,6 +40,9 @@ export function feedback(ui) {
   /** What was pointed at without the selector, which is for whoever looks for it in the code. */
   const inShort = (element) => (element.includes(" (") ? element.slice(0, element.lastIndexOf(" (")) : element);
 
+  /** All that a piece of feedback points at. What was written before there could be several has one in `seen`. */
+  const pointedAt = (f) => (f.pointed?.length > 0 ? f.pointed : f.seen.element ? [f.seen.element] : []);
+
   /** Where it is about, in a few words. */
   const placed = (seen) => (seen.app ? `${seen.app_title}${seen.page_title ? `: ${seen.page_title}` : ""}` : { home: "the home screen", settings: "Settings", feedback: "this list", join: "the invite", claim: "setting up", nowhere: "this screen" }[seen.screen] ?? (seen.screen.startsWith("manage") ? "Manage" : "this screen"));
 
@@ -55,11 +60,14 @@ export function feedback(ui) {
     // Where the person is now, whatever changes behind the box while they write.
     const was_at = ui.where(asked);
     const { forge } = was_at;
-    // What they pointed at, as `{ element, rect, from }`. In an app's page or widget, it is that app they mean.
-    let picked = null;
+    // What they pointed at, each as `{ element, rect, from }`. All of it in one app's page or widget, it is that app
+    // they mean. Where it is in several, each says which it is in.
+    let picked = [];
+    const appOf = (one) => (one.from ? `${one.from.app}/${one.from.page ?? ""}` : "");
     const seenNow = () => {
-      const { forge: _, page_title, ...seen } = picked?.from ? ui.where({ from: picked.from }) : was_at;
-      return { seen, page_title };
+      const one = picked[0]?.from && picked.every((other) => appOf(other) === appOf(picked[0])) ? picked[0].from : null;
+      const { forge: _, page_title, ...seen } = one ? ui.where({ from: one }) : was_at;
+      return { seen, page_title, within: (what) => (what.from && !one && what.from.app !== was_at.app ? `${ui.where({ from: what.from }).app_title}: ${what.element}` : what.element) };
     };
     const about = text(asked.about, 200);
     const was = draft();
@@ -76,26 +84,27 @@ export function feedback(ui) {
     words.value = was.text ?? "";
     const send = h("button", { class: "primary" }, "Send");
     const place = h("span", { "data-feedback-place": true });
-    const chosen = h("div", { class: "row feedback-picked" });
-    const outline = h("div", { class: "feedback-outline", hidden: true });
+    const chosen = h("div", { class: "feedback-picked" });
+    const outlines = h("div");
     const choose = (what) => {
       picked = what;
-      const { seen, page_title } = seenNow();
+      const { seen, page_title, within } = seenNow();
       place.textContent = placed({ ...seen, page_title });
-      frameOn(outline, picked?.rect);
-      chosen.replaceChildren(...(picked
-        ? [h("span", { class: "quiet grow", "data-feedback-element": true }, inShort(picked.element)), h("button", { type: "button", class: "plain", "aria-label": "Point at nothing", onclick: () => { choose(null); words.focus(); } }, "×")]
-        : [h("button", { type: "button", class: "plain feedback-pick", onclick: async () => {
+      outlines.replaceChildren(...outlined(picked));
+      chosen.replaceChildren(
+        ...picked.map((one) => h("span", { class: "feedback-chip", "data-feedback-element": true }, h("span", null, inShort(within(one))),
+          h("button", { type: "button", class: "plain", "aria-label": `Do not point at ${inShort(one.element)}`, onclick: () => { choose(picked.filter((other) => other !== one)); words.focus(); } }, "×"))),
+        h("button", { type: "button", class: "plain feedback-pick", "data-feedback-pointing": true, onclick: async () => {
           const mine = box.el;
           mine.hidden = true;
-          const what = await point();
+          const what = await point(picked);
           if (box.el !== mine) return;
           mine.hidden = false;
           if (what) choose(what);
           words.focus();
-        } }, "Point at something")]));
+        } }, picked.length > 0 ? "Change" : "Point at something"));
     };
-    choose(null);
+    choose([]);
     const paper = h("form", { onsubmit: async (event) => {
       event.preventDefault();
       if (!words.value.trim() || send.disabled) return;
@@ -105,7 +114,8 @@ export function feedback(ui) {
       try {
         await ui.sys.move("Feedback", id, "send", {
           forge: forge?.id ?? "", name: forge?.fields.names[me()] ?? "", text: words.value.trim(),
-          seen: { ...seenNow().seen, forge_title: forge?.fields.title ?? "", about, element: picked?.element ?? "", browser: navigator.userAgent.slice(0, 300), shell: BUILD, width: innerWidth, height: innerHeight, device: device() },
+          pointed: picked.map((one) => seenNow().within(one).slice(0, 600)),
+          seen: { ...seenNow().seen, forge_title: forge?.fields.title ?? "", about, element: "", browser: navigator.userAgent.slice(0, 300), shell: BUILD, width: innerWidth, height: innerHeight, device: device() },
         }).catch((error) => { if (error?.code !== "record_exists") throw error; /* the first try arrived, and its answer did not */ });
         keep(null);
         if (box.el === mine) shut();
@@ -130,7 +140,7 @@ export function feedback(ui) {
         const stops = [...box.el.querySelectorAll("button:not([disabled]), textarea")];
         const [from, to] = event.shiftKey ? [stops[0], stops.at(-1)] : [stops.at(-1), stops[0]];
         if (document.activeElement === from) { event.preventDefault(); to.focus(); }
-      } }, outline, h("div", { class: "feedback-box", role: "dialog", "aria-modal": "true", "aria-label": "Send feedback" }, paper));
+      } }, outlines, h("div", { class: "feedback-box", role: "dialog", "aria-modal": "true", "aria-label": "Send feedback" }, paper));
     document.body.append(box.el);
     words.focus();
     words.setSelectionRange(words.value.length, words.value.length);
@@ -150,33 +160,52 @@ export function feedback(ui) {
     if (rect) Object.assign(el.style, { left: `${rect.x}px`, top: `${rect.y}px`, width: `${rect.width}px`, height: `${rect.height}px` });
   };
 
+  /** An outline around each of some things. */
+  const outlined = (things) => things.filter((one) => one.rect).map((one) => { const el = h("div", { class: "feedback-outline picked" }); frameOn(el, one.rect); return el; });
+
   /** What is at a point of the screen, as `{ element, rect, from }`, or null. */
   async function lookAt(x, y) {
     const el = document.elementsFromPoint(x, y).find((one) => !one.closest(OURS));
     if (el?.tagName !== "IFRAME") return MoltenBridge.pointed(x, y, OURS);
     const box = el.getBoundingClientRect();
-    const [left, top] = [box.left + el.clientLeft, box.top + el.clientTop];
+    return inFrame(el, { x: x - box.left - el.clientLeft, y: y - box.top - el.clientTop });
+  }
+  /** Something that was pointed at, with where it is by now. */
+  async function lookAgain(one) {
+    const now = !one.frame ? MoltenBridge.pointedAgain(one.element) : one.frame.isConnected ? await inFrame(one.frame, { again: one.element }) : null;
+    return { ...one, rect: now?.rect ?? null };
+  }
+  /** Ask the page in a frame, which the shell cannot see into, about a point of it or something that it said before. */
+  async function inFrame(el, what) {
     const n = ++asked;
     const said = await new Promise((done) => {
       questions.set(n, done);
       setTimeout(done, 1000, null);
-      el.contentWindow?.postMessage({ molten: 1, point: { n, x: x - left, y: y - top } }, "*");
+      el.contentWindow?.postMessage({ molten: 1, point: { n, ...what } }, "*");
     });
     questions.delete(n);
     if (!said) return null;
     const { found, from } = said;
+    const box = el.getBoundingClientRect();
+    const [left, top] = [box.left + el.clientLeft, box.top + el.clientTop];
     const [rx, ry, width, height] = ["x", "y", "width", "height"].map((k) => Number(found?.rect?.[k]) || 0);
     // Only what shows of it through the frame is outlined, so a page draws on nothing but itself.
     const [l, t] = [Math.max(left + rx, box.left), Math.max(top + ry, box.top)];
-    const rect = { x: l, y: t, width: Math.max(0, Math.min(left + rx + width, box.right) - l), height: Math.max(0, Math.min(top + ry + height, box.bottom) - t) };
-    return found ? { element: text(found.element, 400), rect, from } : { element: "", rect: null, from };
+    const seen = { x: l, y: t, width: Math.min(left + rx + width, box.right) - l, height: Math.min(top + ry + height, box.bottom) - t };
+    const rect = seen.width > 0 && seen.height > 0 ? seen : null;
+    return found ? { element: text(found.element, 400), rect, from, frame: el } : { element: "", rect: null, from, frame: el };
   }
   /** A page's answer to what is at a point of it. */
   const pointed = (n, found, from) => questions.get(n)?.({ found, from });
 
-  /** Have the person press something, and answer with it, or null if they let it be. */
-  function point() {
+  /**
+   * Have the person press what it is about, one thing after another, and answer with all of it, or null if they let it
+   * be. `were` is what they had pressed before. Pressing something again lets go of it.
+   */
+  function point(were) {
     return new Promise((done) => {
+      let now = [...were];
+      const picks = h("div");
       const outline = h("div", { class: "feedback-outline", hidden: true });
       let looking = false;
       let finger = null;
@@ -188,12 +217,38 @@ export function feedback(ui) {
         const el = document.elementsFromPoint(x, y).find((one) => !one.closest(OURS));
         if (el?.tagName !== "IFRAME") return;
         const box = el.getBoundingClientRect();
+        moved();
         el.contentWindow?.postMessage({ molten: 1, drag: { x: x - box.left - el.clientLeft, y: y - box.top - el.clientTop, dx, dy } }, "*");
       };
-      const end = (what) => { box.unpoint = null; sheet.remove(); removeEventListener("keydown", keys, true); done(what); };
-      const keys = (event) => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); end(null); } };
-      const stop = h("button", { type: "button", onclick: (event) => { event.stopPropagation(); end(null); } }, "Never mind");
-      const sheet = h("div", { class: "feedback-point", "data-feedback-point": true,
+      // What was pressed is elsewhere on the screen after a scroll, and is looked for again once that rests.
+      let resting = 0;
+      const moved = () => {
+        picks.hidden = true;
+        clearTimeout(resting);
+        resting = setTimeout(async () => {
+          const again = await Promise.all(now.map(lookAgain));
+          now = now.map((one) => again.find((other) => other.element === one.element && other.frame === one.frame) ?? one);
+          picks.hidden = false;
+          draw();
+        }, 150);
+      };
+      const end = (what) => { box.unpoint = null; clearTimeout(resting); sheet.remove(); removeEventListener("keydown", keys, true); removeEventListener("scroll", moved, true); done(what); };
+      const stop = h("button", { type: "button", class: "plain", onclick: (event) => { event.stopPropagation(); end(null); } }, "Cancel");
+      const ready = h("button", { type: "button", class: "primary", onclick: (event) => { event.stopPropagation(); end(now); } }, "Done");
+      const keys = (event) => {
+        const what = event.key === "Escape" ? null : event.key === "Enter" && document.activeElement !== stop ? now : undefined;
+        if (what === undefined) return;
+        event.preventDefault();
+        event.stopPropagation();
+        end(what);
+      };
+      const line = h("span", { role: "status" });
+      const draw = () => {
+        picks.replaceChildren(...outlined(now));
+        line.textContent = now.length === 0 ? "Press what it is about" : now.length === THINGS ? `${THINGS} picked, and no more fit` : `${now.length} picked`;
+        ready.disabled = now.length === 0 && were.length === 0;
+      };
+      const sheet = h("div", { class: "feedback-point", "data-feedback-point": true, tabindex: "-1",
         onwheel: (event) => scroll(event, -event.deltaX, -event.deltaY),
         ontouchstart: (event) => { finger = event.touches.length === 1 ? event.touches[0] : null; },
         ontouchmove: (event) => {
@@ -204,7 +259,11 @@ export function feedback(ui) {
         },
         onclick: async (event) => {
           const what = await lookAt(event.clientX, event.clientY);
-          if (sheet.isConnected && what?.element) end(what);
+          if (!sheet.isConnected || !what?.element) return;
+          const same = (one) => one.element === what.element && one.from?.app === what.from?.app && one.from?.page === what.from?.page;
+          if (now.some(same)) now = now.filter((one) => !same(one));
+          else if (now.length < THINGS) now = [...now, what];
+          draw();
         },
         onpointermove: async (event) => {
           if (event.pointerType !== "mouse" || looking) return;
@@ -213,11 +272,13 @@ export function feedback(ui) {
           looking = false;
           frameOn(outline, what?.rect);
         },
-      }, outline, h("p", { role: "status" }, "Press what it is about.", stop));
+      }, picks, outline, h("p", null, line, stop, ready));
       box.unpoint = () => end(null);
       addEventListener("keydown", keys, true);
+      addEventListener("scroll", moved, true);
       document.body.append(sheet);
-      stop.focus();
+      draw();
+      (ready.disabled ? sheet : ready).focus();
     });
   }
 
@@ -281,10 +342,10 @@ export function feedback(ui) {
       h("p", { class: "words" }, f.text),
       h("p", { class: "quiet" }, `${names[f.author] ?? (f.name || "Somebody in no forge")}, ${when(f.created)}, on `, to ? h("a", { href: to, "data-feedback-way": true }, place) : place, f.forge !== here.id && seen.forge_title && ` in ${seen.forge_title}`),
       seen.about && h("p", { class: "quiet" }, "About: ", seen.about),
-      seen.element && h("p", { class: "quiet" }, "Pointing at: ", inShort(seen.element)),
+      pointedAt(f).length > 0 && h("p", { class: "quiet" }, "Pointing at: ", pointedAt(f).map((one) => h("span", { class: "feedback-chip", "data-feedback-at": true }, inShort(one)))),
       f.notes.length > 0 && h("ul", { class: "notes" }, f.notes.map((n) => h("li", null, h("p", { class: "words" }, n.text), h("p", { class: "quiet" }, `${by(n)}, ${when(n.at)}`)))),
       h("details", { class: "more" }, h("summary", null, "Seen on"),
-        h("p", { class: "quiet" }, [`${seen.device}, ${seen.width} × ${seen.height}`, `${seen.mode} (${seen.theme || "default"})`, seen.at && `at ${seen.at}`, seen.element, seen.app && `${seen.app}, page version ${seen.page_version}`, f.molten && `Molten ${f.molten.slice(0, 8)}`, seen.shell && `shell ${seen.shell}`, f.kernel && `kernel ${f.kernel.slice(0, 8)}`, seen.browser].filter(Boolean).join(" · "))),
+        h("p", { class: "quiet" }, [`${seen.device}, ${seen.width} × ${seen.height}`, `${seen.mode} (${seen.theme || "default"})`, seen.at && `at ${seen.at}`, ...pointedAt(f), seen.app && `${seen.app}, page version ${seen.page_version}`, f.molten && `Molten ${f.molten.slice(0, 8)}`, seen.shell && `shell ${seen.shell}`, f.kernel && `kernel ${f.kernel.slice(0, 8)}`, seen.browser].filter(Boolean).join(" · "))),
       (may || f.author === me()) && ui.form(({ note }) => note.trim() && ui.sys.move("Feedback", id, "note", { note: note.trim() }),
         h("div", { class: "row" }, h("input", { name: "note", class: "grow", maxlength: 4000, "aria-label": "A note", placeholder: f.status === "Open" && may ? "What came of it, if you like" : "A note" }),
           h("button", null, "Add note"),

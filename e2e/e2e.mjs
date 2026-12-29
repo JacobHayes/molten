@@ -26,7 +26,7 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { BUILT_IN, compile } from "../shell/js/theme.js";
 import { atGateway, atNode, atPages, OWN_AT_GATEWAY, OWN_AT_NODE } from "../system/address.mjs";
-import { ask, askBox, asked, asking, askForgeKey, connectModel, file, forgeAgent, forgeIn, inView, invite, menu, noForge, noProvider, open, outsideAgent, root, start, steps } from "./lib.mjs";
+import { ask, askBox, asked, asking, askForgeKey, connectModel, file, forgeAgent, forgeIn, inView, invite, menu, noForge, noProvider, open, outsideAgent, root, start, steps, wayToConnect } from "./lib.mjs";
 
 const shots = process.env.MOLTEN_SHOTS ?? join(root, ".molten/e2e");
 mkdirSync(shots, { recursive: true });
@@ -138,11 +138,6 @@ try {
   await noProvider(ada).locator("[data-connect]").click();
   await ada.locator('main[data-screen="settings"]').waitFor();
   assert.equal(await ada.locator("[data-pays]").getAttribute("data-pays"), "");
-  const add = ada.locator('[data-models="add"]');
-  await add.getByLabel("Provider").selectOption({ label: "OpenRouter" });
-  assert.equal(await add.getByLabel("Base address").inputValue(), "https://openrouter.ai/api/v1", "a provider that is picked says where it is");
-  // The stand-in calls no provider, so it is given no address to look up.
-  await add.getByLabel("Base address").fill("");
   // What the browser sends while the key is typed and kept: the key itself is in none of it.
   const sent = [];
   ada.on("request", (request) => sent.push(`${request.url()} ${request.postData() ?? ""}`));
@@ -151,7 +146,7 @@ try {
   assert.equal(await adasKey.getAttribute("data-checked"), "ok", "the runner tried the connection, and says that it works");
   const connection = await adasKey.getAttribute("data-connection");
   assert.equal(await ada.locator("[data-pays]").getAttribute("data-pays"), connection, "and it is what pays for her next run");
-  assert.equal(await add.getByLabel("Key").inputValue(), "", "the key is gone from the field");
+  assert.equal(await ada.getByLabel("Key", { exact: true }).evaluateAll((all) => all.map((el) => el.value).join("")), "", "the key is gone from the field");
   const kept = await ada.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }, document.documentElement.outerHTML]));
   assert.ok(!kept.includes("adas-secret"), "and from everything the page keeps");
   assert.ok(sent.some((said) => said.includes(connection)) && !sent.some((said) => said.includes("adas-secret")), "what left the browser was sealed");
@@ -172,9 +167,9 @@ try {
   await ada.getByRole("button", { name: "Remove Mistyped" }).click();
   await wrong.waitFor({ state: "detached" });
   assert.equal(await ada.locator("[data-host-note]").count(), 0);
-  await ada.locator('[data-models="add"]').getByRole("button", { name: "Claude Code" }).click();
+  await (await wayToConnect(ada, "program")).locator('[data-program="claude-code"]').click();
   await ada.locator('[data-host-note="claude-code"]').waitFor();
-  assert.equal(await ada.locator('[data-models="add"]').getByLabel("Key").count(), 0, "a kind that runs on the host takes no key, and says whose sign-in it uses");
+  assert.equal(await ada.locator('[data-models="add"]').getByLabel("Key", { exact: true }).count(), 0, "a kind that runs on the host takes no key, and says whose sign-in it uses");
   step("a model is connected in the shell's settings: the key is sealed in the browser, the runner opens it, and its models are picked from");
 
   const told = await asked(ada, "Slowly now: what did I ask before?");
@@ -233,7 +228,8 @@ try {
   await bo.locator('main[data-screen="settings"]').waitFor();
   assert.equal(await bo.locator("[data-pays]").getAttribute("data-pays"), "");
   assert.equal(await bo.locator("[data-share-pick]").count(), 0, "only an admin picks what the forge shares");
-  assert.equal(await bo.locator('[data-models="add"]').getByRole("button", { name: "Claude Code" }).count(), 0, "and only the install's owner is offered a kind that runs on the host");
+  await (await wayToConnect(bo, "program")).locator("[data-host-why]").waitFor();
+  assert.equal(await bo.locator("[data-program]").count(), 0, "and only the install's owner connects a program on the host: anybody else is told so");
   await open(ada, "settings");
   await ada.getByLabel("Let this forge use Ada's key").check();
   await ada.locator(`[data-share-pick] option[value="${connection}"]`).waitFor({ state: "attached" });

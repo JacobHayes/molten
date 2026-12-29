@@ -10,7 +10,8 @@ export const ON_HOST = new Set(["claude-code", "codex", "acp"]);
  * their own for this forge, else the one that its owner lends the forge. Never somebody else's that was not lent.
  */
 export function pick(connections, forge, asker) {
-  const live = connections.filter((c) => c.fields.status === "Live" && c.fields.forge === forge.id);
+  // One that its owner has not signed in to yet pays for nothing.
+  const live = connections.filter((c) => c.fields.status === "Live" && c.fields.forge === forge.id && ((c.fields.signing ?? "settled") === "settled" || c.fields.checked !== ""));
   const own = live.filter((c) => c.fields.owner === asker).sort((a, b) => a.fields.created - b.fields.created);
   const lent = live.find((c) => c.id === forge.fields.connection && c.fields.lent);
   return own.find((c) => c.id === forge.fields.prefers?.[asker]) ?? (forge.fields.prefers?.[asker] === lent?.id ? lent : null) ?? own[0] ?? lent ?? null;
@@ -73,7 +74,10 @@ export async function open(row, { unseal, allowed, local }) {
   if (kind === "native") {
     // A person says where the provider is and which model, and nothing about this machine.
     // `decide` and `decideModel` say who answers decide calls with this connection (`decide/index.mjs`).
-    const { api, baseUrl, model, maxTokens, maxTurns, decide, decideModel } = said;
+    const { api, auth, baseUrl, model, maxTokens, maxTurns, decide, decideModel } = said;
+    // What somebody signed in with goes to the provider they signed in at and to no address of their choosing.
+    // `signins.mjs` puts the token in.
+    if (auth === "openai-chatgpt") return { kind, api: "openai-responses", auth, model, maxTurns, decideModel };
     await reachable(baseUrl, { local });
     return { kind, api, baseUrl, model, maxTokens, maxTurns, decide, decideModel, secret: unseal(sealed, row.id) || undefined };
   }

@@ -59,6 +59,7 @@ decide calls, and the one place that words what a person is told:
 | `no_credit` | 402; OpenAI's `insufficient_quota` under a 429; Anthropic's "credit balance is too low" under a 400 | The provider account at OpenRouter is out of credit. |
 | `key_refused` | 401; a 403 that is not about what was asked | OpenRouter refused the key. |
 | `too_many` | 429, `rate_limit_*` | OpenRouter is getting too many requests right now. Try again in a moment. |
+| `plan_limit` | `subscription_sharing_usage_*` of a ChatGPT sign-in | The ChatGPT plan has reached its limit for now. Its limits are at chatgpt.com/settings/usage. |
 
 The provider is called by its name where it has one, and else by its host. A run that fails this way resolves with
 `errorCode` (the kind) and `plain` (the sentence) beside `error` (the provider's own words, for the log);
@@ -86,6 +87,9 @@ answers a permission request with yes only for Molten's tools. Each agent's own 
   can find out whether a file on the host holds a given line. For that reason `codex` is not enabled by default.
 - **Any ACP agent**: nothing can be switched off from here, so it is not enabled by default.
 
+`hostPrograms()` (`programs.mjs`) says which of the programs that Molten knows by name are on this machine and, where a
+file tells, whether they are signed in. It starts none of them. To have Molten offer another, add a line to its list.
+
 The adapters are pinned in `package.json`. Each brings its agent's own binary, which `executable` overrides. A
 released `molten` has neither agent in it: it uses the `claude` or `codex` that is on its PATH. The adapter of
 Claude Code may not be passed on by others, so it is fetched from npm the first time it is wanted, by the checksums in
@@ -94,10 +98,11 @@ Claude Code may not be passed on by others, so it is fetched from npm the first 
 ## Sign in with ChatGPT
 
 `openaiChatGPT` holds the steps of OpenAI's sign-in for open-source and locally hosted apps: `beginSignIn`,
-`awaitCallback`, `finishSignIn`, `refresh`. Nothing is kept here; the caller stores the credentials as the
+`finishSignIn`, `refresh`. Nothing is kept here; the caller stores the credentials as the
 connection's `secret` (JSON), and `createBackend(connection, { onSecret })` renews them when due. OpenAI sends the
-browser back to `http://127.0.0.1:<port>/auth/callback` only, so the sign-in finishes on the machine the browser
-runs on. There is no Anthropic sign-in here and there will not be one: Anthropic is by API key, or Claude Code.
+browser back to `http://127.0.0.1:<port>/auth/callback` only, which is the machine the browser runs on.
+[`runner/signins.mjs`](../signins.mjs) listens there and takes the address from the person where that is another
+machine, all of it over the connection's record. `fake-openai.mjs` stands in for OpenAI in the checks. There is no Anthropic sign-in here and there will not be one: Anthropic is by API key, or Claude Code.
 
 ## Tests
 

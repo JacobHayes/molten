@@ -23,7 +23,7 @@ import { join } from "node:path";
 import { crc32, deflateSync } from "node:zlib";
 import { BUILT_IN } from "../shell/js/theme.js";
 import { standIn } from "./decide-standin.mjs";
-import { ask, askBox, askForgeKey, asking, forgeIn, invite, menu, noProvider, open, root, start } from "./lib.mjs";
+import { ask, askBox, askForgeKey, asking, connectModel, forgeIn, invite, menu, noProvider, open, root, start, wayToConnect } from "./lib.mjs";
 
 const out = process.env.MOLTEN_PAGE_DIR ?? "/srv/pages/molten";
 mkdirSync(out, { recursive: true });
@@ -182,8 +182,13 @@ try {
 
   await clip("connect", `${home}/-/settings`, async (page, ready) => {
     const add = page.locator('[data-models="add"]');
-    await add.getByLabel("What to call it").waitFor();
+    await add.locator('[data-way="key"]').waitFor();
     await ready();
+    await wayToConnect(page, "key");
+    await page.waitForTimeout(400);
+    await add.getByLabel("Provider").selectOption("openrouter");
+    // The stand-in calls no provider, so it is given no address to look up.
+    await add.getByLabel("Address").evaluate((el) => { el.value = ""; });
     await type(add.getByLabel("What to call it"), "House key");
     await type(add.getByLabel("Model", { exact: true }), "stub-1");
     // A password field: what is typed is dots on the screen, and it is no real key.
@@ -579,19 +584,7 @@ try {
   await ada.locator('[data-inbox="1"]').waitFor();
 
   // ---- Triage, whose questions the stand-in for a decision provider answers
-  await open(ada, "settings");
-  const add = ada.locator('[data-models="add"]');
-  const wire = add.getByLabel("Wire API");
-  if ((await wire.evaluate((el) => el.tagName)) === "SELECT") await wire.selectOption("openai-completions");
-  await add.getByLabel("Base address").fill(provider.url);
-  await add.getByLabel("What to call it").fill("Decisions");
-  await add.getByLabel("Model", { exact: true }).fill("stand-in-chat");
-  await add.getByLabel("Key", { exact: true }).fill(secret("a-key-for-the-stand-in"));
-  await add.locator("details.more summary").click();
-  await add.getByLabel("Questions from apps are answered by").selectOption("openrouter");
-  await add.getByRole("button", { name: "Connect" }).click();
-  const decisions = ada.locator("[data-connection]", { hasText: "Decisions" });
-  await decisions.and(ada.locator('[data-checked="ok"]')).waitFor();
+  const decisions = await connectModel(ada, { title: "Decisions", model: "stand-in-chat", key: secret("a-key-for-the-stand-in"), url: provider.url, decide: "openrouter" });
   // Of her two connections, this is the one that her own runs and questions here go to.
   const deciding = await decisions.getAttribute("data-connection");
   await ada.locator("[data-prefer]").selectOption(deciding);
@@ -912,7 +905,7 @@ ${single("agent-stopped", "A run that Ada stopped: it says so, and offers to ask
 <p>Each person connects their own model, per forge, under Settings. The key is sealed inside the browser for the runner alone before it is sent. Your own connection pays for what you ask, and a connection that its owner lends and an admin picks pays for people who have none.</p>
 ${steps(
     "Open the menu behind your name and choose <em>Settings</em>.",
-    "Under <em>Connect a model</em>, pick a provider, give it a name, a model and your key, and press <em>Connect</em>.",
+    "Under <em>Connect a model</em>, press <em>API key</em>, pick a provider, paste your key, and press <em>Connect</em>.",
     "It appears under <em>Your connections</em> as <em>Being tried</em>, then <em>Works</em>.",
   )}
 ${film("connect", clips.connect, "Connecting a model: the key field shows dots, and is empty again once it is sent.")}
@@ -923,7 +916,7 @@ ${figure("settings", "Settings: what pays for your next run, your connections, c
 <p>The <strong>catalog</strong> lists the apps that come with Molten. A copy is the forge's own. An app whose agent works in every app of the forge, as Agent and Automations do, is not installed until you tick the box that agrees to it. <strong>Slots</strong> are the parts of the screen that the forge hands to an app: <em>Ask</em> at the foot, <em>Inbox</em> on the bar, and <em>Home</em>.</p>
 ${steps(
     "Open the menu behind your name and choose <em>Manage this forge</em>.",
-    "Under <em>Install an app</em>, press <em>Install</em> on one. It shows as <em>Being installed</em>, then <em>Installed</em>, and is on Home.",
+    "Under <em>Templates</em>, press <em>Install</em> on one. It shows as <em>Being installed</em>, then <em>Installed</em>, and is on Home.",
     "Under <em>What fills the shell</em>, set <em>Ask</em> to <em>Nothing</em> and back to <em>Agent: Ask</em>.",
   )}
 ${figure("manage", "Manage this forge, with every app of the catalog installed but Chores, which the agent built here instead.")}

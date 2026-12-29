@@ -4,7 +4,7 @@ Liquid software on [Temper](https://github.com/nerdsane/temper): small apps that
 people and agents build, change and use together, while they run.
 
 **Status: early, and it runs.** Sign-in, forges, roles, invites, the home
-screen, an app's page and widgets, who is here, a catalog of apps that a forge
+screen, an app's page and widgets, who is here, templates of apps that a forge
 installs a copy of, model runs that any app's page can ask for and that a
 person's own provider connection pays for, and the Agent app, which every new
 forge has at the foot of its screens and which builds and changes apps. What
@@ -23,11 +23,12 @@ processor with AVX2, as most since 2013 have) and for macOS 15 or newer on Apple
 
 `molten serve` prints a link that makes whoever opens it first the owner, with a first forge. From there:
 
-1. **Apps.** The menu behind your name, Manage this forge, Install an app: Tasks, Notes, Files, Requests,
-   Automations and the rest of the catalog.
+1. **Apps.** The menu behind your name, Manage this forge, Templates: Tasks, Notes, Files, Requests,
+   Automations and more. Each that is installed is the forge's own app from then on, to change as it likes.
 2. **People.** Manage this forge, Invite somebody: a link for each person, who needs no account.
-3. **A model.** The same menu, Settings, Connect a model: a provider and a key, or for the owner the Claude Code
-   that is signed in on the machine. Lend it to the forge there and it pays for everybody.
+3. **A model.** The same menu, Settings, Connect a model: an API key of any provider, a ChatGPT subscription, or for
+   the owner an agent program that is on the machine, as Claude Code. A key or a program can be lent to the forge there,
+   and pays for everybody then.
 4. **The agent.** Ask at the foot of any screen: for something done in an app, for a change to one, or for a new
    app.
 

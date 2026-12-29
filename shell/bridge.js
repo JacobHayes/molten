@@ -449,6 +449,11 @@
         stop: (id) => transport.call("agent.stop", { id }),
         /** Hear `status()` of the viewer's own runs now, and again the moment it changes. Answers with a way to stop. */
         onStatus: (fn) => follow("agent.status", fn),
+        /**
+         * For the page in the ask slot: the shell hands it the start of a question, for the person to finish in its box
+         * (`fn(text)`), as "build your own" on the home screen does. Answers with a way to stop.
+         */
+        onBegin: (fn) => follow("agent.begin", fn),
       },
 
       /**
@@ -870,7 +875,10 @@
     if (!hit) return null;
     // Beside everything it is the page as a whole.
     if (hit === document.documentElement || hit === document.body) return { element: "the page (body)", rect: { x: 0, y: 0, width: innerWidth, height: innerHeight } };
-    const el = hit.closest("button, a[href], summary, select, input, textarea, [role=button]") ?? hit.closest("svg") ?? hit;
+    return said(hit.closest("button, a[href], summary, select, input, textarea, [role=button]") ?? hit.closest("svg") ?? hit);
+  }
+  /** An element of this document as `pointed` says it. */
+  function said(el) {
     const tag = el.tagName.toLowerCase();
     const role = el.getAttribute("role") || { a: "link", img: "picture", svg: "picture", input: `${el.type} field`, textarea: "text field", select: "choice", p: "text", span: "text", div: "box", li: "line" }[tag] || (/^h[1-6]$/.test(tag) ? "heading" : tag);
     const words = [el.getAttribute("aria-label"), el.getAttribute("alt"), el.getAttribute("placeholder"), el.labels?.[0]?.textContent, /^(input|textarea|select)$/.test(tag) ? "" : el.innerText]
@@ -886,6 +894,14 @@
     return { element: `${role}${words ? ` "${words.length > 80 ? `${words.slice(0, 79)}…` : words}"` : ""} (${path.join(" > ")})`.slice(0, 400), rect: { x: left, y: top, width, height } };
   }
 
+  /** Where something that `pointed` said is now, after a scroll say, as `pointed` says it again. Null if it is gone. */
+  function pointedAgain(element) {
+    const from = element.lastIndexOf(" (");
+    let alike = [];
+    try { alike = [...document.querySelectorAll(element.slice(from + 2, -1))]; } catch { /* it was cut short */ }
+    return alike.map((el) => (el === document.body ? { element: "the page (body)", rect: { x: 0, y: 0, width: innerWidth, height: innerHeight } } : said(el))).find((one) => one.element === element) ?? null;
+  }
+
   /** Scroll what is at a point of this page as a wheel there would: the nearest that can, and the page itself last. */
   function scrollAt({ x, y, dx, dy }) {
     for (let el = document.elementFromPoint(x, y); el; el = el.parentElement) {
@@ -896,7 +912,7 @@
     }
   }
 
-  window.MoltenBridge = { create, randomId, pointed };
+  window.MoltenBridge = { create, randomId, pointed, pointedAgain };
   if (window.parent !== window) {
     const looks = followTheme();
     const transport = frameTransport();
@@ -917,7 +933,7 @@
       if (source !== parent || m?.molten !== 1) return;
       if (m.drag) scrollAt(m.drag);
       if (!m.point) return;
-      transport.call("feedback.pointed", { n: m.point.n, found: pointed(m.point.x, m.point.y) }).catch(() => {});
+      transport.call("feedback.pointed", { n: m.point.n, found: typeof m.point.again === "string" ? pointedAgain(m.point.again) : pointed(m.point.x, m.point.y) }).catch(() => {});
     });
     // And with / the box for feedback. A page that has the keys for something of its own keeps them.
     addEventListener("keydown", (event) => {

@@ -146,7 +146,8 @@ A page in the ask slot usually asks for model runs ([model-runs.md](model-runs.m
 still going (its asker may, and the owner of its thread: the run ends `Failed`),
 `molten.navigate({ settings: true })` to send somebody to connect a model, and `molten.looking()` for what is
 open above it: `{ app, page, at, screen }`, where `at` is the place that the page says it is at, and `screen` is `""` with an app open and else `"home"`, `"settings"` or
-`"manage"`, so that a strip can keep quiet on the shell's own screens. It gets no more rights than any page: its runs reach beyond its own app only if an
+`"manage"`, so that a strip can keep quiet on the shell's own screens. `molten.agent.onBegin((text) => …)` hears of
+"Build your own" on the home screen: put the text in the box and focus it, for the person to finish. It gets no more rights than any page: its runs reach beyond its own app only if an
 admin let that app's agent act forge-wide.
 
 ## A page inside a page

@@ -1,7 +1,7 @@
 # Files
 
 Files (`apps/files`) is what a forge keeps: pictures, documents, notes, sound and video, in folders. It is an app
-like any other, installed from the catalog under Manage, and a forge may change it or put another in its
+like any other, installed from the templates under Manage, and a forge may change it or put another in its
 place.
 
 ## For people

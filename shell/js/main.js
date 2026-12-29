@@ -501,7 +501,11 @@ function frameContext(forge, app, kind, page) {
       state.badges.set(key, count);
       render();
     },
-    follow: { at: hear("at"), people: hear("people") },
+    follow: { at: hear("at"), people: hear("people"), ...(kind === "ask" ? { "agent.begin": (say) => {
+      const one = Object.assign((text) => say(text), { forge: forge.id });
+      beginning.add(one);
+      return () => beginning.delete(one);
+    } } : {}) },
     extra: {
       looking: () => ({ ...lookingAt, at: lookingAt.app ? route().at ?? "" : "" }),
       // The box to write feedback in, over the screen. The keys for it are of the whole screen, and a page that opens
@@ -970,6 +974,24 @@ function waitingTile(forge) {
   }];
 }
 
+/** Building an app takes an editor or an admin, and something that answers them. */
+const mayBuild = (forge) => ["editor", "admin"].includes(forge.fields.members[me()]) && !!slotOf(forge, "ask");
+const STARTER = "Let's build an app that ";
+
+/** The ways to more apps: a template, for an admin to install, and one of your own, which the agent is asked for. */
+function moreApps(forge) {
+  const template = isAdmin(forge) && h("a", { href: at(forge, `${MANAGE}/apps`), "data-install-way": true }, "Use a template");
+  const own = mayBuild(forge) && h("button", { type: "button", class: "plain", "data-build-way": true, onclick: () => beginAsking(forge, STARTER) }, template ? "build your own" : "Build your own");
+  return (template || own) && h("span", { class: "more-apps" }, template, template && own && " or ", own);
+}
+
+/** Put the start of a question in the box that asks the agent, for the person to finish. */
+function beginAsking(forge, text) {
+  document.querySelector("[data-slot-ask] iframe")?.focus();
+  for (const say of beginning) if (say.forge === forge.id) say(text);
+}
+const beginning = new Set(); // what each page in an ask slot that can be handed the start of a question is told it with
+
 // ---- The first things to do in a forge, for whoever runs it
 
 const putAway = (forge) => `molten.started.${forge.id}.${me()}`;
@@ -983,15 +1005,15 @@ function firstSteps(forge) {
   const { apps, members, invites = {}, wanted = {} } = forge.fields;
   const asks = slotOf(forge, "ask");
   const pays = connectionFor(state.connections, forge, me());
-  // The steward gives a new forge the Agent app. Installing one is having another.
+  // The steward gives a new forge the Agent app. Adding one is having another.
   const own = apps.filter((app) => app !== "agent");
   const steps = [
     { id: "model", title: "Connect a model", done: !!pays,
-      say: pays ? `${pays.fields.title} pays for what you ask here.` : "The agent needs one to think with: a key from Anthropic or OpenAI, or a program on this machine.",
+      say: pays ? `${pays.fields.title} pays for what you ask here.` : "The agent needs one to think with. Use an API key, a subscription, or an agent program you already have.",
       act: h("a", { class: "button", href: at(forge, SETTINGS) }, "Connect") },
-    { id: "app", title: "Install an app", done: own.length > 0,
-      say: own.length > 0 ? `${forge.fields.title} has ${own.slice(0, 3).map((app) => titled(forge, app)).join(", ")}${own.length > 3 ? " and more" : ""}.` : Object.keys(wanted).length > 0 ? "One is on its way." : "Tasks, notes, files, polls: pick what this forge is for.",
-      act: h("a", { class: "button", href: at(forge, `${MANAGE}/apps`) }, "See the apps") },
+    { id: "app", title: "Add an app", done: own.length > 0,
+      say: own.length > 0 ? `${forge.fields.title} has ${own.slice(0, 3).map((app) => titled(forge, app)).join(", ")}${own.length > 3 ? " and more" : ""}.` : Object.keys(wanted).length > 0 ? "One is on its way." : "Start from a template (tasks, notes, files, polls) and change it as you like, or have the agent build one.",
+      act: h("a", { class: "button", href: at(forge, `${MANAGE}/apps`) }, "See the templates") },
     { id: "invite", title: "Invite somebody", done: Object.keys(members).length > 1,
       say: Object.keys(members).length > 1 ? `${Object.keys(members).length} people are here.` : Object.keys(invites).length > 0 ? "A link is made. It is done when they have opened it." : "A link lets one person in. No account is needed.",
       act: h("a", { class: "button", href: at(forge, `${MANAGE}/people`) }, "Make a link") },
@@ -1040,9 +1062,9 @@ function homeScreen(forge) {
       h("section", null, h("h2", null, "People"), h("div", { class: "people", "data-people": true }, people(forge))),
       widgets.length > 0 && h("section", null, h("h2", null, "At a glance"), h("div", { class: "grid", "data-widgets": true }, widgets)),
       h("section", null,
-        h("div", { class: "section-head" }, h("h2", null, "Apps"), isAdmin(forge) && h("a", { href: at(forge, `${MANAGE}/apps`), "data-install-way": true }, "Install apps →")),
+        h("div", { class: "section-head" }, h("h2", null, "Apps"), moreApps(forge)),
         apps.length > 0 ? h("div", { class: "grid apps" }, apps)
-          : h("p", { class: "empty" }, "No apps yet. ", slotOf(forge, "ask") ? "Ask the agent below to build one" : "", isAdmin(forge) ? [slotOf(forge, "ask") ? ", or " : "", h("a", { href: at(forge, `${MANAGE}/apps`) }, slotOf(forge, "ask") ? "install one" : "Install one"), "."] : slotOf(forge, "ask") ? "." : "An admin of this forge can install one.")),
+          : h("p", { class: "empty" }, "No apps yet.", !isAdmin(forge) && !mayBuild(forge) && " An admin of this forge can add one.")),
     ];
   }
   return [
@@ -1055,7 +1077,7 @@ function homeScreen(forge) {
       asksSection(forge) ?? away(),
       body,
       // Nothing was put in the ask slot. Whoever could put something there is told where, and nobody else.
-      !asking && isAdmin(forge) && h("p", { class: "quiet", "data-ask-hint": true }, "Nothing answers questions here yet. ", h("a", { href: at(forge, `${MANAGE}/apps`) }, "Install an agent app under Manage this forge"), ".")),
+      !asking && isAdmin(forge) && h("p", { class: "quiet", "data-ask-hint": true }, "Nothing answers questions here yet. ", h("a", { href: at(forge, `${MANAGE}/apps`) }, "Add an agent from the templates"), ".")),
     askSlot(forge),
     toast(),
   ];
@@ -1173,7 +1195,7 @@ function appsOf(forge) {
   const { apps, away: gone, wide = [], used = {} } = forge.fields;
   const trusted = apps.filter((app) => wide.includes(app) || hasAgent(app));
   return h("section", { "data-manage": "apps", "data-keep": "apps" }, h("h3", null, "Apps"),
-    apps.length + gone.length === 0 && h("p", { class: "quiet" }, "There is none yet. Install one, or ask an agent to build one: it lands here by itself."),
+    apps.length + gone.length === 0 && h("p", { class: "quiet" }, "There is none yet. Install a template, or ask an agent to build one: it lands here by itself."),
     trusted.length > 0 && h("p", { class: "hint" }, "An agent that acts forge-wide may use and change every app here, and build new ones, as whoever asks it."),
     h("ul", null,
       apps.map((app) => h("li", { class: "stack", "data-app-row": app, "data-wide": wide.includes(app) },
@@ -1196,8 +1218,9 @@ function catalogOf(forge) {
   const { apps, away: gone, trouble, wanted = {} } = forge.fields;
   const templates = state.templates.filter((t) => t.fields.title).sort((a, b) => a.fields.title.localeCompare(b.fields.title));
   const unlisted = Object.keys(wanted).filter((id) => !templates.some((t) => t.id === id));
-  return h("section", { class: "wide", "data-manage": "catalog" }, h("h3", null, "Install an app"),
-    templates.length + unlisted.length === 0 && h("p", { class: "quiet" }, "This install has no apps to offer yet."),
+  return h("section", { class: "wide", "data-manage": "catalog" }, h("h3", null, "Templates"),
+    h("p", { class: "quiet" }, "Each is a start and not a finished product: what you install becomes this forge's own app, and you or your agent can change anything about it."),
+    templates.length + unlisted.length === 0 && h("p", { class: "quiet" }, "This Molten has no templates yet."),
     trouble && h("p", { class: "error", role: "alert", "data-trouble": true }, trouble),
     h("ul", null,
       templates.map((t) => {
@@ -1855,6 +1878,8 @@ async function boot() {
   const askOwner = () => sys.can([{ record: "Forge", move: "found", input: { title: "x", name: "x" } }]).then(([found_]) => {
     if (state.mayFound === found_.allowed) return;
     state.mayFound = found_.allowed;
+    // An owner reads more of Molten's own records than was read for them before they were one.
+    host.refresh("");
     render();
   }).catch(() => {});
   let andThen;

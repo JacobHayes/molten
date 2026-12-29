@@ -1,7 +1,7 @@
 // What `status` and `doctor` look at.
 import { accessSync, constants, existsSync, readdirSync, statfsSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { alive, answers, call, COMMAND, KERNEL_PROGRAMS, kernelOf, leftBehind, moltenCommit, nameOf, ownership, packagesBehind, release, root, runsOn, short, SYSTEM } from "./install.mjs";
+import { agentsAt, alive, answers, call, COMMAND, KERNEL_PROGRAMS, kernelOf, leftBehind, moltenCommit, nameOf, ownership, packagesBehind, release, root, runsOn, short, SYSTEM } from "./install.mjs";
 import { lastLines, logNames, troubles } from "./logs.mjs";
 
 /** The processes of a stack, what each listens on, and how to tell that it works. */
@@ -33,7 +33,7 @@ export async function status(install) {
   }));
   const { pinned, built } = kernelOf(install.root);
   const said = {
-    running: install.running, from: install.from, data: install.data, checkout: install.root, url: install.url, gateway: install.at.gateway, agents: install.mcp ?? `${install.at.mcp}/mcp`,
+    running: install.running, from: install.from, data: install.data, checkout: install.root, url: install.url, gateway: install.at.gateway, agents: agentsAt(install),
     unit: install.unit?.name ?? null, started: install.started ?? null, pid: install.pid ?? null, processes,
     // `is` is this very command: a release that is newer than what runs is what a restart would bring.
     molten: { running: install.commit ?? null, checkout: moltenCommit(install.root), version: install.version ?? null, is: release?.version ?? null },
@@ -129,6 +129,8 @@ export async function doctor(install, { inUse }) {
     if (install.url !== install.at.gateway) {
       const public_ = await answers(`${install.url}/apps/molten/ui/`, (code) => code === 200, 8000);
       check(public_, "address", install.url, `${install.url} does not give Molten's page from this machine`, "look at the proxy in front of it, or MOLTEN_URL if that is not the address", "warn");
+      const agents = agentsAt(install);
+      check(install.mcp || new URL(agents).hostname === new URL(install.url).hostname, "agents", agents, `agents from outside are told ${agents}, which is not at ${new URL(install.url).hostname}`, "give the MCP connector an address of its own in the proxy, and name it in MOLTEN_MCP_URL", "warn");
     }
   }
 

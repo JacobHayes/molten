@@ -5,7 +5,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, beforeEach, test } from "node:test";
-import { findInstall, noteRunning, unitOfThis } from "./install.mjs";
+import { agentsAt, findInstall, noteRunning, unitOfThis } from "./install.mjs";
 import { clean } from "./logs.mjs";
 
 const PORT = Number(process.env.MOLTEN_TEST_PORT ?? 18034);
@@ -70,6 +70,24 @@ test("one in the usual place is found without the list of what was started", asy
   writeFileSync(join(data, "running.json"), JSON.stringify(up(data)));
   const found = await find();
   assert.deepEqual([found.data, found.port, found.running], [data, PORT, true]);
+});
+
+test("one that nobody named is said to be found, and a checkout's own or one that is named is not", async () => {
+  noteRunning(gone(folder(".molten/data")), at);
+  assert.equal((await find()).found, false);
+  const away = join(dir, "away");
+  mkdirSync(away);
+  noteRunning(up(away), at);
+  assert.equal((await find()).found, true);
+  assert.equal((await find({ data: away })).found, false);
+  assert.equal((await find({ port: PORT })).found, true);
+});
+
+test("agents from outside are sent to where this machine is open to them", () => {
+  assert.equal(agentsAt({ port: 18030 }), "http://127.0.0.1:18032/mcp");
+  assert.equal(agentsAt({ port: 18030, listen: "0.0.0.0", url: "http://box.lan:18030" }), "http://box.lan:18032/mcp");
+  assert.equal(agentsAt({ port: 18030, listen: "10.0.0.5", url: "https://molten.example" }), "http://10.0.0.5:18032/mcp", "a proxy has only the gateway behind it");
+  assert.equal(agentsAt({ port: 18030, url: "https://molten.example", mcp: "https://mcp.example/mcp" }), "https://mcp.example/mcp");
 });
 
 test("the file that a start before this wrote is understood", async () => {

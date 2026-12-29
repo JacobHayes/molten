@@ -794,6 +794,7 @@ export async function main(args, as = null) {
     rmSync(fileOf(said.rest[0]));
     return;
   }
+  if (command && !/^(help|--help|-h)$/.test(command)) throw new Error(`There is no ${command} here.\n${usage()}`);
   console.log(usage());
 }
 

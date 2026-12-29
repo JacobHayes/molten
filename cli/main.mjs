@@ -3,20 +3,39 @@ import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { createInterface } from "node:readline/promises";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { bytes, doctor, doctorLines, status, statusLines } from "./checks.mjs";
 import {
-  call, COMMAND, DEFAULT_PORT, defaultData, findInstall, KERNEL_PROGRAMS, kernelOf, keyOf, leftBehind, mint, moltenCommit, noteRunning, ownership, packagesBehind, packagesElsewhere, packagesInstalled, portOf, release, root, runsOn, short, SYSTEM, Trouble, unitOfThis,
+  agentsAt, call, COMMAND, DEFAULT_PORT, defaultData, findInstall, KERNEL_PROGRAMS, kernelOf, keyOf, leftBehind, mint, moltenCommit, noteRunning, ownership, packagesBehind, packagesElsewhere, packagesInstalled, portOf, release, root, runsOn, short, SYSTEM, Trouble, unitOfThis,
 } from "./install.mjs";
 import { showLogs } from "./logs.mjs";
 
 const say = (line = "") => console.log(line);
 
+/**
+ * The install a command acts on. One that nobody named is said first, on stderr. What lets somebody in, or copies the
+ * keys, is only done to it with a yes (`what` says what that is): a command that is only tried would otherwise do it to
+ * whatever Molten happens to run on the machine.
+ */
+async function agreed(options, what) {
+  const install = await findInstall(options);
+  if (!install.found) return install;
+  console.error(`molten: this is about ${install.url}, with its records in ${short(install.data)}`);
+  if (!what || options.yes) return install;
+  const other = "Say --yes, or name it with --data";
+  if (!process.stdin.isTTY) throw new Trouble(`nobody said which Molten ${what}. ${other}`);
+  const ask = createInterface({ input: process.stdin, output: process.stderr });
+  const said = await ask.question(`${what[0].toUpperCase()}${what.slice(1)}. Go on? [y/N] `).finally(() => ask.close());
+  if (!/^y(es)?$/i.test(said.trim())) throw new Trouble(`nothing was done. ${other}`);
+  return install;
+}
+
 /** Commands that take their own words and options. Each is `cli/<name>.mjs`, which exports a function of that name. */
 const OWN = {
   machine: { what: "make this computer a machine of a forge: `molten machine` says how", alone: true },
-  // `alone` is not set, so it is handed `{ install }`, the Molten it is about: `{ dataDir, port, url, bin }`.
+  // `alone` is not set, so it is handed `{ install }`, the Molten it is about.
   feedback: { what: "read what people said of this Molten, and say what came of it" },
 };
 const own = (name) => (Object.hasOwn(OWN, name) && existsSync(join(root, "cli", `${name}.mjs`)) ? OWN[name] : null);
@@ -45,6 +64,7 @@ const HELP = () => [
   line("--data <folder>", "where its records are (or MOLTEN_DATA)"),
   line("--port <port>", "its first port (or MOLTEN_PORT)"),
   line("--json", "for status, doctor, rehearse and version: the same as JSON"),
+  line("--yes", "for owner-link, token, backup and rehearse --keep: do it to the one that was found, without asking"),
   "", "What `molten serve` reads from the environment:",
   line("MOLTEN_URL", "the address people open, which every link starts with"),
   line("MOLTEN_LISTEN", "the address to listen on: 127.0.0.1, or 0.0.0.0 for other computers to reach it"),
@@ -54,7 +74,7 @@ const HELP = () => [
 const OPTIONS = {
   data: { type: "string" }, port: { type: "string" }, json: { type: "boolean" }, help: { type: "boolean", short: "h" },
   follow: { type: "boolean", short: "f" }, lines: { type: "string", short: "n" }, keep: { type: "boolean" }, print: { type: "boolean" }, force: { type: "boolean" },
-  to: { type: "string" }, short: { type: "boolean" }, version: { type: "boolean" },
+  to: { type: "string" }, yes: { type: "boolean", short: "y" }, short: { type: "boolean" }, version: { type: "boolean" },
 };
 
 /** Run a program with this terminal, and say so when it fails. */
@@ -86,7 +106,7 @@ const COMMANDS = {
     });
     for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => stack.stop().then(() => process.exit(0)));
     say(`Molten ${release ? `${release.version} ` : ""}is at ${process.env.MOLTEN_URL ?? stack.url.gateway}/   kernel ${stack.kernel.slice(0, 12)}`);
-    say(`  agents come to ${process.env.MOLTEN_MCP_URL ?? stack.url.mcp}   the node itself is at ${stack.url.node}`);
+    say(`  agents come to ${agentsAt({ port: first, listen: process.env.MOLTEN_LISTEN, url: process.env.MOLTEN_URL, mcp: process.env.MOLTEN_MCP_URL })}   the node itself is at ${stack.url.node}`);
     if (stack.ownerLink) say(`\nNobody owns this install yet. Open this once to become its owner:\n  ${stack.ownerLink}\n`);
     return new Promise(() => {});
   },
@@ -105,7 +125,7 @@ const COMMANDS = {
   },
 
   async "owner-link"(options) {
-    const install = await findInstall(options);
+    const install = await agreed(options, "gets a link that signs a browser in as its owner");
     const own = await ownership(install);
     const at = `${install.url}/apps/molten/ui/`;
     if (own.status === "Unclaimed") return say(`Nobody owns this install yet. Open this once to become its owner:\n  ${at}#claim=${own.setup_code}`);
@@ -119,13 +139,13 @@ const COMMANDS = {
   async logs(options, [name]) {
     const count = Number(options.lines ?? 100);
     if (!Number.isInteger(count) || count < 0) throw new Trouble("-n takes a number of lines");
-    await showLogs(await findInstall(options), name, { count, follow: options.follow, say });
+    await showLogs(await agreed(options), name, { count, follow: options.follow, say });
   },
 
   async backup(options, [to]) {
     if (!to) throw new Trouble("say where: `molten backup <folder>`");
     const { backup } = await import("./backup.mjs");
-    const install = await findInstall(options);
+    const install = await agreed(options, "is copied with its keys");
     const made = await backup(install, to);
     say(`Copied ${made.files} databases (${bytes(made.bytes)}) and the keys of ${short(install.data)} into ${short(made.to)}.`);
     say(`Whoever has this folder has everything in it. To run from it: ${COMMAND} serve --data ${made.to}`);
@@ -134,7 +154,7 @@ const COMMANDS = {
   async rehearse(options) {
     const { rehearse } = await import("./rehearse.mjs");
     // The port is where to rehearse. Which install it is about is said by its data.
-    const install = await findInstall({ data: options.data });
+    const install = await agreed({ data: options.data, yes: options.yes }, options.keep ? "is copied with its keys, and the copy stays" : null);
     if (!options.json) say(`Rehearsing ${release ? release.version : "this code"} (${moltenCommit()?.slice(0, 12) ?? "no commit"}, kernel ${kernelOf().built?.slice(0, 12)}) on the records of ${install.url}`);
     const said = await rehearse(install, { port: options.port, keep: options.keep, say: options.json ? undefined : (line) => say(`  ${line}`) });
     if (options.json) say(JSON.stringify(said, null, 2));
@@ -196,7 +216,7 @@ const COMMANDS = {
   },
 
   async token(options) {
-    const install = await findInstall(options);
+    const install = await agreed(options, "gives a token that builds and changes its apps");
     say(mint(keyOf(install), { subject: "builder", agent: "builder", agentKind: "builder", roles: ["admin"], ttl: 3600 }));
   },
 
@@ -208,8 +228,8 @@ async function ownCommand(name, args) {
   if (OWN[name].alone) return run(args);
   /** Take one of the options that every command has out of what this one is given. */
   const taken = (option) => { const at = args.indexOf(option); return at < 0 ? undefined : args.splice(at, 2)[1]; };
-  const install = await findInstall({ data: taken("--data"), port: taken("--port") });
-  return run(args, { install: { ...install, dataDir: install.data, bin: kernelOf().bin } });
+  const install = await agreed({ data: taken("--data"), port: taken("--port") });
+  return run(args, { install });
 }
 
 /** Run one command. Answers with the exit code. */

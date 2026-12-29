@@ -1,35 +1,21 @@
-// What people said of this Molten and its apps, for whoever works on it: `molten feedback`, and by itself
+// What people said of this Molten and its apps, for whoever works on it.
 //
-//   node cli/feedback.mjs                      what is open, the oldest first
-//   node cli/feedback.mjs --done               what is done instead, and --all for both
-//   node cli/feedback.mjs --json               the same as JSON
-//   node cli/feedback.mjs done <id> [--note "What came of it"]
-//   node cli/feedback.mjs note <id> --note "..."        add a note and leave it as it is
-//   node cli/feedback.mjs reopen <id>
+//   molten feedback                      what is open, the oldest first
+//   molten feedback --done               what is done instead, and --all for both
+//   molten feedback --json               the same as JSON
+//   molten feedback done <id> [--note "What came of it"]
+//   molten feedback note <id> --note "..."        add a note and leave it as it is
+//   molten feedback reopen <id>
 //
-//   --data <dir>, --port <n>   which Molten. The one that was last started from this checkout, if not given
 //   --as <name>                the name its notes are under, "molten feedback" if not given
 //
 // An id may be cut short, as the list shows it. It works on the machine that Molten runs on, where the gateway's key
 // is: with it a token of the service's own is made, as `owner-link` does, and all of the install's feedback is read.
-import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, readFileSync, realpathSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { keyOf, mint } from "./install.mjs";
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const USAGE = 'feedback [--done | --all] [--json]          what is open, done, or both\nfeedback done <id> [--note "what came of it"]\nfeedback note <id> --note "..."\nfeedback reopen <id>\n\nAn id may be cut short. --as <name> is who a note is from, "molten feedback" if not given.';
-
-/** A token of the service's own for the Molten whose records are in `dataDir`. */
-function tokenFor({ dataDir, bin }, agent) {
-  const at = join(dataDir, "gateway.key");
-  if (!existsSync(at)) throw new Error(`no Molten has run on ${dataDir}`);
-  const gateway = join(bin ?? join(root, ".molten/kernel", readFileSync(join(root, ".molten/kernel/current"), "utf8").trim(), "bin"), "temper-blood-gateway");
-  const args = ["token", "--issuer", "molten", "--audience", "records", "--subject", "molten-feedback", "--role", "system", "--agent", agent, "--ttl-secs", "60"];
-  return execFileSync(gateway, args, { env: { ...process.env, TEMPER_GATEWAY_KEY_HEX: readFileSync(at, "utf8").trim() }, encoding: "utf8" }).trim();
-}
 
 /** The address of the screen it was written on, for somebody who is in that forge. */
 function addressOf(url, { forge, seen }) {
@@ -52,7 +38,7 @@ function inWords(one) {
   return lines.filter(Boolean).join("\n");
 }
 
-/** `install` is where the running Molten is: `{ dataDir, port, url }`, and `bin` if its kernel is somewhere else. */
+/** `install` is the Molten it is about, as `findInstall` has it. */
 export async function feedback(args, { install }) {
   const { values: said, positionals: [what = "list", asked, ...more] } = parseArgs({ args, allowPositionals: true, options: {
     json: { type: "boolean" }, done: { type: "boolean" }, all: { type: "boolean" }, note: { type: "string" }, as: { type: "string", default: "molten feedback" }, help: { type: "boolean", short: "h" },
@@ -61,7 +47,7 @@ export async function feedback(args, { install }) {
   if (what === "note" && asked && !said.note) throw new Error("say the note with --note \"...\"");
   if (!["list", "done", "note", "reopen"].includes(what) || more.length > 0 || (what === "list") !== (asked === undefined)) throw new Error(`that is no way to ask. There is:\n${USAGE}`);
 
-  const token = tokenFor(install, said.as);
+  const token = mint(keyOf(install), { subject: "molten-feedback", roles: ["system"], agent: said.as, ttl: 60 });
   const node = `http://127.0.0.1:${Number(install.port) + 1}/automatons/molten_system/tdata/`;
   const call = async (path, body) => {
     const answer = await fetch(node + path, { method: body ? "POST" : "GET", headers: { Authorization: `Bearer ${token}`, ...(body ? { "Idempotency-Key": randomBytes(12).toString("hex") } : {}) }, body: body && JSON.stringify(body) })
@@ -97,19 +83,4 @@ export async function feedback(args, { install }) {
   const made = await call(`Feedback('${found[0].id}')/App.${what}`, what === "reopen" ? {} : said.note ? { note: said.note } : {});
   if (said.json) console.log(JSON.stringify({ id: made.id, status: made.fields.status, notes: made.fields.notes }, null, 2));
   else console.log(`${found[0].id.slice(0, 8)} is ${made.fields.status.toLowerCase()}${what === "note" ? ", with your note" : ""}.`);
-}
-
-if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  try {
-    const args = process.argv.slice(2);
-    /** Take one of this command's own options out of the arguments. */
-    const own = (name) => { const i = args.indexOf(name); return i < 0 ? undefined : args.splice(i, 2)[1]; };
-    const [data, port] = [own("--data"), own("--port")];
-    const noted = join(root, ".molten/running.json");
-    const running = !data && !port && existsSync(noted) ? JSON.parse(readFileSync(noted, "utf8")) : {};
-    await feedback(args, { install: { dataDir: resolve(data ?? running.data ?? join(root, ".molten/data")), port: Number(port ?? running.port ?? 18030), url: running.url } });
-  } catch (error) {
-    console.error(`feedback: ${error.message}`);
-    process.exitCode = 1;
-  }
 }

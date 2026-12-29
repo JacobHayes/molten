@@ -57,11 +57,11 @@
 //
 // It holds a token of the roles `steward`, which Molten's own automaton lets read who is in each forge and which
 // app is whose, and `admin`, which an app has to let give grants, deploy and copy.
-import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { moltenCommit } from "../cli/install.mjs";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -112,7 +112,7 @@ export function commits() {
   const top = join(dirname(fileURLToPath(import.meta.url)), "..");
   const said = (look) => { try { return look().trim().slice(0, 64); } catch { return ""; } };
   return {
-    molten: said(() => process.env.MOLTEN_COMMIT || execFileSync("git", ["-C", top, "rev-parse", "HEAD"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] })),
+    molten: said(() => moltenCommit(top)),
     kernel: said(() => readFileSync(join(top, ".molten/kernel/current"), "utf8")) || said(() => readFileSync(join(top, "scripts/kernel.commit"), "utf8")),
   };
 }

@@ -11,7 +11,8 @@
 //   MOLTEN_LISTEN   the address the gateway and the connector listen on, 127.0.0.1 if not given. The node and the
 //                   runner are always local
 //   MOLTEN_URL      the address people open, if it is not http://127.0.0.1:<port>. It is what the owner link has
-//   MOLTEN_MCP_URL  the address agents from outside reach the MCP connector at, if it is not http://<listen>:<port+2>/mcp
+//   MOLTEN_MCP_URL  the address agents from outside reach the MCP connector at, if it is not port+2 of the
+//                   machine that MOLTEN_URL names (or of <listen>, behind a proxy)
 //   MOLTEN_HARNESS  the module that runs models for the runner, `runner/harness/index.mjs` if not given. `none`
 //                   runs no runner
 //   MOLTEN_DECIDE_PROVIDERS       modules that each add a provider of decide calls, with commas between: docs/decide.md
@@ -41,7 +42,7 @@ import { chmodSync, cpSync, existsSync, fstatSync, mkdirSync, openSync, readFile
 import { createServer } from "node:net";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { AUDIENCE, call, DEFAULT_PORT, defaultData, ISSUER, kernel, mint, release, root, SYSTEM } from "../cli/install.mjs";
+import { agentsAt, AUDIENCE, call, DEFAULT_PORT, defaultData, ISSUER, kernel, mint, release, root, SYSTEM } from "../cli/install.mjs";
 import { offerBinaries } from "../cli/offer.mjs";
 import { buildShell } from "./shell.mjs";
 
@@ -221,7 +222,7 @@ export async function startStack({
     }
     if (harness !== "none") {
       run("runner", ["node", join(root, "runner/main.mjs")], {
-        MOLTEN_GATEWAY: url.gateway, MOLTEN_MCP: url.mcp, MOLTEN_RUNNER_PORT: String(port + 3), MOLTEN_SYSTEM: SYSTEM,
+        MOLTEN_GATEWAY: url.gateway, MOLTEN_MCP: url.mcp, MOLTEN_MCP_URL: agentsAt({ port, listen, url: process.env.MOLTEN_URL, mcp: process.env.MOLTEN_MCP_URL }), MOLTEN_RUNNER_PORT: String(port + 3), MOLTEN_SYSTEM: SYSTEM,
         MOLTEN_RUNNER_TOKENS: runner.dir, MOLTEN_RUNNER_KEY: join(runner.dir, "sealing.key"), MOLTEN_HARNESS: resolve(harness),
       });
       await until("the runner", async () => (await fetch(`http://127.0.0.1:${port + 3}/`)).status === 404);

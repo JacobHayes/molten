@@ -31,7 +31,7 @@ const list = async (page) => {
 };
 const item = (page, words) => page.locator("[data-feedback-id]", { hasText: words });
 const tab = (page, name) => page.locator('main[data-screen="feedback"] button[aria-pressed]', { hasText: name });
-const command = (...args) => execFileSync(process.execPath, [join(root, "cli/feedback.mjs"), ...args, "--data", molten.data, "--port", String(port)], { encoding: "utf8" });
+const command = (...args) => execFileSync(process.execPath, [join(root, "bin/molten"), "feedback", ...args, "--data", molten.data, "--port", String(port)], { encoding: "utf8" });
 
 try {
   const ada = await person();
@@ -199,7 +199,7 @@ try {
   await item(ada, "The list jumps").waitFor({ state: "detached" });
   await tab(ada, "Done").click();
   await item(ada, "The list jumps").getByText("It keeps its place now.").waitFor();
-  assert.throws(() => execFileSync(process.execPath, [join(root, "cli/feedback.mjs"), "done", "nosuch", "--data", molten.data, "--port", String(port)], { stdio: "pipe" }), "the command fails for one that is not there");
+  assert.throws(() => execFileSync(process.execPath, [join(root, "bin/molten"), "feedback", "done", "nosuch", "--data", molten.data, "--port", String(port)], { stdio: "pipe" }), "the command fails for one that is not there");
   step("the command on the machine lists what is open and says that one is done");
 
   await askForgeKey(cy, "Cy's agent");

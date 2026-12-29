@@ -42,19 +42,19 @@ which takes about a second after one of them comes or goes.
 
 ## For a coding agent
 
-On the machine that Molten runs on, from its checkout:
+On the machine that Molten runs on:
 
 ```sh
-node cli/feedback.mjs                                  # what is open, the oldest first
-node cli/feedback.mjs --json                           # the same, with everything that is known
-node cli/feedback.mjs --done                           # what is done (--all for both)
-node cli/feedback.mjs done <id> --note "What changed" --as "Claude Code"
-node cli/feedback.mjs note <id> --note "A question"
-node cli/feedback.mjs reopen <id>
+molten feedback                                  # what is open, the oldest first
+molten feedback --json                           # the same, with everything that is known
+molten feedback --done                           # what is done (--all for both)
+molten feedback done <id> --note "What changed" --as "Claude Code"
+molten feedback note <id> --note "A question"
+molten feedback reopen <id>
 ```
 
-An id may be cut short, and `--help` lists all of this. It finds the Molten that this checkout runs in `.molten/running.json`; `--data <folder>` and
-`--port <n>` name another one. It reads the install's key in the data folder, so it reads what the owner does.
+An id may be cut short, and `--help` lists all of this. It says which Molten it found, and `--data <folder>` names
+another one. It reads the install's key in the data folder, so it reads what the owner does.
 
 From anywhere, through the MCP connector, with a key for the whole forge that an admin approved (Settings, under
 Agents from outside). The agent reads what the person whose key it is reads:

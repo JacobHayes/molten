@@ -1,7 +1,7 @@
 // The `molten` binary on a computer that has nothing of ours: an empty home, and a PATH with neither Node nor mise.
 //
-//   It serves a stack. Its link makes an owner of a browser, who opens an app. `molten owner-link` finds the running
-//   install by itself and signs a second browser in. Another empty home gets the binary from the server with one
+//   It serves a stack. Its link makes an owner of a browser, who opens an app. `molten owner-link` signs a
+//   second browser in, and `molten feedback` reads what was said in the first. Another empty home gets the binary from the server with one
 //   line, joins as a machine and passes the run that every machine passes. What there is to say about the install is
 //   said, a copy of its records is taken, and the same binary rehearses on them. Then everything is stopped, and
 //   nothing it started is left.
@@ -60,7 +60,8 @@ try {
   let stack = await start(binary, ["serve", "--port", String(port)], server, /#claim=\w+/);
   const link = stack.text.match(/https?:\S+#claim=\w+/)[0];
   const at = new URL(link).origin;
-  assert.ok(existsSync(join(server.HOME, ".local/share/molten/gateway.key")), "the records are where a service of this user has them");
+  const records = join(server.HOME, ".local/share/molten");
+  assert.ok(existsSync(join(records, "gateway.key")), "the records are where a service of this user has them");
   const version = JSON.parse((await molten("version", "--json")).out);
   assert.equal(version.kernel, readFileSync(new URL("../scripts/kernel.commit", import.meta.url), "utf8").trim());
   step("the binary serves a stack where there is no Node, no mise and no checkout");
@@ -82,16 +83,23 @@ try {
   await ada.frameLocator("main.stage iframe").getByRole("button").first().waitFor();
   step("its link makes an owner of a browser, who installs an app and opens it");
 
-  const again = (await molten("owner-link")).out.match(/https?:\S+#device=\S+/)[0];
+  const again = (await molten("owner-link", "--data", records)).out.match(/https?:\S+#device=\S+/)[0];
   const other = await person();
   await other.goto(again);
   await other.locator(".person", { hasText: "Ada" }).waitFor();
-  const said = JSON.parse((await molten("status", "--json")).out);
+  const said = JSON.parse((await molten("status", "--json", "--data", records)).out);
   assert.equal(said.owner.name, "Ada");
   assert.ok(said.processes.every((one) => one.answers), JSON.stringify(said.processes));
-  const found = JSON.parse((await molten("doctor", "--json")).out);
+  const found = JSON.parse((await molten("doctor", "--json", "--data", records)).out);
   assert.deepEqual(found.filter((one) => one.state === "fail"), []);
-  step("owner-link, status and doctor find the running install by themselves, and the link signs a second browser in");
+  await ada.locator("[data-feedback]").first().click();
+  await ada.locator("[data-feedback-open] textarea").fill("From the binary");
+  await ada.locator("[data-feedback-open] textarea").press("Control+Enter");
+  await ada.locator("[data-feedback-sent]").waitFor();
+  let heard = [];
+  for (const end = Date.now() + 20_000; !heard[0]?.molten && Date.now() < end;) heard = JSON.parse((await molten("feedback", "--json", "--data", records)).out);
+  assert.deepEqual(heard.map(({ text, molten: of }) => [text, of]), [["From the binary", version.molten]]);
+  step("owner-link signs a second browser in, status and doctor find nothing wrong, and feedback is read with the version it was given on");
 
   // Another computer, which gets all it needs from the server with one line.
   const joining = home("machine");
@@ -130,12 +138,12 @@ try {
   }
 
   const copy = join(server.HOME, "copy");
-  assert.equal((await molten("backup", copy)).code, 0);
+  assert.equal((await molten("backup", copy, "--data", records)).code, 0);
   await end(stack);
-  const rehearsed = await molten("rehearse", "--json", "--port", String(port));
+  const rehearsed = await molten("rehearse", "--json", "--data", records, "--port", String(port));
   assert.deepEqual(JSON.parse(rehearsed.out).trouble, []);
   stack = await start(binary, ["serve", "--data", copy, "--port", String(port)], server, /the node itself is at/);
-  assert.equal(JSON.parse((await molten("status", "--json")).out).owner.name, "Ada");
+  assert.equal(JSON.parse((await molten("status", "--json", "--data", copy)).out).owner.name, "Ada");
   await end(stack);
   step("a copy is taken while it runs, the same binary rehearses on the records, and serves from the copy");
 

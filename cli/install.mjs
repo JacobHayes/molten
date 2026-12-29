@@ -11,7 +11,7 @@ import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, delimiter, dirname, join, resolve } from "node:path";
+import { basename, delimiter, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 /** The checkout this file is in, whose code every command runs. */
@@ -133,9 +133,12 @@ export const userSystemd = () => ({ ...process.env, XDG_RUNTIME_DIR: process.env
 /** What the service of this user says about its Molten, whether it runs or not. Null if there is no such unit. */
 export function serviceInstall(unit = UNIT) {
   let said;
-  try { said = execFileSync("systemctl", ["--user", "show", unit, "-p", "LoadState,Environment,WorkingDirectory,MainPID"], { env: userSystemd(), encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }); } catch { return null; }
+  try { said = execFileSync("systemctl", ["--user", "show", unit, "-p", "LoadState,FragmentPath,Environment,WorkingDirectory,MainPID"], { env: userSystemd(), encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }); } catch { return null; }
   const of = Object.fromEntries(said.split("\n").filter(Boolean).map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)]));
   if (of.LoadState !== "loaded") return null;
+  // systemd answers for the user whatever HOME says. With another home, as a check that starts from nothing has, the
+  // service of this one is somebody else's.
+  if (relative(homedir(), of.FragmentPath).startsWith("..")) return null;
   const env = Object.fromEntries((of.Environment.match(/"(?:[^"\\]|\\.)*"|\S+/g) ?? []).map((one) => one.replace(/^"|"$/g, "")).map((one) => [one.slice(0, one.indexOf("=")), one.slice(one.indexOf("=") + 1)]));
   const at = of.WorkingDirectory || root;
   const data = env.MOLTEN_DATA ?? join(at, ".molten/data");
@@ -152,6 +155,9 @@ const runs = async (one) => (one.pid ? alive(one.pid) : true) && answers(`http:/
  * The install a command is about, with `running` and `from`, which says how it was found. What is named goes first
  * (`--data`, `--port`, then `MOLTEN_DATA`, `MOLTEN_PORT`); then what runs, started from this checkout or by the
  * service; then what ran last. Two that run from one checkout are not guessed between.
+ *
+ * `found` says that nobody named it, which a command that acts on it says first (`agreed` in main.mjs). A checkout's
+ * own data, in its `.molten`, counts as named by calling the command there.
  */
 export async function findInstall({ data, port, env = process.env, at = root, service = serviceInstall } = {}) {
   data ??= env.MOLTEN_DATA;
@@ -159,6 +165,7 @@ export async function findInstall({ data, port, env = process.env, at = root, se
   if (port !== undefined) port = portOf(port);
   const full = async (one, from) => {
     const base = { listen: "127.0.0.1", root: at, ...one, data: resolve(one.data), port: Number(one.port ?? DEFAULT_PORT), from };
+    base.found = !data && (Boolean(json(join(at, "release.json"))) || !`${base.data}/`.startsWith(`${join(at, ".molten")}/`));
     const host = base.listen === "0.0.0.0" ? "127.0.0.1" : base.listen;
     base.at = { gateway: `http://${host}:${base.port}`, node: `http://127.0.0.1:${base.port + 1}`, mcp: `http://${host}:${base.port + 2}`, runner: `http://127.0.0.1:${base.port + 3}` };
     base.running = await runs(base);
@@ -180,6 +187,17 @@ export async function findInstall({ data, port, env = process.env, at = root, se
   const other = served && await full(served, "service");
   if (other?.running) return other;
   return own[0] ?? other ?? full({ data: defaultData(at) }, "default");
+}
+
+/**
+ * The address that agents from outside come to. What MOLTEN_MCP_URL says, or else the connector's own port at the
+ * name in MOLTEN_URL, where that name leads to this machine by itself: nothing but a proxy can be behind another port.
+ */
+export function agentsAt({ port, listen = "127.0.0.1", url, mcp }) {
+  if (mcp) return mcp;
+  const open = url && URL.canParse(url) ? new URL(url) : null;
+  const direct = open && (listen === "0.0.0.0" || (open.protocol === "http:" && Number(open.port || 80) === port));
+  return `http://${direct ? open.hostname : listen === "0.0.0.0" ? "127.0.0.1" : listen}:${port + 2}/mcp`;
 }
 
 // ---- Talking to it

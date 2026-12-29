@@ -19,7 +19,7 @@
 @temper.statement("permit person on Forge read [status, title, members, names, apps, offered, adding, refused, refused_why, titles, asks, wide, connection, prefers, slots, wanted, used, theme, themes, looks] when is_member")
 @temper.statement("permit person on Forge read [invites] when is_admin")
 @temper.statement("permit person on Forge read [status] when was_member")
-@temper.statement("permit role(system) on Forge read [members]")
+@temper.statement("permit role(system) on Forge read [members, names]")
 @temper.statement("permit role(steward) on Forge read [members]")
 @temper.statement("permit role(system) on Forge moves [carry]")
 @temper.statement("permit role(system) on Install moves [restore]")
@@ -1730,11 +1730,11 @@ impl Feedback {
     }
 
     @temper.action
-    pub fn note(mut self, text: String, ctx: temper.Context) {
-        if text == "" || len(text) > 4000 || self.notes.length() >= 50 {
+    pub fn note(mut self, note: String, ctx: temper.Context) {
+        if note == "" || len(note) > 4000 || self.notes.length() >= 50 {
             fail "A note has 1 to 4000 characters, and there are 50 at most."
         }
-        self.notes = self.with_note(self.notes, ctx.acting_for(), ctx.agent_name(), text, ctx.now())
+        self.notes = self.with_note(self.notes, ctx.acting_for(), ctx.agent_name(), note, ctx.now())
     }
 
     // It was dealt with, or will not be. The note may say what came of it, and may be left out.

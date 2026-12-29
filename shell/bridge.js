@@ -789,6 +789,16 @@
     return { element: `${role}${words ? ` "${words.length > 80 ? `${words.slice(0, 79)}…` : words}"` : ""} (${path.join(" > ")})`.slice(0, 400), rect: { x: left, y: top, width, height } };
   }
 
+  /** Scroll what is at a point of this page as a wheel there would: the nearest that can, and the page itself last. */
+  function scrollAt({ x, y, dx, dy }) {
+    for (let el = document.elementFromPoint(x, y); el; el = el.parentElement) {
+      if (el !== document.scrollingElement && !/auto|scroll/.test(getComputedStyle(el).overflow)) continue;
+      const [left, top] = [el.scrollLeft, el.scrollTop];
+      el.scrollBy({ left: -dx, top: -dy, behavior: "instant" });
+      if (el.scrollLeft !== left || el.scrollTop !== top) return;
+    }
+  }
+
   window.MoltenBridge = { create, randomId, pointed };
   if (window.parent !== window) {
     const looks = followTheme();
@@ -804,9 +814,12 @@
       event.preventDefault();
       transport.call("go-to", {}).catch(() => {});
     });
-    // While somebody points at what their feedback is about, the shell asks what is at that point of this page.
+    // While somebody points at what their feedback is about, the shell asks what is at that point of this page, and
+    // passes on a wheel or a finger, which cannot reach the page then.
     addEventListener("message", ({ source, data: m }) => {
-      if (source !== parent || m?.molten !== 1 || !m.point) return;
+      if (source !== parent || m?.molten !== 1) return;
+      if (m.drag) scrollAt(m.drag);
+      if (!m.point) return;
       transport.call("feedback.pointed", { n: m.point.n, found: pointed(m.point.x, m.point.y) }).catch(() => {});
     });
     // And with / the box for feedback. A page that has the keys for something of its own keeps them.

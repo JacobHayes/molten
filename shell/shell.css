@@ -350,10 +350,11 @@ main.home.filled > [data-ask-hint] { margin-bottom: var(--space-4); }
 .feedback-box textarea { width: 100%; resize: vertical; }
 .feedback-box footer .grow { flex: 1; min-width: 0; }
 .feedback-box [data-feedback-about] { overflow-wrap: anywhere; }
-@media (max-width: 560px) { .feedback-away { padding-top: calc(var(--gap) + env(safe-area-inset-top)); } }
+@media (max-width: 560px), (max-height: 560px) { .feedback-away { padding-top: calc(var(--gap) + env(safe-area-inset-top)); } }
 .feedback-away[hidden] { display: none; }
 .feedback-box { position: relative; }
 .feedback-picked { min-height: var(--control-h); align-items: center; }
+.feedback-pick { margin-left: calc(-1 * var(--space-2) - var(--border-width)); }
 .feedback-picked .grow { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .feedback-button { position: relative; }
 .feedback-open { position: absolute; top: 2px; right: 2px; font: 500 var(--type-label-size) / 1 var(--font-mono); }

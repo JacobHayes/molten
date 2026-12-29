@@ -63,11 +63,15 @@ export function feedback(ui) {
     };
     const about = text(asked.about, 200);
     const was = draft();
-    const id = was.id ?? ui.sys.newId();
+    let id = was.id ?? ui.sys.newId();
+    let tried = false; // sent once without an answer, so it may have arrived as it was then
     box.back = document.activeElement?.matches?.("[data-feedback]") ? document.activeElement : null;
     const wrong = h("p", { class: "error", role: "alert", hidden: true });
     const words = h("textarea", { rows: 4, maxlength: MOST, required: true, "aria-label": "Your feedback", placeholder: "What is off, missing or good here?",
-      oninput: () => keep(words.value.trim() ? { id, text: words.value } : null),
+      oninput: () => {
+        if (tried) [id, tried] = [ui.sys.newId(), false];
+        keep(words.value.trim() ? { id, text: words.value } : null);
+      },
       onkeydown: (event) => { if ((event.metaKey || event.ctrlKey) && event.key === "Enter") { event.preventDefault(); paper.requestSubmit(); } } });
     words.value = was.text ?? "";
     const send = h("button", { class: "primary" }, "Send");
@@ -81,7 +85,7 @@ export function feedback(ui) {
       frameOn(outline, picked?.rect);
       chosen.replaceChildren(...(picked
         ? [h("span", { class: "quiet grow", "data-feedback-element": true }, inShort(picked.element)), h("button", { type: "button", class: "plain", "aria-label": "Point at nothing", onclick: () => { choose(null); words.focus(); } }, "×")]
-        : [h("button", { type: "button", class: "plain", onclick: async () => {
+        : [h("button", { type: "button", class: "plain feedback-pick", onclick: async () => {
           const mine = box.el;
           mine.hidden = true;
           const what = await point();
@@ -107,7 +111,8 @@ export function feedback(ui) {
         if (box.el === mine) shut();
         sent(forge);
       } catch (error) {
-        wrong.textContent = `${ui.words(error)} What you wrote is kept.`;
+        tried = true;
+        wrong.textContent = `${error?.code === "offline" ? "There is no connection to Molten just now." : ui.words(error)} What you wrote is kept.`;
         wrong.hidden = false;
         send.disabled = false;
       }
@@ -174,10 +179,29 @@ export function feedback(ui) {
     return new Promise((done) => {
       const outline = h("div", { class: "feedback-outline", hidden: true });
       let looking = false;
+      let finger = null;
+      // The sheet takes a wheel or a finger that was meant for the app's page under it, so that page is told. The
+      // shell's own screens scroll under the sheet by themselves.
+      const scroll = ({ clientX: x, clientY: y }, dx, dy) => {
+        outline.hidden = true;
+        if (document.scrollingElement.scrollHeight > innerHeight + 1) return;
+        const el = document.elementsFromPoint(x, y).find((one) => !one.closest(OURS));
+        if (el?.tagName !== "IFRAME") return;
+        const box = el.getBoundingClientRect();
+        el.contentWindow?.postMessage({ molten: 1, drag: { x: x - box.left - el.clientLeft, y: y - box.top - el.clientTop, dx, dy } }, "*");
+      };
       const end = (what) => { box.unpoint = null; sheet.remove(); removeEventListener("keydown", keys, true); done(what); };
       const keys = (event) => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); end(null); } };
       const stop = h("button", { type: "button", onclick: (event) => { event.stopPropagation(); end(null); } }, "Never mind");
       const sheet = h("div", { class: "feedback-point", "data-feedback-point": true,
+        onwheel: (event) => scroll(event, -event.deltaX, -event.deltaY),
+        ontouchstart: (event) => { finger = event.touches.length === 1 ? event.touches[0] : null; },
+        ontouchmove: (event) => {
+          const now = event.touches[0];
+          if (!finger || event.touches.length > 1) return;
+          scroll(finger, now.clientX - finger.clientX, now.clientY - finger.clientY);
+          finger = now;
+        },
         onclick: async (event) => {
           const what = await lookAt(event.clientX, event.clientY);
           if (sheet.isConnected && what?.element) end(what);
@@ -238,6 +262,11 @@ export function feedback(ui) {
     if (seen.screen === "app") return ui.pageAt(forge, seen.app, seen.page, seen.at);
     return ["claim", "join", "nowhere"].includes(seen.screen) ? null : ui.at(forge, seen.screen === "home" ? "" : `/-/${seen.screen}`);
   }
+  /** What an agent is called, after "agent": one with a key is `claude-code@<key>`, and the forge's own is `<app>-agent`. */
+  const agentCalled = (name) => {
+    const own = name.split("@")[0].replace(/(^|-)agent$/, "");
+    return !own || own.includes("_") ? "" : ` ${own.split("-").map((word) => word.replace(/^./, (c) => c.toUpperCase())).join(" ")}`;
+  };
   const when = (ms) => new Date(ms).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
   function item(here, { id, fields: f }) {
@@ -246,7 +275,7 @@ export function feedback(ui) {
     const may = mayAct(f);
     const to = placeOf(f);
     const place = placed({ ...seen, page_title: seen.page && ui.worded(seen.page) });
-    const by = (n) => (names[n.by] ? `${names[n.by]}${n.agent ? `'s agent ${n.agent}` : ""}` : n.agent || (n.by === f.author ? f.name : "Whoever runs this Molten"));
+    const by = (n) => (names[n.by] ? `${names[n.by]}${n.agent ? `'s agent${agentCalled(n.agent)}` : ""}` : n.agent.split("@")[0] || (n.by === f.author ? f.name : "Whoever runs this Molten"));
     const written = (el) => el.closest("li").querySelector("[name=note]").value.trim();
     return h("li", { class: "stack", "data-feedback-id": id, "data-state": f.status, "data-keep": `feedback-${id}` },
       h("p", { class: "words" }, f.text),
@@ -256,7 +285,7 @@ export function feedback(ui) {
       f.notes.length > 0 && h("ul", { class: "notes" }, f.notes.map((n) => h("li", null, h("p", { class: "words" }, n.text), h("p", { class: "quiet" }, `${by(n)}, ${when(n.at)}`)))),
       h("details", { class: "more" }, h("summary", null, "Seen on"),
         h("p", { class: "quiet" }, [`${seen.device}, ${seen.width} × ${seen.height}`, `${seen.mode} (${seen.theme || "default"})`, seen.at && `at ${seen.at}`, seen.element, seen.app && `${seen.app}, page version ${seen.page_version}`, f.molten && `Molten ${f.molten.slice(0, 8)}`, seen.shell && `shell ${seen.shell}`, f.kernel && `kernel ${f.kernel.slice(0, 8)}`, seen.browser].filter(Boolean).join(" · "))),
-      (may || f.author === me()) && ui.form(({ note }) => note.trim() && ui.sys.move("Feedback", id, "note", { text: note.trim() }),
+      (may || f.author === me()) && ui.form(({ note }) => note.trim() && ui.sys.move("Feedback", id, "note", { note: note.trim() }),
         h("div", { class: "row" }, h("input", { name: "note", class: "grow", maxlength: 4000, "aria-label": "A note", placeholder: f.status === "Open" && may ? "What came of it, if you like" : "A note" }),
           h("button", null, "Add note"),
           may && (f.status === "Open"
@@ -274,7 +303,7 @@ export function feedback(ui) {
     return h("main", { class: "home", "data-screen": "feedback" },
       h("div", { class: "row feedback-head" },
         h("div", { class: "segments", role: "group", "aria-label": "Which feedback" }, ["Open", "Done"].map((tab) => h("button", { type: "button", "aria-pressed": String(list.tab === tab), onclick: () => { list.tab = tab; ui.render(); } }, `${tab} (${of(tab).length})`))),
-        h("button", { type: "button", onclick: () => write() }, "Write some")),
+        h("button", { type: "button", onclick: () => write() }, "Give feedback")),
       list.rows === null ? h("p", { class: "quiet" }, "Reading…")
         : rows.length === 0 ? h("p", { class: "empty" }, list.tab === "Open" ? "Nothing is open. The button at the top of every screen is where to say something." : "Nothing is done yet.")
           : h("ul", { class: "feedback-list" }, rows.map((row) => item(forge, row))));

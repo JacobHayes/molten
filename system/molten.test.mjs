@@ -571,7 +571,7 @@ test("feedback is read by its author, the install's owner and the forge's admins
   assert.deepEqual([kept.molten, kept.kernel], ["aaa", "bbb"], "what ran when it came in stays as it was said");
 
   // Its author adds to it, and those it is for say what came of it.
-  assert.equal((await move(dee, "Feedback", "f1", "note", { text: "Only on the phone." })).http, 200);
+  assert.equal((await move(dee, "Feedback", "f1", "note", { note: "Only on the phone." })).http, 200);
   await refused(move(dee, "Feedback", "f1", "done", {}), dee, "Feedback", "f1");
   const agent = stack.token({ subject: "p-eve", agent: "Claude Code", agentKind: "builder" });
   assert.equal((await ask(agent, "GET", "tdata/Feedback?$filter=status eq 'Open'")).rows.length, 1);

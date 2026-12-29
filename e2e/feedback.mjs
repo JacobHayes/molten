@@ -99,6 +99,33 @@ try {
   assert.equal(await tall.getAttribute("data-pressed"), null, "pointing at a button does not press it");
   await inside.evaluate(() => document.getElementById("tall").remove());
 
+  // What he means may be further down that page: a finger scrolls it while he looks for it.
+  await inside.evaluate((body) => { body.insertAdjacentHTML("beforeend", '<div id="far" style="padding-top: 3000px"><button>At the very end</button></div>'); });
+  await button(bo).tap();
+  await box(bo).getByRole("button", { name: "Point at something" }).tap();
+  await bo.locator("[data-feedback-point]").waitFor();
+  const finger = await bo.context().newCDPSession(bo);
+  const touch = (type, y) => finger.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x: 200, y }] });
+  const end = bo.frameLocator("main.stage iframe").getByRole("button", { name: "At the very end" });
+  const height = await inside.evaluate(() => innerHeight);
+  for (let swipes = 0; swipes < 20 && (await end.evaluate((el) => el.getBoundingClientRect().bottom)) > height; swipes++) {
+    await touch("touchStart", 600);
+    for (let y = 560; y >= 160; y -= 40) await touch("touchMove", y);
+    await touch("touchEnd");
+  }
+  const { x, y, width, height: tallness } = await end.boundingBox();
+  await bo.touchscreen.tap(x + width / 2, y + tallness / 2);
+  await box(bo).locator("[data-feedback-element]", { hasText: "At the very end" }).waitFor();
+
+  // Without a connection it says so, and what is changed before the next try is what arrives.
+  await box(bo).getByRole("textbox").fill("The end is far.");
+  await bo.context().setOffline(true);
+  await box(bo).getByRole("button", { name: "Send", exact: true }).tap();
+  await box(bo).getByRole("alert").waitFor();
+  await bo.context().setOffline(false);
+  await write(bo, "The end is far away.");
+  await inside.evaluate(() => document.getElementById("far").remove());
+
   // On the home screen what is pointed at may be the shell's own.
   await bo.getByRole("link", { name: "Home" }).tap();
   await bo.locator("main.home").waitFor();
@@ -115,9 +142,10 @@ try {
     await item(admin, "This row is too tall").getByText("The row Buy milk").waitFor();
   }
   const rows = JSON.parse(command("--json"));
-  assert.deepEqual(rows.map((r) => r.text), ["The first screen has a lot on it.", "The list jumps when I add one.", "This row is too tall.", "This button is odd.", "Open is a big word."], "the command lists what is open, the oldest first");
-  const [home, jumps, row, odd, big] = rows;
+  assert.deepEqual(rows.map((r) => r.text), ["The first screen has a lot on it.", "The list jumps when I add one.", "This row is too tall.", "This button is odd.", "The end is far away.", "Open is a big word."], "the command lists what is open, the oldest first");
+  const [home, jumps, row, odd, far, big] = rows;
   assert.ok(odd.seen.app === chores && odd.seen.element.includes("Buy milk") && odd.seen.element.includes("#tall"), odd.seen.element);
+  assert.ok(far.seen.app === chores && far.seen.element.includes("At the very end"), far.seen.element);
   assert.ok(big.seen.app === "" && big.seen.element.includes("Open"), big.seen.element);
   assert.equal(home.seen.element, "");
   assert.deepEqual([home.seen.screen, home.seen.app, home.name, home.seen.forge_title], ["home", "", "Bo", "Hayes house"]);

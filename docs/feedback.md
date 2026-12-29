@@ -11,8 +11,8 @@ not sent stays in this browser until it is.
 
 "Point at something" in the box takes the next press anywhere on the screen, in an app's page or widget too, and adds
 what is there: its role, the words on it and a selector. The press does nothing else, so a button can be pointed at
-without being pressed. What somebody typed in a field is not read. Pointed at in an app's widget, the feedback is on
-that app.
+without being pressed. The wheel or a finger still scrolls, an app's page too. What somebody typed in a field is not
+read. Pointed at in an app's widget, the feedback is on that app.
 
 The box is the shell's, over everything, so it works whatever the app beneath does. An app's page can open it with
 `molten.feedback.open({ about })`, where `about` is up to 200 characters on what the person is looking at. The page
@@ -53,7 +53,7 @@ node cli/feedback.mjs note <id> --note "A question"
 node cli/feedback.mjs reopen <id>
 ```
 
-An id may be cut short. It finds the Molten that this checkout runs in `.molten/running.json`; `--data <folder>` and
+An id may be cut short, and `--help` lists all of this. It finds the Molten that this checkout runs in `.molten/running.json`; `--data <folder>` and
 `--port <n>` name another one. It reads the install's key in the data folder, so it reads what the owner does.
 
 From anywhere, through the MCP connector, with a key for the whole forge that an admin approved (Settings, under
@@ -63,3 +63,5 @@ Agents from outside). The agent reads what the person whose key it is reads:
 inspect_app {"app": "molten_system", "thing": "Feedback", "place": "Open", "full": true}
 use_app {"app": "molten_system", "thing": "Feedback", "id": "<id>", "move": "done", "input": {"note": "What changed"}}
 ```
+
+`note` takes the same input and leaves it open, and `reopen` takes none.

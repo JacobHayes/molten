@@ -103,7 +103,7 @@ test("a run is refused without a provider, uses its asker's own connection, and 
   assert.match(mine.reply, /stub-1, key adas-secret/, "the runner unsealed what the browser sealed");
   assert.equal(mine.connection, "ka");
   assert.ok(mine.tokens_in > 0 && mine.tokens_out > 0);
-  assert.ok((await read(ada, "Forge", "home")).fields.used.chores > 0, "what a run used is counted for its app in the forge");
+  await until("what the run used being counted for its app in the forge", async () => (await read(ada, "Forge", "home")).fields.used.chores > 0);
 
   assert.equal((await run(bob, { text: "Who pays?", wide: false })).status, "Failed", "nobody's connection pays for somebody else");
   await move(ada, "Connection", "ka", "lend", { lent: true });

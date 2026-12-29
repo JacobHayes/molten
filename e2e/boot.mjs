@@ -40,7 +40,7 @@ try {
     await ada.locator(`[data-template="${template}"][data-state="installed"]`).waitFor({ timeout: 30_000 });
   }
   await open(ada);
-  await ada.locator('[data-widget^="notes_"] iframe').waitFor();
+  await ada.locator('[data-widget^="notes/"] iframe').waitFor();
   const apps = await ada.locator("[data-app] a.button").count();
   const remembered = await ada.context().storageState();
   await ada.context().close();

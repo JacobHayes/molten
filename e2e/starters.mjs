@@ -63,13 +63,12 @@ try {
   await ada.getByRole("button", { name: "Set up" }).click();
   await ada.locator(".person", { hasText: "Ada" }).waitFor();
   const forge = new URL(ada.url()).hash.split("/")[2];
-  const app = (template) => `${template}_${forge}`;
   const openApp = async (page, template) => {
     await open(page);
-    await page.locator(`[data-app="${app(template)}"]`).getByRole("link", { name: "Open" }).click();
+    await page.locator(`[data-app="${template}"]`).getByRole("link", { name: "Open" }).click();
     await stage(page).locator("h1").waitFor();
   };
-  const widget = (page, template, name) => page.frameLocator(`[data-widget="${app(template)}/${name}"] iframe`);
+  const widget = (page, template, name) => page.frameLocator(`[data-widget="${template}/${name}"] iframe`);
 
   await open(ada, "manage", "apps");
   for (const title of ["Tasks", "Notes", "Polls", "Chores", "Palette", "Notify"]) {
@@ -77,7 +76,7 @@ try {
     await ada.locator(`[data-template="${title.toLowerCase()}"][data-state="installed"]`).waitFor();
   }
   await open(ada);
-  for (const [template, name] of [["tasks", "mine"], ["notes", "recent"], ["polls", "open"]]) await ada.locator(`[data-widget="${app(template)}/${name}"]`).waitFor();
+  for (const [template, name] of [["tasks", "mine"], ["notes", "recent"], ["polls", "open"]]) await ada.locator(`[data-widget="${template}/${name}"]`).waitFor();
   step("an admin installs the starter apps from the catalog, and each has a tile and a widget on the home screen");
 
   // Bo is on a phone.
@@ -482,7 +481,7 @@ try {
       }
       await picture("home");
       for (const [template, drawn, name] of [["tasks", ".task", "color-surface"], ["notes", "#note", "color-surface"], ["polls", ".poll", "color-surface"]]) {
-        await page.goto(`${home}/${app(template)}`);
+        await page.goto(`${home}/${template}`);
         const shown = stage(page).locator(drawn).first();
         if (template === "notes" && size === "phone") await stage(page).locator('[data-note="Trip plan"]').getByRole("button").click();
         if (template === "tasks" && size === "phone") await stage(page).getByRole("group", { name: "Column to show" }).getByRole("button", { name: /^Done/ }).click();

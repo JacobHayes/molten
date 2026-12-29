@@ -65,8 +65,8 @@ try {
   await box(bo).getByRole("button", { name: "Send", exact: true }).tap();
   await bo.locator("[data-feedback-sent]").waitFor();
 
-  const tile = bo.locator('[data-app^="chores"]').first();
-  const chores = await tile.getAttribute("data-app");
+  const chores = "chores";
+  const tile = bo.locator(`[data-app="${chores}"]`);
   await tile.getByRole("link", { name: "Open" }).tap();
   const inside = bo.frameLocator("main.stage iframe").locator("body");
   await inside.waitFor();
@@ -204,9 +204,9 @@ try {
 
   await askForgeKey(cy, "Cy's agent");
   const agent = await forgeAgent(cy, "Cy's agent");
-  const told = await agent("inspect_app", { app: "molten_system", thing: "Feedback", place: "Open", full: true });
+  const told = await agent("inspect_app", { app: "system/molten_system", thing: "Feedback", place: "Open", full: true });
   assert.ok(told.ok && told.text.includes("This row is too tall.") && told.text.includes(chores) && !told.text.includes("The list jumps"), `an admin's agent reads what is open: ${told.text.slice(0, 300)}`);
-  const ended = await agent("use_app", { app: "molten_system", thing: "Feedback", id: row.id, move: "done", input: { note: "One line now." } });
+  const ended = await agent("use_app", { app: "system/molten_system", thing: "Feedback", id: row.id, move: "done", input: { note: "One line now." } });
   assert.ok(ended.ok, ended.text);
   await list(cy);
   await tab(cy, "Done").click();
@@ -218,7 +218,7 @@ try {
   await ada.getByLabel("Role of Cy").selectOption("participant");
   await item(cy, "This row is too tall").waitFor({ state: "detached" });
   let still = true;
-  for (const end = Date.now() + 10_000; still && Date.now() < end;) still = (await agent("inspect_app", { app: "molten_system", thing: "Feedback", place: "Done", full: true })).text.includes("too tall");
+  for (const end = Date.now() + 10_000; still && Date.now() < end;) still = (await agent("inspect_app", { app: "system/molten_system", thing: "Feedback", place: "Done", full: true })).text.includes("too tall");
   assert.equal(still, false, "and neither does their agent");
   const stranger = await person(phone);
   await stranger.goto(`${stack.url.gateway}/apps/molten/ui/`);

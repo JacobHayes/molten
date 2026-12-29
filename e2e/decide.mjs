@@ -64,14 +64,13 @@ try {
   await ada.getByRole("button", { name: "Set up" }).click();
   await ada.locator(".person", { hasText: "Ada" }).waitFor();
   const forge = new URL(ada.url()).hash.split("/")[2];
-  const app = `triage_${forge}`;
   const home = `${stack.url.gateway}/apps/molten/ui/#/f/${forge}`;
 
   await open(ada, "manage", "apps");
   await ada.locator('[data-template="triage"]').getByRole("button", { name: "Install Triage" }).click();
   await ada.locator('[data-template="triage"][data-state="installed"]').waitFor();
   const triage = ada.frameLocator("main.stage iframe");
-  const openTriage = async () => { await ada.goto(`${home}/${app}`); await triage.locator("#cut").waitFor(); };
+  const openTriage = async () => { await ada.goto(`${home}/triage`); await triage.locator("#cut").waitFor(); };
   await openTriage();
   step("an admin installs Triage from the catalog");
 
@@ -171,7 +170,7 @@ try {
     await bob.getByLabel("Your name").fill("Bob");
     await bob.getByRole("button", { name: "Join" }).click();
     await bob.locator(".person", { hasText: "Bob (you)" }).waitFor();
-    await bob.goto(`${home}/${app}`);
+    await bob.goto(`${home}/triage`);
     const theirs = bob.frameLocator("main.stage iframe");
     const bobNote = (text) => theirs.locator("li[data-note]", { hasText: text });
     await bobNote("pick up Sam").and(theirs.locator('[data-place="no"]')).waitFor();

@@ -60,8 +60,8 @@ From anywhere, through the MCP connector, with a key for the whole forge that an
 Agents from outside). The agent reads what the person whose key it is reads:
 
 ```
-inspect_app {"app": "molten_system", "thing": "Feedback", "place": "Open", "full": true}
-use_app {"app": "molten_system", "thing": "Feedback", "id": "<id>", "move": "done", "input": {"note": "What changed"}}
+inspect_app {"app": "system/molten_system", "thing": "Feedback", "place": "Open", "full": true}
+use_app {"app": "system/molten_system", "thing": "Feedback", "id": "<id>", "move": "done", "input": {"note": "What changed"}}
 ```
 
 `note` takes the same input and leaves it open, and `reopen` takes none.

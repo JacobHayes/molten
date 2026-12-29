@@ -23,7 +23,7 @@ import { join } from "node:path";
 import { crc32, deflateSync } from "node:zlib";
 import { BUILT_IN } from "../shell/js/theme.js";
 import { standIn } from "./decide-standin.mjs";
-import { ask, askBox, askForgeKey, asking, invite, menu, noProvider, open, root, start } from "./lib.mjs";
+import { ask, askBox, askForgeKey, asking, forgeIn, invite, menu, noProvider, open, root, start } from "./lib.mjs";
 
 const out = process.env.MOLTEN_PAGE_DIR ?? "/srv/pages/molten";
 mkdirSync(out, { recursive: true });
@@ -129,11 +129,9 @@ try {
   await ada.getByLabel("Your first forge").fill("Hayes house");
   await ada.getByRole("button", { name: "Set up" }).click();
   await ada.locator(".person", { hasText: "Ada" }).waitFor();
-  const forge = new URL(ada.url()).hash.split("/")[2];
-  const agentApp = `agent_${forge}`;
-  const appOf = (template) => `${template}_${forge}`;
+  const forge = forgeIn(ada);
   const home = `${stack.url.gateway}/apps/molten/ui/#/f/${forge}`;
-  await ada.locator(`[data-slot-ask="${agentApp}"]`).waitFor();
+  await ada.locator(`[data-slot-ask="agent"]`).waitFor();
   /** Open an app of the forge and wait for something of its page. Answers with the page. */
   const goApp = async (page, app, ready) => {
     await page.goto(`${home}/${app}`);
@@ -235,7 +233,7 @@ try {
   await askBox(ada).waitFor();
   await snap(ada, "strip-rest", { target: ada.locator("[data-slot-ask]") });
 
-  await clip("stream", `${home}/${agentApp}`, async (page, ready) => {
+  await clip("stream", `${home}/agent`, async (page, ready) => {
     const box = stage(page).getByLabel("Ask the agent").filter({ visible: true });
     await box.waitFor();
     await ready();
@@ -250,7 +248,7 @@ try {
   });
 
   // ---- The Agent app: what it said on its way, and another app live in an answer
-  const agent = await goApp(ada, agentApp, "#compose");
+  const agent = await goApp(ada, "agent", "#compose");
   const turnOf = (page, text) => stage(page).locator(".turn").filter({ has: stage(page).locator(".asked .text", { hasText: text }) }).last();
   const askAgent = async (text) => {
     await agent.getByLabel("Ask the agent").filter({ visible: true }).fill(text);
@@ -292,7 +290,7 @@ try {
     await ada.locator(`[data-template="${id}"][data-state="installed"]`).waitFor({ timeout: 60_000 });
   }
   await open(ada);
-  for (const [id] of TEMPLATES) await ada.locator(`[data-app="${appOf(id)}"]`).getByRole("link", { name: "Open" }).waitFor({ timeout: 30_000 });
+  for (const [id] of TEMPLATES) await ada.locator(`[data-app="${id}"]`).getByRole("link", { name: "Open" }).waitFor({ timeout: 30_000 });
   console.log("ok  installed every app of the catalog");
 
   // ---- Secrets, and Notify, which needs one
@@ -307,14 +305,14 @@ try {
   await token.getByRole("button", { name: "Set ntfy_token" }).click();
   await token.and(ada.locator('[data-secret-state="set"]')).waitFor();
   await snap(ada, "secrets-set", { target: secretsOf });
-  const notify = await goApp(ada, appOf("notify"), "h1");
+  const notify = await goApp(ada, "notify", "h1");
   await notify.getByLabel("Topic").fill("kitchen");
   await notify.getByLabel("Note").fill("The kettle is on");
   await notify.getByRole("button", { name: "Send" }).click();
   await notify.locator('li[data-status="Sent"]').waitFor();
 
   // ---- Requests, and Lunch, which asks through it
-  const requests = appOf("requests");
+  const requests = "requests";
   const waitingFor = (page, title) => stage(page).locator(`#waiting [data-title="${title}"]`);
   const ended = (page, title) => stage(page).locator(`#past [data-title="${title}"]`);
   async function askPeople(page, { title, kind, about, who = [], rule }) {
@@ -339,7 +337,7 @@ try {
   // Something that waits for the owner, so that her inbox has a count.
   await askPeople(cy, { title: "Shall we get the big tent?" });
   await ada.locator('[data-inbox="1"]').waitFor();
-  const lunch = await goApp(ada, appOf("lunch"), "h1");
+  const lunch = await goApp(ada, "lunch", "h1");
   await lunch.getByLabel("The question").fill("Where to today?");
   await lunch.getByLabel("The places, one on each line").fill("Tacos\nRamen\nPizza");
   await lunch.getByLabel("It waits").selectOption({ label: "Until they have answered" });
@@ -353,7 +351,7 @@ try {
   await ada.locator('[data-inbox="1"]').waitFor();
 
   // ---- Tasks, Notes and Polls
-  const tasks = await goApp(ada, appOf("tasks"), "h1");
+  const tasks = await goApp(ada, "tasks", "h1");
   const task = (title) => tasks.locator(`[data-task="${title}"]`);
   /** A task with what can be done to it unfolded. */
   const unfolded = async (title) => {
@@ -375,14 +373,14 @@ try {
   await (await unfolded("Order the paint")).getByRole("button", { name: "Take it" }).click();
   await task("Order the paint").getByRole("button", { name: "Let go of it" }).waitFor();
 
-  const notes = await goApp(ada, appOf("notes"), "h1");
+  const notes = await goApp(ada, "notes", "h1");
   await notes.getByRole("button", { name: "New note" }).click();
   await notes.getByLabel("Title").fill("Trip plan");
   await notes.getByLabel("Text, in Markdown").fill("We leave **Friday** at eight.\n\n- [x] book the van\n- [ ] pack the tent\n\n| who | brings |\n|---|---|\n| Cy | the stove |\n| Ada | the map |\n");
   await notes.getByRole("button", { name: "Done" }).click();
   await notes.locator("#body td", { hasText: "the stove" }).waitFor();
 
-  const polls = await goApp(cy, appOf("polls"), "h1");
+  const polls = await goApp(cy, "polls", "h1");
   await polls.getByRole("button", { name: "Ask something" }).click();
   await polls.getByLabel("The question").fill("Where do we eat?");
   await polls.getByLabel("Answer 1").fill("Thai");
@@ -392,19 +390,19 @@ try {
   await polls.getByRole("button", { name: "Ask", exact: true }).click();
   const answer = (page, what) => stage(page).locator(`[data-poll="Where do we eat?"] [data-option="${what}"]`);
   await answer(cy, "Pizza").click();
-  await goApp(ada, appOf("polls"), '[data-poll="Where do we eat?"]');
+  await goApp(ada, "polls", '[data-poll="Where do we eat?"]');
   await answer(ada, "Pizza").click();
   await answer(ada, "Pizza").locator(".num").filter({ hasText: /^2$/ }).waitFor();
 
   // ---- Palette: a theme of the forge's own
-  const palette = await goApp(ada, appOf("palette"), "h1");
+  const palette = await goApp(ada, "palette", "h1");
   await palette.getByLabel("What it is called").fill("Harbour");
   await palette.getByLabel("Its values, as JSON").fill(JSON.stringify({ tokens: { "color-accent": "#0a6a7a", "radius-md": "10px" }, dark: { "color-accent": "#6fd3e0" } }));
   await palette.getByRole("button", { name: "Keep it" }).click();
   await palette.locator('li[data-theme="Harbour"]').waitFor();
 
   // ---- Files: a real upload through the browser's picker, and a file that is a place in the address
-  const files = await goApp(ada, appOf("files"), "#find");
+  const files = await goApp(ada, "files", "#find");
   const row = (page, name) => stage(page).locator(`[data-file="${name}"]`);
   await files.locator("#picker").setInputFiles([
     { name: "trip-notes.md", mimeType: "text/markdown", buffer: Buffer.from("# Trip notes\n\nBring **boots** and a map.\n\n- tent\n- stove\n") },
@@ -449,7 +447,7 @@ try {
   await snap(ada, "files-deleted");
 
   // ---- Machines: the real program, on a folder of this run's own
-  const machinesApp = appOf("machines");
+  const machinesApp = "machines";
   const machines = await goApp(ada, machinesApp, "h1");
   await machines.getByLabel("Attach a machine").fill("Build box");
   // The shell asks whether the page may have a key for the program, and these pages say yes to what they are asked.
@@ -524,7 +522,7 @@ try {
   await snap(cy, "key-approved-theirs", { target: theirs });
 
   // ---- Automations: a move that came due and was made by itself, and a prompt run by hand
-  const automationsApp = appOf("automations");
+  const automationsApp = "automations";
   const automations = await goApp(ada, automationsApp, "h1");
   const detail = automations.locator("#detail-view");
   // The tender says which apps the forge has a moment after the app came in, and then they are offered by name.
@@ -598,7 +596,7 @@ try {
   const deciding = await decisions.getAttribute("data-connection");
   await ada.locator("[data-prefer]").selectOption(deciding);
   await ada.locator(`[data-pays="${deciding}"]`).waitFor();
-  const triage = await goApp(ada, appOf("triage"), "#cut");
+  const triage = await goApp(ada, "triage", "#cut");
   await triage.getByRole("status").waitFor({ state: "hidden" });
   const note = (text) => triage.locator("li[data-note]", { hasText: text });
   for (const [text, where] of [
@@ -619,8 +617,8 @@ try {
       await app.locator('#waiting [data-title="Shall we get the big tent?"]').waitFor();
       await app.locator('#past [data-title="Pay the roofer?"]').waitFor();
     }],
-    lunch: [appOf("lunch"), async (app) => { await app.locator('[data-poll="Where to today?"][data-status="Decided"]').waitFor(); }],
-    files: [appOf("files"), async (app) => { await app.locator('[data-file="site-survey.zip"]').waitFor(); }],
+    lunch: ["lunch", async (app) => { await app.locator('[data-poll="Where to today?"][data-status="Decided"]').waitFor(); }],
+    files: ["files", async (app) => { await app.locator('[data-file="site-survey.zip"]').waitFor(); }],
     automations: [automationsApp, async (app) => {
       await app.locator('#list [data-automation="Bins on Thursday"]').click();
       await app.locator("#detail-view").locator('[data-outcome="ok"]').first().waitFor();
@@ -631,15 +629,15 @@ try {
       await app.locator(`#jobs li[data-what=${JSON.stringify(COMMAND)}] summary`).click();
       // What the program says of the computer it runs on, and where its folder is there, is this machine's own.
     }, (app) => [app.locator("#hosts li[data-host] small", { hasText: "runs as" }), app.locator("#hosts .folders code")]],
-    triage: [appOf("triage"), async (app) => { await app.locator('li[data-note][data-place="yes"]').first().waitFor(); }],
-    tasks: [appOf("tasks"), async (app) => { await app.locator('[data-task="Order the paint"]').waitFor(); }],
-    notes: [appOf("notes"), async (app) => {
+    triage: ["triage", async (app) => { await app.locator('li[data-note][data-place="yes"]').first().waitFor(); }],
+    tasks: ["tasks", async (app) => { await app.locator('[data-task="Order the paint"]').waitFor(); }],
+    notes: ["notes", async (app) => {
       await app.locator('[data-note="Trip plan"]').getByRole("button").click();
       await app.locator("#body td", { hasText: "the stove" }).waitFor();
     }],
-    polls: [appOf("polls"), async (app) => { await app.locator('[data-poll="Where do we eat?"]').waitFor(); }],
-    palette: [appOf("palette"), async (app) => { await app.locator('li[data-theme="Harbour"]').waitFor(); }],
-    notify: [appOf("notify"), async (app) => { await app.locator('li[data-status="Sent"]').waitFor(); }],
+    polls: ["polls", async (app) => { await app.locator('[data-poll="Where do we eat?"]').waitFor(); }],
+    palette: ["palette", async (app) => { await app.locator('li[data-theme="Harbour"]').waitFor(); }],
+    notify: ["notify", async (app) => { await app.locator('li[data-status="Sent"]').waitFor(); }],
   };
   for (const [size, scheme] of LOOKS) {
     const { width, height } = SIZES[size].viewport;
@@ -717,7 +715,7 @@ try {
     await open(page, "manage", "look");
     await page.getByLabel("Theme of this forge").selectOption({ label: BUILT_IN.graticule.title });
 
-    await page.goto(`${home}/${agentApp}`);
+    await page.goto(`${home}/agent`);
     const reply = turnOf(page, "Show me how a chore gets done");
     await reply.locator("iframe").first().waitFor();
     await reply.evaluate((turn) => turn.scrollIntoView({ block: "start" }));
@@ -730,7 +728,7 @@ try {
         await ready(stage(page));
         await shotApp(name, covered(stage(page)));
       }
-      await page.goto(`${home}/${agentApp}`);
+      await page.goto(`${home}/agent`);
       await showEmbed(page);
       await shot("embed");
     }
@@ -742,7 +740,7 @@ try {
   await open(ada, "manage", "apps");
   await ada.locator('[data-template="chores"]').getByRole("button", { name: "Install Chores" }).click();
   await ada.locator('[data-template="chores"][data-state="installed"]').waitFor({ timeout: 60_000 });
-  const planned = await goApp(ada, appOf("chores"), "#add:not([hidden])");
+  const planned = await goApp(ada, "chores", "#add:not([hidden])");
   await planned.getByLabel("A new chore").fill("Take the bins out");
   await planned.getByLabel("The day it is due, if it has one").fill(new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10));
   await planned.getByRole("button", { name: "Add", exact: true }).click();

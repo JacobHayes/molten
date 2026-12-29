@@ -119,7 +119,7 @@ async function answer({ system, prompt, history, mcpUrl, connection, say, onEven
     const made = await tool("use_app", { app: "chores", thing: "Chore", move: "add", input: { title: add[1] }, why: "They asked for it." });
     return made.ok ? `Added "${add[1]}".` : "You may not add chores here.";
   }
-  const peek = prompt.match(/look into (\w+)/i);
+  const peek = prompt.match(/look into ([\w/]+)/i);
   if (peek) {
     const seen = await tool("inspect_app", { app: peek[1] });
     return seen.ok ? `Here is ${peek[1]}.` : `I cannot reach ${peek[1]} from this forge.`;

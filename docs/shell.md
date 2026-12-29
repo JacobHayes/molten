@@ -6,7 +6,10 @@ So the shell keeps only what a page could not be trusted with, and what has to b
 
 ## What it keeps, and why
 
-- **Sign-in, invites, device links and the tokens.** A page that held these could act as the person anywhere.
+- **Sign-in, invites, device links and the tokens.** A page that held these could act as the person anywhere. The
+  shell has a token for Molten's own automaton, and one for each app of each forge, which counts for that app there
+  alone (`tokenFor(forge, app)` in [`js/session.js`](../shell/js/session.js)). Two forges may each have an app of the
+  same name, so the shell keeps nothing by an app's name alone.
 - **The bar and the menu behind your name**: which forge you are in, the way home, your look, leaving. They have to
   work when every app is broken.
   With an app open the bar names it, and that name is also the way to the forge's other apps. The menu is on
@@ -33,8 +36,10 @@ So the shell keeps only what a page could not be trusted with, and what has to b
   and nowhere else. It is sealed in the browser to the runner's public key, and only the sealed text is sent.
 - **Manage** (`#/f/<forge>/-/manage`, for admins), in four parts with a tab and an address each. People
   (`/-/manage/people`, which the bare address is too): invites, people and roles, and the keys for the whole forge
-  that people asked for (approve, decline, take back). Apps (`/apps`): the apps that can be installed, the forge's
-  apps and whether each one's agent may act forge-wide, and what fills the slots. Look (`/look`). Secrets
+  that people asked for (approve, decline, take back). Apps (`/apps`): the apps that can be installed, and why
+  one that was asked for did not come; the forge's apps and whether each one's agent may act forge-wide; the ones that
+  were put away; and what fills the slots. **Put away** takes an app off every screen, and nobody has a role in it any
+  more. Its records and its name stay, and **Bring back** has it all there again. Look (`/look`). Secrets
   (`/secrets`): the keys that the forge's apps call outside services with. A last tab, All (`/-/manage/all`), is
   every part on one long screen. An open invite keeps its link to copy again until it is used or taken back. A key is typed there and nowhere else, and always set together
   with the address it may be sent to (below).
@@ -104,15 +109,15 @@ followed while it is worn: when somebody revises the record, the shell and every
 ## How an app fills one
 
 1. The app has a named page (a page or a widget, set with `set_app_interface` or the node's
-   `/automatons/<app>/surfaces/<page>`).
+   `/tenants/<forge>/automatons/<app>/surfaces/<page>`).
 2. An admin picks it under Manage, "What fills the shell", which is the move
-   `Forge.fill { slot, with: "<app>/<page>" }`. An empty `with` empties the slot. A template may name the slots
-   its copy fills when it is installed.
+   `Forge.fill { slot, with: "<app>/<page>" }`. An empty `with` empties the slot. A template may name the slot
+   that its copy fills when it is installed.
 3. The page is shown in the slot, in the same sandboxed frame as anywhere else, and `molten.ready` tells it its
    `kind` (`ask`, `inbox` or `home`). It is no longer a tile or a tab as well.
 
-A new forge asks for a copy of the Agent app ([`apps/agent`](../apps/agent)), which the steward installs as
-`agent_<forge id>` with its page `ask` in the ask slot. An admin may put another page there, or none. Requests
+A new forge asks for a copy of the Agent app ([`apps/agent`](../apps/agent)), which the steward installs
+with its page `ask` in the ask slot. An admin may put another page there, or none. Requests
 ([`apps/requests`](../apps/requests)) names the inbox in its `app.json` (`"fills": { "slot": "inbox", "page": "waiting" }`),
 so a forge that installs it while the inbox is empty has what waits for each person there. A forge that had
 Requests before has the inbox filled by an admin in Manage.
@@ -213,7 +218,7 @@ A page in a sandboxed frame has no clipboard, no downloads and no storage of its
   own on what it is about. The page does not learn what is written.
 - `molten.ready` lists the forge's apps that the viewer can open: `apps: [{ name, title, pages: [{ name, title,
   kind }] }]`, beside `people`. `molten.onPeople((me) => ...)` is called with all of `ready` as it is now when
-  somebody joins, leaves or changes role, or an app is installed, removed or renamed.
+  somebody joins, leaves or changes role, or an app comes, goes or is renamed.
 
 ## Other apps of the forge
 
@@ -221,7 +226,7 @@ A page works in its own app. Of the other apps of its forge that the viewer can 
 much, and no page makes a move in another app:
 
 - `await molten.describe(app)` reads what the app keeps and takes, as the node describes it to the viewer (the
-  app's OpenAPI description, `GET /api/automatons/<app>/openapi`):
+  app's OpenAPI description, `GET /api/tenants/<forge>/automatons/<app>/openapi`):
   `{ title, records: [{ name, moves: [{ name, opening, input: [{ name, type }] }] }] }`. `opening` says that the
   move makes a record. `type` is `string`, `integer`, `number`, `boolean`, `array`, `object` or `any`; an input
   may also say `optional: true`, `options: [...]` when it is one of a few texts, `of` for what an array holds, and
@@ -232,7 +237,7 @@ much, and no page makes a move in another app:
 - `await molten.requests.raise(input)` asks the people of the forge something through its Requests app
   ([requests.md](requests.md)): it makes `Request.ask` there as the viewer, with `input` passed on as given (up to
   16 KB), and answers `{ id }`. In a forge that has no Requests app it rejects with `{ code: "no_requests" }`.
-  The Requests app is the forge's copy of the template (`requests_<forge id>`), or an app called `requests`.
+  The Requests app is the forge's app called `requests`.
 - `await molten.requests.state(id)` says how far such an ask is, for a page that shows the progress of what it
   asked: `{ status, outcome, answered, asked, waiting }`. `status` is `Open`, `Settled`, `Lapsed` or `Withdrawn`,
   `outcome` what it came to (`""` while it is open), `answered` and `asked` are counts, and `waiting` the ids of

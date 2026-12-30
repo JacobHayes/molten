@@ -1,7 +1,7 @@
 {
   "template": true,
   "title": "Machines",
-  "summary": "Attach your computer and work on it from here: run a command, read or write a file. Only you can use it until you share it, and what an agent requests waits for a yes.",
+  "summary": "Attach your machine and work on it from here: run a command, read or write a file. Only you can use it until you share it, and what an agent requests waits for a yes unless you put it on full auto.",
   "wide": false,
   "fills": null,
   "source": "machines.blood",

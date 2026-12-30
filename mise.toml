@@ -52,7 +52,7 @@ depends = ["setup"]
 run = "node release/build.mjs"
 
 [tasks.release]
-description = "What a release has for the systems this computer builds for, into .molten/release/. `-- --version 0.1.0` says which, and only `-- --publish` sends it to GitHub. A tag that is pushed does all of it there"
+description = "What a release has for the systems this machine builds for, into .molten/release/. `-- --version 0.1.0` says which, and only `-- --publish` sends it to GitHub. A tag that is pushed does all of it there"
 run = ["npm ci --silent", "node release/release.mjs"]
 
 [tasks.client]

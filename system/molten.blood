@@ -31,6 +31,7 @@
 @temper.statement("permit role(system) on Forge read [members, names]")
 @temper.statement("permit person on Forge moves [trust, use_connection, fill, install] when is_admin")
 @temper.statement("permit person on Forge moves [prefer] when is_member")
+@temper.statement("permit role(steward) on Install read [owners]")
 @temper.statement("permit role(steward) on Forge moves [arrived, gone, installed, renewed]")
 @temper.statement("permit role(steward) on Forge read [members, apps, away, made, wanted, slots]")
 @temper.statement("permit person on AgentKey moves [make, make_wide]")

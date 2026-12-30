@@ -24,6 +24,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ON_HOST, open, pick, unfit } from "./connections.mjs";
 import { fileReader, mention, READ_FILE } from "./files.mjs";
+import { machineRunner, RUN_ON_MACHINE } from "./commands.mjs";
 import { followJobs, WOKEN } from "./jobs.mjs";
 import { followSignIns, signsIn } from "./signins.mjs";
 import { MARK, decide, decideFields, readCall } from "./decide/index.mjs";
@@ -58,7 +59,7 @@ const ABOUT_APPS = {
   requests: `\`requests\` is this forge's Requests app. What an app asks of people (an approval, a vote, an answer) it asks through it, by that name, as "Asking people something from an app" shows.`,
   automations: `\`automations\` is this forge's Automations app. What should happen at a time or on a schedule is an Automation record in it: \`use_app\` with thing \`Automation\`, move \`schedule\` and a new id. Its input is { title, text, apps, every: "day" | "week" | "once", at: "09:00" (for once also "2027-03-01T17:30"), days: ["mon", "thu"] for a week, zone }, or for every so many minutes or hours { title, text, apps, every: "minutes" | "hours", n: 30, at: "" } where \`at\` may instead be the time the beat starts, where \`text\` is what the forge's agent is told each time and \`apps\` the apps it is held to (\`[]\` is the whole forge, which waits for an admin's yes); or, to make a move each time in place of messaging the agent, { title, text: "", apps: [], every, at, zone, app, record, move_name, thing, input } with \`input\` as a JSON text and \`thing\` the record's id or "" for a new one. \`zone\` is the person's time zone as you were told it; with none known give \`offset\`, the minutes their clock is ahead of UTC.`,
   files: `\`files\` is this forge's Files app, and \`read_file\` with the ref \`files/File/<id>\` reads any file in it: text, a picture, what is written in a PDF or an office document, and what is in a zip. A small text file is a File record with its whole text in \`text\`: File.write { name, folder, kind, text } makes one under a new id, and File.rewrite { text } changes what it says. File.trash keeps a file thirty days (File.restore brings it back); File.purge, an editor's or an admin's, deletes it for good, and a file that is \`Gone\` has nothing left to read.`,
-  machines: `In \`machines\` a Job you ask for (exec, read, write) comes back \`Waiting\` until the person, or whoever attached the machine, approves it. Give each a \`reason\`, one sentence on what it is for, which they read beside Approve. Say that it waits, and end your turn there: do not ask again, and do not wait or look again in the same turn for one that still waits or runs long. Once the job has ended, however long that takes, you are told so in this chat and go on from there. A job that comes back \`Denied\` has the person's words in \`note\`. Where a job from before with exactly the same request has \`standing\` true, a person allowed it for good: make \`again\` on that job and it runs without waiting. Its \`machine\` is the id of a Host record that is Live: look those up first. You see the ones that the person may use, and any other is refused. \`folder\` is where it starts, by default the home of the user there, and a path is read from there. \`stop\` on a job takes back what you asked for yourself.`,
+  machines: `\`run_on_machine\` runs one command on a machine that the person attached or that is shared with them, and gives you what it wrote. Use it for what is done on the spot: is the disk full, did the backup run, restart a service, look a file up. Hand larger work (mend a bug and run the tests, upgrade a system's packages, sort a folder of files) whole to an agent program on that machine and do not do it yourself command by command: \`command -v claude codex\` says which are there, and \`cd <project> && claude -p "<the whole task, and what to report>"\` or \`codex exec "<the same>"\` runs one. A command is ended after ten minutes, so start what takes longer in the background with what it writes in a file, and read that later. Give each a \`reason\`, one sentence, which the person reads. Unless the machine is on full auto (\`auto\` on its Host record), a command waits until the person, or whoever attached the machine, approves it. Then say that it waits and end your turn: do not ask again, and do not look again in the same turn for what waits or runs long. Once it has ended, however long that takes, you are told so in this chat and go on from there. If it was turned down, the person's words are in \`note\` of its Job. In the app \`machines\` itself a Host is a machine and a Job is one thing asked of it: Job.read { machine, path, folder, reason } and Job.write { machine, path, text, folder, reason } read and write one text file, with the id of a Host that is Live, and \`stop\` takes back what you asked for yourself. Where a job from before with exactly the same request has \`standing\` true, a person allowed it for good, and it runs without waiting.`,
 };
 /** What an agent that builds is told where the forge lacks an app of the catalog that the guide sends it to. */
 const WITHOUT_APPS = {
@@ -211,6 +212,7 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
   }
 
   const files = fileReader({ gateway, molten, tokens, agentToken });
+  const runOnMachine = machineRunner({ gateway, agentToken, read: (...seen) => jobs.read(...seen) });
 
   /** Answer one MCP message of a run's model: pass it on to the connector as the user's agent, or say why not. */
   async function toolGate(ctx, message) {
@@ -226,8 +228,8 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
       const said = await pass(tokens.own());
       // What the connector says first is for agents from outside. This one has been told who it is.
       if (message.method === "initialize" && said?.result) delete said.result.instructions;
-      // The connector hands over no bytes of files, so the tool for that is the runner's own, after its last.
-      if (message.method === "tools/list" && said?.result?.tools && !said.result.nextCursor) said.result.tools.push(READ_FILE);
+      // The connector hands over no bytes of files, so the tool for that is the runner's own, after its last. So is the one that runs a command on a machine.
+      if (message.method === "tools/list" && said?.result?.tools && !said.result.nextCursor) said.result.tools.push(READ_FILE, ...(ctx.apps.has("machines") ? [RUN_ON_MACHINE] : []));
       return said;
     }
     if (message.params?.name === READ_FILE.name) {
@@ -235,6 +237,12 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
       const { result, said } = await files.read(ctx, args);
       const app = String(args.ref ?? "").split("/")[0];
       ctx.note({ tool: READ_FILE.name, app: ctx.apps.has(app) ? app : "", outcome: result.isError ? "failed" : "ok", said: short(said, 400), request: "" });
+      return { jsonrpc: "2.0", id: message.id, result };
+    }
+    if (message.params?.name === RUN_ON_MACHINE.name) {
+      if (!ctx.apps.has("machines")) return text(message.id, "This agent does not reach a Machines app here.", true);
+      const { result, said } = await runOnMachine(ctx, message.params.arguments ?? {});
+      ctx.note({ tool: RUN_ON_MACHINE.name, app: "machines", outcome: result.isError ? "failed" : "ok", said: short(said, 400), request: "" });
       return { jsonrpc: "2.0", id: message.id, result };
     }
     if (message.params?.name === "construction_manual") {

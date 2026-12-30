@@ -620,7 +620,7 @@ try {
       await app.locator('#hosts li[data-host="Build box"][data-status="Live"]').waitFor();
       await app.locator('#waiting li[data-request="agent-tests"]').waitFor();
       await app.locator(`#jobs li[data-what=${JSON.stringify(COMMAND)}] summary`).click();
-      // What the program says of the computer it runs on, and where it starts there, is this machine's own.
+      // What the program says of the machine it runs on, and where it starts there, is this machine's own.
     }, (app) => [app.locator("#hosts li[data-host] small", { hasText: "runs as" }), app.locator('#run [name="folder"]')]],
     triage: ["triage", async (app) => { await app.locator('li[data-note][data-place="yes"]').first().waitFor(); }],
     tasks: ["tasks", async (app) => { await app.locator('[data-task="Order the paint"]').waitFor(); }],
@@ -936,9 +936,9 @@ ${single("files-upload", "A file of two megabytes on its way from the browser's 
 ${single("files-deleted", "Deleted: a file that was deleted is kept for thirty days, and its row says how many are left. An editor or an admin can delete it for good before that.")}
 
 <h2 id="machines">Machines</h2>
-<p>A computer is attached to a forge by running Molten's program on it with a command that the page shows once. Whoever attached it admits it, and is the only one who can use it until they share it. What an agent requests to run waits for a person's yes to exactly that command.</p>
+<p>A machine is attached to a forge by running Molten's program on it with a command that the page shows once. Whoever attached it admits it, and is the only one who can use it until they share it. What an agent requests to run waits for a person's yes to exactly that command.</p>
 ${single("machine-command", "Attaching a machine: the page shows the command to run on it. The command holds a short code that the program trades for its key once, within ten minutes. It is covered here all the same.")}
-${app("machines", "Machines with one computer attached and live: a command an agent asked for waits for a yes or a no, and the log shows a command Ada ran with what it wrote. The line about the computer is covered.")}
+${app("machines", "Machines with one attached and live: a command an agent asked for waits for a yes or a no, and the log shows a command Ada ran with what it wrote. The line about the machine is covered.")}
 
 <h2 id="automations">Automations</h2>
 <p>An automation has the agent do something, or makes one move in an app, at a time or on a schedule, as whoever set it up.</p>

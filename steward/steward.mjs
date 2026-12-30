@@ -52,7 +52,7 @@ import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { moltenCommit } from "../cli/install.mjs";
-import { atNode, OWN_AT_NODE, peopleOf, SYSTEM_TENANT } from "../system/address.mjs";
+import { atNode, OWN_AT_NODE, peopleOf, SERVER_OWNERS, SYSTEM_TENANT } from "../system/address.mjs";
 import { outsideGuide } from "./outside.mjs";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -138,15 +138,20 @@ export async function startSteward({ node, token, templates: folder, kernel = ""
   const held = new Map(); // `<forge>/<app>` -> whether the forge's people are its people, as far as this knows
   const installing = new Set(); // `<forge>/<app>` of what the steward is making itself
 
-  /** Make a forge's people the people of an app of it, or nobody. Whether the app has it so now. */
+  /**
+   * Make a forge's people the people of an app of it, or nobody. Whether the app has it so now. The owners of the server go
+   * with them, under a role of their own that means something only in an app that asks for them, as Machines does.
+   */
   async function letIn(forge, app, theirs) {
     const key = `${forge}/${app}`;
     if (held.get(key) === theirs) return true;
-    const said = await call("POST", `${atNode(forge, app)}/grants${theirs ? "" : "/take"}`, { listed: peopleOf(forge) });
-    // Taking what it does not have is refused, and is fine.
-    if (!said.ok && (theirs || said.status !== 404)) {
-      log(`${key} ${theirs ? "was not given" : "still has"} the forge's list of people: ${said.why}`);
-      return false;
+    for (const listed of [peopleOf(forge), SERVER_OWNERS]) {
+      const said = await call("POST", `${atNode(forge, app)}/grants${theirs ? "" : "/take"}`, { listed });
+      // Taking what it does not have is refused, and is fine.
+      if (!said.ok && (theirs || said.status !== 404)) {
+        log(`${key} ${theirs ? "was not given" : "still has"} the list ${listed}: ${said.why}`);
+        return false;
+      }
     }
     held.set(key, theirs);
     return true;

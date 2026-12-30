@@ -160,7 +160,7 @@ export function waysIn({ h, form, attempt, state, me, render, session, getSys, r
           h("section", null, h("h3", null, "Passkeys"),
             h("label", { class: "check" }, h("input", { type: "checkbox", name: "passkeys", checked: passkeys, onchange: (e) => attempt(() => set({ passkeys: e.target.checked })) }), h("span", null, "People can sign in with passkeys"))),
           h("section", null, h("h3", null, "Tailscale"),
-            h("p", { class: "quiet" }, "People whose login they added sign in without being asked. Tailscale knows the computer and not who sits at it: every program on a computer that is signed in to Tailscale as somebody counts as them here, agents included."),
+            h("p", { class: "quiet" }, "People whose login they added sign in without being asked. Tailscale knows the machine and not who sits at it: every program on a machine that is signed in to Tailscale as somebody counts as them here, agents included."),
             seen && !seen.straight && seen.subject && !seen.trusted && h("p", { "data-seen": seen.peer }, `Your own request came through ${seen.peer}, which says you are ${seen.subject} on Tailscale. If that is your proxy, trust it: `,
               h("button", { type: "button", onclick: (e) => attempt(() => trust(seen.peer), e.target) }, `Trust ${seen.peer}`)),
             seen?.straight && seen.subject && !direct && h("p", { "data-seen": seen.peer }, `Your own request came straight from ${seen.peer}, which Tailscale says is ${seen.subject}'s.`),

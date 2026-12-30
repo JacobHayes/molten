@@ -5,7 +5,7 @@
 #   curl -fsSL <a Molten>/apps/molten/ui/install.sh | sh -s -- machine join <a Molten> <code>
 #
 # It goes to ~/.local/bin/molten, or into $MOLTEN_BIN. Whatever follows `-s --` is then run with it. Nothing else on
-# this computer is changed, and nothing needs root.
+# this machine is changed, and nothing needs root.
 set -eu
 
 version='@VERSION@'
@@ -47,7 +47,7 @@ main() {
     gunzip -c "$work/packed" > "$work/molten" || fail "what was fetched is damaged. Try again."
     chmod +x "$work/molten"
     rm "$work/packed"
-    MOLTEN_CACHE="$work/cache" "$work/molten" version --short > /dev/null || fail "the binary for $os-$arch does not run on this computer."
+    MOLTEN_CACHE="$work/cache" "$work/molten" version --short > /dev/null || fail "the binary for $os-$arch does not run on this machine."
     MOLTEN_CACHE="$work/cache" "$work/molten" install --to "$bin"
     rm -rf "$work"
     trap - EXIT

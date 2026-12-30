@@ -59,7 +59,7 @@ The app asks for `/.well-known/molten?nonce=...`, with nobody signed in:
 | a key that it cannot prove it has | does not open it |
 
 A server of before there were keys is taken if `/apps/molten/ui/` is a Molten shell, and its key is kept once it has one.
-Plain `http` is for this computer and private networks alone.
+Plain `http` is for this machine and private networks alone.
 
 **What the proof does not say** is the address. Somebody in between can pass the nonce on to the real server and hand
 back its proof. So a new address is never taken without asking, and no sign-in goes along to it: people sign in there
@@ -153,8 +153,8 @@ alone (above), and it takes neither from a page.
 
 ## Machines
 
-A forge can use a computer as a machine (docs/machines.md), which `molten` attaches on the command line. The app has no part
-in that yet. Its place is a step after a server was added on a desktop: "Use this computer in this forge?", which can be skipped and is off until somebody says yes. `settle` in `client/src/lib.rs` marks where.
+A machine can be attached to a forge (docs/machines.md), which `molten` does on the command line. The app has no part
+in that yet. Its place is a step after a server was added on a desktop: "Use this machine in this forge?", which can be skipped and is off until somebody says yes. `settle` in `client/src/lib.rs` marks where.
 
 ## Building it
 
@@ -162,7 +162,7 @@ Rust 1.92 or later and Node. On Linux also `libwebkit2gtk-4.1-dev librsvg2-dev l
 runs on macOS 14 and iOS 17 or later.
 
 ```
-mise run client                          # the app for this computer, into client/target/release/bundle/
+mise run client                          # the app for this machine, into client/target/release/bundle/
 cd client && npm run tauri -- dev        # run it from source, after `npm ci`, `npm run icons` and `npm run ui`
 ```
 
@@ -182,7 +182,7 @@ Studio are needed. `mise.android.toml` has Java and Android's tools, apart from 
 fetches them, and `client/android.mjs` gets the parts of the SDK, about 2.8 GB. Google's terms have to be taken once
 (`mise -E android exec -- sdkmanager --licenses`). It runs on Android 10 or later.
 
-`-- --release` also makes the `.aab` that a store takes. Without `MOLTEN_ANDROID_KEYSTORE` this computer's debug key signs
+`-- --release` also makes the `.aab` that a store takes. Without `MOLTEN_ANDROID_KEYSTORE` this machine's debug key signs
 both, and no store takes that. `client/android/Molten.kt` is all the Kotlin there is, and the project around it is made
 at each build.
 

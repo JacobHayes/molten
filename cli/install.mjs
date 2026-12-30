@@ -53,7 +53,7 @@ export function kernelOf(at = root) {
 /** The kernel that was built last: its commit and where its programs are. */
 export function kernel() {
   const { built, bin } = kernelOf();
-  if (!built) throw new Trouble(release ? `this molten (${release.platform}) can join a computer as a machine, and has no server for this system` : "no kernel is built: run `molten setup`");
+  if (!built) throw new Trouble(release ? `this molten (${release.platform}) can attach a machine to a forge, and has no server for this system` : "no kernel is built: run `molten setup`");
   return { commit: built, bin };
 }
 

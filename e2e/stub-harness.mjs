@@ -97,6 +97,8 @@ async function answer({ system, prompt, files, history, mcpUrl, connection, say,
   if (/what came with this/i.test(prompt)) return files.map((f) => `${f.name}: ${f.sort}, ${f.size} bytes, ${createHash("sha256").update(f.bytes).digest("hex").slice(0, 12)}${f.text ? `, "${f.text.slice(0, 60)}"` : ""}`).join("\n") || "Nothing.";
   const named = prompt.match(/read the file (\S+)/i);
   if (named) return (await tool("read_file", { ref: named[1] })).text;
+  const command = prompt.match(/run `(.+?)` on (.+)/i);
+  if (command) return (await tool("run_on_machine", { command: command[1], machine: command[2], reason: "They asked for it." })).text;
   // What the agent was told about the forge's apps before it used a tool.
   if (/which apps do you know/i.test(prompt)) return system.split("\n").filter((line) => line.startsWith("- `")).join("\n") || "None.";
   const gone = prompt.match(/delete (\w+)/i);

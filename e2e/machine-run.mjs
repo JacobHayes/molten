@@ -5,8 +5,8 @@
 // runs and ends it when it is told to, reads and writes files, and says when it leaves.
 //
 // `page` is an admin's browser on Molten. `start({ address, code })` starts the program in question and
-// answers with `{ stop }`, which ends it as its owner would. `address` is where that computer reaches Molten, if not
-// where the browser does. `folder` is on that computer, and what is in it is only looked at through the machine.
+// answers with `{ stop }`, which ends it as its owner would. `address` is where that machine reaches Molten, if not
+// where the browser does. `folder` is on that machine, and what is in it is only looked at through the machine.
 import assert from "node:assert/strict";
 import { open } from "./lib.mjs";
 

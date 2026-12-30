@@ -89,7 +89,8 @@ attached in this chat, and `<app>/<Record>/<id>` the file of a record, such as `
 the user's agent. Text comes 30,000 characters at a time, a document as its words, a picture as a picture, and a scanned
 PDF as pictures of its pages. `inside` reads one file of a zip, or a picture of an office document. The model is told
 the `ref` of each file that came with this question and the ones before it. An agent from outside, which comes to
-the connector with a key, does not have this tool.
+the connector with a key, does not have this tool. Where the run reaches the forge's Machines app there is
+`run_on_machine { command, machine, folder, reason }` as well ([machines.md](machines.md#for-an-agent)).
 
 ## Shared chats: one owner
 

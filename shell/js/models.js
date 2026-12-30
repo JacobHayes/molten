@@ -186,7 +186,7 @@ function programsOf(service, kinds) {
   const looked = (Array.isArray(said) ? said : []).filter((p) => p && typeof p.title === "string" && typeof p.kind === "string");
   // A runner that did not look around says only what it could start.
   const all = looked.length > 0 ? looked : hosted.filter((k) => !k.fields.some((f) => f.required)).map((k) => ({ id: k.kind, kind: k.kind, title: k.title, installed: true, on: true, signedIn: null, settings: {} }));
-  return all.map((p) => ({ ...p, why: !p.installed ? `${p.title} needs “${p.command}” installed on the computer Molten runs on. It is offered here within a minute of that.`
+  return all.map((p) => ({ ...p, why: !p.installed ? `${p.title} needs “${p.command}” installed on the machine Molten runs on. It is offered here within a minute of that.`
     : p.on === false ? `${p.title} is installed, but this Molten does not allow it. Whoever runs Molten switches it on by adding “${p.kind}” to MOLTEN_ALLOW_KINDS.` : "" }));
 }
 
@@ -202,7 +202,7 @@ function byProgram(ui, forge, kinds, service) {
   return [
     h("div", { class: "programs", role: "group", "aria-label": "Agent program" }, programs.map(chip), other && chip({ id: "other", title: "Another…" })),
     picked?.why && h("p", { class: "note", role: "status", "data-program-why": picked.id }, picked.why),
-    !picked && h("p", { class: "hint" }, "Greyed ones are not on that computer, or not allowed. Press one to see why."),
+    !picked && h("p", { class: "hint" }, "Greyed ones are not on that machine, or not allowed. Press one to see why."),
     picked && !picked.why && kind && form(async (said) => {
       const settings = { ...picked.settings };
       for (const f of kind.fields) if ((said[f.name] ?? "").trim() !== "") settings[f.name] = valueOf(f.name, said[f.name]);
@@ -211,8 +211,8 @@ function byProgram(ui, forge, kinds, service) {
       delete state.shown.way;
     },
     // What it may do is the same as any model here, and is said before it is connected and not after.
-    h("p", { class: "note", "data-host-note": kind.kind }, `${picked.title || "The program"} answers here as a model does. ${kind.note} What it does, it does through this forge's apps, as whoever wrote to it. To run a command on a computer it asks in the Machines app, where a person says yes.`),
-    picked.signedIn === false && h("p", { class: "error", "data-signed-out": picked.id }, `It looks signed out. Run “${picked.signIn}” on that computer and sign in first.`),
+    h("p", { class: "note", "data-host-note": kind.kind }, `${picked.title || "The program"} answers here as a model does. ${kind.note} What it does, it does through this forge's apps, as whoever wrote to it. To run a command on a machine it asks in the Machines app, where a person says yes unless the machine is on full auto.`),
+    picked.signedIn === false && h("p", { class: "error", "data-signed-out": picked.id }, `It looks signed out. Run “${picked.signIn}” on that machine and sign in first.`),
     picked.id === "other" && kind.fields.filter((f) => ["command", "args"].includes(f.name)).map((f) => field(ui, f)),
     h("label", null, "What to call it", h("input", { name: "title", required: true, maxlength: 60, value: picked.title })),
     (() => {
@@ -232,8 +232,8 @@ function ways(ui, forge, kinds, service) {
   const all = [
     native && { id: "key", title: "API key", says: "The provider bills you for what is used. The model runs there.", body: () => byKey(ui, forge, native, service) },
     plan && { id: "plan", title: "ChatGPT subscription", says: "Your ChatGPT plan pays. The model runs at OpenAI.", body: () => byPlan(ui, forge) },
-    hosted && { id: "program", title: "Agent program on Molten's computer", says: "Claude Code, Codex and others. The account it is signed in with there pays, and it runs on that computer.",
-      why: state.mayFound ? "" : "Only an owner of this server can connect one, since it uses the server's computer and its sign-in. They can share it with this forge.", body: () => byProgram(ui, forge, kinds, service) },
+    hosted && { id: "program", title: "Agent program on Molten's machine", says: "Claude Code, Codex and others. The account it is signed in with there pays, and it runs on that machine.",
+      why: state.mayFound ? "" : "Only an owner of this server can connect one, since it uses the server's machine and its sign-in. They can share it with this forge.", body: () => byProgram(ui, forge, kinds, service) },
   ].filter(Boolean);
   if (all.length === 0) return h("p", { class: "quiet" }, "This Molten offers no way to connect a model.");
   // A sign-in that waits for the person is what they came back for.

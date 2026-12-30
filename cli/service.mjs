@@ -1,4 +1,4 @@
-// Putting Molten on a computer for good: the `molten` command where a PATH finds it, and what makes the system run
+// Putting Molten on a machine for good: the `molten` command where a PATH finds it, and what makes the system run
 // `molten serve` as a service of this user: a systemd unit on Linux, a launchd agent on macOS. It writes files and
 // starts nothing.
 //

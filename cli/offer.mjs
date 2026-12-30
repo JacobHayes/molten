@@ -1,15 +1,16 @@
-// What a Molten hands to a computer that joins it: `install.sh`, which fetches the binary and runs what it is told
+// What a Molten hands to a machine that joins it: `install.sh`, which fetches the binary and runs what it is told
 // to with it, and under `bin/` the packed binaries themselves. All of it is in the folder that the gateway serves at
 // `/apps/molten/ui/`, so a machine gets the version its server is.
 //
 // A released binary offers itself. What is for another system comes from $MOLTEN_BINARIES if that is set, and else
 // `install.sh` gets it from the release on GitHub that has the server's version. A checkout has no binary to offer:
-// there `install.sh` runs the machine's program with the Node that is on the computer.
+// there `install.sh` runs the machine's program with the Node that is on the machine.
 import { chmodSync, copyFileSync, createReadStream, createWriteStream, existsSync, linkSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { createGzip } from "node:zlib";
-import { PROTOCOL } from "../machine/molten-machine.mjs";
+import { marksOf, PROTOCOL } from "../machine/molten-machine.mjs";
 import { release, root } from "./install.mjs";
 
 export const packedName = (platform) => `molten-${platform}.gz`;
@@ -35,8 +36,10 @@ async function packed() {
 export function offerBinaries(shell) {
   mkdirSync(join(shell, "bin"), { recursive: true });
   writeFileSync(join(shell, "install.sh"), installer({ version: release?.version, server: process.env.MOLTEN_URL }));
-  // What a machine is told before it joins: which way of talking this server's Machines app has.
-  writeFileSync(join(shell, "machine.json"), `${JSON.stringify({ protocol: PROTOCOL, molten: release?.version ?? null })}\n`);
+  // What a machine is told before it joins: which way of talking this server's Machines app has, and how it finds out that
+  // the server runs on it.
+  const salt = randomBytes(16).toString("hex");
+  writeFileSync(join(shell, "machine.json"), `${JSON.stringify({ protocol: PROTOCOL, molten: release?.version ?? null, runs_on: { salt, marks: marksOf(salt) } })}\n`);
   const offer = (from, name) => {
     const to = join(shell, "bin", name);
     if (existsSync(to)) return;

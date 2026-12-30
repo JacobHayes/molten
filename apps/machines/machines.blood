@@ -1,6 +1,6 @@
-// Machines: the computers people of a forge have attached, who may use each, and every command that was asked of them.
+// Machines: the machines that people of a forge have attached, who may use each, and every command that was asked of them.
 //
-// A machine is a small program (`machine/molten-machine.mjs`) that somebody starts on their computer with a key from
+// A machine is a small program (`machine/molten-machine.mjs`) that somebody starts there with a key from
 // this app's page. It dials out to Molten and never listens. Whoever attached it (its `keeper`) admits it once it has
 // said what it runs on, and then it takes up jobs.
 //
@@ -10,7 +10,8 @@
 //
 // A job is one command, one file read or one file written, on a machine. This automaton is the queue: a job is
 // a record, and the moves on it are all that happens. A person who may use the machine is answered at once. Whatever
-// an agent asks waits until its person, or the machine's keeper, says yes to exactly that. The output comes
+// an agent asks waits until its person, or the machine's keeper, says yes to exactly that, unless the keeper has put the
+// machine on full auto (`auto`): then agents wait for nobody either, whoever's of those that may use it. The output comes
 // back onto the record, bounded, with how the command ended. `folder` is where a command starts and what a path is
 // read from, and limits nothing: a job reaches all that the program's user can.
 //
@@ -18,9 +19,12 @@
 // here. It stops when the key is taken back. Each machine works with the key that it joined with and no other:
 // `Host.program_key` is the name the node gives that key's agent, and a job has it from its machine.
 //
+// A machine that the server itself runs on (`on_server`, by the word of its program) takes one yes more, from an owner of the
+// server (`allow`), before it is admitted: whoever runs commands there may be able to make themselves an owner.
+//
 // What a timer or another record of this app moves here is let to this app alone (`permit itself`), so an app of the
 // forge that imports this one lets no job through and ends none.
-@temper.automaton(name: "machines", visibility: "private", summary: "Computers that people of the forge attached, each for its owner and whom they share it with: run a command, or read or write a file there. What an agent requests waits for a person's yes.", roles: ["viewer", "participant", "editor", "admin", "runner"])
+@temper.automaton(name: "machines", visibility: "private", summary: "Machines that people of the forge attached, each for its owner and whom they share it with: run a command, or read or write a file there. What an agent requests waits for a person's yes, unless the machine is on full auto.", roles: ["viewer", "participant", "editor", "admin", "runner", "server_owner"])
 @temper.statement("permit role(admin) on automaton propose")
 @temper.statement("permit role(admin) on automaton deploy")
 // A machine is there for whoever may use it. An admin knows of every one, to be able to remove it.
@@ -28,22 +32,25 @@
 @temper.statement("permit role(participant) on Host read * when may_use")
 @temper.statement("permit role(editor) on Host read * when may_use")
 @temper.statement("permit role(admin) on Host read *")
-// A command and what it wrote may hold anything that is on that computer: whoever asked reads it, and the keeper.
+// The owners of the server, whom the steward gives every app of a forge under this role, answer for the server's own machine.
+@temper.statement("permit role(server_owner) on Host read * when runs_the_server")
+@temper.statement("permit role(server_owner) on Host moves [allow] when runs_the_server")
+// A command and what it wrote may hold anything that is on that machine: whoever asked reads it, and the keeper.
 @temper.statement("permit role(viewer) on Job read * when is_theirs")
 @temper.statement("permit role(participant) on Job read * when is_theirs")
 @temper.statement("permit role(editor) on Job read * when is_theirs")
 @temper.statement("permit role(admin) on Job read * when is_theirs")
 // The runner tells an agent what a job it asked for came to (`runner/runner.mjs`).
 @temper.statement("permit role(runner) on Job read *")
-// Anybody but a viewer attaches a computer of their own. `join`, `beat` and `leave` are its program's.
+// Anybody but a viewer attaches a machine of their own. `join`, `beat` and `leave` are its program's.
 @temper.statement("permit role(participant) on Host moves [attach]")
-@temper.statement("permit role(participant) on Host moves [renew, admit, share, retire, join, beat, leave] when is_keeper")
+@temper.statement("permit role(participant) on Host moves [renew, admit, share, set_auto, retire, join, beat, leave] when is_keeper")
 @temper.statement("permit role(participant) on Host moves [doubt, orphan] when may_use")
 @temper.statement("permit role(editor) on Host moves [attach]")
-@temper.statement("permit role(editor) on Host moves [renew, admit, share, retire, join, beat, leave] when is_keeper")
+@temper.statement("permit role(editor) on Host moves [renew, admit, share, set_auto, retire, join, beat, leave] when is_keeper")
 @temper.statement("permit role(editor) on Host moves [doubt, orphan] when may_use")
 @temper.statement("permit role(admin) on Host moves [attach]")
-@temper.statement("permit role(admin) on Host moves [renew, admit, share, retire, join, beat, leave] when is_keeper")
+@temper.statement("permit role(admin) on Host moves [renew, admit, share, set_auto, retire, join, beat, leave] when is_keeper")
 @temper.statement("permit role(admin) on Host moves [doubt, orphan] when may_use")
 @temper.statement("permit role(admin) on Host moves [retire]")
 @temper.statement("permit itself on Host moves [lapse]")
@@ -62,14 +69,15 @@
 // `Live` is first because the checker tries a move that is given a machine with one in the first status.
 pub enum HostStatus { Live, Away, Offered, Joined, Gone }
 
-// One attached computer. `keeper` is whoever attached it, whose key its program holds. `key` names that key in
+// One attached machine. `keeper` is whoever attached it, whose key its program holds. `key` names that key in
 // Molten's own records, so that it can be taken back. What the program says of itself is not checked by anyone.
 // `patience` is for how many seconds the machine is still called live after its program last said it is there: the
-// program says so about twice in that time. `program` is where the program's file is on that computer, by its own
+// program says so about twice in that time. `program` is where the program's file is there, by its own
 // word, so that the page can say how to start it again. `program_key` is the agent whose key the machine joined
 // with, as the node names it, and "" until it has joined with the key it was given last. `key_ends` is when that
 // key ends, by the program's word. `people` are who may use the machine besides its keeper, and `everyone` says that the
-// whole forge may.
+// whole forge may. `auto` is full auto: what agents ask runs at once. `on_server` says that the server runs on this machine, by
+// the program's word, and `allowed_by` which owner of the server let it be one all the same.
 @derive(temper.Entity)
 @temper.timer(name: "patience", action: "lapse", wait_from_record: "seconds(self.patience)")
 pub struct Host {
@@ -77,7 +85,7 @@ pub struct Host {
     pub title: String,
     pub keeper: User,
     pub key: String,
-    // What the program says it runs on: the computer's name, its system, and the user it runs as.
+    // What the program says it runs on: the machine's own name, its system, and the user it runs as.
     pub name: String,
     pub os: String,
     pub user: String,
@@ -89,6 +97,9 @@ pub struct Host {
     pub key_ends: Option<Time>,
     pub people: Set<User>,
     pub everyone: bool,
+    pub auto: bool,
+    pub on_server: bool,
+    pub allowed_by: Option<User>,
 }
 
 @derive(temper.Transitions)
@@ -106,6 +117,11 @@ impl Host {
         }
     }
 
+    @temper.predicate
+    pub fn runs_the_server(self, ctx: temper.Context) -> bool {
+        self.on_server
+    }
+
     @temper.action
     pub fn attach(title: String, key: String, patience: Option<i64>, ctx: temper.Context) -> Host {
         if !ctx.is_person() {
@@ -118,7 +134,7 @@ impl Host {
         if wait < 20 || wait > 3600 {
             fail "A machine is given 20 to 3600 seconds to say it is there."
         }
-        Host { status: HostStatus.Offered, title: title, keeper: ctx.user(), key: key, name: "", os: "", user: "", version: "", seen: ctx.now(), patience: wait, program: "", program_key: "", key_ends: None, people: Set(), everyone: false }
+        Host { status: HostStatus.Offered, title: title, keeper: ctx.user(), key: key, name: "", os: "", user: "", version: "", seen: ctx.now(), patience: wait, program: "", program_key: "", key_ends: None, people: Set(), everyone: false, auto: false, on_server: false, allowed_by: None }
     }
 
     // Whoever attached the machine gives its program a new key, when the command was lost or the key ran out. The
@@ -140,9 +156,11 @@ impl Host {
     }
 
     // The program says it is there and what it runs on. A machine that was admitted before is live again. From here
-    // on it works with the key it joined with, until whoever attached it gives it another (`renew`).
+    // on it works with the key it joined with, until whoever attached it gives it another (`renew`). `on_server` is
+    // whether the server runs there too. One that no owner of the server has allowed waits for that, also where it was
+    // admitted before the server came to it.
     @temper.action
-    pub fn join(mut self, name: String, os: String, user: String, version: String, program: String, key_ends: Time, ctx: temper.Context) {
+    pub fn join(mut self, name: String, os: String, user: String, version: String, program: String, key_ends: Time, on_server: bool, ctx: temper.Context) {
         if !ctx.agent_kind_is("worker") {
             fail "Only a machine's own program joins."
         }
@@ -166,15 +184,29 @@ impl Host {
         self.user = user
         self.version = version
         self.seen = ctx.now()
-        if self.status == HostStatus.Offered {
+        self.on_server = on_server
+        if self.status == HostStatus.Offered || self.status == HostStatus.Joined || (on_server && self.allowed_by == None) {
             self.status = HostStatus.Joined
-        }
-        if self.status == HostStatus.Away {
+            temper.cancel_timer("patience")
+        } else {
             self.status = HostStatus.Live
-        }
-        if self.status == HostStatus.Live {
             temper.arm_timer("patience")
         }
+    }
+
+    // An owner of the server says that its own machine may be one of this forge's.
+    @temper.action
+    pub fn allow(mut self, ctx: temper.Context) {
+        if !ctx.is_person() {
+            fail "An owner of this server says that in person."
+        }
+        if self.status == HostStatus.Gone {
+            fail "This machine was removed."
+        }
+        if !self.on_server || self.allowed_by != None {
+            fail "This machine needs no yes from an owner of the server."
+        }
+        self.allowed_by = Some(ctx.user())
     }
 
     // The keeper says anew who else may use the machine: these people, or everybody in the forge, or nobody.
@@ -190,6 +222,16 @@ impl Host {
         self.everyone = everyone
     }
 
+    // The keeper says whether agents ask first on this machine, or run what they want at once: the agents of
+    // everybody who may use it.
+    @temper.action
+    pub fn set_auto(mut self, auto: bool, ctx: temper.Context) {
+        if !ctx.is_person() {
+            fail "A person says whether agents ask first."
+        }
+        self.auto = auto
+    }
+
     @temper.action
     pub fn admit(mut self, ctx: temper.Context) {
         if !ctx.is_person() {
@@ -197,6 +239,9 @@ impl Host {
         }
         if self.status != HostStatus.Joined {
             fail "This machine has not joined, or was admitted already."
+        }
+        if self.on_server && self.allowed_by == None {
+            fail "This server runs on that machine, so an owner of the server has to allow it first."
         }
         self.status = HostStatus.Live
         temper.arm_timer("patience")
@@ -290,7 +335,7 @@ impl Host {
 pub enum JobStatus { Waiting, Queued, Running, Done, Failed, Denied, Stopped }
 pub enum JobKind { Exec, Read, Write }
 
-// One thing asked of a machine. `machine` is a Host's id, and `folder` where on that computer it starts: "" is the home
+// One thing asked of a machine. `machine` is a Host's id, and `folder` where on that machine it starts: "" is the home
 // folder of the program's user. `what` is the command for `Exec` and the file's path for `Read` and `Write`, and
 // `text` is what `Write` puts in the file. `output` is the end of what the command wrote, or the file that was
 // read, and `cut` says that there was more. `exit` is how the command ended, and -1 before it has. `reason` is what
@@ -349,7 +394,7 @@ impl Job {
         ctx.agent_kind_is("worker") && ctx.agent_name() == self.program_key
     }
 
-    // Run a shell command on a machine: `machine` is the id of a Host record, and `folder` the path of a folder there that it starts in (the user's home where you say none). `reason` is one sentence on what it is for, which the person who answers reads beside the command. Read the record afterwards for `status`, `exit` and `output`. What a person has allowed you for good (exactly this command in this folder) runs without waiting for a yes.
+    // Run a shell command on a machine: `machine` is the id of a Host record, and `folder` the path of a folder there that it starts in (the user's home where you say none). `reason` is one sentence on what it is for, which the person who answers reads beside the command. Read the record afterwards for `status`, `exit` and `output`. What a person has allowed you for good (exactly this command in this folder) runs without waiting for a yes, and so does everything on a machine whose `auto` is true.
     @temper.action
     pub fn exec(machine: Host, command: String, folder: Option<String>, reason: Option<String>, turn: Option<String>, ctx: temper.Context) -> Job {
         if ctx.user() != machine.keeper && !machine.everyone && !machine.people.contains(ctx.user()) {
@@ -370,11 +415,11 @@ impl Job {
         if len(why) > 400 || len(run) > 96 {
             fail "Say what it is for in 400 characters or fewer."
         }
-        let waits = ctx.is_agent()
+        let waits = ctx.is_agent() && !machine.auto
         if !waits {
             temper.arm_timer("patience")
         }
-        Job { status: if waits { JobStatus.Waiting } else { JobStatus.Queued }, machine: as_text(machine.id), folder: from, kind: JobKind.Exec, what: command, text: "", requester: ctx.user(), by_agent: waits, answered_by: None, output: "", cut: false, exit: -1, note: if waits { "Waiting for a person to say yes. What came of it is on this job afterwards." } else { "" }, stopping: false, tails: 0, reason: why, started: None, standing: false, quiet: 90, under: "", agent: ctx.agent_name(), ended: None, turn: if waits { run } else { "" }, past_of: "", keeper: machine.keeper, program_key: machine.program_key }
+        Job { status: if waits { JobStatus.Waiting } else { JobStatus.Queued }, machine: as_text(machine.id), folder: from, kind: JobKind.Exec, what: command, text: "", requester: ctx.user(), by_agent: ctx.is_agent(), answered_by: None, output: "", cut: false, exit: -1, note: if waits { "Waiting for a person to say yes. What came of it is on this job afterwards." } else { "" }, stopping: false, tails: 0, reason: why, started: None, standing: false, quiet: 90, under: "", agent: ctx.agent_name(), ended: None, turn: if ctx.is_agent() { run } else { "" }, past_of: "", keeper: machine.keeper, program_key: machine.program_key }
     }
 
     // Read a text file on a machine, by its path: a full one, or one from `folder`. `output` is what it holds.
@@ -398,11 +443,11 @@ impl Job {
         if len(why) > 400 || len(run) > 96 {
             fail "Say what it is for in 400 characters or fewer."
         }
-        let waits = ctx.is_agent()
+        let waits = ctx.is_agent() && !machine.auto
         if !waits {
             temper.arm_timer("patience")
         }
-        Job { status: if waits { JobStatus.Waiting } else { JobStatus.Queued }, machine: as_text(machine.id), folder: from, kind: JobKind.Read, what: path, text: "", requester: ctx.user(), by_agent: waits, answered_by: None, output: "", cut: false, exit: -1, note: if waits { "Waiting for a person to say yes. What came of it is on this job afterwards." } else { "" }, stopping: false, tails: 0, reason: why, started: None, standing: false, quiet: 90, under: "", agent: ctx.agent_name(), ended: None, turn: if waits { run } else { "" }, past_of: "", keeper: machine.keeper, program_key: machine.program_key }
+        Job { status: if waits { JobStatus.Waiting } else { JobStatus.Queued }, machine: as_text(machine.id), folder: from, kind: JobKind.Read, what: path, text: "", requester: ctx.user(), by_agent: ctx.is_agent(), answered_by: None, output: "", cut: false, exit: -1, note: if waits { "Waiting for a person to say yes. What came of it is on this job afterwards." } else { "" }, stopping: false, tails: 0, reason: why, started: None, standing: false, quiet: 90, under: "", agent: ctx.agent_name(), ended: None, turn: if ctx.is_agent() { run } else { "" }, past_of: "", keeper: machine.keeper, program_key: machine.program_key }
     }
 
     // Write a text file on a machine, whole, by its path: a full one, or one from `folder`.
@@ -429,11 +474,11 @@ impl Job {
         if len(why) > 400 || len(run) > 96 {
             fail "Say what it is for in 400 characters or fewer."
         }
-        let waits = ctx.is_agent()
+        let waits = ctx.is_agent() && !machine.auto
         if !waits {
             temper.arm_timer("patience")
         }
-        Job { status: if waits { JobStatus.Waiting } else { JobStatus.Queued }, machine: as_text(machine.id), folder: from, kind: JobKind.Write, what: path, text: text, requester: ctx.user(), by_agent: waits, answered_by: None, output: "", cut: false, exit: -1, note: if waits { "Waiting for a person to say yes. What came of it is on this job afterwards." } else { "" }, stopping: false, tails: 0, reason: why, started: None, standing: false, quiet: 90, under: "", agent: ctx.agent_name(), ended: None, turn: if waits { run } else { "" }, past_of: "", keeper: machine.keeper, program_key: machine.program_key }
+        Job { status: if waits { JobStatus.Waiting } else { JobStatus.Queued }, machine: as_text(machine.id), folder: from, kind: JobKind.Write, what: path, text: text, requester: ctx.user(), by_agent: ctx.is_agent(), answered_by: None, output: "", cut: false, exit: -1, note: if waits { "Waiting for a person to say yes. What came of it is on this job afterwards." } else { "" }, stopping: false, tails: 0, reason: why, started: None, standing: false, quiet: 90, under: "", agent: ctx.agent_name(), ended: None, turn: if ctx.is_agent() { run } else { "" }, past_of: "", keeper: machine.keeper, program_key: machine.program_key }
     }
 
     // Whoever asked, or the machine's keeper, says yes to exactly what the record says. With `always` the yes stands: exactly the same, asked anew

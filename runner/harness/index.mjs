@@ -43,7 +43,7 @@ export function describeKinds() {
     { kind: "claude-code", enabledByDefault: true, systemPrompt: "replace", ...wrapped("Claude Code", "Its own shell, file and web tools are switched off, and so are its settings and memory.") },
     {
       kind: "codex", enabledByDefault: false, systemPrompt: "replace",
-      ...wrapped("Codex", "Its own shell, web and agent tools are switched off. One is left that it has no switch for: it changes nothing, but can tell whether a file on that computer holds a given line."),
+      ...wrapped("Codex", "Its own shell, web and agent tools are switched off. One is left that it has no switch for: it changes nothing, but can tell whether a file on that machine holds a given line."),
     },
     {
       kind: "acp", enabledByDefault: false, systemPrompt: "agent",

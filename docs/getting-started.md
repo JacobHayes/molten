@@ -6,7 +6,7 @@ screen. The rest of the docs say how the parts work; this one is for using it.
 
 ## 1. Start it
 
-You need a Linux computer (glibc 2.28 or newer, as Debian 10, Ubuntu 20.04 and RHEL 8 have) or a Mac with Apple
+You need a Linux machine (glibc 2.28 or newer, as Debian 10, Ubuntu 20.04 and RHEL 8 have) or a Mac with Apple
 silicon and macOS 15, and nothing else on it.
 
 ```sh
@@ -42,7 +42,7 @@ signed in. Everything it keeps is under `~/.local/share/molten` (or `$MOLTEN_DAT
 | `molten token --forge <id>` | an hour's token for an agent of your own that builds apps in that forge. Without `--forge` it lists the forges |
 | `molten outbound` | which private addresses apps may reach. There are none until you add one: [below](#what-apps-can-reach) |
 | `molten service` | have Molten start by itself and stay up: it writes a service for this user and says the line that starts it |
-| `molten machine` | make this computer one that a forge can work on ([machines.md](machines.md)) |
+| `molten machine` | attach this machine to a forge ([machines.md](machines.md)) |
 
 It finds the Molten that runs by itself, so none of them needs the data folder or the port.
 
@@ -105,7 +105,7 @@ forge's own app from then on, and you or your agent can change anything about it
 | Polls | A quick question with bars that move as people pick | ask, pick, close their own | close and drop anybody's |
 | Automations | Have something happen at a time or on a schedule ([automations.md](automations.md)) | make and run their own | (an admin approves one that reaches the whole forge) |
 | Lunch | A demo of one app asking through another: where to eat, asked through Requests | start a poll | |
-| Machines | Attach your computer and run commands on it ([machines.md](machines.md)): only you can, until you share it | attach their own, and use those shared with them | (an admin removes any) |
+| Machines | Attach your machines and run commands on them ([machines.md](machines.md)): only you can, until you share one | attach their own, and use those shared with them | (an admin removes any) |
 
 There are three more, which are demos to read or build on more than things a household needs: **Notify**
 sends a note to phones through ntfy.sh, and does nothing until an admin sets its key under Manage, Secrets;
@@ -168,13 +168,13 @@ There are three ways, and any of them will do:
   shown again.
 - **ChatGPT subscription.** Your ChatGPT plan pays, within its limits. Press "Continue with ChatGPT", then "Open
   OpenAI", and allow it there. OpenAI always sends you back to `127.0.0.1`, which is the machine your browser is on.
-  On the machine that Molten runs on, that finishes by itself. On a phone or another computer you end on a page that
+  On the machine that Molten runs on, that finishes by itself. On a phone or another machine you end on a page that
   does not open: copy its whole address from the address line, paste it in Molten and press Finish. A subscription is
   for the person who signed in, so it is not lent to a forge.
-- **Agent program on Molten's computer**, for the server's owners only. Claude Code, Codex and others that are
+- **Agent program on Molten's machine**, for the server's owners only. Claude Code, Codex and others that are
   installed there and signed in, on the account they are signed in with. Greyed ones say on a press what they need.
   The program is only the model here: it works through the forge's apps as any model does, and runs a command on a
-  computer only by asking for it in the Machines app. Claude Code is allowed from the start. `MOLTEN_ALLOW_KINDS`
+  machine only by asking for it in the Machines app. Claude Code is allowed from the start. `MOLTEN_ALLOW_KINDS`
   allows more where Molten is started: `codex`, and `acp` for the rest.
 
 A connection is yours, and pays for your runs. To let the rest of the forge use a key or a program, tick **"Let this forge use

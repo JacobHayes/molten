@@ -1,20 +1,20 @@
 # Machines
 
-Somebody in a forge attaches their computer and works on it from there: runs a command, reads a file, writes a file. It is
+Somebody in a forge attaches a machine of theirs and works on it from there: runs a command, reads a file, writes a file. It is
 theirs alone until they share it with people or with the whole forge. Whatever an agent asks waits for a
-person's yes to exactly that command. This page says what it does and what it does not.
+person's yes to exactly that command, unless the machine is on full auto. This page says what it does and what it does not.
 
 Three parts:
 
 | Part | What it is |
 | --- | --- |
 | The Machines app | [`apps/machines`](../apps/machines). A template like any other: an admin installs it under Manage. Its automaton is the queue and the log, its page is where people attach machines, run things, share them and answer the agent, and its widget puts what waits for a yes on the home screen |
-| The program | `molten machine`, a part of the `molten` binary, which Molten hands out for the systems it has it for. The same program is one file for Node.js 20 or newer with no packages, [`machine/molten-machine.mjs`](../machine/molten-machine.mjs), served at `/apps/molten/ui/molten-machine.mjs`. Somebody starts it on the computer. It dials out and never listens |
+| The program | `molten machine`, a part of the `molten` binary, which Molten hands out for the systems it has it for. The same program is one file for Node.js 20 or newer with no packages, [`machine/molten-machine.mjs`](../machine/molten-machine.mjs), served at `/apps/molten/ui/molten-machine.mjs`. Somebody starts it on the machine. It dials out and never listens |
 | A key | The program is an agent of the kind `worker` with a key of whoever attached the machine, held to this one app and to the program's own moves. `molten.key.make` in the bridge gives it, after the shell has asked the person: as a code that the program trades for the key once, so the command holds no key |
 
 ## Attaching one
 
-The computer needs `curl` and somebody who pastes a command into a terminal there.
+The machine needs `curl` and somebody who pastes a command into a terminal there.
 
 1. Anybody but a viewer opens Machines, types a name under "Attach a machine" and says yes when the shell asks. The page shows one line, with a Copy button:
 
@@ -22,7 +22,7 @@ The computer needs `curl` and somebody who pastes a command into a terminal ther
    curl -fsSL <address>/apps/molten/ui/install.sh | sh -s -- machine join <address> <code>
    ```
 
-   It puts `molten` into `~/.local/bin`, from the Molten it joins if that has it for this kind of computer, and else
+   It puts `molten` into `~/.local/bin`, from the Molten it joins if that has it for this kind of machine, and else
    from the release of the same version (the newest, if it runs from a checkout), and joins. If neither has a binary,
    the line keeps the program's file in `~/.config/molten-machine` and starts it with the Node.js that is there, 20 or
    newer. Wherever this page says `molten machine`, it is `node ~/.config/molten-machine/molten-machine.mjs` then. `<code>` is sixteen characters, a dot and the machine's id. It
@@ -30,12 +30,13 @@ The computer needs `curl` and somebody who pastes a command into a terminal ther
    is short and holds no key. Beside the key the program is told which forge it is for. The command leaves the screen once its program has started. If the code has run out,
    the command is lost, or the key runs out later, whoever attached the machine presses "New command" on its
    row: that makes a new key, takes the old one back and keeps the machine, whom it is shared with and its log.
-2. They run that on the computer. The key is kept in
+2. They run that on the machine. The key is kept in
    `~/.config/molten-machine`, in a file only that user reads, so afterwards
    `molten machine run` is enough, from any folder. The page shows that line
    on a machine that is away, with the place the program itself says it is at.
-3. The machine shows up as "Wants in", with the computer's name, its system and the user the program runs as. Whoever
-   attached it admits it. Nothing runs before that.
+3. The machine shows up as "Wants in", with the machine's name, its system and the user the program runs as. Whoever
+   attached it admits it. Nothing runs before that. The machine that the server itself runs on takes one yes more
+   ([below](#the-machine-the-server-runs-on)).
 
 ## Who may use one
 
@@ -46,6 +47,37 @@ they say yes. A role adds nothing: an editor or an admin whom it is not shared w
 roles all the same. An admin sees every machine and whose it is, and can remove it. A viewer runs nothing anywhere, also on a machine of
 the whole forge.
 
+## Ask first, or full auto
+
+Each machine has one switch on its row, which its keeper sets from any device they are signed in on:
+
+- **Ask first**, which every machine starts with. What an agent asks waits for a yes from its person or the keeper.
+- **Full auto.** What an agent asks runs at once. That goes for the agents of everybody who may use the machine, and for everything
+  they can ask of it: there are no folders or commands left out. The log says whose agent it was, and "on full auto".
+
+A request that was waiting already when the switch is set still waits for its answer. Sharing works the same in both.
+
+## The machine the server runs on
+
+A command there may be able to run the server's own `molten` command, or read its data, and so make whoever asked for it an owner of
+the server. So that machine takes a yes from an owner of the server before whoever attached it can admit it (`Host.allow`).
+Where the keeper is an owner, admitting it says both. Else its row tells the keeper that it waits, and an owner who is in that forge sees the machine
+there with "Allow", and can do nothing else with it. The yes is given once for a machine. One that was admitted before the server came to it waits for
+that yes from the next time its program joins.
+
+How it is found out: at each start the server writes marks of its machine into `/apps/molten/ui/machine.json`, and the program compares them
+with its own as it joins, and says what it found. A mark is a hash, with a salt that is new each time, of the id the system got
+when it was installed (`/etc/machine-id`, or a Mac's hardware UUID) and on Linux of the kernel's id for this start as well, which
+all containers on one machine share. So a server or a program in a container there is recognised too, which
+asks for the yes also where the container keeps the two apart. What it does not find out:
+
+- The program says it, so somebody who runs a changed program can leave it out. The question is there so that nobody opens the server to agents without
+  knowing it. It does not stop somebody who means to, who has an account on that machine already.
+- A machine that reaches the server's another way, with an SSH key for one, is not the server's machine.
+- A virtual machine copied from the server's with its `/etc/machine-id` looks like it. That only asks for a yes that was not needed.
+
+## Who may ask
+
 It is checked in two places:
 
 - **The Machines app** looks at the machine's record when something is asked (`exec`, `read`, `write`), and again when it is
@@ -54,9 +86,9 @@ It is checked in two places:
   forge's Machines app like any app of the forge, and this holds whatever the app lets through.
 
 Both have the list, and who asked, from Molten. So this keeps out other people of the forge, and not whoever runs the server, nor
-an admin who rewrites the Machines app to say that somebody else asked. To attach a computer is to trust them with it.
+an admin who rewrites the Machines app to say that somebody else asked. To attach a machine is to trust them with it.
 
-To have a machine come back by itself after its computer restarts, add `--service` to the `join` line, or run
+To have a machine come back by itself after a restart, add `--service` to the `join` line, or run
 `molten machine service` later. That keeps `run` going as a service of that
 user: a systemd user unit on Linux (`~/.config/systemd/user/molten-machine.service`), a launchd agent on macOS
 (`~/Library/LaunchAgents/dev.molten.molten-machine.plist`, which writes to `~/.config/molten-machine/service.log`).
@@ -114,11 +146,11 @@ The app's own automaton is the queue. Nothing here needed a new part of the kern
 
 | Record | What it is | Moves |
 | --- | --- | --- |
-| `Host` | One attached computer: `Offered`, `Joined`, `Live`, `Away` or `Gone` | `attach` (anybody but a viewer); `admit`, `share`, `renew` (the keeper, in person; the last with a new key); `retire` (the keeper or an admin); `join`, `beat`, `leave` (the program); `doubt` (the page of somebody who may use it, that sees it leave a job lying, or say nothing of one that runs); `orphan` (such a page, for a job still called running on a machine that stays away); `lapse` (a timer, a little over four minutes after the last word) |
+| `Host` | One attached machine: `Offered`, `Joined`, `Live`, `Away` or `Gone` | `attach` (anybody but a viewer); `admit`, `share`, `set_auto`, `renew` (the keeper, in person; the last with a new key); `allow` (an owner of the server, in person, for the machine it runs on); `retire` (the keeper or an admin); `join`, `beat`, `leave` (the program); `doubt` (the page of somebody who may use it, that sees it leave a job lying, or say nothing of one that runs); `orphan` (such a page, for a job still called running on a machine that stays away); `lapse` (a timer, a little over four minutes after the last word) |
 | `Job` | One thing asked: `Exec`, `Read` or `Write` | `exec`, `read`, `write` (whoever may use the machine, or their agent); `stop`, `again` (whoever asked or the keeper in person, or the agent that asked); `approve`, `deny`, `revoke` (whoever's agent asked or the keeper, in person); `take`, `tail`, `finish`, `fault`, `vouch`, `rekey` (the program); `waved`, `orphaned`, `keep` (messages from another job, from its machine, and from a job that is run again); `stall` (a timer) |
 
 A job that a person asks is `Queued` at once. One that an agent asks is `Waiting` until a person approves or
-denies it: the automaton tells the two apart (`ctx.is_agent()`), and `approve` takes a person (`ctx.is_person()`),
+denies it, unless its machine is on full auto (`Host.auto`): the automaton tells the two apart (`ctx.is_agent()`), and `approve` takes a person (`ctx.is_person()`),
 so an agent cannot answer its own request, and neither can the program. A job that no machine takes up within half a minute, or whose machine goes quiet for a minute and a half,
 fails and says so.
 
@@ -126,6 +158,10 @@ fails and says so.
 machine joined with: `Host.program_key` is the name the node gives that key's agent, and a job has it from its machine. No other machine's program, of whomever, can take a job, write its output or end
 it. "New command" empties it, and the next `join` sets it. The program then takes the jobs that are still open over
 (`Job.rekey`).
+
+**Who an owner of the server is here.** The steward gives each app of a forge the list of the server's owners
+(`Install.owners`) beside the forge's people, under the role `server_owner`. The Machines app is the one that has such a role,
+and lets it read and `allow` a `Host` whose `on_server` is true.
 
 **What other apps cannot do.** An app may import any other of its forge and send to its moves. What a timer or a message
 moves here (`lapse`, `stall`, `waved`, `orphaned`, `keep`) is let to this app alone, with `permit itself`. No app
@@ -221,6 +257,15 @@ it again for `status`, `exit` and `output` once a person has answered. The forge
 it acts forge-wide. An agent from outside reaches it with a key for the whole forge, whenever that was made, or with
 one that names this app.
 
+**The forge's own agent has a tool for it.** `run_on_machine { command, machine, folder, reason }` is the runner's own
+([`runner/commands.mjs`](../runner/commands.mjs)), for an agent that reaches the Machines app. It makes the same `Job.exec` as the run's user's agent, with the
+machine by its name, or left out where only one is live, and answers with what the command wrote if that ended within 45 seconds. Where the command waits for a yes
+or runs for longer, it says so and the agent ends its turn. If a person stops the agent, the command it is waiting for is stopped too.
+
+It is told to use that for small things done on the spot and to hand larger work whole to an agent program on the machine
+(`claude -p "…"`, `codex exec "…"`), which has the files, the tools and the sign-in there. An agent from outside does not have the tool, and
+uses `Job.exec`.
+
 **The forge's own agent goes on by itself.** Once a job that it asked for has ended (or was turned down), it is told
 so in the same chat and goes on from there, as whoever asked and with the reach it had:
 [`runner/jobs.mjs`](../runner/jobs.mjs). The runner writes the model run's id on the job (`turn`), follows the jobs of each
@@ -243,6 +288,6 @@ An agent from outside is told nothing: it reads the job.
   node refuses the program, and the machine shows as away.
 - No terminal you type into, no files larger than what fits a record, and model runs are
   not tied to a machine: the agent names one with each request.
-- **A forge that has Machines from 0.4.0 or before can't take this one in**: it had a type of record, `Workspace`, that is gone,
-  and the kernel takes no type away from an app that is there. It is a new forge that gets it.
+- **A forge that has Machines from 0.5.1 or before keeps that one**: an installed app is a copy, and this version has fields that the
+  machines there have no value for, which the kernel refuses. It is a new forge that gets it.
 - A machine says it is there every two minutes, and each time is an event that the node keeps for ever.

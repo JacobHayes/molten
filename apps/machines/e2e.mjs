@@ -9,7 +9,8 @@
 //   cannot say yes itself. What it says a request is for is shown beside it, and a no can carry the person's words back.
 //   A yes that is given for good lets the agent run exactly that again without asking, until a person takes it back.
 //   An editor of the forge sees no machine until it is shared with them, then runs things on it, and has it no more once
-//   that is taken back. Somebody who only watches sees a machine of the whole forge, and neither what ran on it nor a way
+//   that is taken back. On full auto what an agent asks runs at once, and the forge's own agent runs a command from its chat and has what it
+//   wrote. An editor who attaches the machine that the server runs on waits for the owner's yes. Somebody who only watches sees a machine of the whole forge, and neither what ran on it nor a way
 //   to run or answer. The program stopped is a machine away, what
 //   ran on it says at once that it was cut short, and started again it is live. A program that is killed without a
 //   word is found out by the first thing asked of it, what ran on it fails a few seconds later, and a new command
@@ -25,7 +26,7 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { invite, open, outsideAgent, root, start } from "../../e2e/lib.mjs";
+import { chat, connectModel, invite, open, outsideAgent, root, start } from "../../e2e/lib.mjs";
 import { atGateway, atNode } from "../../system/address.mjs";
 
 const shots = process.env.MOLTEN_SHOTS ?? join(root, ".molten/e2e");
@@ -89,7 +90,7 @@ try {
   await ada.locator('[data-template="machines"][data-state="installed"]').waitFor();
   await open(ada);
   await ada.locator(`[data-app="${name}"]`).getByRole("link", { name: "Open" }).click();
-  await app(ada).getByText("No computer is here for you to use yet.").waitFor();
+  await app(ada).getByText("No machine is here for you to use yet.").waitFor();
   assert.equal(await app(ada).locator("#run-panel").isVisible(), false, "with no machine there is nothing to run on");
   step("an admin installs Machines from the catalog, and it says that nothing is attached");
 
@@ -168,6 +169,7 @@ try {
   assert.equal((await redeem(code)).status, 404, "a code gives its key once");
   assert.deepEqual((await read(`Host('${hostOf(code)}')`)).fields.people, [], "it is shared with nobody");
   assert.equal(await app(ada).locator("#run-panel").isVisible(), false, "a machine that is not admitted takes no command");
+  await host.locator("[data-server]").waitFor();
   await host.getByRole("button", { name: "Admit Build box" }).click();
   await app(ada).locator('#hosts li[data-host="Build box"][data-status="Live"]').waitFor();
   await app(ada).locator("#run-panel").waitFor();
@@ -421,7 +423,7 @@ try {
   await cy.getByRole("button", { name: "Join" }).click();
   await cy.locator(".person", { hasText: "Cy (you)" }).waitFor();
   await cy.locator(`[data-app="${name}"]`).getByRole("link", { name: "Open" }).click();
-  await app(cy).getByText("No computer is here for you to use yet.").waitFor();
+  await app(cy).getByText("No machine is here for you to use yet.").waitFor();
   assert.equal(await app(cy).locator("#hosts li").count(), 0, "an editor sees no machine that is not shared with them");
   const evaluate = async (page, what, arg) => (await (await page.locator("main.stage iframe").elementHandle()).contentFrame()).evaluate(what, arg);
   const tries = (page) => evaluate(page, (input) => molten.move("Job", molten.newId(), "exec", { ...input, command: "id" }).then(() => "made", (e) => e.code), at);
@@ -444,6 +446,48 @@ try {
   await (await sharing((form) => form.getByLabel("Everybody in Workshop").check())).getByRole("button", { name: "Save" }).click();
   await app(cy).locator('#hosts li[data-host="Build box"]').waitFor();
   step("a machine is its owner's alone until they share it with people or the whole forge, and again once they stop");
+
+  // ---- Full auto: agents ask nobody, those outside and the forge's own
+  const auto = (on) => host.getByRole("group", { name: "Agents on Build box" }).getByRole("button", { name: on ? "Full auto" : "Ask first" });
+  await auto(true).click();
+  await host.locator('button[aria-pressed="true"]', { hasText: "Full auto" }).waitFor();
+  await agent("use_app", { app: name, thing: "Job", move: "exec", id: "agent-auto", input: { ...at, command: "echo nobody-asked" }, why: "On full auto." });
+  const unasked = app(ada).locator('#jobs li[data-job="agent-auto"][data-status="Done"]');
+  await unasked.waitFor();
+  await unasked.getByText("on full auto").waitFor();
+  await ada.screenshot({ path: join(shots, "machines-auto.png"), fullPage: true });
+  await connectModel(ada, { title: "Ada's key", model: "stub-1", key: "adas-secret" });
+  await open(ada);
+  const inChat = await chat(ada, "Run `echo asked-$((40 + 2))-in-chat` on build box");
+  await inChat.getByText("asked-42-in-chat").first().waitFor();
+  await ada.screenshot({ path: join(shots, "machines-chat.png"), fullPage: true });
+  await ada.locator(`[data-app="${name}"]`).getByRole("link", { name: "Open" }).click();
+  await job(ada, "echo asked-$((40 + 2))-in-chat", "Done").waitFor();
+  await auto(false).click();
+  await host.locator('button[aria-pressed="true"]', { hasText: "Ask first" }).waitFor();
+  await agent("use_app", { app: name, thing: "Job", move: "exec", id: "agent-asks-again", input: { ...at, command: "echo somebody-asked" }, why: "Not on full auto." });
+  await app(ada).locator('#waiting li[data-request="agent-asks-again"]').getByRole("button", { name: "Deny", exact: true }).click();
+  step("on full auto what an agent asks runs at once, the forge's own agent answers in its chat with what a command wrote, and switched back they ask again");
+
+  // ---- The machine that the server runs on, attached by somebody who does not own the server
+  await app(cy).getByLabel("Attach a machine").fill("Cy's way in");
+  await app(cy).getByRole("button", { name: "Get its command" }).click();
+  const cys = parts(await shown(cy));
+  const wayIn = program([programFile, "join", cys.address, cys.code]);
+  const [forCy, forAda] = [cy, ada].map((page) => app(page).locator('#hosts li[data-host="Cy\'s way in"]'));
+  await forCy.and(app(cy).locator('[data-status="Joined"]')).waitFor();
+  await forCy.locator("[data-server]").waitFor();
+  assert.equal(await forCy.getByRole("button", { name: "Admit Cy's way in" }).count(), 0, "its keeper cannot admit it before that");
+  await forAda.locator("[data-server]").waitFor();
+  await ada.screenshot({ path: join(shots, "machines-server.png"), fullPage: true });
+  await forAda.getByRole("button", { name: "Allow Cy's way in" }).click();
+  await forCy.getByRole("button", { name: "Admit Cy's way in" }).click();
+  await forCy.and(app(cy).locator('[data-status="Live"]')).waitFor();
+  await run(cy, "Command", "echo cy is in", undefined, "Cy's way in");
+  await job(cy, "echo cy is in", "Done").waitFor();
+  await forCy.getByRole("button", { name: "Remove Cy's way in" }).click();
+  assert.equal(await wayIn.ended, 2, `the program ends when its machine is removed: ${wayIn.said.text}`);
+  step("the machine the server runs on is found out, and waits for a yes from an owner of the server before whoever attached it can admit it");
 
   // ---- Somebody who only watches
   const bo = await person();

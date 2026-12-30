@@ -35,7 +35,7 @@ async function agreed(options, what) {
 
 /** Commands that take their own words and options. Each is `cli/<name>.mjs`, which exports a function of that name. */
 const OWN = {
-  machine: { what: "make this computer a machine of a forge: `molten machine` says how", alone: true },
+  machine: { what: "attach this machine to a forge: `molten machine` says how", alone: true },
   // `alone` is not set, so it is handed `{ install }`, the Molten it is about.
   feedback: { what: "read what people said of this Molten, and say what came of it" },
 };
@@ -75,7 +75,7 @@ const HELP = () => [
   line("--yes", "for owner-link, sign-in, token, outbound, backup and rehearse --keep: do it to the one that was found, without asking"),
   "", "What `molten serve` reads from the environment:",
   line("MOLTEN_URL", "the address people open, which every link starts with"),
-  line("MOLTEN_LISTEN", "the address to listen on: 127.0.0.1, or 0.0.0.0 for other computers to reach it"),
+  line("MOLTEN_LISTEN", "the address to listen on: 127.0.0.1, or 0.0.0.0 for other machines to reach it"),
   `The rest is listed at the top of ${release ? "https://github.com/JacobHayes/molten/blob/main/scripts/dev.mjs" : "scripts/dev.mjs"}.`,
 ].join("\n");
 

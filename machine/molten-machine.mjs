@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// molten-machine: attaches this computer to a Molten forge, so that you and your agents can run commands and read and
+// molten-machine: attaches this machine to a Molten forge, so that you and your agents can run commands and read and
 // write files on it from there, and whoever you share it with.
 //
 //   node molten-machine.mjs join <address> <code> [--name <name>] [--service]
@@ -19,13 +19,13 @@
 // One program at a time works for a machine. Where the service is installed, `join` gives it the new key and ends.
 // Where another `run` or `join` is at it, that one goes on with the new key. `service` takes over from either.
 //
-// What it does: it dials out to Molten and never listens. It says what this computer is, and waits for whoever attached
+// What it does: it dials out to Molten and never listens. It says what this machine is, and waits for whoever attached
 // it to admit it. Then it takes up jobs: a shell command, a text file read, a text file written. It sends back the end of
 // what a command wrote and how it ended.
 //
 // Who it works for: whoever attached it, and whom they share it with in the Machines app. The app holds to that, and
 // this program looks again at who asked and who said yes before it does anything. Both have it from Molten, so attaching a
-// computer is trusting that Molten, and whoever runs it, with this user's account.
+// machine is trusting that Molten, and whoever runs it, with this user's account.
 //
 // What a job can reach: EVERYTHING THIS USER CAN. A command runs in a shell as the user who started this program, with
 // their files, keys and network, and a file is read or written as that user. The folder of a job is where it starts and
@@ -33,19 +33,19 @@
 //
 // One file, no packages, Node 20 or newer.
 import { execFileSync, spawn } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { constants, homedir, hostname, release, userInfo } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
-export const VERSION = "0.7";
+export const VERSION = "0.8";
 /**
  * The number of the way a machine and the Machines app talk: the code and what it is traded for, the moves below with
  * their inputs, and what this program sends when. It goes up when a program of the old number would not work any more.
  * Whatever is a machine in place of this program keeps to it, and passes `e2e/machine-run.mjs`.
  */
-export const PROTOCOL = 3;
+export const PROTOCOL = 4;
 /** How much of a command's output, or of a file, goes back: the automaton keeps records small. */
 const KEEP_BYTES = 8000;
 /** The moves a machine's key is for. The Machines page asks for a key that is held to these. */
@@ -115,6 +115,20 @@ const systemVersion = () => { try { return process.platform === "darwin" ? execF
 const about = (name) => ({ name: name ?? hostname(), os: `${system()} ${systemVersion()} (${process.arch})`, user: userInfo().username, version: VERSION });
 /** How often the program says it is there, and for how long a job may be quiet, from how long the forge waits for a machine. */
 export const pace = (patience = 250) => ({ beat: Math.round(patience * 480), quiet: Math.max(5, Math.min(600, Math.round(patience * 0.36))) });
+
+/**
+ * What tells this machine from others, each hashed with `salt`: the id its system was given when it was installed, and on
+ * Linux the id of this start of its kernel, which every container on it shares. A server says its own in `machine.json`
+ * (`cli/offer.mjs`), and a program that has one of them runs on the machine that the server runs on.
+ */
+export function marksOf(salt) {
+  const text = (file) => { try { return readFileSync(file, "utf8").trim(); } catch { return ""; } };
+  let ids = [];
+  if (process.platform === "darwin") {
+    try { ids = [/"IOPlatformUUID" = "([^"]+)"/.exec(execFileSync("/usr/sbin/ioreg", ["-rd1", "-c", "IOPlatformExpertDevice"], { encoding: "utf8" }))?.[1]]; } catch { /* none to go by */ }
+  } else ids = [text("/etc/machine-id") || text("/var/lib/dbus/machine-id"), text("/proc/sys/kernel/random/boot_id")];
+  return ids.filter(Boolean).map((id) => createHash("sha256").update(`${salt}/${id}`).digest("hex"));
+}
 
 const DAY = 86_400_000;
 const RENEW_DAYS = 10; // so long before a key ends the next one is asked for
@@ -204,13 +218,21 @@ export function startMachine(config, { log = (line) => console.log(`${stamp()} $
     }
   }
 
-  // ---- Saying what this computer is, and hearing who may use it
+  // ---- Saying what this machine is, and hearing who may use it
 
   let programKey; // what the node calls the agent of this key: what this machine's jobs are held to
   let shared = null; // who may use it, as its record has it: { keeper, people, everyone }
   const worksFor = (who) => shared !== null && (who === shared.keeper || shared.everyone || shared.people.includes(who));
-  /** Why this computer does not do what was asked, by who asked and who said yes, or null where it does. */
+  /** Why this machine does not do what was asked, by who asked and who said yes, or null where it does. */
   const refusal = (f) => ([f.requester, ...(f.answered_by ? [f.answered_by] : [])].every(worksFor) ? null : "This machine is not shared with whoever asked for this, or said yes to it.");
+
+  /** Whether the server runs on this machine too. It says what to know it by, and one that says nothing is somewhere else. */
+  async function onServer() {
+    const answer = await fetch(new URL("/apps/molten/ui/machine.json", config.url), { signal: stopping.signal });
+    if (answer.status >= 500) throw new Error(`Molten answered ${answer.status}`);
+    const said = answer.ok ? (await answer.json().catch(() => null))?.runs_on : null;
+    return Array.isArray(said?.marks) && marksOf(said.salt).some((mark) => said.marks.includes(mark));
+  }
 
   async function join() {
     for (let wait = 1000; !stopping.signal.aborted; wait = Math.min(wait * 2, 60_000)) {
@@ -219,7 +241,7 @@ export function startMachine(config, { log = (line) => console.log(`${stamp()} $
         // Nothing answered there at all: say where, since a mistyped address is the usual reason.
         return { ok: false, why: error.message === "fetch failed" ? `nothing answers at ${config.url}` : error.message };
       });
-      const said = await sayIt({ ...about(config.name), program: place().slice(0, 300), key_ends: endOfKey(config.key) });
+      const said = await onServer().then((on_server) => sayIt({ ...about(config.name), program: place().slice(0, 300), key_ends: endOfKey(config.key), on_server }), (error) => ({ ok: false, why: error.message === "fetch failed" ? `nothing answers at ${config.url}` : error.message }));
       if (said.ok) return said.body.fields;
       // A machine that was removed from the forge while this program was not running is not tried for ever.
       if (said.status < 500 && /was removed/.test(said.why ?? "")) { removed(config); throw new Ended("This machine was removed from the forge. Attach it again from the Machines app."); }
@@ -331,7 +353,7 @@ export function startMachine(config, { log = (line) => console.log(`${stamp()} $
     if (!took.ok) return void await move("Job", row.id, "fault", { why: took.why.slice(0, 400) });
     try {
       const folder = pathFrom(homedir(), row.fields.folder);
-      if (!existsSync(folder) || !statSync(folder).isDirectory()) throw new Error(`There is no folder ${folder} on this computer.`.slice(0, 400));
+      if (!existsSync(folder) || !statSync(folder).isDirectory()) throw new Error(`There is no folder ${folder} on this machine.`.slice(0, 400));
       if (kind === "Exec") {
         log(`${config.title}: runs in ${folder}: ${what}`);
         const { halted, ...ran } = await exec(row.id, folder, what);
@@ -451,11 +473,11 @@ export function startMachine(config, { log = (line) => console.log(`${stamp()} $
       const { beat: between, quiet: mayBeQuiet } = pace(host.patience);
       quiet = mayBeQuiet;
       keepAlive = quiet >= 90 ? 30_000 : quiet * 250;
-      // It goes by the name it was given in the forge, and is kept on this computer once Molten has taken it.
+      // It goes by the name it was given in the forge, and is kept on this machine once Molten has taken it.
       config.title = host.title;
       joined(config);
       log(`${config.title}: joined ${config.url} as ${about(config.name).name}`);
-      if (status === "Joined") log(`${config.title}: waiting to be admitted by whoever attached it, in the Machines app.`);
+      if (status === "Joined") log(`${config.title}: waiting to be admitted by whoever attached it, in the Machines app.${host.on_server && !host.allowed_by ? " The server runs on this machine, so an owner of the server allows it there first." : ""}`);
       follow("Host", async (rows) => {
         const mine = rows.find((r) => r.id === config.host);
         if (!mine?.fields) return;
@@ -499,7 +521,7 @@ export function startMachine(config, { log = (line) => console.log(`${stamp()} $
   };
 }
 
-// ---- What is kept on this computer
+// ---- What is kept on this machine
 
 /**
  * How this program is called where it is not a file of its own: in the `molten` binary (cli/machine.mjs). `words` is
@@ -540,7 +562,7 @@ export function serviceFile({ platform = process.platform, node = process.execPa
     const said = (text) => `"${text.replaceAll("\\", "\\\\").replaceAll('"', '\\"').replaceAll("%", "%%")}"`;
     return {
       path: join(homedir(), ".config/systemd/user", `${name}.service`),
-      text: `[Unit]\nDescription=molten-machine: this computer as a machine of a Molten forge\nAfter=network-online.target\n\n[Service]\nExecStart=${args.map((a) => said(a).replaceAll("$", "$$$$")).join(" ")}\nRestart=always\nRestartSec=10\nEnvironment=${said(`PATH=${path}`)}\n${kept ? `Environment=${said(`MOLTEN_MACHINE_HOME=${kept}`)}\n` : ""}\n[Install]\nWantedBy=default.target\n`,
+      text: `[Unit]\nDescription=molten-machine: works for a Molten forge on this machine\nAfter=network-online.target\n\n[Service]\nExecStart=${args.map((a) => said(a).replaceAll("$", "$$$$")).join(" ")}\nRestart=always\nRestartSec=10\nEnvironment=${said(`PATH=${path}`)}\n${kept ? `Environment=${said(`MOLTEN_MACHINE_HOME=${kept}`)}\n` : ""}\n[Install]\nWantedBy=default.target\n`,
     };
   }
   if (platform === "darwin") {
@@ -618,7 +640,7 @@ async function service(off) {
     // Without this a user's services run only while that user is signed in.
     let lingers = false;
     try { lingers = /Linger=yes/.test(sh("loginctl", ["show-user", userInfo().username, "--property=Linger"])); } catch { /* no loginctl */ }
-    if (!lingers) console.log(`  It runs while ${userInfo().username} is signed in. For it to start with the computer:  loginctl enable-linger ${userInfo().username}`);
+    if (!lingers) console.log(`  It runs while ${userInfo().username} is signed in. For it to start with the machine:  loginctl enable-linger ${userInfo().username}`);
   } else {
     console.log(`  What it says:  tail -f ${join(home(), "service.log")}`);
     console.log(`  It runs while ${userInfo().username} is signed in at this Mac's screen: signing out ends it, and signing in starts it again.`);
@@ -659,7 +681,7 @@ function holder(host) {
   const by = read(lockOf(host));
   if (!by || by.pid === process.pid) return null;
   try { process.kill(by.pid, 0); } catch (error) { if (error.code !== "EPERM") return null; }
-  // After a restart of the computer the number may be some other program's.
+  // After a restart of the machine the number may be some other program's.
   try { return execFileSync("ps", ["-o", "args=", "-p", String(by.pid)], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).includes(by.program) ? by : null; } catch { return by; }
 }
 /** Take a machine for this process. Null when it has it, or whichever other process does. */
@@ -701,7 +723,7 @@ function options(args) {
   return out;
 }
 
-const usage = (us = part?.words ?? "node molten-machine.mjs") => `molten-machine ${VERSION}: attach this computer to a Molten forge.
+const usage = (us = part?.words ?? "node molten-machine.mjs") => `molten-machine ${VERSION}: attach this machine to a Molten forge.
 
   ${us} join <address> <code> [--name <name>] [--timeout <seconds>] [--service]
   ${us} run
@@ -711,7 +733,7 @@ const usage = (us = part?.words ?? "node molten-machine.mjs") => `molten-machine
 
 The address and the code come from the Machines app ("Attach a machine"). \`service\` keeps \`run\` going as a service of this user, so the machine comes back after a restart, and
 --service does that at once. Where the service is installed already, \`join\` gives it the new key. Only you
-can use this computer from there until you share it in that app. What runs here runs as ${userInfo().username} and can
+can use this machine from there until you share it in that app. What runs here runs as ${userInfo().username} and can
 reach everything that user can.`;
 
 /** What a person asks of this program. `as` is given where it is part of another one: `part` above. */
@@ -744,7 +766,7 @@ export async function main(args, as = null) {
     }
     return serve({ configs: [config], joined: (now) => {
       console.log(`Kept in ${fileOf(now.host)}. Next time: ${again("run")}`);
-      if (serviceFile() && !existsSync(serviceFile().path)) console.log(`To have it come back after a restart of this computer: ${again("service")}`);
+      if (serviceFile() && !existsSync(serviceFile().path)) console.log(`To have it come back after a restart of this machine: ${again("service")}`);
     } });
   }
   if (command === "run") {

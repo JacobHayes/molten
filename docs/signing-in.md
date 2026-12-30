@@ -42,13 +42,13 @@ In the Molten app (`docs/client.md`) passkeys are not offered: its window makes 
 
 ## Tailscale
 
-A computer on your tailnet belongs to somebody, and Tailscale says who. Whoever added their login here is then signed in
+A machine on your tailnet belongs to somebody, and Tailscale says who. Whoever added their login here is then signed in
 without being asked, on every such device. After "Sign out" a browser stays out until they press "Sign in as …
 through Tailscale".
 
-**Tailscale knows the computer, not who sits at it.** Every program on a computer that is signed in to Tailscale as you
-counts as you here, agents included, and can do what you can. If agents work on such a computer and are not to be you on this server,
-leave this off, or give that computer a tag in Tailscale: a tagged one is nobody.
+**Tailscale knows the machine, not who sits at it.** Every program on a machine that is signed in to Tailscale as you
+counts as you here, agents included, and can do what you can. If agents work on such a machine and are not to be you on this server,
+leave this off, or give that machine a tag in Tailscale: a tagged one is nobody.
 
 There are two ways for Molten to be told. Both can be on.
 
@@ -64,8 +64,8 @@ molten sign-in tailscale on --proxy 127.0.0.1 --owner ada@example.com
 
 **Straight.** With `MOLTEN_LISTEN` a Tailscale address of the machine (or `0.0.0.0`), and nothing in between,
 Molten asks Tailscale's own program there who a connection comes from. It asks about no request that says it was passed
-on, so that a proxy on somebody's computer does not make everybody that person. A proxy or a tunnel (`ssh -L`, `socat`) that says
-nothing about itself is taken for the owner of the computer it runs on.
+on, so that a proxy on somebody's machine does not make everybody that person. A proxy or a tunnel (`ssh -L`, `socat`) that says
+nothing about itself is taken for the owner of the machine it runs on.
 
 ```sh
 molten sign-in tailscale on --direct --owner ada@example.com

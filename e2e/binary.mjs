@@ -1,4 +1,4 @@
-// The `molten` binary on a computer that has nothing of ours: an empty home, and a PATH with neither Node nor mise.
+// The `molten` binary on a machine that has nothing of ours: an empty home, and a PATH with neither Node nor mise.
 //
 //   It serves a stack. Its link makes an owner of a browser, who opens an app. `molten owner-link` signs a
 //   second browser in, and `molten feedback` reads what was said in the first. Another empty home gets the binary from the server with one
@@ -8,7 +8,7 @@
 //
 //   node e2e/binary.mjs      builds one first. MOLTEN_BINARY names one that is there. Ports as in e2e/e2e.mjs
 //
-// With MOLTEN_E2E_SSH a computer that ssh reaches (a Mac, for one) joins as well, through a tunnel, from a folder of
+// With MOLTEN_E2E_SSH a machine that ssh reaches (a Mac, for one) joins as well, through a tunnel, from a folder of
 // its own that is taken away again. If it is another system, MOLTEN_BINARIES has the folder with its binary:
 //
 //   mise run release -- --version 0.1.0
@@ -100,7 +100,7 @@ try {
   assert.deepEqual(heard.map(({ text, molten: of }) => [text, of]), [["From the binary", version.molten]]);
   step("owner-link signs a second browser in, status and doctor find nothing wrong, and feedback is read with the version it was given on");
 
-  // Another computer, which gets all it needs from the server with one line.
+  // Another machine, which gets all it needs from the server with one line.
   const joining = home("machine");
   const folder = join(joining.HOME, "project");
   mkdirSync(folder);
@@ -114,7 +114,7 @@ try {
   } });
   const theirs = JSON.parse((await once(join(joining.HOME, ".local/bin/molten"), ["version", "--json"], joining)).out);
   assert.deepEqual(theirs, version, "the machine has the version of its server");
-  step("an empty computer gets the binary from the server with one line, joins as a machine and passes the run that every machine passes");
+  step("an empty machine gets the binary from the server with one line, joins as a machine and passes the run that every machine passes");
 
   if (far) {
     const ssh = (...args) => execFileSync("ssh", ["-o", "BatchMode=yes", ...args], { encoding: "utf8" }).trim();

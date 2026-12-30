@@ -64,8 +64,8 @@ const m = (token, record, id, name, input) => move(token, record, id, name, inpu
 const job = async (id, token = ada) => (await read(token, "Job", id, APP)).fields;
 const key = (name) => stack.token({ subject: "p-ada", tenant: "home", agent: name, agentKind: "worker" });
 const agent = (name, subject = "p-ada") => stack.token({ subject, tenant: "home", agent: name, agentKind: "assistant" });
-/** What a program says of its computer as it joins. */
-const IS = { name: "n", os: "o", user: "u", version: "1", program: "molten machine", key_ends: Date.now() + 30 * 86_400_000 };
+/** What a program says of its machine as it joins. */
+const IS = { name: "n", os: "o", user: "u", version: "1", program: "molten machine", key_ends: Date.now() + 30 * 86_400_000, on_server: false };
 
 /** A machine of Ada's that is live, and the key that its program has. */
 async function machine(id, { patience = 250, by = "machine@k1" } = {}) {
@@ -127,6 +127,8 @@ test("a machine's program works with the key of its code and with the next one, 
   try {
     const host = async () => (await read(ada, "Host", "box", APP)).fields;
     await until("it joining", async () => (await host()).status === "Joined");
+    assert.equal((await host()).on_server, true, "the program finds out that this server runs on its machine");
+    ok(await m(ada, "Host", "box", "allow"), "Ada owns the server");
     ok(await m(ada, "Host", "box", "admit"), "admit");
     const runs = async (id, who = ada) => { ok(await m(who, "Job", id, "exec", { machine: "box", folder, command: "pwd" }), "exec"); await until(`${id} running`, async () => { const f = await job(id); return f.status === "Done" && f.output === `${folder}\n`; }); };
     await runs("b1");
@@ -232,7 +234,7 @@ test("a job names a machine that is there and was admitted, or is refused when i
 });
 
 test("a machine is its keeper's alone until they share it, whatever anybody's role is, and theirs alone again once they stop", async () => {
-  // Cy, an editor, attaches a computer. Ada is an admin, Di a participant and Bo a viewer.
+  // Cy, an editor, attaches a machine. Ada is an admin, Di a participant and Bo a viewer.
   const program = stack.token({ subject: "p-cy", tenant: "home", agent: "machine@cy", agentKind: "worker" });
   ok(await m(cy, "Host", "cys", "attach", { title: "Cy's laptop", key: "" }), "attach");
   ok(await m(program, "Host", "cys", "join", IS), "join");
@@ -270,6 +272,44 @@ test("a machine is its keeper's alone until they share it, whatever anybody's ro
   refused(await m(program, "Job", "di1", "take", { machine: "h1", quiet: 90 }), "nor by another machine's record");
   ok(await m(program, "Job", "cy1", "take", { machine: "cys", quiet: 90 }), "take");
   ok(await m(ada, "Host", "cys", "retire"), "an admin removes a machine");
+});
+
+test("the machine that the server runs on takes the yes of an owner of the server, who may do nothing else with it", async () => {
+  const program = stack.token({ subject: "p-cy", tenant: "home", agent: "machine@cy", agentKind: "worker" });
+  ok(await m(cy, "Host", "own", "attach", { title: "The server", key: "" }), "attach");
+  ok(await m(program, "Host", "own", "join", { ...IS, on_server: true }), "join");
+  refused(await m(cy, "Host", "own", "admit"), "whoever attached it does not own the server");
+  for (const [who, what] of [[cy, "its keeper"], [up.person("p-di"), "somebody else"], [agent("helper@k2"), "an owner's agent"]]) refused(await m(who, "Host", "own", "allow"), `${what} allows nothing`);
+  ok(await m(ada, "Host", "own", "allow"), "an owner allows it");
+  refused(await m(ada, "Host", "own", "admit"), "and does not admit it");
+  ok(await m(cy, "Host", "own", "admit"), "admit");
+  refused(await m(ada, "Job", code(), "exec", { machine: "own", command: "ls" }), "or run anything there");
+  ok(await m(program, "Host", "own", "join", { ...IS, on_server: true }), "join");
+  assert.equal((await read(cy, "Host", "own", APP)).fields.status, "Live", "the yes holds");
+  // The server comes to a machine that was admitted long ago.
+  ok(await m(ada, "Host", "h9", "attach", { title: "h9", key: "" }), "attach");
+  const its = key("machine@k1");
+  ok(await m(its, "Host", "h9", "join", IS), "join");
+  refused(await m(ada, "Host", "h9", "allow"), "one that is no server's needs no such yes");
+  ok(await m(ada, "Host", "h9", "admit"), "admit");
+  ok(await m(its, "Host", "h9", "join", { ...IS, on_server: true }), "join");
+  refused(await m(ada, "Job", code(), "exec", { machine: "h9", command: "ls" }), "it waits for the yes from then on");
+});
+
+test("on full auto nothing that an agent asks waits, for whoever may use the machine, and its keeper alone says so", async () => {
+  const host = await machine("h10");
+  const [mine, theirs] = [agent("helper@k2"), agent("c@k5", "p-cy")];
+  const asks = async (who) => { const id = code(); const said = await m(who, "Job", id, "exec", { machine: host, command: "ls" }); return said.http === 200 ? (await job(id)).status : "refused"; };
+  ok(await m(ada, "Host", "h10", "share", { people: ["p-cy"], everyone: false }), "share");
+  assert.deepEqual([await asks(mine), await asks(theirs)], ["Waiting", "Waiting"]);
+  for (const who of [cy, mine, key("machine@k1")]) refused(await m(who, "Host", "h10", "set_auto", { auto: true }), "nobody but its keeper in person");
+  ok(await m(ada, "Host", "h10", "set_auto", { auto: true }), "set_auto");
+  assert.deepEqual([await asks(mine), await asks(theirs), await asks(agent("d@k4", "p-di"))], ["Queued", "Queued", "refused"]);
+  const id = code();
+  ok(await m(mine, "Job", id, "write", { machine: host, path: "a", text: "b" }), "write");
+  assert.deepEqual([(await job(id)).by_agent, (await job(id)).agent], [true, "helper@k2"], "the log still says whose agent it was");
+  ok(await m(ada, "Host", "h10", "set_auto", { auto: false }), "set_auto");
+  assert.equal(await asks(mine), "Waiting");
 });
 
 test("the program itself does nothing for somebody the machine is not shared with", async () => {
@@ -379,4 +419,45 @@ test("the forge's agent goes on in the same chat once a job it asked for has end
   assert.equal((await runs("quiet")).length, 2);
   assert.equal((await runs("shut")).length, 1);
   assert.equal((await runs("talk")).length, 4, "and each is told of once");
+});
+
+test("the forge's agent runs a command on a machine and has what it wrote, waits for a yes in between turns, and is told once", async () => {
+  const program = key("machine@k1");
+  const ended = async (id) => until("the run's end", async () => { const f = (await read(ada, "Run", id)).fields; return f && f.status !== "Queued" && f.status !== "Running" && f; });
+  const begin = async (thread, args) => { const id = code(); ok(await move(ada, "Run", id, "start", { forge: "home", app: "chores", thread, wide: true, text: JSON.stringify([["run_on_machine", args]]), brief: "" }), "ask"); return id; };
+  const came = async (id) => { const f = await ended(id); assert.equal(f.status, "Done", f.reply); return { f, ...JSON.parse(f.reply)[0] }; };
+  const asked = (command, status) => until(`${command} being ${status}`, async () => (await ask(ada, "GET", "tdata/Job?$top=500", undefined, APP)).rows.find((row) => row.fields.what === command && row.fields.status === status));
+  const runs = async (thread) => (await ask(ada, "GET", "tdata/Run?$top=500")).rows.filter((row) => row.fields.thread === thread);
+  await machine("h11");
+  ok(await m(ada, "Host", "h11", "set_auto", { auto: true }), "set_auto");
+
+  // On full auto the answer of the tool is what the command wrote.
+  const first = await begin("direct", { machine: "H11", command: "df -h /", folder: "/srv", reason: "To see." });
+  const one = await asked("df -h /", "Queued");
+  assert.deepEqual([one.fields.machine, one.fields.folder, one.fields.reason, one.fields.turn], ["h11", "/srv", "To see.", first]);
+  ok(await m(program, "Job", one.id, "take", { machine: "h11", quiet: 90 }), "take");
+  ok(await m(program, "Job", one.id, "finish", { exit: 0, output: "91% full", cut: false }), "finish");
+  const direct = await came(first);
+  assert.ok(direct.ok && direct.texts[0].includes("91% full"), direct.texts[0]);
+  assert.deepEqual(direct.f.steps.map((s) => [s.tool, s.app, s.outcome]), [["run_on_machine", APP, "ok"]]);
+  assert.ok(direct.f.steps[0].said.includes("df -h /"));
+
+  // Which machine is meant has to be plain, and be one of theirs.
+  assert.equal((await came(await begin("direct", { command: "ls" }))).ok, false, "several are live");
+  assert.equal((await came(await begin("direct", { machine: "nowhere", command: "ls" }))).ok, false);
+
+  // A yes takes as long as it takes: the turn ends, and the chat goes on once the job has.
+  ok(await m(ada, "Host", "h11", "set_auto", { auto: false }), "set_auto");
+  assert.ok((await came(await begin("waits", { machine: "h11", command: "reboot" }))).ok);
+  const two = await asked("reboot", "Waiting");
+  ok(await m(ada, "Job", two.id, "deny", { why: "Not now." }), "deny");
+  await until("the agent hearing the no", async () => (await runs("waits")).length === 2);
+  assert.equal((await runs("direct")).length, 3, "what the agent has read itself it is not told of again");
+
+  // Whoever stops the agent stops what it was at.
+  ok(await m(ada, "Host", "h11", "set_auto", { auto: true }), "set_auto");
+  const last = await begin("stopped", { machine: "h11", command: "sleep 99" });
+  await asked("sleep 99", "Queued");
+  ok(await move(ada, "Run", last, "stop"), "stop");
+  await asked("sleep 99", "Stopped");
 });

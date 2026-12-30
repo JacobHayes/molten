@@ -1102,6 +1102,8 @@ const Rich = (() => {
   function did(step) {
     const app = step.app ? appTitle(step.app) : "";
     if (step.tool === "read_file" && step.outcome === "ok") return `Read ${step.said}`;
+    // Whether the command ran, still runs or only waits is in its own words.
+    if (step.tool === "run_on_machine" && step.outcome === "ok") return step.said;
     if (step.outcome === "ok") return ALONE[step.tool] ?? (DID[step.tool] ? `${DID[step.tool]}${app ? ` ${app}` : ""}` : `${worded(step.tool)}${app ? ` in ${app}` : ""}`);
     // A step that was refused or failed is its reason and nothing else.
     const why = reason(step.said);

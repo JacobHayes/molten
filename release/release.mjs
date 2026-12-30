@@ -1,6 +1,6 @@
 // Makes a release: one `molten` for each system, packed, with checksums, what changed and the line that installs it.
 //
-//   mise run release                          what this computer can build, into .molten/release/v<version>/, and nothing is sent
+//   mise run release                          what this machine can build, into .molten/release/v<version>/, and nothing is sent
 //   mise run release -- --version 0.1.0       the version, if no tag on this commit says it
 //   mise run release -- --only linux-x64      one system
 //   mise run release -- --together            builds nothing: checksums, install.sh and what changed, for what is in that folder

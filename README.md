@@ -18,8 +18,8 @@ molten serve
 ```
 
 That is one file, `~/.local/bin/molten`, for Linux (x64 and arm64, with glibc 2.28 or newer; a server on x64 needs a
-processor with AVX2, as most since 2013 have) and for macOS 15 or newer on Apple silicon. It is the server, the commands for whoever runs one, and the program that makes a computer a
-[machine](docs/machines.md) of a forge. It needs no Node, no packages and no checkout.
+processor with AVX2, as most since 2013 have) and for macOS 15 or newer on Apple silicon. It is the server, the commands for whoever runs one, and the program that attaches a
+[machine](docs/machines.md) to a forge. It needs no Node, no packages and no checkout.
 
 `molten serve` prints a link that makes whoever opens it first the owner, with a first forge. From there:
 
@@ -53,7 +53,7 @@ molten backup <dir> # a copy of the records and keys that belongs together, take
 molten rehearse     # start this version on a copy of the records and say what the node or the steward refuses
 molten service      # keep it running as a service of this user: a systemd unit, or a launchd agent on macOS
 molten token --forge <id>  # a token for an agent of the operator's own, to build apps in that forge
-molten machine      # make this computer a machine of a forge
+molten machine      # attach this machine to a forge
 molten version      # which Molten and which kernel
 ```
 
@@ -97,7 +97,7 @@ mise run test    # what each part does and refuses, against a real node
 mise run e2e     # everything in headless browsers, with a stand-in for the model; pictures of a failure land in .molten/e2e
 mise run page    # a page on what is new and how to try it, with pictures and recordings of the real screens, into $MOLTEN_PAGE_DIR
 mise run binary  # the `molten` binary for this machine, .molten/bin/molten
-mise run release # what a release has for the systems this computer builds for, into .molten/release/
+mise run release # what a release has for the systems this machine builds for, into .molten/release/
 ```
 
 A release is made on GitHub when a tag `v<version>` is pushed: `.github/workflows/release.yml` builds each system on a
@@ -172,7 +172,7 @@ Molten's own automaton, `system/molten_system`.
 | Tender | `apps/automations/tender.mjs`. Does what comes due in a forge's automations as each one's owner, with nobody there: makes the move, or asks for the model run. [docs/automations.md](docs/automations.md) |
 | Apps | `apps/`. The templates that come with Molten: `agent` (the default agent, in the chat slot); `requests` (requests that wait for people and settle by a rule, [docs/requests.md](docs/requests.md)), `files` ([docs/files.md](docs/files.md)), `automations` ([docs/automations.md](docs/automations.md)) and `machines` ([docs/machines.md](docs/machines.md)); the starters `tasks` (a board), `notes` and `polls`, where editors put back a task that was taken off or a note that was deleted, and whoever asked opens a closed poll again; and the small demos `chores` (which editors reword and put back), `palette`, `lunch` (a poll that asks through Requests), `notify` (which calls an outside service with a key) and `triage` (a demo of decide). [docs/building-apps.md](docs/building-apps.md) says how one is put together |
 | Client | `client/`. An app for a computer or a phone with one list of the forges you are in, on every server you use. It shows each server's own shell. What a server sends can call nothing of the app's. Early: it is built from source and is in no release. [docs/client.md](docs/client.md) |
-| Machine program | `machine/`. One file that somebody starts on a computer to attach it to a forge through the Machines app. It dials out and takes up jobs from those its owner shares it with. [docs/machines.md](docs/machines.md) |
+| Machine program | `machine/`. One file that somebody starts on a machine to attach it to a forge through the Machines app. It dials out and takes up jobs from those its owner shares it with. [docs/machines.md](docs/machines.md) |
 
 ### An app
 
@@ -354,10 +354,11 @@ one exact thing, yes or no, one of several, or words, settled by the first answe
 all of them, with a deadline if it has one. What waits for you is behind Inbox on the bar of every screen, answered in one tap. An app
 asks by sending Requests a move and hears the outcome as a move of its own ([docs/requests.md](docs/requests.md)).
 
-**Machines.** An admin installs the Machines app, and people attach their computers: the page hands over one command, which
-fetches a small program from Molten and starts it there. Whoever attached a computer runs commands on it and reads and
+**Machines.** An admin installs the Machines app, and people attach their machines: the page hands over one command, which
+fetches a small program from Molten and starts it there. Whoever attached a machine runs commands on it and reads and
 writes files, and nobody else does until they share it, with people or the whole forge. What an agent asks waits on
-the page, and on the home screen, for a person's yes to exactly that command. A command runs as the user who
+the page, and on the home screen, for a person's yes to exactly that command, unless whoever attached the machine put it on full auto. The machine that the
+server runs on takes a yes from an owner of the server first. A command runs as the user who
 started the program and reaches everything that user can. [docs/machines.md](docs/machines.md)
 
 A standing prompt is an automation: the Automations app wakes the agent on a schedule, as whoever set it up,

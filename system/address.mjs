@@ -28,3 +28,5 @@ export const OWN_AT_GATEWAY = atGateway("", SYSTEM);
 
 /** The list of a forge's people, as a grant to an app names it (`{ "listed": ... }`). */
 export const peopleOf = (forge) => `${SYSTEM_TENANT}/${SYSTEM}/Forge/${forge}.members`;
+/** The owners of the server, as a grant to an app names them: each has the role `server_owner` there, where the app has one. */
+export const SERVER_OWNERS = `${SYSTEM_TENANT}/${SYSTEM}/Install/main.owners=server_owner`;

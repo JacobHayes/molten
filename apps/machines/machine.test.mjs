@@ -7,7 +7,7 @@ import { createServer } from "node:http";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { after, test } from "node:test";
-import { endOf, endOfKey, pace, pathFrom, plain, readCode, serviceFile, starting, startMachine, tellEvery } from "../../machine/molten-machine.mjs";
+import { endOf, endOfKey, marksOf, pace, pathFrom, plain, readCode, serviceFile, starting, startMachine, tellEvery } from "../../machine/molten-machine.mjs";
 
 const dir = realpathSync(mkdtempSync(join(tmpdir(), "molten-machine-test-")));
 const folder = join(dir, "work");
@@ -81,6 +81,13 @@ test("the service starts with the Node it was set up with, and once that is gone
   assert.deepEqual(starts().slice(0, 2), ["v24.0.1 a b.mjs run", next], "what a command runs finds the same Node");
   rmSync(nodes, { recursive: true });
   assert.equal(starts()[0], "other a b.mjs run");
+});
+
+test("a machine is known again by its marks, which say nothing without the salt they were made with", () => {
+  const marks = marksOf("a");
+  assert.ok(marks.length > 0, "this system has something to go by");
+  assert.deepEqual(marksOf("a"), marks);
+  assert.ok(marksOf("b").every((mark) => !marks.includes(mark)));
 });
 
 // ---- Its key, against a stand-in for Molten

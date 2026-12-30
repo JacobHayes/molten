@@ -1205,7 +1205,7 @@ function homeScreen(forge) {
 // ---- Your own settings in a forge: provider connections, and agents of your own
 
 /** What `models.js` draws with. */
-const ui = { h, form, attempt, state, me, isAdmin, titled, shows, tokenFor: (forge, app) => session.tokenFor(forge, app), render: () => render(), get sys() { return sys; } };
+const ui = { h, copyButton, form, attempt, state, me, isAdmin, titled, shows, tokenFor: (forge, app) => session.tokenFor(forge, app), render: () => render(), get sys() { return sys; } };
 const ways = signingIn({ ...ui, session, getSys: () => sys,
   // One that was taken away is nobody's, so no change to it is told to whoever had it.
   readAgain: () => host.refresh("") });

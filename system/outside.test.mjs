@@ -7,7 +7,7 @@ import { createServer } from "node:http";
 import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
-import { OUTBOUND } from "../cli/install.mjs";
+import { AUDIENCE, OUTBOUND } from "../cli/install.mjs";
 import { startStack } from "../scripts/dev.mjs";
 import { atGateway, atNode, atPages, OWN_AT_NODE } from "./address.mjs";
 
@@ -17,6 +17,8 @@ const KEY = randomBytes(12).toString("hex");
 /** An address that other machines know this one by, or none where it is alone. */
 const own = Object.values(networkInterfaces()).flat().find((one) => one.family === "IPv4" && !one.internal)?.address;
 const code = () => randomBytes(12).toString("hex");
+/** Every kind of token that somebody of Home, or somebody passing by, can hold. */
+const strangers = {};
 let stack, dir, service, heard = [];
 
 /** An app that asks one address, and keeps what came of it. */
@@ -131,6 +133,23 @@ before(async () => {
   fine(await node(cabin, "POST", `${atNode("cabin", "post")}/surface`, "<h1>The post of the cabin</h1>", { "Content-Type": "text/html; charset=utf-8" }));
   fine(await node(cabin, "POST", `${atNode("cabin", "post")}/vault/hook_key`, KEY, { "x-temper-vault-version": "0", "x-temper-vault-for": "ingress:letters#dd44" }));
   fine(await node(cabin, "POST", `${atNode("cabin", "post")}/tdata/Letter('one')/App.open`, {}));
+
+  // Bo is in Home alone, with a key of his own for one app of it.
+  const bo = stack.token({ subject: "p-bo" });
+  const invite = code();
+  fine(await move("Forge", "home", "invite", { code: invite, role: "editor" }));
+  fine(await node(bo, "POST", `${OWN_AT_NODE}/Forge('home')/App.join`, { code: invite, name: "Bo" }));
+  await told("127.0.0.1", SERVICE);
+  fine(await node(bo, "POST", `${OWN_AT_NODE}/AgentKey('bos')/App.make`, { name: "Laptop", forge: "home" }));
+  const session = stack.token({ subject: "p-bo", audience: `${AUDIENCE}/session` });
+  const key = fine(await ask(stack.url.gateway, null, "POST", "/auth/key", { key: "bos", tenant: "home", apps: [made.values().next().value], agent: "laptop" }, { Cookie: `temper_session=${session}`, Origin: stack.url.gateway, "Content-Type": "application/json" })).key;
+  const guest = fine(await ask(stack.url.gateway, null, "POST", "/apps/molten/auth/guest", {}, { Origin: stack.url.gateway, "Content-Type": "application/json" })).token;
+  assert.ok(key && guest);
+  Object.assign(strangers, {
+    "nobody": null, "a guest": guest, "a person of another forge": stack.token({ subject: "p-bo", tenant: "home" }),
+    "a person of another forge, at Molten itself": bo, "a key for an agent of another forge": key,
+    "an agent that builds in another forge": stack.builderToken("home"), "something that is no token": "x.y.z",
+  });
 });
 after(async () => {
   await stack?.stop();
@@ -157,10 +176,10 @@ test("what the owner of the server lists is reached at once, by the forge it is 
 });
 
 test("nobody without a way into a forge can tell its apps from ones that are not there", async () => {
-  const others = { "nobody": null, "somebody of another forge": stack.token({ subject: "p-ada", tenant: "home" }), "an agent of another forge": stack.builderToken("home") };
-  const asks = (base, at) => [["GET", "/tdata/Letter('one')"], ["GET", "/tdata/Letter"], ["GET", "/surface"], ["GET", "/surfaces"], ["GET", "/sheet"], ["GET", "/versions"], ["GET", "/webhooks"], ["GET", "/openapi.json"], ["POST", "/hooks/letters", LETTER], ["POST", "/webhooks", { url: "https://example.com/in", events: ["Letter"], secret: "hook_key" }]].map(([method, path, body]) => [base, method, (app) => `${at("cabin", app)}${path}`, body]);
-  const all = [...asks(stack.url.node, atNode), ...asks(stack.url.gateway, atGateway), [stack.url.gateway, "GET", (app) => `${atPages("cabin", app)}/ui/`], [stack.url.gateway, "GET", (app) => `${atPages("cabin", app)}/pages/main`]];
-  for (const [who, token] of Object.entries(others)) {
+  const asks = (base, at) => [["GET", "/tdata/Letter('one')"], ["GET", "/tdata/Letter"], ["GET", "/surface"], ["GET", "/surfaces"], ["GET", "/sheet"], ["GET", "/versions"], ["GET", "/webhooks"], ["GET", "/hooks"], ["GET", "/vault"], ["GET", "/openapi.json"], ["POST", "/hooks/letters", LETTER], ["POST", "/webhooks", { url: "https://example.com/in", events: ["Letter"], secret: "hook_key" }]].map(([method, path, body]) => [base, method, (app) => `${at("cabin", app)}${path}`, body]);
+  const all = [...asks(stack.url.node, atNode), ...asks(stack.url.gateway, atGateway), [stack.url.gateway, "GET", (app) => `${atPages("cabin", app)}/ui/`], [stack.url.gateway, "GET", (app) => `${atPages("cabin", app)}/pages/main`],
+    ...["letters", "none"].map((hook) => [stack.url.gateway, "POST", (app) => `${atPages("cabin", app)}/hooks/${hook}`, LETTER])];
+  for (const [who, token] of Object.entries(strangers)) {
     for (const [base, method, at, body] of all) {
       const [there, absent] = [await ask(base, token, method, at("post"), body), await ask(base, token, method, at("gone"), body)];
       assert.ok(there.http >= 400, `${who}: ${method} ${at("post")}`);
@@ -178,17 +197,33 @@ test("an app that is let reach the server's own address is a stranger there", as
     const said = await told("127.0.0.1", at, path);
     assert.ok(said.came === "Lost" && said.answered >= 400, `${path}: ${JSON.stringify(said)}`);
   }
-  for (const [at, path] of [[port, atGateway("cabin", "post")], [port + 1, atNode("cabin", "post")]]) assert.equal((await told("127.0.0.1", at, `${path}/hooks/letters`, { method: "POST", body: LETTER })).came, "Lost");
+  for (const [at, path] of [[port, atPages("cabin", "post")], [port + 1, atNode("cabin", "post")]]) assert.equal((await told("127.0.0.1", at, `${path}/hooks/letters`, { method: "POST", body: LETTER })).came, "Lost");
   assert.equal((await letter()).place, "Waiting");
   writeFileSync(join(dir, OUTBOUND), "");
 });
 
-test("a hook is heard from whoever signs with the key that its app was given", async () => {
+test("a hook is heard from whoever signs with the key that its app was given, whatever token comes along", async () => {
   const signed = (key) => ({ "X-Signature-256": `sha256=${createHmac("sha256", key).update(LETTER).digest("hex")}` });
-  const to = `${atNode("cabin", "post")}/hooks/letters`;
-  assert.notEqual((await node(null, "POST", to, LETTER, signed("another key"))).http, 200);
+  const to = `${atPages("cabin", "post")}/hooks/letters`;
+  const knock = (token, key, path = to) => ask(stack.url.gateway, token, "POST", path, LETTER, signed(key));
+  const wrong = await knock(null, "another key");
+  assert.notEqual(wrong.http, 200);
+  // An app of a forge that is in Cabin's place, a token of Cabin itself, and any other token are worth as little.
+  for (const [who, token] of Object.entries({ ...strangers, "an agent of the forge itself": stack.builderToken("cabin") })) {
+    const said = await knock(token, "another key");
+    assert.deepEqual([said.http, said.text], [wrong.http, wrong.text], who);
+  }
   assert.equal((await letter()).place, "Waiting");
-  fine(await node(null, "POST", to, LETTER, signed(KEY)));
+  // The key opens that hook of that app in that forge, and nothing else at the gateway.
+  for (const path of [to.replace("cabin", "home"), to.replace("post", "gone"), `${to}/more`, to.replace("letters", "none"), to.replace("hooks/letters", "tdata/Letter('one')/App.come"), to.replace("hooks/letters", "hooks/../vault/hook_key")]) assert.notEqual((await knock(null, KEY, path)).http, 200, path);
+  assert.equal((await letter()).place, "Waiting");
+  const taken = fine(await knock(strangers["a person of another forge"], KEY));
+  assert.ok(!taken.text.includes("Hello"), "and the sender is told nothing of the record");
   const { place, text } = await letter();
   assert.deepEqual([place, text], ["Here", "Hello"]);
+
+  // Whoever may change the app sees where the hook is and what came to it.
+  const { hooks } = fine(await ask(stack.url.gateway, stack.builderToken("cabin"), "GET", `${atGateway("cabin", "post")}/hooks`));
+  assert.deepEqual([hooks.length, hooks[0].path, hooks[0].keys], [1, to, [{ handle: "hook_key", is_set: true }]]);
+  assert.deepEqual([hooks[0].deliveries[0].outcome, hooks[0].deliveries[1].outcome], ["done", "refused"]);
 });

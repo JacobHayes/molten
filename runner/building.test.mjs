@@ -2,13 +2,13 @@
 // `building.md`, a move that nobody may make, and each form that the node refuses. A harness that calls what it is told
 // to stands in for a model.
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
+import { createHmac, randomBytes } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { after, before, test } from "node:test";
 import { SYSTEM, startStack } from "../scripts/dev.mjs";
-import { atNode } from "../system/address.mjs";
+import { atGateway, atNode } from "../system/address.mjs";
 import { advised } from "./runner.mjs";
 
 let stack, dir, ada;
@@ -138,7 +138,7 @@ const adds = (record, rest = "") => `    @temper.action
     pub fn add(title: String) -> ${record} { ${record} { status: ${record}Status.New, title: title${rest} } }`;
 
 test("what the building guide shows is what the node takes, and does what the guide says", async () => {
-  const [chores, photo, judge, listens, bills, weather, asks, ...more] = examples("blood");
+  const [chores, photo, judge, listens, bills, weather, asks, github, ...more] = examples("blood");
   assert.equal(more.length, 0, "an example that is new is tried here too");
   for (const template of ["requests", "automations"]) {
     await until(`${template} being asked for`, async () => (await move("Forge", "home", "install", { template, wide: false })).http === 200);
@@ -166,6 +166,9 @@ test("what the building guide shows is what the node takes, and does what the gu
     pub fn got(mut self, summary: String, ctx: temper.Context) { if !ctx.by_effect_answer() { fail "No." } self.title = summary }
     @temper.action
     pub fn lost(mut self, http_status: Option<i64>, ctx: temper.Context) { if !ctx.by_effect_answer() { fail "No." } self.title = "" }` }),
+    issues: around({ name: "issues", record: "Issue", head: github.all, fields: "pub title: String, pub by: String,", moves: `
+    @temper.action
+    pub fn opened(title: String, by: String) -> Issue { Issue { status: IssueStatus.New, title: title, by: by } }` }),
   };
   for (const [name, temper] of Object.entries(sources)) {
     const [answer] = (await agent([["construct_app", { temper, why: "As the guide shows." }]])).answers;
@@ -186,6 +189,23 @@ test("what the building guide shows is what the node takes, and does what the gu
   const answered = await move("Request", "b", "answer", { choice: "Approve" }, { app: "requests" });
   assert.equal(answered.http, 200, JSON.stringify(answered));
   await until("the bill hearing of it", async () => (await seen("bills", "Bill", "b")).status === "Approved");
+
+  // GitHub calls the hook, at the address that the agent is told, once an admin set the key.
+  const as = { Authorization: `Bearer ${stack.token({ subject: "p-ada", tenant: "home" })}` };
+  const at = `${stack.url.gateway}${atGateway("home", "issues")}`;
+  const pin = (await (await fetch(`${at}/openapi`, { headers: as })).json())["x-temper-vault"].find((one) => one.handle === "github_key").for;
+  const secret = code();
+  assert.equal((await fetch(`${at}/vault/github_key`, { method: "POST", headers: { ...as, "x-temper-vault-version": "0", "x-temper-vault-for": pin }, body: secret })).status, 200);
+  const looks = async () => JSON.parse((await agent([["inspect_app", { app: "issues", part: "hooks" }]])).answers[0].texts[0]).hooks[0];
+  const { address } = await looks();
+  const body = JSON.stringify({ action: "opened", issue: { title: "It leaks", number: 7, user: { login: "octo" } } });
+  const calls = (event, key) => fetch(address, { method: "POST", body, headers: { "Content-Type": "application/json", "X-GitHub-Event": event, "X-GitHub-Delivery": "d-1", "X-Hub-Signature-256": `sha256=${createHmac("sha256", key).update(body).digest("hex")}` } }).then((said) => said.status);
+  assert.notEqual(await calls("issues", "another"), 200);
+  assert.deepEqual(await seen("issues", "Issue", "d-1"), {});
+  assert.equal(await calls("issues", secret), 200);
+  const { title, by } = await seen("issues", "Issue", "d-1");
+  assert.deepEqual([title, by], ["It leaks", "octo"]);
+  assert.deepEqual((await looks()).deliveries.map((one) => one.outcome), ["done", "refused"]);
 });
 
 test("a move that nobody may make is told to the model with the answer, and to the person only if it was left so", async () => {

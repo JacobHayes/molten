@@ -258,7 +258,20 @@ Whoever is in a forge can build an app that calls what is listed for it, so list
 meant.
 
 The other way round, nobody without a way into a forge is told which apps it has: a request that brings no key of the
-forge gets the answer it would get for an app that is not there.
+forge gets the answer it would get for an app that is not there. The one thing of an app that is open with no sign-in is a
+hook that it declares.
+
+## When an outside service calls an app
+
+GitHub, Stripe and the like tell an app of something by calling an address of it, a webhook. An app has such an address
+only for a hook that its source declares, and takes a request there only if it is signed with the secret that the app
+and the service share. A key of the forge, or of another one, opens nothing there. An admin sets the secret under
+Manage, Secrets, copies the address there, gives both to the service, and sees below it what came and what was turned
+away and why.
+
+The address starts with the one that Molten was opened at. The service has to reach it, so a Molten on a tailnet or a
+home network alone hears nothing from the internet, until a proxy or a tunnel lets `POST /tenants/*/apps/*/hooks/*`
+through to its port. Nothing else has to be let through for this.
 
 ## Where to go from here
 

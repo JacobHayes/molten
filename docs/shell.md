@@ -60,7 +60,7 @@ So the shell keeps only what a page could not be trusted with, and what has to b
   one that was asked for did not come; the forge's apps and whether each one's agent may act forge-wide; the ones that
   were put away; and what fills the slots. **Put away** takes an app off every screen, and nobody has a role in it any
   more. Its records and its name stay, and **Bring back** has it all there again. Look (`/look`). Secrets
-  (`/secrets`): the keys that the forge's apps call outside services with. A last tab, All (`/-/manage/all`), is
+  (`/secrets`): the keys that the forge's apps call outside services with, and the addresses that such services call. A last tab, All (`/-/manage/all`), is
   every part on one long screen. An open invite keeps its link to copy again until it is used or taken back. A key is typed there and nowhere else, and always set together
   with the address it may be sent to (below).
 - **The frames and the bridge** (`bridge.js`): the shell makes each call a page asks for, for that frame's app and
@@ -111,6 +111,10 @@ app that needs one.
   deleted again, and the screen says so ([`shell/js/secrets.js`](../shell/js/secrets.js)). Listing and deleting go
   the same way.
 - **Who may.** The app's own policy: its source has to say `permit role(admin) on automaton write_vault_key`.
+- **Hooks.** A key that checks who calls the app (`@temper.ingress`) goes nowhere, so its pin is the hook itself
+  (`ingress:<name>#<module>`, as the node's description of the app says it), and nobody is asked for one. The secret
+  can be made on the screen. Under the keys stands each hook's address, with the last requests that came to it since
+  the node started (`GET .../hooks`, for whoever may deploy the app).
 
 The shell has no agent, no chat and no list of chores of its own. What it shows of a record is put on the
 screen as text.

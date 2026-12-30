@@ -211,7 +211,9 @@ export async function startStack({
       TEMPER_VAULT_MASTER_KEY: vaultKey,
     });
     // The connector listens where the gateway does: agents from outside come to it with a key of their person's.
-    run("mcp", ["unikon-mcp-blood", "serve", "--temper", url.node, "--listen", `${listen}:${port + 2}`, "--about", outside.about]);
+    run("mcp", ["unikon-mcp-blood", "serve", "--temper", url.node, "--listen", `${listen}:${port + 2}`, "--about", outside.about,
+      // Where a service outside reaches the hooks that an app declares.
+      "--hooks-at", process.env.MOLTEN_URL ?? url.gateway]);
     await until("the node", async () => (await fetch(`${url.node}/healthz`)).ok);
     await until("the gateway", async () => (await fetch(`${url.gateway}/healthz`)).ok);
 

@@ -345,6 +345,10 @@ sets the key under Manage, Secrets: it is kept in the node's vault where nothing
 back, and pinned to that address, so a later version of the app cannot send it anywhere else
 ([docs/shell.md](docs/shell.md#secrets)).
 
+**Services that call an app.** GitHub, Stripe and others reach the hooks that an app declares, and nothing else of
+it, by signing with a secret that an admin sets on the same screen, where the hook's address and what came to it are
+([docs/getting-started.md](docs/getting-started.md#when-an-outside-service-calls-an-app)).
+
 **Asking people.** The Requests app is how a person or an app asks the forge's people something: an approval of
 one exact thing, yes or no, one of several, or words, settled by the first answer, a number, more than half or
 all of them, with a deadline if it has one. What waits for you is behind Inbox on the bar of every screen, answered in one tap. An app

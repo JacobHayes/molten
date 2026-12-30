@@ -1,16 +1,18 @@
 // The Secrets screen end to end, in a real browser without a head: an admin installs an app that names a key, sends
 // a note before the key is set, which is lost without a call being made, and is led from the app's page to Secrets.
 // There the key is shown as needed; the admin sets it with where it may go, sends a note that reaches the service with it, replaces it and
-// takes it away. The service is a server of this check's own, which the node is told to send the app's calls to.
+// takes it away. Then an app that a service outside calls: the admin makes the secret that both share, copies the
+// address, and sees what came to it. The service is a server of this check's own, which the node is told to send the app's calls to.
 //
 //   node apps/notify/e2e.mjs
 //
 // Pictures go to MOLTEN_SHOTS if it is set.
 import assert from "node:assert/strict";
+import { createHmac } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
-import { open, start } from "../../e2e/lib.mjs";
+import { forgeIn, open, start } from "../../e2e/lib.mjs";
 
 const port = Number(process.env.MOLTEN_E2E_PORT ?? 18050);
 const SERVICE_PORT = Number(process.env.MOLTEN_E2E_SERVICE_PORT ?? port + 4);
@@ -18,6 +20,30 @@ const shots = process.env.MOLTEN_SHOTS;
 if (shots) mkdirSync(shots, { recursive: true });
 const step = (text) => console.log(`ok  ${text}`);
 const KEY = "tk_a-key-that-is-typed-once";
+
+/** An app that a service outside tells of parcels. */
+const PARCELS = `@temper.automaton(name: "parcels", visibility: "private", roles: ["viewer", "participant", "editor", "admin"])
+@temper.secret("post_key")
+@temper.module(name: "signed", source_hash: "builtin", form: Verifying)
+@temper.ingress(name: "post", path: "/post", verifier: "signed", secrets: ["post_key"], params: { scheme: "github" }, event_id: header("X-Event"))
+@temper.ingress_route(ingress: "post", record: Parcel, move: came, when: [], id: body("/number"), inputs: { what: body("/what") })
+@temper.statement("permit role(admin) on automaton propose")
+@temper.statement("permit role(admin) on automaton deploy")
+@temper.statement("permit role(admin) on automaton write_vault_key")
+@temper.statement("permit role(admin) on Parcel read *")
+@temper.statement("permit hook on Parcel moves [came]")
+
+pub enum ParcelStatus { Here }
+
+@derive(temper.Entity)
+pub struct Parcel { pub status: ParcelStatus, pub what: String }
+
+@derive(temper.Transitions)
+impl Parcel {
+    @temper.action
+    pub fn came(what: String) -> Parcel { Parcel { status: ParcelStatus.Here, what: what } }
+}
+`;
 
 const heard = [];
 const service = createServer((request, response) => { heard.push(request.headers.authorization ?? ""); response.end("{}"); });
@@ -111,6 +137,34 @@ try {
   await row.getByRole("button", { name: "Delete ntfy_token" }).click();
   await row.and(ada.locator('[data-secret-state="needed"]')).waitFor();
   step("the key is taken away, and is needed again");
+
+  // An app that is called from outside: one secret for both, made here, and the address to give away with it.
+  await ada.emulateMedia({ colorScheme: "light" });
+  await ada.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await up.deploy({ forge: forgeIn(ada), source: PARCELS });
+  const key = section.locator('[data-secret="post_key"]');
+  await key.and(ada.locator('[data-secret-state="needed"]')).waitFor({ timeout: 40_000 });
+  assert.equal(await key.getByLabel("Where it may be sent").count(), 0, "nobody is asked where a key goes that goes nowhere");
+  await key.getByRole("button", { name: "Make a secret for post_key and copy it" }).click();
+  await key.getByText("Copied").waitFor();
+  const secret = await ada.evaluate(() => navigator.clipboard.readText());
+  await shot("hooks-1-needed-phone");
+  await key.getByRole("button", { name: "Set post_key" }).click();
+  await key.and(ada.locator('[data-secret-state="set"]')).waitFor();
+  const hook = section.locator('[data-hook="post"]');
+  const address = await hook.locator("[data-hook-address]").getAttribute("data-hook-address");
+  const body = JSON.stringify({ number: "p1", what: "A kettle" });
+  const calls = async (event, by) => (await fetch(address, { method: "POST", body, headers: { "X-Event": event, "X-Hub-Signature-256": `sha256=${createHmac("sha256", by).update(body).digest("hex")}` } })).status;
+  assert.notEqual(await calls("one", "a guess"), 200);
+  assert.equal(await calls("two", secret), 200);
+  await ada.reload();
+  await hook.locator("summary").click();
+  assert.deepEqual(await hook.locator("[data-delivery]").evaluateAll((all) => all.map((one) => one.dataset.delivery)), ["done", "refused"]);
+  assert.ok(await ada.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "nothing is wider than a phone");
+  await shot("hooks-2-came-phone");
+  await ada.setViewportSize({ width: 1280, height: 900 });
+  await shot("hooks-3-came");
+  step("an admin makes the secret of a hook, gives its address away, and sees what came and what was turned away");
   assert.deepEqual(ada.failures, [], "no page threw");
 } catch (error) {
   if (shots) console.error(`see ${await up.record(shots, error)}`);

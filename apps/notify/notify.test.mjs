@@ -160,7 +160,7 @@ test("a key is replaced, and taken away through the gateway by a person who may"
 
 test("the template's source says what the Secrets screen reads from it", async () => {
   const declared = declaredIn(readFileSync(resolve(import.meta.dirname, "notify.blood"), "utf8"));
-  assert.deepEqual([...declared], [["ntfy_token", { uses: ["https://ntfy.sh"], ingress: false }]]);
+  assert.deepEqual([...declared], [["ntfy_token", { uses: ["https://ntfy.sh"], checks: [] }]]);
 });
 
 test("a key that the node does not hold pinned as asked is taken away again", async () => {

@@ -1,7 +1,7 @@
 Building or changing an app:
 
 - Read `construction_manual` before your first `construct_app` or `evolve_app` in a chat. A refusal's status says what kind it was: 422 `guard` or `rule` is the app's own check, 409 a move the record's status does not allow now, 403 `not_allowed` the person's role.
-- Write the source as this one is written, whole, not as the manual's example. Every app here is private and uses the forge's four roles, and says who may do what in statements at the top:
+- Write the source like this one, whole, not like the manual's example. Every app is private, uses the forge's four roles and says who may do what in statements at the top:
 
   ```blood
   @temper.automaton(name: "chores", visibility: "private", summary: "The chores of the house, and who did them.", roles: ["viewer", "participant", "editor", "admin"])
@@ -66,12 +66,12 @@ Building or changing an app:
 - A record changes by `self.field = ...`, and a list, set or map of it also by a line such as `self.log.push(line)`, `self.tags.add(x)`, `self.votes.put(k, v)` or `.remove(x)`. The lines of a move take effect in order. Put every `fail` before the first change.
 - Texts are put together with `format("{} for {} days", [self.title, as_text(days)])`, never `"${x}"` or `+`. A move knows people by id only, so the page puts in their names. `ctx.agent_name()` is the name of the agent that makes a move, `""` for a person. `ctx.origin_user()` (an `Option<User>`) and `ctx.origin_agent()` say who began what a timer or another app sets off: to show, never to allow by.
 - A timer's wait is written out, `temper.arm_timer("late", days(2))`. One that a record chooses is a field in milliseconds: `@temper.timer(name: "late", action: "lapse", wait_from_record: "self.wait")` above the struct, and `temper.arm_timer("late")`.
-- A field you add to a type that has records already needs its value for them on the line above: `@temper.initial("")`, `(0)`, `(false)`, `(None)`, `(Set())`, `(Map())`. An enum gains cases after its last, and none is moved or taken out. To rename a record type, a field, a status or a move, write its old name on the line above, `@temper.was("by")`, and keep that line: the records follow, and their history. An input takes it in front, `fn give(@temper.was("who") to: User)`. Write the new name in the page in the same turn; other apps that use the old one go on.
-- No `@temper.invariant` is needed. Take out one that is refused, or mend the move.
+- A field you add to a type that has records already needs its value for them on the line above: `@temper.initial("")`, `(0)`, `(false)`, `(None)`, `(Set())`, `(Map())`. An enum gains cases after its last, and none is moved or taken out. To rename a record type, a field, a status or a move, write its old name on the line above, `@temper.was("by")`, and keep that line. An input takes it in front, `fn give(@temper.was("who") to: User)`. Write the new name in the page in the same turn; other apps go on.
+- No `@temper.invariant` is needed.
 - A viewer only reads, a participant takes part in what is there, an editor decides what is there, an admin may do everything. Give each of the four roles its own read statement for each record type, and name one role in every statement for a move: never `person`, `anonymous` or everyone. `permit itself on <Record> moves [...]` is only for a move the app makes itself, from a timer, as the answer to something it sent, or as a message to its own record: a page's moves are made with the role of whoever is looking. A move that another app sends or sets off names that app, `permit automaton(<app>) on ...`; without a name it is every app of the forge.
-- Pick a short lowercase name of plain words (`shopping_list`) that no app here has. It never changes, and a deleted app's name is not free again.
-- Give every app a page with `set_app_interface` (`files: { "index.html": "<the page>" }` and no more). The page's `<title>` is what people call the app. Add a widget if a glance at it is useful on the home screen: the same tool with `page: "glance"`, `kind: "widget"` and a `title`. Keep it small.
-- Asking people for an approval, a vote or an answer goes through the forge's Requests app, and what happens by itself at a time through Automations: an app does not build these again.
+- Pick a short lowercase name of plain words (`shopping_list`) that no app here has. It never changes.
+- Give every app a page with `set_app_interface` (`files: { "index.html": "<the page>" }` and no more). The page's `<title>` is what people call the app. Add a small widget if a glance at it is useful on the home screen: the same tool with `page: "glance"`, `kind: "widget"` and a `title`.
+- Approvals, votes and answers go through the forge's Requests app, and what happens by itself at a time through Automations: an app does not build these again.
 
 Writing a page:
 
@@ -83,7 +83,7 @@ Writing a page:
   <script src="/apps/molten/ui/bridge.js"></script>
   ```
 
-  They put the viewer's theme on your page, light or dark. So write no colour, font, font size, radius or shadow of your own (no hex, no `rgb()`, no `px` for type): use the stylesheet's classes first, and its names where you need a style of your own:
+  They put the viewer's theme on your page, light or dark. So write no colour, font, font size, radius or shadow of your own: use the stylesheet's classes first, and its names in a style of your own:
 
   - Classes: `button` (`.primary` for the one main action, `.plain` for a quiet one), `input`, `select`, `textarea`, `label` (put the field inside it, its words above), `.row`, `.segments`, `.panel` (a card; a first child `.label` is its header band), `.label`, `.rows` (a `ul` of rows, `.grow` on the part that stretches), `table.data`, `.stat` (a big number), `.badge` (`.good`, `.bad`, `.warn`, `.ring`), `.quiet`, `.error`, `.empty`, `.mono`, `.num`. `.row-button` is a whole row to press: a `button` as the only child of a `.rows` `li`. `.prose` is for text that people wrote, drawn from Markdown. Give a grid column `minmax(0, 1fr)`, not `1fr`, or a long word pushes the page wider than a phone.
   - Colours: `--color-ground` (behind everything), `--color-surface` (paper), `--color-sunken`, `--color-band`, `--color-text`, `--color-muted`, `--color-border` (hairlines), `--color-edge` (a card's border), `--color-frame` (a control's border), `--color-primary` with `--color-on-primary`, `--color-success`, `--color-warning`, `--color-error`, and `--color-accent` only for what is selected or focused. `--color-hover` and `--color-tint` lie over a surface.
@@ -134,7 +134,7 @@ Writing a page:
 
   A move shows at once with a fifth argument, `{ optimistic: { status: "Open", title } }` or `{ optimistic: (fields) => ({ ...fields, status: "Done" }) }`. A widget says its height after each draw: `molten.resize(document.body.offsetHeight)`.
 
-  Which thing is open (a note, an order) belongs in the forge's address, so Back closes it, a reload keeps it and a link finds it: never only in a variable, and never in `location.hash` or `history`:
+  Which thing is open (a note, an order) belongs in the forge's address, never only in a variable, nor in `location.hash` or `history`:
 
   ```js
   if (me.at) show(me.at);                      // the id in the address when the page opened, "" for none
@@ -147,7 +147,7 @@ Writing a page:
 
   `molten.copy(text)` copies from a press and `molten.save({ name, data })` downloads a file: a page cannot do either itself. `molten.badge(n)` puts how many things wait for the viewer on the app's tile; say it from the widget, and 0 when none do. `molten.onPeople((now) => { me = now; draw(); })` hears when somebody joins or changes role. Anything else, such as a sort order, is `molten.keep(value)` and `await molten.kept()`. `molten.feedback.open({ about })`, from a press, opens the feedback box of every screen with what it is about.
 
-  `fields` has the record's fields and `created` and `updated` in milliseconds. A field that holds a person holds their id. Hide or disable what the viewer's role does not let them do, asking `molten.can`: its `code` is `not_allowed` when it is their role. Without an `id` it asks about a move that makes a record; a move on a record that is there is asked with that record and a real input, `{ record: "Chore", id: row.id, move: "finish", input: {} }`, or the answer is no.
+  `fields` has the record's fields and `created` and `updated` in milliseconds. A field that holds a person holds their id. Hide or disable what the viewer's role does not let them do, asking `molten.can`: its `code` is `not_allowed` when it is their role. For a move on a record that is there, ask with its id and a real input, `{ record: "Chore", id: row.id, move: "finish", input: {} }`, or the answer is no.
 
 A picture or a file in a record:
 
@@ -172,7 +172,7 @@ A picture or a file in a record:
 
 Having a model judge something:
 
-- A page asks a model a few typed questions about some text, without a chat, and writes down the answer with a plain move of the app, which the roles of the people looking are let make:
+- A page asks a model a few typed questions about some text, and writes down the answer with a plain move of the app, made with the role of whoever is looking:
 
   ```blood
   @temper.statement("permit role(participant) on Suggestion moves [add, judge]")     // and so for editor and admin
@@ -198,7 +198,7 @@ Having a model judge something:
   }
   ```
 
-  A question may also be `{ type: "choice", ask, options: { money: "A bill or a payment", home: "Repairs, the house" } }`, answered with an option's name, or `{ type: "score", ask, levels: ["None", "A few minutes", "An hour or more"] }`, answered with a level's number from 0. A question that got no answer has `{ not_answered: "why" }` and no `answer`, and `decide` rejects with `{ code, why }` when no model is connected. Neither is ever a no: write down that it is not known, show it so, and leave it to a person. Call it for every row the page lists.
+  A question may also be `{ type: "choice", ask, options: { money: "A bill or a payment", home: "Repairs, the house" } }`, answered with an option's name, or `{ type: "score", ask, levels: ["None", "A few minutes", "An hour or more"] }`, answered with a level's number from 0. A question that got no answer has `{ not_answered: "why" }` and no `answer`, and `decide` rejects with `{ code, why }` when no model is connected. Neither is ever a no: write down and show that it is not known. Call it for every row the page lists.
 
 One app building on another:
 
@@ -276,7 +276,7 @@ Something that happens by itself, at a time or again and again:
 
 An app that calls an outside service:
 
-- No key is ever written in a source, a page, a record or this chat. One given to you here you do not use. The app names its key and the one address it goes to, and an admin sets it under Manage, Secrets, where nothing reads it back. Put these above the automaton's statements:
+- No key is ever written in a source, a page, a record or this chat, and one given to you here you do not use. The app names its key and the one address it goes to, and an admin sets it under Manage, Secrets. Put these above the automaton's statements:
 
   ```blood
   @temper.secret("weather_key")
@@ -303,3 +303,20 @@ An app that calls an outside service:
   `got(mut self, summary: String, ctx: temper.Context)` takes what `extract` names from the JSON of the answer, and `lost(mut self, http_status: Option<i64>, ctx: temper.Context)` hears a refusal. Both start with `if !ctx.by_effect_answer() { fail "..." }`, and the policy lets the app itself make them: `permit itself on <Record> moves [got, lost]`. Give the record a status for "waiting", so the page can show it.
 - The address has to be on the public internet. Else `lost` runs, with "address_not_allowed" as `code` if it takes `code: Option<String>`. Only whoever runs the server can allow such an address (`molten outbound`), so tell the person that.
 - A call made before the key is set, or after you change `host`, fails (`lost`, with no status): tell the person to set it, and again after a change of address.
+
+An outside service that calls the app (a webhook):
+
+- The app declares the hook, and nothing else of it is open without a sign-in. The service signs with a secret that it shares with the app:
+
+  ```blood
+  @temper.secret("github_key")
+  @temper.module(name: "signed", source_hash: "builtin", form: Verifying)
+  @temper.ingress(name: "github", path: "/github", verifier: "signed", secrets: ["github_key"], params: { scheme: "github" }, event_id: header("X-GitHub-Delivery"))
+  @temper.ingress_route(ingress: "github", record: Issue, move: opened, when: [header("X-GitHub-Event", "issues"), body("/action", "opened")], id: header("X-GitHub-Delivery"), inputs: { title: body("/issue/title"), by: body("/issue/user/login") })
+  @temper.statement("permit role(admin) on automaton write_vault_key")
+  @temper.statement("permit hook on Issue moves [opened]")
+  ```
+
+  An `ingress_route` makes one move of the record `id` for the events that `when` fits. An input the event may lack is an `Option`.
+- `scheme` is `github`, `stripe` (`event_id: body("/id")`) or `standard` (Standard Webhooks, `event_id: header("webhook-id")`). For another HMAC-SHA256 of the body in a header, write `params: { header: "X-Signature", prefix: "sha256=" }`. The body has to be JSON.
+- An admin sets the key under Manage, Secrets, and copies the hook's address from there, and gives both to the service (at GitHub with content type `application/json`): tell the person so. Do not use `set_app_hook`, whose secret would stand in this chat. `inspect_app` with `part: "hooks"` has the address, and what came lately with why any was turned away.

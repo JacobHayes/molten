@@ -284,26 +284,32 @@ async function found(title, name) {
 function claimScreen(r) {
   return single("Set up Molten", "This link makes you the owner of this server. It works once. You can make others owners too, later.", form(async ({ name, title, tailscale }) => {
     // A link that was used still works for whoever used it: making the forge tells the two apart.
-    state.claiming = true;
+    state.arriving = true;
     try {
       const refusal = await sys.move("Install", "main", "claim", { setup_code: r.code }).then(() => null, (error) => error);
       await found(title, name).catch((error) => { throw refusal ?? error; });
       await ways.keep(tailscale);
     } finally {
-      state.claiming = false;
+      state.arriving = false;
     }
   }, nameField(), ways.box(), h("label", null, "Your first forge", h("input", { name: "title", required: true, maxlength: 60, value: "Home" })), h("button", { class: "primary" }, "Set up")));
 }
 
 function joinScreen(r) {
   return single("You are invited", "Say what the others should call you. No account is needed.", form(async ({ name, tailscale }) => {
-    await sys.move("Forge", r.forge, "join", { code: r.code, name }).catch((error) => {
-      // The node says what it found. Whoever holds a link needs to hear what to do about it.
-      if (error?.status === 404) throw { why: "This invite leads to a forge that is not there. Ask whoever sent it for a new link." };
-      throw { why: `${words(error)} It may have been used, taken back, or be older than a week. Ask whoever sent it for a new link.` };
-    });
-    await ways.keep(tailscale);
-    go(`#/f/${r.forge}`);
+    // The forge opens once their login is kept as well, and not as soon as they are in it.
+    state.arriving = true;
+    try {
+      await sys.move("Forge", r.forge, "join", { code: r.code, name }).catch((error) => {
+        // The node says what it found. Whoever holds a link needs to hear what to do about it.
+        if (error?.status === 404) throw { why: "This invite leads to a forge that is not there. Ask whoever sent it for a new link." };
+        throw { why: `${words(error)} It may have been used, taken back, or be older than a week. Ask whoever sent it for a new link.` };
+      });
+      await ways.keep(tailscale);
+      go(`#/f/${r.forge}`);
+    } finally {
+      state.arriving = false;
+    }
   }, nameField(), ways.box(), h("button", { class: "primary" }, "Join")));
 }
 
@@ -1983,9 +1989,9 @@ function strayed(r) {
 function render() {
   const r = route();
   // Whoever has a forge already is past setting up, and the link they came by leads home.
-  if (r.screen === "claim" && state.loaded && state.forges.length > 0 && !state.claiming) return go("#/");
+  if (r.screen === "claim" && state.loaded && state.forges.length > 0 && !state.arriving) return go("#/");
   if (r.screen === "claim") return entitle("Set up"), wear(lookOf(null)), show(null, claimScreen(r));
-  if (r.screen === "join" && state.loaded && !forgeOf(r.forge)) return entitle("You are invited"), wear(lookOf(null)), show(null, joinScreen(r));
+  if (r.screen === "join" && state.loaded && (state.arriving || !forgeOf(r.forge))) return entitle("You are invited"), wear(lookOf(null)), show(null, joinScreen(r));
   if (!state.loaded) return;
   if (r.screen === "join") return go(`#/f/${r.forge}`);
   const forge = currentForge(r);

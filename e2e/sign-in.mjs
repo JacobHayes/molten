@@ -169,6 +169,8 @@ try {
 
   // ---- Somebody invited
   const bo = await person(as("bo@example.test"));
+  // His login takes a while to be kept: he is not home before it is.
+  await bo.route("**/auth/tailscale", async (asked) => { await new Promise((done) => setTimeout(done, 1000)); await asked.continue(); });
   await bo.goto(await invite(desk, "participant"));
   await bo.getByLabel("Your name").fill("Bo");
   await bo.getByRole("checkbox").waitFor();

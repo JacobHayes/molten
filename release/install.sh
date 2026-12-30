@@ -2,7 +2,7 @@
 # Installs `molten`, one file that is a server, its commands and a machine:
 #
 #   curl -fsSL @REPOSITORY@/releases/latest/download/install.sh | sh
-#   curl -fsSL <a Molten>/apps/molten/ui/install.sh | sh -s -- machine join <a Molten> <code> --folder <path>
+#   curl -fsSL <a Molten>/apps/molten/ui/install.sh | sh -s -- machine join <a Molten> <code>
 #
 # It goes to ~/.local/bin/molten, or into $MOLTEN_BIN. Whatever follows `-s --` is then run with it. Nothing else on
 # this computer is changed, and nothing needs root.

@@ -1,32 +1,25 @@
-// What the machine's program decides by itself, without a node: which paths are a workspace's, how much of an
+// What the machine's program decides by itself, without a node: where a path leads, how much of an
 // output is kept, and what it takes for a code. The rest of it is checked end to end in `e2e.mjs`.
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { after, test } from "node:test";
-import { endOf, endOfKey, pace, plain, readCode, serviceFile, starting, startMachine, tellEvery, within } from "../../machine/molten-machine.mjs";
+import { endOf, endOfKey, pace, pathFrom, plain, readCode, serviceFile, starting, startMachine, tellEvery } from "../../machine/molten-machine.mjs";
 
 const dir = realpathSync(mkdtempSync(join(tmpdir(), "molten-machine-test-")));
 const folder = join(dir, "work");
-mkdirSync(join(folder, "sub"), { recursive: true });
-writeFileSync(join(dir, "secret"), "x");
-symlinkSync(dir, join(folder, "up"));
-symlinkSync(join(dir, "secret"), join(folder, "link"));
+mkdirSync(folder);
 after(() => rmSync(dir, { recursive: true, force: true }));
 
-test("a path of a workspace is inside its folder, whether the file is there yet or not", () => {
-  assert.equal(within(folder, "sub/new/file.txt"), join(folder, "sub/new/file.txt"));
-  assert.equal(within(folder, "."), folder);
-  assert.equal(within(folder, join(folder, "sub")), join(folder, "sub"));
-});
-
-test("a path that leaves the folder is refused: by dots, by its root, by a link", () => {
-  for (const path of ["../secret", "/etc/passwd", "sub/../../secret", "up/secret", "link", `${folder}-other/x`]) {
-    assert.throws(() => within(folder, path), `${path} is outside`);
-  }
+test("a path is a full one, one from the folder that a job starts in, or one from the home folder", () => {
+  assert.equal(pathFrom(folder, "sub/new.txt"), join(folder, "sub/new.txt"));
+  assert.equal(pathFrom(folder, "../beside"), join(dir, "beside"));
+  assert.equal(pathFrom(folder, "/etc/hosts"), "/etc/hosts");
+  assert.equal(pathFrom(folder, "~/x"), join(homedir(), "x"));
+  assert.equal(pathFrom(homedir(), ""), homedir(), "and where a job says none it starts at home");
 });
 
 test("the end of an output is kept whole characters, and says when something was left off", () => {
@@ -124,7 +117,7 @@ test("a key that Molten refuses leaves the machine kept, with what it needs, and
   const kept = join(dir, "kept");
   const file = join(kept, "h.json");
   mkdirSync(kept);
-  const config = { url: up.url, forge: "f", app: "machines", host: "h", key: good, title: "Box", folders: [{ path: folder, title: "work" }] };
+  const config = { url: up.url, forge: "f", app: "machines", host: "h", key: good, title: "Box" };
   writeFileSync(file, JSON.stringify(config));
   const start = (...args) => {
     const child = spawn(process.execPath, [program, ...args], { env: { ...process.env, MOLTEN_MACHINE_HOME: kept }, stdio: ["ignore", "pipe", "pipe"] });
@@ -157,7 +150,7 @@ test("a key is changed for the next one before it ends where Molten gives one, a
   const attempt = async (given, key = old) => {
     const up = await molten({ takes: new Set([old, next]), next: given });
     const lines = [], changed = [];
-    const config = { url: up.url, forge: "f", app: "machines", host: "h", key, folders: [{ path: folder, title: "work" }] };
+    const config = { url: up.url, forge: "f", app: "machines", host: "h", key };
     const machine = startMachine(config, { log: (line) => lines.push(line), renewed: (now, was) => changed.push([now.key, was]) });
     try {
       await seen("the machine joining", () => lines.some((line) => line.includes("joined")));

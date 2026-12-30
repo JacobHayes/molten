@@ -172,7 +172,7 @@ Molten's own automaton, `system/molten_system`.
 | Tender | `apps/automations/tender.mjs`. Does what comes due in a forge's automations as each one's owner, with nobody there: makes the move, or asks for the model run. [docs/automations.md](docs/automations.md) |
 | Apps | `apps/`. The templates that come with Molten: `agent` (the default agent, in the chat slot); `requests` (requests that wait for people and settle by a rule, [docs/requests.md](docs/requests.md)), `files` ([docs/files.md](docs/files.md)), `automations` ([docs/automations.md](docs/automations.md)) and `machines` ([docs/machines.md](docs/machines.md)); the starters `tasks` (a board), `notes` and `polls`, where editors put back a task that was taken off or a note that was deleted, and whoever asked opens a closed poll again; and the small demos `chores` (which editors reword and put back), `palette`, `lunch` (a poll that asks through Requests), `notify` (which calls an outside service with a key) and `triage` (a demo of decide). [docs/building-apps.md](docs/building-apps.md) says how one is put together |
 | Client | `client/`. An app for a computer or a phone with one list of the forges you are in, on every server you use. It shows each server's own shell. What a server sends can call nothing of the app's. Early: it is built from source and is in no release. [docs/client.md](docs/client.md) |
-| Machine program | `machine/`. One file that somebody starts on a computer to attach it to a forge through the Machines app. It dials out, offers folders as workspaces and takes up jobs. [docs/machines.md](docs/machines.md) |
+| Machine program | `machine/`. One file that somebody starts on a computer to attach it to a forge through the Machines app. It dials out and takes up jobs from those its owner shares it with. [docs/machines.md](docs/machines.md) |
 
 ### An app
 
@@ -350,9 +350,9 @@ one exact thing, yes or no, one of several, or words, settled by the first answe
 all of them, with a deadline if it has one. What waits for you is behind Inbox on the bar of every screen, answered in one tap. An app
 asks by sending Requests a move and hears the outcome as a move of its own ([docs/requests.md](docs/requests.md)).
 
-**Machines.** An admin installs the Machines app and attaches a computer: the page hands over one command, which
-fetches a small program from Molten and starts it there. Once an admin has admitted it, editors and admins run
-commands and read and write files in the folders it offers, and see what came back. What the agent asks waits on
+**Machines.** An admin installs the Machines app, and people attach their computers: the page hands over one command, which
+fetches a small program from Molten and starts it there. Whoever attached a computer runs commands on it and reads and
+writes files, and nobody else does until they share it, with people or the whole forge. What an agent asks waits on
 the page, and on the home screen, for a person's yes to exactly that command. A command runs as the user who
 started the program and reaches everything that user can. [docs/machines.md](docs/machines.md)
 

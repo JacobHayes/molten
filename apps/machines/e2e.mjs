@@ -3,13 +3,14 @@
 //
 //   An admin installs Machines from the catalog and attaches a machine: the shell asks, and the page shows a
 //   command once. The program is fetched from Molten itself and started with that command. It says what it runs
-//   on and waits; the admin admits it, and its folder is a workspace. An editor runs a command and sees what it
-//   wrote and how it ended, writes a file that is then on the disk, reads it back, is refused a path outside the
-//   folder, and stops a command that runs. An agent from outside asks for a command over MCP: nothing runs until a
+//   on and waits; whoever attached it admits it, runs a command in a folder and sees what it
+//   wrote and how it ended, writes a file that is then on the disk, reads it back, and stops a command that runs. An agent from outside asks for a command over MCP: nothing runs until a
 //   person says yes to exactly that command, and what is denied, here from the home screen, never runs. The agent
 //   cannot say yes itself. What it says a request is for is shown beside it, and a no can carry the person's words back.
 //   A yes that is given for good lets the agent run exactly that again without asking, until a person takes it back.
-//   Somebody who only watches sees the machines, and neither what ran on them nor a way to run or answer. The program stopped is a machine away, what
+//   An editor of the forge sees no machine until it is shared with them, then runs things on it, and has it no more once
+//   that is taken back. Somebody who only watches sees a machine of the whole forge, and neither what ran on it nor a way
+//   to run or answer. The program stopped is a machine away, what
 //   ran on it says at once that it was cut short, and started again it is live. A program that is killed without a
 //   word is found out by the first thing asked of it, what ran on it fails a few seconds later, and a new command
 //   brings it back. A machine whose program dies and stays gone with nobody looking is away when its time runs out,
@@ -44,7 +45,7 @@ async function until(what, look, ms = 20_000) {
 const scratch = mkdtempSync(join(tmpdir(), "molten-machine-"));
 const folder = join(scratch, "project");
 mkdirSync(folder);
-writeFileSync(join(scratch, "outside.txt"), "not the workspace's\n");
+writeFileSync(join(scratch, "beside.txt"), "beside the folder\n");
 const programs = [];
 /** The machine's program, as a person starts it. Answers with the process and what it has said so far. */
 function program(args, cwd = scratch) {
@@ -61,7 +62,8 @@ const app = (page) => page.frameLocator("main.stage iframe");
 const job = (page, what, status) => app(page).locator(`#jobs li[data-what=${JSON.stringify(what)}]${status ? `[data-status="${status}"]` : ""}`);
 async function run(page, kind, what, text, on) {
   const frame = app(page);
-  if (on) await frame.locator('#run [name="workspace"]').selectOption({ label: on });
+  if (on) await frame.locator('#run [name="machine"]').selectOption({ label: on });
+  await frame.locator('#run [name="folder"]').fill(folder);
   await frame.getByRole("button", { name: kind, exact: true }).click();
   await frame.locator('#run [name="what"]').fill(what);
   if (text !== undefined) await frame.getByLabel("What the file holds").fill(text);
@@ -78,15 +80,16 @@ try {
   await ada.locator(".person", { hasText: "Ada" }).waitFor();
   const forge = new URL(ada.url()).hash.split("/")[2];
   const name = "machines";
-  /** What the node has at a path of this app, as an admin of the forge reads it. */
-  const read = async (path) => (await fetch(`${stack.url.node}${atNode(forge, name)}/tdata/${path}`, { headers: { Authorization: `Bearer ${stack.token({ subject: "check", roles: ["admin"], tenant: forge })}` } })).json();
+  /** What the node has at a path of this app, as `reader` reads it: some admin of the forge, who sees machines and no jobs, and Ada once she is known. */
+  let reader = "check";
+  const read = async (path) => (await fetch(`${stack.url.node}${atNode(forge, name)}/tdata/${path}`, { headers: { Authorization: `Bearer ${stack.token({ subject: reader, roles: ["admin"], tenant: forge })}` } })).json();
 
   await open(ada, "manage", "apps");
   await ada.locator('[data-template="machines"]').getByRole("button", { name: "Install Machines" }).click();
   await ada.locator('[data-template="machines"][data-state="installed"]').waitFor();
   await open(ada);
   await ada.locator(`[data-app="${name}"]`).getByRole("link", { name: "Open" }).click();
-  await app(ada).getByText("No computer is attached to this forge yet.").waitFor();
+  await app(ada).getByText("No computer is here for you to use yet.").waitFor();
   assert.equal(await app(ada).locator("#run-panel").isVisible(), false, "with no machine there is nothing to run on");
   step("an admin installs Machines from the catalog, and it says that nothing is attached");
 
@@ -153,7 +156,7 @@ try {
   step("a command that was lost is made again by whoever attached the machine, and the lost one stops working");
 
   // ---- The program joins, and waits to be admitted
-  let box = program([programFile, "join", address, code, "--folder", folder, "--name", "buildbox-1"]);
+  let box = program([programFile, "join", address, code, "--name", "buildbox-1"]);
   const host = app(ada).locator('#hosts li[data-host="Build box"]');
   await app(ada).locator('#hosts li[data-host="Build box"][data-status="Joined"]').waitFor();
   await until("the command gone from the screen", async () => !(await app(ada).locator("#attached").isVisible()));
@@ -163,12 +166,12 @@ try {
   assert.ok(existsSync(join(scratch, "kept")), "the program keeps what it joined with once Molten has taken it");
   assert.equal(await takes(kept(code)), 200, "and its key is taken");
   assert.equal((await redeem(code)).status, 404, "a code gives its key once");
-  await host.locator('[data-workspace="project"]').waitFor();
+  assert.deepEqual((await read(`Host('${hostOf(code)}')`)).fields.people, [], "it is shared with nobody");
   assert.equal(await app(ada).locator("#run-panel").isVisible(), false, "a machine that is not admitted takes no command");
   await host.getByRole("button", { name: "Admit Build box" }).click();
   await app(ada).locator('#hosts li[data-host="Build box"][data-status="Live"]').waitFor();
   await app(ada).locator("#run-panel").waitFor();
-  step("the program says what it runs on and offers its folder, and an admin admits it");
+  step("the program says what it runs on and whoever attached it admits it");
 
   // ---- A person runs things directly
   await run(ada, "Command", "echo molten-$((6 * 7)) && pwd");
@@ -176,7 +179,7 @@ try {
   await first.waitFor();
   const out = await first.getByLabel("Output").textContent();
   assert.ok(out.includes("molten-42"), `the output came back: ${out}`);
-  assert.ok(out.includes(folder), "and the command ran in the workspace's folder");
+  assert.ok(out.includes(folder), "and the command started in the folder");
   assert.ok((await first.locator(".badge").textContent()).includes("Done"));
 
   // Several lines are a script, run as one.
@@ -204,11 +207,12 @@ try {
   const reading = app(ada).locator('#jobs li[data-status="Done"]', { has: app(ada).locator("code.what", { hasText: "read notes/today.md" }) });
   await reading.waitFor();
   assert.ok((await reading.getByLabel("Output").textContent()).includes("Ship machines."), "and reading it gives what it holds");
-  await run(ada, "Read a file", "../outside.txt");
-  const outside = job(ada, "../outside.txt", "Failed");
-  await outside.waitFor();
-  assert.ok(!(await outside.textContent()).includes("not the workspace's"), "a path outside the workspace's folder is not read");
-  step("a file is written and read back, and a path outside the folder is refused by the program");
+  // The folder is where a path is read from and no more than that.
+  await run(ada, "Read a file", "../beside.txt");
+  const next = job(ada, "../beside.txt", "Done");
+  await next.waitFor();
+  assert.ok((await next.getByLabel("Output").textContent()).includes("beside the folder"));
+  step("a file is written and read back, by a path from the folder or any other");
 
   await run(ada, "Command", "echo started; sleep 60");
   const long = job(ada, "echo started; sleep 60", "Running");
@@ -236,10 +240,10 @@ try {
   await app(ada).locator('#hosts li[data-host="Build box"][data-status="Live"]').waitFor();
   const seen = await agent("inspect_app", { app: name });
   assert.ok(seen.ok && seen.text.includes("exec"), "an agent sees the moves it may ask with");
-  const workspace = (await read("Workspace")).rows[0].id;
+  const at = { machine: hostOf(code), folder };
 
   const marker = join(folder, "made-by-agent");
-  const asked = await agent("use_app", { app: name, thing: "Job", move: "exec", id: "agent-touch", input: { workspace, command: "touch made-by-agent && echo done", reason: "Ada asked for a marker file." }, why: "Ada asked for a marker." });
+  const asked = await agent("use_app", { app: name, thing: "Job", move: "exec", id: "agent-touch", input: { ...at, command: "touch made-by-agent && echo done", reason: "Ada asked for a marker file." }, why: "Ada asked for a marker." });
   assert.ok(asked.ok, `the agent's request is taken: ${asked.text}`);
   const waiting = app(ada).locator('#waiting li[data-request="agent-touch"]');
   await waiting.waitFor();
@@ -258,7 +262,7 @@ try {
   assert.ok(existsSync(marker), "after the yes it ran");
   await waiting.waitFor({ state: "detached" });
 
-  const refused = await agent("use_app", { app: name, thing: "Job", move: "exec", id: "agent-rm", input: { workspace, command: "rm -rf notes" }, why: "Trying." });
+  const refused = await agent("use_app", { app: name, thing: "Job", move: "exec", id: "agent-rm", input: { ...at, command: "rm -rf notes" }, why: "Trying." });
   assert.ok(refused.ok);
   // The home screen has what waits, too: that is where a phone opens.
   await open(ada);
@@ -274,14 +278,15 @@ try {
   step("what an agent asks over MCP waits for a person's yes to exactly that command, the agent cannot answer itself, and a no means it never runs");
 
   // What the log holds can be searched by who answered, which is a field that may be empty.
-  const adaId = (await read("Job('agent-touch')")).fields.answered_by;
+  const adaId = (await read(`Host('${at.machine}')`)).fields.keeper;
+  reader = adaId;
   const found = await agent("inspect_app", { app: name, thing: "Job", find: adaId });
   assert.ok(found.ok && found.text.includes("agent-touch") && found.text.includes("agent-rm"), `an agent finds the jobs a person answered: ${found.text.slice(0, 200)}`);
 
   // ---- A yes that stands
   const counted = join(folder, "counted");
   const lines = () => (existsSync(counted) ? readFileSync(counted, "utf8").trim().split("\n").length : 0);
-  await agent("use_app", { app: name, thing: "Job", move: "exec", id: "agent-count", input: { workspace, command: "echo once >> counted", reason: "Counting the runs." }, why: "Counting." });
+  await agent("use_app", { app: name, thing: "Job", move: "exec", id: "agent-count", input: { ...at, command: "echo once >> counted", reason: "Counting the runs." }, why: "Counting." });
   await app(ada).locator('#waiting li[data-request="agent-count"]').getByRole("button", { name: /^Always allow/ }).click();
   await app(ada).locator('#jobs li[data-job="agent-count"][data-status="Done"][data-standing="true"]').waitFor();
   assert.equal(lines(), 1, "what was allowed for good ran");
@@ -290,7 +295,7 @@ try {
   await until("the second run of what was allowed for good", () => lines() === 2);
   assert.equal(await app(ada).locator("#waiting li").count(), 0, "and nothing waited for a yes");
   // The same asked anew, as an agent that knows nothing of the yes would ask it, does not wait either.
-  const askedAnew = await agent("use_app", { app: name, thing: "Job", move: "exec", id: "agent-count-anew", input: { workspace, command: "echo once >> counted", reason: "Counting again." }, why: "Counting." });
+  const askedAnew = await agent("use_app", { app: name, thing: "Job", move: "exec", id: "agent-count-anew", input: { ...at, command: "echo once >> counted", reason: "Counting again." }, why: "Counting." });
   assert.ok(askedAnew.ok, askedAnew.text);
   await until("the same command, asked anew, having run without a yes", () => lines() === 3);
   await app(ada).locator('#jobs li[data-job="agent-count-anew"][data-status="Done"][data-under="agent-count"]').waitFor();
@@ -299,7 +304,7 @@ try {
   await open(ada);
   await ada.locator(`[data-app="${name}"]`).getByRole("link", { name: "Open" }).click();
   assert.equal((await second("use_app", { app: name, thing: "Job", move: "again", id: "agent-count", why: "Trying." })).ok, false, "another agent cannot run what was allowed for good for this one");
-  const others = await second("use_app", { app: name, thing: "Job", move: "exec", id: "agent-count-second", input: { workspace, command: "echo once >> counted" }, why: "Counting too." });
+  const others = await second("use_app", { app: name, thing: "Job", move: "exec", id: "agent-count-second", input: { ...at, command: "echo once >> counted" }, why: "Counting too." });
   assert.ok(others.ok, others.text);
   const theirs = app(ada).locator('#waiting li[data-request="agent-count-second"]');
   await theirs.waitFor();
@@ -309,13 +314,13 @@ try {
   await app(ada).locator('#jobs li[data-job="agent-count-second"][data-status="Done"][data-standing="true"]').waitFor();
   assert.equal(lines(), 4);
   // Now each has its own, and each is let through by its own.
-  await second("use_app", { app: name, thing: "Job", move: "exec", id: "agent-count-second-anew", input: { workspace, command: "echo once >> counted" }, why: "Counting." });
+  await second("use_app", { app: name, thing: "Job", move: "exec", id: "agent-count-second-anew", input: { ...at, command: "echo once >> counted" }, why: "Counting." });
   await app(ada).locator('#jobs li[data-job="agent-count-second-anew"][data-status="Done"][data-under="agent-count-second"]').waitFor();
-  await agent("use_app", { app: name, thing: "Job", move: "exec", id: "agent-count-third", input: { workspace, command: "echo once >> counted" }, why: "Counting." });
+  await agent("use_app", { app: name, thing: "Job", move: "exec", id: "agent-count-third", input: { ...at, command: "echo once >> counted" }, why: "Counting." });
   await app(ada).locator('#jobs li[data-job="agent-count-third"][data-status="Done"][data-under="agent-count"]').waitFor();
   assert.equal(lines(), 6);
   // Anything else still waits: the yes was for exactly that command.
-  await agent("use_app", { app: name, thing: "Job", move: "exec", id: "agent-count-other", input: { workspace, command: "echo twice >> counted" }, why: "Counting otherwise." });
+  await agent("use_app", { app: name, thing: "Job", move: "exec", id: "agent-count-other", input: { ...at, command: "echo twice >> counted" }, why: "Counting otherwise." });
   await app(ada).locator('#waiting li[data-request="agent-count-other"]').getByRole("button", { name: "Deny", exact: true }).click();
   await app(ada).locator('#jobs li[data-job="agent-count-other"][data-status="Denied"]').waitFor();
   const notStanding = await agent("use_app", { app: name, thing: "Job", move: "again", id: "agent-touch", why: "Trying." });
@@ -326,7 +331,7 @@ try {
   await app(ada).locator('#jobs li[data-job="agent-count"][data-standing="false"]').waitFor();
   const tookBack = await agent("use_app", { app: name, thing: "Job", move: "again", id: "agent-count", why: "Trying." });
   assert.equal(tookBack.ok, false, "and a yes that stood is taken back by a person");
-  await agent("use_app", { app: name, thing: "Job", move: "exec", id: "agent-count-late", input: { workspace, command: "echo once >> counted" }, why: "Counting once the yes is gone." });
+  await agent("use_app", { app: name, thing: "Job", move: "exec", id: "agent-count-late", input: { ...at, command: "echo once >> counted" }, why: "Counting once the yes is gone." });
   await app(ada).locator('#waiting li[data-request="agent-count-late"]').waitFor();
   await sleep(1500);
   assert.equal(lines(), 6, "after which it does not run, asked either way");
@@ -335,7 +340,7 @@ try {
   step("a yes given for good lets the agent run exactly that again without asking, by asking it anew or with `again`, until a person takes it back");
 
   // A second press, meant for the request that was just answered, is no answer to the one that moved into its place.
-  for (const id of ["agent-twice-1", "agent-twice-2"]) await agent("use_app", { app: name, thing: "Job", move: "exec", id, input: { workspace, command: `echo ${id}` }, why: "Twice." });
+  for (const id of ["agent-twice-1", "agent-twice-2"]) await agent("use_app", { app: name, thing: "Job", move: "exec", id, input: { ...at, command: `echo ${id}` }, why: "Twice." });
   const twice = (id) => app(ada).locator(`#waiting li[data-request="${id}"]`);
   await twice("agent-twice-2").waitFor();
   const pressed = await twice("agent-twice-1").getByRole("button", { name: "Approve" }).boundingBox();
@@ -349,11 +354,11 @@ try {
   await job(ada, "echo agent-twice-2", "Denied").waitFor();
   step("a double press on one request does not answer the next");
 
-  // An agent can name a workspace that is not there, and is told so when it asks.
-  const nowhere = await agent("use_app", { app: name, thing: "Job", move: "exec", id: "agent-nowhere", input: { workspace: "no-such-workspace", command: "ls" }, why: "Guessing." });
-  assert.equal(nowhere.ok, false, "a request for a workspace that does not exist is refused");
+  // An agent can name a machine that is not there, and is told so when it asks.
+  const nowhere = await agent("use_app", { app: name, thing: "Job", move: "exec", id: "agent-nowhere", input: { machine: "no-such-machine", command: "ls" }, why: "Guessing." });
+  assert.equal(nowhere.ok, false, "a request for a machine that does not exist is refused");
   assert.equal(await app(ada).locator('#waiting li[data-request="agent-nowhere"]').count(), 0, "and nobody is asked for a yes to it");
-  step("a request that names no real workspace is refused at once");
+  step("a request that names no real machine is refused at once");
 
   // ---- Pictures of the whole page, for a person to look at
   await app(ada).locator('#jobs li[data-what="echo molten-$((6 * 7)) && pwd"] summary').first().click();
@@ -362,7 +367,7 @@ try {
   await run(ada, "Command", longCommand);
   await job(ada, longCommand, "Done").waitFor();
   await app(ada).locator(`#jobs li[data-what=${JSON.stringify(longCommand)}] summary`).click();
-  await agent("use_app", { app: name, thing: "Job", move: "exec", id: "agent-shot", input: { workspace, command: `npm test -- --watch=false --reporter=${"dot,".repeat(40)} && find . -name '*.log' -newer package.json -print` }, why: "For the picture." });
+  await agent("use_app", { app: name, thing: "Job", move: "exec", id: "agent-shot", input: { ...at, command: `npm test -- --watch=false --reporter=${"dot,".repeat(40)} && find . -name '*.log' -newer package.json -print` }, why: "For the picture." });
   await app(ada).locator('#waiting li[data-request="agent-shot"]').waitFor();
   const link = await invite(ada, "viewer");
   await open(ada);
@@ -394,13 +399,51 @@ try {
   // A no can say why, and the agent reads that on the job.
   const shot = app(ada).locator('#waiting li[data-request="agent-shot"]');
   await shot.getByRole("button", { name: /^Say no/ }).click();
-  await shot.getByLabel("Why not").fill("Run the tests in the other workspace.");
+  await shot.getByLabel("Why not").fill("Run the tests in the other folder.");
   await shot.getByLabel("Why not").press("Enter");
   await app(ada).locator('#jobs li[data-job="agent-shot"][data-status="Denied"]').waitFor();
   const told = await agent("inspect_app", { app: name, thing: "Job", id: "agent-shot" });
-  assert.ok(told.ok && JSON.parse(told.text).record.values.note === "Run the tests in the other workspace.", "a no with words reaches the agent");
+  assert.ok(told.ok && JSON.parse(told.text).record.values.note === "Run the tests in the other folder.", "a no with words reaches the agent");
   step("a no can carry the person's words back to the agent");
   step(`the page fits a desktop and a phone, light and dark (pictures in ${shots})`);
+
+  // ---- Sharing: a machine is Ada's alone until she says otherwise
+  const sharing = async (pick) => {
+    await app(ada).getByRole("button", { name: "Share Build box" }).click();
+    const form = app(ada).locator('form[data-share="Build box"]');
+    await pick(form);
+    return form;
+  };
+  const invited = await invite(ada, "editor");
+  const cy = await person();
+  await cy.goto(invited);
+  await cy.getByLabel("Your name").fill("Cy");
+  await cy.getByRole("button", { name: "Join" }).click();
+  await cy.locator(".person", { hasText: "Cy (you)" }).waitFor();
+  await cy.locator(`[data-app="${name}"]`).getByRole("link", { name: "Open" }).click();
+  await app(cy).getByText("No computer is here for you to use yet.").waitFor();
+  assert.equal(await app(cy).locator("#hosts li").count(), 0, "an editor sees no machine that is not shared with them");
+  const evaluate = async (page, what, arg) => (await (await page.locator("main.stage iframe").elementHandle()).contentFrame()).evaluate(what, arg);
+  const tries = (page) => evaluate(page, (input) => molten.move("Job", molten.newId(), "exec", { ...input, command: "id" }).then(() => "made", (e) => e.code), at);
+  assert.notEqual(await tries(cy), "made", "and asks nothing of one either");
+  await open(ada);
+  await ada.locator(`[data-app="${name}"]`).getByRole("link", { name: "Open" }).click();
+  await (await sharing((form) => form.getByLabel("Cy", { exact: true }).check())).getByRole("button", { name: "Save" }).click();
+  await app(cy).locator('#hosts li[data-host="Build box"][data-status="Live"]').waitFor();
+  assert.equal(await app(cy).getByRole("button", { name: "Share Build box" }).count(), 0, "whom it is shared with shares it no further");
+  assert.equal(await app(cy).locator("#jobs li").count(), 0, "or sees what Ada ran");
+  await run(cy, "Command", "echo from-cy");
+  await job(cy, "echo from-cy", "Done").waitFor();
+  await job(ada, "echo from-cy", "Done").waitFor();
+  await sharing((form) => form.screenshot({ path: join(shots, "machines-sharing.png") }));
+  await ada.screenshot({ path: join(shots, "machines-share.png"), fullPage: true });
+  await app(ada).locator('form[data-share="Build box"]').getByLabel("Cy", { exact: true }).uncheck();
+  await app(ada).locator('form[data-share="Build box"]').getByRole("button", { name: "Save" }).click();
+  await app(cy).locator("#hosts li").waitFor({ state: "detached" });
+  assert.notEqual(await tries(cy), "made", "somebody it is not shared with any more asks nothing of it");
+  await (await sharing((form) => form.getByLabel("Everybody in Workshop").check())).getByRole("button", { name: "Save" }).click();
+  await app(cy).locator('#hosts li[data-host="Build box"]').waitFor();
+  step("a machine is its owner's alone until they share it with people or the whole forge, and again once they stop");
 
   // ---- Somebody who only watches
   const bo = await person();
@@ -415,10 +458,8 @@ try {
   await bo.screenshot({ path: join(shots, "machines-viewer.png"), fullPage: true });
   assert.equal(await app(bo).locator("#run-panel").isVisible(), false, "a viewer has no way to run a command");
   assert.equal(await app(bo).locator("#attach").isVisible(), false, "or to attach a machine");
-  const direct = await (await bo.locator("main.stage iframe").elementHandle()).contentFrame();
-  const tried = await direct.evaluate((w) => molten.move("Job", molten.newId(), "exec", { workspace: w, command: "id" }).then(() => "made", (e) => e.code), workspace);
-  assert.equal(tried, "not_allowed", "and the node refuses a viewer who asks anyway");
-  step("a viewer sees the machines, nothing of what was run on them, and runs nothing");
+  assert.equal(await tries(bo), "not_allowed", "and the node refuses a viewer who asks anyway");
+  step("a viewer sees a machine of the whole forge, nothing of what was run on them, and runs nothing");
 
   // ---- One program for one machine
   const beside = program([programFile, "run"]);
@@ -428,9 +469,9 @@ try {
     const given = await molten.key.make({ name: "Machine: Build box", moves, code: true });
     await molten.move("Host", id, "renew", { key: given.id });
     return given;
-  }, { id: hostOf(code), moves: ["Host.join", "Host.beat", "Host.leave", "Workspace.offer", "Workspace.again", "Workspace.close", "Job.take", "Job.tail", "Job.finish", "Job.fault", "Job.vouch", "Job.rekey"] });
+  }, { id: hostOf(code), moves: ["Host.join", "Host.beat", "Host.leave", "Job.take", "Job.tail", "Job.finish", "Job.fault", "Job.vouch", "Job.rekey"] });
   const before = kept(code);
-  const handing = program([programFile, "join", address, `${swapped.code}.${hostOf(code)}`, "--folder", folder, "--name", "buildbox-1"]);
+  const handing = program([programFile, "join", address, `${swapped.code}.${hostOf(code)}`, "--name", "buildbox-1"]);
   assert.equal(await handing.ended, 0, `a join for a machine that is run here already hands over and ends: ${handing.said.text}`);
   assert.notEqual(kept(code), before, "with the new key kept");
   assert.equal(box.child.exitCode, null, "and the program that was there goes on");
@@ -476,11 +517,10 @@ try {
   await job(ada, "echo left behind; sleep 300", "Failed").waitFor({ timeout: 15_000 });
   step(`a machine whose program died without a word is away for everyone once it leaves what was asked of it lying, and what ran on it fails ${Math.round((Date.now() - wentAway) / 1000)} s later`);
 
-  // Whoever attached it gets a new command for it, with the folders it had, and the old key is good for nothing.
+  // Whoever attached it gets a new command for it, and the old key is good for nothing.
   const oldKey = kept(code);
   await host.getByRole("button", { name: "New command for Build box" }).click();
   const anew = parts(await shown(ada));
-  assert.ok((await shown(ada)).includes(`--folder ${folder}`), "a new command offers the folders the machine had");
   await until("the old key taken back", async () => (await takes(oldKey)) === 401);
   box = program([programFile, ...(await shown(ada)).split(" -- machine ")[1].split(" ")]);
   await app(ada).locator('#hosts li[data-host="Build box"][data-status="Live"]').waitFor();
@@ -493,20 +533,18 @@ try {
   // ---- A machine whose program dies and stays gone
   // This one is given twenty seconds to say it is there, where a machine gets 250 if nothing is said, so that its
   // time runs out while this check waits. Everything else about it is as it is for any machine.
-  const quickFolder = join(scratch, "quick");
-  mkdirSync(quickFolder);
   const PATIENCE = 20;
   const quick = await (await frameOf(ada)).evaluate(async ({ moves, patience }) => {
     const id = molten.newId().slice(0, 12);
     const given = await molten.key.make({ name: "Machine: Quick box", moves, code: true });
     await molten.move("Host", id, "attach", { title: "Quick box", key: given.id, patience });
     return { id, code: given.code, origin: given.origin };
-  }, { moves: ["Host.join", "Host.beat", "Host.leave", "Workspace.offer", "Workspace.again", "Workspace.close", "Job.take", "Job.tail", "Job.finish", "Job.fault", "Job.vouch", "Job.rekey"], patience: PATIENCE });
-  const quickBox = program([programFile, "join", quick.origin, `${quick.code}.${quick.id}`, "--folder", quickFolder]);
+  }, { moves: ["Host.join", "Host.beat", "Host.leave", "Job.take", "Job.tail", "Job.finish", "Job.fault", "Job.vouch", "Job.rekey"], patience: PATIENCE });
+  const quickBox = program([programFile, "join", quick.origin, `${quick.code}.${quick.id}`]);
   const quickHost = app(ada).locator('#hosts li[data-host="Quick box"]');
   await quickHost.getByRole("button", { name: "Admit Quick box" }).click();
   await app(ada).locator('#hosts li[data-host="Quick box"][data-status="Live"]').waitFor();
-  await run(ada, "Command", "echo on the quick one; sleep 300", undefined, "quick on Quick box");
+  await run(ada, "Command", "echo on the quick one; sleep 300", undefined, "Quick box");
   await job(ada, "echo on the quick one; sleep 300", "Running").waitFor();
   // It stays live for longer than its time while its program says it is there.
   await sleep((PATIENCE + 3) * 1000);
@@ -536,7 +574,7 @@ try {
   await until("its key being good for nothing any more", async () => (await takes(lastKey)) === 401);
   step("removing a machine ends its program and takes its key back");
 
-  for (const page of [ada, bo]) assert.deepEqual(page.failures, [], "no page threw");
+  for (const page of [ada, bo, cy]) assert.deepEqual(page.failures, [], "no page threw");
   console.log("\nMachines works end to end.");
 } catch (error) {
   console.error(`\nFAILED: ${error.message}\n  what was on the screens: ${await record(shots, error).catch(() => "no record")}`);

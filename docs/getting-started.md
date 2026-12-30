@@ -106,7 +106,7 @@ forge's own app from then on, and you or your agent can change anything about it
 | Polls | A quick question with bars that move as people pick | ask, pick, close their own | close and drop anybody's |
 | Automations | Have something happen at a time or on a schedule ([automations.md](automations.md)) | make and run their own | (an admin approves one that reaches the whole forge) |
 | Lunch | A demo of one app asking through another: where to eat, asked through Requests | start a poll | |
-| Machines | Attach a computer and run commands on it ([machines.md](machines.md)) | | editors and admins only |
+| Machines | Attach your computer and run commands on it ([machines.md](machines.md)): only you can, until you share it | attach their own, and use those shared with them | (an admin removes any) |
 
 There are three more, which are demos to read or build on more than things a household needs: **Notify**
 sends a note to phones through ntfy.sh, and does nothing until an admin sets its key under Manage, Secrets;

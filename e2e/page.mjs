@@ -473,7 +473,7 @@ try {
   writeFileSync(programFile, await fetched.text());
   const folder = join(scratch, "project");
   mkdirSync(folder);
-  programs.push(spawn(process.execPath, [programFile, "join", address, code, "--folder", folder, "--name", "buildbox-1"], { cwd: scratch, env: { ...process.env, MOLTEN_MACHINE_HOME: join(scratch, "kept") }, stdio: "ignore" }));
+  programs.push(spawn(process.execPath, [programFile, "join", address, code, "--name", "buildbox-1"], { cwd: scratch, env: { ...process.env, MOLTEN_MACHINE_HOME: join(scratch, "kept") }, stdio: "ignore" }));
   const host = machines.locator('#hosts li[data-host="Build box"]');
   await machines.locator('#hosts li[data-host="Build box"][data-status="Joined"]').waitFor({ timeout: 30_000 });
   await host.getByRole("button", { name: "Admit Build box" }).click();
@@ -482,6 +482,7 @@ try {
   const job = (what, status) => machines.locator(`#jobs li[data-what=${JSON.stringify(what)}][data-status="${status}"]`);
   async function run(kind, what, text) {
     await machines.getByRole("button", { name: kind, exact: true }).click();
+    await machines.locator('#run [name="folder"]').fill(folder);
     await machines.locator('#run [name="what"]').fill(what);
     if (text !== undefined) await machines.getByLabel("What the file holds").fill(text);
     await machines.locator("#run button.primary").click();
@@ -491,7 +492,7 @@ try {
   const COMMAND = "echo molten-$((6 * 7)) && ls notes";
   await run("Command", COMMAND);
   await job(COMMAND, "Done").waitFor();
-  const workspace = await stage(ada).locator("body").evaluate(() => molten.list("Workspace").then((rows) => rows[0].id));
+  const machine = await stage(ada).locator("body").evaluate(() => molten.list("Host").then((rows) => rows[0].id));
 
   // ---- An agent from outside, with a key for the apps that are here now
   await open(ada, "settings");
@@ -506,7 +507,7 @@ try {
   // The key is a real one, of a stack that is gone a moment later. It is covered all the same.
   await snap(ada, "outside-agent", { target: outside, mask: [outside.locator("[data-secret] input"), snippet] });
   // That agent asks for a command on the machine. Nothing runs until a person says yes to exactly that command.
-  const asked = await fetch(made.url, { method: "POST", headers: { ...made.headers, "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "use_app", arguments: { app: machinesApp, thing: "Job", move: "exec", id: "agent-tests", input: { workspace, command: "npm test -- --watch=false", reason: "To see that the tests pass before the fence plan goes in." }, why: "Ada asked me to run the tests." } } }) }).then((answer) => answer.json());
+  const asked = await fetch(made.url, { method: "POST", headers: { ...made.headers, "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "use_app", arguments: { app: machinesApp, thing: "Job", move: "exec", id: "agent-tests", input: { machine, command: "npm test -- --watch=false", reason: "To see that the tests pass before the fence plan goes in." }, why: "Ada asked me to run the tests." } } }) }).then((answer) => answer.json());
   if (!asked.result || asked.result.isError) throw new Error(`the agent's request was not taken: ${JSON.stringify(asked).slice(0, 300)}`);
   await goApp(ada, machinesApp, '#waiting li[data-request="agent-tests"]');
 
@@ -619,8 +620,8 @@ try {
       await app.locator('#hosts li[data-host="Build box"][data-status="Live"]').waitFor();
       await app.locator('#waiting li[data-request="agent-tests"]').waitFor();
       await app.locator(`#jobs li[data-what=${JSON.stringify(COMMAND)}] summary`).click();
-      // What the program says of the computer it runs on, and where its folder is there, is this machine's own.
-    }, (app) => [app.locator("#hosts li[data-host] small", { hasText: "runs as" }), app.locator("#hosts .folders code")]],
+      // What the program says of the computer it runs on, and where it starts there, is this machine's own.
+    }, (app) => [app.locator("#hosts li[data-host] small", { hasText: "runs as" }), app.locator('#run [name="folder"]')]],
     triage: ["triage", async (app) => { await app.locator('li[data-note][data-place="yes"]').first().waitFor(); }],
     tasks: ["tasks", async (app) => { await app.locator('[data-task="Order the paint"]').waitFor(); }],
     notes: ["notes", async (app) => {
@@ -935,9 +936,9 @@ ${single("files-upload", "A file of two megabytes on its way from the browser's 
 ${single("files-deleted", "Deleted: a file that was deleted is kept for thirty days, and its row says how many are left. An editor or an admin can delete it for good before that.")}
 
 <h2 id="machines">Machines</h2>
-<p>A computer is attached to a forge by running Molten's program on it with a command that the page shows once. An admin admits it, and its folder is then a workspace to run commands and read and write files in. What an agent requests to run waits for a person's yes to exactly that command.</p>
+<p>A computer is attached to a forge by running Molten's program on it with a command that the page shows once. Whoever attached it admits it, and is the only one who can use it until they share it. What an agent requests to run waits for a person's yes to exactly that command.</p>
 ${single("machine-command", "Attaching a machine: the page shows the command to run on it. The command holds a short code that the program trades for its key once, within ten minutes. It is covered here all the same.")}
-${app("machines", "Machines with one computer attached and live: a command an agent asked for waits for a yes or a no, and the log shows a command Ada ran with what it wrote. The line about the computer and the path of its folder are covered.")}
+${app("machines", "Machines with one computer attached and live: a command an agent asked for waits for a yes or a no, and the log shows a command Ada ran with what it wrote. The line about the computer is covered.")}
 
 <h2 id="automations">Automations</h2>
 <p>An automation has the agent do something, or makes one move in an app, at a time or on a schedule, as whoever set it up.</p>

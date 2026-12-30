@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// molten-machine: attaches this computer to a Molten forge, so that its people and their agent can run commands
-// and read and write files in the folders you name.
+// molten-machine: attaches this computer to a Molten forge, so that you and your agents can run commands and read and
+// write files on it from there, and whoever you share it with.
 //
-//   node molten-machine.mjs join <address> <code> [--folder <path>]... [--name <name>] [--service]
+//   node molten-machine.mjs join <address> <code> [--name <name>] [--service]
 //   node molten-machine.mjs run            every machine that was joined from here before
 //   node molten-machine.mjs service        keep `run` going as a service of this user, also after a restart
 //   node molten-machine.mjs service off    take that service away again
@@ -19,35 +19,37 @@
 // One program at a time works for a machine. Where the service is installed, `join` gives it the new key and ends.
 // Where another `run` or `join` is at it, that one goes on with the new key. `service` takes over from either.
 //
-// What it does: it dials out to Molten and never listens. It says what this computer is, offers each folder as a
-// workspace, and waits for an admin of the forge to admit it. Then it takes up jobs: a shell command in a
-// workspace's folder, a text file read, a text file written. It sends back the end of what a command wrote and
-// how it ended.
+// What it does: it dials out to Molten and never listens. It says what this computer is, and waits for whoever attached
+// it to admit it. Then it takes up jobs: a shell command, a text file read, a text file written. It sends back the end of
+// what a command wrote and how it ended.
 //
-// What a command can reach: EVERYTHING THIS USER CAN. A command runs in a shell as the user who started this
-// program, with their files, keys and network. A workspace's folder is where a command starts, not a fence. Reading
-// and writing files by path is held to the workspace's folder. Start it as a user, or in a container, that has
-// only what you would hand over.
+// Who it works for: whoever attached it, and whom they share it with in the Machines app. The app holds to that, and
+// this program looks again at who asked and who said yes before it does anything. Both have it from Molten, so attaching a
+// computer is trusting that Molten, and whoever runs it, with this user's account.
+//
+// What a job can reach: EVERYTHING THIS USER CAN. A command runs in a shell as the user who started this program, with
+// their files, keys and network, and a file is read or written as that user. The folder of a job is where it starts and
+// limits nothing. Start the program as a user, or in a container, that has only what you would hand over.
 //
 // One file, no packages, Node 20 or newer.
 import { execFileSync, spawn } from "node:child_process";
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { constants, homedir, hostname, release, userInfo } from "node:os";
-import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
+import { basename, dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
-export const VERSION = "0.6";
+export const VERSION = "0.7";
 /**
  * The number of the way a machine and the Machines app talk: the code and what it is traded for, the moves below with
  * their inputs, and what this program sends when. It goes up when a program of the old number would not work any more.
  * Whatever is a machine in place of this program keeps to it, and passes `e2e/machine-run.mjs`.
  */
-export const PROTOCOL = 2;
+export const PROTOCOL = 3;
 /** How much of a command's output, or of a file, goes back: the automaton keeps records small. */
 const KEEP_BYTES = 8000;
 /** The moves a machine's key is for. The Machines page asks for a key that is held to these. */
-export const MOVES = ["Host.join", "Host.beat", "Host.leave", "Workspace.offer", "Workspace.again", "Workspace.close", "Job.take", "Job.tail", "Job.finish", "Job.fault", "Job.vouch", "Job.rekey"];
+export const MOVES = ["Host.join", "Host.beat", "Host.leave", "Job.take", "Job.tail", "Job.finish", "Job.fault", "Job.vouch", "Job.rekey"];
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const home = () => process.env.MOLTEN_MACHINE_HOME ?? join(homedir(), ".config", "molten-machine");
@@ -104,17 +106,8 @@ function startOf(buffer, bytes = KEEP_BYTES) {
   return { text: buffer.subarray(0, to).toString("utf8"), cut: true };
 }
 
-/** Where a path of a workspace is on this computer, or a refusal if it is outside the workspace's folder. */
-export function within(folder, path) {
-  const root = realpathSync(folder);
-  const full = isAbsolute(path) ? resolve(path) : resolve(root, path);
-  // The nearest part of the path that is there says where links lead.
-  let there = full;
-  while (!existsSync(there)) there = dirname(there);
-  const real = join(realpathSync(there), full.slice(there.length));
-  if (real !== root && !real.startsWith(root + sep)) throw new Error("That path is outside the workspace's folder.");
-  return real;
-}
+/** A path as somebody says it: a full one, one from `~`, or one from the folder that a job starts in. */
+export const pathFrom = (folder, path) => resolve(folder, path === "~" || path.startsWith("~/") ? join(homedir(), path.slice(1)) : path);
 
 const system = () => ({ linux: "Linux", darwin: "macOS", win32: "Windows" }[process.platform] ?? process.platform);
 /** What people call the system's version. On macOS the kernel's own number is another one. */
@@ -136,8 +129,7 @@ export const tellEvery = (told) => (told < 60 ? 2000 : told < 200 ? 10_000 : 30_
 class Ended extends Error {}
 
 /**
- * One attached machine at work until `stop()`. `config` is `{ url, forge, app, host, key, folders: [{ path, title }],
- * name?, timeout? }`. `log` hears what happens, a line at a time, `refused` that Molten does not take the key any more,
+ * One attached machine at work until `stop()`. `config` is `{ url, forge, app, host, key, name?, timeout? }`. `log` hears what happens, a line at a time, `refused` that Molten does not take the key any more,
  * `removed` that the forge has no such machine any more, and `renewed` the key that this one had before.
  */
 export function startMachine(config, { log = (line) => console.log(`${stamp()} ${line}`), joined = () => {}, refused = () => {}, removed = () => {}, renewed = () => {} } = {}) {
@@ -145,7 +137,6 @@ export function startMachine(config, { log = (line) => console.log(`${stamp()} $
   const base = `${config.url.replace(/\/+$/, "")}/api/tenants/${config.forge}/automatons/${config.app}`;
   const stopping = new AbortController();
   const running = new Map(); // job id -> { child, stopped }
-  const workspaces = new Map(); // workspace id -> folder
   let status = null;
   let ended = null;
   const done = new Promise((r) => { ended = r; });
@@ -213,10 +204,13 @@ export function startMachine(config, { log = (line) => console.log(`${stamp()} $
     }
   }
 
-  // ---- Saying what this computer is, and which folders it offers
+  // ---- Saying what this computer is, and hearing who may use it
 
-  let programKey; // what the node calls the agent of this key: what this machine's folders and jobs are held to
-  const workspaceId = (path) => createHash("sha256").update(`${config.host}\n${path}`).digest("hex").slice(0, 32);
+  let programKey; // what the node calls the agent of this key: what this machine's jobs are held to
+  let shared = null; // who may use it, as its record has it: { keeper, people, everyone }
+  const worksFor = (who) => shared !== null && (who === shared.keeper || shared.everyone || shared.people.includes(who));
+  /** Why this computer does not do what was asked, by who asked and who said yes, or null where it does. */
+  const refusal = (f) => ([f.requester, ...(f.answered_by ? [f.answered_by] : [])].every(worksFor) ? null : "This machine is not shared with whoever asked for this, or said yes to it.");
 
   async function join() {
     for (let wait = 1000; !stopping.signal.aborted; wait = Math.min(wait * 2, 60_000)) {
@@ -233,25 +227,6 @@ export function startMachine(config, { log = (line) => console.log(`${stamp()} $
       await sleep(wait);
     }
     return null;
-  }
-
-  async function offerFolders() {
-    const have = new Map((await every("Workspace")).filter((w) => w.fields.host === config.host).map((w) => [w.id, w]));
-    for (const folder of config.folders) {
-      const id = workspaceId(folder.path);
-      const was = have.get(id);
-      have.delete(id);
-      const said = !was ? await move("Workspace", id, "offer", { host: config.host, title: folder.title, path: folder.path })
-        : was.fields.status === "Closed" || was.fields.program_key !== programKey ? await move("Workspace", id, "again", { host: config.host }) : { ok: true };
-      if (said.ok) workspaces.set(id, folder.path);
-      else log(`${config.title}: ${folder.path} was not offered (${said.why}).`);
-    }
-    // A folder this program was not started with this time is no longer offered.
-    for (const [id, was] of have) if (was.fields.status === "Open") {
-      // One that was offered with the key before this one is this one's to close once it has been offered with it.
-      if (was.fields.program_key !== programKey) await move("Workspace", id, "again", { host: config.host });
-      await move("Workspace", id, "close");
-    }
   }
 
   // ---- The key's end
@@ -283,7 +258,7 @@ export function startMachine(config, { log = (line) => console.log(`${stamp()} $
 
   /** Hold a job to the key that this machine has now, where it was asked while it had another. */
   const mine = async (row) => {
-    if (row.fields.program_key !== programKey) await move("Job", row.id, "rekey", { workspace: row.fields.workspace });
+    if (row.fields.program_key !== programKey) await move("Job", row.id, "rekey", { machine: config.host });
   };
 
   function end(job) {
@@ -337,14 +312,26 @@ export function startMachine(config, { log = (line) => console.log(`${stamp()} $
   }
 
   async function work(row) {
-    const { workspace, kind, what, text } = row.fields;
-    const folder = workspaces.get(workspace);
+    const { kind, what, text } = row.fields;
     await mine(row);
-    const took = await move("Job", row.id, "take", { quiet });
-    // Somebody took it back, or it ran out of time, between the reading and the taking.
-    if (!took.ok) return;
+    let why = refusal(row.fields);
+    if (why) {
+      // It may have been shared a moment ago, which this program has not heard yet.
+      const now = await call("GET", `tdata/Host('${encodeURIComponent(config.host)}')`);
+      if (now.ok) shared = now.body.fields;
+      why = refusal(row.fields);
+    }
+    if (why) {
+      log(`${config.title}: not done, since it is not shared with whoever asked: ${what}`);
+      return void await move("Job", row.id, "fault", { why });
+    }
+    const took = await move("Job", row.id, "take", { machine: config.host, quiet });
+    // Somebody took it back, or it ran out of time, between the reading and the taking. Or the Machines app does not let it
+    // run any more, which the job says then.
+    if (!took.ok) return void await move("Job", row.id, "fault", { why: took.why.slice(0, 400) });
     try {
-      if (!existsSync(folder) || !statSync(folder).isDirectory()) throw new Error("The workspace's folder is not there on the machine.");
+      const folder = pathFrom(homedir(), row.fields.folder);
+      if (!existsSync(folder) || !statSync(folder).isDirectory()) throw new Error(`There is no folder ${folder} on this computer.`.slice(0, 400));
       if (kind === "Exec") {
         log(`${config.title}: runs in ${folder}: ${what}`);
         const { halted, ...ran } = await exec(row.id, folder, what);
@@ -356,19 +343,19 @@ export function startMachine(config, { log = (line) => console.log(`${stamp()} $
           await move("Job", row.id, "fault", { why: halted });
         } else await move("Job", row.id, "finish", ran);
       } else if (kind === "Read") {
-        const file = within(folder, what);
+        const file = pathFrom(folder, what);
         if (existsSync(file) && statSync(file).isDirectory()) throw new Error("That is a folder, not a file. A command such as ls shows what is in it.");
-        if (!existsSync(file) || !statSync(file).isFile()) throw new Error("There is no such file in the workspace.");
+        if (!existsSync(file) || !statSync(file).isFile()) throw new Error("There is no such file.");
         const bytes = readFileSync(file);
         if (bytes.subarray(0, 8000).includes(0)) throw new Error("That file is not text.");
         const kept = startOf(bytes);
         log(`${config.title}: read ${file}`);
         await move("Job", row.id, "finish", { exit: 0, output: kept.text, cut: kept.cut });
       } else {
-        const file = within(folder, what);
+        const file = pathFrom(folder, what);
         if (existsSync(file) && statSync(file).isDirectory()) throw new Error("That is a folder, not a file. Name a file in it.");
         mkdirSync(dirname(file), { recursive: true });
-        writeFileSync(within(folder, what), text);
+        writeFileSync(file, text);
         log(`${config.title}: wrote ${file}`);
         await move("Job", row.id, "finish", { exit: 0, output: `Wrote ${Buffer.byteLength(text)} bytes to ${file}`, cut: false });
       }
@@ -389,7 +376,7 @@ export function startMachine(config, { log = (line) => console.log(`${stamp()} $
   const standing = new Map(); // what was asked -> the job whose yes to it stands
   const standingRows = new Map(); // that job -> what it says
   const vouched = new Set(); // the requests that were passed on once
-  const same = (f) => JSON.stringify([f.requester, f.agent, f.workspace, f.kind, f.what, f.text]);
+  const same = (f) => JSON.stringify([f.requester, f.agent, f.machine, f.folder, f.kind, f.what, f.text]);
   async function jobs(rows) {
     for (const row of rows) {
       if (!row.fields) continue;
@@ -397,8 +384,9 @@ export function startMachine(config, { log = (line) => console.log(`${stamp()} $
       else if (standing.get(same(row.fields)) === row.id) standing.delete(same(row.fields));
     }
     for (const row of rows) {
-      const { status: at, workspace, stopping: asked } = row.fields ?? {};
-      if (at === "Waiting" && workspaces.has(workspace) && status === "Live" && !leaving && !vouched.has(row.id)) {
+      const { status: at, machine, stopping: asked } = row.fields ?? {};
+      if (machine !== config.host) continue;
+      if (at === "Waiting" && status === "Live" && !leaving && !vouched.has(row.id)) {
         const yes = standing.get(same(row.fields));
         if (yes && yes !== row.id) {
           vouched.add(row.id);
@@ -409,11 +397,11 @@ export function startMachine(config, { log = (line) => console.log(`${stamp()} $
       if (at === "Running" && asked && running.has(row.id)) end(running.get(row.id));
       // A job of this machine that is called running and that this program never took was left by a run of the
       // program that ended without a word. Nobody is at it any more, and whoever watches is told at once.
-      if (at === "Running" && workspaces.has(workspace) && !taken.has(row.id)) {
+      if (at === "Running" && !taken.has(row.id)) {
         taken.add(row.id);
         mine(row).then(() => move("Job", row.id, "fault", { why: "The machine's program was restarted while this ran." })).catch(() => {});
       }
-      if (at !== "Queued" || !workspaces.has(workspace) || status !== "Live" || leaving || atWork.has(row.id)) continue;
+      if (at !== "Queued" || status !== "Live" || leaving || atWork.has(row.id)) continue;
       taken.add(row.id);
       atWork.add(row.id);
       // Each job runs beside the others, so a long one holds nothing up. One that was allowed for good may come
@@ -459,25 +447,24 @@ export function startMachine(config, { log = (line) => console.log(`${stamp()} $
       if (host === null) return;
       status = host.status;
       programKey = host.program_key;
+      shared = host;
       const { beat: between, quiet: mayBeQuiet } = pace(host.patience);
       quiet = mayBeQuiet;
       keepAlive = quiet >= 90 ? 30_000 : quiet * 250;
       // It goes by the name it was given in the forge, and is kept on this computer once Molten has taken it.
       config.title = host.title;
       joined(config);
-      await offerFolders();
-      log(`${config.title}: joined ${config.url} as ${about(config.name).name}, offering ${config.folders.map((f) => f.path).join(", ")}`);
-      if (status === "Joined") log(`${config.title}: waiting for an admin of the forge to admit this machine, in the Machines app.`);
+      log(`${config.title}: joined ${config.url} as ${about(config.name).name}`);
+      if (status === "Joined") log(`${config.title}: waiting to be admitted by whoever attached it, in the Machines app.`);
       follow("Host", async (rows) => {
         const mine = rows.find((r) => r.id === config.host);
         if (!mine?.fields) return;
         const was = status;
         status = mine.fields.status;
+        shared = mine.fields;
         if (status === "Gone") {
           // What ran when the machine was removed is said to have been cut short, while the key still says anything.
           await halt("The machine was removed while this ran.");
-          // Its folders are no workspaces any more, so that nobody asks for something in them that never runs.
-          for (const id of workspaces.keys()) await move("Workspace", id, "close").catch(() => {});
           removed(config);
           return finish("This machine was removed from the forge.");
         }
@@ -553,7 +540,7 @@ export function serviceFile({ platform = process.platform, node = process.execPa
     const said = (text) => `"${text.replaceAll("\\", "\\\\").replaceAll('"', '\\"').replaceAll("%", "%%")}"`;
     return {
       path: join(homedir(), ".config/systemd/user", `${name}.service`),
-      text: `[Unit]\nDescription=molten-machine: this computer's folders for a Molten forge\nAfter=network-online.target\n\n[Service]\nExecStart=${args.map((a) => said(a).replaceAll("$", "$$$$")).join(" ")}\nRestart=always\nRestartSec=10\nEnvironment=${said(`PATH=${path}`)}\n${kept ? `Environment=${said(`MOLTEN_MACHINE_HOME=${kept}`)}\n` : ""}\n[Install]\nWantedBy=default.target\n`,
+      text: `[Unit]\nDescription=molten-machine: this computer as a machine of a Molten forge\nAfter=network-online.target\n\n[Service]\nExecStart=${args.map((a) => said(a).replaceAll("$", "$$$$")).join(" ")}\nRestart=always\nRestartSec=10\nEnvironment=${said(`PATH=${path}`)}\n${kept ? `Environment=${said(`MOLTEN_MACHINE_HOME=${kept}`)}\n` : ""}\n[Install]\nWantedBy=default.target\n`,
     };
   }
   if (platform === "darwin") {
@@ -704,10 +691,9 @@ async function endOthers() {
 }
 
 function options(args) {
-  const out = { rest: [], folders: [] };
+  const out = { rest: [] };
   for (let i = 0; i < args.length; i++) {
-    if (args[i] === "--folder") out.folders.push(args[++i]);
-    else if (args[i] === "--service") out.service = true;
+    if (args[i] === "--service") out.service = true;
     else if (args[i] === "--name") out.name = args[++i];
     else if (args[i] === "--timeout") out.timeout = Number(args[++i]);
     else out.rest.push(args[i]);
@@ -717,16 +703,16 @@ function options(args) {
 
 const usage = (us = part?.words ?? "node molten-machine.mjs") => `molten-machine ${VERSION}: attach this computer to a Molten forge.
 
-  ${us} join <address> <code> [--folder <path>]... [--name <name>] [--timeout <seconds>] [--service]
+  ${us} join <address> <code> [--name <name>] [--timeout <seconds>] [--service]
   ${us} run
   ${us} service [off]
   ${us} list
   ${us} forget <id>
 
-The address and the code come from the Machines app ("Attach a machine"). Without --folder the folder you are in
-is offered. \`service\` keeps \`run\` going as a service of this user, so the machine comes back after a restart, and
---service does that at once. Where the service is installed already, \`join\` gives it the new key. A command runs as ${userInfo().username} and can reach everything that user can: a folder is where it
-starts, not a fence.`;
+The address and the code come from the Machines app ("Attach a machine"). \`service\` keeps \`run\` going as a service of this user, so the machine comes back after a restart, and
+--service does that at once. Where the service is installed already, \`join\` gives it the new key. Only you
+can use this computer from there until you share it in that app. What runs here runs as ${userInfo().username} and can
+reach everything that user can.`;
 
 /** What a person asks of this program. `as` is given where it is part of another one: `part` above. */
 export async function main(args, as = null) {
@@ -736,18 +722,12 @@ export async function main(args, as = null) {
   if (command === "join") {
     const [url, code] = said.rest;
     if (!url || !code) throw new Error(usage());
-    const folders = (said.folders.length > 0 ? said.folders : [process.cwd()]).map((path) => {
-      // A folder that is named from the home folder, where the shell was kept from saying which that is.
-      const full = resolve(path === "~" || path.startsWith("~/") ? join(homedir(), path.slice(1)) : path);
-      if (!existsSync(full) || !statSync(full).isDirectory()) throw new Error(`${full} is not a folder.`);
-      return { path: realpathSync(full), title: basename(full) || full };
-    });
     let address;
     try { address = new URL(url).origin; } catch { throw new Error(`${url} is not an address. It starts with http:// or https://, as in the command from the Machines app.`); }
     if (!/^https?:/.test(url)) throw new Error(`${url} is not an address. It starts with http:// or https://, as in the command from the Machines app.`);
     const { code: once, host } = readCode(code);
     // A code is good once, so the key it gives is kept the moment it is given.
-    const config = { url: address, host, ...(await redeem(address, once)), folders, ...(said.name ? { name: said.name } : {}), ...(said.timeout > 0 ? { timeout: said.timeout } : {}) };
+    const config = { url: address, host, ...(await redeem(address, once)), ...(said.name ? { name: said.name } : {}), ...(said.timeout > 0 ? { timeout: said.timeout } : {}) };
     // The service works for every machine that is kept here, so it takes this one as well, and nothing runs twice.
     if (said.service || serviced()) {
       save(config);
@@ -774,7 +754,7 @@ export async function main(args, as = null) {
   }
   if (command === "service") return service(said.rest[0] === "off");
   if (command === "list") {
-    for (const c of saved()) console.log(`${c.host}  ${c.title ?? "not joined yet"}  ${c.url}  ${c.folders.map((f) => f.path).join(", ")}${c.needs ? `\n  ${c.needs}` : ""}`);
+    for (const c of saved()) console.log(`${c.host}  ${c.title ?? "not joined yet"}  ${c.url}${c.needs ? `\n  ${c.needs}` : ""}`);
     return;
   }
   if (command === "forget") {
@@ -796,7 +776,7 @@ async function taken(config, who) {
     if (!now) throw new Error("This machine was removed from the forge. Attach it again from the Machines app.");
     if (now.needs) throw new Error(now.needs);
     if (now.title) {
-      console.log(`\n${now.title}: joined ${now.url}. ${who} now runs it with this key: there is nothing to keep open here.\nIf it is new to the forge, an admin admits it in the Machines app.`);
+      console.log(`\n${now.title}: joined ${now.url}. ${who} now runs it with this key: there is nothing to keep open here.\nIf it is new to the forge, you admit it in the Machines app.`);
       return true;
     }
     if (who !== "The service" && !hold(config.host)) return false;

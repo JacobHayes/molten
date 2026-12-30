@@ -36,8 +36,10 @@
   .reason::before { content: "\201C"; }
   .reason::after { content: "\201D"; }
   .job .row { flex-wrap: wrap; }
-  .folders { list-style: none; margin: var(--space-1) 0 0; padding: 0; display: grid; gap: 2px; }
-  .folders li { display: flex; flex-wrap: wrap; gap: 0 var(--space-2); align-items: baseline; }
+  .sharing { display: grid; gap: var(--space-3); width: 100%; border-top: var(--border-width) solid var(--color-border); padding-top: var(--space-3); }
+  .sharing .people { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); }
+  .sharing .people label { display: flex; align-items: center; gap: var(--space-2); font: inherit; letter-spacing: normal; text-transform: none; color: inherit; }
+  .sharing .people input { width: auto; }
   .job > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: var(--space-2); min-width: 0; padding: var(--space-2) 0; }
   .job > summary::-webkit-details-marker { display: none; }
   .job > summary .what { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -59,7 +61,7 @@
   .moves code { overflow-wrap: anywhere; }
   #attach .grow { flex-basis: 220px; }
   #attach .row { align-items: end; }
-  #attach input[name="folder"] { font-family: var(--font-mono); }
+  form.run input[name="folder"] { font-family: var(--font-mono); }
   /* Where there is no keyboard there is no Shift and Enter to speak of. */
   @media (pointer: coarse) { .keys { display: none; } }
   @media (max-width: 560px) {
@@ -86,7 +88,9 @@
     <h3 class="label">Run</h3>
     <form class="run" id="run">
       <div class="row">
-        <label class="grow">Workspace<select name="workspace" required></select></label>
+        <label class="grow">Machine<select name="machine" required></select></label>
+        <label class="grow">Start in<input name="folder" list="folders" maxlength="400" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="~"></label>
+        <datalist id="folders"></datalist>
         <div class="segments" role="group" aria-label="What to do">
           <button type="button" data-kind="exec" aria-pressed="true">Command</button>
           <button type="button" data-kind="read" aria-pressed="false">Read a file</button>
@@ -104,13 +108,12 @@
     <h3 class="label">Machines</h3>
     <div class="stack">
       <ul class="rows" id="hosts"></ul>
-      <p class="quiet" id="no-hosts" hidden>No computer is attached to this forge yet.</p>
-      <p class="quiet" id="attach-how" hidden>Attaching one gives you a command to run on that computer. It starts a small program there that calls out to Molten, so the computer needs no open port, and nothing runs on it until you have admitted it here.</p>
-      <p class="quiet" id="request-admin" hidden>An admin of the forge attaches one, and admits it once its program has started.</p>
+      <p class="quiet" id="no-hosts" hidden>No computer is here for you to use yet.</p>
+      <p class="quiet" id="attach-how" hidden>Attaching one gives you a command to run on that computer. It starts a small program there that calls out to Molten, so the computer needs no open port, and nothing runs on it until you have admitted it here. Only you can use it, and see that it is there, until you share it. Admins of the forge see it too, and can only remove it.</p>
+      <p class="quiet" id="watching" hidden>You are watching here. Participants, editors and admins attach their computers and use those that are shared with them.</p>
       <form id="attach" hidden>
         <div class="row">
           <label class="grow">Attach a machine<input name="title" required maxlength="40" placeholder="What to call it, like Jacob's laptop"></label>
-          <label class="grow">Folder on it, optional<input name="folder" maxlength="300" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="~/projects/site"></label>
           <button>Get its command</button>
         </div>
       </form>
@@ -119,7 +122,7 @@
         <label>Command<textarea class="snippet" id="command" readonly aria-label="Command to run on the machine"></textarea></label>
         <div class="row"><button type="button" class="primary" id="copy">Copy</button><button type="button" id="shown">Done</button><small id="copied" role="status"></small></div>
         <p class="quiet" id="service-how">To have the machine come back by itself after that computer restarts, add <code>--service</code> to the end of the line, or run <code id="service-line"></code> there later. That keeps the program going as a service of that user (Linux with systemd, macOS).</p>
-        <p class="note">Every <code>--folder</code> becomes a workspace. A command runs in a shell as the user who started the program and reaches everything that user can: their files, their keys, the network. The folder is where a command starts, not a fence. Use a user or a container that has only what you would hand over.</p>
+        <p class="note">This Molten, and anyone you share the machine with, can then do anything on that computer that the user who runs the command can: their files, their keys, the network. Run it as a user, or in a container, that has only what you would hand over.</p>
       </div>
     </div>
   </section>
@@ -134,17 +137,17 @@
   <details class="more">
     <summary>How an agent uses a machine</summary>
     <div class="stack">
-      <p>An agent uses this app's moves like any other app's, with <code>use_app</code> over MCP. What it requests waits here, with whose agent it is and what that agent is called, until an editor or admin says yes to exactly that command. Then it reads the job for what came of it. An agent of this forge is told by itself: once the job has ended, it goes on where it was asked.</p>
+      <p>An agent uses this app's moves like any other app's, with <code>use_app</code> over MCP. What it requests waits here, with whose agent it is and what that agent is called, until you, or whoever attached the machine, says yes to exactly that. Then it reads the job for what came of it. An agent of this forge is told by itself: once the job has ended, it goes on where it was asked.</p>
       <ul class="moves">
-        <li><code>Job.exec { workspace, command, reason }</code><span>Runs a shell command in the workspace's folder</span></li>
-        <li><code>Job.read { workspace, path, reason }</code><span>Reads a text file of the workspace</span></li>
-        <li><code>Job.write { workspace, path, text, reason }</code><span>Writes a text file of the workspace, whole, up to 8,000 characters</span></li>
+        <li><code>Job.exec { machine, command, folder, reason }</code><span>Runs a shell command</span></li>
+        <li><code>Job.read { machine, path, folder, reason }</code><span>Reads a text file</span></li>
+        <li><code>Job.write { machine, path, text, folder, reason }</code><span>Writes a text file, whole, up to 8,000 characters</span></li>
         <li><code>Job.again</code><span>Runs once more what a person allowed it for good. What it came to before stays in the log</span></li>
         <li><code>Job.stop</code><span>Takes back what the agent asked for and has not started, or ends it while it runs</span></li>
       </ul>
-      <p class="quiet">"Always allow" is a yes that stands: exactly the same command, asked again in the same workspace by the same agent of the same person, runs without waiting. Another agent of that person still asks. It holds until somebody presses "Stop allowing" on the job that was allowed.</p>
-      <p class="quiet">Each makes a <code>Job</code> under an id of the agent's choosing. <code>workspace</code> is the id of a <code>Workspace</code> record that is <code>Open</code>, on a machine that is <code>Live</code>: any other is refused. <code>reason</code> may be left out: it is a sentence on what the request is for, shown beside it to whoever answers, and a no comes back with the person's own words in <code>note</code>. A job's <code>status</code> goes from <code>Waiting</code> to <code>Queued</code>, <code>Running</code> and <code>Done</code> (or <code>Denied</code>, <code>Failed</code>, <code>Stopped</code>); <code>exit</code> is how the command ended and <code>output</code> the last 8,000 characters it wrote, or the first 8,000 of a file. A command is ended after ten minutes.</p>
-      <p class="quiet">Editors and admins see every job and what it wrote. Anybody else sees the jobs they asked for themselves, and those on a machine that they attached.</p>
+      <p class="quiet">"Always allow" is a yes that stands: exactly the same command, asked again with the same folder by the same agent of the same person, runs without waiting. Another agent of that person still asks. It holds until somebody presses "Stop allowing" on the job that was allowed.</p>
+      <p class="quiet">Each makes a <code>Job</code> under an id of the agent's choosing. <code>machine</code> is the id of a <code>Host</code> record that is <code>Live</code> and that its person may use: any other is refused. <code>folder</code> is where it starts, by default the home of the user there, and a path is read from there. It limits nothing. <code>reason</code> may be left out: it is a sentence on what the request is for, shown beside it to whoever answers, and a no comes back with the person's own words in <code>note</code>. A job's <code>status</code> goes from <code>Waiting</code> to <code>Queued</code>, <code>Running</code> and <code>Done</code> (or <code>Denied</code>, <code>Failed</code>, <code>Stopped</code>); <code>exit</code> is how the command ended and <code>output</code> the last 8,000 characters it wrote, or the first 8,000 of a file. A command is ended after ten minutes.</p>
+      <p class="quiet">You see the jobs you or your agents asked for, and those on a machine that you attached. Nobody else sees them, admins included.</p>
     </div>
   </details>
 </main>
@@ -165,7 +168,7 @@
     return el;
   };
   // The moves a machine's own program makes, which its key is held to (machine/molten-machine.mjs).
-  const MOVES = ["Host.join", "Host.beat", "Host.leave", "Workspace.offer", "Workspace.again", "Workspace.close", "Job.take", "Job.tail", "Job.finish", "Job.fault", "Job.vouch", "Job.rekey"];
+  const MOVES = ["Host.join", "Host.beat", "Host.leave", "Job.take", "Job.tail", "Job.finish", "Job.fault", "Job.vouch", "Job.rekey"];
   const SHOWN = 40;
   // Where the command that attaches a machine puts its program on that computer.
   const PROGRAM = "~/.local/bin/molten machine";
@@ -174,15 +177,13 @@
   /** What starts it, as somebody types it there: the `molten` command, or Node with the program's own file. */
   const programOf = (host) => { const program = host?.fields.program || PROGRAM; return program.endsWith(".mjs") ? `node ${program}` : program; };
 
-  const me = await molten.ready;
+  let me = await molten.ready;
   const nameOf = (id) => (id === me.viewer.id ? "You" : me.people[id]?.name ?? "Somebody");
   const byName = (id) => (id === me.viewer.id ? "you" : nameOf(id));
-  const mayAttach = me.viewer.role === "admin";
-  const mayRun = mayAttach || me.viewer.role === "editor";
-  $("who").textContent = mayRun
-    ? `${me.forge.title} · you run commands directly, and say yes or no to what an agent requests`
-    : `${me.forge.title} · you are watching. Editors and admins run commands, and see what they wrote`;
-  $("attach").hidden = !mayAttach;
+  const mayRemove = me.viewer.role === "admin";
+  const mayRun = me.viewer.role !== "viewer"; // on a machine of their own, or one that is shared with them
+  $("who").textContent = `${me.forge.title} · ${mayRun ? "your computers, and those that people share with you" : "you are watching"}`;
+  $("attach").hidden = !mayRun;
 
   const fail = (error) => {
     $("error").textContent = error?.why ?? error?.message ?? "That did not work.";
@@ -198,17 +199,13 @@
   };
 
   let hosts = [];
-  let workspaces = [];
   let jobs = [];
   const open = new Set(); // the jobs whose output is unfolded
-  const loaded = new Set(); // which of the three kinds of record have been read once
+  const loaded = new Set(); // which of the two kinds of record have been read once
   const hostOf = (id) => hosts.find((x) => x.id === id);
-  const workspaceOf = (id) => workspaces.find((w) => w.id === id);
-  const where = (job) => {
-    const w = workspaceOf(job.fields.workspace);
-    const host = w && hostOf(w.fields.host);
-    return w ? `${w.fields.title} on ${host?.fields.title ?? "a machine that is gone"}` : "a workspace that does not exist";
-  };
+  /** Whether the viewer may use a machine. An admin sees also those that they may not. */
+  const isFor = (host) => mayRun && (host.fields.keeper === me.viewer.id || host.fields.everyone || host.fields.people.includes(me.viewer.id));
+  const where = (job) => `${hostOf(job.fields.machine)?.fields.title ?? "a machine that is not there for you any more"}${job.fields.folder ? `, in ${job.fields.folder}` : ""}`;
   // A machine says it is there every two minutes. One that is called live and has missed that has died without a
   // word (no power, no network), and the node only says so some minutes later. `heard` is when this page last saw
   // it speak, which holds even where this device's clock is off.
@@ -233,12 +230,10 @@
   // Its program says so four times in what a job may be quiet for, and every half minute at the latest (`pace` there).
   const silentFor = (host) => Math.max(3500, Math.min(40_000, host.fields.patience * 120));
   const answers = (host) => host?.fields.status === "Live" && silence(host) < QUIET && !isDeaf(host);
-  /** Why a job in this workspace would not run now, or null when it would. */
+  /** Why a job on this machine would not run now, or null when it would. */
   const stuck = (id) => {
-    const w = workspaceOf(id);
-    if (!w) return "unknown";
-    const host = hostOf(w.fields.host);
-    return w.fields.status !== "Open" || !host || host.fields.status === "Gone" ? "closed" : answers(host) ? null : "away";
+    const host = hostOf(id);
+    return !host || host.fields.status === "Gone" ? "gone" : answers(host) ? null : "away";
   };
   const span = (ms) => {
     const s = Math.max(0, Math.round(ms / 1000));
@@ -276,7 +271,6 @@
     const quiet = f.status === "Live" && !answers(host);
     const [mark, word] = quiet ? ["warn", "Not answering"] : HOST[f.status];
     const mine = f.keeper === me.viewer.id;
-    const folders = workspaces.filter((w) => w.fields.host === host.id && w.fields.status === "Open");
     const left = f.status === "Offered" ? Infinity : endsIn(host);
     const said = f.name ? `${f.name} · ${f.os} · runs as ${f.user}` : "Waiting for its program to start, with the command that was shown when it was attached.";
     const again = mine ? "\"New command\" makes another" : `${nameOf(f.keeper)} attached it and can get a new command, or remove it and attach it again`;
@@ -285,47 +279,84 @@
         h("div", { class: "line" }, h("span", { class: "name" }, f.title), h("span", { class: `badge ${mark}` }, word)),
         h("small", {}, said),
         f.status === "Offered" && h("small", {}, `Lost the command? ${again}.`),
-        f.status === "Joined" && h("small", {}, mayAttach ? `Attached by ${byName(f.keeper)}. Admit it if this is the computer you expect. Nothing runs on it before that.` : `Attached by ${byName(f.keeper)}. Waiting for an admin to admit it.`),
+        f.status === "Joined" && h("small", {}, mine ? "Admit it if this is the computer you expect. Nothing runs on it before that." : `Waiting for ${nameOf(f.keeper)} to admit it.`),
         f.status === "Live" && !quiet && h("small", {}, `Heard ${ago(f.seen)}.`),
         quiet && h("small", {}, `${isDeaf(host) ? "It has not taken up what was asked of it, and was" : "Called live, but"} last heard ${ago(f.seen)}: its computer may be asleep, off or without network. Nothing runs on it until it speaks again. If its program has stopped, start it there with "${programOf(host)} run".`),
         f.status === "Away" && h("small", {}, `Its program is not running, or cannot reach Molten. Last heard ${ago(f.seen)}. Start it there with "${programOf(host)} run", or with "service" in place of "run" to have it start by itself from now on. If its key ran out or was taken back, ${again}.`),
         left < ENDING && h("small", { class: "note", dataset: { ending: f.title } }, `${left <= 0 ? "Its key has ended" : `Its key ends ${left < 86_400_000 ? "within a day" : `in ${Math.floor(left / 86_400_000)} ${left < 2 * 86_400_000 ? "day" : "days"}`}, and it stops working then`}. ${mine ? "\"New command\" gives it another" : `${nameOf(f.keeper)} attached it and can give it another with "New command"`}. Its folders and log stay.`),
-        folders.length > 0 && h("ul", { class: "folders" }, folders.map((w) => h("li", { dataset: { id: w.id, workspace: w.fields.title } }, h("span", {}, w.fields.title), h("code", { class: "quiet" }, w.fields.path)))),
+        h("small", { dataset: { sharing: f.title } }, sharing(host)),
       ),
-      mayAttach && h("div", { class: "actions" },
-        f.status === "Joined" && h("button", { class: "primary", "aria-label": `Admit ${f.title}`, onclick: (e) => act(() => molten.move("Host", host.id, "admit"), e.target) }, "Admit"),
+      (mine || mayRemove) && h("div", { class: "actions" },
+        mine && h("button", { "aria-label": `Share ${f.title}`, "aria-expanded": String(sharingOf === host.id), onclick: () => { sharingOf = sharingOf === host.id ? null : host.id; drawHosts(); } }, "Share"),
+        mine && f.status === "Joined" && h("button", { class: "primary", "aria-label": `Admit ${f.title}`, onclick: (e) => act(() => molten.move("Host", host.id, "admit"), e.target) }, "Admit"),
         mine && (["Offered", "Away"].includes(f.status) || quiet || left < ENDING) && h("button", { "aria-label": `New command for ${f.title}`, onclick: (e) => act(() => renew(host), e.target) }, "New command"),
         h("button", { class: "plain", "aria-label": `Remove ${f.title}`, onclick: (e) => act(async () => {
-          const theirs = (job) => workspaceOf(job.fields.workspace)?.fields.host === host.id;
-          const busy = () => jobs.some((j) => j.fields.status === "Running" && theirs(j));
+          const busy = () => jobs.some((j) => j.fields.status === "Running" && j.fields.machine === host.id);
           if (!confirm(`Remove ${f.title}? Its program stops taking commands${busy() ? ", and what runs on it now is ended" : ""}.`)) return;
           await molten.move("Host", host.id, "retire");
-          // Its folders are no workspaces any more, also where its program is not there to say so.
-          for (const w of folders) molten.move("Workspace", w.id, "close").catch(() => {});
           // Its program says what it cut short with the key it has, so the key is good for a moment longer.
           for (let i = 0; i < 25 && busy(); i++) await new Promise((r) => setTimeout(r, 200));
           // The key is its keeper's to take back. Somebody else removing the machine leaves it, good for nothing here.
           if (f.keeper === me.viewer.id && f.key) await molten.key.revoke(f.key).catch(() => {});
         }, e.target) }, "Remove"),
       ),
+      mine && sharingOf === host.id && shareForm(host),
     );
   }
+
+  // ---- Who may use a machine
+
+  let sharingOf = null; // the machine whose sharing is unfolded
+  const forms = new Map(); // host id -> { form, as }: a form stays as somebody left it while the list is drawn anew
+  function sharing(host) {
+    const f = host.fields;
+    const whom = f.everyone ? `everybody in ${me.forge.title}` : f.people.map(byName).join(", ");
+    if (f.keeper === me.viewer.id) return whom ? `You share it with ${whom}.` : "Only you can use it.";
+    return `${nameOf(f.keeper)}'s${whom ? `, shared with ${whom}` : ". Only they can use it"}.`;
+  }
+  function shareForm(host) {
+    const f = host.fields;
+    const as = JSON.stringify([f.people, f.everyone]);
+    if (forms.get(host.id)?.as === as) return forms.get(host.id).form;
+    // A viewer of the forge runs nothing, so there is no sharing with one. Whoever is on the list stays in sight.
+    const others = Object.entries(me.people).filter(([id, { role }]) => id !== f.keeper && (role !== "viewer" || f.people.includes(id)));
+    const everyone = h("input", { type: "checkbox", checked: f.everyone });
+    const boxes = others.map(([id, { name }]) => [name, h("input", { type: "checkbox", value: id, checked: f.people.includes(id) })]);
+    const say = () => { for (const [, box] of boxes) box.disabled = everyone.checked; };
+    say();
+    const form = h("form", { class: "sharing", dataset: { share: f.title }, onchange: say, onsubmit: (e) => {
+      e.preventDefault();
+      act(async () => {
+        await molten.move("Host", host.id, "share", { people: everyone.checked ? [] : boxes.filter(([, box]) => box.checked).map(([, box]) => box.value), everyone: everyone.checked });
+        sharingOf = null;
+        forms.delete(host.id);
+        drawHosts();
+      }, e.target.querySelector("button"));
+    } },
+      h("p", {}, `Whoever you share ${f.title} with can do anything on it that ${f.user || "the user its program runs as"} can, and so can their agents once they say yes.`),
+      h("div", { class: "people" }, boxes.map(([name, box]) => h("label", {}, box, name)), h("label", {}, everyone, `Everybody in ${me.forge.title}`)),
+      h("div", { class: "row" }, h("button", { class: "primary" }, "Save"), h("button", { type: "button", class: "plain", onclick: () => { sharingOf = null; forms.delete(host.id); drawHosts(); } }, "Cancel")));
+    forms.set(host.id, { form, as });
+    return form;
+  }
+  molten.onPeople((now) => { me = now; forms.clear(); drawHosts(); });
 
   function drawHosts() {
     const there = hosts.filter((x) => x.fields.status !== "Gone").sort((a, b) => a.fields.created - b.fields.created);
     $("hosts").replaceChildren(...there.map(hostRow));
     $("no-hosts").hidden = there.length > 0;
-    $("request-admin").hidden = mayAttach || there.length > 0;
-    $("attach-how").hidden = !mayAttach || there.length > 0;
-    // Where a command can be run now: the open folders of machines that are live.
-    const select = $("run").workspace;
+    $("watching").hidden = mayRun;
+    $("attach-how").hidden = !mayRun || there.some((x) => x.fields.keeper === me.viewer.id);
+    // Where something can be run now: the machines that are live and that the viewer may use.
+    const select = $("run").machine;
     const was = select.value;
-    const usable = workspaces.filter((w) => w.fields.status === "Open" && answers(hostOf(w.fields.host)));
-    select.replaceChildren(...usable.map((w) => h("option", { value: w.id }, `${w.fields.title} on ${hostOf(w.fields.host).fields.title}`)));
-    if (usable.some((w) => w.id === was)) select.value = was;
+    const usable = there.filter((x) => isFor(x) && answers(x));
+    select.replaceChildren(...usable.map((x) => h("option", { value: x.id }, x.fields.title)));
+    if (usable.some((x) => x.id === was)) select.value = was;
+    folders();
     $("run-panel").hidden = !mayRun || usable.length === 0;
     // The machines that are attached and cannot be run on now are said beside the ones that can.
-    const out = there.filter((x) => x.fields.status !== "Offered" && !answers(x)).map((x) => `${x.fields.title} ${x.fields.status === "Joined" ? "is not admitted yet" : x.fields.status === "Away" ? "is away" : "is not answering"}`);
+    const out = there.filter((x) => isFor(x) && x.fields.status !== "Offered" && !answers(x)).map((x) => `${x.fields.title} ${x.fields.status === "Joined" ? "is not admitted yet" : x.fields.status === "Away" ? "is away" : "is not answering"}`);
     $("run-away").hidden = out.length === 0;
     $("run-away").textContent = out.length > 0 ? `${out.join(", ")}.` : "";
     // While a machine wants something (to be started, to be admitted, to come back) the machines are above the
@@ -338,8 +369,7 @@
   // ---- What waits for a yes
 
   const WHY = {
-    unknown: "The agent named a workspace that is not there, so this cannot run.",
-    closed: "That workspace is closed or its machine was removed, so this cannot run.",
+    gone: "That machine was removed, or is not shared with you any more, so this cannot run.",
     away: "That machine is not answering. A yes can be given once it is live again.",
   };
   // When a request is answered or a new one comes, the others move. A second press that was meant for the one that
@@ -348,14 +378,13 @@
   let moved = 0; // when what waits last changed places on this page
   const settled = () => Date.now() - moved > SETTLE;
   const GONE = {
-    unknown: "There is no such workspace. The Workspace records have the ids.",
-    closed: "That workspace is closed or its machine was removed. The Workspace records that are Open are the ones to use.",
+    gone: "That machine was removed or is not shared any more. The Host records that are Live are the ones to use.",
   };
   const saying = new Set(); // the requests somebody here is writing a no for
   const requestRows = new Map(); // job id -> { li, as }: a row is made again only when what it shows has changed
   function requestRow(job) {
     const f = job.fields;
-    const why = stuck(f.workspace);
+    const why = stuck(f.machine);
     // Two people can answer one request at the same moment. The second finds it answered, which is no error of theirs.
     const answerIt = async (move, input) => {
       try { await molten.move("Job", job.id, move, input); } catch (error) {
@@ -365,7 +394,7 @@
     };
     const deny = (words, button) => settled() && act(() => answerIt("deny", { why: words }), button);
     const redraw = () => { requestRows.delete(job.id); drawJobs(); };
-    let answer = h("small", {}, "An editor or admin answers this.");
+    let answer = h("small", {}, "You cannot answer this as a viewer.");
     if (mayRun && saying.has(job.id)) {
       // A no with the person's own words, which the agent reads on the job.
       const words = h("input", { name: "why", maxlength: "400", autocomplete: "off", "aria-label": "Why not", placeholder: "Why not, for the agent to read" });
@@ -376,15 +405,15 @@
       answer = h("div", { class: "actions" },
         // A yes to what cannot run would only sit there and fail, so there is none to give.
         !why && h("button", { class: "primary", onclick: (e) => settled() && act(() => { open.add(job.id); return answerIt("approve"); }, e.target) }, "Approve"),
-        // A yes that stands: the agent may run exactly this again in this workspace without asking.
-        !why && h("button", { "aria-label": `Always allow ${f.what} in ${where(job)} for ${itsAgent(job)}`, title: `Yes, and whenever ${itsAgent(job)} asks exactly this here again, it runs without waiting`, onclick: (e) => settled() && act(() => { open.add(job.id); return answerIt("approve", { always: true }); }, e.target) }, "Always allow"),
+        // A yes that stands: the agent may run exactly this again without asking.
+        !why && h("button", { "aria-label": `Always allow ${f.what} on ${where(job)} for ${itsAgent(job)}`, title: `Yes, and whenever ${itsAgent(job)} asks exactly this here again, it runs without waiting`, onclick: (e) => settled() && act(() => { open.add(job.id); return answerIt("approve", { always: true }); }, e.target) }, "Always allow"),
         // What can never run is only cleared away, and the agent is told why it could not.
         h("button", { onclick: (e) => deny(GONE[why] ?? "", e.target) }, GONE[why] ? "Dismiss" : "Deny"),
         !GONE[why] && h("button", { class: "plain", "aria-label": `Say no to ${f.what}, and why`, onclick: () => { saying.add(job.id); redraw(); } }, "No, because…"));
     }
     return h("li", { class: "request", dataset: { id: job.id, request: job.id, agent: f.agent, ...(why ? { stuck: why } : {}) } },
       h("div", { class: "grow stack", style: "gap: var(--space-2)" },
-        h("p", {}, `${requester(job)} asks to ${VERB[f.kind]}${f.kind === "Exec" ? "" : " a file"} in `, h("b", {}, where(job)), h("small", {}, ` · ${ago(f.created)}`)),
+        h("p", {}, `${requester(job)} asks to ${VERB[f.kind]}${f.kind === "Exec" ? "" : " a file"} on `, h("b", {}, where(job)), h("small", {}, ` · ${ago(f.created)}`)),
         f.reason && h("p", { class: "reason", "aria-label": "What the agent says it is for" }, f.reason),
         h("pre", { class: "mono", "aria-label": f.kind === "Exec" ? "The command" : "The file" }, f.what),
         f.kind === "Write" && f.text !== "" && h("pre", { class: "mono out", "aria-label": "What the file would hold" }, f.text),
@@ -457,12 +486,12 @@
         said.textContent = `${requester(now)} · ${where(now)}${f.answered_by ? ` · ${f.status === "Denied" ? "denied" : f.standing || f.under ? "always allowed" : "approved"} by ${byName(f.answered_by)}` : ""}${ended ? ` · exit ${f.exit}` : ""}${over && f.started && f.kind === "Exec" ? ` · took ${span((f.ended ?? f.updated) - f.started)}` : ""}${f.past_of ? " · an earlier run" : ""}`;
         why.textContent = f.reason ?? "";
         why.hidden = !f.reason;
-        note.textContent = f.status === "Waiting" ? "Waiting for an editor or admin to say yes."
+        note.textContent = f.status === "Waiting" ? "Waiting for a yes."
           : lain(now) ? "No machine has taken this up yet. Its program may have stopped, or its computer may be asleep or without network."
-          : f.status === "Running" && stuck(f.workspace) === "away" ? "Its machine is not answering. If it stays quiet for a few seconds more, this is marked as failed."
+          : f.status === "Running" && stuck(f.machine) === "away" ? "Its machine is not answering. If it stays quiet for a few seconds more, this is marked as failed."
           : f.status === "Denied" && f.note ? `${nameOf(f.answered_by)} said: ${f.note}`
           // What the record says there is for the agent. A person is told what it means for them.
-          : f.standing ? `Always allowed for ${itsAgent(now)}: exactly this, in this workspace, runs without asking. Any other agent still asks.`
+          : f.standing ? `Always allowed for ${itsAgent(now)}: exactly this runs without asking. Any other agent still asks.`
           : f.under ? `It did not wait: exactly this was always allowed for ${itsAgent(now)}.` : f.note;
         note.hidden = !note.textContent;
         text.hidden = f.kind !== "Write" || f.text === "";
@@ -487,13 +516,13 @@
   }
 
   function drawJobs() {
-    // Until the workspaces are read, a request would look as if it named none.
-    if (!loaded.has("Workspace") || !loaded.has("Host")) return;
+    // Until the machines are read, a request would look as if it named none.
+    if (!loaded.has("Host")) return;
     const waiting = jobs.filter((j) => j.fields.status === "Waiting").sort((a, b) => a.fields.created - b.fields.created);
     for (const id of [...requestRows.keys()]) if (!waiting.some((j) => j.id === id)) { requestRows.delete(id); saying.delete(id); }
     const requests = waiting.map((job) => {
       // While somebody writes their no, the row stays as it is under their hands.
-      const as = saying.has(job.id) ? "saying" : `${stuck(job.fields.workspace)} ${where(job)} ${ago(job.fields.created)}`;
+      const as = saying.has(job.id) ? "saying" : `${stuck(job.fields.machine)} ${where(job)} ${ago(job.fields.created)}`;
       let row = requestRows.get(job.id);
       if (!row || row.as !== as) requestRows.set(job.id, (row = { li: requestRow(job), as }));
       return row.li;
@@ -513,7 +542,7 @@
       if (job.fields.status !== "Queued" || job.pending) { lying.delete(job.id); continue; }
       if (!lying.has(job.id)) lying.set(job.id, Date.now());
       if (!lain(job)) continue;
-      const host = hostOf(workspaceOf(job.fields.workspace)?.fields.host);
+      const host = hostOf(job.fields.machine);
       // Not one that has spoken since: a program that has just come back takes up what lies there in a moment.
       if (host && !isDeaf(host) && (spoke.get(host.id) ?? 0) < lying.get(job.id)) {
         deaf.set(host.id, Date.now());
@@ -529,7 +558,7 @@
     for (const job of jobs) {
       if (job.fields.status !== "Running") { runs.delete(job.id); continue; }
       if (!runs.has(job.id)) runs.set(job.id, Date.now());
-      const host = hostOf(workspaceOf(job.fields.workspace)?.fields.host);
+      const host = hostOf(job.fields.machine);
       // Not from a page nobody looks at: its clock is slowed, and what it has seen may be old.
       if (!host || host.fields.status !== "Live" || isDeaf(host) || document.hidden) continue;
       if (Date.now() - Math.max(runs.get(job.id), spoke.get(host.id) ?? 0) < silentFor(host)) continue;
@@ -544,9 +573,9 @@
       if (!away.has(host.id)) away.set(host.id, Date.now());
       if (!mayRun || Date.now() - away.get(host.id) < GRACE) continue;
       for (const job of jobs) {
-        if (job.fields.status !== "Running" || orphaned.has(job.id) || workspaceOf(job.fields.workspace)?.fields.host !== host.id) continue;
+        if (job.fields.status !== "Running" || orphaned.has(job.id) || job.fields.machine !== host.id) continue;
         orphaned.add(job.id);
-        molten.move("Host", host.id, "orphan", { workspace: job.fields.workspace, job: job.id }).catch(() => {});
+        molten.move("Host", host.id, "orphan", { job: job.id }).catch(() => {});
       }
     }
 
@@ -566,20 +595,33 @@
       before = row.li;
     }
     $("no-jobs").hidden = sorted.length > 0;
-    $("no-jobs").textContent = !mayRun ? "You see what you asked for yourself, and what runs on a machine that you attached. Editors and admins see the rest."
-      : jobs.length > 0 ? "Nothing has run yet." : "Nothing was asked of a machine yet.";
+    $("no-jobs").textContent = jobs.length > 0 ? "Nothing has run yet." : "Nothing was asked of your machines yet, or by you of others.";
     $("older").hidden = sorted.length <= shown.length;
     $("older").textContent = `and ${sorted.length - shown.length} older`;
     point();
   }
 
-  // What the address names: a machine, one of its folders, or something that was run, which is unfolded.
+  // What the address names: a machine, or something that was run, which is unfolded.
   const point = molten.pointAt((id, first) => {
     const row = document.querySelector(`[data-id="${CSS.escape(id)}"]`);
     if (row && first && row.dataset.job) row.querySelector("details").open = true;
     return row;
   });
-  molten.watch("Host", (all) => {
+  // A machine that is not shared with the viewer any more sends no word of that. So the list is read again now and then, and
+  // what is not in it is gone until it changes.
+  const lost = new Map(); // host id -> the position of its row that was the last one seen
+  setInterval(async () => {
+    const theirs = hosts.filter((x) => x.fields.keeper !== me.viewer.id);
+    if (theirs.length === 0 || document.hidden) return;
+    const there = await molten.list("Host").catch(() => null);
+    if (!there) return;
+    for (const row of theirs) if (!there.some((x) => x.id === row.id)) lost.set(row.id, row.position);
+    hosts = hosts.filter((x) => lost.get(x.id) !== x.position);
+    drawHosts();
+    drawJobs();
+  }, 5000);
+  molten.watch("Host", (rows) => {
+    const all = rows.filter((x) => !lost.has(x.id) || lost.get(x.id) !== x.position);
     hosts = all;
     for (const host of all) {
       if (heard.get(host.id)?.[0] === host.fields.seen) continue;
@@ -592,7 +634,6 @@
     drawHosts();
     drawJobs();
   });
-  molten.watch("Workspace", (all) => { workspaces = all; loaded.add("Workspace"); drawHosts(); drawJobs(); });
   // A job that a machine takes up, writes to or ends says that its program is there, as its own word does.
   const worked = new Map(); // job id -> what of it only the program changes
   molten.watch("Job", (all) => {
@@ -604,12 +645,13 @@
       const was = worked.get(job.id);
       worked.set(job.id, mark);
       if (first || was === mark || (was === undefined && !f.started)) continue;
-      const host = hostOf(workspaceOf(f.workspace)?.fields.host);
+      const host = hostOf(f.machine);
       if (!host) continue;
       woke ||= isDeaf(host);
       spoke.set(host.id, Date.now());
     }
     jobs = all;
+    folders();
     if (woke) drawHosts();
     drawJobs();
   });
@@ -620,7 +662,7 @@
   // ---- Running something yourself
 
   let kind = "exec";
-  const FIELD = { exec: ["Command", "git status", "Run"], read: ["Path in the workspace", "README.md", "Read"], write: ["Path in the workspace", "notes/today.md", "Write"] };
+  const FIELD = { exec: ["Command", "git status", "Run"], read: ["Path", "README.md", "Read"], write: ["Path", "notes/today.md", "Write"] };
   function pick(next) {
     kind = next;
     for (const b of document.querySelectorAll("[data-kind]")) b.setAttribute("aria-pressed", String(b.dataset.kind === kind));
@@ -631,8 +673,14 @@
     $("text-field").hidden = kind !== "write";
     $("run").querySelector("button.primary").textContent = verb;
     $("run-keys").hidden = kind !== "exec";
-    $("run-note").textContent = kind === "exec" ? "Runs as the machine program's user, starting in the workspace's folder." : "Held to the workspace's folder.";
+    $("run-note").textContent = kind === "exec" ? "Runs as the machine program's user, and reaches all that user can." : "A full path, or one from where it starts.";
   }
+  /** Where things were started before on the machine that is picked, to pick from or to type another. */
+  function folders() {
+    const used = [...new Set(jobs.filter((job) => job.fields.machine === $("run").machine.value && job.fields.folder).sort((a, b) => b.fields.created - a.fields.created).map((job) => job.fields.folder))].slice(0, 12);
+    if (used.join("\n") !== [...$("folders").children].map((o) => o.value).join("\n")) $("folders").replaceChildren(...used.map((path) => h("option", { value: path })));
+  }
+  $("run").machine.addEventListener("change", folders);
   for (const b of document.querySelectorAll("[data-kind]")) b.addEventListener("click", () => { pick(b.dataset.kind); fit(); });
   // Enter runs, as in a terminal. Shift and Enter makes a line, and so does pasting several. A path is one line.
   const whatBox = $("run").what;
@@ -653,7 +701,9 @@
     const form = $("run");
     if ($("run-panel").hidden) return fail({ why: "No machine is live to run this on now." });
     pick({ Exec: "exec", Read: "read", Write: "write" }[f.kind]);
-    if ([...form.workspace.options].some((o) => o.value === f.workspace)) form.workspace.value = f.workspace;
+    if ([...form.machine.options].some((o) => o.value === f.machine)) form.machine.value = f.machine;
+    folders();
+    form.folder.value = f.folder;
     form.what.value = f.what;
     form.text.value = f.text;
     fit();
@@ -665,14 +715,15 @@
     event.preventDefault();
     const form = event.target;
     const what = form.what.value.trim();
-    if (!what || !form.workspace.value) return;
+    if (!what || !form.machine.value) return;
     const id = molten.newId();
     open.add(id);
-    const input = kind === "exec" ? { workspace: form.workspace.value, command: what } : kind === "read" ? { workspace: form.workspace.value, path: what } : { workspace: form.workspace.value, path: what, text: form.text.value };
+    const at = { machine: form.machine.value, folder: form.folder.value.trim() };
+    const input = kind === "exec" ? { ...at, command: what } : kind === "read" ? { ...at, path: what } : { ...at, path: what, text: form.text.value };
     const text = kind === "write" ? form.text.value : "";
     const Kind = { exec: "Exec", read: "Read", write: "Write" }[kind];
     act(async () => {
-      await molten.move("Job", id, kind, input, { optimistic: { status: "Queued", workspace: input.workspace, kind: Kind, what, text, requester: me.viewer.id, by_agent: false, answered_by: null, output: "", cut: false, exit: -1, note: "", stopping: false, tails: 0, reason: "", started: null, created: Date.now(), updated: Date.now() } });
+      await molten.move("Job", id, kind, input, { optimistic: { status: "Queued", ...at, kind: Kind, what, text, requester: me.viewer.id, by_agent: false, answered_by: null, output: "", cut: false, exit: -1, note: "", stopping: false, tails: 0, reason: "", started: null, created: Date.now(), updated: Date.now() } });
       form.what.value = "";
       fit();
       if (kind === "write") form.text.value = "";
@@ -683,20 +734,19 @@
 
   // ---- Attaching a machine
 
-  const quote = (text) => (/^~?[\w@%+=:,./-]+$/.test(text) ? text : `'${text.replaceAll("'", "'\\''")}'`);
   /** A code for a machine's key, which is held to this app and to the program's own moves. The shell asks the person first. */
   const keyFor = (title) => molten.key.make({ name: `Machine: ${title}`, moves: MOVES, code: true });
   function hideCommand() {
     shownFor = null;
     $("command").value = "";
     $("attached").hidden = true;
-    $("attach").hidden = !mayAttach;
+    $("attach").hidden = !mayRun;
   }
-  function show(title, id, given, folders) {
+  function show(title, id, given) {
     $("attached-name").textContent = title;
     $("service-line").textContent = `${PROGRAM} service`;
     // Fetched from this Molten, so the two are of one version. Where there is no binary for that computer the line runs the program with Node.
-    $("command").value = `curl -fsSL ${given.origin}/apps/molten/ui/install.sh | sh -s -- machine join ${given.origin} ${given.code}.${id} ${folders.map((path) => `--folder ${quote(path)}`).join(" ")}`;
+    $("command").value = `curl -fsSL ${given.origin}/apps/molten/ui/install.sh | sh -s -- machine join ${given.origin} ${given.code}.${id}`;
     shownFor = id;
     $("copied").textContent = "";
     // The command takes the form's place until the person is done with it, and comes into sight.
@@ -709,7 +759,6 @@
   $("attach").addEventListener("submit", (event) => {
     event.preventDefault();
     const title = event.target.title.value.trim();
-    const folder = event.target.folder.value.trim() || ".";
     if (!title) return;
     act(async () => {
       // Two machines of one name could not be told apart, here or among the keys under Settings.
@@ -724,7 +773,7 @@
         throw error;
       }
       event.target.reset();
-      show(title, id, given, [folder]);
+      show(title, id, given);
     }, event.target.querySelector("button"));
   });
 
@@ -739,26 +788,22 @@
       throw error;
     }
     if (f.key) await molten.key.revoke(f.key).catch(() => {});
-    // It offers the folders it offered before, where it had any.
-    const folders = workspaces.filter((w) => w.fields.host === host.id && w.fields.status === "Open").map((w) => w.fields.path);
-    show(f.title, host.id, given, folders.length > 0 ? folders : ["."]);
+    show(f.title, host.id, given);
   }
 
   $("command").addEventListener("focus", (e) => e.target.select());
-  $("copy").addEventListener("click", async () => {
-    const text = $("command").value;
-    // The shell copies for a page in its frame. Without that, the browser's own ways, and at last the person's.
+  /** Copy what a box holds. The shell copies for a page in its frame. Without that, the browser's own ways, and at last the person's. */
+  async function copyText(box) {
     const ways = [
-      () => molten.copy(text),
-      () => navigator.clipboard.writeText(text),
-      async () => { $("command").select(); if (!document.execCommand("copy")) throw new Error("not copied"); },
+      () => molten.copy(box.value),
+      () => navigator.clipboard.writeText(box.value),
+      async () => { box.select(); if (!document.execCommand("copy")) throw new Error("not copied"); },
     ];
-    for (const way of ways) {
-      try { await way(); $("copied").textContent = "Copied."; return; } catch { /* the next way */ }
-    }
-    $("command").select();
-    $("copied").textContent = "It is selected. Copy it from there.";
-  });
+    for (const way of ways) try { await way(); return true; } catch { /* the next way */ }
+    box.select();
+    return false;
+  }
+  $("copy").addEventListener("click", async () => { $("copied").textContent = (await copyText($("command"))) ? "Copied." : "It is selected. Copy it from there."; });
 })();
 </script>
 </body>

@@ -5,7 +5,7 @@ import { basename } from "node:path";
 import { main, PROTOCOL } from "../machine/molten-machine.mjs";
 import { release, root, short, Trouble, which } from "./install.mjs";
 
-export const about = "make this computer a machine of a forge: join <address> <code> [--folder <path>]…, run, service, list, forget";
+export const about = "make this computer a machine of a forge: join <address> <code>, run, service, list, forget";
 
 /** Refuse a server that talks to machines in another way. One that does not say which is left for `join` to find out. */
 async function understood(address) {

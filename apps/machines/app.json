@@ -1,7 +1,7 @@
 {
   "template": true,
   "title": "Machines",
-  "summary": "Attach a computer to the forge and work on it: run a command or read and write a file in one of its folders. What the agent requests waits for a person's yes.",
+  "summary": "Attach your computer and work on it from here: run a command, read or write a file. Only you can use it until you share it, and what an agent requests waits for a yes.",
   "wide": false,
   "fills": null,
   "source": "machines.blood",

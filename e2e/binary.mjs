@@ -16,7 +16,7 @@
 //   MOLTEN_BINARY=.molten/release/v0.1.0/molten-linux-x64 MOLTEN_BINARIES=$PWD/.molten/release/v0.1.0 MOLTEN_E2E_SSH=jrh-mini node e2e/binary.mjs
 import assert from "node:assert/strict";
 import { execFile, execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright";
@@ -104,10 +104,9 @@ try {
   const joining = home("machine");
   const folder = join(joining.HOME, "project");
   mkdirSync(folder);
-  writeFileSync(join(joining.HOME, "outside.txt"), "not the workspace's\n");
   for (let i = 0; (await fetch(`${at}/apps/molten/ui/bin/molten-${version.platform}.gz`, { method: "GET" })).status !== 200; i++) { assert.ok(i < 60, "the server offers its own binary"); await new Promise((r) => setTimeout(r, 500)); }
   await machineRun({ page: ada, folder, title: "Bare box", start: async ({ address, code }) => {
-    const program = await start("/bin/sh", ["-c", `curl -fsSL ${address}/apps/molten/ui/install.sh | sh -s -- machine join ${address} ${code} --folder ${folder}`], joining, /Bare box: joined/);
+    const program = await start("/bin/sh", ["-c", `curl -fsSL ${address}/apps/molten/ui/install.sh | sh -s -- machine join ${address} ${code}`], joining, /Bare box: joined/);
     const lock = readdirSync(join(joining.HOME, ".config/molten-machine")).find((name) => name.endsWith(".lock"));
     // The shell that was typed into waits for the program, so it is the program that is told to end.
     const { pid } = JSON.parse(readFileSync(join(joining.HOME, ".config/molten-machine", lock), "utf8"));
@@ -122,10 +121,10 @@ try {
     const there = ssh(far, "mktemp -d ~/.molten-e2e.XXXXXX");
     try {
       const bare = `env -i HOME=${there} PATH=${PATH}:/usr/sbin`;
-      ssh(far, `mkdir ${there}/project && echo outside > ${there}/outside.txt`);
+      ssh(far, `mkdir ${there}/project`);
       await machineRun({ page: ada, folder: `${there}/project`, title: "Far away", ms: 60_000, start: async ({ code }) => {
         const address = `http://127.0.0.1:${port}`;
-        const line = `curl -fsSL ${address}/apps/molten/ui/install.sh | sh -s -- machine join ${address} ${code} --folder ${there}/project`;
+        const line = `curl -fsSL ${address}/apps/molten/ui/install.sh | sh -s -- machine join ${address} ${code}`;
         const program = await start("ssh", ["-o", "BatchMode=yes", "-o", "ExitOnForwardFailure=yes", "-R", `${port}:127.0.0.1:${port}`, far, `${bare} sh -c '${line}'`], { ...process.env }, /Far away: joined/, 180_000);
         return { stop: async () => { ssh(far, `kill $(sed 's/.*"pid":\\([0-9]*\\).*/\\1/' ${there}/.config/molten-machine/*.lock)`); await program.ended; } };
       } });

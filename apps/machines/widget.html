@@ -31,7 +31,7 @@
   const $ = (id) => document.getElementById(id);
   const h = (tag, props = {}, ...kids) => { const el = Object.assign(document.createElement(tag), props); el.append(...kids.filter(Boolean)); return el; };
   const me = await molten.ready;
-  const mayAnswer = me.viewer.role === "admin" || me.viewer.role === "editor";
+  const mayAnswer = me.viewer.role !== "viewer";
   const nameOf = (id) => (id === me.viewer.id ? "Your" : `${me.people[id]?.name ?? "Somebody"}'s`);
   /**
    * Which of somebody's agents it was, to be read after "agent". The forge's own is named after the app it was asked in
@@ -46,19 +46,17 @@
     return ` ${own.replace(/-s(?=-|$)/g, "'s").split("-").map((word) => word.replace(/^./, (c) => c.toUpperCase())).join(" ")}`;
   };
   let hosts = [];
-  let workspaces = null; // workspace id -> record, once they are read
+  let read = false; // whether the machines were
   let jobs = [];
   // A machine that is called live and has not spoken for longer than its two minutes has died without a word.
   const answers = (host) => host?.fields.status === "Live" && Date.now() - host.fields.seen < 150_000;
   const WHY = {
-    unknown: "It names a workspace that is not there, so it cannot run.",
-    closed: "That workspace is closed or its machine was removed, so it cannot run.",
+    gone: "That machine was removed, or is not shared with you any more, so it cannot run.",
     away: "That machine is not answering. A yes can be given once it is live again.",
   };
   // What can never run is only cleared away, and the agent is told why it could not.
   const GONE = {
-    unknown: "There is no such workspace. The Workspace records have the ids.",
-    closed: "That workspace is closed or its machine was removed. The Workspace records that are Open are the ones to use.",
+    gone: "That machine was removed or is not shared any more. The Host records that are Live are the ones to use.",
   };
   const VERB = { Exec: "run", Read: "read a file", Write: "write a file" };
   // A request that has just moved under the pointer, because another was answered, is not answered by a second
@@ -79,15 +77,15 @@
     });
   };
   function draw() {
-    if (!workspaces) return;
-    const there = hosts.filter((r) => r.fields.status !== "Gone");
+    if (!read) return;
+    const there = hosts.filter(({ fields: f }) => f.status !== "Gone" && (f.keeper === me.viewer.id || f.everyone || f.people.includes(me.viewer.id)));
     const live = there.filter(answers);
     const waiting = jobs.filter((j) => j.fields.status === "Waiting").sort((a, b) => a.fields.created - b.fields.created);
     const running = jobs.filter((j) => j.fields.status === "Running").length;
     $("count").textContent = live.length;
     // How many are live, of how many there are when some are not, and what goes on.
     $("unit").textContent = [
-      there.length === 0 ? "machines attached" : `${live.length < there.length ? `of ${there.length} ` : ""}${there.length === 1 ? "machine" : "machines"} live`,
+      there.length === 0 ? "machines for you" : `${live.length < there.length ? `of ${there.length} ` : ""}${there.length === 1 ? "machine" : "machines"} live`,
       running > 0 && `${running} running`,
       waiting.length > 0 && `${waiting.length} waiting for a yes`,
     ].filter(Boolean).join(" · ");
@@ -95,15 +93,13 @@
     for (const id of [...made.keys()]) if (!shown.some((j) => j.id === id)) made.delete(id);
     const rows = shown.map((job) => {
       const f = job.fields;
-      // An agent can name a workspace that is not there, or a machine can be away. That cannot run, so there is no
-      // yes to give.
-      const w = workspaces.get(f.workspace);
-      const host = w && hosts.find((x) => x.id === w.fields.host);
-      const why = !w ? "unknown" : w.fields.status !== "Open" || !host || host.fields.status === "Gone" ? "closed" : answers(host) ? null : "away";
-      const as = `${why} ${w?.fields.title} ${host?.fields.title}`;
+      // A machine can be gone or away. What was asked of it cannot run, so there is no yes to give.
+      const host = there.find((x) => x.id === f.machine);
+      const why = !host ? "gone" : answers(host) ? null : "away";
+      const as = `${why} ${host?.fields.title}`;
       if (made.get(job.id)?.as === as) return made.get(job.id).li;
       const li = h("li", {},
-        h("small", { className: "quiet", textContent: `${nameOf(f.requester)} agent${whichAgent(f.requester, f.agent)} asks to ${VERB[f.kind]} in ${w ? `${w.fields.title}${host ? ` on ${host.fields.title}` : ""}` : "a workspace that does not exist"}` }),
+        h("small", { className: "quiet", textContent: `${nameOf(f.requester)} agent${whichAgent(f.requester, f.agent)} asks to ${VERB[f.kind]} on ${host?.fields.title ?? "a machine that is not there any more"}${f.folder ? `, in ${f.folder}` : ""}` }),
         f.reason && h("small", { className: "quiet reason", textContent: f.reason }),
         h("pre", { className: "mono", textContent: f.what }),
         // What a file would hold is what is said yes to, so it is here as well.
@@ -132,9 +128,8 @@
     $("more").textContent = `and ${waiting.length - 3} more`;
     molten.resize(document.body.offsetHeight);
   }
-  molten.watch("Host", (rows) => { hosts = rows; draw(); });
+  molten.watch("Host", (rows) => { hosts = rows; read = true; draw(); });
   setInterval(draw, 30_000);
-  molten.watch("Workspace", (rows) => { workspaces = new Map(rows.map((r) => [r.id, r])); draw(); });
   molten.watch("Job", (rows) => { jobs = rows; draw(); });
 })();
 </script>

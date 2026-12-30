@@ -148,8 +148,7 @@ alone (above), and it takes neither from a page.
 ## Machines
 
 A forge can use a computer as a machine (docs/machines.md), which `molten` attaches on the command line. The app has no part
-in that yet. Its place is a step after a server was added on a desktop: "Also let this forge use this computer as a
-machine?", which can be skipped and is off until somebody says yes. `settle` in `client/src/lib.rs` marks where.
+in that yet. Its place is a step after a server was added on a desktop: "Use this computer in this forge?", which can be skipped and is off until somebody says yes. `settle` in `client/src/lib.rs` marks where.
 
 ## Building it
 

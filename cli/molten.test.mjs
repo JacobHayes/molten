@@ -10,6 +10,7 @@ import { readTemplates } from "../steward/steward.mjs";
 import { atNode, OWN_AT_NODE } from "../system/address.mjs";
 import { databases } from "./backup.mjs";
 import { call, keyOf, mint, root } from "./install.mjs";
+import { loginAt } from "./sign-in.mjs";
 
 const PORT = Number(process.env.MOLTEN_TEST_PORT ?? 18034);
 const NODE = `http://127.0.0.1:${PORT + 1}`;
@@ -67,7 +68,7 @@ test("status says where it runs and that every process answers, and who owns it 
   assert.equal(first.code, 0, first.err);
   const said = JSON.parse(first.out);
   assert.equal(said.data, data);
-  assert.equal(said.owner.claimed, false);
+  assert.deepEqual(said.owners, []);
   assert.ok(said.processes.length > 0);
   for (const { name, pid, answers } of said.processes) { assert.ok(answers, `${name} did not answer`); process.kill(pid, 0); }
 
@@ -77,7 +78,7 @@ test("status says where it runs and that every process answers, and who owns it 
   fine(await call(NODE, as("p-ada"), "POST", `${OWN_AT_NODE}/Install('main')/App.claim`, { setup_code }));
   fine(await call(NODE, as("p-ada"), "POST", `${OWN_AT_NODE}/Forge('home')/App.found`, { title: "Home", name: "Ada" }));
   await until("the forge's first app", async () => (await forge()).apps.length > 0);
-  assert.deepEqual(JSON.parse((await about("status", "--json")).out).owner, { claimed: true, id: "p-ada", name: "Ada" });
+  assert.deepEqual(JSON.parse((await about("status", "--json")).out).owners, [{ id: "p-ada", name: "Ada" }]);
 });
 
 test("the owner's link signs in as the owner, once", async () => {
@@ -102,6 +103,28 @@ test("a Tailscale login that is said to be the owner's signs in as them, through
   assert.equal((await about("sign-in", "tailscale", "on", "--owner", "ada@example.test")).code, 0, "saying it twice changes nothing");
   assert.equal((await about("sign-in", "tailscale", "off")).code, 0);
   assert.notEqual(await arrives("ada@example.test"), "p-ada");
+});
+
+test("with several owners a link is for the one that is named, and a login that is somebody's makes them an owner", async () => {
+  const code = "an invite code that is long enough";
+  fine(await call(NODE, as("p-ada"), "POST", `${OWN_AT_NODE}/Forge('home')/App.invite`, { code, role: "viewer" }));
+  fine(await call(NODE, as("p-bo"), "POST", `${OWN_AT_NODE}/Forge('home')/App.join`, { code, name: "Bo" }));
+  const system = as("temper-gateway", "system");
+  fine(await call(NODE, system, "POST", `${OWN_AT_NODE}/WayIn('${loginAt("bo@example.test")}')/App.link`, { who: "p-bo", provider: "tailscale", subject: "bo@example.test", title: "bo@example.test", key: "", host: "" }));
+  assert.notEqual((await about("owner-link", "Bo")).code, 0, "no link for somebody who is no owner");
+  const made = await about("sign-in", "tailscale", "on", "--proxy", "127.0.0.1", "--owner", "bo@example.test");
+  assert.equal(made.code, 0, made.err);
+  const owners = async () => JSON.parse((await about("status", "--json")).out).owners.map((one) => one.name).sort();
+  assert.deepEqual(await owners(), ["Ada", "Bo"]);
+  // Whose a link is, or a login that nobody has yet, is not guessed.
+  assert.notEqual((await about("owner-link")).code, 0);
+  assert.notEqual((await about("sign-in", "tailscale", "on", "--owner", "cy@example.test")).code, 0);
+  const [id] = new URL((await about("owner-link", "bo")).out.match(/https?:\S+/)[0]).hash.split("=")[1].split(".");
+  assert.equal((await call(NODE, system, "GET", `${OWN_AT_NODE}/DeviceLink('${id}')`)).body.fields.who, "p-bo");
+  fine(await call(NODE, as("p-ada"), "POST", `${OWN_AT_NODE}/Install('main')/App.remove_owner`, { who: "p-bo" }));
+  assert.deepEqual(await owners(), ["Ada"]);
+  fine(await call(NODE, as("p-ada"), "POST", `${OWN_AT_NODE}/Forge('home')/App.remove`, { who: "p-bo" }));
+  assert.equal((await about("sign-in", "tailscale", "off")).code, 0);
 });
 
 test("doctor finds nothing wrong with what works", async () => {
@@ -239,7 +262,7 @@ test("a rehearsal says what the node refuses, and changes nothing in the install
 test("Molten runs from a copy, with the same owner", async () => {
   data = join(dir, "copy-c");
   await start(data);
-  assert.equal(JSON.parse((await about("status", "--json")).out).owner.id, "p-ada");
+  assert.equal(JSON.parse((await about("status", "--json")).out).owners[0].id, "p-ada");
 });
 
 test("records from before forges had their apps to themselves are named as such, and left as they are", async () => {

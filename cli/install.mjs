@@ -249,7 +249,7 @@ export async function call(base, token, method, path, body) {
   return { status: answer.status, body: await answer.json().catch(() => null) };
 }
 
-/** The record of who owns an install that runs: `{ status, owner, setup_code }`, with the token it was read with. */
+/** The record of who owns an install that runs: `{ status, owners, setup_code }`, with the token it was read with. */
 export async function ownership(install) {
   const system = mint(keyOf(install), { subject: "molten-setup", roles: ["system"], ttl: 60 });
   const said = await call(install.at.node, system, "GET", `${OWN_AT_NODE}/Install('main')`).catch(() => null);
@@ -275,6 +275,26 @@ export async function forgesOf(install) {
 
 /** What a person is called in the forges they are in, or null. */
 export const nameOf = async (install, who) => (await forgesOf(install).catch(() => [])).map((forge) => forge.names[who]).find(Boolean) ?? null;
+
+/** The owners of an install that runs, by what they are called there: `[{ id, name }]`. */
+export async function ownersOf(install, { owners = [] }) {
+  const forges = await forgesOf(install).catch(() => []);
+  return owners.map((id) => ({ id, name: forges.map((forge) => forge.names[id]).find(Boolean) ?? null }));
+}
+
+/**
+ * The one owner that a command is about: whoever `said` names, or the only one. With several it has to be said, since
+ * what is done for one of them (a link that signs in as them) is not for another.
+ */
+export async function oneOwner(install, own, said, how) {
+  const all = await ownersOf(install, own);
+  if (all.length === 0) throw new Trouble("nobody is on this server's list of owners. Whoever was its owner before there could be several puts themselves on it in Settings, under \"People on this server\"");
+  const list = all.map(({ id, name }) => `${name ?? "somebody who has no forge here yet"} (${id})`).join(", ");
+  const found = said === undefined ? all : all.filter(({ id, name }) => id === said || name?.toLowerCase() === said.toLowerCase());
+  if (found.length === 0) throw new Trouble(`${said} is no owner of this server. These are: ${list}`);
+  if (found.length > 1) throw new Trouble(`this server has several owners${said === undefined ? "" : ` called ${said}`}: ${list}. ${how}`);
+  return found[0];
+}
 
 /** A path as a person reads it. */
 export const short = (path) => (path.startsWith(`${homedir()}/`) ? `~${path.slice(homedir().length)}` : path);

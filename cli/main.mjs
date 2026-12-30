@@ -8,7 +8,7 @@ import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { bytes, doctor, doctorLines, status, statusLines } from "./checks.mjs";
 import {
-  agentsAt, call, COMMAND, DEFAULT_PORT, defaultData, findInstall, forgesOf, KERNEL_PROGRAMS, kernelOf, keyOf, leftBehind, mint, moltenCommit, nameOf, noteRunning, ownership, packagesBehind, packagesElsewhere, packagesInstalled, portOf, release, root, runsOn, short, startAnew, tooOld, Trouble, unitOfThis,
+  agentsAt, call, COMMAND, DEFAULT_PORT, defaultData, findInstall, forgesOf, KERNEL_PROGRAMS, kernelOf, keyOf, leftBehind, mint, moltenCommit, noteRunning, oneOwner, ownership, packagesBehind, packagesElsewhere, packagesInstalled, portOf, release, root, runsOn, short, startAnew, tooOld, Trouble, unitOfThis,
 } from "./install.mjs";
 import { showLogs } from "./logs.mjs";
 import { OWN_AT_NODE } from "../system/address.mjs";
@@ -47,10 +47,12 @@ const HELP = () => [
   line("serve", "run Molten until it is stopped (`start` is the same)"),
   line("status", "what runs, where, from which code, and who owns it"),
   line("doctor", "look for what is wrong, and say what to do about it"),
-  line("owner-link", "print a link that signs one browser in as the owner, once and within ten minutes"),
+  line("owner-link [name]", "print a link that signs one browser in as an owner, once and within ten minutes. The name"),
+  line("", "says which, on a server with several"),
   line("sign-in", "how people sign in besides with a link, and `sign-in passkeys on|off` and"),
   line("", "`sign-in tailscale on|off` to change it. --proxy <address> trusts what a proxy says of"),
-  line("", "somebody, --direct asks Tailscale itself, --owner <login> says whose this server is"),
+  line("", "somebody, --direct asks Tailscale itself, --owner <login> says whose this server is,"),
+  line("", "or makes whoever signs in with that login an owner of it too"),
   line("logs [name]", "what the processes said. -f follows, -n <lines> says how many"),
   line("backup <folder>", "copy the records and keys into a new folder, while Molten runs or not"),
   line("rehearse", "start this code on a copy of the records, on spare ports, and say what is refused."),
@@ -116,7 +118,7 @@ const COMMANDS = {
     for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => stack.stop().then(() => process.exit(0)));
     say(`Molten ${release ? `${release.version} ` : ""}is at ${process.env.MOLTEN_URL ?? stack.url.gateway}/   kernel ${stack.kernel.slice(0, 12)}`);
     say(`  agents come to ${agentsAt({ port: first, listen: process.env.MOLTEN_LISTEN, url: process.env.MOLTEN_URL, mcp: process.env.MOLTEN_MCP_URL })}   the node itself is at ${stack.url.node}`);
-    if (stack.ownerLink) say(`\nNobody owns this install yet. Open this once to become its owner:\n  ${stack.ownerLink}\n`);
+    if (stack.ownerLink) say(`\nNobody owns this server yet. Open this once to become its owner:\n  ${stack.ownerLink}\n`);
     return new Promise(() => {});
   },
 
@@ -133,18 +135,19 @@ const COMMANDS = {
     return found.some((one) => one.state === "fail") ? 1 : 0;
   },
 
-  async "owner-link"(options) {
-    const install = await agreed(options, "gets a link that signs a browser in as its owner");
+  async "owner-link"(options, words) {
+    const install = await agreed(options, "gets a link that signs a browser in as an owner of it");
     const own = await ownership(install);
     const at = `${install.url}/apps/molten/ui/`;
-    if (own.status === "Unclaimed") return say(`Nobody owns this install yet. Open this once to become its owner:\n  ${at}#claim=${own.setup_code}`);
+    if (own.status === "Unclaimed") return say(`Nobody owns this server yet. Open this once to become its owner:\n  ${at}#claim=${own.setup_code}`);
+    const owner = await oneOwner(install, own, words.length ? words.join(" ") : undefined, "Say which: `molten owner-link <name or id>`");
     const id = randomBytes(12).toString("hex");
     const code = randomBytes(24).toString("hex");
-    const made = await call(install.at.node, own.system, "POST", `${OWN_AT_NODE}/DeviceLink('${id}')/App.offer_for`, { who: own.owner, code });
+    const made = await call(install.at.node, own.system, "POST", `${OWN_AT_NODE}/DeviceLink('${id}')/App.offer_for`, { who: owner.id, code });
     if (made.status !== 200) throw new Trouble(`the link was not made: ${made.body?.why ?? made.status}`);
     // A browser that is signed in as somebody else asks first, and says who the link is.
-    const name = await nameOf(install, own.owner);
-    say(`Open this within ten minutes to sign that browser in as the install's owner. It works once:\n  ${at}#device=${id}.${code}${name ? `.${Buffer.from(name).toString("base64url")}` : ""}`);
+    const { name } = owner;
+    say(`Open this within ten minutes to sign that browser in as ${name ?? "the owner of this server"}. It works once:\n  ${at}#device=${id}.${code}${name ? `.${Buffer.from(name).toString("base64url")}` : ""}`);
   },
 
   async "sign-in"(options, words) {

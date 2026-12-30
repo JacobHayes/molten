@@ -25,9 +25,10 @@ processor with AVX2, as most since 2013 have) and for macOS 15 or newer on Apple
 
 1. **Apps.** The menu behind your name, Manage this forge, Templates: Tasks, Notes, Files, Requests,
    Automations and more. Each that is installed is the forge's own app from then on, to change as it likes.
-2. **People.** Manage this forge, Invite somebody: a link for each person, who needs no account.
+2. **People.** Manage this forge, Invite somebody: a link for each person, who needs no account. Settings, People on this
+   server makes one of them an owner of the server too.
 3. **A model.** The same menu, Settings, Connect a model: an API key of any provider, a ChatGPT subscription, or for
-   the owner an agent program that is on the machine, as Claude Code. A key or a program can be lent to the forge there,
+   an owner of the server an agent program that is on the machine, as Claude Code. A key or a program can be lent to the forge there,
    and pays for everybody then.
 4. **The agent.** Message it from the chat bar at the foot of any screen: for something done in an app, for a change to one, or for a new
    app.
@@ -45,7 +46,7 @@ there under Manage, or none.
 molten serve        # gateway, node, MCP connector and runner on 127.0.0.1:18030-18033, with the steward and the tender beside them; data in ~/.local/share/molten
 molten status       # what runs, where, from which version and kernel, who owns it, and whether each process answers
 molten doctor       # look for what is wrong, and what to do about it
-molten owner-link   # a link that signs one browser in as the owner, once and within ten minutes; the others stay signed in
+molten owner-link   # a link that signs one browser in as an owner, once and within ten minutes; the others stay signed in
 molten sign-in      # how people sign in besides with a link: passkeys, and Tailscale (docs/signing-in.md)
 molten logs [name]  # what the processes said, from files or the journal; -f follows
 molten backup <dir> # a copy of the records and keys that belongs together, taken while Molten runs
@@ -117,7 +118,7 @@ provider key only on a page that came that way.
 given), and the connector, which agents from outside use, two ports after it. The node and the runner are always
 local, one and three ports after it. Behind a proxy the connector has an address of its own, which `MOLTEN_MCP_URL` says. The owner link is printed at each start until
 somebody has used it. An owner who has since lost every signed-in browser gets back in with `molten owner-link`,
-run on the machine while Molten runs. A start that finds one of its ports taken
+run on the machine while Molten runs, or with a link from another owner. A start that finds one of its ports taken
 says which. `scripts/dev.mjs` lists the rest, and which ports the
 tests and the end-to-end checks take when nothing says otherwise.
 
@@ -164,7 +165,7 @@ Molten's own automaton, `system/molten_system`.
 | --- | --- |
 | Node | `temper-blood serve`, from the [`molten` branch](https://github.com/JacobHayes/temper-blood/tree/molten) of a fork of [temper-blood](https://github.com/nerdsane/temper-blood). Keeps every app's records, checks each app before it is deployed, runs moves, timers, webhooks and messages between apps |
 | Gateway | `temper-blood-gateway`, from the same branch. The one address browsers and agents reach. Signs people in, mints their short-lived tokens from Molten's own records, serves the shell's files and passes everything else to the node |
-| System automaton | `system/molten.blood`. The install's owner, forges, who is in each with which role, invites, which of its apps each one uses and what fills the shell's slots there, device links, provider connections, model runs and the apps that can be installed. Its rules are checked by the node like any app's |
+| System automaton | `system/molten.blood`. The server's owners, forges, who is in each with which role, invites, which of its apps each one uses and what fills the shell's slots there, device links, provider connections, model runs and the apps that can be installed. Its rules are checked by the node like any app's |
 | Shell | `shell/`. Static files: sign-in, the bar, settings, what waits for a yes, and the frames that pages are shown in. The rest of a screen is a page of an app. It reads and changes the system automaton through the same bridge that app pages use. [docs/shell.md](docs/shell.md) |
 | Runner | `runner/`. Takes up model runs, has a model work on each with the node's own tools as the run's user, and writes each step and the answer back as moves. It alone opens the provider keys that browsers seal to it. [docs/model-runs.md](docs/model-runs.md) |
 | Steward | `steward/`. Makes a forge's people the people of each of its apps, which are whatever the node runs in the forge's tenant: an app that somebody's agent deploys there arrives by itself. Keeps the catalog: each folder of `apps/` with an `app.json` is a template, and a forge that wants one gets a copy of its own under the same name. A new forge wants the Agent app, so it has one moments after it is made. Keeps what agents from outside are told (`Guide`). Beside it runs the courier, with a token of its own, which tells an app how what it asked of Requests ended |
@@ -292,7 +293,7 @@ What the agent may do is still what the user may. Somebody may lend a connection
 to a forge, and once an admin picks it, it pays for the runs of people there
 who have none of their own. With nothing connected a run fails and says so.
 Kinds of connection that use a sign-in of the machine Molten runs on are for
-the install's owner alone to set up.
+the server's owners alone to set up.
 
 **An agent of your own.** Settings also gives an agent that runs somewhere
 else a key: a record of Molten's that says whose it is, and a credential that

@@ -1,9 +1,9 @@
-// `molten sign-in`: how people may sign in to a server besides with a link, and which Tailscale login is its owner's.
-// It writes the record that the owner's Settings write, which the gateway reads at each sign-in: docs/signing-in.md.
+// `molten sign-in`: how people may sign in to a server besides with a link, and which Tailscale login is an owner's.
+// It writes the record that an owner's Settings write, which the gateway reads at each sign-in: docs/signing-in.md.
 import { createHash, randomBytes } from "node:crypto";
 import { isIPv4 } from "node:net";
 import { OWN_AT_NODE } from "../system/address.mjs";
-import { call, nameOf, ownership, Trouble } from "./install.mjs";
+import { call, nameOf, oneOwner, ownersOf, ownership, Trouble } from "./install.mjs";
 
 const USE = `\`molten sign-in\` shows how people sign in. To change it:
   molten sign-in passkeys on|off
@@ -38,25 +38,34 @@ async function show(install, own, say) {
   say(`Tailscale  ${proxies.length || direct ? "on" : "off"}`);
   for (const address of proxies) say(`             the proxy at ${address} says who somebody is`);
   if (direct) say("             Tailscale is asked who opens Molten at this machine's Tailscale address");
-  if (!own.owner) return say("Owner      nobody yet");
-  const theirs = (await system(install, own).list(`WayIn?$filter=${encodeURIComponent(`who eq '${own.owner}'`)}`)).body?.rows ?? [];
-  say(`Owner      ${await nameOf(install, own.owner) ?? "somebody who has no forge here yet"}${theirs.length ? "" : ", who signs in with a link (`molten owner-link`)"}`);
-  for (const { fields: { provider, title } } of theirs) say(`             ${provider === "passkey" ? `the passkey “${title}”` : `${title} on Tailscale`}`);
+  const owners = await ownersOf(install, own);
+  if (!owners.length) say("Owner      nobody yet");
+  for (const { id, name } of owners) {
+    const theirs = (await system(install, own).list(`WayIn?$filter=${encodeURIComponent(`who eq '${id}'`)}`)).body?.rows ?? [];
+    say(`Owner      ${name ?? "somebody who has no forge here yet"}${theirs.length ? "" : ", who signs in with a link (`molten owner-link`)"}`);
+    for (const { fields: { provider, title } } of theirs) say(`             ${provider === "passkey" ? `the passkey “${title}”` : `${title} on Tailscale`}`);
+  }
 }
 
-/** Make a Tailscale login the owner's. Whoever has it is the owner from then on, also of a server that has none yet. */
+/**
+ * Have whoever signs in with a Tailscale login be an owner. Somebody that the login is of already becomes one too. A login that is
+ * nobody's is the only owner's from then on, or the first owner's on a server that has none.
+ */
 async function giveTo(login, install, own, say) {
   const at = system(install, own);
   const subject = login.trim().toLowerCase();
   if (!subject || /\s/.test(subject)) throw new Trouble("--owner takes a Tailscale login, as `tailscale status` shows it");
   const id = loginAt(subject);
   const was = (await at.read("WayIn", id)).body?.fields;
-  if (was?.who && was.who !== own.owner) throw new Trouble(`${subject} is how ${await nameOf(install, was.who) ?? "somebody else"} signs in here, who is not the owner`);
-  const owner = own.owner ?? `p-${randomBytes(12).toString("hex")}`;
-  if (!own.owner) await at.move("Install", "main", "claim_for", { who: owner });
-  if (!was) await at.move("WayIn", id, "link", { who: owner, provider: "tailscale", subject, title: subject, key: "", host: "" });
-  else if (!was.who) await at.move("WayIn", id, "link_again", { who: owner, title: subject, key: "", host: "" });
-  say(`${subject} on Tailscale signs in as ${own.owner ? await nameOf(install, owner) ?? "the owner" : "the owner of this server, which had none"}.`);
+  const isFirst = own.status === "Unclaimed";
+  const who = was?.who ?? (isFirst ? `p-${randomBytes(12).toString("hex")}`
+    : (await oneOwner(install, own, undefined, `${subject} is nobody's login here yet. Whose it is, that person says: sign in with \`molten owner-link <name or id>\` and add it in Settings`)).id);
+  const isNew = !own.owners?.includes(who);
+  if (isFirst) await at.move("Install", "main", "claim_for", { who });
+  else if (isNew) await at.move("Install", "main", "add_owner", { who });
+  if (!was) await at.move("WayIn", id, "link", { who, provider: "tailscale", subject, title: subject, key: "", host: "" });
+  else if (!was.who) await at.move("WayIn", id, "link_again", { who, title: subject, key: "", host: "" });
+  say(`${subject} on Tailscale signs in as ${await nameOf(install, who) ?? "somebody who has no forge here yet"}, ${isFirst ? "the owner of this server, which had none" : isNew ? "who is now an owner of this server" : "an owner of this server"}.`);
 }
 
 /** `find(what)` answers with the install, once somebody said yes to `what` if it says something. */
@@ -76,7 +85,7 @@ export async function signIn([what, turn, ...more], { proxy = [], direct, owner 
     : on ? { ...now, proxies: [...new Set([...now.proxies, ...proxy])], direct: now.direct || !!direct }
       : { ...now, proxies: [], direct: false };
   if (what === "tailscale" && on && !next.proxies.length && !next.direct) throw new Trouble("say where Tailscale says who somebody is: `--proxy 127.0.0.1` for `tailscale serve` on this machine, `--proxy <address>` for another proxy, or `--direct` when Molten itself listens on a Tailscale address");
-  await system(install, own).move("Install", "main", "set_sign_in", next);
   if (owner !== undefined) await giveTo(owner, install, own, say);
+  await system(install, own).move("Install", "main", "set_sign_in", next);
   await show(install, await ownership(install), say);
 }

@@ -32,7 +32,7 @@ It is written in a forge and read by
 
 - whoever wrote it, with what came of it,
 - the admins of that forge, as they are now,
-- the owner of the install, for every forge, and from somebody who is in no forge yet.
+- the owners of the server, for every forge, and from somebody who is in no forge yet.
 
 The list is behind your name, under Feedback (`#/f/<forge>/-/feedback`): what is open and what is done, the way to
 where each was written, notes, Done and Reopen. The author can add notes and cannot say that it is done. The words
@@ -56,7 +56,7 @@ molten feedback reopen <id>
 ```
 
 What was pointed at is in `pointed`, a list. An id may be cut short, and `--help` lists all of this. It says which Molten it found, and `--data <folder>` names
-another one. It reads the install's key in the data folder, so it reads what the owner does.
+another one. It reads the install's key in the data folder, so it reads what an owner does.
 
 From anywhere, through the MCP connector, with a key of either kind (Settings, under Agents from outside). The agent reads what was written in the forge of its key, if the person whose key it is may:
 

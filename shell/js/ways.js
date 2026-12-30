@@ -36,18 +36,15 @@ const isAddress = (text) => {
 };
 
 /** `ui` is the shell's own, and `session` asks the gateway. */
-export function waysIn({ h, form, attempt, state, me, render, session, getSys, readInstall, readAgain }) {
+export function waysIn({ h, form, attempt, state, me, render, session, getSys, readAgain }) {
   /** What `/auth/offers` said last: `{ passkeys, tailscale, you, seen }`. Null until it is known. */
   let offers = null;
   /** This person's ways in, as records, once they are asked for. */
   let mine = null;
-  /** The install's own record, for its owner. */
-  let install = null;
   let asked = false;
 
   const look = async () => {
     offers = await session.offers().catch(() => null);
-    if (state.mayFound) install = await readInstall().catch(() => null);
     render();
   };
   /** Ask once, for whichever screen needs it first. */
@@ -146,12 +143,12 @@ export function waysIn({ h, form, attempt, state, me, render, session, getSys, r
             : h("p", { class: "quiet" }, window.moltenApp ? "Passkeys are added in a browser, and not in this app." : "A passkey needs an https address with a name. This one has none.")))));
     },
 
-    /** Settings: what this server lets people sign in with, for its owner. */
+    /** Settings: what this server lets people sign in with, for its owners. */
     server() {
       if (!state.mayFound) return null;
       wanted();
-      if (!install) return null;
-      const { passkeys, proxies = [], direct } = install;
+      if (!state.install) return null;
+      const { passkeys, proxies = [], direct } = state.install;
       const seen = offers?.seen;
       const set = (change) => getSys().move("Install", "main", "set_sign_in", { passkeys, proxies, direct, ...change }).then(look);
       const trust = (address) => {

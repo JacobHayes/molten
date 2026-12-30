@@ -55,10 +55,10 @@ test("the setup code makes one person the owner, once", async () => {
 
   assert.equal((await move(ada, "Install", "main", "claim", { setup_code: setupCode })).http, 200);
   assert.notEqual((await move(bob, "Install", "main", "claim", { setup_code: setupCode })).http, 200);
-  assert.equal((await read(system(), "Install", "main")).fields.owner, "p-ada");
+  assert.deepEqual((await read(system(), "Install", "main")).fields.owners, ["p-ada"]);
 
   assert.equal((await move(ada, "Forge", "home", "found", { title: "Home", name: "Ada" })).http, 200);
-  assert.notEqual((await move(bob, "Forge", "bobs", "found", { title: "Bob's", name: "Bob" })).http, 200, "only the owner founds forges");
+  assert.notEqual((await move(bob, "Forge", "bobs", "found", { title: "Bob's", name: "Bob" })).http, 200, "only an owner founds forges");
   // A forge's id is the name of its tenant at the node, and this one is Molten's own.
   assert.notEqual((await move(ada, "Forge", "system", "found", { title: "All of it", name: "Ada" })).http, 200);
 });
@@ -639,13 +639,42 @@ test("only the gateway says whose a login or a passkey is, one is one person's, 
   assert.equal((await move(system(), "WayIn", "w1", "link_again", { who: "p-cat", title: "x", key: "", host: "" })).fields.who, "p-cat");
 });
 
-test("the owner says how people sign in, and no agent of theirs does", async () => {
+test("an owner says how people sign in, and no agent of theirs does", async () => {
   const input = { passkeys: false, proxies: ["127.0.0.1"], direct: true };
   await refused(move(bob, "Install", "main", "set_sign_in", input), system(), "Install", "main");
   await refused(move(stack.token({ subject: "p-ada", tenant: "home", agent: "outside", agentKind: "builder" }), "Install", "main", "set_sign_in", input), system(), "Install", "main");
   await refused(move(system(), "Install", "main", "claim_for", { who: "p-bob" }), system(), "Install", "main");
   assert.equal((await move(ada, "Install", "main", "set_sign_in", input)).http, 200);
-  const { passkeys, proxies, direct, owner, setup_code } = (await read(ada, "Install", "main")).fields;
-  assert.deepEqual({ passkeys, proxies, direct, owner, setup_code }, { ...input, owner: "p-ada", setup_code: undefined });
+  const { passkeys, proxies, direct, owners, setup_code } = (await read(ada, "Install", "main")).fields;
+  assert.deepEqual({ passkeys, proxies, direct, owners, setup_code }, { ...input, owners: ["p-ada"], setup_code: undefined });
   assert.equal((await read(bob, "Install", "main")).fields.proxies, undefined);
+});
+
+test("owners are people who make others owners and remove them, and there is always one", async () => {
+  const until = async (what, look) => { for (let i = 0; i < 100; i++) { if (await look()) return; await new Promise((r) => setTimeout(r, 50)); } assert.fail(what); };
+  const agent = stack.token({ subject: "p-ada", tenant: "home", agent: "outside", agentKind: "builder" });
+  const [dan, eve] = [person("p-dan"), person("p-eve")];
+  const founds = async (who) => (await move(who, "Forge", `f-${code()}`, "found", { title: "Theirs", name: "Dan" })).http === 200;
+  await refused(move(dan, "Install", "main", "add_owner", { who: "p-dan" }), system(), "Install", "main");
+  await refused(move(agent, "Install", "main", "add_owner", { who: "p-dan" }), system(), "Install", "main");
+  await refused(move(ada, "Install", "main", "remove_owner", { who: "p-ada" }), system(), "Install", "main");
+  assert.equal(await founds(dan), false);
+
+  assert.deepEqual((await move(ada, "Install", "main", "add_owner", { who: "p-dan" })).fields.owners.sort(), ["p-ada", "p-dan"]);
+  await until("Dan making a forge", () => founds(dan));
+  assert.deepEqual(Object.keys((await read(dan, "Forge", "home")).fields).filter((f) => !["created", "updated"].includes(f)).sort(), ["members", "names", "title"], "of a forge that is not theirs an owner reads who is in it, and no more");
+  await refused(move(dan, "Forge", "home", "set_role", { who: "p-bob", role: "admin" }), ada, "Forge", "home");
+
+  // Whoever was locked out gets a link that is theirs, from any owner and from nobody else.
+  for (const who of [eve, agent]) assert.notEqual((await move(who, "DeviceLink", `d-${code()}`, "offer_to", { who: "p-bob", code: code() })).http, 200);
+  const secret = code();
+  assert.equal((await move(dan, "DeviceLink", "back", "offer_to", { who: "p-bob", code: secret })).http, 200);
+  assert.equal((await move(system(), "DeviceLink", "back", "redeem", { code: secret })).http, 200);
+  assert.equal((await read(system(), "DeviceLink", "back")).fields.who, "p-bob");
+
+  // One owner is as good as another: the second removes the first.
+  assert.deepEqual((await move(dan, "Install", "main", "remove_owner", { who: "p-ada" })).fields.owners, ["p-dan"]);
+  await until("Ada being no owner", async () => !(await founds(ada)));
+  await refused(move(ada, "Install", "main", "add_owner", { who: "p-ada" }), system(), "Install", "main");
+  await refused(move(dan, "Install", "main", "remove_owner", { who: "p-dan" }), system(), "Install", "main");
 });

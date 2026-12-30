@@ -815,7 +815,7 @@ try {
   // opened Molten from a phone's home screen.
   await used.reload();
   await noForge(used, "new");
-  assert.deepEqual(await used.locator("[data-way]").evaluateAll((all) => all.map((way) => way.dataset.way)), ["device", "invite", "owner"]);
+  assert.deepEqual(await used.locator("[data-way]").evaluateAll((all) => all.map((way) => way.dataset.way)), ["device", "invite", "lost", "owner"]);
   const paste = async (text) => { await used.locator("[data-ways-in] input").fill(text); await used.locator("[data-ways-in] button").click(); };
   await paste("https://example.com/");
   await used.getByRole("alert").waitFor();

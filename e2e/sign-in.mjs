@@ -3,7 +3,7 @@
 //
 //   Ada owns the server. She adds a passkey, signs out and comes back with it, then trusts her proxy and adds her
 //   Tailscale login. Bo is invited, and is known by his login from then on. Somebody who sends the header without the
-//   proxy is nobody.
+//   proxy is nobody. Bo loses every device and Ada lets him back in, and then they own the server together.
 //
 // MOLTEN_E2E_SHOTS=<folder> keeps pictures of the screens it passes.
 import assert from "node:assert/strict";
@@ -187,6 +187,51 @@ try {
   assert.equal(await later.evaluate((id) => fetch("/auth/drop", { method: "POST", body: JSON.stringify({ way: id }) }).then((answer) => answer.status), await way(desk, "tailscale").getAttribute("data-way-in")), 404, "nobody takes another's away");
   step("somebody who was invited is known by their Tailscale login from then on");
 
+  // ---- Owners
+  const people = (page) => page.locator('[data-settings="people"]');
+  const one = (page, who) => people(page).locator(`[data-person="${who}"]`);
+  assert.ok(await one(desk, adaIs).getByRole("button", { name: "Stop being an owner" }).isDisabled(), "a server keeps an owner");
+  await one(desk, boIs).getByRole("button", { name: /sign-in link/ }).click();
+  await shot(desk, "settings-people");
+  const link = await one(desk, boIs).locator("input").inputValue();
+  const lost = await person();
+  await lost.goto(`${straight}${ui}`);
+  await noForge(lost, "new");
+  await shot(lost, "new-here-lost");
+  await lost.goto(link);
+  await home(lost);
+  assert.equal(await subject(lost), boIs);
+  const second = await person();
+  await second.goto(link);
+  await noForge(second, "new");
+  step("an owner lets somebody back in who has lost every device, with a link that works once");
+
+  assert.equal(await people(later).count(), 0);
+  await one(desk, boIs).getByRole("button", { name: /an owner/ }).click();
+  await one(desk, boIs).and(desk.locator("[data-owner]")).waitFor();
+  await one(later, adaIs).waitFor();
+  await server(later).waitFor();
+  await later.goto(`${proxied}${ui}#/new`);
+  await later.getByLabel("Its name").fill("Bo's boat");
+  await later.getByLabel("Your name there").fill("Bo");
+  await later.getByRole("button", { name: "Make it" }).click();
+  await home(later);
+  // Ada is not in that forge. She has it in the list of who is where, and nowhere that she could go to.
+  await one(desk, boIs).getByText("Bo's boat").waitFor();
+  await desk.keyboard.press("Control+Shift+K");
+  await desk.locator("dialog.switcher").waitFor();
+  assert.equal(await desk.locator("dialog.switcher [data-forge]").count(), 1);
+  await desk.keyboard.press("Escape");
+  await toSettings(later);
+  await one(later, adaIs).getByRole("button", { name: /Remove .* as an owner/ }).click();
+  await people(desk).waitFor({ state: "detached" });
+  assert.equal(await server(desk).count(), 0);
+  await one(later, adaIs).getByRole("button", { name: /an owner/ }).click();
+  await people(desk).waitFor();
+  await one(later, boIs).getByRole("button", { name: "Stop being an owner" }).click();
+  await people(later).waitFor({ state: "detached" });
+  step("one owner makes another, either removes the other, and their screens follow at once");
+
   // ---- Taking away, and turning off
   await way(desk, "passkey").getByRole("button").click();
   await way(desk, "passkey").waitFor({ state: "detached" });
@@ -203,7 +248,7 @@ try {
   await noForge(gone, "new");
   assert.equal(await gone.evaluate(() => fetch("/auth/offers", { method: "POST" }).then((answer) => answer.json()).then((said) => said.passkeys)), false);
   step("a way in that was taken away is gone, the last one stays, and what the owner turns off nobody is offered");
-  assert.deepEqual([ada, phone, other, desk, fresh, forger, bo, later, gone].flatMap((page) => page.failures.map(String)), []);
+  assert.deepEqual([ada, phone, other, desk, fresh, forger, bo, later, lost, second, gone].flatMap((page) => page.failures.map(String)), []);
   console.log("\nAll of it works.");
 } catch (error) {
   console.error(`what was on the screens: ${await molten.record(process.env.MOLTEN_E2E_SHOTS ?? molten.data, error)}`);

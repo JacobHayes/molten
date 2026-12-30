@@ -5,16 +5,30 @@ to it. Several of these work side by side on one server, and one person may have
 
 | Way in | What it needs | Where it is turned on |
 |---|---|---|
-| A link: an invite, "Sign in another device", `molten owner-link` | nothing | always there |
-| A passkey | an `https` address with a name, or `http://localhost` | on unless the owner turns it off |
-| Tailscale | a proxy that says who somebody is, or Molten listening on a Tailscale address | off until the owner turns it on |
+| A link: an invite, "Sign in another device", one from an owner, `molten owner-link` | nothing | always there |
+| A passkey | an `https` address with a name, or `http://localhost` | on unless an owner turns it off |
+| Tailscale | a proxy that says who somebody is, or Molten listening on a Tailscale address | off until an owner turns it on |
 
 **Settings → How you sign in** says who you are signed in as and how, lists what you added, and adds or removes one. The
 last one that works is not removed, so you do not lock yourself out by it. Removing one signs nobody out: a browser
 that is signed in stays so until "Sign out" there, or until it has not been back for 30 days.
 
-A login or a passkey is tied to a person only by that person adding it while they are signed in (or by the owner's
+A login or a passkey is tied to a person only by that person adding it while they are signed in (or by
 `--owner` below). Molten never takes two for one person because a name or an address is the same.
+
+## Owners, and somebody who is locked out
+
+A server has one owner or several, and all of them can do the same: make forges, say how people sign in, read all feedback, and
+make somebody else an owner or remove one. The last one cannot be removed. It is all under **Settings → People on this server**,
+which lists everybody who is in a forge here. To make that list, owners read the title of every forge and who is in it, and nothing
+else of a forge that they are not in.
+
+Somebody who lost every device asks any owner for a link. **Sign-in link** beside their name makes one, which signs one browser in as
+them, once, within a day. Whoever opens it is them, so an owner can be anybody on their server: make owners of people you
+would trust with that. No agent of an owner can do any of this.
+
+If no owner has a browser left that is signed in, `molten owner-link` on the server's machine makes a link for one: `molten
+owner-link Ada` on a server with several.
 
 ## Passkeys
 
@@ -57,10 +71,12 @@ nothing about itself is taken for the owner of the computer it runs on.
 molten sign-in tailscale on --direct --owner ada@example.com
 ```
 
-`--owner` makes that login the owner's. On a server that nobody owns yet, whoever has it is the owner from the first time they open it.
+`--owner` makes whoever signs in with that login an owner. On a server that nobody owns yet, that is the owner from the first time they
+open it. A login that somebody here added makes that person an owner too. One that nobody added becomes the login of the only owner; with
+several, that owner adds it under Settings, since Molten does not guess whose it is.
 Without `--owner`, sign in as you do now and add the login under Settings.
 
-The owner can do all but `--owner` under **Settings → Signing in to this server**. It shows the address that your own request came through and
+An owner can do all of this but `--owner` under **Settings → Signing in to this server**. It shows the address that your own request came through and
 whom that says you are, with a button to trust it. A change counts at once, and nothing is started again.
 
 It works over IPv4. The straight way needs Tailscale's socket, `/var/run/tailscale/tailscaled.sock`; `MOLTEN_TAILSCALE_SOCKET` names
@@ -70,7 +86,7 @@ another. Tailscale's app for macOS from the App Store has none, so use `tailscal
 
 | Command | What it does |
 |---|---|
-| `molten sign-in` | says what is on, and how the owner signs in |
+| `molten sign-in` | says what is on, and how each owner signs in |
 | `molten sign-in passkeys on\|off` | lets people use passkeys, or not |
 | `molten sign-in tailscale on` | with `--proxy <address>` (an IPv4 address or a range, more than once if you like), `--direct` or both, and `--owner <login>` |
 | `molten sign-in tailscale off` | trusts no proxy and asks Tailscale nothing. The logins that people added are kept |
@@ -79,7 +95,7 @@ another. Tailscale's app for macOS from the App Store has none, so use `tailscal
 
 The gateway finds out who is there and asks nobody else to believe it. A `WayIn` record of Molten's own automaton ties one outside
 identity (`provider`, `subject`) to one person, and only the gateway moves it. `Install` says what is on (`passkeys`,
-`proxies`, `direct`), and the gateway reads it with each sign-in. Its flag is `--ways-in`, and `temper-blood-gateway --help` has
+`proxies`, `direct`) and who the `owners` are, and the gateway reads it with each sign-in. Its flag is `--ways-in`, and `temper-blood-gateway --help` has
 the paths under `/auth/`. The shell's part is [`shell/js/ways.js`](../shell/js/ways.js), and `e2e/sign-in.mjs` tries all of it in a browser.
 
 Another provider is a few lines there: something that turns a request into a provider's name and a subject. The records, the

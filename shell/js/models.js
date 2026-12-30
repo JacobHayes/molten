@@ -192,7 +192,7 @@ function programsOf(service, kinds) {
     : p.on === false ? `${p.title} is installed, but this Molten does not allow it. Whoever runs Molten switches it on by adding “${p.kind}” to MOLTEN_ALLOW_KINDS.` : "" }));
 }
 
-/** Connecting a program on the machine Molten runs on. Only the server's owner has it. */
+/** Connecting a program on the machine Molten runs on. Only an owner of the server has it. */
 function byProgram(ui, forge, kinds, service) {
   const { h, form, state } = ui;
   const programs = programsOf(service, kinds).sort((a, b) => !!a.why - !!b.why);
@@ -235,7 +235,7 @@ function ways(ui, forge, kinds, service) {
     native && { id: "key", title: "API key", says: "The provider bills you for what is used. The model runs there.", body: () => byKey(ui, forge, native, service) },
     plan && { id: "plan", title: "ChatGPT subscription", says: "Your ChatGPT plan pays. The model runs at OpenAI.", body: () => byPlan(ui, forge) },
     hosted && { id: "program", title: "Agent program on Molten's computer", says: "Claude Code, Codex and others. The account it is signed in with there pays, and it runs on that computer.",
-      why: state.mayFound ? "" : "Only the owner of this Molten can connect one, since it uses their computer and their sign-in. They can share it with this forge.", body: () => byProgram(ui, forge, kinds, service) },
+      why: state.mayFound ? "" : "Only an owner of this server can connect one, since it uses the server's computer and its sign-in. They can share it with this forge.", body: () => byProgram(ui, forge, kinds, service) },
   ].filter(Boolean);
   if (all.length === 0) return h("p", { class: "quiet" }, "This Molten offers no way to connect a model.");
   // A sign-in that waits for the person is what they came back for.

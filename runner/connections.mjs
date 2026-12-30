@@ -1,6 +1,6 @@
 // Which provider connection pays for a run, and what a connection may be.
 
-/** The kinds that run a program on the machine Molten runs on. Only the install's owner makes those. */
+/** The kinds that run a program on the machine Molten runs on. Only an owner of the server makes those. */
 export const ON_HOST = new Set(["claude-code", "codex", "acp"]);
 
 /**

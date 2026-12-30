@@ -87,7 +87,7 @@ try {
   await other.goto(again);
   await other.locator(".person", { hasText: "Ada" }).waitFor();
   const said = JSON.parse((await molten("status", "--json", "--data", records)).out);
-  assert.equal(said.owner.name, "Ada");
+  assert.equal(said.owners[0].name, "Ada");
   assert.ok(said.processes.every((one) => one.answers), JSON.stringify(said.processes));
   const found = JSON.parse((await molten("doctor", "--json", "--data", records)).out);
   assert.deepEqual(found.filter((one) => one.state === "fail"), []);
@@ -142,7 +142,7 @@ try {
   const rehearsed = await molten("rehearse", "--json", "--data", records, "--port", String(port));
   assert.deepEqual(JSON.parse(rehearsed.out).trouble, []);
   stack = await start(binary, ["serve", "--data", copy, "--port", String(port)], server, /the node itself is at/);
-  assert.equal(JSON.parse((await molten("status", "--json", "--data", copy)).out).owner.name, "Ada");
+  assert.equal(JSON.parse((await molten("status", "--json", "--data", copy)).out).owners[0].name, "Ada");
   await end(stack);
   step("a copy is taken while it runs, the same binary rehearses on the records, and serves from the copy");
 

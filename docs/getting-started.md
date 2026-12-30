@@ -37,7 +37,7 @@ signed in. Everything it keeps is under `~/.local/share/molten` (or `$MOLTEN_DAT
 | `molten logs`, `molten logs runner -f` | what the processes said |
 | `molten backup <folder>` | a copy of the records and keys, taken while people use it. `molten serve --data <folder>` runs from one |
 | `molten rehearse` | before an upgrade: the new version on a copy of your records, and what it refuses ([how](../README.md#running-it-for-good)) |
-| `molten owner-link` | a way in for the owner (below) |
+| `molten owner-link` | a way in for an owner (below) |
 | `molten sign-in` | how people sign in besides with a link: passkeys, and Tailscale ([signing-in.md](signing-in.md)) |
 | `molten token --forge <id>` | an hour's token for an agent of your own that builds apps in that forge. Without `--forge` it lists the forges |
 | `molten outbound` | which private addresses apps may reach. There are none until you add one: [below](#what-apps-can-reach) |
@@ -53,7 +53,7 @@ It finds the Molten that runs by itself, so none of them needs the data folder o
 | `Molten runs on … already` | A start on the same data while one runs is refused, whatever the port. Use the one that runs |
 | `the last start on … was killed` | Its processes went on without it. The message has the `kill` line that ends them. Then start again |
 | `… is from before each forge had its apps to itself` | The data is of an early Molten, which this one cannot read. Start on a new folder with `--data`, or move the old one aside |
-| nothing about an owner link | Somebody has used it already. It is printed at each start until then. `molten owner-link` prints one for the owner |
+| nothing about an owner link | Somebody has used it already. It is printed at each start until then. `molten owner-link` prints one for an owner |
 
 Somebody who wants to change Molten itself runs it from a checkout instead: [the README](../README.md#working-on-it)
 says how. There the command is `node bin/molten`.
@@ -77,9 +77,13 @@ from that is worth knowing on the first day:
   works once, within ten minutes. Open it on your phone and it is you there too.
 - **A browser that forgets you cannot get back in by itself.** It shows "This browser is new here", with the ways in
   and a field to paste a link into. Use a passkey or Tailscale if you added one, or a device link from a browser where you are still signed in. If none is left,
-  somebody has to invite you again, and you come back as a new person.
-- **The owner has one more way in.** On the machine Molten runs on, while it runs, `molten owner-link`
-  prints a link that signs one browser in as the owner, once and within ten minutes. The owner's other browsers stay signed in.
+  ask an owner of the server. Under Settings → People on this server they make you a link that signs you in as who you were.
+- **Make somebody else an owner too.** The same list has "Make an owner". Owners can all do the same: make forges, say how
+  people sign in, let somebody back in, and make or remove other owners. A server always keeps one, and with two of you
+  neither is locked out for good.
+- **An owner has one more way in.** On the machine Molten runs on, while it runs, `molten owner-link`
+  prints a link that signs one browser in as an owner, once and within ten minutes. With several owners it takes the
+  name of one: `molten owner-link Ada`. Their other browsers stay signed in.
 - **"Sign out" makes a browser forget you**, once you have said yes. Other devices stay signed in. Do not do it on
   your only one.
 
@@ -170,7 +174,7 @@ There are three ways, and any of them will do:
   On the machine that Molten runs on, that finishes by itself. On a phone or another computer you end on a page that
   does not open: copy its whole address from the address line, paste it in Molten and press Finish. A subscription is
   for the person who signed in, so it is not lent to a forge.
-- **Agent program on Molten's computer**, for the install's owner only. Claude Code, Codex and others that are
+- **Agent program on Molten's computer**, for the server's owners only. Claude Code, Codex and others that are
   installed there and signed in, on the account they are signed in with. Greyed ones say on a press what they need.
   The program is only the model here: it works through the forge's apps as any model does, and runs a command on a
   computer only by asking for it in the Machines app. Claude Code is allowed from the start. `MOLTEN_ALLOW_KINDS`
@@ -249,7 +253,7 @@ molten outbound remove 192.168.1.20:8123
 ```
 
 A line may also be a range (`10.0.0.0/8`). It counts from the next request on, with no restart. The list is the file
-`outbound-allow` in Molten's data folder, and the install's owner sees it in Settings under "What apps can reach".
+`outbound-allow` in Molten's data folder, and the server's owners see it in Settings under "What apps can reach".
 Whoever is in a forge can build an app that calls what is listed for it, so list the one address and port that is
 meant.
 

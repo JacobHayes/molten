@@ -1,4 +1,4 @@
-// Molten's own automaton: who owns the install, the forges, who is in each with which role, the invites into
+// Molten's own automaton: who owns the server, the forges, who is in each with which role, the invites into
 // them, and the chats and runs of the agent.
 //
 // A forge is a tenant of the kernel, with the forge's id as the tenant's name, so its apps are apart from every other
@@ -7,13 +7,13 @@
 @temper.automaton(name: "molten_system", visibility: "private", summary: "Molten's own records: forges, the people in them and the apps they hold. Before an agent builds or changes an app it reads Molten's guide: construction_manual with the topic molten.", roles: ["system", "owner", "runner", "steward"])
 @temper.statement("permit role(system) on automaton propose")
 @temper.statement("permit role(system) on automaton deploy")
-@temper.statement("permit role(system) on Install moves [prepare, claim_for, set_sign_in]")
+@temper.statement("permit role(system) on Install moves [prepare, claim_for, add_owner, set_sign_in]")
 @temper.statement("permit role(system) on Install read *")
 @temper.statement("permit person on Install moves [claim]")
 @temper.statement("permit person on Install read [status]")
-@temper.statement("permit role(owner) on Install moves [set_sign_in]")
-@temper.statement("permit role(owner) on Install read [status, owner, passkeys, proxies, direct]")
-@temper.statement("forbid agent on Install moves [set_sign_in]")
+@temper.statement("permit role(owner) on Install moves [add_owner, remove_owner, set_sign_in]")
+@temper.statement("permit role(owner) on Install read [status, owners, passkeys, proxies, direct]")
+@temper.statement("forbid agent on Install moves [add_owner, remove_owner, set_sign_in]")
 @temper.statement("permit role(owner) on Forge moves [found]")
 @temper.statement("permit person on Forge moves [join]")
 @temper.statement("permit person on Forge moves [rename, leave, look] when is_member")
@@ -24,6 +24,8 @@
 @temper.statement("permit person on Forge read [status, title, members, names, apps, away, trouble, titles, requests, wide, connection, prefers, slots, wanted, used, theme, themes, looks] when is_member")
 @temper.statement("permit person on Forge read [invites] when is_admin")
 @temper.statement("permit person on Forge read [status] when was_member")
+// Whom an owner can let back in, or make an owner too: who there is on this server, and where. Nothing else of a forge.
+@temper.statement("permit role(owner) on Forge read [title, members, names]")
 @temper.statement("permit role(system) on Forge read [members, names]")
 @temper.statement("permit person on Forge moves [trust, use_connection, fill, install] when is_admin")
 @temper.statement("permit person on Forge moves [prefer] when is_member")
@@ -39,7 +41,7 @@
 @temper.statement("permit person on Forge moves [approve_key] when is_admin")
 @temper.statement("permit person on Forge read [keys] when is_member")
 @temper.statement("permit agent on Forge read [title, apps, titles] when is_member")
-// An agent comes from one forge, and its token says which. Its person may be in more of them, or own the install, and
+// An agent comes from one forge, and its token says which. Its person may be in more of them, or own the server, and
 // what they have there is not for this agent. No role is a way around that, since what forbids goes before what permits.
 @temper.statement("forbid agent on Forge read * when is_elsewhere")
 @temper.statement("forbid agent on Feedback read * when is_elsewhere")
@@ -51,6 +53,8 @@
 @temper.statement("permit agent on Guide read *")
 @temper.statement("permit person on Guide read *")
 @temper.statement("permit person on DeviceLink moves [offer]")
+@temper.statement("permit role(owner) on DeviceLink moves [offer_to]")
+@temper.statement("forbid agent on DeviceLink moves [offer_to]")
 @temper.statement("permit role(system) on DeviceLink moves [redeem, offer_for]")
 @temper.statement("permit role(system) on DeviceLink read *")
 @temper.statement("permit role(system) on WayIn moves [link, link_again, end]")
@@ -110,7 +114,9 @@ pub enum InstallStatus { Unclaimed, Claimed }
 pub struct Install {
     pub status: InstallStatus,
     pub setup_code: String,
-    pub owner: Option<User>,
+    // Who runs this server. Each of them has the role `owner`, and there is no first among them.
+    @temper.initial([])
+    pub owners: Set<User>,
     // How people may sign in besides with a link. The gateway reads these with each sign-in (docs/signing-in.md).
     @temper.initial(true)
     pub passkeys: bool,
@@ -129,19 +135,19 @@ impl Install {
         if len(setup_code) < 16 {
             fail "A setup code has 16 characters or more."
         }
-        Install { status: InstallStatus.Unclaimed, setup_code: setup_code, owner: None, passkeys: true, proxies: Set(), direct: false }
+        Install { status: InstallStatus.Unclaimed, setup_code: setup_code, owners: Set(), passkeys: true, proxies: Set(), direct: false }
     }
 
     @temper.action
     pub fn claim(mut self, setup_code: String, ctx: temper.Context) {
         if self.status != InstallStatus.Unclaimed {
-            fail "This install has its owner."
+            fail "This server has an owner."
         }
         if setup_code != self.setup_code {
             fail "This is not the setup code."
         }
         temper.give_grant(ctx.user(), role("owner"))
-        self.owner = Some(ctx.user())
+        self.owners = Set(ctx.user())
         self.setup_code = ""
         self.status = InstallStatus.Claimed
     }
@@ -150,12 +156,37 @@ impl Install {
     @temper.action
     pub fn claim_for(mut self, who: User) {
         if self.status != InstallStatus.Unclaimed {
-            fail "This install has its owner."
+            fail "This server has an owner."
         }
         temper.give_grant(who, role("owner"))
-        self.owner = Some(who)
+        self.owners = Set(who)
         self.setup_code = ""
         self.status = InstallStatus.Claimed
+    }
+
+    @temper.action
+    pub fn add_owner(mut self, who: User) {
+        if self.status != InstallStatus.Claimed {
+            fail "This server has no owner yet. The link it printed at its start makes the first."
+        }
+        if self.owners.contains(who) {
+            fail "They are an owner of this server already."
+        }
+        temper.give_grant(who, role("owner"))
+        self.owners = self.owners.add(who)
+    }
+
+    // Also an owner who is one no more by their own will.
+    @temper.action
+    pub fn remove_owner(mut self, who: User) {
+        if !self.owners.contains(who) {
+            fail "They are no owner of this server."
+        }
+        if self.owners.size() < 2 {
+            fail "A server keeps an owner. Make somebody else one first."
+        }
+        temper.take_grant(who, role("owner"))
+        self.owners = self.owners.filter({ u => u != who })
     }
 
     @temper.action
@@ -168,14 +199,14 @@ impl Install {
         self.direct = direct
     }
 
-    @temper.invariant("An install that was claimed has an owner, and its setup code is gone.")
-    pub fn claimed_has_owner(self) -> bool {
-        implies(self.status == InstallStatus.Claimed, self.owner != None && self.setup_code == "")
+    @temper.invariant("The setup code of a server that was claimed is gone.")
+    pub fn claimed_has_no_code(self) -> bool {
+        implies(self.status == InstallStatus.Claimed, self.setup_code == "")
     }
 
-    @temper.step_rule("An install never changes its owner.")
-    pub fn owner_stays(before: Install, after: Install) -> bool {
-        before.owner == None || after.owner == before.owner
+    @temper.step_rule("A server that has an owner keeps one.")
+    pub fn keeps_an_owner(before: Install, after: Install) -> bool {
+        before.owners.size() == 0 || after.owners.size() > 0
     }
 }
 
@@ -873,6 +904,15 @@ impl DeviceLink {
         DeviceLink { status: DeviceLinkStatus.Offered, who: who, code: code, expires: ctx.now() + minutes(10) }
     }
 
+    // A link that an owner sends to somebody who is locked out. It has a day, since they may be anywhere.
+    @temper.action
+    pub fn offer_to(who: User, code: String, ctx: temper.Context) -> DeviceLink {
+        if len(code) < 16 {
+            fail "A link's code has 16 characters or more."
+        }
+        DeviceLink { status: DeviceLinkStatus.Offered, who: who, code: code, expires: ctx.now() + hours(24) }
+    }
+
     @temper.action
     pub fn redeem(mut self, code: String, ctx: temper.Context) {
         if self.status != DeviceLinkStatus.Offered {
@@ -1469,8 +1509,8 @@ impl Connection {
         Connection { status: ConnectionStatus.Live, owner: ctx.user(), forge: forge, kind: "native", title: title, settings: settings, sealed: "", lent: false, checked: "", signing: Signing.asked, signing_says: "", answer: "" }
     }
 
-    // One that runs a program on the machine Molten runs on, with that machine's own sign-in. Only the install's
-    // owner makes these.
+    // One that runs a program on the machine Molten runs on, with that machine's own sign-in. Only an owner
+    // of the server makes these.
     @temper.action
     pub fn add_on_host(forge: String, kind: String, title: String, settings: String, sealed: String, ctx: temper.Context) -> Connection {
         if !self.fits(forge, kind, title, settings, sealed) {
@@ -1600,11 +1640,11 @@ pub struct Service {
     @temper.initial("")
     pub tools: String,
     // The agent programs the runner knows and which of them are on the machine that Molten runs on, as JSON. Only
-    // the install's owner, who alone can connect one, reads it.
+    // the server's owners, who alone can connect one, read it.
     @temper.initial("")
     pub programs: String,
     // What apps and model connections may reach besides the public internet, a line each with an address and, if it is for
-    // one forge alone, its id. Whoever runs the server keeps the list (`molten outbound`), and only the owner reads it here.
+    // one forge alone, its id. Whoever runs the server keeps the list (`molten outbound`), and only its owners read it here.
     @temper.initial("")
     pub reaches: String,
 }
@@ -1736,12 +1776,12 @@ pub struct FeedbackNote {
 }
 
 // What somebody has to say about Molten or an app of it, written where they noticed it. It is for whoever can do
-// something about it: the install's owner, the admins of the forge it was written in, and the agents of either.
+// something about it: the server's owners, the admins of the forge it was written in, and the agents of either.
 @derive(temper.Entity)
 pub struct Feedback {
     pub status: FeedbackStatus,
     pub author: User,
-    // What the others of the forge call them, since the install's owner may not be in it.
+    // What the others of the forge call them, since an owner of the server may not be in it.
     pub name: String,
     // The forge it was written in, or "" for somebody who is in none.
     pub forge: String,

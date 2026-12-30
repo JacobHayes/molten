@@ -46,7 +46,7 @@ So the shell keeps only what a page could not be trusted with, and what has to b
   were in, they are in it no more (an admin took them out, or they left on another device), or they were never in
   one. It goes by what this browser last showed them, since a forge's record is no longer theirs to read. In the
   last case the browser is one that Molten does not know, whoever holds it, so the screen says each way in (a passkey
-  or Tailscale where the server has them on, a device link, an invite, `molten owner-link` on the machine) and takes a link
+  or Tailscale where the server has them on, a device link, an invite, a link from an owner of the server, `molten owner-link` on the machine) and takes a link
   that is pasted. See [signing-in.md](signing-in.md). The screen carries which
   it is as `data-nowhere` (`left`, `removed` or `new`).
 - **What waits for a yes.** Saying yes makes a move as you, so no page may draw the question or press the button.

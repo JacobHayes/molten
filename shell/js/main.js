@@ -12,6 +12,7 @@ import { mountFrame, setLook } from "./frames.js";
 import { connectionFor, Host } from "./host.js";
 import { icon } from "./icons.js";
 import { models } from "./models.js";
+import { owners } from "./owners.js";
 import { bar, card, forgeList, h, linkForm, switchButton as opensSwitch } from "./parts.js";
 import { FILES, pickFiles } from "./pick-files.js";
 import { picture } from "./qr.js";
@@ -37,7 +38,12 @@ let sys;
 const state = {
   loaded: false,
   forges: [],
+  /** Whether this person is an owner of the server, who makes forges on it. */
   mayFound: false,
+  /** What this person reads of every forge there is: for an owner of the server, the others' titles and people too. */
+  everyForge: [],
+  /** The server's own record: who owns it and how people sign in, for its owners. */
+  install: null,
   /** The keys this person gave agents of their own. */
   keys: [],
   /** The provider connections this person may see: their own, and those lent to a forge. */
@@ -252,7 +258,7 @@ function newScreen() {
       h("label", null, "Its name", h("input", { name: "title", required: true, maxlength: 60, placeholder: "Trip to Lisbon" })),
       h("label", null, "Your name there", h("input", { name: "name", required: true, maxlength: 40, autocomplete: "name", value: now?.fields.names[me()] ?? "" })),
       h("button", { class: "primary" }, "Make it"))
-      : h("p", null, "Only the owner of this server makes forges on it. Ask them for one, or for an invite to one there is."),
+      : h("p", null, "Only an owner of this server makes forges on it. Ask one for it, or ask for an invite to a forge there is."),
     pasteLink("Or paste an invite you were given"),
     now && h("a", { class: "button plain", href: at(now) }, `Back to ${now.fields.title}`));
 }
@@ -284,7 +290,7 @@ async function found(title, name) {
 }
 
 function claimScreen(r) {
-  return single("Set up Molten", "This link makes you the owner of this server. It works once.", form(async ({ name, title, tailscale }) => {
+  return single("Set up Molten", "This link makes you the owner of this server. It works once. You can make others owners too, later.", form(async ({ name, title, tailscale }) => {
     // A link that was used still works for whoever used it: making the forge tells the two apart.
     state.claiming = true;
     try {
@@ -333,7 +339,8 @@ function waysIn() {
     ways.offered(),
     h("ul", { class: "ways-in" },
       way("device", "You already use this Molten on another device", "There, press your name (or initials) at the top right, then “Sign in another device”. Point this device's camera at the code, or open the link here."),
-      way("invite", "Somebody sent you an invite", "Open that link in this browser."),
+      way("invite", "Somebody sent you an invite or a sign-in link", "Open that link in this browser."),
+      way("lost", "You lost every device you used this Molten on", "Ask an owner of this server for a new sign-in link. They make one in their Settings, under “People on this server”."),
       way("owner", "You run this Molten", "On the machine it runs on, run ", h("code", null, "molten owner-link"), " and open the link it prints. Your other browsers stay signed in.")),
     pasteLink("Or paste the link here"),
   ];
@@ -989,16 +996,18 @@ async function offerDevice() {
   const id = sys.newId();
   const code = sys.newId();
   await sys.move("DeviceLink", id, "offer", { code });
-  state.shown.device = `${location.origin}${location.pathname}#device=${id}.${code}.${wrapped(state.forges.map((forge) => forge.fields.names[me()]).find(Boolean) ?? "")}`;
+  state.shown.device = deviceLink(id, code, state.forges.map((forge) => forge.fields.names[me()]).find(Boolean) ?? "");
 }
+
+const deviceLink = (id, code, name) => `${location.origin}${location.pathname}#device=${id}.${code}.${wrapped(name)}`;
 
 /** What signing out means, said before it is done: there is no password to come back with. */
 function signOutWords() {
   const left = ways.left();
   if (left.length > 0) return `Sign out of this browser? To come back, use ${left.join(" or ")}.`;
   const back = "This browser will forget you, and there is no password to come back with. To be you again here you need a passkey (add one in Settings first), or a link from “Sign in another device”, made in a browser that is still signed in. If this is the only one, do that first, or you are locked out.";
-  // Whoever owns the server has one more way, on the machine itself.
-  return `Sign out of this browser? ${back}${state.mayFound ? " As the owner of this server you can also get a new owner link on the machine Molten runs on (molten owner-link)." : ""}`;
+  // An owner of the server has one more way, on the machine itself.
+  return `Sign out of this browser? ${back}${state.mayFound ? " As an owner of this server you can also get a new link on the machine Molten runs on (molten owner-link), or from another owner." : ""}`;
 }
 
 /** Which forge this is, which is also the way to another. */
@@ -1197,9 +1206,10 @@ function homeScreen(forge) {
 
 /** What `models.js` draws with. */
 const ui = { h, form, attempt, state, me, isAdmin, titled, shows, tokenFor: (forge, app) => session.tokenFor(forge, app), render: () => render(), get sys() { return sys; } };
-const ways = signingIn({ ...ui, session, getSys: () => sys, readInstall: () => host.request("", SYSTEM, "GET", "tdata/Install('main')").then((said) => said.fields),
+const ways = signingIn({ ...ui, session, getSys: () => sys,
   // One that was taken away is nobody's, so no change to it is told to whoever had it.
   readAgain: () => host.refresh("") });
+const owning = owners({ ...ui, getSys: () => sys, linkTo: deviceLink, linkField, picture });
 
 /**
  * Where an agent that runs somewhere else reaches Molten, and what it is told to send. This is the one place that
@@ -1275,7 +1285,7 @@ function connect(forge) {
     })));
 }
 
-/** What this server's apps may reach besides the public internet, for its owner. It is changed where the server runs, and by nobody here. */
+/** What this server's apps may reach besides the public internet, for its owners. It is changed where the server runs, and by nobody here. */
 function reachOf(forge) {
   const reaches = state.service?.fields?.reaches;
   if (typeof reaches !== "string") return null;
@@ -1295,7 +1305,8 @@ function settingsScreen(forge) {
       ways.section(),
       h("section", null, h("h2", null, "Agents from outside"), h("div", { class: "manage-body" }, connect(forge))),
       reachOf(forge),
-      ways.server()),
+      ways.server(),
+      owning.section()),
     chatSlot(forge),
     toast(),
   ];
@@ -2052,6 +2063,9 @@ function mayBecome(name, mine) {
   return confirm(`${now} This link signs it in ${name ? `as ${name}` : "as somebody else"} instead. Go on?`);
 }
 
+/** Whether a forge is one that this person is or was in, and not one that an owner of the server reads the people of. */
+const isOwn = (forge) => !forge.fields?.members || !!forge.fields.members[me()];
+
 /** Say that the server does not answer, and come back after `wait` ms, or once there is a reason to try again. */
 function cannotReach(wait) {
   show(null, [
@@ -2097,8 +2111,8 @@ async function boot() {
   if (first.screen === "device") await early.looked;
   if (first.screen === "device" && !(await forTheApp())) {
     // A browser that somebody uses already is not made somebody else's by one click on a link.
-    const here = await host.request("", SYSTEM, "GET", "tdata/Forge?$top=1").then((said) => said.rows, () => []);
-    const go_on = here.length === 0 || mayBecome(first.name, here[0].fields?.names?.[session.subject]);
+    const here = await host.request("", SYSTEM, "GET", "tdata/Forge?$top=500").then((said) => said.rows.filter(isOwn), () => []);
+    const go_on = here.length === 0 || mayBecome(first.name, here.map((forge) => forge.fields.names?.[session.subject]).find(Boolean));
     const failed = go_on ? await session.useDeviceLink(first.id, first.code).then(() => null, words) : null;
     history.replaceState(null, "", location.pathname);
     // This browser is then a second device of whoever made the link, which the first things to do in a forge ask for.
@@ -2134,9 +2148,10 @@ async function boot() {
         state.mayDo.clear();
       }
     }
+    state.everyForge = rows.filter((p) => !p.pending);
     state.forges = rows.filter((p) => !p.pending && p.fields.members?.[me()]).sort((a, b) => a.fields.title.localeCompare(b.fields.title));
     // Whoever was in a forge and is in none now did not just arrive.
-    state.wasIn = state.wasIn || rows.length > 0;
+    state.wasIn = state.wasIn || rows.some(isOwn);
     state.loaded = true;
     render();
     // What is followed from here on waits until the first screen is drawn with its apps, and what was asked for ahead of time
@@ -2159,6 +2174,13 @@ async function boot() {
     });
     sys.watch("Template", (rows) => {
       state.templates = rows.filter((t) => !t.pending);
+      render();
+    });
+    sys.watch("Install", (rows) => {
+      state.install = rows.find((row) => row.id === "main")?.fields ?? null;
+      // Who owns the server may have changed. The role is given or taken a moment after the record says so.
+      askOwner();
+      setTimeout(askOwner, 1000);
       render();
     });
     ways.follow();

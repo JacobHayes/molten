@@ -1,7 +1,7 @@
 // What `status` and `doctor` look at.
 import { accessSync, constants, existsSync, readdirSync, statfsSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { agentsAt, alive, answers, COMMAND, forgesOf, KERNEL_PROGRAMS, kernelOf, leftBehind, moltenCommit, nameOf, OUTBOUND, ownership, packagesBehind, release, root, runsOn, short, startAnew, tooOld } from "./install.mjs";
+import { agentsAt, alive, answers, COMMAND, forgesOf, KERNEL_PROGRAMS, kernelOf, leftBehind, moltenCommit, OUTBOUND, ownersOf, ownership, packagesBehind, release, root, runsOn, short, startAnew, tooOld } from "./install.mjs";
 import { listed, wrongIn } from "./outbound.mjs";
 import { lastLines, logNames, troubles } from "./logs.mjs";
 
@@ -38,12 +38,12 @@ export async function status(install) {
     unit: install.unit?.name ?? null, started: install.started ?? null, pid: install.pid ?? null, processes,
     // `is` is this very command: a release that is newer than what runs is what a restart would bring.
     molten: { running: install.commit ?? null, checkout: moltenCommit(install.root), version: install.version ?? null, is: release?.version ?? null },
-    kernel: { running: install.kernel ?? null, built, pinned }, owner: null, why: null,
+    kernel: { running: install.kernel ?? null, built, pinned }, owners: null, why: null,
   };
   if (install.running) {
     try {
       const own = await ownership(install);
-      said.owner = own.status === "Unclaimed" ? { claimed: false } : { claimed: true, id: own.owner, name: await nameOf(install, own.owner) };
+      said.owners = await ownersOf(install, own);
     } catch (error) { said.why = error.message; }
   }
   return said;
@@ -55,7 +55,6 @@ const against = (running, there, what) => (running && there && running !== there
 
 export function statusLines(said) {
   const line = (name, value) => `${name.padEnd(9)} ${value}`;
-  const own = said.owner;
   return [
     line("Molten", said.running ? `runs${said.unit ? `, as the service ${said.unit}` : ""}${said.started ? `, since ${new Date(said.started).toLocaleString()}` : ""}` : "is not running"),
     line("address", said.url),
@@ -64,7 +63,7 @@ export function statusLines(said) {
     ...((said.running && said.molten.version) || said.molten.is ? [line("version", `${said.running ? said.molten.version ?? "source" : said.molten.is}${said.molten.is && said.running && said.molten.is !== said.molten.version ? `   (this command is ${said.molten.is})` : ""}`)] : []),
     line("code", `${short(said.checkout)}   ${against(said.molten.running, said.molten.checkout, "the checkout is at")}`),
     line("kernel", against(said.kernel.running ?? said.kernel.built, said.kernel.pinned, "this code names")),
-    ...(said.running ? [line("owner", own ? own.claimed ? `${own.name ?? "nobody's name is known"} (${own.id})` : "nobody yet: `molten owner-link` prints the link" : `not read: ${said.why}`)] : []),
+    ...(said.running ? [line("owners", !said.owners ? `not read: ${said.why}` : said.owners.length ? said.owners.map(({ id, name }) => `${name ?? "somebody without a name"} (${id})`).join(", ") : "nobody yet: `molten owner-link` prints the link")] : []),
     ...(said.running ? ["", ...said.processes.map((p) => `  ${p.name.padEnd(8)} ${String(p.port ?? "").padEnd(6)} ${p.pid ? `pid ${p.pid}`.padEnd(12) : "".padEnd(12)} ${p.answers === null ? "unknown" : p.answers ? p.port ? "answers" : "lives" : "DOES NOT ANSWER"}`)] : []),
   ];
 }
@@ -126,9 +125,9 @@ export async function doctor(install, { inUse }) {
       if (p.answers === null) add("warn", p.name, "was started by an older Molten, which did not note its processes", "start Molten again");
       else check(p.answers, p.name, where, `does not answer (${where})`, "read `molten logs`, and start Molten again");
     }
-    if (now.owner) check(now.owner.claimed, "owner", now.owner.name ?? now.owner.id, "nobody owns this install yet", "molten owner-link", "warn");
+    if (now.owners) check(now.owners.length, "owners", now.owners.map(({ id, name }) => name ?? id).join(", "), "nobody owns this server yet", "molten owner-link", "warn");
     else add("fail", "records", now.why);
-    if (now.owner) {
+    if (now.owners) {
       const forges = await forgesOf(install).catch(() => null);
       check(forges, "forges", forges?.map(({ id, apps }) => `${id} with ${apps.length} app${apps.length === 1 ? "" : "s"}`).join(", ") || "none yet", "could not be read", "read `molten logs node`");
     }

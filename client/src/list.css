@@ -1,0 +1,6 @@
+/* What only the list in the app has: the rest is `shell/shell.css`. */
+.scan { inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; border: 0; box-sizing: border-box; background: var(--color-ground); color: var(--color-text);
+  padding: calc(24px + env(safe-area-inset-top)) 24px calc(24px + env(safe-area-inset-bottom)); }
+.scan[open] { display: grid; align-content: center; justify-items: center; gap: 24px; }
+.scan > * { width: min(100%, 420px); }
+.scan video { aspect-ratio: 1; object-fit: cover; background: #000; border-radius: 12px; }

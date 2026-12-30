@@ -15,7 +15,8 @@
 // nothing with one that is installed, and the simulator is made for this and deleted.
 //
 // Servers take their ports from MOLTEN_E2E_PORT (18050) and up: two of four each, and five more for what stands in
-// between. MOLTEN_CLIENT_PICTURES is a folder for a picture of each step, and MOLTEN_CLIENT_BUILT=1 takes the app that was
+// between. MOLTEN_CLIENT_CAMERA is a PNG that the phone's camera sees (an emulator that was started with
+// `-camera-back imagefile:<it>`): a sign-in code is put there and the app reads it. MOLTEN_CLIENT_PICTURES is a folder for a picture of each step, and MOLTEN_CLIENT_BUILT=1 takes the app that was
 // built last.
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
@@ -25,11 +26,13 @@ import { connect } from "node:net";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { PATHS, client, far, mac, quoted, xcode } from "../client/mac.mjs";
+import { modules } from "../shell/js/qr.js";
 import { file, start } from "./lib.mjs";
 
 const first = Number(process.env.MOLTEN_E2E_PORT ?? 18050);
 const isBuilt = process.env.MOLTEN_CLIENT_BUILT === "1";
 const pictures = process.env.MOLTEN_CLIENT_PICTURES;
+const camera = process.env.MOLTEN_CLIENT_CAMERA;
 const wanted = process.argv.slice(2).length > 0 ? process.argv.slice(2) : ["mac", "iphone"];
 const ID = "dev.jacobhayes.molten.trial";
 const PORT = { one: first, two: first + 4, moves: first + 8, door: first + 9, signIn: first + 10, drive: first + 11, driveAndroid: first + 12 };
@@ -312,6 +315,8 @@ DEVICES.android = () => {
       if (buttons.length === 0) return null;
       return { words: all.map((node) => node.text).join("\n"), press: async (title) => { shell(`input tap ${middle(buttons.find((node) => node.text.toLowerCase() === title.toLowerCase()))}`); return true; } };
     },
+    /** Say yes to the system's question about the camera. */
+    lets: () => until("the question about the camera", () => { const yes = seen().find((node) => /while using the app/i.test(node.text)); return yes && (shell(`input tap ${middle(yes)}`), true); }),
     picture: async () => adb("exec-out", "screencap", "-p"),
     link: (url) => shell(`am start -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d ${quoted(url)}`),
     /** What the phone has among its downloads under a name, and what of it is there. */
@@ -346,6 +351,14 @@ async function picture(name) {
 const inSight = (window) => look(window, `(Object.defineProperty(document, "hidden", { configurable: true, value: false }), document.dispatchEvent(new Event("visibilitychange")), true)`);
 /** The sites that something is kept of for the server of a window. */
 const kept = async (window) => (await ask({ do: "stores" }))[window.replace("server-", "")] ?? [];
+/** Hold a code in front of the camera. Of a wide picture an emulator that is held upright shows the left part. */
+async function hold(page, text) {
+  const rows = modules(text);
+  const marks = rows.flatMap((row, y) => row.map((on, x) => on && `<rect x="${x + 4}" y="${y + 4}" width="1" height="1"/>`)).filter(Boolean).join("");
+  await page.setViewportSize({ width: 1280, height: 960 });
+  await page.setContent(`<body style="margin:0;background:#777"><svg width="560" height="560" shape-rendering="crispEdges" style="position:absolute;left:80px;top:200px;background:#fff" viewBox="0 0 ${rows.length + 8} ${rows.length + 8}">${marks}</svg>`);
+  await page.screenshot({ path: camera });
+}
 /** The dialog that a page asks with, once it is there. */
 const dialog = () => until("a dialog", () => DEVICE.dialog());
 
@@ -535,6 +548,21 @@ async function tryOut(one, two, moves, door) {
   // The browser of the device signs the app in, with what only the app can open.
   await press(LIST, "Open this server");
   const moved = await until("the shell at the new address", async () => { const now = await front(); return now && (await look(now, `location.port === "${PORT.moves}" && document.body.innerText.toLowerCase().includes("this browser is new here")`)) && now; });
+  if (DEVICE.isPhone) {
+    // The camera, for a code on another screen. The simulator has none, and says so in words.
+    await press(moved, "Scan a sign-in code");
+    if (DEVICE.isAndroid) await DEVICE.lets();
+    const scans = () => look(LIST, `document.querySelector("dialog.scan video")?.videoWidth > 0`);
+    const refused = () => look(LIST, `document.querySelector('[role="alert"]')?.textContent.includes("camera")`);
+    await until("the camera, or why there is none", async () => (await scans()) || (await refused()));
+    await picture("scan");
+    if (await scans()) await press(LIST, "Cancel"); else if (await refused()) await press(LIST, "Close");
+    assert.equal(await until("the shell again", front), moved);
+    // What the app may use, a server's page still may not.
+    await look(moved, `navigator.mediaDevices ? navigator.mediaDevices.getUserMedia({ video: true }).then(() => { window.said = "given"; }, (error) => { window.said = error.name; }) : window.said = "none", true`);
+    assert.notEqual(await until("an answer about the camera", () => look(moved, "window.said")), "given");
+    step("the camera is opened for a sign-in code, where there is one, and is not a server's to open");
+  }
   await press(moved, "Sign in with the browser");
   const outside = new URL(await until("the browser is opened", () => ask({ do: "outside" })));
   assert.equal(`${outside.port} ${outside.pathname}`, `${PORT.moves} /apps/molten/ui/index.html`);
@@ -595,9 +623,25 @@ async function tryOut(one, two, moves, door) {
   // The one that stayed is signed in still, after a start as well.
   await press(LIST, "Work");
   await isAt("Work");
+  let code = null;
+  if (camera && DEVICE.isAndroid) {
+    await press(windowTwo, "You");
+    await press(windowTwo, "Sign in another device");
+    code = await until("a link for another device", () => look(windowTwo, `[...document.querySelectorAll("input")].map((i) => i.value).find((v) => v.includes("#device="))`));
+    await look(windowTwo, `document.querySelector(".menu").open = false, true`);
+  }
   await signOut(true);
   await sees(windowTwo, "This browser is new here");
   step("OK in the dialog signs out");
+
+  if (code) {
+    await hold(await one.person(), code);
+    await press(windowTwo, "Scan a sign-in code");
+    await isAt("Work");
+    await signOut(true);
+    await sees(windowTwo, "This browser is new here");
+    step("a code that the camera sees signs in");
+  }
 
   // A sign-in in front of a server.
   await openList();

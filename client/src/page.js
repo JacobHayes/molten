@@ -22,6 +22,8 @@
     open: (url) => { location.href = `molten://out?{{key}}#${btoa(String.fromCharCode(...new TextEncoder().encode(url)))}`; },
     /** Have this device's own browser sign the app in here, where somebody is signed in already. */
     signIn: () => { location.href = "molten://sign-in?{{key}}"; },
+    /** On a phone: read a sign-in code off another screen with the camera, which the client's own screen does. */
+    ...("{{phone}}" && { scan: () => { location.href = "molten://scan?{{key}}"; } }),
     /** For the client: what a file is that is to be saved, a part of it in base64, or (with null) that it is done with. */
     file(id, from, most) {
       const file = files.get(id);

@@ -79,6 +79,10 @@ const link = (data, more = "") => `
                 ${data}
             </intent-filter>`;
 change(join(main, "AndroidManifest.xml"), [
+  // To read a sign-in code off another screen. A phone without a camera can have the app all the same.
+  ['<uses-permission android:name="android.permission.INTERNET" />', `<uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />`],
   // Opened from the home screen the app is as it was left, and not at its list.
   ['android:launchMode="singleTask"', 'android:launchMode="singleTop"'],
   // A server on a private network may speak plain http. `src/servers.rs` lets no other one.

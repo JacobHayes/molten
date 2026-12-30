@@ -5,7 +5,7 @@ to it. Several of these work side by side on one server, and one person may have
 
 | Way in | What it needs | Where it is turned on |
 |---|---|---|
-| A link: an invite, "Sign in another device", one from an owner, `molten owner-link` | nothing | always there |
+| A link: an invite, "Sign in another device", one from an owner, `molten owner-link`. The app on a phone also reads one as a QR code, with "Scan a sign-in code" | nothing | always there |
 | A passkey | an `https` address with a name, or `http://localhost` | on unless an owner turns it off |
 | Tailscale | a proxy that says who somebody is, or Molten listening on a Tailscale address | off until an owner turns it on |
 

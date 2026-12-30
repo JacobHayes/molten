@@ -2,6 +2,7 @@
 // uses, to go to them from. What is on it is made of the shell's own parts and styles (`shell/js/parts.js`,
 // `shell/shell.css`), which `ui.mjs` builds in here. This file is what only the app has: the servers, which come from
 // its commands, and what is done about one. No server's page hears of any of it.
+import { canScan, scan } from "./scan.js";
 import { bar, card, forgeList, h, linkForm } from "../../shell/js/parts.js";
 
 if (window !== window.top) throw new Error("this page is not for a frame");
@@ -16,6 +17,7 @@ let doing = null; // what is being done, in words
 let wrong = null; // what stood in the way of it
 let opened = null; // the server that is being looked after
 let isRemoving = false;
+let isScanning = false;
 let adding = null; // null, "where", "here" or "there"
 
 /** Do one thing at a time, and say what stood in its way. */
@@ -31,6 +33,18 @@ async function attempt(words, work) {
 async function look() {
   now = await call("list");
   wrong = now.trouble ?? wrong;
+  draw();
+  if (now.scans) readCode(true);
+}
+
+/** Go where a code on another screen leads. Whoever came from a server's page for it goes back there if nothing comes of it. */
+async function readCode(isAsked = false) {
+  if (isScanning) return;
+  isScanning = true;
+  const said = await scan().catch((error) => { wrong = error.message; return null; });
+  isScanning = false;
+  if (said) return add(said);
+  if (isAsked && now.is_over && !wrong) return call("leave");
   draw();
 }
 
@@ -133,7 +147,8 @@ function ways(where, typed) {
     button("On another server", () => { adding = "there"; draw(); document.querySelector('input[name="link"]').focus(); }), back);
   if (where === "here") return card("section", "On which server?", null, null, now.servers.map((server) => button(server.title, () => make(server))), back);
   if (where === "there") return card("section", "Add a forge", "Give the address of its server, or an invite or sign-in link you were given.", null,
-    linkForm(isNew ? "Where is your forge?" : "Where is it?", "Add", add, { value: typed ?? "", placeholder: "molten.example.com" }), back);
+    linkForm(isNew ? "Where is your forge?" : "Where is it?", "Add", add, { value: typed ?? "", placeholder: "molten.example.com" }),
+    isTouch && canScan() && button("Scan a code", () => { wrong = null; readCode(); }), back);
   return button("Add a forge", change(() => { adding = "where"; }));
 }
 

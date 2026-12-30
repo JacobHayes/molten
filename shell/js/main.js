@@ -336,9 +336,10 @@ function waysIn() {
   return [
     window.moltenApp?.signIn && isSecureContext && h("div", { "data-way": "browser" }, h("p", { class: "quiet" }, `This device's browser can sign the app in, if you are signed in to ${location.host} there or have a passkey for it.`),
       h("button", { type: "button", class: "primary", onclick: () => window.moltenApp.signIn() }, "Sign in with the browser")),
+    window.moltenApp?.scan && h("button", { type: "button", "data-way": "scan", onclick: () => window.moltenApp.scan() }, "Scan a sign-in code"),
     ways.offered(),
     h("ul", { class: "ways-in" },
-      way("device", "You already use this Molten on another device", "There, press your name (or initials) at the top right, then “Sign in another device”. Point this device's camera at the code, or open the link here."),
+      way("device", "You already use this Molten on another device", `There, press your name (or initials) at the top right, then “Sign in another device”. ${window.moltenApp?.scan ? "Then press “Scan a sign-in code” here" : "Point this device's camera at the code"}, or open the link here.`),
       way("invite", "Somebody sent you an invite or a sign-in link", "Open that link in this browser."),
       way("lost", "You lost every device you used this Molten on", "Ask an owner of this server for a new sign-in link. They make one in their Settings, under “People on this server”."),
       way("owner", "You run this Molten", "On the machine it runs on, run ", h("code", null, "molten owner-link"), " and open the link it prints. Your other browsers stay signed in.")),

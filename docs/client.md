@@ -106,6 +106,11 @@ device link and hands it back as `molten://in?k=...&s=...`, sealed so that only 
 (`client/src/handover.rs`). Another app that took the `molten` scheme has nothing of it. The app takes what it asked for,
 once, within ten minutes. This is also how a passkey is used with the app, which makes none itself.
 
+**Scanning a code.** On a phone the list and the shell's sign-in screen have a button that reads a code with the camera:
+"Sign in another device" on a computer shows one, and an owner's sign-in link can be shown as one. What the code says is
+treated like a link that was pasted in the list. The camera is opened by the app's own page (`client/src/scan.js`), and
+the picture does not leave it. A server's page is refused the camera and the microphone.
+
 ## A sign-in in front of a server
 
 Something may ask who you are before the server is reached at all, as Cloudflare Access does. The app shows that page
@@ -137,6 +142,7 @@ moltenApp.placed()          // "I show a button for that", or a phone puts one o
 moltenApp.forges(list, at)  // the forges here, as [{ id, title }], and the id of the open one
 moltenApp.sure              // a promise, kept once the server has proven who it is
 moltenApp.signIn()          // have this device's browser sign the app in
+moltenApp.scan()            // on a phone: read a code with the camera, in the app's own page
 moltenApp.open(url)         // open a link outside, or in the window of the server it leads to
 moltenApp.file(...)         // for the app itself, on Android: a file that a page made, in parts
 ```
@@ -187,6 +193,8 @@ adding servers, setting up, switching, making a forge, a page that saves and lin
 that is somebody else now, one that is slow or away, links from outside, a sign-in in front of one, and removing one.
 `MOLTEN_MAC` works here too, `MOLTEN_CLIENT_PICTURES=<folder>` leaves a picture of each step, and `-- mac`,
 `-- iphone` or `-- android` does one of them. Android is whatever phone or emulator `adb` has. It is not in CI.
+An emulator started with `-camera-back imagefile:<picture.png>` and `MOLTEN_CLIENT_CAMERA=<the same picture>` reads a
+sign-in code with its camera too.
 
 - A panic fails it, also one that the app went on after. What it said, with where, is printed from `crashed.txt`, which
   every build keeps beside the list of servers (`src/crash.rs`): a phone shows nobody what an app prints.

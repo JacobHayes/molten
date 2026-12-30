@@ -14,7 +14,7 @@ use std::{
 };
 use tauri::{
     AppHandle, Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
-    webview::{DownloadEvent, NewWindowResponse, PageLoadEvent},
+    webview::{DownloadEvent, NewWindowResponse, PageLoadEvent, PermissionKind, PermissionResponse},
 };
 use tauri_plugin_opener::OpenerExt;
 
@@ -50,6 +50,8 @@ enum Way {
     List,
     /// To the browser of the system, for it to sign the app in here.
     SignIn,
+    /// To the list, to read a link off another screen with the camera.
+    Scan,
     /// Nowhere, and this file of the page's is to be saved.
     Save(String),
     /// Nowhere, and this is what the page says of its forges.
@@ -94,6 +96,7 @@ fn whither(url: &Url, shown: Option<&Shown>, key: &str) -> Way {
                 link.map_or(Way::No, Way::Link)
             }
             Some("sign-in") if shown.is_some() => Way::SignIn,
+            Some("scan") if shown.is_some() => Way::Scan,
             Some("save") if shown.is_some() && cfg!(target_os = "android") => Way::Save(url.fragment().unwrap_or_default().to_string()),
             Some("forges") if shown.is_some() => Way::Said(url.fragment().unwrap_or_default().to_string()),
             _ => Way::No,
@@ -120,6 +123,10 @@ fn may_go(app: &AppHandle, label: &str, url: &Url) -> bool {
         Way::List => drop(tauri::async_runtime::spawn(async move { show_list(&app) })),
         Way::Said(words) => drop(tauri::async_runtime::spawn(async move { crate::said(&app, &label, &words) })),
         Way::SignIn => drop(tauri::async_runtime::spawn(async move { crate::sign_in_with_browser(&app, &label) })),
+        Way::Scan => {
+            client.scans.store(true, Ordering::SeqCst);
+            drop(tauri::async_runtime::spawn(async move { show_list(&app) }));
+        }
         #[cfg(target_os = "android")]
         Way::Save(id) => drop(std::thread::spawn(move || {
             if let Some(window) = app.get_webview_window(&label) {
@@ -372,7 +379,15 @@ fn page_script(key: &str, server: &Server, is_early: bool) -> String {
 pub fn build(app: &AppHandle, label: &str, url: WebviewUrl, server: Option<&Server>) -> tauri::Result<WebviewWindow> {
     let client = app.state::<Client>();
     let (at, of) = (app.clone(), label.to_string());
+    let is_own = server.is_none();
     let mut builder = WebviewWindowBuilder::new(app, label, url)
+        // The camera is for the list, which reads a sign-in code with it. Without this a server's page would have it too, once
+        // somebody has let the app use it.
+        .on_permission_request(move |_, kind| match kind {
+            PermissionKind::Camera if is_own => PermissionResponse::Allow,
+            PermissionKind::Camera | PermissionKind::Microphone => PermissionResponse::Deny,
+            _ => PermissionResponse::Default,
+        })
         .on_navigation(move |url| may_go(&at, &of, url))
         .on_new_window({
             let (app, label) = (app.clone(), label.to_string());
@@ -634,6 +649,7 @@ mod tests {
         let way = |to: &str| whither(&to.parse().unwrap(), Some(&shown), "k");
         assert_eq!(way("molten://servers?k"), Way::List);
         assert_eq!(way("molten://sign-in?k"), Way::SignIn);
+        assert_eq!(way("molten://scan?k"), Way::Scan);
         assert_eq!(way("molten://out?k#aHR0cHM6Ly9vLmV4YW1wbGUv"), Way::Link("https://o.example/".parse().unwrap()));
         assert_eq!(way("molten://forges?k#{}"), Way::Said("{}".into()));
         for no in [

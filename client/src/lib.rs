@@ -49,6 +49,8 @@ pub struct Client {
     link: Mutex<Option<Url>>,
     /// What the browser was asked to sign the app in with, until it answers or something else is asked.
     handover: Mutex<Option<Handover>>,
+    /// Whether a server's page asked for the camera, until the list has heard it.
+    scans: AtomicBool,
     /// Where each file that is being fetched is kept, by its address, which some systems do not say again at the end.
     pub saving: Mutex<HashMap<String, PathBuf>>,
     /// The forges that the menu has, to draw it again only when they changed.
@@ -385,6 +387,8 @@ struct Listing {
     unreached: HashSet<String>,
     /// Whether there is a server's window to go back to.
     is_over: bool,
+    /// Whether the camera is wanted now, as a server's page asked. It is said once.
+    scans: bool,
 }
 
 #[derive(serde::Serialize)]
@@ -414,7 +418,15 @@ fn list(client: State<'_, Client>) -> Listing {
         }
     });
     let unreached = client.unreached.lock().unwrap().clone();
-    Listing { servers, last, trouble: client.trouble.lock().unwrap().take(), ask, unreached, is_over: client.front.lock().unwrap().is_some() }
+    Listing {
+        servers,
+        last,
+        trouble: client.trouble.lock().unwrap().take(),
+        ask,
+        unreached,
+        is_over: client.front.lock().unwrap().is_some(),
+        scans: client.scans.swap(false, std::sync::atomic::Ordering::SeqCst),
+    }
 }
 
 /// Go to what somebody typed or pasted: a server, or a link into one.
@@ -500,6 +512,7 @@ pub fn run() {
                 unreached: Mutex::default(),
                 link: Mutex::default(),
                 handover: Mutex::default(),
+                scans: AtomicBool::new(false),
                 saving: Mutex::default(),
                 #[cfg(desktop)]
                 drawn: Mutex::default(),

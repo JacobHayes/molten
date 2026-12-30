@@ -327,7 +327,7 @@ try {
     if (about) await app.getByLabel("Exactly what they approve").fill(about);
     for (const name of who) await app.locator("#people").getByLabel(name).check();
     if (rule) await app.getByLabel("It is decided by").selectOption({ label: rule });
-    await app.getByRole("button", { name: "Send", exact: true }).click();
+    await app.getByRole("button", { name: "Ask", exact: true }).click();
     await app.locator(`[data-title="${title}"]`).first().waitFor();
   }
   // An approval of one exact thing, which is settled by its rule once the one who was asked agreed.
@@ -391,7 +391,7 @@ try {
   await polls.getByLabel("Answer 2").fill("Pizza");
   await polls.getByRole("button", { name: "Add an answer" }).click();
   await polls.getByLabel("Answer 3").fill("At home");
-  await polls.getByRole("button", { name: "Send", exact: true }).click();
+  await polls.getByRole("button", { name: "Ask", exact: true }).click();
   const answer = (page, what) => stage(page).locator(`[data-poll="Where do we eat?"] [data-option="${what}"]`);
   await answer(cy, "Pizza").click();
   await goApp(ada, "polls", '[data-poll="Where do we eat?"]');

@@ -27,6 +27,8 @@ other users of the machine can read them, so give it no real key.
   Molten's tools and refuses the agent's own, and ends the program and all it started.
 - **`gate.blood`**: a small local server for each run that stands between the model and the kernel's tools. It adds
   the token, which the model never sees, and keeps the run to its apps.
+- **`sealing.blood`**: opens the keys that people sealed in their browsers, as `runner/sealing.mjs` does. Blood has no
+  ML-KEM, so that part is the C of mlkem-native (`mlkem/`), which is built with the rest.
 - **`loop.blood`**: follows the kernel, takes up runs, writes the answer into the run while it grows, and ends the run.
   Up to four runs go on at once, two for one forge and one for one chat.
 
@@ -45,10 +47,6 @@ other users of the machine can read them, so give it no real key.
 
 ## What Blood lacks or makes awkward
 
-- **It cannot open the sealed keys of today.** A browser seals a provider's key with RSA, and Blood has no RSA
-  decryption. So the prototype uses connections without a key, and agent programs. The way out is to seal with X25519
-  instead: a key sealed by Node's WebCrypto that way was opened by Blood in a trial. Existing connections
-  would have to be entered again.
 - **It cannot read most PDFs.** Its `pdf` package read our own test file and none of four real ones: it refuses the
   kinds of font that nearly every program embeds.
 - **TLS is unaudited and 1.3 only.** A provider that has only TLS 1.2 cannot be reached. The certificates to trust come from
@@ -77,8 +75,8 @@ sign-in needs Blood's `jwt` package, which was not tried.
 
 ## Recommendation
 
-**Port it, but as one piece of work, and leave PDF reading in a small JavaScript helper.** Two things come first:
-change how keys are sealed to X25519, and accept unaudited TLS for people's provider keys.
+**Port it, but as one piece of work, and leave PDF reading in a small JavaScript helper.** One thing comes first:
+accept unaudited TLS for people's provider keys.
 
 - For: the hard parts work, it takes a tenth of the memory, and what threads share and which errors can happen are
   checked by the compiler.

@@ -97,9 +97,11 @@ try {
   assert.equal(await row.getAttribute("data-secret-state"), "needed");
   step("a key is not set without an address it may go to");
 
+  const wrote = ada.waitForRequest((request) => request.method() === "POST" && request.url().endsWith("/vault/ntfy_token"));
   await row.getByLabel("Key", { exact: true }).fill(KEY);
   await where.fill("https://ntfy.sh");
   await row.getByRole("button", { name: "Set ntfy_token" }).click();
+  assert.ok(!(await wrote).postData().includes(KEY), "what left the browser was sealed");
   await row.and(ada.locator('[data-secret-state="set"]')).waitFor();
   assert.equal(await row.locator("[data-secret-for]").getAttribute("data-secret-for"), "https://ntfy.sh");
   assert.equal(await row.locator('input[type="password"]').count(), 0, "the form is gone once the key is set");
@@ -136,7 +138,10 @@ try {
 
   await row.getByRole("button", { name: "Delete ntfy_token" }).click();
   await row.and(ada.locator('[data-secret-state="needed"]')).waitFor();
-  step("the key is taken away, and is needed again");
+  await row.getByLabel("Key", { exact: true }).fill(KEY);
+  await row.getByRole("button", { name: "Set ntfy_token" }).click();
+  await row.and(ada.locator('[data-secret-state="set"]')).waitFor();
+  step("the key is taken away, is needed again, and is set again");
 
   // An app that is called from outside: one secret for both, made here, and the address to give away with it.
   await ada.emulateMedia({ colorScheme: "light" });

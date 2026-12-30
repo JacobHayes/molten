@@ -39,10 +39,10 @@ export function unfit(connection, forge, user) {
 }
 
 /**
- * What the harness takes for a connection record, with its secret unsealed. Throws with why it cannot be used. What goes
+ * What the harness takes for a connection record, with its secret opened. Throws with why it cannot be used. What goes
  * to an address that its owner chose is sent with `fetch` of `outbound.mjs`, which holds it to where a request may go.
  */
-export async function open(row, { unseal, allowed, outbound }) {
+export async function open(row, { sealing, allowed, outbound }) {
   const { kind, settings, sealed } = row.fields;
   if (!allowed.has(kind)) throw new Error(`connections of the kind ${kind} are not switched on here`);
   let said;
@@ -58,7 +58,7 @@ export async function open(row, { unseal, allowed, outbound }) {
     const { judge, fetch } = outbound.within(row.fields.forge);
     // Each request is judged when it is made. This says it before one is, in words of its own.
     if (baseUrl) await judge(baseUrl);
-    return { kind, fetch, api, baseUrl, model, maxTokens, maxTurns, decide, decideModel, takes, secret: unseal(sealed, row.id) || undefined };
+    return { kind, fetch, api, baseUrl, model, maxTokens, maxTurns, decide, decideModel, takes, secret: sealing.open(sealed, row.id) || undefined };
   }
   return { ...said, kind };
 }

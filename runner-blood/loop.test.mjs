@@ -10,13 +10,16 @@ import { join, resolve } from "node:path";
 import { after, before, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { bodyOf, serve } from "../runner/harness/testing.mjs";
+import { sealingKey } from "../runner/sealing.mjs";
 import { SYSTEM, startStack } from "../scripts/dev.mjs";
 import { atNode } from "../system/address.mjs";
 import { program } from "./testing.mjs";
 
 const code = () => randomBytes(12).toString("hex");
 const agent = resolve(import.meta.dirname, "../runner/harness/fake-agent.mjs");
-let dir, stack, runner, provider, ada, bob;
+let dir, stack, runner, provider, key, ada, bob;
+/** What the provider was sent as the caller's key, last. */
+let authorized;
 let log = "";
 /** What the provider does with a request: its messages and the response. */
 let model = () => {};
@@ -57,11 +60,13 @@ before(async () => {
   dir = mkdtempSync(join(tmpdir(), "molten-runner-blood-"));
   stack = await startStack({ dataDir: dir, port: Number(process.env.MOLTEN_TEST_PORT ?? 18080), harness: "none", tender: false });
   provider = await serve(async (request, response) => {
+    authorized = request.headers.authorization;
     const { messages } = await bodyOf(request);
     response.writeHead(200, { "Content-Type": "text/event-stream" });
     await model(messages, response);
   });
-  runner = spawn(program(), ["serve"], { stdio: ["ignore", "ignore", "pipe"], env: { ...process.env, MOLTEN_GATEWAY: stack.url.gateway, MOLTEN_MCP: stack.url.mcp, MOLTEN_RUNNER_TOKENS: join(dir, "runner"), MOLTEN_ALLOW_LOCAL_PROVIDERS: "1" } });
+  key = sealingKey(join(dir, "runner/sealing.seed"));
+  runner = spawn(program(), ["serve"], { stdio: ["ignore", "ignore", "pipe"], env: { ...process.env, MOLTEN_GATEWAY: stack.url.gateway, MOLTEN_MCP: stack.url.mcp, MOLTEN_RUNNER_TOKENS: join(dir, "runner"), MOLTEN_RUNNER_KEY: join(dir, "runner/sealing.seed"), MOLTEN_ALLOW_LOCAL_PROVIDERS: "1" } });
   runner.stderr.on("data", (said) => { log += said; });
 
   [ada, bob] = [person("p-ada"), person("p-bob")];
@@ -85,7 +90,7 @@ test("a run without a connection is taken up and ended with why", async () => {
   const said = await over(ada, await ask(ada, "Hello?"));
   assert.equal(said.status, "Failed");
   assert.notEqual(said.reply, "");
-  await move(ada, "Connection", "ka", "add", { forge: "home", title: "Ours", settings: JSON.stringify({ api: "openai-completions", baseUrl: provider.url, model: "m-1" }), sealed: "" });
+  await move(ada, "Connection", "ka", "add", { forge: "home", title: "Ours", settings: JSON.stringify({ api: "openai-completions", baseUrl: provider.url, model: "m-1" }), sealed: key.seal("sk-ours", "ka") });
 });
 
 test("what a model writes shows in the run while it writes, and is its answer at the end", async () => {
@@ -94,6 +99,7 @@ test("what a model writes shows in the run while it writes, and is its answer at
   await until("the first words in the run", async () => { const now = await read(ada, "Run", id); return now.status === "Running" && now.reply.startsWith("One."); });
   const said = await over(ada, id);
   assert.deepEqual([said.status, said.reply, said.connection, said.model, said.tokens_in, said.tokens_out], ["Done", "One. Two. Three. Four.", "ka", "m-1", 11, 2]);
+  assert.equal(authorized, "Bearer sk-ours", "the key that was sealed in a browser goes to the provider");
   assert.ok((await until("the tally", async () => (await read(ada, "Forge", "home")).used.chores)) >= 13);
 });
 

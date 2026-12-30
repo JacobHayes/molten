@@ -23,7 +23,7 @@ import { kernelOf, moltenCommit, root } from "../cli/install.mjs";
 import { buildShell } from "../scripts/shell.mjs";
 
 /** What a run needs of the repository. What only tests, checks and builds need stays out. */
-const PARTS = ["bin", "cli", "apps", "runner", "steward", "machine", "system/molten.blood", "system/address.mjs", "shell/js", "scripts/dev.mjs", "scripts/shell.mjs", "scripts/kernel.commit", "release/start.cjs", "release/install.sh", "deploy", "package.json", "LICENSE"];
+const PARTS = ["bin", "cli", "apps", "runner", "steward", "machine", "system/molten.blood", "system/address.mjs", "system/sealing.mjs", "shell/js", "scripts/dev.mjs", "scripts/shell.mjs", "scripts/kernel.commit", "release/start.cjs", "release/install.sh", "deploy", "package.json", "LICENSE"];
 const LEFT_OUT = /\.test\.mjs$|(^|\/)(e2e|dev|dev-harness|fake-agent|scripted-harness|testing)\.mjs$|\.png$/;
 const KEPT = "scripts/dev.mjs";
 
@@ -106,9 +106,13 @@ async function lay(to, { release, kernel, nodeLicense }) {
   for (const name of ["package.json", "LICENSE", "dist/index.js"]) put(`${codex}/${name}`);
   // What gets the words out of a PDF. Its files ask for no other package.
   for (const path of files(join(root, "node_modules/unpdf"))) if (!/\.d\.mts$|README\.md$/.test(path)) put(relative(root, path));
+  // What seals and opens keys (`system/sealing.mjs`). Each has its licence with it.
+  for (const name of ["ciphers", "curves", "hashes", "post-quantum"]) for (const path of files(join(root, "node_modules/@noble", name))) if (/\.js$|package\.json$|LICENSE$/.test(path)) put(relative(root, path));
   mkdirSync(join(to, "licenses"));
   cpSync(join(root, "node_modules/mermaid/LICENSE"), join(to, "licenses/mermaid.txt"));
   cpSync(nodeLicense, join(to, "licenses/node.txt"));
+  // The kernel has it linked in.
+  cpSync(join(root, "runner-blood/mlkem/LICENSE"), join(to, "licenses/mlkem-native.txt"));
   if (kernel) {
     mkdirSync(join(to, ".molten/kernel", release.kernel, "bin"), { recursive: true });
     for (const path of files(kernel)) cpSync(path, join(to, ".molten/kernel", release.kernel, "bin", basename(path)));

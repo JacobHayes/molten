@@ -9,7 +9,7 @@
 // shown as text.
 import { connectionFor } from "./host.js";
 import { PROVIDERS } from "./providers.js";
-import { CANNOT_SEAL, canSeal, seal } from "./sealing.js";
+import { seal } from "./sealing.js";
 
 const LABELS = { api: "It speaks", baseUrl: "Address", model: "Model", maxTokens: "Most tokens of an answer", maxTurns: "Most requests in a run", decide: "Questions from apps are answered by", decideModel: "Model for questions from apps" };
 /** What a field's values are called, where the value itself says little. A value that is not here is shown as it is. */
@@ -29,6 +29,7 @@ export function plainly(reason) {
   if (said === "") return "The provider did not answer.";
   if (/\b(401|403)\b|unauthori[sz]ed|forbidden|authenticat|invalid[ _-]?(x-)?api[ _-]?key|incorrect api key|permission/i.test(said)) return "The provider did not accept the key.";
   if (/subscription_sharing_usage/i.test(said)) return "The ChatGPT plan has reached its limit for now.";
+  if (/entered again/.test(said)) return "The key was sealed for another server or in another way. Connect it again with the key.";
   if (/not signed in|sign[- ]?in|log ?in|credentials/i.test(said)) return "It is not signed in, so it cannot be used.";
   if (/\b(402|429)\b|quota|credit|billing|rate.?limit|too many requests|insufficient/i.test(said)) return "The provider says this account is over its limit or out of credit.";
   if (/^there is no |not an address|ENOTFOUND|EAI_AGAIN|getaddrinfo|on this machine or its network|not allowed/i.test(said)) return "The provider's address could not be reached.";
@@ -113,17 +114,15 @@ function byKey(ui, forge, kind, service) {
     // The key is read from the field and nowhere else, and the field is empty from then on, whatever comes next.
     const key = el.elements.secret?.value ?? "";
     if (el.elements.secret) el.elements.secret.value = "";
-    if (key !== "" && !canSeal()) throw { why: CANNOT_SEAL };
     const settings = {};
     for (const f of kind.fields) if ((said[f.name] ?? "").trim() !== "") settings[f.name] = valueOf(f.name, said[f.name]);
     const id = ui.sys.newId();
-    const sealed = key === "" ? "" : await seal(JSON.parse(service.fields.sealing_key), key, id);
+    const sealed = key === "" ? "" : await seal(service.fields.sealing_key, key, id);
     await ui.sys.move("Connection", id, "add", { forge: forge.id, title: said.title.trim(), settings: JSON.stringify(settings), sealed });
     // The next one starts as this form does for anybody.
     delete state.shown.provider;
     delete state.shown.way;
   },
-  !canSeal() && h("p", { class: "note", "data-cannot-seal": true }, CANNOT_SEAL),
   picked ? h("input", { type: "hidden", name: "api", value: picked.api }) : [address("", true), field(ui, { ...named.api, description: null }, { required: true })],
   h("div", { class: "field" },
     h("label", null, "Key", h("input", { name: "secret", type: "password", required: !!picked, maxlength: 4000, autocomplete: "off", "data-1p-ignore": true, "data-lpignore": "true" })),
@@ -157,8 +156,7 @@ function signInSteps(ui, c) {
   const paste = form(async ({ address }) => {
     // Any page's address can be pasted. This one has a code and the mark of this sign-in in it.
     if (!/[?&](code|error)=/.test(address) || !/[?&]state=/.test(address)) throw { why: "That is not the whole address. It begins with 127.0.0.1 and has “code=” in it." };
-    if (!canSeal()) throw { why: CANNOT_SEAL };
-    await sys.move("Connection", c.id, "came_back", { answer: await seal(JSON.parse(state.service.fields.sealing_key), address.trim(), c.id) });
+    await sys.move("Connection", c.id, "came_back", { answer: await seal(state.service.fields.sealing_key, address.trim(), c.id) });
   }, h("label", null, "The address it ended at", h("input", { name: "address", required: true, maxlength: 6000, autocapitalize: "none", autocomplete: "off", spellcheck: "false", inputmode: "url", placeholder: "127.0.0.1:…/auth/callback?code=…" })),
   h("button", { class: "primary" }, "Finish"));
   return shell(h("ol", { class: "steps" },

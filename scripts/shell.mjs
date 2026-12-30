@@ -5,6 +5,7 @@
 //                                screen, asks who this browser is, and looks for a newer one of itself
 //                                (`js/early.js`, `early.css`). A browser opens it from what it has kept
 //   assets/shell-<hash>.js       all of `js/main.js`, with the text of `bridge.js` in it
+//   assets/sealing-<hash>.js     what seals a key (`system/sealing.mjs`), which is fetched when one is typed in
 //   assets/shell-<hash>.css      `page.css` and `shell.css`, with the fonts' own rules
 //   assets/<font>-<hash>.woff2   which are fetched as something is written in them
 //   bridge.js, page.css, vendor/, icons, molten-machine.mjs   at fixed addresses, which app pages and people use
@@ -53,8 +54,12 @@ export async function buildShell(to) {
   if (/<\/style/i.test(page) || /<\/script/i.test(bridge)) throw new Error("page.css and bridge.js are put into pages whole, and cannot have a closing tag in them");
   const css = asset("shell.css", `${page}${CUT}${await small(faces("") + read("shell.css").replace('@import "page.css";', ""), "css")}`);
 
+  const { outputFiles: [seals] } = await esbuild.build({ entryPoints: [join(root, "system/sealing.mjs")], write: false, bundle: true, format: "esm", minify: true, target: TARGET, legalComments: "none" });
+  const sealing = asset("sealing.js", Buffer.from(seals.contents));
   const { outputFiles: [bundle] } = await esbuild.build({
     entryPoints: [join(from, "js/main.js")], outfile: join(to, "assets/shell.js"), write: false,
+    // What `js/sealing.js` asks for when it is needed, in place of its source.
+    plugins: [{ name: "sealing", setup: (build) => build.onResolve({ filter: /\/system\/sealing\.mjs$/ }, () => ({ path: `./${sealing}`, external: true })) }],
     bundle: true, format: "esm", minify: true, target: TARGET, legalComments: "none",
     define: { __BRIDGE__: JSON.stringify(bridge), __FONTS__: JSON.stringify(fonts), __CUT__: JSON.stringify(CUT) },
   });

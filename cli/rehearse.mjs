@@ -43,7 +43,7 @@ function sealed(data) {
   for (const dir of readdirSync(join(root, "apps"), { withFileTypes: true }).filter((d) => d.isDirectory())) {
     for (const file of readdirSync(join(root, "apps", dir.name)).filter((f) => f.endsWith(".blood"))) named(readFileSync(join(root, "apps", dir.name, file), "utf8"));
   }
-  rmSync(join(data, "runner/sealing.key"), { force: true });
+  rmSync(join(data, "runner/sealing.seed"), { force: true });
   return [...egresses];
 }
 

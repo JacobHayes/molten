@@ -14,7 +14,7 @@ const STREAM_NS: u64 = 800_000_000
 const STILL_NS: u64 = 45_000_000_000
 
 /// What the program of a turn needs, and the loop around it.
-bundle Works = { Reach, http.Tls, http.HostLookup, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Process, std.sys.Env, std.sys.Stdio, std.tasks.Tasks }
+bundle Works = { Reach, MlKem, http.Tls, http.HostLookup, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Process, std.sys.Env, std.sys.Stdio, std.tasks.Tasks }
 
 struct Board {
     /// Every run as it was last heard of, by its id.
@@ -182,14 +182,17 @@ const CLAUDE_SESSION: str = """
     """
 
 /// A connection record as `run_turn` takes it.
-fn opened(m: Molten, row: std.json.Value) -> std.json.Value fails { Failed } {
+fn opened(m: Molten, row: std.json.Value) -> std.json.Value needs { MlKem } fails { Failed } {
     let kind = field(row, "kind")
     let all: Vec<(str, std.json.Value)> = [(key.clone(), value.clone()) for (key, value) in members(parsed(field(row, "settings"))) if key != "kind"]
     all.push(("kind", js(kind)))
     match kind {
         "native" => {
-            // Secrets are sealed with RSA-OAEP, which Blood 0.0.25 cannot open.
-            if field(row, "sealed") != "" { fail failed("its key is sealed in a way that this runner cannot open") }
+            let sealed = field(row, "sealed")
+            if sealed != "" {
+                let secret = open(m.seed, sealed, text_at(row, "id")) catch { _ => fail failed("its key was sealed for another server or in another way, and has to be entered again") }
+                all.push(("secret", js(std.Vec.to_str(secret) ?? "")))
+            }
             all.push(("local", yes(m.local)))
         },
         "acp" => {},

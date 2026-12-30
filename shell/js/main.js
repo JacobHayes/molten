@@ -19,7 +19,7 @@ import { picture } from "./qr.js";
 import { Finder, isEnough, marked, recordsOf, since, startsIn } from "./search.js";
 import { secrets } from "./secrets.js";
 import { Session } from "./session.js";
-import { sealTo } from "./sealing.js";
+import { seal } from "./sealing.js";
 import { apply, BUILT_IN, compile, DEFAULT, message, MODES } from "./theme.js";
 import { waysIn as signingIn } from "./ways.js";
 
@@ -179,7 +179,7 @@ function route() {
   const [kind, rest] = hash.split("=");
   if (kind === "claim" && rest) return { screen: "claim", code: rest };
   if (kind === "join" && rest) return { screen: "join", forge: rest.split(".")[0], code: rest.split(".")[1] ?? "" };
-  if (kind === "app" && /^[\w-]{87}$/.test(rest ?? "")) return { screen: "app-in", key: rest };
+  if (kind === "app" && /^[\w-]{1622}$/.test(rest ?? "")) return { screen: "app-in", key: rest };
   if (kind === "device" && rest) {
     const [id, code = "", name = ""] = rest.split(".");
     return { screen: "device", id, code, name: unwrapped(name) };
@@ -332,7 +332,7 @@ const noteForge = (forge, left = false) => {
 function waysIn() {
   const way = (id, title, ...say) => h("li", { "data-way": id }, h("strong", null, title), h("p", { class: "quiet" }, say));
   return [
-    window.moltenApp?.signIn && isSecureContext && h("div", { "data-way": "browser" }, h("p", { class: "quiet" }, `This device's browser can sign the app in, if you are signed in to ${location.host} there or have a passkey for it.`),
+    window.moltenApp?.signIn && h("div", { "data-way": "browser" }, h("p", { class: "quiet" }, `This device's browser can sign the app in, if you are signed in to ${location.host} there or have a passkey for it.`),
       h("button", { type: "button", class: "primary", onclick: () => window.moltenApp.signIn() }, "Sign in with the browser")),
     window.moltenApp?.scan && h("button", { type: "button", "data-way": "scan", onclick: () => window.moltenApp.scan() }, "Scan a sign-in code"),
     ways.offered(),
@@ -401,7 +401,7 @@ function appInScreen(r) {
   return single(`Sign the app in${who ? ` as ${who}` : ""}?`, `The Molten app on this device asked to be signed in to ${location.host} with everything you can do here. If you did not just press “Sign in with the browser” in it, say no.`,
     form(async () => {
       const [id, code] = [sys.newId(), sys.newId()];
-      const sealed = await sealTo(r.key, `${id}.${code}`);
+      const sealed = await seal(r.key, `${id}.${code}`, "molten app sign-in");
       await sys.move("DeviceLink", id, "offer", { code });
       state.shown.appIn = `molten://in?k=${r.key.slice(0, 16)}&s=${sealed}`;
       location.href = state.shown.appIn;

@@ -15,7 +15,6 @@
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
 import * as chatgpt from "./harness/openai-chatgpt.mjs";
-import { seal } from "./sealing.mjs";
 
 const AUTH = "openai-chatgpt";
 const PATH = "/auth/callback";
@@ -37,13 +36,13 @@ const boundTo = (id) => `${id}/signed-in`;
 export function followSignIns({ molten, sealing, openai = {}, port = 1455, signal, log }) {
   const { endpoints = chatgpt.ENDPOINTS, baseUrl } = openai;
   // This installation's id at OpenAI, which stays as long as the runner's key does.
-  const hash = createHash("sha256").update(`molten host ${sealing.publicJwk.n}`).digest("hex");
+  const hash = createHash("sha256").update(`molten host ${sealing.publicKey}`).digest("hex");
   const hostId = `urn:uuid:${hash.slice(0, 8)}-${hash.slice(8, 12)}-8${hash.slice(13, 16)}-a${hash.slice(17, 20)}-${hash.slice(20, 32)}`;
   const begun = new Map(); // connection id -> { pending, credentials, timer }
   const held = new Map(); // connection id -> its credentials as they are now, which the record may be behind
   const turns = new Map(); // connection id -> the end of what is done with its credentials, one thing at a time
   const move = (id, name, input) => molten("POST", `Connection('${encodeURIComponent(id)}')/App.${name}`, input);
-  const sealed = (id, credentials) => seal(sealing.publicJwk, JSON.stringify(credentials), boundTo(id));
+  const sealed = (id, credentials) => sealing.seal(JSON.stringify(credentials), boundTo(id));
 
   // ---- Where the browser comes back to, when it is on this machine
 
@@ -82,7 +81,7 @@ export function followSignIns({ molten, sealing, openai = {}, port = 1455, signa
   /** The credentials that a connection holds, or null. */
   const holds = (row) => {
     if (held.has(row.id)) return held.get(row.id);
-    try { return JSON.parse(sealing.unseal(row.fields.sealed, boundTo(row.id))); } catch { return null; }
+    try { return JSON.parse(sealing.open(row.fields.sealed, boundTo(row.id))); } catch { return null; }
   };
 
   async function begin(row) {
@@ -105,7 +104,7 @@ export function followSignIns({ molten, sealing, openai = {}, port = 1455, signa
     over(id);
     try {
       const credentials = await chatgpt.finishSignIn({ pending: one.pending, callback, credentials: one.credentials, endpoints });
-      await move(id, "signed_in", { sealed: await sealed(id, credentials) });
+      await move(id, "signed_in", { sealed: sealed(id, credentials) });
       held.set(id, credentials);
       return "";
     } catch (error) {
@@ -131,7 +130,7 @@ export function followSignIns({ molten, sealing, openai = {}, port = 1455, signa
       if (signing !== "answered") { over(row.id); return begin(row); }
       if (!begun.has(row.id)) return move(row.id, "not_signed_in", { why: "Molten was started anew while you signed in." });
       let callback;
-      try { callback = callbackOf(sealing.unseal(row.fields.answer, row.id)); } catch { callback = null; }
+      try { callback = callbackOf(sealing.open(row.fields.answer, row.id)); } catch { callback = null; }
       if (callback) return finish(row.id, callback);
       over(row.id);
       return move(row.id, "not_signed_in", { why: "That was not the address of the page that did not open." });
@@ -142,7 +141,7 @@ export function followSignIns({ molten, sealing, openai = {}, port = 1455, signa
 
   /** Keep what came of a renewal. Until the node has it a restart loses the sign-in, so a node that is away is asked again. */
   async function keep(id, credentials) {
-    const input = { sealed: await sealed(id, credentials) };
+    const input = { sealed: sealed(id, credentials) };
     for (let wait = 200; ; wait *= 4) {
       try { return await move(id, "keep", input); } catch (error) {
         if (wait > 4000) return log(`connection ${id}: its renewed sign-in was not kept: ${error.message}`);

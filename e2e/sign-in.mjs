@@ -7,10 +7,11 @@
 //
 // MOLTEN_E2E_SHOTS=<folder> keeps pictures of the screens it passes.
 import assert from "node:assert/strict";
-import { createECDH } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { createServer, request } from "node:http";
 import { connect } from "node:net";
 import { join } from "node:path";
+import { publicOf } from "../system/sealing.mjs";
 import { invite, menu, noForge, start } from "./lib.mjs";
 
 const port = Number(process.env.MOLTEN_E2E_PORT ?? 18050);
@@ -117,7 +118,7 @@ try {
   step("a new device with that passkey is let in with it, and one without is told so");
 
   // The app makes no passkeys, and sends its person to the browser of the device, which has one to sign in with first.
-  const asked = createECDH("prime256v1").generateKeys("base64url");
+  const asked = publicOf(randomBytes(32));
   const beside = await person();
   await withKeys(beside, await device.all());
   await beside.goto(`${straight}${ui}index.html#app=${asked}`);

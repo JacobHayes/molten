@@ -75,7 +75,7 @@ test("a request that is given up ends, also while its answer comes", async () =>
 
 test("everything that is asked of a person's provider goes that way", async () => {
   const row = (baseUrl, more = {}) => ({ id: "c-1", fields: { forge: "home", kind: "native", sealed: "x", settings: JSON.stringify({ api: "openai-completions", baseUrl, model: "m-1", ...more }) } });
-  const opened = (one) => open(one, { unseal: () => "a-key", allowed: new Set(["native"]), outbound: outbound({ program: join(kernel().bin, "temper-blood"), list }) });
+  const opened = (one) => open(one, { sealing: { open: () => "a-key" }, allowed: new Set(["native"]), outbound: outbound({ program: join(kernel().bin, "temper-blood"), list }) });
   const at = `http://127.0.0.1:${port}/v1`;
   await assert.rejects(opened(row(at)));
   // One that was let when it was opened, and is not any more when it asks.

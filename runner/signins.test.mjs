@@ -8,7 +8,7 @@ import { after, before, test } from "node:test";
 import { SYSTEM, startStack } from "../scripts/dev.mjs";
 import { atNode } from "../system/address.mjs";
 import { fakeOpenAI } from "./harness/fake-openai.mjs";
-import { seal } from "./sealing.mjs";
+import { seal } from "../system/sealing.mjs";
 import { callbackOf } from "./signins.mjs";
 
 let stack, dir, provider;
@@ -68,7 +68,7 @@ async function offered(id) {
 const sentBack = async (url) => (await fetch(url, { redirect: "manual" })).headers.get("location");
 async function handOn(id, text) {
   const { sealing_key } = (await ask(owner(), "GET", "Service('runner')")).fields;
-  await move(id, "came_back", { answer: await seal(JSON.parse(sealing_key), text, id) });
+  await move(id, "came_back", { answer: seal(sealing_key, text, id) });
 }
 const ended = (id) => until("the sign-in's end", async () => { const now = await read(id); return (now.signing === "failed" || (now.signing === "settled" && now.checked)) && now; });
 

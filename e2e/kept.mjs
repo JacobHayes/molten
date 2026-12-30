@@ -6,10 +6,11 @@
 //   A page that knows nothing of Molten saves files and follows links, in a browser and where there are no tabs.
 //   A phone is offered the app if the server names one, and a signed-in browser signs the app in.
 import assert from "node:assert/strict";
-import { createDecipheriv, createECDH, hkdfSync } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
+import { open as unseal, publicOf } from "../system/sealing.mjs";
 import { file, forgeIn, menu, open, start } from "./lib.mjs";
 
 process.env.MOLTEN_APPLE_APPS = "ABCDE12345.dev.example.molten";
@@ -145,16 +146,13 @@ try {
   assert.equal(await offer.count(), 0, "who said not now is not asked again");
 
   // What the app does, with a key as it makes one.
-  const key = createECDH("prime256v1");
-  key.generateKeys();
-  await phone.goto(`${home}index.html#app=${key.getPublicKey("base64url")}`);
+  const seed = randomBytes(32);
+  const key = publicOf(seed);
+  await phone.goto(`${home}index.html#app=${key}`);
   await phone.getByRole("button", { name: "Sign it in" }).click();
   const back = new URL(await phone.getByRole("link", { name: "Open the app" }).getAttribute("href"));
-  assert.equal(back.searchParams.get("k"), key.getPublicKey("base64url").slice(0, 16));
-  const sealed = Buffer.from(back.searchParams.get("s"), "base64url");
-  const secret = Buffer.from(hkdfSync("sha256", key.computeSecret(sealed.subarray(0, 65)), "", "molten app sign-in", 32));
-  const opened = createDecipheriv("aes-256-gcm", secret, Buffer.alloc(12)).setAuthTag(sealed.subarray(-16));
-  const link = Buffer.concat([opened.update(sealed.subarray(65, -16)), opened.final()]).toString();
+  assert.equal(back.searchParams.get("k"), key.slice(0, 16));
+  const link = unseal(seed, back.searchParams.get("s"), "molten app sign-in");
   // A phone's browser asks first which of the two a link that works once is for.
   const fresh = await its.person(iphone);
   await fresh.goto(`${home}#device=${link}`);
@@ -163,7 +161,7 @@ try {
   step("a phone is offered the app that the server names, and a signed-in browser signs the app in with what only the app can read");
 
   const stranger = await its.person(iphone);
-  await stranger.goto(`${home}index.html#app=${key.getPublicKey("base64url")}`);
+  await stranger.goto(`${home}index.html#app=${key}`);
   await stranger.getByText("not signed in either").waitFor();
   assert.equal(await stranger.getByRole("button", { name: "Sign it in" }).count(), 0);
   step("a browser that is not signed in has nothing to give the app");

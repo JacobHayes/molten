@@ -11,7 +11,8 @@ import { pick } from "./connections.mjs";
 import { aPdf, aPng } from "./harness/testing.mjs";
 import { followJobs } from "./jobs.mjs";
 import { aboutApp, aboutApps, plainly, titleOf } from "./runner.mjs";
-import { seal, sealingKey } from "./sealing.mjs";
+import { seal } from "../system/sealing.mjs";
+import { sealingKey } from "./sealing.mjs";
 
 let stack, dir;
 const code = () => randomBytes(12).toString("hex");
@@ -64,7 +65,7 @@ async function run(who, input) {
 /** A connection of somebody's own, with its secret sealed as a browser seals it. */
 async function connect(who, id, secret, model = "stub-1") {
   const service = await until("the runner saying what it offers", async () => (await read(who, "Service", "runner")).fields?.sealing_key && (await read(who, "Service", "runner")).fields);
-  const sealed = await seal(JSON.parse(service.sealing_key), secret, id);
+  const sealed = seal(service.sealing_key, secret, id);
   assert.ok(!sealed.includes(secret));
   const made = await move(who, "Connection", id, "add", { forge: "home", title: `${id}`, settings: JSON.stringify({ api: "openai-completions", baseUrl: "https://example.com/v1", model }), sealed });
   assert.equal(made.http, 200, JSON.stringify(made));
@@ -498,11 +499,11 @@ test("whatever a provider says, people get one line without its addresses and id
 
 test("what is sealed opens only with the runner's key and for the connection it was sealed for", async () => {
   const key = sealingKey(join(dir, "test-sealing.key"));
-  const sealed = await seal(key.publicJwk, "sk-something", "conn-1");
-  assert.equal(key.unseal(sealed, "conn-1"), "sk-something");
-  assert.throws(() => key.unseal(sealed, "conn-2"));
-  assert.throws(() => sealingKey(join(dir, "another.key")).unseal(sealed, "conn-1"));
-  assert.equal(key.unseal("", "conn-1"), "");
+  const sealed = seal(key.publicKey, "sk-something", "conn-1");
+  assert.equal(key.open(sealed, "conn-1"), "sk-something");
+  assert.throws(() => key.open(sealed, "conn-2"));
+  assert.throws(() => sealingKey(join(dir, "another.key")).open(sealed, "conn-1"));
+  assert.equal(key.open("", "conn-1"), "");
 });
 
 /** Put a file in as a page does, and answer with its id: the node gives an address for it, and the bytes go there. */
@@ -577,4 +578,13 @@ test("an agent reads the files that an app's records keep, where its run reaches
   assert.equal(narrow.steps[0].outcome, "failed");
   assert.doesNotMatch(narrow.reply, /Bins on Tuesday/);
   assert.equal((await run(ada, { text: "Read the file files/File/nothing" })).steps[0].outcome, "failed");
+});
+
+test("a connection whose key was sealed to another key is found not to work, with why", async () => {
+  const other = sealingKey(join(dir, "of-another-server.key"));
+  const made = await move(ada, "Connection", "k-elsewhere", "add", { forge: "home", title: "Moved here", settings: JSON.stringify({ api: "openai-completions", baseUrl: "https://example.com/v1", model: "stub-1" }), sealed: other.seal("sk-something", "k-elsewhere") });
+  assert.equal(made.http, 200, JSON.stringify(made));
+  const checked = await until("the check of it", async () => (await read(ada, "Connection", "k-elsewhere")).fields.checked);
+  assert.equal(JSON.parse(checked).ok, false);
+  assert.notEqual(JSON.parse(checked).reason, "");
 });

@@ -16,6 +16,8 @@ struct Molten {
     local: bool,
     /// The script of Claude Code's ACP adapter, "" where that kind is not switched on.
     claude: str,
+    /// What the runner's own key is made from, which people's secrets are sealed to.
+    seed: Vec<u8>,
 }
 
 /// A token as its file has it now.

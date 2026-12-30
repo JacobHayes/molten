@@ -3,8 +3,12 @@
   "private": true,
   "type": "module",
   "license": "Apache-2.0",
-  "bin": { "molten": "bin/molten" },
-  "engines": { "node": ">=24" },
+  "bin": {
+    "molten": "bin/molten"
+  },
+  "engines": {
+    "node": ">=24"
+  },
   "devDependencies": {
     "@agentclientprotocol/claude-agent-acp": "0.120.1",
     "@agentclientprotocol/codex-acp": "2.18.0",
@@ -13,6 +17,8 @@
     "postject": "1.0.0-alpha.6"
   },
   "dependencies": {
+    "@noble/ciphers": "2.5.0",
+    "@noble/post-quantum": "0.8.2",
     "esbuild": "0.28.2",
     "mermaid": "13.0.0",
     "unpdf": "3.1.1"

@@ -4,6 +4,14 @@ Package {
     entry: "molten_runner.main"
     toolchain: "0.0.25"
     caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]
+    ffi: Ffi {
+        symbols: ["mlkem_keypair_derand", "mlkem_enc_derand", "mlkem_dec"]
+        common: Link {
+            c_sources: ["mlkem/mlkem_native.c"]
+            include_dirs: ["mlkem"]
+            c_flags: ["-O3", "-DMLK_CONFIG_NO_RANDOMIZED_API", "-DMLK_CONFIG_NAMESPACE_PREFIX=mlkem"]
+        }
+    }
     deps: [
         Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
         Dep { name: "http.tls", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }

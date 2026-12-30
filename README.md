@@ -112,8 +112,8 @@ The kernel is built from the `molten` branch of the fork:
 To keep an instance running, it is the same command with its own data and
 address: `MOLTEN_DATA=/var/lib/molten MOLTEN_PORT=18030 MOLTEN_URL=https://molten.example molten serve`.
 `MOLTEN_URL` is what the links Molten makes start with (the owner link, invites, device links), so without it
-they only work on the machine itself. Serve it over `https` to anything but that machine: a browser seals a
-provider key only on a page that came that way.
+they only work on the machine itself. Serve it over `https` to anything but that machine: a browser offers passkeys
+only on a page that came that way, and over plain `http` whoever is on the way can change the page itself.
 `MOLTEN_LISTEN` is the address the gateway listens on (127.0.0.1 if not
 given), and the connector, which agents from outside use, two ports after it. The node and the runner are always
 local, one and three ports after it. Behind a proxy the connector has an address of its own, which `MOLTEN_MCP_URL` says. The owner link is printed at each start until
@@ -285,7 +285,7 @@ deletes an app only after it asked about that app and the person's next
 message said yes, and a deleted app leaves the forge.
 
 **Who pays.** Each person connects a model under Settings: a provider and a
-key, which the browser seals to the runner's public key before it is sent, so
+key, which the browser seals to the runner's public key before it is sent ("Sealing", [docs/shell.md](docs/shell.md)), so
 that neither the page afterwards nor the node ever holds it in the clear. A
 run is paid for by its user's own connection, or in a chat that somebody
 keeps by that owner's, whoever writes: one connection, one model, one cache.
@@ -341,7 +341,7 @@ marks it too. The run shows which of these happened. This covers single moves
 of an app's records; a refused change to the app itself is only shown.
 
 **Keys for outside services.** An app that calls a service names its key and the address it goes to. An admin
-sets the key under Manage, Secrets: it is kept in the node's vault where nothing reads it
+sets the key under Manage, Secrets: the browser seals it for the node, which keeps it in its vault where nothing reads it
 back, and pinned to that address, so a later version of the app cannot send it anywhere else
 ([docs/shell.md](docs/shell.md#secrets)).
 

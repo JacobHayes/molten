@@ -5,7 +5,7 @@ namespace molten_runner
 /// environment, which threads may read only as it was at the start.
 bundle Machine = {
     std.sys.SystemFs, std.sys.Clock.Live, std.sys.SystemProcess, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Signals.Live,
-    std.sys.Env.Snapshot, std.sys.SystemStdio, std.sys.Random.Live, std.sys.TlsRoots.Live, std.tasks.PoolTasks, http.DnsLookup, http.tls.Live,
+    std.sys.Env.Snapshot, std.sys.SystemStdio, std.sys.Random.Live, std.sys.TlsRoots.Live, std.tasks.PoolTasks, http.DnsLookup, http.tls.Live, MlKem,
 }
 
 /// Molten's own parts are on this machine, over plain HTTP.
@@ -17,7 +17,7 @@ pub fn main() -> u8 {
         try {
             match args.get(0) ?? "" {
                 "ask" => ask_once(args)?,
-                "serve" => serve(Molten { gateway: need("MOLTEN_GATEWAY")?, mcp: need("MOLTEN_MCP")?, tokens: need("MOLTEN_RUNNER_TOKENS")?, local: std.sys.Env.var("MOLTEN_ALLOW_LOCAL_PROVIDERS") == Option.Some("1"), claude: std.sys.Env.var("MOLTEN_CLAUDE_ADAPTER") ?? "" })?,
+                "serve" => serve(Molten { gateway: need("MOLTEN_GATEWAY")?, mcp: need("MOLTEN_MCP")?, tokens: need("MOLTEN_RUNNER_TOKENS")?, local: std.sys.Env.var("MOLTEN_ALLOW_LOCAL_PROVIDERS") == Option.Some("1"), claude: std.sys.Env.var("MOLTEN_CLAUDE_ADAPTER") ?? "", seed: seed_at(need("MOLTEN_RUNNER_KEY")?)? })?,
                 "get" => get_once(args.get(1) ?? "")?,
                 "mcp-shim" => mcp_shim(args.get(1) ?? "")?,
                 _ => fail failed("usage: serve | ask <connection as JSON> <turn as JSON> | get <url> | mcp-shim <url>"),
@@ -28,6 +28,11 @@ pub fn main() -> u8 {
             std.sys.IoError { kind, path } => { std.sys.Stdio.eprintln("$path: $kind"); 1 },
         }
     }
+}
+
+/// The runner's key, in the file that `runner/sealing.mjs` keeps it in.
+fn seed_at(path: str) -> Vec<u8> needs { std.sys.Fs } fails { Failed, std.sys.IoError } {
+    std.enc.hex_decode_vec(std.sys.Fs.read_text(path)?.trim()) catch { _ => fail failed("$path holds no key") }
 }
 
 fn need(name: str) -> str needs { std.sys.Env } fails { Failed } { std.sys.Env.var(name) ?? fail failed("$name is not set") }

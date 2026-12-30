@@ -143,8 +143,6 @@ MOLTEN_LISTEN=0.0.0.0 MOLTEN_URL=http://192.168.1.20:18030 molten serve     # th
 Plain `http` on your own network is enough to sign in and use every app. Browsers hold some things back from a
 page that did not come over `https`, though, and Molten needs them here:
 
-- **connecting a model with a key** fails with an error about `importKey`, because the browser will not seal the
-  key;
 - **passkeys** are not offered;
 - putting Molten on a phone's home screen as an app may not work.
 
@@ -152,8 +150,8 @@ Everything else was tried over plain `http` on a network address and works, the 
 
 So for anything that lasts, put it behind something that ends TLS (a reverse proxy, or a tunnel such as Tailscale
 Serve) and give `MOLTEN_URL` the `https://` address. [`deploy/molten.service`](../deploy/molten.service) keeps it
-running as a systemd user unit; the README says what the proxy has to pass on. Until then, connect models from a
-browser on the machine itself, where `http://127.0.0.1` counts as safe.
+running as a systemd user unit; the README says what the proxy has to pass on. A key that you type is
+sealed in the browser either way, but over plain `http` somebody on your network could change the page that seals it.
 
 Over `https`, "Add to Home Screen" in the phone's browser menu makes Molten an app of its own.
 

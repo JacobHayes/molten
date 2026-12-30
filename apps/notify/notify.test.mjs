@@ -12,6 +12,7 @@ import { join, resolve } from "node:path";
 import { after, before, test } from "node:test";
 import { startStack } from "../../scripts/dev.mjs";
 import { declaredIn, setKey as write } from "../../shell/js/secrets.js";
+import { publicOf } from "../../system/sealing.mjs";
 import { atGateway, atNode, OWN_AT_NODE } from "../../system/address.mjs";
 
 const port = Number(process.env.MOLTEN_TEST_PORT ?? 18034);
@@ -63,10 +64,10 @@ async function until(what, look, ms = 20_000) {
 async function setKey(who, { key = "ntfy_token", uses, secret = KEY }) {
   const call = async (method, path, headers, body) => {
     const said = await ask(stack.url.gateway, who, method, `${GATEWAY}/${path}`, { headers, body });
-    if (said.http !== 200) throw { status: said.http, why: said.why };
+    if (said.http !== 200) throw { status: said.http, why: said.why, current: said.current };
     return said;
   };
-  return write(call, key, uses, secret).then(() => "", (refused) => { assert.ok(refused.why, "a refusal says why"); return refused.why; });
+  return write(call, "home/notify", key, uses, secret).then(() => "", (refused) => { assert.ok(refused.why, "a refusal says why"); return refused.why; });
 }
 
 /** The keys the node holds for the app, as the gateway shows them to a person: names and pins. */
@@ -156,6 +157,8 @@ test("a key is replaced, and taken away through the gateway by a person who may"
   const calls = heard.length;
   assert.equal((await send(ada, "after the key was taken away")).status, "Lost");
   assert.equal(heard.length, calls);
+  assert.equal(await setKey(ada, { uses: "https://ntfy.sh" }), "", "one that was taken away can be set again");
+  assert.equal((await send(ada, "with a key again")).status, "Sent");
 });
 
 test("the template's source says what the Secrets screen reads from it", async () => {
@@ -171,8 +174,8 @@ test("a key that the node does not hold pinned as asked is taken away again", as
     if (method === "POST") held.set(handle, { handle, version: 1, for: "" });
     if (method === "DELETE") held.delete(handle);
     assert.ok(method !== "POST" || headers["x-temper-vault-for"], "no write goes without a pin");
-    return { keys: [...held.values()] };
+    return { keys: [...held.values()], seal_to: publicOf(new Uint8Array(32)) };
   };
-  await assert.rejects(write(loose, "ntfy_token", "https://ntfy.sh", KEY));
+  await assert.rejects(write(loose, "home/notify", "ntfy_token", "https://ntfy.sh", KEY));
   assert.equal(held.size, 0);
 });

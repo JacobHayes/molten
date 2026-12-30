@@ -97,7 +97,7 @@ export async function doctor(install, { inUse }) {
     let writable = true;
     try { for (const dir of [install.data, join(install.data, "sql")]) if (existsSync(dir)) accessSync(dir, constants.R_OK | constants.W_OK | constants.X_OK); } catch { writable = false; }
     check(writable, "data", `${short(install.data)}, ${bytes(size(join(install.data, "sql")))} of records${existsSync(join(install.data, "logs")) ? `, ${bytes(size(join(install.data, "logs")))} of logs` : ""}`, `${short(install.data)} cannot be written by this user`, `run this as the user Molten runs as, or give that user the folder`);
-    const open = ["gateway.key", "vault.key", "runner/sealing.key"].filter((name) => { const at = statSync(join(install.data, name), { throwIfNoEntry: false }); return at && at.mode & 0o077; });
+    const open = ["gateway.key", "vault.key", "runner/sealing.seed"].filter((name) => { const at = statSync(join(install.data, name), { throwIfNoEntry: false }); return at && at.mode & 0o077; });
     if (open.length) add("warn", "keys", `others on this machine can read ${open.join(", ")}`, `chmod 600 ${open.map((name) => join(install.data, name)).join(" ")}`);
     if (built && !missing.length) {
       const wrong = wrongIn(install.data);

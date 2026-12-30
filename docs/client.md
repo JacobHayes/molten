@@ -101,9 +101,9 @@ the other from apps that are signed with a profile, and this one is not. Apple f
 internet, so a server on a private network has only the scheme on an iPhone.
 
 **Signing in with the browser.** An app that is new to a server can be signed in by the browser of the same device. The app
-makes a key pair and opens `.../ui/index.html#app=<public key>`. Once its person says yes there, the browser makes a
+makes a key pair of ML-KEM-768 and X25519 and opens `.../ui/index.html#app=<public key>`. Once its person says yes there, the browser makes a
 device link and hands it back as `molten://in?k=...&s=...`, sealed so that only the app that asked can read it
-(`client/src/handover.rs`). Another app that took the `molten` scheme has nothing of it. The app takes what it asked for,
+(`client/src/handover.rs`; "Sealing" in [shell.md](shell.md)). Another app that took the `molten` scheme has nothing of it. The app takes what it asked for,
 once, within ten minutes. This is also how a passkey is used with the app, which makes none itself.
 
 **Scanning a code.** On a phone the list and the shell's sign-in screen have a button that reads a code with the camera:

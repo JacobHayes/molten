@@ -53,7 +53,7 @@ So the shell keeps only what a page could not be trusted with, and what has to b
 - **Settings** (`#/f/<forge>/-/settings`, for everyone): your provider connections, how you sign in, which connection pays for your next
   run here, lending one to the forge, and keys for agents of your own from outside: for the apps that are here, or
   for the whole forge, which an admin approves first. A provider key is typed here
-  and nowhere else. It is sealed in the browser to the runner's public key, and only the sealed text is sent.
+  and nowhere else. It is sealed in the browser to the runner's public key, and only the sealed text is sent (Sealing, below).
 - **Manage** (`#/f/<forge>/-/manage`, for admins), in four parts with a tab and an address each. People
   (`/-/manage/people`, which the bare address is too): invites, people and roles, and the keys for the whole forge
   that people asked for (approve, decline, take back). Apps (`/apps`): the apps that can be installed, and why
@@ -95,6 +95,31 @@ that. A released binary has it built already. There is no step to run by hand: c
 
 `e2e/boot.mjs` holds how many requests there are before home can be used, and how many of them wait for one another.
 
+## Sealing
+
+A secret that somebody types is sealed in their browser to the one program that may open it, so the gateway, a proxy in
+front of it and the records have only the sealed text. There is one scheme, in
+[`system/sealing.mjs`](../system/sealing.mjs), and nothing to choose:
+
+| What | Who opens it | With the key in |
+| --- | --- | --- |
+| A provider's key, and what a ChatGPT sign-in gave | the runner | `runner/sealing.seed` of the data |
+| An app's key, set under Manage, Secrets | the node | made from `vault.key` of the data |
+| What signs the app on a phone or computer in | that app | its memory, for ten minutes |
+
+- **How.** ML-KEM-768 and X25519 together (X-Wing) agree on a secret, and the text is under AES-256-GCM with it. Somebody
+  who keeps a sealed text for a later quantum computer has to break both. What a text is for is bound in: a connection's
+  id, or an app, the key's name and version and where it may be sent. It opens for nothing else.
+- **With what.** In the browser and the runner, `@noble/post-quantum` and `@noble/ciphers` (MIT): a file of 24 kB packed
+  that is fetched when something is first sealed. It needs nothing that a browser keeps for `https`. In the node and the Blood
+  runner, Blood's own X25519 and AES with the C of [mlkem-native](https://github.com/pq-code-package/mlkem-native)
+  (Apache-2.0, ISC or MIT) for ML-KEM, which `blood build` compiles in from source. In the app, the `x-wing` crate (Apache-2.0 or MIT).
+- **At rest** the node keeps apps' keys under AES-256-GCM with a key of its own. There is nobody to agree on a key with
+  there, so there is nothing for a quantum computer to break either.
+- **A page of an app seals nothing** and is given no key. A person sets an app's keys in the shell, and an agent of
+  theirs through the connector, which is on the server already.
+- **A lost key file** means that the secrets are entered again. A connection then says that its key does not open.
+
 ## Secrets
 
 An app names its keys in its source (`@temper.secret`, and the `@temper.egress` each one goes out through) and
@@ -106,8 +131,8 @@ app that needs one.
   source), and there is no way to set one without. The node puts a pinned key on the app's calls to that address
   and on nothing else, in every version of the app, and refuses a new version that would send it elsewhere. So
   whoever may change an app cannot send its keys somewhere of their own.
-- **How it is written.** The browser writes the key through the gateway as the person, always with the pin
-  (`x-temper-vault-for`), then reads the app's keys back: one that the node does not hold pinned as asked is
+- **How it is written.** The browser seals the key to the node's public key and writes it through the gateway as the
+  person, always with the pin (`x-temper-vault-for`), then reads the app's keys back: one that the node does not hold pinned as asked is
   deleted again, and the screen says so ([`shell/js/secrets.js`](../shell/js/secrets.js)). Listing and deleting go
   the same way.
 - **Who may.** The app's own policy: its source has to say `permit role(admin) on automaton write_vault_key`.

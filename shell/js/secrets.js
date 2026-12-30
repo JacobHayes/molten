@@ -2,8 +2,8 @@
 // calls them, with the address that it calls and what came there.
 //
 // An app names its keys in its source and never holds them: they are in the node's vault, sealed, and nothing reads
-// one back. The shell draws this and no app's page does, because a key is typed here. It is sent once, to the
-// node, and the field is emptied as it is read.
+// one back. The shell draws this and no app's page does, because a key is typed here. It is sealed in this browser to the
+// node's public key (`sealing.js`) and only the sealed text is sent, and the field is emptied as it is read.
 //
 // A key is always set together with where it may be sent (its pin, `x-temper-vault-for`). The node gives a pinned
 // key to the app's calls to that address and to nothing else, and refuses a new version of the app that would use
@@ -11,6 +11,7 @@
 // Every call goes through the gateway as the person, so the app's own policy says whether they may.
 
 import { atGateway } from "../../system/address.mjs";
+import { seal } from "./sealing.js";
 
 const VERSION = "x-temper-vault-version";
 const FOR = "x-temper-vault-for";
@@ -23,7 +24,7 @@ const known = new Map();
 async function call(ui, forge, app, method, path, headers = {}, body) {
   const answer = await fetch(`${atGateway(forge, app)}/${path}`, { method, headers: { Authorization: `Bearer ${await ui.tokenFor(forge, app)}`, ...headers }, body });
   const said = await answer.json().catch(() => null);
-  if (!answer.ok) throw { status: answer.status, code: said?.code ?? "refused", why: said?.why ?? said?.error ?? `the node answered ${answer.status}` };
+  if (!answer.ok) throw { status: answer.status, code: said?.code ?? "refused", why: said?.why ?? said?.error ?? `the node answered ${answer.status}`, current: said?.current ?? said?.refusal?.current };
   return said;
 }
 
@@ -97,18 +98,22 @@ async function load(ui, forge, app) {
 }
 
 /**
- * Write a key of an app, pinned to `uses`, and see that the node holds it so. `ask(method, path, headers, body)`
- * makes a call about that app and throws `{ status, why }` when it is refused. Throws with why not, in words for a
+ * Write a key of the app `at` (`<forge>/<app>`), sealed on the way and pinned to `uses`, and see that the node holds it
+ * so. `ask(method, path, headers, body)` makes a call about that app and throws `{ status, why, current }` when it is refused. Throws with why not, in words for a
  * person.
  */
-export async function setKey(ask, handle, uses, value) {
+export async function setKey(ask, at, handle, uses, value) {
   const pin = usesOf(uses).join(",");
   if (pin === "" || !usesOf(uses).every((part) => USE.test(part))) throw { why: "Say where the key may be sent, as in https://api.example.com. Several go with commas between." };
   if (value === "" || /[^\x20-\x7e]/.test(value)) throw { why: "A key has characters that can go in a header, and no line break." };
   const held = async () => (await ask("GET", "vault")).keys?.find((k) => k.handle === handle);
   try {
-    const before = await held();
-    await ask("POST", `vault/${handle}`, { "Content-Type": "application/octet-stream", [VERSION]: String(before?.version ?? 0), [FOR]: pin }, value);
+    const { keys, seal_to } = await ask("GET", "vault");
+    // It is sealed for this app, name, version and pin, so what carries it can't put it elsewhere or lead it away.
+    const write = async (version) => ask("POST", `vault/${handle}`, { "Content-Type": "application/vnd.temper.sealed", [VERSION]: String(version), [FOR]: pin }, await seal(seal_to, value, `${at}/${handle}#${version + 1} for ${pin}`));
+    const before = keys?.find((k) => k.handle === handle);
+    // A key that was taken away is in no list, and the next one goes on from its version, which the node says.
+    await write(before?.version ?? 0).catch((refused) => (!before && refused?.status === 409 && refused.current > 0 ? write(refused.current) : Promise.reject(refused)));
   } catch (refused) {
     if (refused?.status === 403) throw { why: "Your role in this app may not set its keys. Its policy has to let your role write_vault_key." };
     if (refused?.status === 409) throw { why: "Somebody else was setting this key at the same moment. Try again." };
@@ -149,7 +154,7 @@ function keyRow(ui, forge, app, handle, held, declared) {
       const value = el.elements.value.value;
       el.elements.value.value = "";
       try {
-        await setKey((...asked) => call(ui, forge, app, ...asked), handle, typed.uses, value);
+        await setKey((...asked) => call(ui, forge, app, ...asked), `${forge}/${app}`, handle, typed.uses, value);
         state.shown.secret = null;
       } finally {
         await load(ui, forge, app).catch(() => {});

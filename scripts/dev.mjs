@@ -256,7 +256,7 @@ export async function startStack({
     if (harness !== "none") {
       run("runner", ["node", join(root, "runner/main.mjs")], {
         MOLTEN_GATEWAY: url.gateway, MOLTEN_MCP: url.mcp, MOLTEN_MCP_URL: agents, MOLTEN_RUNNER_PORT: String(port + 3),
-        MOLTEN_RUNNER_TOKENS: runner.dir, MOLTEN_RUNNER_KEY: join(runner.dir, "sealing.key"), MOLTEN_HARNESS: resolve(harness),
+        MOLTEN_RUNNER_TOKENS: runner.dir, MOLTEN_RUNNER_KEY: join(runner.dir, "sealing.seed"), MOLTEN_HARNESS: resolve(harness),
         MOLTEN_OUTBOUND: join(bin, "temper-blood"), MOLTEN_OUTBOUND_ALLOW: allow,
       });
       await until("the runner", async () => (await fetch(`http://127.0.0.1:${port + 3}/`)).status === 404);

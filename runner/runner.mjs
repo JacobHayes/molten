@@ -851,7 +851,7 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
 
   /** What the harness takes for a connection, signed in where it is one of those. */
   async function ready(row) {
-    const opened = await open(row, { unseal: sealing.unseal, allowed, outbound });
+    const opened = await open(row, { sealing, allowed, outbound });
     return signsIn(row) ? signIns.ready(row, opened) : opened;
   }
   /** The same for one that is about to answer: it needs a model, its own or the one that was found when it was tried. */
@@ -938,7 +938,7 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
   // What a browser seals secrets to, and the kinds of connection there are here.
   (async () => {
     for (let wait = 500; !stopping.signal.aborted; wait = Math.min(wait * 2, 15_000)) {
-      const said = await molten("POST", "Service('runner')/App.announce", { sealing_key: JSON.stringify(sealing.publicJwk), kinds: JSON.stringify(kinds.map((k) => ({ ...k, onHost: ON_HOST.has(k.kind) }))), tools }).then(() => true, (error) => { log(`the runner could not say what it offers: ${error.message}`); return false; });
+      const said = await molten("POST", "Service('runner')/App.announce", { sealing_key: sealing.publicKey, kinds: JSON.stringify(kinds.map((k) => ({ ...k, onHost: ON_HOST.has(k.kind) }))), tools }).then(() => true, (error) => { log(`the runner could not say what it offers: ${error.message}`); return false; });
       if (said) return;
       await sleep(wait);
     }

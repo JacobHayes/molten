@@ -36,12 +36,16 @@ if [ -z "$commit" ]; then
 fi
 
 dest="$kernel/$commit"
-if ! { [ -x "$dest/bin/temper-blood" ] && [ -x "$dest/bin/temper-blood-gateway" ] && [ -x "$dest/bin/unikon-mcp-blood" ]; }; then
-  # The kernel is written for the Blood that mise.toml pins. Another one on the PATH would refuse it, or worse.
+# The kernel is written for the Blood that mise.toml pins. Another one on the PATH would refuse it, or worse.
+find_blood() {
   want=$(sed -n 's/^blood = "\(.*\)"$/\1/p' "$root/mise.toml")
-  if [ "$(blood --version 2>/dev/null | cut -d' ' -f2)" = "$want" ]; then blood=(blood)
-  elif command -v mise >/dev/null; then blood=(mise exec "blood@$want" -- blood)
+  # What mise puts on the PATH goes by the folder it is started in, so its own answer is the program itself.
+  if command -v mise >/dev/null && mise install -q "blood@$want" && blood=$(mise which blood --tool "blood@$want" 2>/dev/null); then :
+  elif [ "$(blood --version 2>/dev/null | cut -d' ' -f2)" = "$want" ]; then blood=$(command -v blood)
   else echo "kernel: building it takes Blood $want (https://blood-lang.org) on the PATH, or mise to fetch it" >&2; exit 1; fi
+}
+if ! { [ -x "$dest/bin/temper-blood" ] && [ -x "$dest/bin/temper-blood-gateway" ] && [ -x "$dest/bin/unikon-mcp-blood" ] && [ -f "$dest/bin/wasm_runner.mjs" ]; }; then
+  find_blood
   rm -rf "$dest"
   mkdir -p "$dest/src" "$dest/bin"
   if [ -n "$src" ]; then
@@ -53,10 +57,12 @@ if ! { [ -x "$dest/bin/temper-blood" ] && [ -x "$dest/bin/temper-blood-gateway" 
   fi
   (
     cd "$dest/src"
-    "${blood[@]}" build pkg/serve --release -o "$dest/bin/temper-blood"
-    "${blood[@]}" build pkg/gateway --release -o "$dest/bin/temper-blood-gateway"
-    "${blood[@]}" build apps/unikon-mcp --release -o "$dest/bin/unikon-mcp-blood"
+    "$blood" build pkg/serve --release -o "$dest/bin/temper-blood"
+    "$blood" build pkg/gateway --release -o "$dest/bin/temper-blood-gateway"
+    "$blood" build apps/unikon-mcp --release -o "$dest/bin/unikon-mcp-blood"
   )
+  # What runs the modules that apps bring, under Node.
+  cp "$dest/src/tools/wasm_runner.mjs" "$dest/bin/"
   # The binaries are what is run. The source and its build store are no longer needed.
   rm -rf "$dest/src"
 fi
@@ -65,6 +71,19 @@ if [ "${1:-}" = "bump" ]; then echo "$commit" > "$pin"; echo "kernel: scripts/ke
 if [ "$(cat "$kernel/current" 2>/dev/null || true)" != "$commit" ]; then
   echo "kernel: $ref is at $commit"
   echo "$commit" > "$kernel/current"
+fi
+
+# The ways of signing webhooks that Molten comes with, built by that kernel from system/webhooks into .molten/webhooks.
+stamp=$(cat "$root"/system/webhooks/*.blood | { sha256sum 2>/dev/null || shasum -a 256; } | cut -d' ' -f1)-$commit
+if [ "$(cat "$root/.molten/webhooks/stamp" 2>/dev/null || true)" != "$stamp" ]; then
+  find_blood
+  # Apple's own clang builds no WebAssembly, and Homebrew's does.
+  if [ "$(uname)" = Darwin ] && [ -z "${BLOOD_WASM_LD:-}" ] && command -v brew >/dev/null; then
+    export BLOOD_CC="$(brew --prefix llvm)/bin/clang" BLOOD_WASM_LD="$(brew --prefix lld)/bin/wasm-ld"
+  fi
+  rm -rf "$root/.molten/webhooks"
+  BLOOD_BIN=$blood "$dest/bin/temper-blood" build-modules "$root/system/webhooks/webhooks.blood" --out "$root/.molten/webhooks"
+  echo "$stamp" > "$root/.molten/webhooks/stamp"
 fi
 # Keep this build and the one before it, to go back to.
 ls -1t "$kernel" | { grep -E '^[0-9a-f]{40}$' || true; } | { grep -v "^$commit$" || true; } | tail -n +2 | while read -r old; do rm -rf "${kernel:?}/$old"; done

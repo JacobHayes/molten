@@ -59,9 +59,8 @@ impl Ask {
 /** An app that a service outside tells things, and that does not say of itself that it is private. */
 const hearer = `
 @temper.automaton(name: "post", summary: "Letters that come in.", roles: ["viewer", "admin"])
-@temper.module(name: "check", source_hash: "dd44", form: Verifying)
 @temper.secret("hook_key")
-@temper.ingress(name: "letters", path: "/letters", verifier: "check", secrets: ["hook_key"], target_record: "Letter", target_move: "come")
+@temper.ingress(name: "letters", path: "/letters", verifier: "system/webhooks.github", secrets: ["hook_key"], target_record: "Letter", target_move: "come")
 @temper.statement("permit role(admin) on automaton propose")
 @temper.statement("permit role(admin) on automaton deploy")
 @temper.statement("permit role(admin) on automaton write_vault_key")
@@ -131,7 +130,7 @@ before(async () => {
   const cabin = stack.builderToken("cabin");
   fine(await node(cabin, "POST", "/tenants/cabin/automatons", hearer));
   fine(await node(cabin, "POST", `${atNode("cabin", "post")}/surface`, "<h1>The post of the cabin</h1>", { "Content-Type": "text/html; charset=utf-8" }));
-  fine(await node(cabin, "POST", `${atNode("cabin", "post")}/vault/hook_key`, KEY, { "x-temper-vault-version": "0", "x-temper-vault-for": "ingress:letters#dd44" }));
+  fine(await node(cabin, "POST", `${atNode("cabin", "post")}/vault/hook_key`, KEY, { "x-temper-vault-version": "0", "x-temper-vault-for": "ingress:letters#system/webhooks.github" }));
   fine(await node(cabin, "POST", `${atNode("cabin", "post")}/tdata/Letter('one')/App.open`, {}));
 
   // Bo is in Home alone, with a key of his own for one app of it.
@@ -207,7 +206,7 @@ test("an app that is let reach the server's own address is a stranger there", as
 });
 
 test("a hook is heard from whoever signs with the key that its app was given, whatever token comes along", async () => {
-  const signed = (key) => ({ "X-Signature-256": `sha256=${createHmac("sha256", key).update(LETTER).digest("hex")}` });
+  const signed = (key) => ({ "X-Hub-Signature-256": `sha256=${createHmac("sha256", key).update(LETTER).digest("hex")}` });
   const to = `${atPages("cabin", "post")}/hooks/letters`;
   const knock = (token, key, path = to) => ask(stack.url.gateway, token, "POST", path, LETTER, signed(key));
   const wrong = await knock(null, "another key");

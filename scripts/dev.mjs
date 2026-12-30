@@ -1,5 +1,5 @@
-// Runs Molten on this machine: a Temper node, the gateway in front of it, the MCP connector, the steward with its
-// courier, the agent runner and the tender of automations.
+// Runs Molten on this machine: a Temper node, what runs the modules of apps for it, the gateway in front of it, the MCP
+// connector, the steward with its courier, the agent runner and the tender of automations.
 //
 // `startStack` is what `molten serve` (cli/) runs, and what the tests and the end-to-end checks start on a directory
 // of their own. `node scripts/dev.mjs <command>` is the same as `molten <command>`, and `molten serve` without one.
@@ -19,6 +19,7 @@
 //   MOLTEN_SIGN_IN_PORT  the port of 127.0.0.1 that a subscription's sign-in comes back to, 1455 if not given
 //   MOLTEN_TAILSCALE_SOCKET  where Tailscale's own program listens, if not at /var/run/tailscale/tailscaled.sock
 //   MOLTEN_OPENAI_AT  an OpenAI to sign in at and ask instead of the real one, for the checks
+//   MOLTEN_BLOOD    the `blood` that builds a module which an app sends as its source, the one on the PATH if not given
 //   MOLTEN_NODE_FLAGS  more flags for the node, with spaces between
 //   MOLTEN_APPLE_APPS    the Molten apps for Apple's systems that may open this server's links, as `<team id>.<bundle
 //                        id>`, with commas between: docs/client.md
@@ -42,15 +43,15 @@
 //                requests 18068, automations 18072                            MOLTEN_PORT
 //   18100 on     `molten rehearse`, the first four that are free              --port
 import { spawn } from "node:child_process";
-import { generateKeyPairSync, randomBytes } from "node:crypto";
-import { chmodSync, cpSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { createHash, generateKeyPairSync, randomBytes } from "node:crypto";
+import { chmodSync, cpSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { agentsAt, AUDIENCE, call, DEFAULT_PORT, defaultData, ISSUER, kernel, mint, OUTBOUND, release, root } from "../cli/install.mjs";
+import { agentsAt, AUDIENCE, call, DEFAULT_PORT, defaultData, ISSUER, kernel, mint, OUTBOUND, release, root, which } from "../cli/install.mjs";
 import { offerBinaries } from "../cli/offer.mjs";
 import { clientApps, writeOutside } from "../steward/outside.mjs";
-import { OWN_AT_NODE, SYSTEM, SYSTEM_TENANT } from "../system/address.mjs";
+import { atNode, OWN_AT_NODE, SYSTEM, SYSTEM_TENANT, WEBHOOKS } from "../system/address.mjs";
 import { buildShell } from "./shell.mjs";
 
 export { SYSTEM };
@@ -84,6 +85,12 @@ export const inUse = (port, host) => new Promise((done) => {
   const probe = createServer();
   probe.once("error", (error) => done(error.code === "EADDRINUSE"));
   probe.listen(port, host, () => probe.close(() => done(false)));
+});
+
+/** A port of this machine that is free now. */
+const freePort = () => new Promise((done, failed) => {
+  const probe = createServer().once("error", failed);
+  probe.listen(0, "127.0.0.1", () => { const { port } = probe.address(); probe.close(() => done(port)); });
 });
 
 /**
@@ -191,8 +198,21 @@ export async function startStack({
     ], { TEMPER_GATEWAY_KEY_HEX: key });
     await until("the gateway", async () => readFileSync(pubkeyFile, "utf8").trim().length === 130);
 
+    // Runs the WebAssembly that apps bring, such as what checks the webhooks of a service, and those that Molten comes
+    // with. The node has it on this machine alone, and it reaches nothing.
+    const modules = join(dataDir, "modules");
+    mkdirSync(modules, { recursive: true, mode: 0o700 });
+    const modulesAt = await freePort();
+    run("modules", ["node", join(bin, "wasm_runner.mjs"), "--serve", `127.0.0.1:${modulesAt}`, modules]);
+    await until("the runner of modules", async () => (await fetch(`http://127.0.0.1:${modulesAt}/`)).status === 400);
+    // With Blood on this machine an app can send a module as its source. Without, it is sent built.
+    const found = process.env.MOLTEN_BLOOD ?? which("blood");
+    // A stand-in that only finds the real one, as mise has them, is no use to the node, which goes by where it leads.
+    const blood = found && basename(realpathSync(found)) === "blood" ? found : null;
+
     run("node", [
       "temper-blood", "serve", "--node", "molten", "--port", String(port + 1), "--data", dataDir,
+      "--wasm-dir", modules, "--module-runner-url", `http://127.0.0.1:${modulesAt}/run`, ...(blood ? ["--blood-bin", blood] : []),
       // Who acts in every forge, with the roles their tokens say: the gateway and the setup, and the steward, the
       // courier and the runner, which work in the forges' apps as far as each app lets their role.
       "--installers", "role(system),role(steward),role(courier),role(runner)",
@@ -221,7 +241,8 @@ export async function startStack({
     await until("the gateway", async () => (await fetch(`${url.gateway}/healthz`)).ok);
 
     const system = token({ subject: "molten-setup", roles: ["system"], ttl: 120 });
-    await deploySystem(url.node, system, readFileSync(join(root, "system/molten.blood"), "utf8"));
+    await deploySystem(url.node, system, SYSTEM, readFileSync(join(root, "system/molten.blood"), "utf8"));
+    await deploySystem(url.node, system, WEBHOOKS, ...webhooks());
     const code = await setupCode(url.node, system);
     const ownerLink = code ? `${process.env.MOLTEN_URL ?? url.gateway}/apps/molten/ui/#claim=${code}` : null;
     // Nothing that runs beside the node holds the key. Each has tokens that last ten minutes and are written anew
@@ -277,19 +298,30 @@ export async function startStack({
   }
 }
 
-/** Deploy `source` as Molten's own automaton, or as its next version if the node runs another source. A refusal stops the start. */
-async function deploySystem(node, system, source) {
+/** The automaton that lends every app the ways of signing webhooks that come with Molten, and its modules as they were built. */
+function webhooks() {
+  const source = readFileSync(join(root, "system/webhooks/webhooks.blood"), "utf8");
+  const built = join(root, ".molten/webhooks");
+  if (!existsSync(built)) throw new Error("what checks webhooks is not built: run `molten setup`");
+  const modules = readdirSync(built).filter((name) => name.endsWith(".wasm")).sort().map((name) => [name, readFileSync(join(built, name))]);
+  // The source has the names of the modules alone. With what is in them said too, it is another when one of them is.
+  const said = modules.map(([name, bytes]) => `// ${name}: SHA-256 ${createHash("sha256").update(bytes).digest("hex")}\n`).join("");
+  return [`${source}${said}`, Object.fromEntries(modules.map(([name, bytes]) => [name, bytes.toString("base64")]))];
+}
+
+/** Deploy `source` as an automaton of Molten's own, or as its next version if the node runs another. A refusal stops the start. */
+async function deploySystem(node, system, name, source, modules) {
   const status = await call(node, system, "GET", "/status");
-  const running = status.body.automatons.find((a) => a.tenant === SYSTEM_TENANT && a.name === SYSTEM);
+  const running = status.body.automatons.find((a) => a.tenant === SYSTEM_TENANT && a.name === name);
   let answer;
   if (!running) {
-    answer = await call(node, system, "POST", `/tenants/${SYSTEM_TENANT}/automatons`, source);
+    answer = await call(node, system, "POST", `/tenants/${SYSTEM_TENANT}/automatons`, modules ? { source, modules } : source);
   } else {
-    const versions = await call(node, system, "GET", `${OWN_AT_NODE}/versions`);
+    const versions = await call(node, system, "GET", `${atNode("", name)}/versions`);
     if (versions.body.versions.at(-1).source === source) return;
-    answer = await call(node, system, "POST", `${OWN_AT_NODE}/evolve`, { base_version: running.version, source });
+    answer = await call(node, system, "POST", `${atNode("", name)}/evolve`, { base_version: running.version, source, modules });
   }
-  if (answer.status !== 200) throw new Error(`the node refused system/molten.blood: ${JSON.stringify(answer.body)}`);
+  if (answer.status !== 200) throw new Error(`the node refused ${name}: ${JSON.stringify(answer.body)}`);
 }
 
 /** The setup code of an install that nobody owns yet, made now if there is none. Null once it has an owner. */

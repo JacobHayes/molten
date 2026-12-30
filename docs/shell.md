@@ -137,7 +137,7 @@ app that needs one.
   the same way.
 - **Who may.** The app's own policy: its source has to say `permit role(admin) on automaton write_vault_key`.
 - **Hooks.** A key that checks who calls the app (`@temper.ingress`) goes nowhere, so its pin is the hook itself
-  (`ingress:<name>#<module>`, as the node's description of the app says it), and nobody is asked for one. The secret
+  (`ingress:<name>#<verifier>`, as the node's description of the app says it), and nobody is asked for one. The secret
   can be made on the screen. Under the keys stands each hook's address, with the last requests that came to it since
   the node started (`GET .../hooks`, for whoever may deploy the app).
 

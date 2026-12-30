@@ -1,0 +1,10 @@
+/// The ways of signing webhooks that come with Molten. Each is a module like one an app brings itself: `github.blood` beside
+/// this file, say, is all there is to GitHub's. An app of any forge uses one as `verifier: "system/webhooks.github"`, and
+/// adds a service that is not here with a module of its own (docs/webhooks.md).
+@temper.automaton("webhooks", summary: "The ways of signing webhooks that come with Molten.", roles: ["system"])
+@temper.statement("permit role(system) on automaton propose")
+@temper.statement("permit role(system) on automaton deploy")
+@temper.module(name: "github", source_hash: "@github.wasm", form: Verifying)
+@temper.module(name: "stripe", source_hash: "@stripe.wasm", form: Verifying)
+@temper.module(name: "standard", source_hash: "@standard.wasm", form: Verifying)
+@temper.module(name: "hmac", source_hash: "@hmac.wasm", form: Verifying)

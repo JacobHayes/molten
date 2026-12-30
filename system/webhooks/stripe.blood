@@ -1,0 +1,25 @@
+/// Stripe: `Stripe-Signature: t=<seconds>,v1=<hex>`, the HMAC-SHA256 of `<t>.<body>`. There is a `v1` for each secret while
+/// one is being changed.
+namespace module
+
+pub fn call(input: temper.Input) -> Option<temper.Answer> {
+    let r = input.request
+    let time: str = ""
+    let tags: Vec<Vec<u8>> = []
+    for part in (header(r, "Stripe-Signature") ?? "").split(",") {
+        let one = part.trim()
+        if one.starts_with("t=") { time = one[2..one.len()].clone() }
+        if one.starts_with("v1=") { tags.push(std.enc.hex_decode_vec(one[3..one.len()]) catch { std.Malformed { .. } => continue }) }
+    }
+    let seconds = std.num.parse_i64(time) catch { _ => return .Some(.Refused) }
+    let signed: Vec<u8> = []
+    signed.push_bytes(std.bytes.of_str("$time."))
+    signed.push_bytes(r.body)
+    let holds = input.secrets.any { s => !s.1.is_empty() && tags.any({ tag => std.crypto.hmac_sha256_verify(s.1, signed, tag) }) }
+    if holds { .Some(.VerifiedAt(seconds * 1_000)) } else { .Some(.Refused) }
+}
+
+priv fn header(r: temper.Input_request, name: str) -> Option<str> {
+    for h in r.headers { if std.text.eq_ignore_ascii_case(h.name, name) { return .Some(h.value.clone()) } }
+    .None
+}

@@ -24,8 +24,7 @@ const KEY = "tk_a-key-that-is-typed-once";
 /** An app that a service outside tells of parcels. */
 const PARCELS = `@temper.automaton(name: "parcels", visibility: "private", roles: ["viewer", "participant", "editor", "admin"])
 @temper.secret("post_key")
-@temper.module(name: "signed", source_hash: "builtin", form: Verifying)
-@temper.ingress(name: "post", path: "/post", verifier: "signed", secrets: ["post_key"], params: { scheme: "github" }, event_id: header("X-Event"))
+@temper.ingress(name: "post", path: "/post", verifier: "system/webhooks.github", secrets: ["post_key"], event_id: header("X-Event"))
 @temper.ingress_route(ingress: "post", record: Parcel, move: came, when: [], id: body("/number"), inputs: { what: body("/what") })
 @temper.statement("permit role(admin) on automaton propose")
 @temper.statement("permit role(admin) on automaton deploy")

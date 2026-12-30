@@ -120,7 +120,7 @@ test("the catalog lists what is a template, with what it wants, and nothing else
   assert.equal((await read(ada, "Template", "chores")).fields.agent, false, "and one whose pages ask for no model run has none");
   assert.equal((await read(ada, "Template", "chores")).fields.fills, "");
   assert.ok(!(await read(ada, "Template", "draft")).fields?.title);
-  assert.deepEqual(Object.keys(await automatons()), [`system/${SYSTEM}`], "and the node runs none of them before a forge wants one");
+  assert.deepEqual(Object.keys(await automatons()).filter((name) => !name.startsWith("system/")), [], "and the node runs none of them before a forge wants one");
 });
 
 test("a forge gets what it wants as a copy of its own, with the template's pages, and its people are the copy's", async () => {

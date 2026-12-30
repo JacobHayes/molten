@@ -1,0 +1,27 @@
+/// GitHub: `X-Hub-Signature-256: sha256=<hex>`, the HMAC-SHA256 of the body. A body that comes as a form has its JSON in
+/// the field `payload`.
+namespace module
+
+pub fn call(input: temper.Input) -> Option<temper.Answer> {
+    let r = input.request
+    let said = header(r, "X-Hub-Signature-256") ?? ""
+    if !said.starts_with("sha256=") { return .Some(.Refused) }
+    let tag = std.enc.hex_decode_vec(said[7..said.len()]) catch { std.Malformed { .. } => return .Some(.Refused) }
+    if !input.secrets.any({ s => !s.1.is_empty() && std.crypto.hmac_sha256_verify(s.1, r.body, tag) }) { return .Some(.Refused) }
+    if !(header(r, "Content-Type") ?? "").starts_with("application/x-www-form-urlencoded") { return .Some(.Verified) }
+    .Some(.Reads(payload(std.text.from_utf8_lossy(r.body)) ?? ""))
+}
+
+priv fn payload(form: str) -> Option<str> {
+    for part in form.split("&") {
+        if !part.starts_with("payload=") { continue }
+        let bytes = std.enc.percent_decode_form_bytes(std.bytes.of_str(part["payload=".len()..part.len()])) catch { std.Malformed { .. } => return .None }
+        return .Some(std.text.from_utf8_lossy(bytes))
+    }
+    .None
+}
+
+priv fn header(r: temper.Input_request, name: str) -> Option<str> {
+    for h in r.headers { if std.text.eq_ignore_ascii_case(h.name, name) { return .Some(h.value.clone()) } }
+    .None
+}

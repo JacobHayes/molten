@@ -1,0 +1,46 @@
+/// Slack: `X-Slack-Signature: v0=<hex>`, the HMAC-SHA256 of `v0:<X-Slack-Request-Timestamp>:<body>` under the app's signing
+/// secret. Slack asks once whether the address is ours, with a `challenge` that it wants back. A command comes as a form,
+/// which the app's routes read as a JSON object of its fields.
+namespace module
+
+pub fn call(input: temper.Input) -> Option<temper.Answer> {
+    let r = input.request
+    let (time, said) = (header(r, "X-Slack-Request-Timestamp") ?? "", header(r, "X-Slack-Signature") ?? "")
+    let seconds = std.num.parse_i64(time) catch { _ => return .Some(.Refused) }
+    if !said.starts_with("v0=") || seconds * 1_000 < input.now - 300_000 || seconds * 1_000 > input.now + 300_000 { return .Some(.Refused) }
+    let tag = std.enc.hex_decode_vec(said[3..said.len()]) catch { std.Malformed { .. } => return .Some(.Refused) }
+    let signed: Vec<u8> = []
+    signed.push_bytes(std.bytes.of_str("v0:$time:"))
+    signed.push_bytes(r.body)
+    if !input.secrets.any({ s => !s.1.is_empty() && std.crypto.hmac_sha256_verify(s.1, signed, tag) }) { return .Some(.Refused) }
+
+    let body = std.text.from_utf8_lossy(r.body)
+    if (header(r, "Content-Type") ?? "").starts_with("application/x-www-form-urlencoded") { return .Some(.Reads(fields(body))) }
+    let doc = std.json.Doc.parse(body) catch { std.json.Bad { .. } => return .Some(.Verified) }
+    if doc.root().get("challenge") is .Some(asked) && asked.as_str() is .Some(text) {
+        return .Some(.Replies(temper.Reply { status: 200, is_json: false, body: text }))
+    }
+    .Some(.Verified)
+}
+
+/// The fields of a form, as a JSON object.
+priv fn fields(form: str) -> str {
+    let out: str = ""
+    for part in form.split("&") {
+        let at = part.find("=") ?? part.len()
+        let name = plain(part[0..at].clone())
+        let value = plain(part[std.num.min(at + 1, part.len())..part.len()].clone())
+        out.push("${if out.is_empty() { "{" } else { "," }}${std.json.encode(name)}:${std.json.encode(value)}")
+    }
+    "$out}"
+}
+
+priv fn plain(text: str) -> str {
+    let bytes = std.enc.percent_decode_form_bytes(std.bytes.of_str(text)) catch { std.Malformed { .. } => return text.clone() }
+    std.text.from_utf8_lossy(bytes)
+}
+
+priv fn header(r: temper.Input_request, name: str) -> Option<str> {
+    for h in r.headers { if std.text.eq_ignore_ascii_case(h.name, name) { return .Some(h.value.clone()) } }
+    .None
+}

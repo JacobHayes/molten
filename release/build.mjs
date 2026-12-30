@@ -23,7 +23,7 @@ import { kernelOf, moltenCommit, root } from "../cli/install.mjs";
 import { buildShell } from "../scripts/shell.mjs";
 
 /** What a run needs of the repository. What only tests, checks and builds need stays out. */
-const PARTS = ["bin", "cli", "apps", "runner", "steward", "machine", "system/molten.blood", "system/address.mjs", "system/channel.mjs", "system/sealing.mjs", "shell/js", "scripts/dev.mjs", "scripts/shell.mjs", "scripts/kernel.commit", "release/start.cjs", "release/install.sh", "deploy", "package.json", "LICENSE"];
+const PARTS = ["bin", "cli", "apps", "runner", "steward", "machine", "system/molten.blood", "system/webhooks/webhooks.blood", "system/address.mjs", "system/channel.mjs", "system/sealing.mjs", "shell/js", "scripts/dev.mjs", "scripts/shell.mjs", "scripts/kernel.commit", "release/start.cjs", "release/install.sh", "deploy", "package.json", "LICENSE"];
 const LEFT_OUT = /\.test\.mjs$|(^|\/)(e2e|dev|dev-harness|fake-agent|scripted-harness|testing)\.mjs$|\.png$/;
 const KEPT = "scripts/dev.mjs";
 
@@ -85,7 +85,7 @@ export function versionHere() {
 }
 
 /** Put everything a run needs into a folder, laid out as the repository is, with the built shell and the kernel. */
-async function lay(to, { release, kernel, nodeLicense }) {
+async function lay(to, { release, kernel, webhooks, nodeLicense }) {
   const put = (path, from = join(root, path)) => cpSync(from, join(to, path), { dereference: true });
   for (const part of PARTS) {
     const from = join(root, part);
@@ -117,6 +117,7 @@ async function lay(to, { release, kernel, nodeLicense }) {
     mkdirSync(join(to, ".molten/kernel", release.kernel, "bin"), { recursive: true });
     for (const path of files(kernel)) cpSync(path, join(to, ".molten/kernel", release.kernel, "bin", basename(path)));
     writeFileSync(join(to, ".molten/kernel/current"), `${release.kernel}\n`);
+    cpSync(webhooks, join(to, ".molten/webhooks"), { recursive: true, filter: (path) => !path.endsWith("/stamp") });
   }
   writeFileSync(join(to, "release.json"), `${JSON.stringify(release, null, 2)}\n`);
 }
@@ -134,15 +135,15 @@ function archive(from) {
 
 /**
  * Build one binary into `out`. `kernel` is the folder with that system's
- * kernel programs, and `platform` is `<os>-<arch>` as Node says them. Answers with what `molten version` will say.
+ * kernel programs, `webhooks` the one with what was built of `system/webhooks`, and `platform` is `<os>-<arch>` as Node says them. Answers with what `molten version` will say.
  */
-export async function buildBinary({ out, version = versionHere(), platform = HERE, kernel = kernelOf().bin, strip = "strip", level = 19 }) {
+export async function buildBinary({ out, version = versionHere(), platform = HERE, kernel = kernelOf().bin, webhooks = join(root, ".molten/webhooks"), strip = "strip", level = 19 }) {
   if (kernel && !existsSync(kernel)) throw new Error("no kernel is built: run `node bin/molten setup`");
   const work = mkdtempSync(join(tmpdir(), "molten-build-"));
   try {
     const release = { version, molten: moltenCommit(), kernel: kernelOf().pinned, node: NODE.slice(1), platform, server: Boolean(kernel) };
     const node = await nodeFor(platform);
-    await lay(join(work, "files"), { release, kernel, nodeLicense: join(dirname(node), "../LICENSE") });
+    await lay(join(work, "files"), { release, kernel, webhooks, nodeLicense: join(dirname(node), "../LICENSE") });
     const bytes = archive(join(work, "files"));
     writeFileSync(join(work, "archive"), zstdCompressSync(bytes, { params: { [constants.ZSTD_c_compressionLevel]: level } }));
     writeFileSync(join(work, "name"), `${version}-${createHash("sha256").update(bytes).digest("hex").slice(0, 12)}`);

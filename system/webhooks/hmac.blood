@@ -1,0 +1,39 @@
+/// The many services that put an HMAC of the body in one header, each under its own name. The ingress says where, in its
+/// `params`:
+///
+/// | `header` | the header |
+/// | `prefix` | what stands before the signature there, if anything |
+/// | `digest` | `sha256`, or `sha1` |
+/// | `encoding` | `hex`, or `base64` |
+namespace module
+
+pub fn call(input: temper.Input) -> Option<temper.Answer> {
+    let r = input.request
+    let before = param(input, "prefix")
+    let said = header(r, param(input, "header")) ?? ""
+    if said.is_empty() || !said.starts_with(before) { return .Some(.Refused) }
+    let text: str = said[before.len()..said.len()].clone()
+    let tag: Vec<u8> = match param(input, "encoding") {
+        "" | "hex" => std.enc.hex_decode_vec(text) catch { std.Malformed { .. } => return .Some(.Refused) },
+        "base64" => std.enc.base64_decode_vec(std.bytes.of_str(text), .Standard) catch { std.Malformed { .. } => return .Some(.Refused) },
+        _ => return .None,
+    }
+    let digest = param(input, "digest")
+    if !(digest is "" | "sha256" | "sha1") { return .None }
+    for s in input.secrets {
+        if s.1.is_empty() { continue }
+        let holds = if digest == "sha1" { std.crypto.ct_eq(std.crypto.hmac_sha1(s.1, r.body), tag) } else { std.crypto.hmac_sha256_verify(s.1, r.body, tag) }
+        if holds { return .Some(.Verified) }
+    }
+    .Some(.Refused)
+}
+
+priv fn param(input: temper.Input, name: str) -> str {
+    for p in input.params { if p.0 == name { return p.1.clone() } }
+    ""
+}
+
+priv fn header(r: temper.Input_request, name: str) -> Option<str> {
+    for h in r.headers { if std.text.eq_ignore_ascii_case(h.name, name) { return .Some(h.value.clone()) } }
+    .None
+}

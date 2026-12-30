@@ -11,10 +11,10 @@
 // `e2e/binary.mjs` tries the binary, and then `--publish`.
 //
 // A Linux builds for both kinds of it, linked against an old C library (release/sysroot.txt), and needs clang and lld.
-// A Mac builds for itself, and needs Xcode's command line tools.
+// A Mac builds for itself, and needs Xcode's command line tools, and Homebrew's llvm and lld for WebAssembly.
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { parseArgs } from "node:util";
@@ -83,6 +83,7 @@ const linuxKernel = (platform) => once(join(kept, "kernel", kernelCommit, `${pla
     for (const name of KERNEL_PROGRAMS) sh("mise", ["exec", `blood@${blood}`, "--", "blood", "build", PACKAGES[name], "--release", "--target", triple, "-o", join(dir, name)], { cwd: source, env: { ...process.env, BLOOD_CC: join(work, "clang") } });
     // What a system has to have is said in the release's notes, so nothing newer may have crept in.
     for (const name of KERNEL_PROGRAMS) if (/GLIBC_(ABI|2\.(29|[3-9]\d))/.test(readFileSync(join(dir, name), "latin1"))) throw new Error(`${name} for ${platform} needs a newer glibc than 2.28`);
+    cpSync(join(source, "tools/wasm_runner.mjs"), join(dir, "wasm_runner.mjs"));
   } finally { rmSync(work, { recursive: true, force: true }); }
 });
 
@@ -90,7 +91,22 @@ const linuxKernel = (platform) => once(join(kept, "kernel", kernelCommit, `${pla
 const macKernel = () => once(join(kept, "kernel", kernelCommit, "darwin-arm64"), async (dir) => {
   const source = await kernelSource();
   for (const name of KERNEL_PROGRAMS) sh("mise", ["exec", `blood@${blood}`, "--", "blood", "build", PACKAGES[name], "--release", "-o", join(dir, name)], { cwd: source });
+  cpSync(join(source, "tools/wasm_runner.mjs"), join(dir, "wasm_runner.mjs"));
 });
+
+/** What Molten comes with to check webhooks, built from system/webhooks. It is the same for every system. */
+const webhooks = () => {
+  const from = join(root, "system/webhooks");
+  const sources = readdirSync(from).filter((name) => name.endsWith(".blood")).sort();
+  return once(join(kept, "webhooks", `${kernelCommit}-${sha256(sources.map((name) => readFileSync(join(from, name))).join("")).slice(0, 12)}`), async (dir) => {
+    const mac = process.platform === "darwin";
+    const kernel = await (mac ? macKernel() : linuxKernel(`${process.platform}-${process.arch}`));
+    // Apple's own clang builds no WebAssembly.
+    const brew = (name, program) => join(sh("brew", ["--prefix", name]).trim(), "bin", program);
+    const tools = mac ? { BLOOD_CC: brew("llvm", "clang"), BLOOD_WASM_LD: brew("lld", "wasm-ld") } : {};
+    sh(join(kernel, "temper-blood"), ["build-modules", join(from, "webhooks.blood"), "--out", dir], { env: { ...process.env, ...tools, BLOOD_BIN: sh("mise", ["which", "blood", "--tool", `blood@${blood}`]).trim() } });
+  });
+};
 
 // ---- What changed
 
@@ -129,7 +145,7 @@ if (!said.together && !said.publish) {
     const file = join(out, `molten-${platform}`);
     say(`${platform}: the binary`);
     const strip = platform.startsWith("darwin") ? undefined : sh("sh", ["-c", "command -v llvm-strip || ls /usr/bin/llvm-strip-* | tail -n 1"]).trim();
-    let is = await buildBinary({ out: file, version, platform, kernel, strip });
+    let is = await buildBinary({ out: file, version, platform, kernel, webhooks: await webhooks(), strip });
     if (platform === HERE) {
       const cache = mkdtempSync(join(tmpdir(), "molten-try-"));
       try { is = JSON.parse(sh(file, ["version", "--json"], { env: { HOME: cache, PATH: "/usr/bin:/bin" } })); } finally { rmSync(cache, { recursive: true, force: true }); }

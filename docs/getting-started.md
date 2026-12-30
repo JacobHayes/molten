@@ -261,15 +261,16 @@ hook that it declares.
 
 ## When an outside service calls an app
 
-GitHub, Stripe and the like tell an app of something by calling an address of it, a webhook. An app has such an address
+GitHub, Stripe and the like tell an app of something by calling an address of it, a webhook. How GitHub, Stripe and
+everybody who follows Standard Webhooks sign comes with Molten, and a forge adds any other service: [webhooks.md](webhooks.md). An app has such an address
 only for a hook that its source declares, and takes a request there only if it is signed with the secret that the app
 and the service share. A key of the forge, or of another one, opens nothing there. An admin sets the secret under
 Manage, Secrets, copies the address there, gives both to the service, and sees below it what came and what was turned
 away and why.
 
 The address starts with the one that Molten was opened at. The service has to reach it, so a Molten on a tailnet or a
-home network alone hears nothing from the internet, until a proxy or a tunnel lets `POST /tenants/*/apps/*/hooks/*`
-through to its port. Nothing else has to be let through for this.
+home network alone hears nothing from the internet, until a proxy or a tunnel lets
+`/tenants/*/apps/*/hooks/*` through to its port, `POST` and, for services that ask first whether anybody is there, `GET`. Nothing else has to be let through for this.
 
 ## Where to go from here
 

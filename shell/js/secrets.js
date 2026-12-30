@@ -30,7 +30,7 @@ async function call(ui, forge, app, method, path, headers = {}, body) {
 
 /** The uses a pin names: with commas between, and none that is empty. */
 const usesOf = (pin) => String(pin ?? "").split(",").map((part) => part.trim()).filter(Boolean);
-const USE = /^(https?:\/\/[A-Za-z0-9.-]+(:\d{1,5})?(#[A-Za-z0-9]+)?|webhooks|ingress:[A-Za-z0-9_-]+#[A-Za-z0-9]+)$/;
+const USE = /^(https?:\/\/[A-Za-z0-9.-]+(:\d{1,5})?(#[A-Za-z0-9]+)?|webhooks|ingress:[A-Za-z0-9_-]+#[A-Za-z0-9_./:-]+)$/;
 
 /** What stands between the brackets of each `@temper.<what>(` in a source, strings and nested brackets included. */
 function declarations(source, what) {
@@ -53,7 +53,7 @@ const listed = (text, name) => [...(text.match(new RegExp(`\\b${name}:\\s*\\[([^
 
 /**
  * The keys an app's source names, and for each the addresses that its egresses send it to: handle -> { uses, checks }.
- * `checks` is the pins of the hooks that check a sender with it. They name a module's hash, so the node says them.
+ * `checks` is the pins of the hooks that check a sender with it. They name the module, so the node says them.
  */
 export function declaredIn(source) {
   const keys = new Map();

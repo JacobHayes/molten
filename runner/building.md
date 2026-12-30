@@ -311,13 +311,12 @@ An outside service that calls the app (a webhook):
 
   ```blood
   @temper.secret("github_key")
-  @temper.module(name: "signed", source_hash: "builtin", form: Verifying)
-  @temper.ingress(name: "github", path: "/github", verifier: "signed", secrets: ["github_key"], params: { scheme: "github" }, event_id: header("X-GitHub-Delivery"))
+  @temper.ingress(name: "github", path: "/github", verifier: "system/webhooks.github", secrets: ["github_key"], event_id: header("X-GitHub-Delivery"))
   @temper.ingress_route(ingress: "github", record: Issue, move: opened, when: [header("X-GitHub-Event", "issues"), body("/action", "opened")], id: header("X-GitHub-Delivery"), inputs: { title: body("/issue/title"), by: body("/issue/user/login") })
   @temper.statement("permit role(admin) on automaton write_vault_key")
   @temper.statement("permit hook on Issue moves [opened]")
   ```
 
   An `ingress_route` makes one move of the record `id` for the events that `when` fits. An input the event may lack is an `Option`.
-- `scheme` is `github`, `stripe` (`event_id: body("/id")`) or `standard` (Standard Webhooks, `event_id: header("webhook-id")`). For another HMAC-SHA256 of the body in a header, write `params: { header: "X-Signature", prefix: "sha256=" }`. The body has to be JSON.
-- An admin sets the key under Manage, Secrets, and copies the hook's address from there, and gives both to the service (at GitHub with content type `application/json`): tell the person so. Do not use `set_app_hook`, whose secret would stand in this chat. `inspect_app` with `part: "hooks"` has the address, and what came lately with why any was turned away.
+- `verifier` is `system/webhooks.github`, `.stripe` (`event_id: body("/id")`), `.standard` (Standard Webhooks, `event_id: header("webhook-id")`) or `.hmac`, for another HMAC of the body in a header, with `params: { header: "X-Signature", prefix: "sha256=" }`. For a service that signs or asks otherwise (Slack, Discord), the app brings a module: `construction_manual`, topic `blood-wasm`.
+- An admin sets the key under Manage, Secrets, and copies the hook's address from there, and gives both to the service: tell the person so. Do not use `set_app_hook`, whose secret would stand in this chat. `inspect_app` with `part: "hooks"` has the address, and what came lately with why any was turned away.

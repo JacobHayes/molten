@@ -1,0 +1,7 @@
+/// Ways of signing webhooks that a forge adds for its apps, which then say `verifier: "signatures.slack"`. An app may as well
+/// have such a module itself, and say `verifier: "slack"`.
+@temper.automaton("signatures", summary: "How the services that this forge hears from sign.", roles: ["admin"])
+@temper.statement("permit role(admin) on automaton propose")
+@temper.statement("permit role(admin) on automaton deploy")
+@temper.module(name: "slack", source_hash: "@slack.wasm", form: Verifying)
+@temper.module(name: "discord", source_hash: "@discord.wasm", form: Verifying)

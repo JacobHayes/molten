@@ -12,6 +12,7 @@ const PARTS = [
   { name: "mcp", offset: 2, look: (at) => answers(`${at.mcp}/healthz`) },
   // The runner's gate knows no such page, and it is the runner that says so.
   { name: "runner", offset: 3, look: (at) => answers(`${at.runner}/`, (status) => status === 404) },
+  { name: "modules" },
   { name: "steward" },
   { name: "tender" },
 ];
@@ -28,7 +29,7 @@ export async function status(install) {
   const processes = await Promise.all(PARTS.filter((part) => !install.processes || install.processes[part.name]).map(async (part) => {
     const pid = install.processes?.[part.name] ?? null;
     const living = install.running && (pid === null ? null : alive(pid));
-    // The steward and the tender listen nowhere: that they live is all there is to ask.
+    // These listen nowhere that anybody knows: that they live is all there is to ask.
     const works = !install.running ? false : part.look ? await part.look(install.at) : living;
     return { name: part.name, pid, port: part.offset === undefined ? null : install.port + part.offset, answers: works };
   }));

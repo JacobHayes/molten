@@ -102,7 +102,8 @@ mise run release # what a release has for the systems this machine builds for, i
 
 A release is made on GitHub when a tag `v<version>` is pushed: `.github/workflows/release.yml` builds each system on a
 runner of its own, tries the binary there with `e2e/binary.mjs`, and publishes. `gh workflow run release.yml` does all
-of that but the publishing. The parts are the same `mise run release`, which on Linux needs clang and lld.
+of that but the publishing. The parts are the same `mise run release`, which on Linux needs clang and lld, and on a
+Mac the same two from Homebrew (`brew install llvm lld`).
 [`release/`](release) has the whole of it: the binary is Node with Molten's own files and the kernel for that system
 packed into it, which it unpacks once into `~/.cache/molten`.
 
@@ -159,11 +160,13 @@ node keeps tenants apart: an app reaches the other apps of its forge and none of
 another's, and a person comes to it only with a token of its forge. So an app has
 a plain name that is taken in its own forge alone (two forges each have a
 `notes`), and its whole address is `<forge>/<name>`. What an install has one of is
-Molten's own automaton, `system/molten_system`.
+Molten's own automaton, `system/molten_system`, and beside it `system/webhooks`, which
+lends every app the ways of signing that come with Molten.
 
 | Piece | What it is |
 | --- | --- |
 | Node | `temper-blood serve`, from the [`molten` branch](https://github.com/JacobHayes/temper-blood/tree/molten) of a fork of [temper-blood](https://github.com/nerdsane/temper-blood). Keeps every app's records, checks each app before it is deployed, runs moves, timers, webhooks and messages between apps |
+| Modules | `wasm_runner.mjs`, from the same branch. Runs the WebAssembly that apps bring, for the node alone: what checks a webhook, signs a call or works something out. It has no files, no network and no clock |
 | Gateway | `temper-blood-gateway`, from the same branch. The one address browsers and agents reach. Signs people in, mints their short-lived tokens from Molten's own records, serves the shell's files and passes everything else to the node |
 | System automaton | `system/molten.blood`. The server's owners, forges, who is in each with which role, invites, which of its apps each one uses and what fills the shell's slots there, device links, provider connections, model runs and the apps that can be installed. Its rules are checked by the node like any app's |
 | Shell | `shell/`. Static files: sign-in, the bar, settings, what waits for a yes, and the frames that pages are shown in. The rest of a screen is a page of an app. It reads and changes the system automaton through the same bridge that app pages use. [docs/shell.md](docs/shell.md) |
@@ -350,7 +353,8 @@ back, and pinned to that address, so a later version of the app cannot send it a
 
 **Services that call an app.** GitHub, Stripe and others reach the hooks that an app declares, and nothing else of
 it, by signing with a secret that an admin sets on the same screen, where the hook's address and what came to it are
-([docs/getting-started.md](docs/getting-started.md#when-an-outside-service-calls-an-app)).
+([docs/getting-started.md](docs/getting-started.md#when-an-outside-service-calls-an-app)). Each way of signing is a
+module, GitHub's no other than one that a forge adds ([docs/webhooks.md](docs/webhooks.md)).
 
 **Asking people.** The Requests app is how a person or an app asks the forge's people something: an approval of
 one exact thing, yes or no, one of several, or words, settled by the first answer, a number, more than half or

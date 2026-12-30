@@ -16,13 +16,32 @@
 //   MOLTEN_BINARY=.molten/release/v0.1.0/molten-linux-x64 MOLTEN_BINARIES=$PWD/.molten/release/v0.1.0 MOLTEN_E2E_SSH=jrh-mini node e2e/binary.mjs
 import assert from "node:assert/strict";
 import { execFile, execFileSync, spawn } from "node:child_process";
+import { createHmac } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright";
 import { buildBinary } from "../release/build.mjs";
-import { open } from "./lib.mjs";
+import { forgeIn, open } from "./lib.mjs";
 import { machineRun } from "./machine-run.mjs";
+
+/** An app that a service outside sends letters. */
+const POST = `@temper.automaton(name: "post", roles: ["admin"])
+@temper.secret("post_key")
+@temper.ingress(name: "letters", path: "/letters", verifier: "system/webhooks.github", secrets: ["post_key"], target_record: "Letter", target_move: "come")
+@temper.statement("permit role(admin) on automaton propose")
+@temper.statement("permit role(admin) on automaton deploy")
+@temper.statement("permit role(admin) on automaton write_vault_key")
+@temper.statement("permit hook on Letter moves [come]")
+pub enum Place { Here }
+@derive(temper.Entity)
+pub struct Letter { pub place: Place }
+@derive(temper.Transitions)
+impl Letter {
+    @temper.action
+    pub fn come() -> Letter { Letter { place: Place.Here } }
+}
+`;
 
 const port = Number(process.env.MOLTEN_E2E_PORT ?? 18050);
 const step = (text) => console.log(`ok  ${text}`);
@@ -81,6 +100,18 @@ try {
   await ada.locator('[data-app="notes"]').getByRole("link", { name: "Open" }).click();
   await ada.frameLocator("main.stage iframe").getByRole("button").first().waitFor();
   step("its link makes an owner of a browser, who installs an app and opens it");
+
+  // What checks a webhook is WebAssembly, which the binary brings and runs where there is neither Blood nor Node.
+  const forge = forgeIn(ada);
+  const token = (await molten("token", "--forge", forge, "--data", records)).out.trim();
+  const node = (path, body, headers) => fetch(`http://127.0.0.1:${port + 1}/tenants/${forge}/automatons${path}`, { method: "POST", headers: { Authorization: `Bearer ${token}`, ...headers }, body });
+  assert.equal((await node("", POST)).status, 200);
+  assert.equal((await node("/post/vault/post_key", "a shared secret", { "x-temper-vault-version": "0" })).status, 200);
+  const letter = JSON.stringify({ id: "one" });
+  const hook = (key) => fetch(`${at}/tenants/${forge}/apps/post/hooks/letters`, { method: "POST", body: letter, headers: { "X-Hub-Signature-256": `sha256=${createHmac("sha256", key).update(letter).digest("hex")}` } });
+  assert.notEqual((await hook("a guess")).status, 200);
+  assert.equal((await hook("a shared secret")).status, 200);
+  step("an app hears a webhook that is signed as GitHub signs, and none that is not");
 
   const again = (await molten("owner-link", "--data", records)).out.match(/https?:\S+#device=\S+/)[0];
   const other = await person();

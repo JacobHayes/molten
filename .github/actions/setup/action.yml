@@ -1,5 +1,5 @@
 name: Set up
-description: Blood and Node as mise.toml pins them, what the kernel is built with, and the browser of the end-to-end checks
+description: Blood and Node as mise.toml pins them, what the kernel and its modules are built with, and the browser of the end-to-end checks
 runs:
   using: composite
   steps:
@@ -7,6 +7,9 @@ runs:
     - if: runner.os == 'Linux'
       shell: bash
       run: sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends clang lld llvm
+    - if: runner.os == 'macOS'
+      shell: bash
+      run: brew install --quiet llvm lld
     - shell: bash
       run: npm ci --silent
     - shell: bash

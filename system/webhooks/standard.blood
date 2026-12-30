@@ -1,0 +1,30 @@
+/// Standard Webhooks (standardwebhooks.com), which many services sign by: `webhook-signature: v1,<base64>`, the HMAC-SHA256
+/// of `<webhook-id>.<webhook-timestamp>.<body>` under the secret, which is written `whsec_<base64>`. There is a signature for
+/// each secret while one is being changed, with spaces between.
+namespace module
+
+pub fn call(input: temper.Input) -> Option<temper.Answer> {
+    let r = input.request
+    let (id, time) = (header(r, "webhook-id") ?? "", header(r, "webhook-timestamp") ?? "")
+    let seconds = std.num.parse_i64(time) catch { _ => return .Some(.Refused) }
+    let signed: Vec<u8> = []
+    signed.push_bytes(std.bytes.of_str("$id.$time."))
+    signed.push_bytes(r.body)
+    let holds = false
+    for one in (header(r, "webhook-signature") ?? "").split(" ") {
+        if !one.starts_with("v1,") { continue }
+        let tag = std.enc.base64_decode_vec(std.bytes.of_str(one[3..one.len()]), .Standard) catch { std.Malformed { .. } => continue }
+        for s in input.secrets {
+            let said = std.text.from_utf8_lossy(s.1)
+            let bare = if said.starts_with("whsec_") { said["whsec_".len()..said.len()].clone() } else { said.clone() }
+            let key = std.enc.base64_decode_vec(std.bytes.of_str(bare), .Standard) catch { std.Malformed { .. } => continue }
+            if !key.is_empty() && std.crypto.hmac_sha256_verify(key, signed, tag) { holds = true }
+        }
+    }
+    if holds { .Some(.VerifiedAt(seconds * 1_000)) } else { .Some(.Refused) }
+}
+
+priv fn header(r: temper.Input_request, name: str) -> Option<str> {
+    for h in r.headers { if std.text.eq_ignore_ascii_case(h.name, name) { return .Some(h.value.clone()) } }
+    .None
+}

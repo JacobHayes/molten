@@ -72,7 +72,7 @@ export async function raise({ port = Number(process.env.MOLTEN_PORT ?? 18064), t
 
     const ada = "p-ada";
     fine(await move(person(ada), "Install", "main", "claim", { setup_code: new URL(stack.ownerLink).hash.split("=")[1] }), "the claim");
-    await until("the owner's grant", async () => (await move(person(ada), "Forge", "home", "found", { title: "Home", name: "Ada" })).http === 200);
+    fine(await move(person(ada), "Forge", "home", "found", { title: "Home", name: "Ada" }), "the forge");
 
     /** Have the forge install a template, as an admin does under Manage. */
     async function install(template) {

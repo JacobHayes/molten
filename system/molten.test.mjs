@@ -651,7 +651,6 @@ test("an owner says how people sign in, and no agent of theirs does", async () =
 });
 
 test("owners are people who make others owners and remove them, and there is always one", async () => {
-  const until = async (what, look) => { for (let i = 0; i < 100; i++) { if (await look()) return; await new Promise((r) => setTimeout(r, 50)); } assert.fail(what); };
   const agent = stack.token({ subject: "p-ada", tenant: "home", agent: "outside", agentKind: "builder" });
   const [dan, eve] = [person("p-dan"), person("p-eve")];
   const founds = async (who) => (await move(who, "Forge", `f-${code()}`, "found", { title: "Theirs", name: "Dan" })).http === 200;
@@ -661,7 +660,7 @@ test("owners are people who make others owners and remove them, and there is alw
   assert.equal(await founds(dan), false);
 
   assert.deepEqual((await move(ada, "Install", "main", "add_owner", { who: "p-dan" })).fields.owners.sort(), ["p-ada", "p-dan"]);
-  await until("Dan making a forge", () => founds(dan));
+  assert.equal(await founds(dan), true);
   assert.deepEqual(Object.keys((await read(dan, "Forge", "home")).fields).filter((f) => !["created", "updated"].includes(f)).sort(), ["members", "names", "title"], "of a forge that is not theirs an owner reads who is in it, and no more");
   await refused(move(dan, "Forge", "home", "set_role", { who: "p-bob", role: "admin" }), ada, "Forge", "home");
 
@@ -674,7 +673,7 @@ test("owners are people who make others owners and remove them, and there is alw
 
   // One owner is as good as another: the second removes the first.
   assert.deepEqual((await move(dan, "Install", "main", "remove_owner", { who: "p-ada" })).fields.owners, ["p-dan"]);
-  await until("Ada being no owner", async () => !(await founds(ada)));
+  assert.equal(await founds(ada), false);
   await refused(move(ada, "Install", "main", "add_owner", { who: "p-ada" }), system(), "Install", "main");
   await refused(move(dan, "Install", "main", "remove_owner", { who: "p-dan" }), system(), "Install", "main");
 });

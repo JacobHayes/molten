@@ -83,7 +83,7 @@ async function send(who, text) {
 test("an app that names a key is installed, and has none yet", async () => {
   [ada, bob] = ["p-ada", "p-bob"].map((subject) => stack.token({ subject, tenant: "home" }));
   await system("p-ada", "Install", "main", "claim", { setup_code: new URL(stack.ownerLink).hash.split("=")[1] });
-  await until("the owner's grant", async () => (await system("p-ada", "Forge", "home", "found", { title: "Home", name: "Ada" })).http === 200);
+  assert.equal((await system("p-ada", "Forge", "home", "found", { title: "Home", name: "Ada" })).http, 200);
   const invite = code();
   await system("p-ada", "Forge", "home", "invite", { code: invite, role: "editor" });
   await system("p-bob", "Forge", "home", "join", { code: invite, name: "Bob" });

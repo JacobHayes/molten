@@ -137,7 +137,7 @@ async function up(again) {
   try {
     if (!again) {
       fine(await move("Install", "main", "claim", { setup_code: new URL(stack.ownerLink).hash.split("=")[1] }), "the claim");
-      await until("the owner's grant", async () => (await move("Forge", "first", "found", { title: "First", name: "Ada" })).http === 200);
+      fine(await move("Forge", "first", "found", { title: "First", name: "Ada" }), "the forge");
     }
     console.log(`up: ${url.gateway}/apps/molten/ui/   the node is at ${url.node}   pid ${process.pid}`);
   } catch (error) {

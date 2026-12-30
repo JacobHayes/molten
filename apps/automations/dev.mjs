@@ -72,7 +72,7 @@ export async function raise({ port = Number(process.env.MOLTEN_PORT ?? 18072), h
 
     const ada = "p-ada";
     fine(await move(person(ada), "Install", "main", "claim", { setup_code: new URL(stack.ownerLink).hash.split("=")[1] }), "the claim");
-    const found = (forge, title) => until("the owner's grant", async () => (await move(person(ada), "Forge", forge, "found", { title, name: "Ada" })).http === 200);
+    const found = async (forge, title) => fine(await move(person(ada), "Forge", forge, "found", { title, name: "Ada" }), "the forge");
     await found("home", "Home");
 
     /** Wait until a forge has an app in use, with the forge's people as its people. */

@@ -275,18 +275,10 @@ const single = (title, lead, ...kids) => [bar(mark(), window.moltenApp && switch
 
 const nameField = () => h("label", null, "Your name", h("input", { name: "name", required: true, maxlength: 40, autocomplete: "name", autofocus: true }));
 
-/** Make a forge. The owner's role is given as the claim commits, so a refusal right after it is asked again. */
+/** Make a forge. */
 async function found(title, name) {
-  const id = sys.newId().slice(0, 12);
-  for (let tries = 0; ; tries++) {
-    try {
-      const forge = await sys.move("Forge", id, "found", { title, name });
-      return go(`#/f/${forge.id}`);
-    } catch (error) {
-      if (error.status !== 403 || tries >= 20) throw error;
-      await sleep(150);
-    }
-  }
+  const forge = await sys.move("Forge", sys.newId().slice(0, 12), "found", { title, name });
+  go(`#/f/${forge.id}`);
 }
 
 function claimScreen(r) {
@@ -2146,8 +2138,7 @@ async function boot() {
     sys.watch("Install", (rows) => {
       state.install = rows.find((row) => row.id === "main")?.fields ?? null;
       const now = (state.install?.owners ?? []).join();
-      // The role is given or taken a moment after the record says so.
-      if (now !== owned) { askOwner(); setTimeout(askOwner, 1000); }
+      if (now !== owned) askOwner();
       owned = now;
       render();
     });

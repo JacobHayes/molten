@@ -22,7 +22,7 @@ before(async () => {
   stack = await startStack({ dataDir: dir, port, harness: resolve(import.meta.dirname, "../../e2e/stub-harness.mjs") });
   // An admin and a participant of one forge, which has the app.
   await system(ada, "Install", "main", "claim", { setup_code: new URL(stack.ownerLink).hash.split("=")[1] });
-  await until("the owner's grant", async () => (await system(ada, "Forge", "home", "found", { title: "Home", name: "Ada" })).http === 200);
+  assert.equal((await system(ada, "Forge", "home", "found", { title: "Home", name: "Ada" })).http, 200);
   const invite = code();
   await system(ada, "Forge", "home", "invite", { code: invite, role: "participant" });
   await system(bob, "Forge", "home", "join", { code: invite, name: "Bob" });

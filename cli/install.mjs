@@ -288,7 +288,6 @@ export async function ownersOf(install, { owners = [] }) {
  */
 export async function oneOwner(install, own, said, how) {
   const all = await ownersOf(install, own);
-  if (all.length === 0) throw new Trouble("nobody is on this server's list of owners. Whoever was its owner before there could be several puts themselves on it in Settings, under \"People on this server\"");
   const list = all.map(({ id, name }) => `${name ?? "somebody who has no forge here yet"} (${id})`).join(", ");
   const found = said === undefined ? all : all.filter(({ id, name }) => id === said || name?.toLowerCase() === said.toLowerCase());
   if (found.length === 0) throw new Trouble(`${said} is no owner of this server. These are: ${list}`);

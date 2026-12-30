@@ -100,7 +100,7 @@ test("a forge that is founded wants a template that is not there, and the want i
   ada = person("p-ada");
   bob = person("p-bob");
   await move(ada, "Install", "main", "claim", { setup_code: new URL(stack.ownerLink).hash.split("=")[1] });
-  await until("the owner's grant", async () => (await move(ada, "Forge", "a1", "found", { title: "Home", name: "Ada" })).http === 200);
+  assert.equal((await move(ada, "Forge", "a1", "found", { title: "Home", name: "Ada" })).http, 200);
   const invite = code();
   await move(ada, "Forge", "a1", "invite", { code: invite, role: "viewer" });
   await move(bob, "Forge", "a1", "join", { code: invite, name: "Bob" });

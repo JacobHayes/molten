@@ -5,6 +5,8 @@
 // forge's by themselves. This automaton is of the tenant `system`, which every tenant may name. It lets no app send to
 // it: whoever moves a record here is a person, an agent of theirs, one of Molten's own programs, or this automaton.
 @temper.automaton(name: "molten_system", visibility: "private", summary: "Molten's own records: forges, the people in them and the apps they hold. Before an agent builds or changes an app it reads Molten's guide: construction_manual with the topic molten.", roles: ["system", "owner", "runner", "steward"])
+// An owner of the server is whoever its record names, and nothing else says so.
+@temper.role(name: "owner", held_by: "Install/main.owners")
 @temper.statement("permit role(system) on automaton propose")
 @temper.statement("permit role(system) on automaton deploy")
 @temper.statement("permit role(system) on Install moves [prepare, claim_for, add_owner, set_sign_in]")
@@ -114,7 +116,7 @@ pub enum InstallStatus { Unclaimed, Claimed }
 pub struct Install {
     pub status: InstallStatus,
     pub setup_code: String,
-    // Who runs this server. Each of them has the role `owner`, and there is no first among them.
+    // Who runs this server: whoever is in it holds the role `owner`, and there is no first among them.
     @temper.initial([])
     pub owners: Set<User>,
     // How people may sign in besides with a link. The gateway reads these with each sign-in (docs/signing-in.md).
@@ -146,7 +148,6 @@ impl Install {
         if setup_code != self.setup_code {
             fail "This is not the setup code."
         }
-        temper.give_grant(ctx.user(), role("owner"))
         self.owners = Set(ctx.user())
         self.setup_code = ""
         self.status = InstallStatus.Claimed
@@ -158,7 +159,6 @@ impl Install {
         if self.status != InstallStatus.Unclaimed {
             fail "This server has an owner."
         }
-        temper.give_grant(who, role("owner"))
         self.owners = Set(who)
         self.setup_code = ""
         self.status = InstallStatus.Claimed
@@ -172,7 +172,6 @@ impl Install {
         if self.owners.contains(who) {
             fail "They are an owner of this server already."
         }
-        temper.give_grant(who, role("owner"))
         self.owners = self.owners.add(who)
     }
 
@@ -185,7 +184,6 @@ impl Install {
         if self.owners.size() < 2 {
             fail "A server keeps an owner. Make somebody else one first."
         }
-        temper.take_grant(who, role("owner"))
         self.owners = self.owners.filter({ u => u != who })
     }
 

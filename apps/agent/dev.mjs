@@ -81,7 +81,7 @@ export async function raise({ port = Number(process.env.MOLTEN_PORT ?? 18060), h
 
     const ada = "p-ada";
     fine(await move(person(ada), "Install", "main", "claim", { setup_code: new URL(stack.ownerLink).hash.split("=")[1] }), "the claim");
-    await until("the owner's grant", async () => (await move(person(ada), "Forge", "home", "found", { title: "Home", name: "Ada" })).http === 200);
+    fine(await move(person(ada), "Forge", "home", "found", { title: "Home", name: "Ada" }), "the forge");
 
     await until("the steward giving the forge its Agent app", async () => (await read(person(ada), "Forge", "home")).fields?.slots?.[manifest.fills.slot] === `agent/${manifest.fills.page}`, 60_000);
     for (const template of [...(palette ? ["palette"] : []), ...(chores ? ["chores"] : []), ...(files ? ["files"] : [])]) {

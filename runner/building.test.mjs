@@ -88,7 +88,7 @@ before(async () => {
   stack = await startStack({ dataDir: dir, port: Number(process.env.MOLTEN_TEST_PORT ?? 18034), harness: resolve(import.meta.dirname, "scripted-harness.mjs") });
   ada = stack.token({ subject: "p-ada", ttl: 3600 });
   await move("Install", "main", "claim", { setup_code: new URL(stack.ownerLink).hash.split("=")[1] });
-  await until("the owner's grant", async () => (await move("Forge", "home", "found", { title: "Home", name: "Ada" })).http === 200);
+  assert.equal((await move("Forge", "home", "found", { title: "Home", name: "Ada" })).http, 200);
   await ready("home");
 });
 

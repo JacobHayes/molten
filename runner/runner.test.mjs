@@ -76,7 +76,7 @@ test("a forge's people are the people of an app that an agent builds in it, with
   ada = person("p-ada");
   bob = person("p-bob");
   await move(ada, "Install", "main", "claim", { setup_code: new URL(stack.ownerLink).hash.split("=")[1] });
-  await until("the owner's grant", async () => (await move(ada, "Forge", "home", "found", { title: "Home", name: "Ada" })).http === 200);
+  assert.equal((await move(ada, "Forge", "home", "found", { title: "Home", name: "Ada" })).http, 200);
   const invite = code();
   await move(ada, "Forge", "home", "invite", { code: invite, role: "viewer" });
   await move(bob, "Forge", "home", "join", { code: invite, name: "Bob" });

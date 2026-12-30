@@ -126,7 +126,7 @@ before(async () => {
   const ada = stack.token({ subject: "p-ada" });
   const move = (record, id, name, input) => node(ada, "POST", `${OWN_AT_NODE}/${record}('${id}')/App.${name}`, input);
   fine(await move("Install", "main", "claim", { setup_code: new URL(stack.ownerLink).hash.split("=")[1] }));
-  await until("the owner's grant", async () => (await move("Forge", "home", "found", { title: "Home", name: "Ada" })).http === 200);
+  assert.equal((await move("Forge", "home", "found", { title: "Home", name: "Ada" })).http, 200);
   fine(await move("Forge", "cabin", "found", { title: "Cabin", name: "Ada" }));
   const cabin = stack.builderToken("cabin");
   fine(await node(cabin, "POST", "/tenants/cabin/automatons", hearer));

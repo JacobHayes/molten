@@ -98,6 +98,8 @@ export async function startStack({
   listen = process.env.MOLTEN_LISTEN ?? "127.0.0.1",
   harness = process.env.MOLTEN_HARNESS ?? join(root, "runner/harness/index.mjs"),
   templates = join(root, "apps"),
+  // Molten's own automaton. A test of an upgrade starts with an earlier one.
+  source = readFileSync(join(root, "system/molten.blood"), "utf8"),
   // The tender of automations (`apps/automations/tender.mjs`). `false` starts none, and `{ every }` says how
   // often it looks, in milliseconds.
   tender = true,
@@ -218,7 +220,8 @@ export async function startStack({
     await until("the gateway", async () => (await fetch(`${url.gateway}/healthz`)).ok);
 
     const system = token({ subject: "molten-setup", roles: ["system"], ttl: 120 });
-    await deploySystem(url.node, system);
+    await deploySystem(url.node, system, source);
+    await moveOwners(url.node, system);
     const code = await setupCode(url.node, system);
     const ownerLink = code ? `${process.env.MOLTEN_URL ?? url.gateway}/apps/molten/ui/#claim=${code}` : null;
     // Nothing that runs beside the node holds the key. Each has tokens that last ten minutes and are written anew
@@ -274,9 +277,8 @@ export async function startStack({
   }
 }
 
-/** Deploy `system/molten.blood`, or its next version if the node runs another source. A refusal stops the start. */
-async function deploySystem(node, system) {
-  const source = readFileSync(join(root, "system/molten.blood"), "utf8");
+/** Deploy `source` as Molten's own automaton, or as its next version if the node runs another source. A refusal stops the start. */
+async function deploySystem(node, system, source) {
   const status = await call(node, system, "GET", "/status");
   const running = status.body.automatons.find((a) => a.tenant === SYSTEM_TENANT && a.name === SYSTEM);
   let answer;
@@ -288,6 +290,24 @@ async function deploySystem(node, system) {
     answer = await call(node, system, "POST", `${OWN_AT_NODE}/evolve`, { base_version: running.version, source });
   }
   if (answer.status !== 200) throw new Error(`the node refused system/molten.blood: ${JSON.stringify(answer.body)}`);
+}
+
+/**
+ * Whoever owned the server by a grant, which is how it was kept up to 0.5.0, is put on its record, and the grant goes.
+ * Each is on the record before their grant is taken, so a start that was cut short is made good by the next one.
+ */
+async function moveOwners(node, system) {
+  const must = async (...asked) => {
+    const said = await call(node, system, ...asked);
+    if (said.status !== 200) throw new Error(`the node did not move the server's owners to its record: ${JSON.stringify(said.body)}`);
+    return said.body;
+  };
+  const grants = (await must("GET", `${OWN_AT_NODE}/grants`)).grants.filter((grant) => grant.kind === "role" && grant.value === "owner");
+  for (const { subject, issuer } of grants) {
+    const { owners } = (await must("GET", `${OWN_AT_NODE}/Install('main')`)).fields;
+    if (!owners.includes(subject)) await must("POST", `${OWN_AT_NODE}/Install('main')/App.add_owner`, { who: subject });
+    await must("POST", `${OWN_AT_NODE}/grants/take`, { subject, issuer, role: "owner" });
+  }
 }
 
 /** The setup code of an install that nobody owns yet, made now if there is none. Null once it has an owner. */

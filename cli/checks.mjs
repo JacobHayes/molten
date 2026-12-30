@@ -1,7 +1,7 @@
 // What `status` and `doctor` look at.
 import { accessSync, constants, existsSync, readdirSync, statfsSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { agentsAt, alive, answers, COMMAND, forgesOf, KERNEL_PROGRAMS, kernelOf, leftBehind, moltenCommit, OUTBOUND, ownersOf, ownership, packagesBehind, release, root, runsOn, short, startAnew, tooOld } from "./install.mjs";
+import { agentsAt, alive, answers, COMMAND, forgesOf, KERNEL_PROGRAMS, kernelOf, leftBehind, moltenCommit, OUTBOUND, ownersOf, ownership, packagesBehind, release, root, runsOn, short } from "./install.mjs";
 import { listed, wrongIn } from "./outbound.mjs";
 import { lastLines, logNames, troubles } from "./logs.mjs";
 
@@ -104,8 +104,6 @@ export async function doctor(install, { inUse }) {
       const more = listed(install.data).length;
       check(!wrong, "outbound", more ? `apps reach the public internet and ${more} listed address${more === 1 ? "" : "es"}` : "apps reach the public internet alone", `the list of private addresses cannot be read: ${wrong}`, `mend ${join(install.data, OUTBOUND)}: Molten does not start with it`);
     }
-    const old = writable && await tooOld(install.data);
-    if (old) add("fail", "records", old, startAnew(install.data));
     const disk = statfsSync(install.data);
     const free = disk.bavail * disk.bsize;
     add(free < 200e6 ? "fail" : free < 2e9 ? "warn" : "ok", "disk", `${bytes(free)} free`, "make room: the node refuses every change once the disk is full");

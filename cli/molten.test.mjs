@@ -265,17 +265,6 @@ test("Molten runs from a copy, with the same owner", async () => {
   assert.equal(JSON.parse((await about("status", "--json")).out).owners[0].id, "p-ada");
 });
 
-test("records from before forges had their apps to themselves are named as such, and left as they are", async () => {
-  const old = join(dir, "old");
-  mkdirSync(join(old, "sql"), { recursive: true });
-  const db = new DatabaseSync(join(old, "sql/_registry.db"));
-  db.exec(`CREATE TABLE "__temper_automatons" ("name" TEXT PRIMARY KEY, "version" BIGINT NOT NULL, "deleted" INTEGER NOT NULL, "tenant" TEXT NOT NULL DEFAULT '')`);
-  db.close();
-  for (const command of [["start", "--port", String(PORT)], ["rehearse"]]) assert.equal((await molten(...command, "--data", old)).code, 1);
-  assert.equal(JSON.parse((await molten("doctor", "--json", "--data", old)).out).find((one) => one.what === "records")?.state, "fail");
-  assert.deepEqual(readdirSync(old), ["sql"]);
-});
-
 test("the service is this checkout's, and what somebody else put there is left alone", async () => {
   const home = join(dir, "home");
   mkdirSync(home);

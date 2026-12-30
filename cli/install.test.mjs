@@ -90,14 +90,6 @@ test("agents from outside are sent to where this machine is open to them", () =>
   assert.equal(agentsAt({ port: 18030, url: "https://molten.example", mcp: "https://mcp.example/mcp" }), "https://mcp.example/mcp");
 });
 
-test("the file that a start before this wrote is understood", async () => {
-  const data = folder("old");
-  mkdirSync(join(at, ".molten"));
-  writeFileSync(join(at, ".molten/running.json"), JSON.stringify({ data, port: PORT, url: "https://molten.example" }));
-  const found = await find();
-  assert.deepEqual([found.data, found.port, found.url, found.running], [data, PORT, "https://molten.example", true]);
-});
-
 test("nothing that lets somebody in is left in a line of the logs", () => {
   const secret = "0123456789abcdef".repeat(4);
   for (const line of [`http://a/apps/molten/ui/#claim=${secret}`, `#device=${secret.slice(0, 24)}.${secret.slice(0, 48)}`, `Authorization: Bearer ${secret}`, `eyJhbGciOi.eyJzdWIi.${secret}`, `key ${secret}`, `sk-ant-${secret}`]) {

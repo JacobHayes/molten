@@ -8,7 +8,7 @@ import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { bytes, doctor, doctorLines, status, statusLines } from "./checks.mjs";
 import {
-  agentsAt, call, COMMAND, DEFAULT_PORT, defaultData, findInstall, forgesOf, KERNEL_PROGRAMS, kernelOf, keyOf, leftBehind, mint, moltenCommit, noteRunning, oneOwner, ownership, packagesBehind, packagesElsewhere, packagesInstalled, portOf, release, root, runsOn, short, startAnew, tooOld, Trouble, unitOfThis,
+  agentsAt, call, COMMAND, DEFAULT_PORT, defaultData, findInstall, forgesOf, KERNEL_PROGRAMS, kernelOf, keyOf, leftBehind, mint, moltenCommit, noteRunning, oneOwner, ownership, packagesBehind, packagesElsewhere, packagesInstalled, portOf, release, root, runsOn, short, Trouble, unitOfThis,
 } from "./install.mjs";
 import { showLogs } from "./logs.mjs";
 import { OWN_AT_NODE } from "../system/address.mjs";
@@ -105,8 +105,6 @@ const COMMANDS = {
     const there = await runsOn(dataDir);
     if (there && leftBehind(there)) throw new Trouble(`the last start on ${short(dataDir)} was killed, and its processes still run. End them first:  ${leftBehind(there)}`);
     if (there) throw new Trouble(`Molten runs on ${short(dataDir)} already, at ${there.url ?? `http://${there.listen === "0.0.0.0" ? "127.0.0.1" : there.listen}:${there.port}`} (\`molten status\`). For a second one name another folder with --data, and another --port`);
-    const old = await tooOld(dataDir);
-    if (old) throw new Trouble(`${old}. So ${startAnew(dataDir)}`);
     const stack = await startStack({ dataDir, port: first }).catch((error) => {
       console.error(`molten: ${error.message}`);
       process.exit(1);

@@ -12,7 +12,7 @@ import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { inUse, startStack } from "../scripts/dev.mjs";
 import { backup, databases } from "./backup.mjs";
-import { root, startAnew, tooOld, Trouble } from "./install.mjs";
+import { root, Trouble } from "./install.mjs";
 import { lastLines, troubles } from "./logs.mjs";
 import { reason as ASKS_NONE } from "./rehearsal-harness.mjs";
 
@@ -52,8 +52,6 @@ function sealed(data) {
  * the app as `<forge>/<name>`) and every line that says something did not go. `keep` leaves the copy where it is and says where.
  */
 export async function rehearse(install, { port, keep = false, say = () => {}, quietMs = 4000, longestMs = 180_000 } = {}) {
-  const old = await tooOld(install.data);
-  if (old) throw new Trouble(`${old}. To have this version, ${startAnew(install.data)}`);
   port = port ? Number(port) : await sparePorts();
   const dir = mkdtempSync(join(tmpdir(), "molten-rehearsal-"));
   const data = join(dir, "data");

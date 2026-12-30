@@ -52,7 +52,6 @@ It finds the Molten that runs by itself, so none of them needs the data folder o
 | `port 18030 is in use` | Something else has the port, most often a Molten that is already running (`molten status` says). The one that was running is unharmed. Use it, or give this one ports and data of its own with `molten serve --port 18130 --data <folder>` (it takes four ports in a row) |
 | `Molten runs on … already` | A start on the same data while one runs is refused, whatever the port. Use the one that runs |
 | `the last start on … was killed` | Its processes went on without it. The message has the `kill` line that ends them. Then start again |
-| `… is from before each forge had its apps to itself` | The data is of an early Molten, which this one cannot read. Start on a new folder with `--data`, or move the old one aside |
 | nothing about an owner link | Somebody has used it already. It is printed at each start until then. `molten owner-link` prints one for an owner |
 
 Somebody who wants to change Molten itself runs it from a checkout instead: [the README](../README.md#working-on-it)

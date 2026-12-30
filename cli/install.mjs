@@ -86,10 +86,9 @@ export const answers = async (url, right = (status) => status === 200, ms = 3000
 
 const checkoutList = (at) => (json(join(at, "release.json")) ? join(process.env.XDG_STATE_HOME ?? join(homedir(), ".local/state"), "molten/running.json") : join(at, ".molten/running.json"));
 const put = (path, value) => { writeFileSync(`${path}.new`, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 }); renameSync(`${path}.new`, path); };
-/** What was started from a checkout, last first. A file from before this was a list holds one. */
+/** What was started from a checkout, last first. */
 function startedFrom(at) {
-  const said = json(checkoutList(at));
-  const all = said?.installs ?? (said?.data ? [said] : []);
+  const all = json(checkoutList(at))?.installs ?? [];
   // The list may be gone, or a service with another home wrote it. What is in the usual place says so itself.
   const usual = defaultData(at);
   if (existsSync(join(usual, "running.json")) && !all.some((one) => one.data === usual)) all.push({ data: usual });
@@ -216,24 +215,6 @@ export function mint(key, { subject, tenant = SYSTEM_TENANT, roles = [], agent, 
   if (agentKind) args.push("--agent-kind", agentKind);
   return execFileSync(join(kernel().bin, "temper-blood-gateway"), args, { env: { ...process.env, TEMPER_GATEWAY_KEY_HEX: key }, encoding: "utf8" }).trim();
 }
-
-/**
- * Why this kernel cannot use the records of a data folder, or null: the node begins on no database whose apps have
- * their names for the whole install and not by forge.
- */
-export async function tooOld(data) {
-  const registry = join(data, "sql/_registry.db");
-  if (!existsSync(registry)) return null;
-  const { DatabaseSync } = await import("node:sqlite");
-  let db;
-  try {
-    db = new DatabaseSync(registry, { readOnly: true, timeout: 5000 });
-    const columns = db.prepare('PRAGMA table_info("__temper_automatons")').all();
-    return columns.length && !columns.some((one) => one.name === "tenant" && one.pk) ? `what is in ${short(data)} is from before each forge had its apps to itself, and this Molten cannot read it` : null;
-  } catch { return null; /* what else is wrong with it is the node's to say */ } finally { db?.close(); }
-}
-/** What there is to do about it. */
-export const startAnew = (data) => `start on a new folder with --data, or move this one aside first:  mv ${data} ${data}.old`;
 
 /** The key an install signs tokens with, read from its data. */
 export function keyOf(install) {

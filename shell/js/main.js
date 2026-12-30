@@ -2137,6 +2137,20 @@ async function boot() {
     };
     setTimeout(done, 5000);
   });
+  // Who owns the server is for its owners' Settings, so nothing on the first screen waits for it.
+  let owned = null;
+  const followOwners = () => {
+    if (owned !== null) return;
+    owned = "";
+    sys.watch("Install", (rows) => {
+      state.install = rows.find((row) => row.id === "main")?.fields ?? null;
+      const now = (state.install?.owners ?? []).join();
+      // The role is given or taken a moment after the record says so.
+      if (now !== owned) { askOwner(); setTimeout(askOwner, 1000); }
+      owned = now;
+      render();
+    });
+  };
   sys.watch("Forge", (rows) => {
     askOwner();
     // The node reads a person's role from this list at every request. When it changes, so may what they read
@@ -2156,7 +2170,7 @@ async function boot() {
     render();
     // What is followed from here on waits until the first screen is drawn with its apps, and what was asked for ahead of time
     // is good for that screen alone.
-    lookAtApps().finally(() => { setTimeout(host.settle, 100); early.gets.clear(); early.tokens.clear(); saying.follow(); });
+    lookAtApps().finally(() => { setTimeout(host.settle, 100); early.gets.clear(); early.tokens.clear(); saying.follow(); followOwners(); });
     lookAtRequests();
     lookAtManage();
     andThen();
@@ -2174,13 +2188,6 @@ async function boot() {
     });
     sys.watch("Template", (rows) => {
       state.templates = rows.filter((t) => !t.pending);
-      render();
-    });
-    sys.watch("Install", (rows) => {
-      state.install = rows.find((row) => row.id === "main")?.fields ?? null;
-      // Who owns the server may have changed. The role is given or taken a moment after the record says so.
-      askOwner();
-      setTimeout(askOwner, 1000);
       render();
     });
     ways.follow();

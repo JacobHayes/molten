@@ -142,7 +142,7 @@ const modelOption = (session) => (session.configOptions ?? []).find((o) => o.cat
 
 /** Why an agent that would not open a session or take a prompt did not, in words for a person. */
 function reasonOf(error, profile) {
-  if (error.code === AUTH_REQUIRED) return `not signed in: ${profile.signIn ?? "sign in to the agent on this host first"}`;
+  if (error.code === AUTH_REQUIRED) return `not signed in: ${profile.signIn ?? "sign in to the agent on that machine first"}`;
   return String(error.message ?? error);
 }
 

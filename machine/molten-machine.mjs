@@ -21,7 +21,11 @@
 //
 // What it does: it dials out to Molten and never listens. It says what this machine is, and waits for whoever attached
 // it to admit it. Then it takes up jobs: a shell command, a text file read, a text file written. It sends back the end of
-// what a command wrote and how it ended.
+// what a command wrote and how it ended, and what it writes while somebody looks on (`system/channel.mjs`).
+//
+// It also has the agent programs of this machine, such as Claude Code and Codex, answer in Molten: whoever may use the
+// machine can connect one as a model there. Molten sends what was asked, this program drives the other with the sign-in
+// that it has here, and what it asks of Molten's tools goes back to Molten. Its own shell, file and web tools are off.
 //
 // Who it works for: whoever attached it, and whom they share it with in the Machines app. The app holds to that, and
 // this program looks again at who asked and who said yes before it does anything. Both have it from Molten, so attaching a
@@ -31,13 +35,15 @@
 // their files, keys and network, and a file is read or written as that user. The folder of a job is where it starts and
 // limits nothing. Start the program as a user, or in a container, that has only what you would hand over.
 //
-// One file, no packages, Node 20 or newer.
+// It needs no packages and Node 22 or newer. Molten hands it out as one file, which knows how to do all this but drive agent
+// programs: that takes the `molten` binary or a checkout, where the harness is beside it (`runner/harness/remote.mjs`).
 import { execFileSync, spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { constants, homedir, hostname, release, userInfo } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { joinRecord, openTalk } from "../system/channel.mjs";
 
 export const VERSION = "0.8";
 /**
@@ -50,6 +56,11 @@ export const PROTOCOL = 4;
 const KEEP_BYTES = 8000;
 /** The moves a machine's key is for. The Machines page asks for a key that is held to these. */
 export const MOVES = ["Host.join", "Host.beat", "Host.leave", "Job.take", "Job.tail", "Job.finish", "Job.fault", "Job.vouch", "Job.rekey"];
+
+/** What drives agent programs, and says which are here: a part of Molten, and not of this program where it is a file of its own. */
+const HARNESS = ["remote.mjs", "programs.mjs"].map((name) => new URL(`../runner/harness/${name}`, import.meta.url));
+let harness = null;
+const driving = () => (harness ??= existsSync(fileURLToPath(HARNESS[0])) ? Promise.all(HARNESS.map((url) => import(url.href))).then(([{ drive }, { programsHere }]) => ({ drive, programsHere })) : Promise.resolve(null));
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const home = () => process.env.MOLTEN_MACHINE_HOME ?? join(homedir(), ".config", "molten-machine");
@@ -149,6 +160,8 @@ class Ended extends Error {}
 export function startMachine(config, { log = (line) => console.log(`${stamp()} ${line}`), joined = () => {}, refused = () => {}, removed = () => {}, renewed = () => {} } = {}) {
   config.title ??= "This machine"; // until Molten has said what it is called there
   const base = `${config.url.replace(/\/+$/, "")}/api/tenants/${config.forge}/automatons/${config.app}`;
+  /** Where the live channel of a record is, with the key of now. */
+  const channel = (record, id) => async () => `${config.url.replace(/\/+$/, "").replace(/^http/, "ws")}/tenants/${config.forge}/apps/${config.app}/ws/${record}/${encodeURIComponent(id)}?token=${config.key}`;
   const stopping = new AbortController();
   const running = new Map(); // job id -> { child, stopped }
   let status = null;
@@ -234,14 +247,22 @@ export function startMachine(config, { log = (line) => console.log(`${stamp()} $
     return Array.isArray(said?.marks) && marksOf(said.salt).some((mark) => said.marks.includes(mark));
   }
 
+  /** The agent programs here that this program can drive, for whoever connects one in Molten. */
+  let programs = "";
+  async function lookForPrograms() {
+    const at = await driving();
+    return at ? JSON.stringify(at.programsHere()) : "";
+  }
+
   async function join() {
+    programs = await lookForPrograms();
     for (let wait = 1000; !stopping.signal.aborted; wait = Math.min(wait * 2, 60_000)) {
       const sayIt = (what) => call("POST", `tdata/Host('${config.host}')/App.join`, what).catch((error) => {
         if (error instanceof Ended) throw error;
         // Nothing answered there at all: say where, since a mistyped address is the usual reason.
         return { ok: false, why: error.message === "fetch failed" ? `nothing answers at ${config.url}` : error.message };
       });
-      const said = await onServer().then((on_server) => sayIt({ ...about(config.name), program: place().slice(0, 300), key_ends: endOfKey(config.key), on_server }), (error) => ({ ok: false, why: error.message === "fetch failed" ? `nothing answers at ${config.url}` : error.message }));
+      const said = await onServer().then((on_server) => sayIt({ ...about(config.name), program: place().slice(0, 300), programs, key_ends: endOfKey(config.key), on_server }), (error) => ({ ok: false, why: error.message === "fetch failed" ? `nothing answers at ${config.url}` : error.message }));
       if (said.ok) return said.body.fields;
       // A machine that was removed from the forge while this program was not running is not tried for ever.
       if (said.status < 500 && /was removed/.test(said.why ?? "")) { removed(config); throw new Ended("This machine was removed from the forge. Attach it again from the Machines app."); }
@@ -289,6 +310,31 @@ export function startMachine(config, { log = (line) => console.log(`${stamp()} $
     setTimeout(() => { try { process.kill(process.platform === "win32" ? child.pid : -child.pid, "SIGKILL"); } catch { /* gone */ } }, 3000).unref();
   }
 
+  /**
+   * Say what a job writes to whoever has it open, as it writes it. Nothing is sent before somebody asks, with a signal on
+   * `output`, and then the whole of what `shown` gives, and after that what has changed: `{ skip, keep, text }` is the
+   * text from before, `keep` characters of it from `skip` on, and then `text`.
+   */
+  function tellLive(id, shown) {
+    let before = null; // what whoever listens has, null before anybody asked and "" for somebody who has nothing yet
+    let anew = false;
+    const line = joinRecord({
+      address: channel("Job", id),
+      onShown: () => line.send("output", { ready: true }),
+      onSignal: (name) => { if (name === "output") [before, anew] = ["", true]; },
+    });
+    const telling = setInterval(() => {
+      if (before === null) return;
+      const now = shown();
+      if (!anew && now === before) return;
+      // The end of a long output moves on: what was said of it before begins somewhere in what is there now.
+      const skip = now.startsWith(before) ? 0 : before.indexOf(now.slice(0, 200));
+      const keep = anew || skip < 0 || !now.startsWith(before.slice(skip)) ? 0 : before.length - skip;
+      if (line.send("output", { skip: Math.max(0, skip), keep, text: now.slice(keep) })) [before, anew] = [now, false];
+    }, 150);
+    return { close: () => { clearInterval(telling); line.close(); } };
+  }
+
   function exec(id, folder, command) {
     return new Promise((over) => {
       // Nobody sits at a terminal here, and most programs that are told so leave colours and progress bars out.
@@ -310,6 +356,7 @@ export function startMachine(config, { log = (line) => console.log(`${stamp()} $
       child.stdout.on("data", take(new TextDecoder()));
       child.stderr.on("data", take(new TextDecoder()));
       const now = () => { const kept = endOf(plain(all)); return { output: kept.text, cut: cut || kept.cut }; };
+      const live = tellLive(id, () => now().output);
       // What it has written so far, at first every two seconds while that changes, and every thirty at the latest to
       // say it still runs.
       const telling = setInterval(async () => {
@@ -326,6 +373,7 @@ export function startMachine(config, { log = (line) => console.log(`${stamp()} $
       child.once("close", (code, signal) => {
         clearInterval(telling);
         clearTimeout(limit);
+        live.close();
         running.delete(id);
         if (job.late) all += `\n[ended by molten-machine after ${config.timeout ?? 600} seconds]`;
         over({ exit: code ?? 128 + (constants.signals[signal] ?? 0), halted: job.halted, ...now() });
@@ -433,6 +481,28 @@ export function startMachine(config, { log = (line) => console.log(`${stamp()} $
     }
   }
 
+  // ---- Agent programs that answer in Molten
+
+  const sessions = new Map(); // session id -> a way to end it, for those that go on
+  const met = new Set(); // every session that this run of the program looked at
+  async function answer(rows) {
+    for (const { id, fields: f } of rows) {
+      if (!f || f.machine !== config.host || f.status !== "Open" || met.has(id) || leaving) continue;
+      met.add(id);
+      const at = await driving();
+      if (!at || !worksFor(f.requester) || (f.requester !== shared.keeper && !worksFor(f.person))) { log(`${config.title}: ${f.program} was asked for, and not started.`); continue; }
+      log(`${config.title}: ${f.program} answers in Molten${f.run ? "" : ", to see that it works"}.`);
+      const talk = openTalk({
+        // Only Molten's own runner is answered, which is who opened the session.
+        address: channel("Session", id), from: f.runner, onMessage: (said) => program.hear(said),
+        onRecord: (row) => { if (row.fields.status !== "Open") over(); }, onLost: (why) => { log(`${config.title}: ${f.program} was stopped: ${why}.`); over(); },
+      });
+      const program = at.drive(f.program, (said) => talk.send(said));
+      const over = () => { if (sessions.delete(id)) { program.stop(); talk.close(); } };
+      sessions.set(id, over);
+    }
+  }
+
   // ---- The whole of it
 
   /**
@@ -442,6 +512,7 @@ export function startMachine(config, { log = (line) => console.log(`${stamp()} $
   async function halt(why) {
     leaving = true;
     for (const job of running.values()) { job.halted = why; end(job); }
+    for (const over of [...sessions.values()]) over();
     await Promise.race([Promise.allSettled([...working]), sleep(5000)]);
   }
 
@@ -449,6 +520,7 @@ export function startMachine(config, { log = (line) => console.log(`${stamp()} $
     if (stopping.signal.aborted) return;
     stopping.abort();
     for (const job of running.values()) end(job);
+    for (const over of [...sessions.values()]) over();
     if (why) log(`${config.title}: ${why}`);
     ended(why ?? null);
   }
@@ -497,9 +569,12 @@ export function startMachine(config, { log = (line) => console.log(`${stamp()} $
         if (status === "Live" && was !== "Live") await jobs(await every("Job")).catch(() => {});
       });
       follow("Job", jobs);
+      follow("Session", answer);
+      // A program that was installed or taken away is said to be, as it is at the start.
+      const looking = setInterval(async () => { if (!leaving && status !== null && (await lookForPrograms()) !== programs) await join().catch((error) => { if (error instanceof Ended) finish(error.message); }); }, 20_000);
       const beating = setInterval(beat, between);
       const lookAgain = setInterval(() => lookAtKey().catch(() => {}), 6 * 3600_000);
-      stopping.signal.addEventListener("abort", () => { clearInterval(beating); clearInterval(lookAgain); });
+      stopping.signal.addEventListener("abort", () => { clearInterval(beating); clearInterval(lookAgain); clearInterval(looking); });
       lookAtKey().catch(() => {});
     } catch (error) {
       finish(error instanceof Ended ? error.message : `stopped: ${error.message}`);

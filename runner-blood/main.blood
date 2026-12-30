@@ -17,7 +17,7 @@ pub fn main() -> u8 {
         try {
             match args.get(0) ?? "" {
                 "ask" => ask_once(args)?,
-                "serve" => serve(Molten { gateway: need("MOLTEN_GATEWAY")?, mcp: need("MOLTEN_MCP")?, tokens: need("MOLTEN_RUNNER_TOKENS")?, local: std.sys.Env.var("MOLTEN_ALLOW_LOCAL_PROVIDERS") == Option.Some("1"), claude: std.sys.Env.var("MOLTEN_CLAUDE_ADAPTER") ?? "", seed: seed_at(need("MOLTEN_RUNNER_KEY")?)? })?,
+                "serve" => serve(Molten { gateway: need("MOLTEN_GATEWAY")?, mcp: need("MOLTEN_MCP")?, tokens: need("MOLTEN_RUNNER_TOKENS")?, local: std.sys.Env.var("MOLTEN_ALLOW_LOCAL_PROVIDERS") == Option.Some("1"), seed: seed_at(need("MOLTEN_RUNNER_KEY")?)? })?,
                 "get" => get_once(args.get(1) ?? "")?,
                 "mcp-shim" => mcp_shim(args.get(1) ?? "")?,
                 _ => fail failed("usage: serve | ask <connection as JSON> <turn as JSON> | get <url> | mcp-shim <url>"),

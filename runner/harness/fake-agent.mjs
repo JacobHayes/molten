@@ -4,8 +4,9 @@
 //   systemPrompt: "override" | "append" | absent       hang: never answer a prompt until cancelled
 //   sees: the kinds of content besides text that it says it takes, as ACP's `promptCapabilities`
 //   die: exit in the middle of a prompt
+//   calls: the tool that it calls in place of `leave_note`, with nothing to say to it
 //   chatty: say something before its tools and after them, and count what it read from a cache apart
-// On a prompt it calls the tool `leave_note` of the MCP server it was handed, asks leave for a shell command of
+// On a prompt it calls the tool `leave_note` (or `calls`) of the MCP server it was handed, asks leave for a shell command of
 // its own, asks the client to read a file, and says in its answer how each went.
 import { spawn } from "node:child_process";
 import { readdirSync } from "node:fs";
@@ -43,7 +44,7 @@ async function prompt(params) {
   const mine = await ask("session/request_permission", { sessionId: "s1", toolCall: { toolCallId: "t1" }, options: [{ optionId: "yes", name: "Allow", kind: "allow_once" }, { optionId: "no", name: "Reject", kind: "reject_once" }] });
   report.moltenTool = mine.result?.outcome?.optionId;
   if (report.moltenTool === "yes") {
-    const result = await callTool(session.mcpServers[0], "leave_note", { note: "hi" });
+    const result = await callTool(session.mcpServers[0], how.calls ?? "leave_note", how.calls ? {} : { note: "hi" });
     report.receipt = result.content[0].text;
     update({ sessionUpdate: "tool_call_update", toolCallId: "t1", status: "completed", rawOutput: result });
   }

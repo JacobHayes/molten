@@ -172,15 +172,6 @@ fn pick(all: Vec<std.json.Value>, forge: std.json.Value, user: str) -> Option<st
     if own is .Some(_) { own } else { lent }
 }
 
-/// What Claude Code is told at the start of a session: none of its own tools, no settings of the user's, and no servers
-/// but ours. `runner/harness/agents.mjs` has the same.
-const CLAUDE_SESSION: str = """
-    {"_meta": {"claudeCode": {"options": {
-        "tools": [], "settingSources": [], "strictMcpConfig": true, "persistSession": false,
-        "allowedTools": ["mcp__molten"], "env": {"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}
-    }}}}
-    """
-
 /// A connection record as `run_turn` takes it.
 fn opened(m: Molten, row: std.json.Value) -> std.json.Value needs { MlKem } fails { Failed } {
     let kind = field(row, "kind")
@@ -194,13 +185,6 @@ fn opened(m: Molten, row: std.json.Value) -> std.json.Value needs { MlKem } fail
                 all.push(("secret", js(std.Vec.to_str(secret) ?? "")))
             }
             all.push(("local", yes(m.local)))
-        },
-        "acp" => {},
-        "claude-code" => {
-            if m.claude == "" { fail failed("Claude Code is not switched on here") }
-            all.push(("command", js("node")))
-            all.push(("args", list([js(m.claude)])))
-            all.push(("session", parsed(CLAUDE_SESSION)))
         },
         _ => fail failed("this runner has no connections of the kind $kind"),
     }

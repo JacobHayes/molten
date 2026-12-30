@@ -22,10 +22,11 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ON_HOST, open, pick, unfit } from "./connections.mjs";
+import { choices, open, pick, unfit } from "./connections.mjs";
 import { fileReader, mention, READ_FILE } from "./files.mjs";
 import { machineRunner, RUN_ON_MACHINE } from "./commands.mjs";
 import { followJobs, WOKEN } from "./jobs.mjs";
+import { machines } from "./machines.mjs";
 import { followSignIns, signsIn } from "./signins.mjs";
 import { MARK, decide, decideFields, readCall } from "./decide/index.mjs";
 import { atGateway, OWN_AT_GATEWAY } from "../system/address.mjs";
@@ -43,8 +44,6 @@ const WAITING_EACH = 5;
 /** Decide calls (`decide/index.mjs`) are small and are not a chat: so many at once beside the runs, and each this long at most. */
 const DECIDE_AT_ONCE = 4;
 const DECIDE_MS = 90_000;
-/** How often the machine is looked over for agent programs that came or went. */
-const LOOK_MS = 20_000;
 /** The tools that only say who and where the agent is, which are not worth a line in the run unless they are refused. */
 const QUIET = new Set(["whoami", "find_app"]);
 /** How many rows of one refused `use_app` with `many` are put to the forge's people, each as a request of its own. */
@@ -163,10 +162,10 @@ const nameIn = (source) => {
 /**
  * `tokens.own()` is the runner's token for Molten's own records, and `tokens.agents()` the one it asks the gateway
  * for agents' tokens with. `harness` is `runner/harness/index.mjs` or something that stands in for it, `sealing`
- * the runner's key, `allow` the kinds of connection that are on besides the harness's defaults, `refused` a folder
- * that every source the node refuses is written to, `outbound` what `outbound.mjs` makes, and `reaches` gives the list it goes by. `openai` and `signInPort` are for `signins.mjs`.
+ * the runner's key, `refused` a folder
+ * that every source the node refuses is written to, `outbound` what `outbound.mjs` makes, and `reachable` gives the list it goes by. `openai` and `signInPort` are for `signins.mjs`.
  */
-export async function startRunner({ gateway, mcp, port, tokens, harness, sealing, tools = mcp, allow = [], outbound, openai, signInPort, refused = "", reaches = () => "", log = () => {} }) {
+export async function startRunner({ gateway, mcp, port, tokens, harness, sealing, tools = mcp, outbound, openai, signInPort, refused = "", reachable = () => "", log = () => {} }) {
   const stopping = new AbortController();
   const gates = new Map(); // secret -> run context
   const threads = new Map(); // "forge/app/thread" -> Map<run id, row>
@@ -175,7 +174,7 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
   let running = 0;
   const waiting = [];
   // A connection may say who answers its decide calls, whatever the harness is.
-  const kinds = decideFields(harness.describeKinds()).filter((k) => k.enabledByDefault || allow.includes(k.kind));
+  const kinds = decideFields(harness.describeKinds());
   const allowed = new Set(kinds.map((k) => k.kind));
 
   /** One request about Molten's own records, or about those of the app that is at `where`, as the runner. */
@@ -188,6 +187,7 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
     return said;
   }
   const move = (run, name, input = {}) => molten("POST", `Run('${run}')/App.${name}`, input);
+  const reaches = machines({ gateway, molten, token: tokens.own });
 
   // ---- The gate between a model and the node's tools
 
@@ -438,6 +438,8 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
     let started = false;
     // Somebody stopped the run, or its time ran out at the node: it has ended there, and the agent is stopped here.
     let stopped = false;
+    let others = [];
+    let unanswered = false;
     live.set(id, () => { stopped = true; ending.abort(); });
     try {
       const forge = await molten("GET", at).catch(() => null);
@@ -451,12 +453,16 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
       const payer = chat?.fields.owner ?? user;
       if (!forge.fields.members[payer]) throw new Error("Whoever keeps this chat is no longer in this forge.");
       await files.keep(row, chat ? readersOf(chat, user, forge) : []);
-      const connection = pick(await every("Connection"), forge, payer);
+      const all = await every("Connection");
+      const connection = pick(all, forge, payer, row.fields.connection);
+      if (!connection && row.fields.connection) throw new Error("The model connection that you picked for this is not there any more.");
       if (!connection) throw new Error(payer === user ? NO_MODEL : `No model connected: ${forge.fields.names[payer]} keeps this chat and has none.`);
       const barred = unfit(connection, forge, user);
       if (barred) throw new Error(barred);
       const called = connection.fields.title;
-      const opened = await usable(connection).catch((error) => { throw new Error(`The model connection "${called}" cannot be used: ${error.message}.`); });
+      // Another model may answer in its place where this one does not. That is the person's to say, and never done by itself. In somebody else's chat it is not theirs.
+      others = (payer === user ? choices(all, forge, payer) : []).filter((c) => c.id !== connection.id && !unfit(c, forge, user)).slice(0, 6).map((c) => ({ id: c.id, title: c.fields.title }));
+      const opened = await usable(connection, { run: { person: user, id } }).catch((error) => { unanswered = true; throw new Error(`The model connection "${called}" cannot be used: ${error.message}.`); });
       try {
         // A connection that names no model runs the one that the runner found when it tried it.
         const model = opened.model ?? (() => { try { return JSON.parse(connection.fields.checked).model; } catch { return ""; } })();
@@ -602,10 +608,10 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
       if (ctx.ended) throw ctx.ended;
       if (stopped) throw new Error("Stopped.");
       // What the provider or the agent's program said is for the log. People get one plain line.
-      const fail = (raw, line = plainly(raw, called)) => { log(`run ${id}: the model did not answer: ${String(raw).replace(/\s+/g, " ").slice(0, 1000)}`); return new Error(line); };
+      const fail = (raw, line = plainly(raw, called)) => { unanswered = true; log(`run ${id}: the model did not answer: ${String(raw).replace(/\s+/g, " ").slice(0, 1000)}`); return new Error(line); };
       if (result.stopReason === "error" || result.stopReason === "cancelled") {
         // A refusal about the provider account has its one sentence from the harness (`harness/failure.mjs`).
-        throw fail(result.error || "stopped without an answer", result.plain ? result.plain : result.errorCode === "not_signed_in" ? `The model connection "${called}" is not signed in on this machine.` : result.error ? undefined : "The model stopped without an answer.");
+        throw fail(result.error || "stopped without an answer", result.plain ? result.plain : result.errorCode === "not_signed_in" ? `The model connection "${called}" is not signed in${opened.at?.() ? ` on ${opened.at()}` : ""}. Sign in to the program there.` : result.error ? undefined : "The model stopped without an answer.");
       }
       // A model that wrote nothing after its last tool said its answer before it. A harness that says nothing as
       // it goes gives the answer whole.
@@ -628,7 +634,7 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
         // A run that was never taken up is taken up to be ended.
         if (!started) await move(id, "take", { connection: "", model: "", payer: "" }).catch(() => {});
         const left = ctx?.left() ?? "";
-        await move(id, "abandon", { why: short([why || "The agent failed.", left].filter(Boolean).join(" "), 400) }).catch(() => {});
+        await move(id, "abandon", { why: short([why || "The agent failed.", left].filter(Boolean).join(" "), 400), ...(unanswered && !ending.signal.aborted ? { others } : {}) }).catch(() => {});
       }
     } finally {
       live.delete(id);
@@ -662,7 +668,7 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
       if (!connection) throw new Error(NO_MODEL);
       const barred = unfit(connection, forge, user);
       if (barred) throw new Error(barred);
-      const opened = await usable(connection, { needed: false }).catch((error) => { throw new Error(`The model connection "${connection.fields.title}" cannot be used: ${error.message}.`); });
+      const opened = await usable(connection, { needed: false, run: { person: user, id } }).catch((error) => { throw new Error(`The model connection "${connection.fields.title}" cannot be used: ${error.message}.`); });
       try {
         await move(id, "take", { connection: connection.id, model: short(String(call.model || opened.decideModel || ""), 120), payer: user });
         started = true;
@@ -858,13 +864,13 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
   // ---- Connections: saying whether each works
 
   /** What the harness takes for a connection, signed in where it is one of those. */
-  async function ready(row) {
-    const opened = await open(row, { sealing, allowed, outbound });
+  async function ready(row, run) {
+    const opened = await open(row, { sealing, allowed, outbound, reaches, run });
     return signsIn(row) ? signIns.ready(row, opened) : opened;
   }
   /** The same for one that is about to answer: it needs a model, its own or the one that was found when it was tried. */
-  async function usable(row, { needed = true } = {}) {
-    const opened = await ready(row);
+  async function usable(row, { needed = true, run } = {}) {
+    const opened = await ready(row, run);
     if (opened.kind !== "native" || opened.model) return opened;
     let model = "";
     try { model = JSON.parse(row.fields.checked).model; } catch { /* not tried yet */ }
@@ -926,7 +932,7 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
   }
 
   /** Say something about this machine on the runner's own record, now and whenever it is another. */
-  async function keepSaying(move, input, look, every = LOOK_MS) {
+  async function keepSaying(move, input, look, every) {
     let told = null;
     while (!stopping.signal.aborted) {
       let now = null;
@@ -938,15 +944,13 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
     }
   }
 
-  // Which agent programs are on this machine, now and as that changes. One that is not switched on here is said to be that.
-  if (harness.hostPrograms) keepSaying("look_around", "programs", () => JSON.stringify(harness.hostPrograms().map((one) => ({ ...one, on: allowed.has(one.kind) }))));
   // What may be reached besides the public internet, without what is written beside it, as the owner's Settings show it.
-  keepSaying("say_reach", "reaches", () => reaches().split("\n").map((line) => line.split("#")[0].trim().replace(/\s+/, " ")).filter(Boolean).join("\n").slice(0, 8000), 2000);
+  keepSaying("say_reach", "reaches", () => reachable().split("\n").map((line) => line.split("#")[0].trim().replace(/\s+/, " ")).filter(Boolean).join("\n").slice(0, 8000), 2000);
 
   // What a browser seals secrets to, and the kinds of connection there are here.
   (async () => {
     for (let wait = 500; !stopping.signal.aborted; wait = Math.min(wait * 2, 15_000)) {
-      const said = await molten("POST", "Service('runner')/App.announce", { sealing_key: sealing.publicKey, kinds: JSON.stringify(kinds.map((k) => ({ ...k, onHost: ON_HOST.has(k.kind) }))), tools }).then(() => true, (error) => { log(`the runner could not say what it offers: ${error.message}`); return false; });
+      const said = await molten("POST", "Service('runner')/App.announce", { sealing_key: sealing.publicKey, kinds: JSON.stringify(kinds), tools }).then(() => true, (error) => { log(`the runner could not say what it offers: ${error.message}`); return false; });
       if (said) return;
       await sleep(wait);
     }

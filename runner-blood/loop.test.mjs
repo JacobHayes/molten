@@ -16,7 +16,6 @@ import { atNode } from "../system/address.mjs";
 import { program } from "./testing.mjs";
 
 const code = () => randomBytes(12).toString("hex");
-const agent = resolve(import.meta.dirname, "../runner/harness/fake-agent.mjs");
 let dir, stack, runner, provider, key, ada, bob;
 /** What the provider was sent as the caller's key, last. */
 let authorized;
@@ -119,16 +118,6 @@ test("a tool call acts as whoever asked, is a step of the run, and is held to th
   await move(ada, "Connection", "ka", "lend", { lent: true });
   await move(ada, "Forge", "home", "use_connection", { connection: "ka" });
   assert.equal((await over(bob, await ask(bob, "Windows"))).steps.at(-1).outcome, "refused", "a viewer's agent adds nothing");
-});
-
-test("an agent program answers a run over ACP, with the tools of the run", async () => {
-  await move(ada, "Connection", "kp", "add_on_host", { forge: "home", kind: "acp", title: "Program", settings: JSON.stringify({ command: process.execPath, args: [agent], env: { FAKE_AGENT: "{\"http\":true}" } }), sealed: "" });
-  await move(ada, "Forge", "home", "prefer", { connection: "kp" });
-  const said = await over(ada, await ask(ada, "Hello", { thread: "program" }));
-  await move(ada, "Forge", "home", "prefer", { connection: "ka" });
-  assert.equal(said.status, "Done", said.reply);
-  const report = JSON.parse(said.reply);
-  assert.deepEqual([report.moltenTool, report.ownTool, report.transport], ["yes", "no", "http"]);
 });
 
 test("runs of different chats go on side by side, and one chat's take turns and remember", async () => {

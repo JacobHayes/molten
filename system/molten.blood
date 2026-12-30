@@ -50,7 +50,9 @@
 @temper.statement("forbid agent on Feedback read * when is_elsewhere")
 @temper.statement("forbid agent on Feedback moves [note, done, reopen] when is_elsewhere")
 @temper.statement("forbid agent on Forge moves [found]")
-@temper.statement("forbid agent on Connection moves [add_on_host]")
+@temper.statement("forbid agent on Connection moves [add_on_machine]")
+// What a program on a machine is started with is a person's to say, as any command there is.
+@temper.statement("forbid agent on Connection moves [set] when is_on_machine")
 @temper.statement("permit role(steward) on Guide moves [write]")
 @temper.statement("permit role(steward) on Guide read *")
 @temper.statement("permit agent on Guide read *")
@@ -83,14 +85,13 @@
 @temper.statement("permit role(runner) on Attachment moves [keep]")
 @temper.statement("permit role(runner) on Attachment read *")
 @temper.statement("permit itself on Attachment moves [lapse]")
-@temper.statement("permit person on Connection moves [add, add_signing_in]")
-@temper.statement("permit role(owner) on Connection moves [add_on_host]")
+@temper.statement("permit person on Connection moves [add, add_signing_in, add_on_machine]")
 @temper.statement("permit person on Connection moves [set, lend, remove, sign_in, came_back] when is_owner")
 @temper.statement("permit person on Connection read [status, owner, forge, kind, title, settings, lent, checked, signing, signing_says] when is_owner")
 @temper.statement("permit person on Connection read [status, owner, forge, kind, title, lent, checked] when is_lent")
 @temper.statement("permit role(runner) on Connection read *")
 @temper.statement("permit role(runner) on Connection moves [checked, sign_in_at, signed_in, not_signed_in, keep]")
-@temper.statement("permit role(runner) on Service moves [announce, look_around, say_reach]")
+@temper.statement("permit role(runner) on Service moves [announce, say_reach]")
 @temper.statement("permit person on Service read [status, sealing_key, kinds, tools]")
 @temper.statement("permit role(owner) on Service read *")
 @temper.statement("permit person on Feedback moves [send]")
@@ -1260,6 +1261,12 @@ pub struct RunFile {
     pub size: i64,
 }
 
+// A model connection that a run could go to in place of its own.
+pub struct OtherModel {
+    pub id: String,
+    pub title: String,
+}
+
 pub enum RunStatus { @temper.was("Asked") Queued, Running, Done, Failed }
 
 pub enum Outcome { ok, refused, failed }
@@ -1307,7 +1314,7 @@ pub struct Run {
     pub payer: String,
     pub steps: Vec<Step>,
     pub reply: String,
-    // Whose provider connection paid, which model answered, and how many tokens went in and out.
+    // Which provider connection paid (while the run is queued: the one that its user picked for it, if any), which model answered, and how many tokens went in and out.
     pub connection: String,
     pub model: String,
     pub tokens_in: i64,
@@ -1326,6 +1333,10 @@ pub struct Run {
     // What the run was handed with its words.
     @temper.initial([])
     pub files: Vec<RunFile>,
+    // Where the model that the run went to did not answer: the other connections that could, for the person to pick one.
+    // The run is then started anew with that one, and nothing picks it by itself.
+    @temper.initial([])
+    pub others: Vec<OtherModel>,
 }
 
 @derive(temper.Transitions)
@@ -1353,8 +1364,13 @@ impl Run {
     }
 
     @temper.action
-    pub fn start(forge: String, app: String, thread: String, wide: bool, text: String, brief: String, files: Option<Vec<RunFile>>, shared: Option<bool>, ctx: temper.Context) -> Run {
+    pub fn start(forge: String, app: String, thread: String, wide: bool, text: String, brief: String, files: Option<Vec<RunFile>>, shared: Option<bool>, connection: Option<String>, ctx: temper.Context) -> Run {
         let handed = files ?? []
+        // The model connection that the user wants this one run to go to. "" is the one that their runs go to.
+        let asked = connection ?? ""
+        if len(asked) > 96 {
+            fail "That is no model connection."
+        }
         if handed.length() > 10 {
             fail "Up to 10 files go with one message."
         }
@@ -1368,7 +1384,7 @@ impl Run {
             fail "A run says which forge, which app and which thread it is in."
         }
         temper.arm_timer("patience", seconds(60))
-        Run { status: RunStatus.Queued, user: ctx.user(), forge: forge, app: app, thread: thread, shared: shared.or_else(false), wide: wide, text: text, brief: brief, readers: Set(), payer: "", steps: [], reply: "", connection: "", model: "", tokens_in: 0, tokens_out: 0, only: Set(), moves: Set(), ended: None, behind: "", files: handed }
+        Run { status: RunStatus.Queued, user: ctx.user(), forge: forge, app: app, thread: thread, shared: shared.or_else(false), wide: wide, text: text, brief: brief, readers: Set(), payer: "", steps: [], reply: "", connection: asked, model: "", tokens_in: 0, tokens_out: 0, only: Set(), moves: Set(), ended: None, behind: "", files: handed, others: [] }
     }
 
     // A run for somebody who is not there: what an automation of theirs starts when it comes due. It is taken up
@@ -1389,7 +1405,7 @@ impl Run {
             fail "A run says which forge, which app and which thread it is in."
         }
         temper.arm_timer("patience", seconds(60))
-        Run { status: RunStatus.Queued, user: user, forge: forge, app: app, thread: thread, shared: shared.or_else(false), wide: wide, text: text, brief: brief, readers: Set(), payer: "", steps: [], reply: "", connection: "", model: "", tokens_in: 0, tokens_out: 0, only: only, moves: moves, ended: None, behind: "", files: [] }
+        Run { status: RunStatus.Queued, user: user, forge: forge, app: app, thread: thread, shared: shared.or_else(false), wide: wide, text: text, brief: brief, readers: Set(), payer: "", steps: [], reply: "", connection: "", model: "", tokens_in: 0, tokens_out: 0, only: only, moves: moves, ended: None, behind: "", files: [], others: [] }
     }
 
     // The runner says who else reads it: whoever the run's chat is shared with at the time.
@@ -1484,13 +1500,18 @@ impl Run {
     }
 
     @temper.action
-    pub fn abandon(mut self, why: String, ctx: temper.Context) {
+    pub fn abandon(mut self, why: String, others: Option<Vec<OtherModel>>, ctx: temper.Context) {
         if self.status != RunStatus.Queued && self.status != RunStatus.Running {
             fail "This run has ended."
         }
         if why == "" || len(why) > 400 {
             fail "Say why in 1 to 400 characters."
         }
+        let offered = others ?? []
+        if offered.length() > 8 || offered.any({ c => c.id == "" || len(c.id) > 96 || len(c.title) > 60 }) {
+            fail "Up to 8 other models are offered."
+        }
+        self.others = offered
         self.reply = why
         self.status = RunStatus.Failed
         self.ended = Some(ctx.now())
@@ -1577,6 +1598,11 @@ impl Connection {
         self.lent
     }
 
+    @temper.predicate
+    pub fn is_on_machine(self) -> bool {
+        self.kind == "machine"
+    }
+
     pub fn fits(forge: String, kind: String, title: String, settings: String, sealed: String) -> bool {
         forge != "" && len(forge) <= 96 && kind != "" && len(kind) <= 40 && title != "" && len(title) <= 60 && len(settings) <= 4000 && len(sealed) <= 12000
     }
@@ -1599,14 +1625,14 @@ impl Connection {
         Connection { status: ConnectionStatus.Live, owner: ctx.user(), forge: forge, kind: "native", title: title, settings: settings, sealed: "", lent: false, checked: "", signing: Signing.asked, signing_says: "", answer: "" }
     }
 
-    // One that runs a program on the machine Molten runs on, with that machine's own sign-in. Only an owner
-    // of the server makes these.
+    // One that has an agent program answer on a machine of the forge (Machines), with the sign-in that it has there. `settings`
+    // name the machine and the program. The Machines app says who may use which machine, each time.
     @temper.action
-    pub fn add_on_host(forge: String, kind: String, title: String, settings: String, sealed: String, ctx: temper.Context) -> Connection {
-        if !self.fits(forge, kind, title, settings, sealed) {
+    pub fn add_on_machine(forge: String, title: String, settings: String, ctx: temper.Context) -> Connection {
+        if !self.fits(forge, "machine", title, settings, "") {
             fail "A connection says which forge it is for and what it is called, in short."
         }
-        Connection { status: ConnectionStatus.Live, owner: ctx.user(), forge: forge, kind: kind, title: title, settings: settings, sealed: sealed, lent: false, checked: "", signing: Signing.settled, signing_says: "", answer: "" }
+        Connection { status: ConnectionStatus.Live, owner: ctx.user(), forge: forge, kind: "machine", title: title, settings: settings, sealed: "", lent: false, checked: "", signing: Signing.settled, signing_says: "", answer: "" }
     }
 
     @temper.action
@@ -1729,10 +1755,6 @@ pub struct Service {
     // Where an agent that runs somewhere else reaches the node's tools.
     @temper.initial("")
     pub tools: String,
-    // The agent programs the runner knows and which of them are on the machine that Molten runs on, as JSON. Only
-    // the server's owners, who alone can connect one, read it.
-    @temper.initial("")
-    pub programs: String,
     // What apps and model connections may reach besides the public internet, a line each with an address and, if it is for
     // one forge alone, its id. Whoever runs the server keeps the list (`molten outbound`), and only its owners read it here.
     @temper.initial("")
@@ -1749,14 +1771,6 @@ impl Service {
         self.sealing_key = sealing_key
         self.kinds = kinds
         self.tools = tools
-    }
-
-    @temper.action(opening: ["Free"])
-    pub fn look_around(mut self, programs: String) {
-        if len(programs) > 8000 {
-            fail "That is too long."
-        }
-        self.programs = programs
     }
 
     @temper.action(opening: ["Free"])

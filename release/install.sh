@@ -67,7 +67,7 @@ main() {
   fi
   if [ -z "$os" ] || [ -z "$arch" ]; then fail "there is no molten for $(uname -s) on $(uname -m)."; fi
   if [ -n "$version" ]; then fail "no binary for $os-$arch was found${server:+ at $server or} in $repository/releases/tag/v$version."; fi
-  fail "$server runs from its source and has no binary to give, and there is no release at $repository. Install Node 20 or newer here and run this again."
+  fail "$server runs from its source and has no binary to give, and there is no release at $repository. Install Node 22 or newer here and run this again."
 }
 
 # Fetch a packed binary into $work/packed: from the server if it has it, else from the release of the same version, and

@@ -18,6 +18,7 @@ const { stopReason, text, usage, error } = await backend.run({ system, prompt, f
 | kind | what it is | signs in with |
 | --- | --- | --- |
 | `native` | Our own loop over a wire API: `anthropic-messages`, `openai-responses`, `openai-completions` | `secret`: an API key, or with `auth: "openai-chatgpt"` the credentials of a ChatGPT sign-in |
+| `machine` | One of the programs below, or a command, on a machine of the forge (`remote.mjs`, [docs/machines.md](../../docs/machines.md)). It is what a person connects, and the three below are what a machine makes of it | the sign-in that the program has there |
 | `claude-code` | Claude Code behind `claude-agent-acp` | the Claude sign-in of the OS user, or of `home` (`CLAUDE_CONFIG_DIR`) |
 | `codex` | Codex behind `codex-acp` | the Codex sign-in of the OS user, or of `home` (`CODEX_HOME`) |
 | `acp` | Any command that speaks ACP: `{ command, args, env }` | whatever that command uses |
@@ -102,10 +103,10 @@ answers a permission request with yes only for Molten's tools. Each agent's own 
   disabled, a read-only sandbox, no transcript, and the base instructions replaced. Codex still gives the model a
   bare JavaScript `exec` (no files, network or processes), a clock, MCP resource listing, and `apply_patch`. A patch
   cannot write: it asks leave, which is refused. But a patch that does not match fails before it asks, so the model
-  can find out whether a file on the host holds a given line. For that reason `codex` is not enabled by default.
-- **Any ACP agent**: nothing can be switched off from here, so it is not enabled by default.
+  can find out whether a file on the host holds a given line. Molten runs it on machines only, where that is a file of the machine of whoever connected it.
+- **Any ACP agent**: nothing can be switched off from here.
 
-`hostPrograms()` (`programs.mjs`) says which of the programs that Molten knows by name are on this machine and, where a
+`programsHere()` (`programs.mjs`) says which of the programs that Molten knows by name are on this machine and, where a
 file tells, whether they are signed in. It starts none of them. To have Molten offer another, add a line to its list.
 
 The adapters are pinned in `package.json`. Each brings its agent's own binary, which `executable` overrides. A

@@ -27,15 +27,13 @@
 //   node e2e/guide-check.mjs prefer <forge> <model>    which connection answers Ada there, decide calls included:
 //                                                      `standin` tries what was built with decide and asks no model
 //
-// `<model>` is `haiku` (anthropic/claude-haiku-4.5 through OpenRouter, a model by API) or `claude` (Claude Code
-// wrapped, on this machine's own sign-in, with the model that MOLTEN_GUIDE_CLAUDE names, if it is set). `standin`
+// `<model>` is `haiku` (anthropic/claude-haiku-4.5 through OpenRouter, a model by API). `standin`
 // is no model but `decide-standin.mjs`, on the port after the stack's four or MOLTEN_GUIDE_STANDIN, for `prefer`
 // alone. `<case>` is one of CASES below. A forge is named after its case and model, as in `reqh`. MOLTEN_AS makes a request as
 // somebody else than Ada: `p-bo` is Bo, a participant.
 //
 // MOLTEN_GUIDE_CHECK is the check's folder (the data, what was built, pictures), `molten-guide-check` under the
-// temporary folder if not given. Only the connection of the model that is asked is made, so `claude` calls no
-// provider by API. For `haiku` the OpenRouter key is read from the file MOLTEN_OPENROUTER_ENV names
+// temporary folder if not given. Only the connection of the model that is asked is made. For `haiku` the OpenRouter key is read from the file MOLTEN_OPENROUTER_ENV names
 // (~/.config/codemap/openrouter.env if not given), sealed into the connection, and written nowhere.
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -74,7 +72,6 @@ export const CASES = {
 const CONNECTIONS = {
   haiku: { title: "Haiku by OpenRouter", native: { api: "openai-completions", baseUrl: "https://openrouter.ai/api/v1", model: "anthropic/claude-haiku-4.5" } },
   standin: { title: "Stand-in", native: { api: "openai-completions", baseUrl: `http://127.0.0.1:${standInPort}/v1`, model: "stand-in-chat", decide: "openrouter" }, key: "a-key-for-the-stand-in" },
-  claude: { title: "Claude Code", kind: "claude-code", settings: process.env.MOLTEN_GUIDE_CLAUDE ? { model: process.env.MOLTEN_GUIDE_CLAUDE } : {} },
 };
 const connectionOf = (model) => CONNECTIONS[model] ?? (() => { throw new Error(`a model is one of: ${Object.keys(CONNECTIONS).join(", ")}`); })();
 
@@ -168,15 +165,13 @@ async function found(forge) {
 
 /** Ada's connection for a model in a forge, made and tried if it is not there. A provider's key is read only for one that has one. */
 async function connected(forge, model) {
-  const { title, native, kind, settings, key: given } = connectionOf(model);
+  const { title, native, key: given } = connectionOf(model);
   const id = `k-${model}-${forge}`;
   if ((await read("Connection", id)).http === 200) return id;
   const service = await until("the runner saying what it offers", async () => (await read("Service", "runner")).fields?.sealing_key && (await read("Service", "runner")).fields);
-  if (native) {
-    const key = given ?? readFileSync(process.env.MOLTEN_OPENROUTER_ENV ?? join(homedir(), ".config/codemap/openrouter.env"), "utf8").match(/^\s*(?:export\s+)?[A-Z_]*KEY[A-Z_]*\s*=\s*["']?([^"'\s]+)/m)?.[1];
-    if (!key) throw new Error("there is no OpenRouter key in that file");
-    fine(await move("Connection", id, "add", { forge, title, settings: JSON.stringify(native), sealed: seal(service.sealing_key, key, id) }), `the connection ${title}`);
-  } else fine(await move("Connection", id, "add_on_host", { forge, kind, title, settings: JSON.stringify(settings), sealed: "" }), `the connection ${title}`);
+  const key = given ?? readFileSync(process.env.MOLTEN_OPENROUTER_ENV ?? join(homedir(), ".config/codemap/openrouter.env"), "utf8").match(/^\s*(?:export\s+)?[A-Z_]*KEY[A-Z_]*\s*=\s*["']?([^"'\s]+)/m)?.[1];
+  if (!key) throw new Error("there is no OpenRouter key in that file");
+  fine(await move("Connection", id, "add", { forge, title, settings: JSON.stringify(native), sealed: seal(service.sealing_key, key, id) }), `the connection ${title}`);
   const checked = await until(`the runner trying ${title}`, async () => (await read("Connection", id)).fields?.checked, 120_000);
   if (!JSON.parse(checked).ok) throw new Error(`${title} does not work: ${JSON.parse(checked).reason}`);
   return id;

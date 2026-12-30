@@ -22,7 +22,7 @@ await molten.agent.run({ text: "And by weekday?", thread: chat.id });           
 await molten.agent.run({ text: "And by weekday?", thread: chat.id, shared: true });
 ```
 
-`molten.agent.run({ text, thread, shared, wide, brief, files })`
+`molten.agent.run({ text, thread, shared, wide, brief, files, connection })`
 
 - `text`: the person's message, up to 8000 characters.
 - `thread`: ties runs into one chat. Any name of the page's own choosing gives each person a private
@@ -36,6 +36,9 @@ await molten.agent.run({ text: "And by weekday?", thread: chat.id, shared: true 
   the run fails and says so.
 - `brief`: up to 4000 characters that tell the model about its task, after what Molten tells every agent.
 - `files`: up to ten files that go to the model with the message ([Files](#files)).
+- `connection`: the id of a model connection that this one run goes to, in place of the one the user's runs go to. A run whose
+  model did not answer (its machine is away, its account is out of credit) has the user's other connections in
+  `fields.others`, as `{ id, title }`, for a page to offer. Nothing goes to another model by itself.
 
 The page does not say which app or forge it is, or who the user is. The shell fills those in: the app is the one the frame
 was made for, and the user is whoever is signed in.

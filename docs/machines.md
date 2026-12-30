@@ -9,7 +9,7 @@ Three parts:
 | Part | What it is |
 | --- | --- |
 | The Machines app | [`apps/machines`](../apps/machines). A template like any other: an admin installs it under Manage. Its automaton is the queue and the log, its page is where people attach machines, run things, share them and answer the agent, and its widget puts what waits for a yes on the home screen |
-| The program | `molten machine`, a part of the `molten` binary, which Molten hands out for the systems it has it for. The same program is one file for Node.js 20 or newer with no packages, [`machine/molten-machine.mjs`](../machine/molten-machine.mjs), served at `/apps/molten/ui/molten-machine.mjs`. Somebody starts it on the machine. It dials out and never listens |
+| The program | `molten machine`, a part of the `molten` binary, which Molten hands out for the systems it has it for. The same program is one file for Node.js 22 or newer with no packages, built from [`machine/molten-machine.mjs`](../machine/molten-machine.mjs), served at `/apps/molten/ui/molten-machine.mjs`. Somebody starts it on the machine. It dials out and never listens |
 | A key | The program is an agent of the kind `worker` with a key of whoever attached the machine, held to this one app and to the program's own moves. `molten.key.make` in the bridge gives it, after the shell has asked the person: as a code that the program trades for the key once, so the command holds no key |
 
 ## Attaching one
@@ -24,8 +24,8 @@ The machine needs `curl` and somebody who pastes a command into a terminal there
 
    It puts `molten` into `~/.local/bin`, from the Molten it joins if that has it for this kind of machine, and else
    from the release of the same version (the newest, if it runs from a checkout), and joins. If neither has a binary,
-   the line keeps the program's file in `~/.config/molten-machine` and starts it with the Node.js that is there, 20 or
-   newer. Wherever this page says `molten machine`, it is `node ~/.config/molten-machine/molten-machine.mjs` then. `<code>` is sixteen characters, a dot and the machine's id. It
+   the line keeps the program's file in `~/.config/molten-machine` and starts it with the Node.js that is there, 22 or
+   newer. That file does all of this page but drive agent programs. Wherever this page says `molten machine`, it is `node ~/.config/molten-machine/molten-machine.mjs` then. `<code>` is sixteen characters, a dot and the machine's id. It
    works once, within ten minutes: the program trades it for the key at `<address>/auth/redeem`. So the command
    is short and holds no key. Beside the key the program is told which forge it is for. The command leaves the screen once its program has started. If the code has run out,
    the command is lost, or the key runs out later, whoever attached the machine presses "New command" on its
@@ -140,6 +140,28 @@ whom you share it with, and to your agents once you say yes.
 
 What the program says of itself (name, system, user) is its own word. Molten does not check it.
 
+## Agent programs as models
+
+A machine says which agent programs it has (`Host.programs`: Claude Code, Codex and the others that
+[`runner/harness/programs.mjs`](../runner/harness/programs.mjs) knows by name, found on its PATH). Whoever may use the machine can connect one
+under Settings, "Agent program on a machine". That connection names the machine and the program and holds no key.
+
+Each time it is to answer, the runner opens a `Session` on the machine and talks with its program over that record's live channel.
+The machine starts the agent program with the sign-in that it has there and its own tools switched off as far as Molten
+knows how ([`runner/harness/README.md`](../runner/harness/README.md)). What the agent program asks of Molten's tools goes back over the
+channel and is asked by the runner, so the machine gets neither the run's rights nor its address. Nothing of a session but its record is kept.
+
+A session is opened only where the connection's owner may use the machine, and the program on the machine looks at that once more. The
+owner may lend the connection to the forge like any other. A machine that is away, or that goes silent for a minute, ends the run with those words,
+and the chat offers the person's other models. Molten never goes to another by itself.
+
+## What is seen while it runs
+
+The record of a job has its output every two seconds at most, and less often later. A page that has the job open sees it as it is written:
+it says so on the job's live channel, and the program sends it there for as long as somebody looks. That is a `STREAM` frame of the
+gateway's socket: it goes to whoever has the same record open, in order, and is kept nowhere.
+[`system/channel.mjs`](../system/channel.mjs) is both ends of it.
+
 ## Records and moves
 
 The app's own automaton is the queue. Nothing here needed a new part of the kernel.
@@ -148,6 +170,7 @@ The app's own automaton is the queue. Nothing here needed a new part of the kern
 | --- | --- | --- |
 | `Host` | One attached machine: `Offered`, `Joined`, `Live`, `Away` or `Gone` | `attach` (anybody but a viewer); `admit`, `share`, `set_auto`, `renew` (the keeper, in person; the last with a new key); `allow` (an owner of the server, in person, for the machine it runs on); `retire` (the keeper or an admin); `join`, `beat`, `leave` (the program); `doubt` (the page of somebody who may use it, that sees it leave a job lying, or say nothing of one that runs); `orphan` (such a page, for a job still called running on a machine that stays away); `lapse` (a timer, a little over four minutes after the last word) |
 | `Job` | One thing asked: `Exec`, `Read` or `Write` | `exec`, `read`, `write` (whoever may use the machine, or their agent); `stop`, `again` (whoever asked or the keeper in person, or the agent that asked); `approve`, `deny`, `revoke` (whoever's agent asked or the keeper, in person); `take`, `tail`, `finish`, `fault`, `vouch`, `rekey` (the program); `waved`, `orphaned`, `keep` (messages from another job, from its machine, and from a job that is run again); `stall` (a timer) |
+| `Session` | One conversation of the runner with an agent program | `open`, `close` (the runner); `lapse` (a timer) |
 
 A job that a person asks is `Queued` at once. One that an agent asks is `Waiting` until a person approves or
 denies it, unless its machine is on full auto (`Host.auto`): the automaton tells the two apart (`ctx.is_agent()`), and `approve` takes a person (`ctx.is_person()`),
@@ -286,8 +309,8 @@ An agent from outside is told nothing: it reads the job.
   differ in the record by the key's id.
 - **The program works as whoever attached it.** If that person leaves the forge or becomes a viewer, the
   node refuses the program, and the machine shows as away.
-- No terminal you type into, no files larger than what fits a record, and model runs are
-  not tied to a machine: the agent names one with each request.
+- No terminal you type into, and no files larger than what fits a record.
+- **A connection that was tried while its machine was away** says "Does not work" until somebody presses "Try again" on it.
 - **A forge that has Machines from 0.5.1 or before keeps that one**: an installed app is a copy, and this version has fields that the
   machines there have no value for, which the kernel refuses. It is a new forge that gets it.
 - A machine says it is there every two minutes, and each time is an event that the node keeps for ever.

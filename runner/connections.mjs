@@ -1,19 +1,21 @@
 // Which provider connection pays for a run, and what a connection may be.
 
-/** The kinds that run a program on the machine Molten runs on. Only an owner of the server makes those. */
-export const ON_HOST = new Set(["claude-code", "codex", "acp"]);
-
 /**
- * The connection for a run of `user` in a forge, of all there are: the one they prefer here, else one of
- * their own for this forge, else the one that its owner lends the forge. Never somebody else's that was not lent.
+ * The connections that a run of `user` in a forge may be paid for with, the one it goes to first: the one they prefer here,
+ * else one of their own for this forge, else the one that its owner lends the forge. Never somebody else's that was not lent.
  */
-export function pick(connections, forge, user) {
+export function choices(connections, forge, user) {
   // One that its owner has not signed in to yet pays for nothing.
   const live = connections.filter((c) => c.fields.status === "Live" && c.fields.forge === forge.id && ((c.fields.signing ?? "settled") === "settled" || c.fields.checked !== ""));
   const own = live.filter((c) => c.fields.owner === user).sort((a, b) => a.fields.created - b.fields.created);
   const lent = live.find((c) => c.id === forge.fields.connection && c.fields.lent);
-  return own.find((c) => c.id === forge.fields.prefers?.[user]) ?? (forge.fields.prefers?.[user] === lent?.id ? lent : null) ?? own[0] ?? lent ?? null;
+  const all = [...own, ...(lent && lent.fields.owner !== user ? [lent] : [])];
+  const first = all.find((c) => c.id === forge.fields.prefers?.[user]);
+  return first ? [first, ...all.filter((c) => c !== first)] : all;
 }
+
+/** The one of those that a run goes to: the one that its user asked for with this run (`asked`), or the first. Null if there is none. */
+export const pick = (connections, forge, user, asked = "") => choices(connections, forge, user).find((c) => !asked || c.id === asked) ?? null;
 
 /** Where the providers that Molten knows by name answer. Whoever has an account there has no say in what is answered. */
 const KNOWN = new Set(["api.anthropic.com", "api.openai.com", "chatgpt.com", "openrouter.ai"]);
@@ -28,7 +30,8 @@ export function unfit(connection, forge, user) {
   if (owner === user) return "";
   const role = forge.fields.members[owner];
   if (!role) return `The model connection "${title}" is of somebody who is no longer in this forge.`;
-  if (role === "admin" || ON_HOST.has(kind)) return "";
+  if (role === "admin") return "";
+  if (kind === "machine") return `The model connection "${title}" runs on a machine of its owner's choosing. Other people's questions go there only if its owner is an admin of the forge.`;
   let host = "";
   try {
     const { baseUrl } = JSON.parse(settings || "{}");
@@ -41,10 +44,11 @@ export function unfit(connection, forge, user) {
 /**
  * What the harness takes for a connection record, with its secret opened. Throws with why it cannot be used. What goes
  * to an address that its owner chose is sent with `fetch` of `outbound.mjs`, which holds it to where a request may go.
+ * `reaches` is `machines.mjs`'s, and `run` what it is opened for, as `{ person, id }`.
  */
-export async function open(row, { sealing, allowed, outbound }) {
+export async function open(row, { sealing, allowed, outbound, reaches, run }) {
   const { kind, settings, sealed } = row.fields;
-  if (!allowed.has(kind)) throw new Error(`connections of the kind ${kind} are not switched on here`);
+  if (!allowed.has(kind)) throw new Error(`there are no connections of the kind ${kind} here`);
   let said;
   try { said = JSON.parse(settings || "{}"); } catch { throw new Error("the connection's settings are not JSON"); }
   if (kind === "native") {
@@ -60,5 +64,6 @@ export async function open(row, { sealing, allowed, outbound }) {
     if (baseUrl) await judge(baseUrl);
     return { kind, fetch, api, baseUrl, model, maxTokens, maxTurns, decide, decideModel, takes, secret: sealing.open(sealed, row.id) || undefined };
   }
-  return { ...said, kind };
+  // What a program on a machine is started with is for that machine to look at (`harness/remote.mjs`).
+  return { ...said, kind, ...reaches(row.fields, said, run?.person ?? row.fields.owner, run?.id) };
 }

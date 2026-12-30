@@ -15,6 +15,7 @@ test("a connection is for others than its owner only where its owner cannot answ
   for (const odd of ["https://api.openai.com.example/v1", "https://api.openai.com:8443/v1", "https://api.openai.com@models.example/v1", "nothing"]) assert.ok(!fits(of("bob", odd), "ada"), odd);
   for (const known of [undefined, "https://api.openai.com/v1", "https://openrouter.ai/api/v1"]) assert.ok(fits(of("bob", known), "ada"));
   assert.ok(fits(of("ada", "https://models.example/v1"), "bob"));
+  assert.ok(!fits(of("bob", undefined, "machine"), "ada") && fits(of("ada", undefined, "machine"), "bob"), "whoever has the machine says what its program answers");
   assert.ok(!fits(of("gone", "https://api.openai.com/v1"), "ada"));
 });
 

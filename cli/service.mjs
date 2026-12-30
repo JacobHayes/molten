@@ -30,7 +30,7 @@ export function unitText(home = homedir()) {
 function agentText(home) {
   const xml = (text) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;");
   // launchd has no place beside the file for what differs here, so what is set now is written into it.
-  const env = { PATH: process.env.PATH ?? "/usr/bin:/bin", MOLTEN_DATA: defaultData(), ...Object.fromEntries(Object.entries(process.env).filter(([name]) => /^MOLTEN_(DATA|PORT|LISTEN|URL|MCP_URL|ALLOW_KINDS)$/.test(name))) };
+  const env = { PATH: process.env.PATH ?? "/usr/bin:/bin", MOLTEN_DATA: defaultData(), ...Object.fromEntries(Object.entries(process.env).filter(([name]) => /^MOLTEN_(DATA|PORT|LISTEN|URL|MCP_URL)$/.test(name))) };
   const args = [...(release ? [commandAt(home)] : [process.execPath, join(root, "bin/molten")]), "serve"];
   const log = xml(join(home, "Library/Logs/molten.log"));
   return `<?xml version="1.0" encoding="UTF-8"?>

@@ -1,6 +1,7 @@
 // The harness: one way to have a model answer a prompt with Molten's tools, whichever model or agent it is.
 //
-// A connection is plain data, `{ kind, ...settings, secret }`, and for a provider also `fetch`, which sends what goes there. `createBackend(connection).run(...)` runs one
+// A connection is plain data, `{ kind, ...settings, secret }`, for a provider also `fetch`, which sends what goes there, and for a
+// program on a machine `reach`, which opens a channel to it. `createBackend(connection).run(...)` runs one
 // prompt and reports what happens as events in the words of ACP's `session/update`:
 //
 //   { type: "text", text, message? }   { type: "thought", text }      (`message`: which message of the agent's, where it says)
@@ -13,52 +14,40 @@
 //
 // The stop reasons are ACP's (`end_turn`, `max_tokens`, `max_turn_requests`, `refusal`, `cancelled`) and `error`.
 // An error that is about the provider account also says which kind it is (`errorCode`: `no_credit`, `key_refused`
-// or `too_many`) and the one sentence for a person (`plain`): `failure.mjs` reads and words those, for every wire.
+// or `too_many`) and the one sentence for a person (`plain`): `failure.mjs` reads and words those, for every wire. One whose
+// machine cannot be reached has the code `away` (`../machines.mjs`).
 import { checkAcp, runAcp } from "./acp.mjs";
 import { profiles } from "./agents.mjs";
 import { listModels, providerOf, runNative, wireNames } from "./native.mjs";
 import * as chatgpt from "./openai-chatgpt.mjs";
+import { checkThere, runThere } from "./remote.mjs";
 import { shortly, takesOf } from "./takes.mjs";
 
 export { registerWire } from "./native.mjs";
-export { hostPrograms } from "./programs.mjs";
 export * as openaiChatGPT from "./openai-chatgpt.mjs";
 
-const wrapped = (title, note, more = {}) => ({
-  title,
-  fields: [
-    { name: "home", required: false, description: "A config folder of its own for the agent, with its own sign-in. Without it the agent uses the sign-in of the OS user that runs Molten." },
-    { name: "executable", required: false, description: "The agent's own command, if not the one that comes with the adapter." },
-  ],
-  secret: "none",
-  usesHostLogin: true,
-  models: "fetched",
-  note,
-  ...more,
-});
-
-/** What kinds of connection there are and what each needs. `models: "fetched"` means `checkConnection` lists them. */
+/**
+ * What kinds of connection there are and what each needs. `models: "fetched"` means `checkConnection` lists them. A connection
+ * that drives a program where it runs, which a machine does for one of the kind `machine` (`remote.mjs`), is of no kind that anybody
+ * makes: `claude-code`, `codex` or `acp` (`agents.mjs`).
+ */
 export function describeKinds() {
   return [
-    { kind: "claude-code", enabledByDefault: true, systemPrompt: "replace", ...wrapped("Claude Code", "Its own shell, file and web tools are switched off, and so are its settings and memory.") },
     {
-      kind: "codex", enabledByDefault: false, systemPrompt: "replace",
-      ...wrapped("Codex", "Its own shell, web and agent tools are switched off. One is left that it has no switch for: it changes nothing, but can tell whether a file on that machine holds a given line."),
-    },
-    {
-      kind: "acp", enabledByDefault: false, systemPrompt: "agent",
-      title: "Another agent program",
+      kind: "machine", systemPrompt: "replace", title: "Agent program on a machine",
       fields: [
-        { name: "command", required: true, description: "The command that starts it, speaking ACP (the Agent Client Protocol)." },
+        { name: "command", required: false, description: "For a program that is not in the list: the command that starts it, speaking ACP (the Agent Client Protocol)." },
         { name: "args", required: false, description: "Its arguments, as a list." },
         { name: "env", required: false, description: "Environment variables for it, as an object." },
-        { name: "mcp", required: false, values: ["auto", "stdio"], description: "How the tools are handed over: over HTTP where the agent takes that, or always as a command." },
+        { name: "mcp", required: false, values: ["auto", "stdio"], description: "How such a program is handed the tools: over HTTP where it takes that, or always as a command." },
+        { name: "home", required: false, description: "A config folder of its own for Claude Code or Codex on that machine, with its own sign-in. Without it the program uses the sign-in of the user that the machine's program runs as." },
+        { name: "executable", required: false, description: "Where Claude Code or Codex is on that machine, if not where it is usually found." },
       ],
-      secret: "none", usesHostLogin: true, models: "fetched",
-      note: "Molten cannot switch off what this program does by itself. It turns down whatever the program asks leave for.",
+      secret: "none", models: "fetched",
+      note: "Its own shell, file and web tools are switched off where Molten knows how. It turns down whatever else a program asks leave for.",
     },
     {
-      kind: "native", enabledByDefault: true, systemPrompt: "replace",
+      kind: "native", systemPrompt: "replace",
       title: "API key",
       fields: [
         { name: "api", required: true, values: wireNames(), description: "The wire API the provider speaks." },
@@ -69,7 +58,7 @@ export function describeKinds() {
         { name: "maxTokens", required: false, description: "The most tokens of one answer, where the wire API asks for a limit." },
         { name: "maxTurns", required: false, description: "The most requests to the model in one run." },
       ],
-      secret: "optional", usesHostLogin: false, models: "fetched",
+      secret: "optional", models: "fetched",
       note: "A local server may need no secret. Anthropic is by API key only.",
     },
   ];
@@ -100,6 +89,7 @@ export function createBackend(connection, { onSecret = () => {} } = {}) {
     const profile = profiles[connection.kind](connection);
     return { run: (turn) => runAcp(profile, turn) };
   }
+  if (connection.kind === "machine") return { run: (turn) => runThere(connection, turn) };
   if (connection.kind !== "native") throw new Error(`there is no kind of connection \`${connection.kind}\``);
   providerOf(connection); // A connection that cannot work says so now.
   let secret = connection.secret;
@@ -143,6 +133,7 @@ const PROBE_MS = 20_000;
 export async function checkConnection(connection) {
   try {
     if (isAcp(connection)) return await checkAcp(profiles[connection.kind](connection));
+    if (connection.kind === "machine") return await checkThere(connection);
     if (connection.kind !== "native") return { ok: false, reason: `there is no kind of connection \`${connection.kind}\`` };
     let key = connection.secret;
     if (connection.auth === "openai-chatgpt") {

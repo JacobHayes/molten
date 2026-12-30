@@ -1,6 +1,6 @@
 // Stands in for a model that knows what it wants, for the tests: the prompt is JSON, a list of `[tool, arguments]`,
 // and each is called in turn. The answer is JSON too: for each call whether it went through and every text it got.
-export const describeKinds = () => [{ kind: "native", enabledByDefault: true, title: "Scripted", secret: "optional", usesHostLogin: false, models: "fetched", fields: [{ name: "api", required: true, values: ["openai-completions"] }], note: "For the tests." }];
+export const describeKinds = () => [{ kind: "native", title: "Scripted", secret: "optional", models: "fetched", fields: [{ name: "api", required: true, values: ["openai-completions"] }], note: "For the tests." }];
 export const checkConnection = async () => ({ ok: true, models: [], model: null });
 export const createBackend = () => ({
   async run({ system = "", prompt, mcpUrl, onEvent = () => {} }) {

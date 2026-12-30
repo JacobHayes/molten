@@ -171,11 +171,12 @@ There are three ways, and any of them will do:
   On the machine that Molten runs on, that finishes by itself. On a phone or another machine you end on a page that
   does not open: copy its whole address from the address line, paste it in Molten and press Finish. A subscription is
   for the person who signed in, so it is not lent to a forge.
-- **Agent program on Molten's machine**, for the server's owners only. Claude Code, Codex and others that are
-  installed there and signed in, on the account they are signed in with. Greyed ones say on a press what they need.
+- **Agent program on a machine.** Claude Code, Codex and others that are installed on a machine you attached or that is
+  shared with you ([machines.md](machines.md)), on the account they are signed in with there. Molten holds no key for it.
   The program is only the model here: it works through the forge's apps as any model does, and runs a command on a
-  machine only by asking for it in the Machines app. Claude Code is allowed from the start. `MOLTEN_ALLOW_KINDS`
-  allows more where Molten is started: `codex`, and `acp` for the rest.
+  machine only by asking for it in the Machines app. While the machine is away it does not answer: the chat says so and
+  offers your other models, and none of them is asked until you pick it. To use the programs on the machine that Molten
+  itself runs on, attach that one like any other.
 
 A connection is yours, and pays for your runs. To let the rest of the forge use a key or a program, tick **"Let this forge use
 it"** on the connection, then pick it under **Shared with this forge** on the same page (an admin's choice).

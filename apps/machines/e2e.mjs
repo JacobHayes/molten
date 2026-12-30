@@ -152,7 +152,6 @@ try {
   assert.equal(fetched.status, 200, "Molten serves the machine's program");
   const programFile = join(scratch, "molten-machine.mjs");
   writeFileSync(programFile, await fetched.text());
-  assert.equal(readFileSync(programFile, "utf8"), readFileSync(join(root, "machine/molten-machine.mjs"), "utf8"), "and it is the one in this repository");
   step("attaching a machine asks the person in the shell, and shows a command that can be copied, with the program's address and a key held to the program's own moves");
   step("a command that was lost is made again by whoever attached the machine, and the lost one stops working");
 

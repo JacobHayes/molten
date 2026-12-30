@@ -9,7 +9,6 @@
 //   MOLTEN_RUNNER_KEY     the file of the key that connections' secrets are sealed to, made if it is not there
 //   MOLTEN_HARNESS        the module that runs models, `harness/index.mjs` here if not given
 //   MOLTEN_DECIDE_PROVIDERS  modules that each add a provider of decide calls, with commas between: docs/decide.md
-//   MOLTEN_ALLOW_KINDS    kinds of connection to switch on besides the harness's defaults, as in `codex,acp`
 //   MOLTEN_OUTBOUND       the kernel's program that says where a request to an address of a person's choosing may go
 //   MOLTEN_OUTBOUND_ALLOW the file of what may be reached besides the public internet (`molten outbound`)
 //   MOLTEN_SIGN_IN_PORT   the port of this machine that a sign-in at OpenAI comes back to, 1455 if not given
@@ -39,9 +38,8 @@ const runner = await startRunner({
   tokens: { own: held("own.token"), agents: held("agents.token") },
   harness: await import(pathToFileURL(resolve(process.env.MOLTEN_HARNESS ?? join(dirname(fileURLToPath(import.meta.url)), "harness/index.mjs"))).href),
   sealing: sealingKey(need("MOLTEN_RUNNER_KEY")),
-  allow: (process.env.MOLTEN_ALLOW_KINDS ?? "").split(",").map((k) => k.trim()).filter(Boolean),
   outbound: outbound({ program: need("MOLTEN_OUTBOUND"), list: need("MOLTEN_OUTBOUND_ALLOW") }),
-  reaches: () => readFileSync(need("MOLTEN_OUTBOUND_ALLOW"), "utf8"),
+  reachable: () => readFileSync(need("MOLTEN_OUTBOUND_ALLOW"), "utf8"),
   signInPort: Number(process.env.MOLTEN_SIGN_IN_PORT) || undefined,
   openai: standIn && { baseUrl: `${standIn}/v1`, endpoints: { issuer: standIn, authorize: `${standIn}/authorize`, token: `${standIn}/token`, jwks: `${standIn}/jwks` } },
   refused: process.env.MOLTEN_RUNNER_REFUSED ?? "",

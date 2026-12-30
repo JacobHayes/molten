@@ -1,5 +1,5 @@
 // The agent programs that Molten knows by name, and which of them are on this machine. A program that is not in the
-// list and speaks ACP (https://agentclientprotocol.com) is connected with its command, as the kind `acp`.
+// list and speaks ACP (https://agentclientprotocol.com) is connected with its command, under the id `other`.
 //
 // Looking is cheap and starts nothing: a command on the PATH, and the file a program keeps its sign-in in. Whether a
 // program really answers is found when its connection is tried.
@@ -50,13 +50,17 @@ export function onPath(command, path = process.env.PATH ?? "") {
   return null;
 }
 
-/**
- * The known programs as they are on this machine now: `[{ id, title, kind, command, installed, signedIn, signIn,
- * settings }]`. `settings` are those of a connection to it, and `signIn` is the command that signs it in, where known.
- */
-export function hostPrograms({ env = process.env, home = homedir(), platform = process.platform, bundled = comesWithIts } = {}) {
-  return KNOWN.map(({ id, title, command, args, kind = "acp", signIn = "" }) => {
-    const installed = bundled(kind) || !!onPath(command, env.PATH ?? "");
-    return { id, title, kind, command, installed, signedIn: installed ? SIGNED_IN[kind]?.({ home, env, platform }) ?? null : null, signIn, settings: args ? { command, args } : {} };
-  });
+/** The known programs that are on this machine now: `[{ id, title, signedIn, signIn }]`. `signIn` is the command that signs it in, where known. */
+export function programsHere({ env = process.env, home = homedir(), platform = process.platform, bundled = comesWithIts } = {}) {
+  return KNOWN.filter(({ command, kind = "acp" }) => bundled(kind) || !!onPath(command, env.PATH ?? ""))
+    .map(({ id, title, kind, signIn = "" }) => ({ id, title, signedIn: SIGNED_IN[kind]?.({ home, env, platform }) ?? null, signIn }));
+}
+
+/** The connection of the harness (`index.mjs`) that drives a program of this machine, by its id and what its owner set. */
+export function connectionTo(id, settings = {}) {
+  if (id === "other") return { ...settings, kind: "acp" };
+  const known = KNOWN.find((one) => one.id === id);
+  if (!known) throw new Error(`this machine knows no program ${id}`);
+  const { kind = "acp", command, args } = known;
+  return { ...settings, kind, ...(kind === "acp" ? { command, args } : {}) };
 }

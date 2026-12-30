@@ -869,7 +869,7 @@ const Rich = (() => {
   }
 
   /** Write in a chat, or in a new one. Answers with the chat's id once the run is started. */
-  async function write(text, chat, { wide, brief = "", whole = null, files = [] }) {
+  async function write(text, chat, { wide, brief = "", whole = null, files = [], connection = "" }) {
     let id = chat?.id;
     const title = titleOf(text);
     if (!chat) {
@@ -882,7 +882,7 @@ const Rich = (() => {
       await openKept(id).catch(() => {});
       if (!chat.fields.title) molten.move("Chat", id, "rename", { title }).catch(() => {});
     }
-    const run = await molten.agent.run({ text, thread: id, shared: !!chat && !mine(chat), wide, files, brief: whole !== null ? whole.replace(CLOCK, clock()) : [BRIEF, clock(), brief].filter(Boolean).join("\n\n") });
+    const run = await molten.agent.run({ text, thread: id, shared: !!chat && !mine(chat), wide, files, connection, brief: whole !== null ? whole.replace(CLOCK, clock()) : [BRIEF, clock(), brief].filter(Boolean).join("\n\n") });
     // The watch says it too, a moment later. Until then the page shows what was written.
     if (run?.fields && !runs.some((r) => r.id === run.id)) runs = [...runs, run];
     readStatus();
@@ -1119,28 +1119,33 @@ const Rich = (() => {
   setInterval(() => { if (!document.hidden) for (const node of document.querySelectorAll('.turn[data-status="Running"], .turn[data-status="Queued"]')) node.tick?.(); }, 1000);
   /** Whether nobody typed what a run was started with: a job on a machine ended, and the runner had its agent go on (`runner/jobs.mjs`). */
   const isOwn = (run) => run.id.startsWith("job-");
-  /** Send again what a run that failed was started with, in its chat. */
-  async function again(run) {
+  let sentAgain = () => {}; // the bar shows one run, and goes on to the new one
+  /** Send again what a run that failed was started with, in its chat, to the model it went to or to another that it names. */
+  async function again(run, connection = "") {
     const chat = chats.find((s) => s.id === run.fields.thread);
     if (!chat || !mayWrite(chat)) throw { why: "This chat is no longer one you may write in." };
     // Going on again after a turn of the agent's own is this person's word, so it says what they want.
-    if (isOwn(run)) return void await write(`Go on: ${run.fields.text}`, chat, { wide: !!run.fields.wide && !!status.wide });
-    await write(run.fields.text, chat, { wide: !!run.fields.wide && !!status.wide, whole: run.fields.brief ?? "", files: run.fields.files ?? [] });
+    const { run: id } = isOwn(run) ? await write(`Go on: ${run.fields.text}`, chat, { connection, wide: !!run.fields.wide && !!status.wide })
+      : await write(run.fields.text, chat, { connection, wide: !!run.fields.wide && !!status.wide, whole: run.fields.brief ?? "", files: run.fields.files ?? [] });
+    sentAgain(id);
   }
   function turn(run) {
     const md = el("div", { class: "md" });
     const waiting = el("p", { class: "waiting" });
     const failed = el("p", { class: "error", role: "alert" });
-    const retry = el("button", { class: "again", type: "button", onclick: () => {
-      retry.disabled = true;
-      again(node.run).then(() => { retry.hidden = true; }, (error) => { failed.textContent = error?.why ?? error?.message ?? "That did not work."; }).finally(() => { retry.disabled = false; });
-    } }, "Try again");
+    const retry = el("button", { class: "again", type: "button", onclick: () => send(retry) }, "Try again");
+    const send = (button, connection) => {
+      button.disabled = true;
+      again(node.run, connection).then(() => { retry.hidden = instead.hidden = true; }, (error) => { failed.textContent = error?.why ?? error?.message ?? "That did not work."; }).finally(() => { button.disabled = false; });
+    };
+    // The models that could answer in place of one that did not. Which one is the person's to say.
+    const instead = el("span", { class: "row", "data-others": true });
     // A run that the viewer's own connection was to pay for may have failed for that connection's sake.
     const fix = el("button", { class: "again", type: "button", "data-connect": true, onclick: goToSettings }, "Model settings");
     // A long failure is its first lines, and the rest for whoever wants it.
     let whole = false;
     const rest = el("button", { class: "again", type: "button", onclick: () => { whole = true; drawn = null; node.update(node.run); } }, "All of it");
-    const afterwards = el("span", { class: "row" }, retry, fix, rest);
+    const afterwards = el("span", { class: "row" }, retry, instead, fix, rest);
     const steps = el("ul", { class: "steps" });
     const meta = el("div", { class: "meta" });
     // What the model said between its tools is there while it works. Afterwards it is behind this.
@@ -1218,9 +1223,11 @@ const Rich = (() => {
       node.toggleAttribute("data-stopped", stopped(now));
       retry.hidden = !mayRetry;
       retry.textContent = stopped(now) ? "Send it again" : "Try again";
+      instead.hidden = !(mayRetry && f.others?.length > 0);
+      instead.replaceChildren(...(f.others ?? []).map((other) => { const button = el("button", { class: "again", type: "button", "data-other": other.id, onclick: () => send(button, other.id) }, `Ask ${other.title}`); return button; }));
       fix.hidden = !(mayRetry && mine(chat)) || stopped(now);
       rest.hidden = !(failedNow && long);
-      afterwards.hidden = retry.hidden && fix.hidden && rest.hidden;
+      afterwards.hidden = retry.hidden && instead.hidden && fix.hidden && rest.hidden;
       const used = f.tokens_in || f.tokens_out ? `${tokens(f.tokens_in ?? 0)} in · ${tokens(f.tokens_out ?? 0)} out` : "";
       meta.replaceChildren(...[f.model && el("span", { "data-model": f.model }, f.model), used && el("span", { "data-tokens": true }, used), clock, mayStop && halt, f.status === "Done" && reply !== "" && typeof molten.copy === "function" && copy].filter(Boolean));
       node.tick();
@@ -1284,6 +1291,7 @@ const Rich = (() => {
       size();
     }
     const remember = () => molten.keep({ hushed, shown: shownRun }).catch(() => {});
+    sentAgain = (id) => { shownRun = id; remember(); draw(); };
     // The runs that were still going when the shown one was started after them, from here: shown above it.
     const before = new Set();
     // The answer is followed to its end while it is written, and read from its start once it is there. Somebody

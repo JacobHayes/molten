@@ -330,10 +330,10 @@ export class Host {
           // A small text file has its words in the record and no bytes.
           return fields.bytes ? this.#file(forge, FILES.app, FILES.record, id, far(sub)) : new Blob([fields.text ?? ""]);
         },
-        "agent.run": ({ id, text, thread, shared, wide, brief, files }) => this.#move("", SYSTEM, {
+        "agent.run": ({ id, text, thread, shared, wide, brief, files, connection }) => this.#move("", SYSTEM, {
           record: "Run", id, name: "start", key: id,
           // Which app and which forge is the shell's to say, and whose run it is is whoever is signed in.
-          input: { forge, app, thread: String(thread ?? "main"), shared: shared === true, wide: wide === true, text: String(text ?? ""), brief: String(brief ?? ""), files: filesOf(files, app) },
+          input: { forge, app, thread: String(thread ?? "main"), shared: shared === true, wide: wide === true, text: String(text ?? ""), brief: String(brief ?? ""), files: filesOf(files, app), ...(connection ? { connection: String(connection) } : {}) },
         }),
         // A file that goes with a question: Molten's own automaton keeps it for this app and this person, and shows
         // it to nobody else until it was sent.
@@ -892,7 +892,7 @@ class Feed {
   }
 }
 
-/** The people who have one record open, to pass signals between. Nothing said here is kept. */
+/** Who has one record open, people and programs, to pass signals between and to hear what a program streams. Nothing said here is kept. */
 class Room {
   #session; #forge; #app; #record; #id; #done;
   #subs = new Set();
@@ -948,7 +948,7 @@ class Room {
         this.#wait = 500;
         for (const fn of this.#subs) fn({ channel: "$open", from: null, data: {} });
       }
-      if (m.type === "EPHEMERAL") for (const fn of this.#subs) fn({ channel: m.channel, from: m.from, data: m.data });
+      if (m.type === "EPHEMERAL" || m.type === "STREAM") for (const fn of this.#subs) fn({ channel: m.channel, from: m.from, data: m.data });
       // The record is not the viewer's to read, or no longer, and the gateway passes this socket nothing more.
       // It is asked for again, each time after a longer while.
       if (m.type === "ERROR" && (m.commandId ?? null) === null && (m.status === 401 || m.status === 403 || m.status === 404)) socket.close();

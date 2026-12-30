@@ -4,20 +4,20 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { after, test } from "node:test";
-import { hostPrograms } from "./programs.mjs";
+import { programsHere } from "./programs.mjs";
 
 const dir = mkdtempSync(join(tmpdir(), "molten-programs-"));
 after(() => rmSync(dir, { recursive: true, force: true }));
 const [bin, other, home] = ["bin", "other", "home"].map((name) => { const at = join(dir, name); mkdirSync(at); return at; });
 const PATH = [other, bin].join(delimiter);
-const look = (more = {}) => Object.fromEntries(hostPrograms({ env: { PATH, ...more.env }, home, platform: more.platform ?? "linux", bundled: () => false }).map((one) => [one.id, one]));
+const look = (more = {}) => Object.fromEntries(programsHere({ env: { PATH, ...more.env }, home, platform: more.platform ?? "linux", bundled: () => false }).map((one) => [one.id, one]));
 
 test("a program is here when its command is on the PATH and can be run", () => {
-  assert.ok(Object.values(look()).every((one) => !one.installed));
+  assert.deepEqual(look(), {});
   writeFileSync(join(bin, "codex"), "#!/bin/sh\n", { mode: 0o755 });
-  writeFileSync(join(bin, "opencode"), "#!/bin/sh\n", { mode: 0o644 });
+  writeFileSync(join(bin, "cline"), "#!/bin/sh\n", { mode: 0o644 });
   mkdirSync(join(bin, "goose"));
-  assert.deepEqual(Object.values(look()).filter((one) => one.installed).map((one) => one.id), ["codex"]);
+  assert.deepEqual(Object.keys(look()), ["codex"]);
 });
 
 test("one that keeps its sign-in in a file is signed in when that is there, and one that may keep it elsewhere is left open", () => {

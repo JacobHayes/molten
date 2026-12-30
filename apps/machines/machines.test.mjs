@@ -65,7 +65,7 @@ const job = async (id, token = ada) => (await read(token, "Job", id, APP)).field
 const key = (name) => stack.token({ subject: "p-ada", tenant: "home", agent: name, agentKind: "worker" });
 const agent = (name, subject = "p-ada") => stack.token({ subject, tenant: "home", agent: name, agentKind: "assistant" });
 /** What a program says of its machine as it joins. */
-const IS = { name: "n", os: "o", user: "u", version: "1", program: "molten machine", key_ends: Date.now() + 30 * 86_400_000, on_server: false };
+const IS = { name: "n", os: "o", user: "u", version: "1", program: "molten machine", programs: "", key_ends: Date.now() + 30 * 86_400_000, on_server: false };
 
 /** A machine of Ada's that is live, and the key that its program has. */
 async function machine(id, { patience = 250, by = "machine@k1" } = {}) {

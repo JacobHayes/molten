@@ -121,9 +121,3 @@ test("what is copied from a browser's address line is read however much of it ca
   assert.equal(new URL(callbackOf("http://127.0.0.1:1455/auth/callback?error=access_denied&state=s")).searchParams.get("error"), "access_denied");
   for (const said of ["", "127.0.0.1", "https://auth.openai.com/authorize?client_id=x&state=s", "code=c state=s"]) assert.equal(callbackOf(said), null);
 });
-
-test("which programs are on the machine is the owner's to read", async () => {
-  const programs = await until("the runner looking around", async () => (await ask(owner(), "GET", "Service('runner')")).fields.programs);
-  assert.ok(JSON.parse(programs).length > 0);
-  assert.equal((await ask(bob(), "GET", "Service('runner')")).fields.programs, undefined);
-});

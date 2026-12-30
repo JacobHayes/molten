@@ -488,6 +488,27 @@
     const stop = h("button", { type: "button", onclick: (e) => act(() => molten.move("Job", job.id, "stop"), e.target) }, "Stop");
     const revoke = h("button", { type: "button", class: "plain", onclick: (e) => act(() => molten.move("Job", job.id, "revoke"), e.target) }, "Stop allowing");
     let last = job;
+    // What a command writes while it is unfolded, as it writes it: the machine's program sends it to whoever has the job open
+    // and asks. The record has the same every few seconds, and at the end.
+    let live = null; // { text, stop }
+    const putOut = (text) => {
+      // Stay at the end while it grows, unless the reader has gone up to look at something.
+      const atEnd = out.scrollHeight - out.scrollTop - out.clientHeight < 24;
+      if (out.textContent !== text) out.textContent = text;
+      if (atEnd) out.scrollTop = out.scrollHeight;
+    };
+    const lookOn = () => {
+      const { status, kind } = last.fields;
+      if (status !== "Running" || kind !== "Exec" || !details.open) { live?.stop(); live = null; return; }
+      if (live) return;
+      const now = (live = { text: null, stop: () => {} });
+      now.stop = molten.onSignal("Job", job.id, ({ channel, data }) => {
+        if (channel === "$open" || (channel === "output" && data?.ready)) return void molten.signal("Job", job.id, "output");
+        if (channel !== "output" || typeof data?.text !== "string" || live !== now) return;
+        now.text = `${(now.text ?? "").slice(data.skip, data.skip + data.keep)}${data.text}`;
+        putOut(now.text);
+      });
+    };
     const again = h("button", { type: "button", onclick: () => refill(last.fields) }, "Run again");
     const copied = h("small", { role: "status" });
     const copy = h("button", { type: "button", class: "plain", onclick: async () => {
@@ -495,7 +516,7 @@
       copied.textContent = "Copied.";
       setTimeout(() => { copied.textContent = ""; }, 2000);
     } }, "Copy output");
-    const details = h("details", { class: "job", ontoggle: () => { if (details.open) { open.add(job.id); out.scrollTop = out.scrollHeight; } else open.delete(job.id); } },
+    const details = h("details", { class: "job", ontoggle: () => { if (details.open) { open.add(job.id); out.scrollTop = out.scrollHeight; } else open.delete(job.id); lookOn(); } },
       h("summary", {}, mark, what, when),
       h("div", { class: "stack" }, said, why, note, text, out, cut, h("div", { class: "row" }, stop, again, copy, revoke, copied)));
     const li = h("li", {}, details);
@@ -534,12 +555,10 @@
         note.hidden = !note.textContent;
         text.hidden = f.kind !== "Write" || f.text === "";
         if (f.kind === "Write") text.textContent = f.text;
-        // Stay at the end while it grows, unless the reader has gone up to look at something.
-        const atEnd = out.scrollHeight - out.scrollTop - out.clientHeight < 24;
         out.hidden = f.status === "Waiting" || f.status === "Denied" || (f.kind !== "Exec" && f.status !== "Done") || (!active && f.status !== "Done" && f.output === "");
         out.dataset.empty = active ? "Nothing written yet." : "It wrote nothing.";
-        if (out.textContent !== f.output) out.textContent = f.output;
-        if (atEnd) out.scrollTop = out.scrollHeight;
+        lookOn();
+        putOut(live?.text ?? f.output);
         cut.textContent = f.cut ? (f.kind === "Read" ? "The file is longer. This is its beginning." : "There was more. This is the end of it.") : "";
         stop.hidden = !mayRun || !["Waiting", "Queued", "Running"].includes(f.status) || f.stopping;
         again.hidden = !mayRun || active || f.status === "Waiting";

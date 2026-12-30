@@ -332,7 +332,10 @@
       /** Send something that is not kept to everyone else who has this record's room open. At most 2 KB. */
       signal: (record, id, channel, data = {}) => transport.call("signal", { record, id, channel, data }),
 
-      /** Hear the signals of a record's room: `fn({ channel, from, data })`. Answers with a way to stop. */
+      /**
+       * Hear the signals of a record's room: `fn({ channel, from, data })`, and `$open` as its channel once signals go out
+       * too. What a program streams there comes the same way, all of it and in order. Answers with a way to stop.
+       */
       onSignal(record, id, fn) {
         const sub = `s${++count}`;
         handlers.set(sub, fn);
@@ -356,8 +359,10 @@
          * `files` go to the model with the text, up to `fileLimits.most`: what `attach` answered with, or
          * `{ thing, id, name, kind }` for the file that a record of this app keeps (with `app`, one of another app that
          * the agent reaches). The run has them as `fields.files`.
+         * `connection` is the id of a model connection that this one run is to go to, in place of the user's usual one: a run
+         * whose model did not answer has the ones that could in `fields.others`, as `{ id, title }`.
          */
-        run: ({ text, thread, shared = false, wide = false, brief = "", files = [], id = randomId() }) => transport.call("agent.run", { id, text, thread, shared, wide, brief, files }),
+        run: ({ text, thread, shared = false, wide = false, brief = "", files = [], connection = "", id = randomId() }) => transport.call("agent.run", { id, text, thread, shared, wide, brief, files, connection }),
         /**
          * Send a File or a Blob that is to go with a message, and have `{ id, name, kind, size }` for `files` of `run`.
          * `onProgress(sent, of)` hears the bytes go. A picture that is too large for a model is made smaller first.

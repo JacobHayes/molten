@@ -24,7 +24,8 @@ other users of the machine can read them, so give it no real key.
 - **`wire.blood`**: asks a model over the OpenAI Chat Completions API, hears the answer as it is written, and
   calls the tools the model asks for.
 - **`acp.blood`**: runs an agent program as a child process and speaks the Agent Client Protocol with it. It allows
-  Molten's tools and refuses the agent's own, and ends the program and all it started.
+  Molten's tools and refuses the agent's own, and ends the program and all it started. In the product agent programs
+  run on machines (`runner/harness/remote.mjs`), which this runner does not reach: only `ask` uses this.
 - **`gate.blood`**: a small local server for each run that stands between the model and the kernel's tools. It adds
   the token, which the model never sees, and keeps the run to its apps.
 - **`sealing.blood`**: opens the keys that people sealed in their browsers, as `runner/sealing.mjs` does. Blood has no

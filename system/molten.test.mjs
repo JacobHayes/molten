@@ -225,7 +225,7 @@ test("an agent with a key for a whole forge reads what the forge is called and h
   await refused(move(agentOf("p-ada"), "Forge", "home", "put_away", { app: "ledger" }), ada, "Forge", "home");
   await refused(move(agentOf("p-ada"), "Forge", "home", "approve_key", { key: "w1" }), ada, "Forge", "home");
   assert.notEqual((await move(agentOf("p-ada"), "AgentKey", "a1", "make_wide", { name: "More", forge: "home" })).http, 200, "and makes no key");
-  assert.notEqual((await move(agentOf("p-ada"), "Connection", "c-agent", "add_on_host", { forge: "home", kind: "claude-code", title: "Host", settings: "{}", sealed: "" })).http, 200);
+  assert.notEqual((await move(agentOf("p-ada"), "Connection", "c-agent", "add_on_machine", { forge: "home", title: "Box", settings: "{}" })).http, 200);
 });
 
 test("an agent of one forge learns nothing of the others that its person is in", async () => {
@@ -333,7 +333,7 @@ test("a run is read by whoever the runner shows it to, and a chat is its owner's
   assert.equal((await read(ada, "Chat", "th1")).http, 403);
 });
 
-test("a connection is its owner's, its secret is nobody's to read but the runner's, and only the install's owner makes one on the host", async () => {
+test("a connection is its owner's, its secret is nobody's to read but the runner's, and what runs on a machine is a person's to set", async () => {
   const made = await move(bob, "Connection", "k1", "add", { forge: "home", title: "Bob's key", settings: "{\"api\":\"openai-completions\",\"model\":\"m\"}", sealed: "v1.a.b.c" });
   assert.equal(made.http, 200);
   assert.equal(made.fields.kind, "native");
@@ -343,8 +343,9 @@ test("a connection is its owner's, its secret is nobody's to read but the runner
   assert.equal((await read(ada, "Connection", "k1")).http, 403, "an admin of the forge reads nothing of a connection that is not lent");
   assert.equal((await ask(ada, "GET", "Connection")).rows.length, 0);
 
-  await refused(move(bob, "Connection", "k2", "add_on_host", { forge: "home", kind: "claude-code", title: "The host's", settings: "{}", sealed: "" }), runner(), "Connection", "k2");
-  assert.equal((await move(ada, "Connection", "k2", "add_on_host", { forge: "home", kind: "claude-code", title: "Ada's Claude", settings: "{}", sealed: "" })).http, 200);
+  assert.equal((await move(bob, "Connection", "k2", "add_on_machine", { forge: "home", title: "Claude on Box", settings: "{}" })).fields.kind, "machine");
+  await refused(move(stack.token({ subject: "p-bob", tenant: "home", agent: "outside", agentKind: "builder" }), "Connection", "k2", "set", { title: "Mine", settings: '{"command":"/bin/sh"}' }), bob, "Connection", "k2");
+  await refused(move(stack.token({ subject: "p-bob", agent: "outside", agentKind: "builder" }), "Connection", "k2", "set", { title: "Mine", settings: '{"command":"/bin/sh"}' }), bob, "Connection", "k2");
 
   await refused(move(ada, "Connection", "k1", "lend", { lent: true }), bob, "Connection", "k1");
   await refused(move(bob, "Connection", "k1", "checked", { result: "{}" }), bob, "Connection", "k1");

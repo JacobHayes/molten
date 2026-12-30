@@ -128,15 +128,10 @@ details.manage > summary:hover, details.more > summary:hover { color: var(--colo
 .way > button { display: grid; justify-items: start; gap: 2px; width: 100%; height: auto; padding: var(--space-3) var(--space-4); border: 0; border-radius: 0; background: none; text-align: left; white-space: normal; font: 400 var(--type-text-size) / 1.4 var(--font-body); text-transform: none; letter-spacing: var(--type-letter-spacing); }
 .way > button:hover, .way > button[aria-expanded="true"] { background: var(--color-hover); }
 .way > button:focus-visible { outline-offset: -3px; }
-.way > button[data-off], .programs [aria-disabled="true"] { color: var(--color-muted); }
-.way > button[data-off] strong { font-weight: 400; }
 .way-body { display: grid; gap: var(--space-3); padding: var(--space-3) var(--space-4) var(--space-4); }
 :is(.way-body, [data-signing]) > button { justify-self: start; }
 .programs { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .programs [aria-pressed="true"] { background: var(--color-band); border-color: var(--color-text); }
-/* What cannot be connected here says why when it is pressed, so it stays there to press. */
-.programs > button[aria-disabled="true"] { pointer-events: auto; opacity: 1; cursor: help; }
-.programs [aria-disabled="true"] { border-style: dashed; border-color: var(--color-edge); background: transparent; }
 .steps { margin: 0; padding-left: 1.4em; }
 .manage-body .steps > li { display: list-item; padding: 0; border: 0; }
 .manage-body .steps > li + li { margin-top: var(--space-4); }

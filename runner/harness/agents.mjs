@@ -1,6 +1,6 @@
 // The agents this harness wraps over ACP, and how each is held to Molten's tools alone.
 //
-// A wrapped agent runs as the OS user of the runner and uses that user's own login of the agent, or the login in
+// A wrapped agent runs on a machine (`remote.mjs`), as the user of the machine's program, and uses that user's own login of the agent, or the login in
 // `home` when a connection names one. Its own shell, file and web tools are switched off here.
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -28,7 +28,7 @@ export const comesWithIts = (kind) => !!COMES_WITH[kind] && !!installed(COMES_WI
 function agentOf(command, comesWith) {
   if (installed(comesWith)) return undefined;
   const found = (process.env.PATH ?? "").split(delimiter).map((dir) => join(dir || ".", command)).find((file) => existsSync(file));
-  if (!found) throw new Error(`\`${command}\` is not on the PATH of the machine that Molten runs on. Install it there and sign in`);
+  if (!found) throw new Error(`\`${command}\` is not on the PATH of the machine's program. Install it there and sign in`);
   return found;
 }
 
@@ -38,7 +38,7 @@ function claudeCode({ home, executable }) {
     command: process.execPath,
     args: adapter("@agentclientprotocol/claude-agent-acp", "claude-agent-acp"),
     env: { ...(home ? { CLAUDE_CONFIG_DIR: home } : {}), ...(executable ? { CLAUDE_CODE_EXECUTABLE: executable } : {}) },
-    signIn: home ? `run \`CLAUDE_CONFIG_DIR=${home} claude\` as this host's user and sign in (\`/login\`)` : "run `claude` as this host's user and sign in (`/login`)",
+    signIn: home ? `run \`CLAUDE_CONFIG_DIR=${home} claude\` as that machine's user and sign in (\`/login\`)` : "run `claude` as that machine's user and sign in (`/login`)",
     signedIn: (status) => status.state !== "unauthenticated",
     sessionParams: ({ caps }) => ({
       // Ask before any tool that is not allowed below, whatever the user's own settings say.
@@ -74,7 +74,7 @@ function codex({ home, executable }) {
   return {
     command: process.execPath,
     args: adapter("@agentclientprotocol/codex-acp", "codex-acp"),
-    signIn: home ? `run \`CODEX_HOME=${home} codex login\` as this host's user` : "run `codex login` as this host's user",
+    signIn: home ? `run \`CODEX_HOME=${home} codex login\` as that machine's user` : "run `codex login` as that machine's user",
     prepare: ({ system }) => {
       // Codex takes its base instructions from a file, which replaces its own.
       const dir = mkdtempSync(join(tmpdir(), "molten-codex-"));
@@ -122,7 +122,7 @@ function anyAcp({ command, args = [], env = {}, mcp }) {
   if (!command) throw new Error("an acp connection needs a command");
   // Agents name an MCP tool as `mcp__<server>__<tool>`, `<server>: <tool>` or `<server>/<tool>`.
   const named = new RegExp(`^(mcp__${MCP_NAME}__|${MCP_NAME}(: |[./]))`);
-  return { command, args, env, mcp, opensFiles: true, signIn: "sign in to the agent on this host", allowTool: (call) => named.test(String(call.title ?? "")) };
+  return { command, args, env, mcp, opensFiles: true, signIn: "sign in to the agent on that machine", allowTool: (call) => named.test(String(call.title ?? "")) };
 }
 
 const made = (kind, profile) => (connection) => ({ kind, takes: connection.takes, ...profile(connection) });

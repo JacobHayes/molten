@@ -65,7 +65,7 @@ function valueOf(name, typed) {
   return /^\d{1,9}$/.test(text) && /^max/.test(name) ? Number(text) : text;
 }
 
-/** The kinds of connection the runner knows, as it announced them: `[{ kind, title, fields, secret, note, onHost }]`. */
+/** The kinds of connection the runner knows, as it announced them: `[{ kind, title, fields, secret, note }]`. */
 export function kindsOf(service) {
   const said = read(service?.fields?.kinds, []);
   return (Array.isArray(said) ? said : []).filter((k) => k && typeof k.kind === "string")
@@ -179,44 +179,59 @@ function byPlan(ui, forge) {
   ];
 }
 
-/** The agent programs that could be on Molten's machine, each with why it cannot be connected, if it cannot. */
-function programsOf(service, kinds) {
-  const hosted = kinds.filter((k) => k.onHost);
-  const said = read(service?.fields?.programs, []);
-  const looked = (Array.isArray(said) ? said : []).filter((p) => p && typeof p.title === "string" && typeof p.kind === "string");
-  // A runner that did not look around says only what it could start.
-  const all = looked.length > 0 ? looked : hosted.filter((k) => !k.fields.some((f) => f.required)).map((k) => ({ id: k.kind, kind: k.kind, title: k.title, installed: true, on: true, signedIn: null, settings: {} }));
-  return all.map((p) => ({ ...p, why: !p.installed ? `${p.title} needs “${p.command}” installed on the machine Molten runs on. It is offered here within a minute of that.`
-    : p.on === false ? `${p.title} is installed, but this Molten does not allow it. Whoever runs Molten switches it on by adding “${p.kind}” to MOLTEN_ALLOW_KINDS.` : "" }));
+const MACHINES = "machines";
+/** What each forge's machines are, as last read: forge id -> { at, rows }. The rows are those that this person may use. */
+const machines = new Map();
+/** The machines of a forge that this person may use. They are read again now and then while the way to connect one is open. */
+function machinesIn(ui, forge) {
+  const known = machines.get(forge.id) ?? { at: 0, rows: null };
+  if (Date.now() - known.at > 5000) {
+    machines.set(forge.id, { ...known, at: Date.now() });
+    ui.request(forge.id, MACHINES, "GET", "tdata/Host?$top=200").then(({ rows }) => rows.filter(({ fields: f }) => (f?.status === "Live" || f?.status === "Away") && (f.keeper === ui.me() || f.everyone || f.people.includes(ui.me()))), () => []).then((rows) => {
+      machines.set(forge.id, { at: Date.now(), rows });
+      if (JSON.stringify(rows) !== JSON.stringify(known.rows)) ui.render();
+    });
+    if (ui.state.shown.way === "program") setTimeout(ui.render, 6000);
+  }
+  return known.rows;
 }
 
-/** Connecting a program on the machine Molten runs on. Only an owner of the server has it. */
-function byProgram(ui, forge, kinds, service) {
+/** Connecting an agent program on a machine of the forge: first which machine, and then which of its programs. */
+function byProgram(ui, forge, kind) {
   const { h, form, state } = ui;
-  const programs = programsOf(service, kinds).sort((a, b) => !!a.why - !!b.why);
-  const other = kinds.find((k) => k.kind === "acp");
-  const picked = state.shown.program === "other" && other ? { id: "other", kind: "acp", title: "", why: "", settings: {} } : programs.find((p) => p.id === state.shown.program) ?? null;
-  const kind = picked && kinds.find((k) => k.kind === picked.kind);
-  const chip = (p) => h("button", { type: "button", "data-program": p.id, "aria-pressed": String(p.id === picked?.id), "aria-disabled": p.why ? "true" : null, title: p.why || null,
-    onclick: () => { state.shown.program = p.id; ui.render(); } }, p.title);
+  const go = (to, words) => h("a", { class: "button", href: to }, words);
+  if (!forge.fields.apps.includes(MACHINES)) {
+    return h("p", { class: "note", role: "status", "data-machines": "no-app" }, "A machine is attached in the Machines app, which this forge does not have. ", ui.isAdmin(forge) ? go(`#/f/${forge.id}/-/manage/apps`, "Install it under Manage") : "An admin can install it under Manage.");
+  }
+  const rows = machinesIn(ui, forge);
+  if (rows === null) return h("p", { class: "quiet", role: "status" }, "Looking for your machines…");
+  if (rows.length === 0) {
+    return h("p", { class: "note", role: "status", "data-machines": "none" }, "No machine here is yours to use. Attach the one that the program is on, and come back. ", go(`#/f/${forge.id}/${MACHINES}`, "Open Machines"));
+  }
+  const at = rows.find((r) => r.id === state.shown.machine) ?? (rows.length === 1 ? rows[0] : null);
+  const chips = (words, all, picked, pick) => h("div", { class: "programs", role: "group", "aria-label": words }, all.map((one) => h("button", { type: "button", ...one.data, "aria-pressed": String(one.id === picked), onclick: () => { pick(one.id); ui.render(); } }, one.title)));
+  const programs = at ? read(at.fields.programs, []).filter((p) => p && typeof p.id === "string" && typeof p.title === "string") : [];
+  const picked = state.shown.program === "other" ? { id: "other", title: "" } : programs.find((p) => p.id === state.shown.program) ?? null;
   return [
-    h("div", { class: "programs", role: "group", "aria-label": "Agent program" }, programs.map(chip), other && chip({ id: "other", title: "Another…" })),
-    picked?.why && h("p", { class: "note", role: "status", "data-program-why": picked.id }, picked.why),
-    !picked && h("p", { class: "hint" }, "Greyed ones are not on that machine, or not allowed. Press one to see why."),
-    picked && !picked.why && kind && form(async (said) => {
-      const settings = { ...picked.settings };
+    rows.length > 1 && [h("p", { class: "hint" }, "On which machine?"), chips("Machine", rows.map((r) => ({ id: r.id, title: r.fields.title, data: { "data-machine": r.id } })), at?.id, (id) => { state.shown.machine = id; delete state.shown.program; })],
+    at && !at.fields.programs && h("p", { class: "note", role: "status", "data-machines": "old" }, `${at.fields.title} runs a Molten program that cannot drive others. It takes the “molten” binary: “New command” on its row in Machines gives it that.`),
+    at?.fields.programs && [
+      h("p", { class: "hint" }, programs.length > 0 ? `Found on ${at.fields.title}:` : `No agent program that Molten knows was found on ${at.fields.title}. One that is installed there shows up here within a minute.`),
+      chips("Agent program", [...programs, { id: "other", title: "Another…" }].map((p) => ({ id: p.id, title: p.title, data: { "data-program": p.id } })), picked?.id, (id) => { state.shown.program = id; }),
+    ],
+    at?.fields.programs && picked && form(async (said) => {
+      const settings = { machine: at.id, program: picked.id };
       for (const f of kind.fields) if ((said[f.name] ?? "").trim() !== "") settings[f.name] = valueOf(f.name, said[f.name]);
-      await ui.sys.move("Connection", ui.sys.newId(), "add_on_host", { forge: forge.id, kind: kind.kind, title: said.title.trim(), settings: JSON.stringify(settings), sealed: "" });
-      delete state.shown.program;
-      delete state.shown.way;
+      await ui.sys.move("Connection", ui.sys.newId(), "add_on_machine", { forge: forge.id, title: said.title.trim(), settings: JSON.stringify(settings) });
+      for (const name of ["machine", "program", "way"]) delete state.shown[name];
     },
     // What it may do is the same as any model here, and is said before it is connected and not after.
-    h("p", { class: "note", "data-host-note": kind.kind }, `${picked.title || "The program"} answers here as a model does. ${kind.note} What it does, it does through this forge's apps, as whoever wrote to it. To run a command on a machine it asks in the Machines app, where a person says yes unless the machine is on full auto.`),
-    picked.signedIn === false && h("p", { class: "error", "data-signed-out": picked.id }, `It looks signed out. Run “${picked.signIn}” on that machine and sign in first.`),
-    picked.id === "other" && kind.fields.filter((f) => ["command", "args"].includes(f.name)).map((f) => field(ui, f)),
-    h("label", null, "What to call it", h("input", { name: "title", required: true, maxlength: 60, value: picked.title })),
+    h("p", { class: "note", "data-host-note": picked.id }, `${picked.title || "The program"} answers here as a model does, for as long as ${at.fields.title} is there, with the sign-in that it has on it. ${kind.note} What it does, it does through this forge's apps, as whoever wrote to it.`),
+    picked.signedIn === false && h("p", { class: "error", "data-signed-out": picked.id }, `It looks signed out. Run “${picked.signIn}” on ${at.fields.title} and sign in first.`),
+    kind.fields.filter((f) => picked.id === "other" && ["command", "args"].includes(f.name)).map((f) => field(ui, f, { required: f.name === "command" })),
+    h("label", null, "What to call it", h("input", { name: "title", required: true, maxlength: 60, value: `${picked.title || "Agent"} on ${at.fields.title}`.slice(0, 60) })),
     (() => {
-      const more = kind.fields.filter((f) => !["command", "args"].includes(f.name));
+      const more = kind.fields.filter((f) => (picked.id === "other" ? ["env", "mcp"] : ["claude-code", "codex"].includes(picked.id) ? ["home", "executable"] : []).includes(f.name));
       return more.length > 0 && h("details", { class: "more" }, h("summary", null, "More settings"), h("div", { class: "fields" }, more.map((f) => field(ui, f, { required: false }))));
     })(),
     h("button", { class: "primary" }, "Connect")),
@@ -227,23 +242,22 @@ function byProgram(ui, forge, kinds, service) {
 function ways(ui, forge, kinds, service) {
   const { h, state } = ui;
   const native = kinds.find((k) => k.kind === "native");
-  const hosted = kinds.some((k) => k.onHost) || programsOf(service, kinds).length > 0;
+  const onMachine = kinds.find((k) => k.kind === "machine");
   const plan = native?.fields.some((f) => f.name === "auth" && f.values?.includes(PLAN));
   const all = [
     native && { id: "key", title: "API key", says: "The provider bills you for what is used. The model runs there.", body: () => byKey(ui, forge, native, service) },
     plan && { id: "plan", title: "ChatGPT subscription", says: "Your ChatGPT plan pays. The model runs at OpenAI.", body: () => byPlan(ui, forge) },
-    hosted && { id: "program", title: "Agent program on Molten's machine", says: "Claude Code, Codex and others. The account it is signed in with there pays, and it runs on that machine.",
-      why: state.mayFound ? "" : "Only an owner of this server can connect one, since it uses the server's machine and its sign-in. They can share it with this forge.", body: () => byProgram(ui, forge, kinds, service) },
+    onMachine && { id: "program", title: "Agent program on a machine", says: "Claude Code, Codex and others, on a machine that you attached. The account it is signed in with there pays, and it runs on that machine.", body: () => byProgram(ui, forge, onMachine) },
   ].filter(Boolean);
   if (all.length === 0) return h("p", { class: "quiet" }, "This Molten offers no way to connect a model.");
   // A sign-in that waits for the person is what they came back for.
   const waits = plan && liveIn(state, forge).some((c) => c.fields.owner === ui.me() && isPlan(c) && isDraft(c));
   const open = state.shown.way ?? (waits ? "plan" : "");
   return h("div", { class: "connect-ways" }, all.map((way) => h("div", { class: "way", "data-way": way.id },
-    h("button", { type: "button", "aria-expanded": String(open === way.id), "data-off": !!way.why, title: way.why || null,
+    h("button", { type: "button", "aria-expanded": String(open === way.id),
       onclick: () => { state.shown.way = open === way.id ? "" : way.id; ui.render(); } },
       h("strong", null, way.title), h("span", { class: "quiet" }, way.says)),
-    open === way.id && h("div", { class: "way-body" }, way.why ? h("p", { class: "note", role: "status", "data-host-why": true }, way.why) : way.body()))));
+    open === way.id && h("div", { class: "way-body" }, way.body()))));
 }
 
 function connectionRow(ui, c, kinds, running) {

@@ -10,10 +10,10 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const file = (path) => readFileSync(join(root, path), "utf8");
 
 export const describeKinds = () => [{
-  kind: "native", enabledByDefault: true, title: "A model by API", secret: "optional", usesHostLogin: false, models: "fetched",
+  kind: "native", title: "A model by API", secret: "optional", models: "fetched",
   fields: [{ name: "api", required: true, values: ["openai-completions"] }, { name: "baseUrl", required: false }, { name: "model", required: true }],
   note: "The stand-in for the checks.",
-}, { kind: "claude-code", enabledByDefault: true, title: "Claude Code", secret: "none", usesHostLogin: true, models: "fetched", fields: [], note: "The stand-in for the checks." }];
+}, { kind: "machine", title: "Agent program on a machine", secret: "none", models: "fetched", fields: [], note: "The stand-in for the checks." }];
 
 export const checkConnection = async (connection) => (connection.secret === "a key that is wrong" ? { ok: false, reason: "the provider did not take the key" } : { ok: true, models: [{ id: "stub-1", name: "Stub One" }, { id: "stub-2", name: "Stub Two" }], model: connection.model ?? null });
 

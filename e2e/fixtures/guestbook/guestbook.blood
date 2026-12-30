@@ -1,0 +1,39 @@
+// Guestbook: anybody signs it, and the forge's own people take a line out. An app that is public on purpose: what somebody
+// who is not signed in may do has a line of its own (`permit anonymous`), beside those of the four roles.
+@temper.automaton(name: "guestbook", visibility: "private", summary: "Lines that visitors leave.", roles: ["viewer", "participant", "editor", "admin"])
+@temper.statement("permit role(admin) on automaton propose")
+@temper.statement("permit role(admin) on automaton deploy")
+@temper.statement("permit role(viewer) on Line read *")
+@temper.statement("permit role(participant) on Line read *")
+@temper.statement("permit role(editor) on Line read *")
+@temper.statement("permit role(admin) on Line read *")
+@temper.statement("permit role(participant) on Line moves [sign]")
+@temper.statement("permit role(editor) on Line moves [sign, take_out]")
+@temper.statement("permit role(admin) on Line moves [sign, take_out]")
+@temper.statement("permit anonymous on Line read [status, text]")
+@temper.statement("permit anonymous on Line moves [sign]")
+
+pub enum LineStatus { Shown, Out }
+
+@derive(temper.Entity)
+pub struct Line {
+    pub status: LineStatus,
+    pub text: String,
+    pub by: User,
+}
+
+@derive(temper.Transitions)
+impl Line {
+    @temper.action
+    pub fn sign(text: String, ctx: temper.Context) -> Line {
+        if text == "" || len(text) > 200 {
+            fail "A line has up to 200 characters."
+        }
+        Line { status: LineStatus.Shown, text: text, by: ctx.user() }
+    }
+
+    @temper.action
+    pub fn take_out(mut self) {
+        self.status = LineStatus.Out
+    }
+}

@@ -162,6 +162,9 @@ its name in the forge, `@temper.import(alias: "requests", automaton: "requests",
 can be named. The steward gives an app the forge's people as an `admin`, so the two lines for `propose` and `deploy`
 are all it takes.
 
+An app that people who are not signed in may open too says so with `permit anonymous` lines of its own:
+[public-apps.md](public-apps.md).
+
 ### What the node refuses, and what it only says
 
 Some things that read well do nothing in this language, and the node refuses a source that has one, with its line

@@ -5,6 +5,8 @@
 //                                screen, asks who this browser is, and looks for a newer one of itself
 //                                (`js/early.js`, `early.css`). A browser opens it from what it has kept
 //   assets/shell-<hash>.js       all of `js/main.js`, with the text of `bridge.js` in it
+//   public.html                  an app's page for people who are not signed in, which is all that they are sent
+//   assets/public-<hash>.js      `js/public.js`, for that page
 //   assets/sealing-<hash>.js     what seals a key (`system/sealing.mjs`), which is fetched when one is typed in
 //   assets/shell-<hash>.css      `page.css` and `shell.css`, with the fonts' own rules
 //   assets/<font>-<hash>.woff2   which are fetched as something is written in them
@@ -56,15 +58,15 @@ export async function buildShell(to) {
 
   const { outputFiles: [seals] } = await esbuild.build({ entryPoints: [join(root, "system/sealing.mjs")], write: false, bundle: true, format: "esm", minify: true, target: TARGET, legalComments: "none" });
   const sealing = asset("sealing.js", Buffer.from(seals.contents));
-  const { outputFiles: [bundle] } = await esbuild.build({
-    entryPoints: [join(from, "js/main.js")], outfile: join(to, "assets/shell.js"), write: false,
+  const bundled = async (name) => (await esbuild.build({
+    entryPoints: [join(from, `js/${name}.js`)], outfile: join(to, `assets/${name}.js`), write: false,
     // What `js/sealing.js` asks for when it is needed, in place of its source.
     plugins: [{ name: "sealing", setup: (build) => build.onResolve({ filter: /\/system\/sealing\.mjs$/ }, () => ({ path: `./${sealing}`, external: true })) }],
     bundle: true, format: "esm", minify: true, target: TARGET, legalComments: "none",
     define: { __BRIDGE__: JSON.stringify(bridge), __FONTS__: JSON.stringify(fonts), __CUT__: JSON.stringify(CUT) },
-  });
+  })).outputFiles[0].contents;
   const { outputFiles: [early] } = await esbuild.build({ entryPoints: [join(from, "js/early.js")], write: false, bundle: true, format: "iife", minify: true, target: TARGET, legalComments: "none" });
-  const js = asset("shell.js", Buffer.from(bundle.contents));
+  const js = asset("shell.js", Buffer.from(await bundled("main")));
 
   const theme = Object.entries(variables(compile(BUILT_IN[DEFAULT]))).map(([name, value]) => `${name}:${value}`).join(";");
   const first = faces("assets/").match(/@font-face[^}]+}/g).filter((rule) => FIRST_FONTS.some((name) => rule.includes(fonts[name]))).join("");
@@ -73,12 +75,15 @@ export async function buildShell(to) {
     preload: FIRST_FONTS.map((name) => `<link rel="preload" href="assets/${fonts[name]}" as="font" type="font/woff2" crossorigin>`).join("\n"),
     style: `:root{${theme}}${await small(first + read("early.css"), "css")}`,
     script: early.text.trim(),
+    public: `assets/${asset("public.js", Buffer.from(await bundled("public")))}`,
   };
   // A script that a browser fetches again for a page it had kept is the one that the page was made with, or none.
   fill.integrity = `sha256-${createHash("sha256").update(readFileSync(join(to, "assets", js))).digest("base64")}`;
-  const index = read("index.html").replace(/\{\{(\w+)\}\}/g, (all, name) => fill[name] ?? all);
+  const filled = (name) => read(name).replace(/\{\{(\w+)\}\}/g, (all, what) => fill[what] ?? all);
+  const index = filled("index.html");
   writeFileSync(join(to, "index.html"), index.replace("{{build}}", createHash("sha256").update(index).digest("hex").slice(0, 16)));
 
+  writeFileSync(join(to, "public.html"), filled("public.html"));
   writeFileSync(join(to, "bridge.js"), bridge);
   writeFileSync(join(to, "page.css"), page);
   copyFileSync(join(from, "molten-machine.mjs"), join(to, "molten-machine.mjs")); // the file that the link leads to

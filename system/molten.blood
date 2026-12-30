@@ -12,18 +12,18 @@
 @temper.statement("permit role(system) on Install moves [prepare, claim_for, add_owner, set_sign_in]")
 @temper.statement("permit role(system) on Install read *")
 @temper.statement("permit person on Install moves [claim]")
-@temper.statement("permit person on Install read [status]")
-@temper.statement("permit role(owner) on Install moves [add_owner, remove_owner, set_sign_in]")
-@temper.statement("permit role(owner) on Install read [status, owners, passkeys, proxies, direct]")
-@temper.statement("forbid agent on Install moves [add_owner, remove_owner, set_sign_in]")
+@temper.statement("permit person on Install read [status, public_apps]")
+@temper.statement("permit role(owner) on Install moves [add_owner, remove_owner, set_sign_in, set_public]")
+@temper.statement("permit role(owner) on Install read [status, owners, passkeys, proxies, direct, public_apps]")
+@temper.statement("forbid agent on Install moves [add_owner, remove_owner, set_sign_in, set_public]")
 @temper.statement("permit role(owner) on Forge moves [found]")
 @temper.statement("permit person on Forge moves [join]")
 @temper.statement("permit person on Forge moves [rename, leave, look] when is_member")
-@temper.statement("permit person on Forge moves [invite, revoke, set_role, remove, put_away, bring_back, set_theme, keep_theme, drop_theme, retitle, entitle] when is_admin")
+@temper.statement("permit person on Forge moves [invite, revoke, set_role, remove, put_away, bring_back, set_theme, keep_theme, drop_theme, retitle, entitle, set_public, open_app, close_app] when is_admin")
 @temper.statement("permit role(runner) on Forge moves [refer, tally, entitle]")
 @temper.statement("permit person on Forge moves [answer] when is_member")
 @temper.statement("permit role(runner) on Forge read [title, members, names, apps, wide, connection, prefers, titles]")
-@temper.statement("permit person on Forge read [status, title, members, names, apps, away, trouble, titles, requests, wide, connection, prefers, slots, wanted, used, theme, themes, looks] when is_member")
+@temper.statement("permit person on Forge read [status, title, members, names, apps, away, trouble, titles, requests, wide, connection, prefers, slots, wanted, used, theme, themes, looks, public_rule, public_apps, for_public] when is_member")
 @temper.statement("permit person on Forge read [invites] when is_admin")
 @temper.statement("permit person on Forge read [status] when was_member")
 // Whom an owner can let back in, or make an owner too: who there is on this server, and where. Nothing else of a forge.
@@ -32,8 +32,8 @@
 @temper.statement("permit person on Forge moves [trust, use_connection, fill, install] when is_admin")
 @temper.statement("permit person on Forge moves [prefer] when is_member")
 @temper.statement("permit role(steward) on Install read [owners]")
-@temper.statement("permit role(steward) on Forge moves [arrived, gone, installed, renewed]")
-@temper.statement("permit role(steward) on Forge read [members, apps, away, made, wanted, slots]")
+@temper.statement("permit role(steward) on Forge moves [arrived, gone, installed, renewed, asks_public]")
+@temper.statement("permit role(steward) on Forge read [members, apps, away, made, wanted, slots, for_public]")
 @temper.statement("permit person on AgentKey moves [make, make_wide]")
 @temper.statement("permit person on AgentKey moves [revoke] when is_owner")
 @temper.statement("permit person on AgentKey read * when is_owner")
@@ -129,6 +129,10 @@ pub struct Install {
     // Ask Tailscale itself who comes straight to this server at its Tailscale address.
     @temper.initial(false)
     pub direct: bool,
+    // Whether any app here may be open to people who are not signed in. The node reads it with each request of theirs, and
+    // each forge says which of its apps are (`Forge.public_apps`).
+    @temper.initial(false)
+    pub public_apps: bool,
 }
 
 @derive(temper.Transitions)
@@ -138,7 +142,7 @@ impl Install {
         if len(setup_code) < 16 {
             fail "A setup code has 16 characters or more."
         }
-        Install { status: InstallStatus.Unclaimed, setup_code: setup_code, owners: Set(), passkeys: true, proxies: Set(), direct: false }
+        Install { status: InstallStatus.Unclaimed, setup_code: setup_code, owners: Set(), passkeys: true, proxies: Set(), direct: false, public_apps: false }
     }
 
     @temper.action
@@ -198,6 +202,13 @@ impl Install {
         self.direct = direct
     }
 
+    // Let the forges here have apps that are open to people who are not signed in, or none of them. Turned off, every
+    // such app is closed to them at once, and turned on again it is as its forge has it.
+    @temper.action
+    pub fn set_public(mut self, on: bool) {
+        self.public_apps = on
+    }
+
     @temper.invariant("The setup code of a server that was claimed is gone.")
     pub fn claimed_has_no_code(self) -> bool {
         implies(self.status == InstallStatus.Claimed, self.setup_code == "")
@@ -217,6 +228,10 @@ pub struct Invite {
 }
 
 pub enum ForgeStatus { Open }
+
+// Which apps of a forge may be open to people who are not signed in: none, those that an admin said yes to, or any that
+// is made for them.
+pub enum PublicRule { off, approval, open }
 
 pub enum Mode { system, light, dark }
 
@@ -304,6 +319,17 @@ pub struct Forge {
     // The keys that people here asked for, for agents of their own that are to reach every app of the forge, and
     // which admin said yes to each. The key's own record is what counts: this is what the forge's screens show.
     pub keys: Map<temper.Id<AgentKey>, WideKey>,
+    // Whether apps here may be open to people who are not signed in, as its admins say.
+    @temper.initial(PublicRule.off)
+    pub public_rule: PublicRule,
+    // The apps that are open to them, which the node reads with each request of theirs. An app that is not here has
+    // nothing for anybody who is not signed in, whatever its own rules say.
+    @temper.initial([])
+    pub public_apps: Set<String>,
+    // The apps whose rules let `anonymous` do something, as the steward finds them. Only these are ever public, and one
+    // that is not waits for an admin.
+    @temper.initial([])
+    pub for_public: Set<String>,
 }
 
 @derive(temper.Transitions)
@@ -386,7 +412,61 @@ impl Forge {
             themes: Map(),
             looks: Map(),
             keys: Map(),
+            public_rule: PublicRule.off,
+            public_apps: Set(),
+            for_public: Set(),
         }
+    }
+
+    // An admin says which apps here may be open to people who are not signed in. With `off` those that are, are closed.
+    // With `open` every app that is made for them is open from now on.
+    @temper.action
+    pub fn set_public(mut self, rule: PublicRule) {
+        self.public_rule = rule
+        if rule == PublicRule.off {
+            self.public_apps = Set()
+        }
+        if rule == PublicRule.open {
+            self.public_apps = self.for_public.filter({ app => self.apps.contains(app) })
+        }
+    }
+
+    // The steward says whether an app's rules let `anonymous` do something. One that starts to is public at once where
+    // the forge asks for no yes. One that is public stays so with each new version, until its rules let them do nothing.
+    @temper.action
+    pub fn asks_public(mut self, app: String, asks: bool) {
+        if !self.apps.contains(app) && !self.away.contains(app) {
+            fail "This app is not in the forge."
+        }
+        let before = self.for_public.contains(app)
+        self.for_public = if asks { self.for_public.add(app) } else { self.for_public.exclude(Set(app)) }
+        if !asks {
+            self.public_apps = self.public_apps.exclude(Set(app))
+        }
+        if asks && !before && self.public_rule == PublicRule.open && self.apps.contains(app) {
+            self.public_apps = self.public_apps.add(app)
+        }
+    }
+
+    // An admin opens an app to people who are not signed in.
+    @temper.action
+    pub fn open_app(mut self, app: String) {
+        if self.public_rule == PublicRule.off {
+            fail "This forge has no public apps. Say first that it may."
+        }
+        if !self.apps.contains(app) || !self.for_public.contains(app) {
+            fail "Nothing in this app is for people who are not signed in."
+        }
+        self.public_apps = self.public_apps.add(app)
+    }
+
+    // An admin closes it to them. It stays closed until an admin opens it.
+    @temper.action
+    pub fn close_app(mut self, app: String) {
+        if !self.public_apps.contains(app) {
+            fail "This app is not public."
+        }
+        self.public_apps = self.public_apps.exclude(Set(app))
     }
 
     // Somebody asks that a key of theirs be good for every app of the forge. It is good for none until an admin
@@ -529,6 +609,8 @@ impl Forge {
         self.wide = self.wide.exclude(Set(app))
         self.titles = self.titles.remove(app)
         self.made = self.made.remove(app)
+        self.public_apps = self.public_apps.exclude(Set(app))
+        self.for_public = self.for_public.exclude(Set(app))
     }
 
     // An admin puts an app away. Its people have no role in it from then on, and it keeps its records.
@@ -540,6 +622,7 @@ impl Forge {
         self.apps = self.apps.exclude(Set(app))
         self.away = self.away.add(app)
         self.wide = self.wide.exclude(Set(app))
+        self.public_apps = self.public_apps.exclude(Set(app))
     }
 
     @temper.action
@@ -549,6 +632,14 @@ impl Forge {
         }
         self.away = self.away.exclude(Set(app))
         self.apps = self.apps.add(app)
+        if self.public_rule == PublicRule.open && self.for_public.contains(app) {
+            self.public_apps = self.public_apps.add(app)
+        }
+    }
+
+    @temper.invariant("An app is public only in a forge that has public apps, and only if something in it is for the public.")
+    pub fn public_on_purpose(self) -> bool {
+        self.public_apps.size() == 0 || self.public_rule != PublicRule.off && self.public_apps.all({ app => self.for_public.contains(app) })
     }
 
     @temper.action

@@ -1066,7 +1066,7 @@ function appTiles(forge) {
     const waits = state.badges.get(`${forge.id}/${app}`) ?? 0;
     // The whole tile opens the app: its Open link is stretched over it, and the other pages lie on top.
     return h("article", { class: "tile app card", "data-app": app },
-      h("h3", null, titled(forge, app), waits > 0 && h("span", { class: "count", "data-badge": waits, "aria-label": `${waits} waiting` }, String(waits))),
+      h("h3", null, titled(forge, app), waits > 0 && h("span", { class: "count", "data-badge": waits, "aria-label": `${waits} waiting` }, String(waits)), isPublic(forge, app) && h("span", { class: "badge warn", "data-public": true, title: "Anybody who has its address can open this app without signing in." }, "Public")),
       known?.coming && h("p", { class: "quiet" }, "On its way…"),
       h("div", { class: "pages" },
         main && h("a", { class: "button whole", href: at(forge, `/${app}`) }, "Open"),
@@ -1305,6 +1305,7 @@ function settingsScreen(forge) {
       h("section", null, h("h2", null, "Agents from outside"), h("div", { class: "manage-body" }, connect(forge))),
       reachOf(forge),
       ways.server(),
+      owning.open(),
       owning.section()),
     chatSlot(forge),
     toast(),
@@ -1349,6 +1350,34 @@ function appsOf(forge) {
       h("p", { class: "hint" }, "Nobody can open or use these. What is in them is kept, and is there again when you bring one back."),
       h("ul", null, gone.map((app) => h("li", { "data-away": app }, h("span", { class: "quiet" }, titled(forge, app)),
         h("button", { "aria-label": `Bring back ${titled(forge, app)}`, onclick: (e) => attempt(() => sys.move("Forge", forge.id, "bring_back", { app }), e.target) }, "Bring back"))))]);
+}
+
+/** The address of an app for people who are not signed in (`public.js`). */
+const publicLink = (forge, app) => `${location.origin}${location.pathname.replace(/[^/]*$/, "")}public.html#/${forge.id}/${app}`;
+/** Whether people who are not signed in may open an app now: its forge has it open, and the server lets it. */
+const isPublic = (forge, app) => state.install?.public_apps === true && (forge.fields.public_apps ?? []).includes(app);
+
+const PUBLIC_RULES = { off: "No public apps", approval: "Public once an admin approves", open: "Public without approval" };
+
+/** Which apps of the forge are open to people who are not signed in, and which would be. */
+function publicOf(forge) {
+  const { apps, public_rule: rule = "off", public_apps: open = [], for_public: made = [] } = forge.fields;
+  const allowed = state.install?.public_apps === true;
+  const listed = apps.filter((app) => made.includes(app));
+  const move = (name, app) => (e) => attempt(() => sys.move("Forge", forge.id, name, { app }), e.target);
+  return h("section", { "data-manage": "public", "data-keep": "public" }, h("h3", null, "Public apps"),
+    h("p", { class: "hint" }, "A public app opens for anybody who has its address, without signing in. They can do in it what its own rules give to people who are not signed in, and nothing else here."),
+    !allowed && h("p", { class: "quiet", "data-public-off": true }, "This server has public apps turned off, so none is open now. An owner of the server turns them on under Settings."),
+    h("label", null, "In this forge",
+      h("select", { "data-public-rule": true, onchange: (e) => attempt(() => sys.move("Forge", forge.id, "set_public", { rule: e.target.value })) },
+        Object.entries(PUBLIC_RULES).map(([value, title]) => h("option", { value, selected: value === rule }, title)))),
+    listed.length === 0 ? h("p", { class: "quiet" }, "No app here is made for people who are not signed in. Ask an agent to make one public.") : h("ul", null, listed.map((app) => h("li", { class: "stack", "data-public-app": app, "data-state": open.includes(app) ? "open" : "closed" },
+      h("div", { class: "row" },
+        h("span", { class: "grow" }, titled(forge, app)),
+        open.includes(app) ? h("span", { class: allowed ? "badge warn" : "badge" }, allowed ? "Public" : "Closed by the server") : h("span", { class: "badge ring" }, rule === "approval" ? "Waits for a yes" : "Not public"),
+        open.includes(app) ? h("button", { class: "plain", "aria-label": `Close ${titled(forge, app)} to the public`, onclick: move("close_app", app) }, "Close")
+          : rule !== "off" && h("button", { "aria-label": `Open ${titled(forge, app)} to the public`, onclick: move("open_app", app) }, "Make public")),
+      open.includes(app) && linkField(publicLink(forge, app))))));
 }
 
 /** The apps that a forge can have a copy of, and the copies that are on their way. */
@@ -1458,7 +1487,7 @@ function manageScreen(forge, r) {
     // What can be installed comes first: it is what an admin of a new forge is here for.
     apps: () => [
       h("div", { class: "manage-body" }, catalogOf(forge)),
-      h("div", { class: "manage-cols" }, h("div", { class: "manage-body" }, appsOf(forge)), h("div", { class: "manage-body" }, slotsOf(forge)))],
+      h("div", { class: "manage-cols" }, h("div", { class: "manage-body" }, appsOf(forge)), h("div", { class: "manage-body" }, publicOf(forge), slotsOf(forge)))],
     look: () => h("div", { class: "manage-cols" }, h("div", { class: "manage-body" }, forgeLook(forge)), h("div", { class: "manage-body" }, forgeName(forge))),
     secrets: () => h("div", { class: "manage-body" }, secrets(ui, forge)),
   };

@@ -187,7 +187,8 @@ export class Host {
 
   /**
    * What a page of `ctx.app` talks to: `{ call, onEvent, close }`. `ctx.forge()` is the record of the forge the app is
-   * in, which Molten's own automaton has none of. `ctx.hello()` says who is looking, and
+   * in, which Molten's own automaton has none of. `ctx.hello()` says who is looking, `ctx.guest` that it is
+   * nobody who is signed in, for whom there is no more than the app's own records, and
    * `ctx.extra` takes the calls that are about the frame itself.
    */
   serve(ctx) {
@@ -247,8 +248,17 @@ export class Host {
     ops.at = ({ at, replace }) => ctx.setAt?.(check("the place", AT, at), replace === true);
     // A count is a whole number that fits a badge, whatever the page sent.
     ops.badge = ({ count }) => ctx.badge?.(Math.max(0, Math.min(Math.floor(Number(count)) || 0, 999)));
-    // Model runs and going elsewhere are for a page that is shown in a forge.
-    if (ctx.forge) {
+    // Where somebody was in a page, for the page to pick up after a reload: kept for this tab alone.
+    ops.keep = ({ what }) => {
+      const text = JSON.stringify(what ?? null);
+      if (text.length > KEEP_MOST) throw { status: 400, code: "bad_input", why: "What a page keeps is 64 KB at most." };
+      try { sessionStorage.setItem(`molten.kept.${forge}/${app}/${ctx.page ?? ""}`, text); } catch { /* a tab that keeps nothing */ }
+    };
+    ops.kept = () => {
+      try { return JSON.parse(sessionStorage.getItem(`molten.kept.${forge}/${app}/${ctx.page ?? ""}`)); } catch { return null; }
+    };
+    // Model runs and going elsewhere are for a page that is shown in a forge, to somebody of it.
+    if (ctx.forge && !ctx.guest) {
       const mine = (r) => r.fields?.app === app && r.fields.forge === forge;
       /** A chat of this app in this forge, as the viewer may read it. */
       const chat = async (id) => {
@@ -463,15 +473,6 @@ export class Host {
           const heard = this.#arrivals.get(place) ?? this.#arrivals.set(place, new Set()).get(place);
           heard.add(hear);
           subs.set(sub, () => heard.delete(hear));
-        },
-        // Where somebody was in a page, for the page to pick up after a reload: kept for this tab alone.
-        keep: ({ what }) => {
-          const text = JSON.stringify(what ?? null);
-          if (text.length > KEEP_MOST) throw { status: 400, code: "bad_input", why: "What a page keeps is 64 KB at most." };
-          try { sessionStorage.setItem(`molten.kept.${forge}/${app}/${ctx.page ?? ""}`, text); } catch { /* a tab that keeps nothing */ }
-        },
-        kept: () => {
-          try { return JSON.parse(sessionStorage.getItem(`molten.kept.${forge}/${app}/${ctx.page ?? ""}`)); } catch { return null; }
         },
       });
     }

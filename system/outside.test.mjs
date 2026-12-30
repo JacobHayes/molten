@@ -2,7 +2,7 @@
 // two forges: Home, whose app calls addresses, and Cabin, whose app has a page and hears a hook.
 import assert from "node:assert/strict";
 import { createHmac, randomBytes } from "node:crypto";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -143,10 +143,14 @@ before(async () => {
   fine(await node(bo, "POST", `${OWN_AT_NODE}/AgentKey('bos')/App.make`, { name: "Laptop", forge: "home" }));
   const session = stack.token({ subject: "p-bo", audience: `${AUDIENCE}/session` });
   const key = fine(await ask(stack.url.gateway, null, "POST", "/auth/key", { key: "bos", tenant: "home", apps: [made.values().next().value], agent: "laptop" }, { Cookie: `temper_session=${session}`, Origin: stack.url.gateway, "Content-Type": "application/json" })).key;
-  const guest = fine(await ask(stack.url.gateway, null, "POST", "/apps/molten/auth/guest", {}, { Origin: stack.url.gateway, "Content-Type": "application/json" })).token;
+  // A guest is somebody whom a public app of Home let in without a sign-in.
+  fine(await node(stack.builderToken("home"), "POST", "/tenants/home/automatons", readFileSync(join(import.meta.dirname, "../e2e/fixtures/guestbook/guestbook.blood"), "utf8")));
+  fine(await move("Install", "main", "set_public", { on: true }));
+  fine(await move("Forge", "home", "set_public", { rule: "open" }));
+  const { token: guest } = await until("a token for a guest", async () => { const said = await ask(stack.url.gateway, null, "POST", `${atPages("home", "guestbook")}/auth/guest`, {}, { Origin: stack.url.gateway, "Content-Type": "application/json" }); return said.http === 200 && said; });
   assert.ok(key && guest);
   Object.assign(strangers, {
-    "nobody": null, "a guest": guest, "a person of another forge": stack.token({ subject: "p-bo", tenant: "home" }),
+    "nobody": null, "a guest of an app of another forge": guest, "a person of another forge": stack.token({ subject: "p-bo", tenant: "home" }),
     "a person of another forge, at Molten itself": bo, "a key for an agent of another forge": key,
     "an agent that builds in another forge": stack.builderToken("home"), "something that is no token": "x.y.z",
   });

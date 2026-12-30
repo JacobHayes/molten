@@ -7,6 +7,9 @@
 // reads that list on every request once the app has been given it (a grant of the kind `listed`). An app that an admin
 // put away (`Forge.away`) has the grant taken, so nobody has a role in it, and gets it again when it is brought back.
 //
+// It also says which apps have something for people who are not signed in, by their own rules (`Forge.for_public`).
+// Whether any of those is open to them is the forge's to say, and the server's (docs/public-apps.md).
+//
 // And it keeps the catalog: the apps that a forge can have a copy of its own of. A template is a folder of the
 // folder the steward is given, with an `app.json`:
 //
@@ -158,6 +161,7 @@ export async function startSteward({ node, token, templates: folder, kernel = ""
   }
 
   let running = null; // the names of what the node runs in each tenant, as it last said
+  let asking = new Set(); // `<forge>/<app>` of each whose rules let `anonymous` do something
 
   /** What the node said it runs, as the names in each tenant. */
   function names({ automatons }) {
@@ -177,6 +181,7 @@ export async function startSteward({ node, token, templates: folder, kernel = ""
         const news = said.at !== after;
         after = said.at;
         running = names(said);
+        asking = new Set(said.automatons.filter((a) => a.for_anonymous).map((a) => `${a.tenant}/${a.name}`));
         if (news) tidy();
         else if (Date.now() - asked < 1000) await sleep(1000);
         wait = 500;
@@ -233,7 +238,21 @@ export async function startSteward({ node, token, templates: folder, kernel = ""
       if (said.ok) log(`${app} of ${forge} was deleted at the node, and left the forge`);
       else whole = false;
     }
-    return (await people(forge)) && whole;
+    return (await people(forge)) && (await forPublic(forge, here)) && whole;
+  }
+
+  /** Say which apps of a forge have something for people who are not signed in. Whether the forge knows it now. */
+  async function forPublic(forge, here) {
+    const { apps, away, for_public: known } = forges.get(forge);
+    let whole = true;
+    for (const app of [...apps, ...away].filter((app) => here.has(app))) {
+      const asks = asking.has(`${forge}/${app}`);
+      if (asks === known.includes(app)) continue;
+      const said = await call("POST", `${one("Forge", forge)}/App.asks_public`, { app, asks });
+      if (said.ok) log(`${app} of ${forge} has ${asks ? "something" : "nothing"} for people who are not signed in`);
+      else whole = false;
+    }
+    return whole;
   }
 
   /** What a forge has in use is its people's, and what an admin put away is nobody's. Whether it is so now. */

@@ -172,6 +172,8 @@ export async function startStack({
       // The shell is served as `molten`, which is Molten's own automaton. The rules below call it that too.
       "--dynamic", "--sandbox-pages", "--ui-keep-secs", String(30 * 24 * 60 * 60), "--app", `molten=${SYSTEM_TENANT}/${SYSTEM}`, "--ui", `molten=${shell}`,
       "--sessions", "--own-role", "system",
+      // Somebody who is not signed in keeps the name they were given in a public app for as long as this, from each visit.
+      "--guest-ttl-secs", String(30 * 24 * 60 * 60),
       // Who is in a tenant: a forge is one, and its record has the tenant's name for its id.
       "--roles-from", "molten/Forge=members",
       "--agent-key", "molten/AgentKey=who,forge",
@@ -203,6 +205,8 @@ export async function startStack({
       "--outbound-allow", allow,
       // Nobody outside a forge is told of its apps, whatever an app's source says of itself.
       "--all-private",
+      // And somebody who is not signed in reaches the apps that their forge opened to them, while the server lets any be.
+      "--public-apps", `${SYSTEM_TENANT}/${SYSTEM}/Forge.public_apps,${SYSTEM_TENANT}/${SYSTEM}/Install/main.public_apps`,
       ...nodeFlags,
     ], {
       TEMPER_JWT_ES256_PUBLIC_KEY: readFileSync(pubkeyFile, "utf8").trim(),

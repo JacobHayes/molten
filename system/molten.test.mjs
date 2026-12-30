@@ -1,12 +1,12 @@
 // What the system automaton lets happen and what it refuses, asked of a real node.
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { startStack } from "../scripts/dev.mjs";
-import { atPages, OWN_AT_NODE, SYSTEM } from "./address.mjs";
+import { atNode, atPages, OWN_AT_NODE, SYSTEM } from "./address.mjs";
 
 let stack, dir, setupCode;
 const code = () => randomBytes(12).toString("hex");
@@ -648,6 +648,72 @@ test("an owner says how people sign in, and no agent of theirs does", async () =
   const { passkeys, proxies, direct, owners, setup_code } = (await read(ada, "Install", "main")).fields;
   assert.deepEqual({ passkeys, proxies, direct, owners, setup_code }, { ...input, owners: ["p-ada"], setup_code: undefined });
   assert.equal((await read(bob, "Install", "main")).fields.proxies, undefined);
+});
+
+test("somebody who is not signed in gets a token for an app that its forge has open on a server that allows it, and for nothing else", async () => {
+  const source = readFileSync(join(import.meta.dirname, "../e2e/fixtures/guestbook/guestbook.blood"), "utf8");
+  const build = async (path, body) => assert.equal((await fetch(`${stack.url.node}${path}`, { method: "POST", headers: { Authorization: `Bearer ${stack.builderToken("home")}`, "Idempotency-Key": code() }, body })).status, 200);
+  const named = (name, blood) => blood.replace('name: "guestbook"', `name: "${name}"`);
+  await build("/tenants/home/automatons", named("book", source));
+  await build("/tenants/home/automatons", named("inner", source.replace(/^.*permit anonymous.*\n/gm, "")));
+  for (const app of ["book", "inner"]) assert.equal((await move(steward(), "Forge", "home", "arrived", { app })).http, 200);
+
+  const guest = async (forge, app, previous) => {
+    const answer = await fetch(`${stack.url.gateway}${atPages(forge, app)}/auth/guest`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(previous ? { previous } : {}) });
+    return answer.status === 200 ? answer.json() : answer.status;
+  };
+  const lines = async (token, app = "book") => (await fetch(`${stack.url.node}${atNode("home", app)}/Line`, { headers: token ? { Authorization: `Bearer ${token}` } : {} })).status;
+  const closed = async (why) => { assert.equal(await guest("home", "book"), 404, why); assert.notEqual(await lines(), 200, why); };
+  const forge = async (name, input) => (await move(ada, "Forge", "home", name, input)).fields;
+
+  await closed("its own rules open no app");
+  await refused(move(ada, "Forge", "home", "asks_public", { app: "book", asks: true }), ada, "Forge", "home");
+  assert.equal((await move(steward(), "Forge", "home", "asks_public", { app: "book", asks: true })).http, 200);
+  await refused(move(ada, "Forge", "home", "open_app", { app: "book" }), ada, "Forge", "home");
+
+  // With an admin's yes, and only an admin's.
+  const agent = stack.token({ subject: "p-ada", tenant: "home", agent: "outside", agentKind: "builder" });
+  for (const who of [bob, agent]) await refused(move(who, "Forge", "home", "set_public", { rule: "open" }), ada, "Forge", "home");
+  assert.deepEqual((await forge("set_public", { rule: "approval" })).public_apps, []);
+  await refused(move(bob, "Forge", "home", "open_app", { app: "book" }), ada, "Forge", "home");
+  await refused(move(ada, "Forge", "home", "open_app", { app: "inner" }), ada, "Forge", "home");
+  assert.deepEqual((await forge("open_app", { app: "book" })).public_apps, ["book"]);
+  await closed("the server has them turned off");
+
+  for (const who of [bob, agent]) await refused(move(who, "Install", "main", "set_public", { on: true }), system(), "Install", "main");
+  assert.equal((await move(ada, "Install", "main", "set_public", { on: true })).http, 200);
+  const one = await guest("home", "book");
+  assert.equal(await lines(one.token), 200);
+  assert.equal(await lines(), 200, "and without a token too");
+  assert.equal((await guest("home", "book", one.token)).subject, one.subject, "a guest who comes back is the same one");
+  for (const [where, app] of [["home", "inner"], ["home", "nothing"], ["second", "book"], ["nowhere", "book"], ["", SYSTEM]]) assert.equal(await guest(where, app), 404, `${where}/${app}`);
+  assert.notEqual(await lines(one.token, "inner"), 200);
+  const made = await fetch(`${stack.url.node}${atNode("home", "book")}/Line('l1')/App.sign`, { method: "POST", headers: { Authorization: `Bearer ${one.token}`, "Idempotency-Key": code() }, body: JSON.stringify({ text: "Hello" }) });
+  assert.equal(made.status, 200);
+  assert.equal((await made.json()).fields.by, undefined, "a guest reads what the rules give to them");
+
+  // A new version stays open. One that has nothing for strangers any more is closed, and asks again if that changes.
+  await build(`${atNode("home", "book")}/evolve`, JSON.stringify({ base_version: 1, source: named("book", source.replace("> 200", "> 300")) }));
+  assert.equal(await lines(one.token), 200);
+  await move(steward(), "Forge", "home", "asks_public", { app: "book", asks: false });
+  await move(steward(), "Forge", "home", "asks_public", { app: "book", asks: true });
+  await closed("it went from private to public, which asks for a yes");
+  assert.notEqual(await lines(one.token), 200, "and a token from before is good for nothing");
+
+  // Without anybody's yes, where the forge says so. What an admin closed stays closed.
+  assert.deepEqual((await forge("set_public", { rule: "open" })).public_apps, ["book"]);
+  assert.equal(await lines(one.token), 200);
+  await forge("close_app", { app: "book" });
+  await move(steward(), "Forge", "home", "asks_public", { app: "book", asks: true });
+  await closed("an admin closed it");
+  await forge("open_app", { app: "book" });
+  assert.deepEqual((await forge("put_away", { app: "book" })).public_apps, []);
+  await closed("it was put away");
+  await forge("bring_back", { app: "book" });
+  assert.equal(await lines(one.token), 200);
+  await move(ada, "Install", "main", "set_public", { on: false });
+  await closed("the server turned them off");
+  assert.notEqual(await lines(one.token), 200);
 });
 
 test("owners are people who make others owners and remove them, and there is always one", async () => {

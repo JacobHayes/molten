@@ -144,6 +144,11 @@ app that needs one.
 The shell has no agent, no chat and no list of chores of its own. What it shows of a record is put on the
 screen as text.
 
+## For people who are not signed in
+
+`public.html` ([`js/public.js`](../shell/js/public.js)) shows one app's page to them, with the same frame and the same host as the
+shell, and nothing that is for a forge's people. [public-apps.md](public-apps.md) says when one opens.
+
 ## Slots
 
 A slot is a part of the screen that a forge hands to a page of one of its apps. `Forge.slots` says which.

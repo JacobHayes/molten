@@ -213,6 +213,9 @@ Others join by an invite link. A second device joins by a one-time link, a passk
 or its person's Tailscale login ([docs/signing-in.md](docs/signing-in.md)). An
 admin changes what the forge is called (`Forge.retitle`).
 
+Somebody who is not signed in opens an app only if its own rules have something for them, the forge has it
+open and the server allows public apps, which it does not until an owner says so ([docs/public-apps.md](docs/public-apps.md)).
+
 ### Using it
 
 One address, installable as a web app on a phone or a desktop. It opens on a home

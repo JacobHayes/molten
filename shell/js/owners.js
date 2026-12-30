@@ -47,6 +47,14 @@ export function owners({ h, attempt, state, me, render, getSys, linkTo, linkFiel
   }
 
   return {
+    /** Whether any app here may be open to people who are not signed in. */
+    open() {
+      if (!state.mayFound || !state.install) return null;
+      return h("section", { "data-settings": "public", "data-keep": "public" }, h("h2", null, "Public apps"), h("div", { class: "manage-body" }, h("section", { class: "wide" },
+        h("label", { class: "check" }, h("input", { type: "checkbox", name: "public_apps", checked: state.install.public_apps === true, onchange: (e) => attempt(() => getSys().move("Install", "main", "set_public", { on: e.target.checked })) }),
+          h("span", null, "Forges on this server may have public apps")),
+        h("p", { class: "hint" }, "Anybody who can reach this server then opens such an app without signing in. The admins of each forge say under Manage, Apps which of theirs are public, and none is until they do. Turn this off and every public app is closed at once."))));
+    },
     section() {
       if (!state.mayFound || !state.install) return null;
       const all = everyone();

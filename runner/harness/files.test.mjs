@@ -249,3 +249,11 @@ test("an agent that says it takes sound gets it, and only one whose adapter is k
   assert.equal(ofAgent("claude-code", { image: true }).pdf, 0);
   assert.ok(ofAgent("acp", can, { pdf: true }).pdf > 0);
 });
+
+test("the files that one question takes along come to less than the node sends on at once", async () => {
+  // Three of the largest there are: written as base64 they are 32 MB, which leaves the question itself no room.
+  const large = await Promise.all([1, 2, 3].map((n) => look(Buffer.concat([aPdf([`Page ${n}`]), Buffer.alloc(8 * 1024 * 1024 - 4096)]), { name: `${n}.pdf`, type: "application/pdf", ref: `attachment/${n}` })));
+  const parts = partsOf("Sum it up", large, { pdf: 32 * 1024 * 1024 });
+  assert.equal(parts.filter((part) => part.type === "pdf").length, 2);
+  assert.ok(JSON.stringify(parts).length < 28 * 1024 * 1024);
+});

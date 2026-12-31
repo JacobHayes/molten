@@ -48,6 +48,12 @@ export function followSignIns({ molten, keys, openai = {}, port = 1455, signal, 
   const begun = new Map(); // connection id -> { pending, account, timer }
   const held = new Map(); // connection id -> its account as it is now, which the record may be behind
   const turns = new Map(); // connection id -> the end of what is done with its tokens, one thing at a time
+  const unkept = new Map(); // connection id -> what a renewal gave that the vault did not take yet
+  const inTurn = (id, work) => {
+    const turn = (turns.get(id) ?? Promise.resolve()).catch(() => {}).then(work);
+    turns.set(id, turn);
+    return turn;
+  };
   const move = (id, name, input) => molten("POST", `Connection('${encodeURIComponent(id)}')/App.${name}`, input);
   /** Put the tokens in the vault: first the one that there is no other way to have again. */
   async function put(id, { accessToken, refreshToken }) {
@@ -112,10 +118,14 @@ export function followSignIns({ molten, keys, openai = {}, port = 1455, signal, 
     over(id);
     try {
       const credentials = await chatgpt.finishSignIn({ pending: one.pending, callback, credentials: one.account, endpoints });
-      await put(id, credentials);
-      const account = accountOf(credentials);
-      await move(id, "signed_in", { account: JSON.stringify(account) });
-      held.set(id, account);
+      // A renewal of what it was signed in with before may be under way, and what that gives is not to go over this.
+      await inTurn(id, async () => {
+        await put(id, credentials);
+        unkept.delete(id);
+        const account = accountOf(credentials);
+        held.set(id, account);
+        await move(id, "signed_in", { account: JSON.stringify(account) });
+      });
       return "";
     } catch (error) {
       log(`connection ${id}: nobody was signed in: ${error.message}`);
@@ -130,7 +140,7 @@ export function followSignIns({ molten, keys, openai = {}, port = 1455, signal, 
   /** A connection is new here or has changed. */
   function heard(row) {
     const { status, signing } = row.fields;
-    if (status !== "Live") { over(row.id); held.delete(row.id); return; }
+    if (status !== "Live") { over(row.id); held.delete(row.id); unkept.delete(row.id); return; }
     if (!signsIn(row) || !["asked", "open", "answered"].includes(signing)) return;
     if (signing === "open" && begun.has(row.id)) return;
     const key = `${row.id}/${row.position}`;
@@ -149,14 +159,25 @@ export function followSignIns({ molten, keys, openai = {}, port = 1455, signal, 
 
   // ---- Using what was signed in
 
-  /** Keep what came of a renewal. Until the node has it the sign-in is lost with this process, so a node that is away is asked again. */
+  /**
+   * Keep what came of a renewal. It spent the token before it, so until the vault has it there is no other way to go on: a
+   * node that is away is asked again, and the next use begins with it. Throws while the vault does not have it.
+   */
   async function keep(id, credentials) {
+    unkept.set(id, credentials);
     for (let wait = 200; ; wait *= 4) {
       try {
-        await put(id, credentials);
+        if (unkept.has(id)) await put(id, credentials);
+        unkept.delete(id);
         return await move(id, "keep", { account: JSON.stringify(accountOf(credentials)) });
       } catch (error) {
-        if (wait > 4000) return log(`connection ${id}: its renewed sign-in was not kept: ${error.message}`);
+        if (error.removed) unkept.delete(id);
+        if (error.removed || wait > 4000) {
+          log(`connection ${id}: its renewed sign-in was not kept: ${error.message}`);
+          // The record only says how long it lasts. One that is behind has it renewed once more after a restart.
+          if (error.removed || unkept.has(id)) throw new Error(`what its sign-in was renewed with was not kept: ${error.message}`);
+          return;
+        }
         await new Promise((done) => setTimeout(done, wait));
       }
     }
@@ -167,7 +188,8 @@ export function followSignIns({ molten, keys, openai = {}, port = 1455, signal, 
    * token before it, so two of one connection never go at once, and what comes of it is kept at the node.
    */
   function ready(row, opened) {
-    const turn = (turns.get(row.id) ?? Promise.resolve()).catch(() => {}).then(async () => {
+    return inTurn(row.id, async () => {
+      if (unkept.has(row.id)) await keep(row.id, unkept.get(row.id));
       let account = holds(row);
       const fetch = keys.within(row.fields.forge);
       if (!account) throw new Error("nobody is signed in to it, and its owner does that in Settings");
@@ -188,8 +210,6 @@ export function followSignIns({ molten, keys, openai = {}, port = 1455, signal, 
       }
       return { ...opened, ...(baseUrl ? { baseUrl } : {}), fetch, endpoints, secret: JSON.stringify({ ...account, accessToken: named(keyOf(row.id)) }), account: account.email ?? "" };
     });
-    turns.set(row.id, turn);
-    return turn;
   }
 
   return { heard, ready };

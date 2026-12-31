@@ -879,13 +879,21 @@ export async function startRunner({ gateway, node, mcp, port, tokens, harness, t
     return { ...opened, model: model || undefined };
   }
 
+  /** Delete the keys of a connection that was removed. Nobody asks for it again, so a node that is away is asked until it did. */
+  async function forget(id) {
+    for (let wait = 500; !stopping.signal.aborted; wait = Math.min(wait * 2, 15_000)) {
+      try { return await keys.forget(id); } catch (error) { log(`connection ${id}: its keys are not deleted yet: ${error.message}`); }
+      await sleep(wait);
+    }
+  }
+
   const checking = new Set();
   function check(rows) {
     connections ??= new Map();
     for (const row of rows) {
       connections.set(row.id, row);
       signIns.heard(row);
-      if (row.fields.status !== "Live") keys.forget(row.id).catch((error) => log(`connection ${row.id}: its keys were not deleted: ${error.message}`));
+      if (row.fields.status !== "Live") forget(row.id);
       if (row.fields.status !== "Live" || row.fields.checked !== "" || (row.fields.signing ?? "settled") !== "settled" || checking.has(row.id)) continue;
       checking.add(row.id);
       (async () => {

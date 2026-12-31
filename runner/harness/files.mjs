@@ -11,8 +11,9 @@ import { officeOf, pdfOf, richText, unzip } from "./extract.mjs";
 /** The most characters of one file, and of all of a prompt's files, that are written into the prompt. The rest is read with the tool. */
 const TEXT_EACH = 32_000;
 const TEXT_ALL = 96_000;
-/** The most bytes of files that go into one prompt as they are. Whatever is over that is read with the tool. */
-const SHOWN_ALL = 24 * 1024 * 1024;
+/** The most bytes of files that go into one prompt as they are. Whatever is over that is read with the tool. They go as
+ *  base64, a third longer, and the node sends on 32 MB with the rest of the question and what tools gave (`runner/keys.mjs`). */
+const SHOWN_ALL = 20 * 1024 * 1024;
 /** The most bytes of a picture for a model behind a wire API that says no other: 5 MB once it is written as base64. */
 export const PICTURE_MOST = 3_932_160;
 /** The most files in a zip that its list names. */

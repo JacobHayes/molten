@@ -115,7 +115,9 @@ export default {
   // Optional: whether this provider is the one for a connection that names none.
   handles: (connection) => false,
   async decide({ connection, state, questions, model, signal, chat }) {
-    // connection: { kind, baseUrl, model, secret, ... } as the harness takes it
+    // connection: { kind, baseUrl, model, secret, fetch, ... } as the harness takes it. `secret` only names the key
+    //   (`Authorization: Bearer ${connection.secret}`), and `connection.fetch` has it written in, for the address
+    //   of the connection alone. With any other `fetch` the provider gets the name.
     // questions: checked, each { type, ask, options | levels }
     // chat(system, prompt): the connection's own chat model, answering in text, if that helps
     return {

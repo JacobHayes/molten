@@ -9,7 +9,7 @@
 // shown as text.
 import { connectionFor } from "./host.js";
 import { PROVIDERS } from "./providers.js";
-import { sealedFor } from "../../system/keys.mjs";
+import { pinOf, sealedFor } from "../../system/keys.mjs";
 import { seal } from "./sealing.js";
 
 const LABELS = { api: "It speaks", baseUrl: "Address", model: "Model", maxTokens: "Most tokens of an answer", maxTurns: "Most requests in a run", decide: "Questions from apps are answered by", decideModel: "Model for questions from apps" };
@@ -112,13 +112,14 @@ function byKey(ui, forge, kind, service) {
     h("option", { value: "custom", selected: custom }, "Another, by its address")));
   if (!picked && !custom) return provider;
   return [provider, form(async (said, el) => {
-    // The key is read from the field and nowhere else, and the field is empty from then on, whatever comes next.
-    const key = el.elements.secret?.value ?? "";
-    if (el.elements.secret) el.elements.secret.value = "";
     const settings = {};
     for (const f of kind.fields) if ((said[f.name] ?? "").trim() !== "") settings[f.name] = valueOf(f.name, said[f.name]);
     // The key is good for this address alone.
     if (picked) settings.baseUrl ??= picked.baseUrl;
+    pinOf(settings.baseUrl);
+    // The key is read from the field and nowhere else, and the field is empty from then on, whatever comes next.
+    const key = el.elements.secret?.value ?? "";
+    if (el.elements.secret) el.elements.secret.value = "";
     const id = ui.sys.newId();
     const sealed = key === "" ? "" : await seal(service.fields.sealing_key, key, sealedFor(id, settings.baseUrl));
     await ui.sys.move("Connection", id, "add", { forge: forge.id, title: said.title.trim(), settings: JSON.stringify(settings), sealed });

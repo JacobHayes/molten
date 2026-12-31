@@ -175,6 +175,15 @@ try {
     await byKey.getByLabel("Address").waitFor();
     await fits(ada);
     await shot(ada, "key-custom");
+    // An address that is none is said to be, before the key is read or anything is made.
+    const had = await ada.locator("[data-connection]").count();
+    await byKey.locator("[name=secret]").fill("sk-typed");
+    await byKey.getByLabel("What to call it").fill("Mine");
+    await byKey.getByLabel("Address").fill("localhost:11434/v1");
+    await byKey.getByRole("button", { name: "Connect" }).tap();
+    await ada.getByRole("alert").waitFor();
+    assert.equal(await byKey.locator("[name=secret]").inputValue(), "sk-typed", "the key is there still");
+    assert.equal(await ada.locator("[data-connection]").count(), had);
 
     // ---- From the home screen to an app of one's own
     await open(ada);

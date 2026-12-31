@@ -7,8 +7,9 @@ import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { SYSTEM, startStack } from "../scripts/dev.mjs";
 import { atNode } from "../system/address.mjs";
+import { keyOf, renewalOf } from "../system/keys.mjs";
 import { fakeOpenAI } from "./harness/fake-openai.mjs";
-import { callbackOf } from "./signins.mjs";
+import { callbackOf, followSignIns } from "./signins.mjs";
 
 let stack, dir, provider;
 const code = () => randomBytes(12).toString("hex");
@@ -118,4 +119,26 @@ test("what is copied from a browser's address line is read however much of it ca
   for (const said of ["http://127.0.0.1:1455/auth/callback?code=c&state=s", "127.0.0.1:1455/auth/callback?code=c&state=s", " ?code=c&state=s "]) assert.equal(new URL(callbackOf(said)).searchParams.get("code"), "c");
   assert.equal(new URL(callbackOf("http://127.0.0.1:1455/auth/callback?error=access_denied&state=s")).searchParams.get("error"), "access_denied");
   for (const said of ["", "127.0.0.1", "https://auth.openai.com/authorize?client_id=x&state=s", "code=c state=s"]) assert.equal(callbackOf(said), null);
+});
+
+test("a renewal that the vault does not take is not lost, and a node that is away does not end the sign-in", async () => {
+  const openai = await fakeOpenAI();
+  const vault = new Map([[renewalOf("c9"), "refresh-0"], [keyOf("c9"), "access-0"]]);
+  let takes = false, answers = false;
+  const keys = {
+    within: () => async (url, { body, ...rest }) => { if (!answers) throw new Error("the node is away"); return fetch(url, { ...rest, body: body.replace(/\{\{(\w+)\}\}/g, (_, name) => vault.get(name)) }); },
+    put: async (handle, secret) => { if (!takes) throw new Error("the vault takes nothing"); vault.set(handle, secret); },
+  };
+  const { ready } = followSignIns({ molten: async () => ({}), keys, openai: { endpoints: openai.endpoints, baseUrl: openai.url }, signal: new AbortController().signal, log: () => {} });
+  const row = { id: "c9", fields: { forge: "home", account: JSON.stringify({ clientId: "oaiapp_1", email: "p@example.com", expiresAt: 0, scopes: [] }) } };
+  try {
+    await assert.rejects(ready(row, {}), (error) => !/ended/.test(error.message));
+    answers = true;
+    await assert.rejects(ready(row, {}));
+    assert.deepEqual([...vault.values()], ["refresh-0", "access-0"]);
+    takes = true;
+    assert.equal((await ready(row, {})).account, "p@example.com");
+    assert.deepEqual([...vault.values()], ["refresh-1", "access-1"]);
+    assert.equal(openai.seen.tokenForms.length, 1, "it was renewed once, since a renewal spends what it was renewed with");
+  } finally { await openai.close(); }
 });

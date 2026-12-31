@@ -10,7 +10,7 @@ import { after, before, beforeEach, test } from "node:test";
 import { root } from "../cli/install.mjs";
 import { SYSTEM, startStack } from "../scripts/dev.mjs";
 import { atNode } from "../system/address.mjs";
-import { keyOf, renewalOf, sealedFor } from "../system/keys.mjs";
+import { keyOf, pinOf, renewalOf, sealedFor } from "../system/keys.mjs";
 import { seal } from "../system/sealing.mjs";
 import { keeper, named } from "./keys.mjs";
 
@@ -136,9 +136,27 @@ test("a key that the runner puts in itself goes over the one before it, and is w
   assert.deepEqual(await vault(), []);
 });
 
-test("a key that something else put in for a connection goes with the connection too", async () => {
-  assert.equal((await ask("POST", "Connection('c10')/App.add", { forge: "home", title: "c10", settings: JSON.stringify({ api: "openai-completions", baseUrl: `${at}/v1`, model: "m-1" }), sealed: "" })).http, 200);
-  await keys.put(keyOf("c10"), KEY, at);
+test("a connection that is removed leaves no key, whoever put it there and whenever", async () => {
+  // Another program puts one there that the runner did not hear of: `keys` is not the runner's own keeper.
+  await connect("c10", `${at}/v1`);
+  for (const handle of [keyOf("c10"), renewalOf("c10")]) await keys.put(handle, "moved here", at);
   await ask("POST", "Connection('c10')/App.remove");
-  await until("the key going too", async () => (await vault()).length === 0);
+  await until("both keys going", async () => (await vault()).length === 0);
+  // One that is on its way there while its connection goes.
+  const coming = keys.put(keyOf("c11"), "late", at);
+  await new Promise((done) => setImmediate(done));
+  await Promise.all([coming, keys.forget("c11")]);
+  assert.deepEqual(await vault(), []);
+  await assert.rejects(keys.put(renewalOf("c11"), "later", at));
+  await assert.rejects(keys.take("c11", "sealed", at));
+  assert.deepEqual(await vault(), []);
+});
+
+test("what cannot be sent says so before it is, and a node that is away is no refusal of the provider's", async () => {
+  await assert.rejects(keys.within("home")(`${at}/v1`, { method: "POST", body: "x".repeat(32 * 1024 * 1024 + 1) }), /MB/);
+  assert.deepEqual(heard, []);
+  const away = await keeper({ node: "http://127.0.0.1:9", token: () => "t" }).within("home")(`${at}/v1`).then(() => null, (error) => error);
+  assert.equal(away.code, undefined);
+  for (const bad of ["localhost:11434/v1", "api.example.com/v1", ""]) assert.throws(() => pinOf(bad));
+  assert.equal(pinOf("https://API.example.com:443/v1"), "https://api.example.com");
 });

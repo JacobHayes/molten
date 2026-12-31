@@ -9,7 +9,13 @@ export const keyOf = (id) => `connection_${/^[A-Za-z0-9]{1,64}$/.test(id) ? id :
 export const renewalOf = (id) => `${keyOf(id)}_renewal`;
 
 /** The only place that the key for an address may be sent to: `https://api.example.com`. Throws if it is no address. */
-export const pinOf = (address) => new URL(address).origin;
+export function pinOf(address) {
+  let url = null;
+  try { url = new URL(address); } catch { /* said below */ }
+  // `localhost:11434/v1` reads as an address too, of a scheme called `localhost`.
+  if (!["https:", "http:"].includes(url?.protocol)) throw new Error("the provider's address is not a whole address, which starts with https://");
+  return url.origin;
+}
 
 /** What the key of a new connection is sealed for, so that it opens for nothing else. */
 export const sealedFor = (id, address) => `${SYSTEM_TENANT}/${SYSTEM}/${keyOf(id)}#1 for ${pinOf(address)}`;

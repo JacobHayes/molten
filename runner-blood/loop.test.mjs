@@ -90,10 +90,10 @@ test("a run without a connection is taken up and ended with why", async () => {
   const said = await over(ada, await ask(ada, "Hello?"));
   assert.equal(said.status, "Failed");
   assert.notEqual(said.reply, "");
-  await move(ada, "Connection", "ka", "add", { forge: "home", title: "Ours", settings: JSON.stringify({ api: "openai-completions", baseUrl: provider.url, model: "m-1" }), sealed: "" });
+  await move(ada, "Connection", "k-a", "add", { forge: "home", title: "Ours", settings: JSON.stringify({ api: "openai-completions", baseUrl: provider.url, model: "m-1" }), sealed: "" });
   const own = stack.token({ subject: "r", roles: ["runner"], ttl: 600 });
-  await keeper({ node: stack.url.node, token: () => own }).put(keyOf("ka"), "sk-ours", provider.url);
-  await move({ own }, "Connection", "ka", "keyed");
+  await keeper({ node: stack.url.node, token: () => own }).put(keyOf("k-a"), "sk-ours", provider.url);
+  await move({ own }, "Connection", "k-a", "keyed");
 });
 
 test("what a model writes shows in the run while it writes, and is its answer at the end", async () => {
@@ -101,7 +101,7 @@ test("what a model writes shows in the run while it writes, and is its answer at
   const id = await ask(ada, "Count");
   await until("the first words in the run", async () => { const now = await read(ada, "Run", id); return now.status === "Running" && now.reply.startsWith("One."); });
   const said = await over(ada, id);
-  assert.deepEqual([said.status, said.reply, said.connection, said.model, said.tokens_in, said.tokens_out], ["Done", "One. Two. Three. Four.", "ka", "m-1", 11, 2]);
+  assert.deepEqual([said.status, said.reply, said.connection, said.model, said.tokens_in, said.tokens_out], ["Done", "One. Two. Three. Four.", "k-a", "m-1", 11, 2]);
   assert.equal(authorized, "Bearer sk-ours", "the key goes to the provider, by way of the node");
   assert.ok((await until("the tally", async () => (await read(ada, "Forge", "home")).used.chores)) >= 13);
 });
@@ -119,8 +119,8 @@ test("a tool call acts as whoever asked, is a step of the run, and is held to th
   const chores = await call(ada, "GET", "Chore?$top=50", undefined, "chores");
   assert.ok(chores.rows.some((row) => row.fields.title === "Dishes"));
   assert.equal((await over(ada, await ask(ada, "elsewhere"))).steps.at(-1).outcome, "refused");
-  await move(ada, "Connection", "ka", "lend", { lent: true });
-  await move(ada, "Forge", "home", "use_connection", { connection: "ka" });
+  await move(ada, "Connection", "k-a", "lend", { lent: true });
+  await move(ada, "Forge", "home", "use_connection", { connection: "k-a" });
   assert.equal((await over(bob, await ask(bob, "Windows"))).steps.at(-1).outcome, "refused", "a viewer's agent adds nothing");
 });
 

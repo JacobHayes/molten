@@ -38,7 +38,7 @@ const providers = new Map();
 
 /**
  * Add a provider, or put another in the place of one that is there. `decide` gets the connection as the harness
- * takes it (its secret included), the state and the questions as they were checked, the model that was asked for
+ * takes it (`secret` names its key, which `connection.fetch` has written in), the state and the questions as they were checked, the model that was asked for
  * if any, and `chat(system, prompt)`, which has the connection's own chat model answer in text. It gives
  * `{ answers, model, usage }` and throws when the whole call fails: with `status: 429` on the error (and
  * `retryAfter`, in seconds, if it knows) when it was asked too often, and it is then asked once more. `handles(connection)` says whether this

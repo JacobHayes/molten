@@ -97,6 +97,14 @@ test("aborting cancels the prompt", async () => {
   assert.deepEqual(events.at(-1), { type: "stop", stopReason: "cancelled" });
 });
 
+test("an agent that is stopped while it starts is ended", { timeout: 20_000 }, async () => {
+  const stop = new AbortController();
+  setImmediate(() => stop.abort());
+  const { result, events } = await run({ hang: true }, { signal: stop.signal });
+  assert.equal(result.stopReason, "cancelled");
+  assert.deepEqual(events.at(-1), { type: "stop", stopReason: "cancelled" });
+});
+
 test("an agent that is not signed in gives an error that says so, and does not throw", async () => {
   const { result } = await run({ signedOut: true });
   assert.equal(result.stopReason, "error");

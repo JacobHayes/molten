@@ -153,7 +153,7 @@ function reasonOf(error, profile) {
  * owner says of files (`takes.mjs`), and `opensFiles` is true for an agent that has tools of its own to open one with.
  * `agents.mjs` holds them.
  */
-async function open(profile, { system = "", mcpUrl, model, cwd: given, onEvent = () => {}, permit = () => false }) {
+async function open(profile, { system = "", mcpUrl, model, cwd: given, signal, onEvent = () => {}, permit = () => false }) {
   const cwd = given ?? mkdtempSync(join(tmpdir(), "molten-acp-"));
   const made = profile.prepare?.({ system, cwd }) ?? {};
   let agent;
@@ -164,6 +164,8 @@ async function open(profile, { system = "", mcpUrl, model, cwd: given, onEvent =
     made.cleanup?.();
     if (!given) rmSync(cwd, { recursive: true, force: true });
   };
+  // Whoever stops it while it starts does not wait for it: what it was asked fails, and it is ended.
+  signal?.addEventListener("abort", close, { once: true });
   try {
     agent = connect({
       command: profile.command,
@@ -207,6 +209,8 @@ async function open(profile, { system = "", mcpUrl, model, cwd: given, onEvent =
   } catch (error) {
     close();
     throw Object.assign(new Error(reasonOf(error, profile)), { code: error.code });
+  } finally {
+    signal?.removeEventListener("abort", close);
   }
 }
 
@@ -248,7 +252,7 @@ export async function runAcp(profile, turn, without = []) {
   let opened;
   try {
     opened = await open(profile, {
-      system, mcpUrl, model, cwd, onEvent: emit,
+      system, mcpUrl, model, cwd, signal, onEvent: emit,
       permit: (call) => {
         const ok = profile.allowTool(call) === true;
         if (!ok) denied.push(call.title || call.kind || "a tool");
@@ -256,9 +260,14 @@ export async function runAcp(profile, turn, without = []) {
       },
     });
   } catch (error) {
+    if (signal?.aborted) return end("cancelled");
     return end("error", error.message, error.code);
   }
   const { agent, session, init, promptPrefix, close } = opened;
+  if (signal?.aborted) {
+    close();
+    return end("cancelled");
+  }
   let sent = [];
   const cancel = () => {
     agent.notify("session/cancel", { sessionId: session.sessionId });

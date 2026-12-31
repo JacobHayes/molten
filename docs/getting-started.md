@@ -6,8 +6,8 @@ screen. The rest of the docs say how the parts work; this one is for using it.
 
 ## 1. Start it
 
-You need a Linux machine (glibc 2.28 or newer, as Debian 10, Ubuntu 20.04 and RHEL 8 have) or a Mac with Apple
-silicon and macOS 15, and nothing else on it.
+You need a Linux machine (glibc 2.28 or newer, as Debian 10, Ubuntu 20.04 and RHEL 8 have, so not Alpine; on x64 a
+processor with AVX2, as most since 2013 have) or a Mac with Apple silicon and macOS 15 or newer, and nothing else on it.
 
 ```sh
 curl -fsSL https://github.com/JacobHayes/molten/releases/latest/download/install.sh | sh
@@ -36,7 +36,7 @@ signed in. Everything it keeps is under `~/.local/share/molten` (or `$MOLTEN_DAT
 | `molten doctor` | something is wrong: it looks at the ports, the data, the kernel, each process, the logs and the disk, and says what to do |
 | `molten logs`, `molten logs runner -f` | what the processes said |
 | `molten backup <folder>` | a copy of the records and keys, taken while people use it. `molten serve --data <folder>` runs from one |
-| `molten rehearse` | before an upgrade: the new version on a copy of your records, and what it refuses ([how](../README.md#running-it-for-good)) |
+| `molten rehearse` | before an upgrade: the new version on a copy of your records, and what it refuses ([how](running.md#upgrading)) |
 | `molten owner-link` | a way in for an owner (below) |
 | `molten sign-in` | how people sign in besides with a link: passkeys, and Tailscale ([signing-in.md](signing-in.md)) |
 | `molten token --forge <id>` | an hour's token for an agent of your own that builds apps in that forge. Without `--forge` it lists the forges |
@@ -54,7 +54,7 @@ It finds the Molten that runs by itself, so none of them needs the data folder o
 | `the last start on … was killed` | Its processes went on without it. The message has the `kill` line that ends them. Then start again |
 | nothing about an owner link | Somebody has used it already. It is printed at each start until then. `molten owner-link` prints one for an owner |
 
-Somebody who wants to change Molten itself runs it from a checkout instead: [the README](../README.md#working-on-it)
+Somebody who wants to change Molten itself runs it from a checkout instead: [developing.md](developing.md)
 says how. There the command is `node bin/molten`.
 
 ## 2. Become the owner
@@ -150,7 +150,7 @@ Everything else was tried over plain `http` on a network address and works, the 
 
 So for anything that lasts, put it behind something that ends TLS (a reverse proxy, or a tunnel such as Tailscale
 Serve) and give `MOLTEN_URL` the `https://` address. [`deploy/molten.service`](../deploy/molten.service) keeps it
-running as a systemd user unit; the README says what the proxy has to pass on. A key that you type is
+running as a systemd user unit; [running.md](running.md#as-a-service-behind-a-proxy) says what the proxy has to pass on. A key that you type is
 sealed in the browser either way, but over plain `http` somebody on your network could change the page that seals it.
 
 Over `https`, "Add to Home Screen" in the phone's browser menu makes Molten an app of its own.
@@ -277,4 +277,4 @@ home network alone hears nothing from the internet, until a proxy or a tunnel le
 - [building-apps.md](building-apps.md): what an app is made of, for writing or reading one.
 - [shell.md](shell.md): what fills the bar, the inbox and the home screen, and how an admin changes it.
 - [themes.md](themes.md): the look, and writing your own.
-- The README's "An agent of your own": a key for an agent that runs somewhere else and works here over MCP.
+- [how-it-works.md](how-it-works.md#the-agent), "An agent of your own": a key for an agent that runs somewhere else and works here over MCP.

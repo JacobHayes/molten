@@ -46,6 +46,12 @@ description = "A page for the owner on what is new and how to try it, with pictu
 depends = ["setup"]
 run = "node e2e/page.mjs"
 
+[tasks.film]
+description = "The highlights clip of the README, filmed with a real agent, into .molten/film/. Takes an agent program that is signed in, and about ten minutes"
+depends = ["setup"]
+tools = { "conda:ffmpeg" = "9.1.0" }
+run = "node e2e/highlights.mjs .molten/film"
+
 [tasks.binary]
 description = "The `molten` binary for this machine, into .molten/bin/molten"
 depends = ["setup"]

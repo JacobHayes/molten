@@ -11,7 +11,7 @@ other ready-made apps work without one.
 
 [![Robin asks the agent for a trip budget, it builds the app, Sam adds an expense on a phone and Robin's screen follows, then Robin asks for a bar chart and it appears on both screens.](https://github.com/JacobHayes/molten/releases/download/media/molten-highlights.gif)](https://github.com/JacobHayes/molten/releases/download/media/molten-highlights.mp4)
 
-*Sped up: building the app took about two minutes, the change a little over one.
+*Sped up: building the app took about three minutes, the change under two.
 A [one-minute video](https://github.com/JacobHayes/molten/releases/download/media/molten-highlights.mp4) (MP4, a
 download) also shows the home screen, search, a command on a machine, and themes.*
 

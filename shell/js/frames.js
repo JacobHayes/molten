@@ -3,7 +3,8 @@
 // The shell reads the page from the gateway with the viewer's token for that app, so a private app's page is there
 // for the people of its forge alone, and puts it in a frame that is sandboxed without `allow-same-origin`. Such a
 // page has an origin of its own: it cannot read the shell's memory, storage or cookies, cannot reach the gateway
-// with anyone's sign-in, and cannot move the window it sits in. All it can do is send messages up. The shell
+// with anyone's sign-in, and cannot move the window it sits in. It can load from the internet and send there, as any
+// page can: no policy holds it back. To Molten, all it can do is send messages up. The shell
 // answers a message only from a window it made itself, for the app it made that window for, and only with the
 // pass it gave that window's first page when it came in. A page that the frame went on to afterwards has the
 // window but not the pass. A frame that loads a second time is therefore taken away and the app's page is put up

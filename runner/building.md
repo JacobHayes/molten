@@ -76,7 +76,8 @@ Building or changing an app:
 
 Writing a page:
 
-- A page is one HTML file with its styles and scripts in it, shown in a sandboxed frame. It has no network and no storage, only the bridge.
+- A page is one HTML file with its styles and scripts in it, shown in a sandboxed frame. It has no storage and no sign-in of its own, and reaches records through the bridge alone.
+- Nothing keeps a page from the internet: it can load from any address and send there what it shows, without the person noticing. So load nothing from elsewhere (no script, font or picture) and send nothing there. A link for a person to press is fine. An outside service is called by the app, not by its page (see below).
 - Start it with these two lines in the head and body:
 
   ```html

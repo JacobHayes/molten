@@ -303,6 +303,26 @@ A page in a frame cannot reach past it, so the shell does a few things for it. T
 - A limit is said, not met in silence: where a box stops taking letters (`maxlength`), the starters show a
   line that says so.
 
+### A box to write a message in
+
+A page where somebody writes to an agent, or at any length to anybody, gives its textarea the box that Molten's own chat has:
+
+```html
+<script src="/apps/molten/ui/chat-box.js"></script>
+<form id="compose" class="row"><textarea name="text" aria-label="Message"></textarea><button class="primary">Send</button></form>
+<script>chatBox(document.querySelector("#compose textarea"));</script>
+```
+
+It is one line, grows with the text up to 8 lines (6 for a finger, and never over 40% of what is seen of the screen) and
+then scrolls. `--chat-box-lines` in the page's style is another number of lines. Markdown is drawn as it is typed with its
+marks left in, so the textarea's `value` is the plain Markdown. Ctrl or Command with Enter sends the form, and Enter is a new
+line. The page goes on using the textarea as before: `value`, `input`, `focus()` and `form.reset()` all work, and it says
+itself what sending is. `chatBox` answers with the element around the textarea, for a page that builds its nodes in a script. The
+Agent and Requests templates use it in just this way.
+
+A page that sets a height by the screen uses `--visible-height`, which is what is seen of it now, also with a phone's
+keyboard up. `vh` in a frame is a share of the frame.
+
 ### The look
 
 Write with the names of the theme and the classes of `page.css`, and the page looks right in every theme, in the

@@ -136,6 +136,8 @@ Writing a page:
 
   A move shows at once with a fifth argument, `{ optimistic: { status: "Open", title } }` or `{ optimistic: (fields) => ({ ...fields, status: "Done" }) }`. A widget says its height after each draw: `molten.resize(document.body.offsetHeight)`.
 
+  Where people write a message (to an agent, or in a chat), add `<script src="/apps/molten/ui/chat-box.js"></script>` and call `chatBox(textarea)` once: the box grows with the text, draws Markdown as it is typed, and sends its form on Ctrl or Command with Enter. `value` stays the plain Markdown.
+
   Which thing is open (a note, an order) belongs in the forge's address, never only in a variable, nor in `location.hash` or `history`:
 
   ```js

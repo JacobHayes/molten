@@ -3,6 +3,8 @@
 
 /** The text of `bridge.js`. */
 export const BRIDGE = typeof __BRIDGE__ === "undefined" ? "" : __BRIDGE__;
+/** The text of `chat-box.js`. */
+export const CHAT_BOX = typeof __CHAT_BOX__ === "undefined" ? "" : __CHAT_BOX__;
 /** The fonts' files by their names without an ending, which are in the folder that this script is in. */
 export const FONT_FILES = typeof __FONTS__ === "undefined" ? {} : __FONTS__;
 /** What is between the rules that app pages have too (`page.css`) and the shell's own, in the shell's styles. */

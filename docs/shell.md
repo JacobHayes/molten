@@ -78,7 +78,7 @@ that. A released binary has it built already. There is no step to run by hand: c
   kept as well, for up to 30 days (the gateway's `--ui-keep-secs`), and the page then asks the server whether there is a
   newer one. If there is, and nobody has touched the page yet, it opens again as that one. Otherwise it says
   "Molten was updated", with a button. Without the server it says which one it cannot reach and goes on by
-  itself once it can. A sign-out loads the page from the server. `bridge.js`, `page.css`, `vendor/mermaid.min.js` and
+  itself once it can. A sign-out loads the page from the server. `bridge.js`, `page.css`, `chat-box.js`, `vendor/mermaid.min.js` and
   `molten-machine.mjs` are at fixed addresses, which app pages and people use. So are `install.sh`, which installs the
   `molten` binary, `machine.json`, which says how this Molten talks to machines, and, where Molten runs from a binary,
   `bin/molten-<system>.gz` ([`cli/offer.mjs`](../cli/offer.mjs)).
@@ -89,8 +89,8 @@ that. A released binary has it built already. There is no step to run by hand: c
 - **Reads before sockets.** A type of record is read in one request, which also says where its changes stand, and is
   followed from there over a socket. No socket is opened before the first screen is drawn. An app is asked for its
   themes when somebody opens a place where one is picked.
-- **A page's frame fetches neither the bridge nor `page.css`.** Each sandboxed frame has a cache of its own, so the
-  shell puts the text of both into a page in place of the two usual tags. A page that names them another way, or
+- **A page's frame fetches neither the bridge, `page.css` nor `chat-box.js`.** Each sandboxed frame has a cache of its own, so the
+  shell puts the text of each into a page in place of its usual tag. A page that names them another way, or
   has a content security policy of its own, fetches them as before.
 
 `e2e/boot.mjs` holds how many requests there are before home can be used, and how many of them wait for one another.

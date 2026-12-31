@@ -81,7 +81,7 @@ try {
   await up.connect(up.ada, { baseUrl: `http://127.0.0.1:${provider.address().port}/v1` });
   browser = await chromium.launch();
   const ada = await browserOf(await up.deviceLink(up.ada));
-  await bar(ada).locator("#bar-form input[name=text]").waitFor();
+  await bar(ada).locator("#bar-form textarea").waitFor();
 
   // ---- From the bar on the home screen, by the picker
   await bar(ada).locator("#bar-picker").setInputFiles([picture, text]);

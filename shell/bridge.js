@@ -36,7 +36,10 @@
 //   molten.onPeople((me) => { ... });                      // the forge's people or apps changed: `ready`, as it is now
 //
 // The bridge also puts the forge's theme on the page: the custom properties of /apps/molten/ui/page.css, now and
-// whenever somebody picks another. A page that is written with those names needs to do nothing.
+// whenever somebody picks another. A page that is written with those names needs to do nothing. `--visible-height` is
+// how much of the screen is seen now, also while a phone's keyboard is up, which `vh` in a frame does not say.
+//
+// The box that a message is written in is a script of its own: chat-box.js, beside this one.
 //
 // A page holds no token and reaches no server: it works only in a frame of the Molten shell. Each call is a message
 // to the shell, which makes it for this page's own app, as whoever is looking at it. The shell uses this same
@@ -822,8 +825,9 @@
           try { document.fonts.add(new FontFace(font.family, font.data, { weight: String(font.weight), display: "swap" })); } catch { /* a page without it reads in the next family */ }
         }
       }
-      if (!m.theme || typeof m.theme.vars !== "object") return;
       const root = document.documentElement;
+      if (typeof m.visible === "number") root.style.setProperty("--visible-height", `${m.visible}px`);
+      if (!m.theme || typeof m.theme.vars !== "object") return;
       for (const [name, value] of Object.entries(m.theme.vars)) if (name.startsWith("--")) root.style.setProperty(name, String(value));
       root.dataset.mode = m.theme.mode;
       root.style.colorScheme = m.theme.mode === "system" ? "light dark" : m.theme.mode;

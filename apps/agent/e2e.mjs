@@ -89,7 +89,7 @@ try {
 
   await up.connect(up.ada, { secret: "adas-key" });
   await ada.goto(HOME);
-  await bar(ada).locator("#bar-form input[name=text]").waitFor();
+  await bar(ada).locator("#bar-form textarea").waitFor();
   const slot = ada.locator("[data-slot-chat] > iframe");
   const atHome = (await slot.boundingBox()).height;
   await openAgent(ada);
@@ -287,7 +287,7 @@ try {
   step("what a model says between its tools is shown while it works and kept behind the answer, which is what it said last");
 
   // ---- The bar, on another app's screen and on the home screen
-  await bar(ada).locator("#bar-form input[name=text]").waitFor();
+  await bar(ada).locator("#bar-form textarea").waitFor();
   const resting = (await slot.boundingBox()).height;
   await bar(ada).getByRole("textbox", { name: "Message the agent" }).fill("Who pays, slowly?");
   await bar(ada).getByRole("button", { name: "Send", exact: true }).click();

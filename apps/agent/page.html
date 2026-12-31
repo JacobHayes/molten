@@ -19,7 +19,8 @@
   html, body { height: 100%; }
   body { background: var(--color-ground); overflow: hidden; }
   body[data-kind="chat"] { background: transparent; height: auto; overflow: visible; }
-  html:has(body[data-kind="chat"]) { height: auto; }
+  /* The shell makes the bar's frame as tall as it asks a moment after it grew, and meanwhile it has no scrollbar. */
+  html:has(body[data-kind="chat"]) { height: auto; scrollbar-width: none; }
 
   /* ---- The app's own page: chats beside the one that is open */
   .app { display: grid; grid-template-columns: minmax(220px, 280px) minmax(0, 1fr); height: 100%; }
@@ -72,7 +73,6 @@
   .foot { border-top: var(--border-width) solid var(--color-edge); background: var(--color-surface); padding: var(--space-3) var(--gap); }
   .foot > * { width: min(860px, 100%); margin: 0 auto; }
   .compose { display: flex; gap: var(--space-2); align-items: end; }
-  .compose textarea { flex: 1; resize: none; max-height: 30vh; min-height: var(--control-h); }
   .under { display: flex; gap: var(--space-3); align-items: center; flex-wrap: wrap; margin-top: var(--space-2); color: var(--color-muted); font-size: var(--type-label-size); }
   .under label { display: flex; align-items: center; gap: var(--space-2); font: inherit; text-transform: none; letter-spacing: inherit; color: inherit; }
   .notice { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; padding: var(--space-2) var(--space-3); margin-bottom: var(--space-2); border: var(--border-width) solid var(--color-warning); border-radius: var(--radius-sm); background: var(--color-sunken); }
@@ -105,7 +105,7 @@
   .wrote .files { justify-content: flex-end; }
   .attach { flex: none; padding: 0 var(--space-2); }
   .attach[hidden] { display: none; }
-  body[data-over] :is(.compose textarea, .bar-row input) { outline: 2px dashed var(--color-accent); outline-offset: 1px; }
+  body[data-over] :is(.compose, .bar-row) textarea { outline: 2px dashed var(--color-accent); outline-offset: 1px; }
   .viewer { width: min(960px, 94vw); max-height: 92vh; padding: 0; color: var(--color-text); background: var(--color-surface); border: var(--border-width) solid var(--color-edge); border-radius: var(--radius-sm); overflow: hidden; }
   .viewer[open] { display: flex; flex-direction: column; }
   .viewer::backdrop { background: rgb(0 0 0 / 0.5); }
@@ -194,15 +194,14 @@
   .ref .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
   /* ---- In the chat slot: one row, and the exchange above it when there is one */
-  .bar { display: grid; gap: var(--space-2); width: min(1120px, 100%); margin: 0 auto; }
-  .bar-row { display: flex; gap: var(--space-2); align-items: center; min-height: 60px; }
-  .bar-row input { flex: 1; min-width: 0; }
+  .bar { display: grid; gap: var(--space-2); width: min(1120px, 100%); margin: 0 auto; padding: 0 var(--gap); }
+  .bar-row { display: flex; gap: var(--space-2); align-items: end; padding: var(--space-3) 0; }
   /* With no model there is nothing to chat with: one quiet line says so, and can be put away. */
   .quiet-line { flex: 1; display: flex; align-items: center; gap: var(--space-1); min-width: 0; padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3); color: var(--color-muted); font-size: var(--type-label-size); line-height: 1.4; }
   .quiet-line .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .quiet-line button { min-height: 28px; font-size: inherit; }
   @media (pointer: coarse) { .quiet-line { padding-top: 0; padding-bottom: 0; } .quiet-line button { min-height: 40px; padding: 0 var(--space-3); } }
-  .bar-row:has(.quiet-line:not([hidden])) { min-height: 0; }
+  .bar-row:has(.quiet-line:not([hidden])) { padding: 0; }
   /* What was last sent from here. At rest it is one line over the box, which opens on a tap; it is the whole
      exchange only when the person has just sent it or opened it, and it folds again when they go elsewhere. */
   .shown { background: var(--color-surface); border: var(--border-width) solid var(--color-edge); border-radius: var(--radius-sm); margin-top: var(--space-2); min-width: 0; }
@@ -218,9 +217,12 @@
   .peek .said { flex: 1; font-size: var(--type-label-size); }
   .shown[data-open] .peek .label { max-width: none; flex: 1; }
   .shown[data-open] .peek .said, .shown:not([data-open]) #shown-open { display: none; }
-  .shown-body { padding: var(--space-3); border-top: var(--border-width) solid var(--color-border); overflow-y: auto; display: grid; gap: var(--space-3); }
+  /* The shell caps this frame. The answer keeps to well under half of what is seen, on a small screen too. */
+  .shown-body { max-height: clamp(120px, var(--visible-height) * 0.38, 420px); padding: var(--space-3); border-top: var(--border-width) solid var(--color-border); overflow-y: auto; display: grid; gap: var(--space-3); }
   .shown-body[hidden] { display: none; }
-  body[data-kind="chat"] .bar-row:not(:has(.quiet-line:not([hidden]))) { margin-top: calc(-1 * var(--space-2)); }
+  .shown:not([hidden]) ~ .bar-row { margin-top: calc(-1 * var(--space-2)); }
+  /* On a narrow screen what is being written has the width of it. */
+  @media (max-width: 560px) { .bar-row:has(textarea:not(:placeholder-shown)) #bar-open { display: none; } }
   /* Above the bar is this app's own page, which has its own box to write in: the bar is nothing there. */
   body[data-away] { margin: 0; padding: 0; height: 0; min-height: 0; overflow: hidden; }
   @media (pointer: coarse) { .shown[data-open] .shown-head button { min-height: var(--touch-target); } .shown-head button { min-height: 36px; } }
@@ -268,7 +270,7 @@
         <input type="file" id="picker" multiple hidden>
         <button type="button" class="plain attach" id="choose" aria-label="Choose from Files" title="Choose from Files" hidden><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 18.500V6a1.500 1.500 0 0 1 1.500-1.500h4.700l2.300 3h8A1.500 1.500 0 0 1 21 9v9.500a1.500 1.500 0 0 1-1.500 1.500h-15A1.500 1.500 0 0 1 3 18.500z"/></svg></button>
         <textarea name="text" rows="1" maxlength="8000" placeholder="Message the agent" aria-label="Message the agent"></textarea>
-        <button class="primary">Send</button>
+        <button class="primary" title="Send: Ctrl or ⌘ with Enter">Send</button>
       </form>
       <div class="under" id="under">
         <label id="wide-label"><input type="checkbox" id="wide"> Act across this forge's apps</label>
@@ -299,8 +301,8 @@
       <button type="button" class="plain attach" id="bar-attach" aria-label="Attach files" title="Attach files" hidden><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 11.5-8.6 8.6a5.6 5.6 0 0 1-8-8L13 3.6a3.8 3.8 0 0 1 5.3 5.3l-8.6 8.6a1.9 1.9 0 0 1-2.7-2.7l7.9-7.8"/></svg></button>
       <input type="file" id="bar-picker" multiple hidden>
       <button type="button" class="plain attach" id="bar-choose" aria-label="Choose from Files" title="Choose from Files" hidden><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 18.500V6a1.500 1.500 0 0 1 1.500-1.500h4.700l2.300 3h8A1.500 1.500 0 0 1 21 9v9.500a1.500 1.500 0 0 1-1.500 1.500h-15A1.500 1.500 0 0 1 3 18.500z"/></svg></button>
-      <input name="text" maxlength="8000" placeholder="Message the agent" aria-label="Message the agent" autocomplete="off">
-      <button class="primary">Send</button>
+      <textarea name="text" rows="1" maxlength="8000" placeholder="Message the agent" aria-label="Message the agent"></textarea>
+      <button class="primary" title="Send: Ctrl or ⌘ with Enter">Send</button>
       <button type="button" class="plain" id="bar-open">Open</button>
     </form>
   </div>
@@ -308,6 +310,7 @@
 </div>
 
 <script src="/apps/molten/ui/bridge.js"></script>
+<script src="/apps/molten/ui/chat-box.js"></script>
 <script>
 "use strict";
 const $ = (id) => document.getElementById(id);
@@ -1298,6 +1301,7 @@ const Rich = (() => {
     // who scrolls it themselves is left where they are.
     let following = false;
     const form = $("bar-form");
+    chatBox(form.text);
     const body = $("shown-body");
     $("bar-open").onclick = () => molten.navigate({ app: me.app, page: undefined }).catch(() => {});
     // The answer's own Open goes to its chat, whichever is the latest by then.
@@ -1312,8 +1316,6 @@ const Rich = (() => {
     };
     $("shown-toggle").onclick = () => { open = !open; following = false; draw(); if (open) body.scrollTop = 0; };
     for (const moved of ["wheel", "touchmove", "keydown"]) body.addEventListener(moved, () => { following = false; }, { passive: true });
-    // The shell caps this frame. The answer keeps to well under half of the screen, on a small one too.
-    body.style.maxHeight = `${Math.max(120, Math.min(420, Math.round(screen.height * 0.38)))}px`;
     /** One line of an answer, for the bar at rest. */
     const lineOf = (run) => {
       const f = run.fields;
@@ -1526,7 +1528,7 @@ const Rich = (() => {
       el("p", null, "Have the agent build an app for this forge, change one, or do something in one for you."),
       el("p", null, now && !mine(now) ? `${nameOf(now.fields.owner)} shared this chat with you.` : "A chat is yours alone until you share it."),
       // Something to start from, put in the box to be changed or sent.
-      mayWrite(now) && el("div", { class: "tries" }, TRIES.map((words) => el("button", { type: "button", "data-try": true, onclick: () => { box.value = words; fit(); box.focus(); } }, words)))));
+      mayWrite(now) && el("div", { class: "tries" }, TRIES.map((words) => el("button", { type: "button", "data-try": true, onclick: () => { box.value = words; box.focus(); } }, words)))));
     if (pinned) scroll.scrollTop = scroll.scrollHeight;
 
     // Who pays: the viewer in a chat of their own, and its owner in anybody else's. Only the viewer's
@@ -1556,8 +1558,10 @@ const Rich = (() => {
   }
   drawers.push(draw);
   draw();
-  // A frame in a reply that grows as it loads keeps the end in view, if that is where the person is.
-  new ResizeObserver(() => { const s = $("scroll"); if (s.scrollHeight - s.scrollTop - s.clientHeight < 200) s.scrollTop = s.scrollHeight; }).observe($("turns"));
+  // A frame in a reply that grows as it loads, and the box below as it is written in, keep the end in view, if that is
+  // where the person is.
+  const atEnd = new ResizeObserver(() => { const s = $("scroll"); if (s.scrollHeight - s.scrollTop - s.clientHeight < 200) s.scrollTop = s.scrollHeight; });
+  for (const one of ["turns", "scroll"]) atEnd.observe($(one));
 
   // A change of who is in a chat goes to the app's record, which may refuse it, and then to Molten's own, which
   // is what has the runner show the runs to those people, take them from view, and let them write.
@@ -1655,14 +1659,7 @@ const Rich = (() => {
   };
 
   const box = $("compose").text;
-  const fit = () => { box.style.height = "auto"; box.style.height = `${box.scrollHeight + 2}px`; };
-  box.addEventListener("input", fit);
-  box.addEventListener("keydown", (event) => {
-    if (event.key === "Enter" && !event.shiftKey && !event.isComposing && matchMedia("(pointer: fine)").matches) {
-      event.preventDefault();
-      $("compose").requestSubmit();
-    }
-  });
+  chatBox(box);
   const handed = tray({ holder: $("files"), button: $("attach"), picker: $("picker"), choose: $("choose"), box, error: $("error"), wide: () => $("wide").checked && !!status.wide });
   let sending = false;
   $("compose").addEventListener("submit", async (event) => {
@@ -1682,14 +1679,12 @@ const Rich = (() => {
         text = box.value.trim() || text;
       }
       box.value = "";
-      fit();
       // Without a model of the viewer's a run of theirs only fails. What they wrote stays in the box, and the
       // line that says how to get one is what answers. It is asked first: one may have come since.
       if (mine(chat()) || !chat()) {
         if (!usable()) await readStatus();
         if (!usable()) {
           box.value = text;
-          fit();
           handed.back(taken);
           $("no-provider").removeAttribute("data-nudge");
           void $("no-provider").offsetWidth;
@@ -1707,7 +1702,6 @@ const Rich = (() => {
       $("scroll").scrollTop = $("scroll").scrollHeight;
     } catch (error) {
       box.value ||= text;
-      fit();
       handed.back(taken);
       say($("error"), error);
     }

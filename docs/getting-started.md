@@ -185,7 +185,8 @@ From then on, people with no connection of their own are paid for by yours.
 
 ## 7. Chat with the agent
 
-The chat bar at the foot of every screen is the agent. Type what you want and press Send; the answer rises over the page
+The chat bar at the foot of every screen is the agent. Type what you want and press Send (or Ctrl or ⌘ with Enter; Enter alone is
+a new line, and Markdown is drawn as you type it); the answer rises over the page
 you are on, and "Open" takes you to the whole chat. It works in the forge's apps as you, with your role.
 
 Things to try, in the order a first evening goes:

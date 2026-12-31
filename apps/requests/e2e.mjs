@@ -195,9 +195,9 @@ try {
   await bo.reload();
   await stage(bo).locator("#waiting-section").waitFor();
   assert.equal(await waiting(bo, "What do we bring?").locator("textarea").inputValue(), "Bread and a knife", "and finds it again after a reload");
-  await waiting(bo, "What do we bring?").locator("textarea").press("Enter");
+  await waiting(bo, "What do we bring?").locator("textarea").press("Control+Enter");
   await ended(bo, "What do we bring?").and(stage(bo).locator('[data-status="Settled"]')).waitFor();
-  step("words that somebody is writing stay while another answers and over a reload, and Enter sends them");
+  step("words that somebody is writing stay while another answers and over a reload, and Ctrl with Enter sends them");
 
   // ---- A deadline
   await up.move(up.person("p-bo"), "Request", "soon", "ask", { kind: "pick", title: "Which film?", body: "", about: "", choices: ["Alien", "Heat"], rule: "majority", need: 0, voters: ["p-ada", "p-bo", "p-cy"], fallback: "Heat", within: 2 }, "requests");

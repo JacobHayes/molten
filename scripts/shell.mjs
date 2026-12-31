@@ -4,13 +4,13 @@
 //   index.html                   small: it names the two files below, and has in it what draws the frame of the
 //                                screen, asks who this browser is, and looks for a newer one of itself
 //                                (`js/early.js`, `early.css`). A browser opens it from what it has kept
-//   assets/shell-<hash>.js       all of `js/main.js`, with the text of `bridge.js` in it
+//   assets/shell-<hash>.js       all of `js/main.js`, with the text of `bridge.js` and `chat-box.js` in it
 //   public.html                  an app's page for people who are not signed in, which is all that they are sent
 //   assets/public-<hash>.js      `js/public.js`, for that page
 //   assets/sealing-<hash>.js     what seals a key (`system/sealing.mjs`), which is fetched when one is typed in
 //   assets/shell-<hash>.css      `page.css` and `shell.css`, with the fonts' own rules
 //   assets/<font>-<hash>.woff2   which are fetched as something is written in them
-//   bridge.js, page.css, vendor/, icons, molten-machine.mjs   at fixed addresses, which app pages and people use
+//   bridge.js, page.css, chat-box.js, vendor/, icons, molten-machine.mjs   at fixed addresses, which app pages and people use
 //
 // The gateway has whatever is under `assets/` kept for good, so everything there is named after what is in it.
 // Beside each text file is the same one packed (`.gz`), for a gateway that knows to send it.
@@ -52,8 +52,9 @@ export async function buildShell(to) {
   const faces = (dir) => read("fonts/fonts.css").replace(/url\("([^"]+)\.woff2"\)/g, (_, name) => `url("${dir}${fonts[name]}")`);
   const page = await small(read("page.css"), "css");
   const bridge = await small(read("bridge.js"), "js");
+  const chatBox = await small(read("chat-box.js"), "js");
   // What goes into a page's own HTML may not end the element it is put in.
-  if (/<\/style/i.test(page) || /<\/script/i.test(bridge)) throw new Error("page.css and bridge.js are put into pages whole, and cannot have a closing tag in them");
+  if (/<\/style/i.test(page) || /<\/script/i.test(bridge + chatBox)) throw new Error("page.css, bridge.js and chat-box.js are put into pages whole, and cannot have a closing tag in them");
   const css = asset("shell.css", `${page}${CUT}${await small(faces("") + read("shell.css").replace('@import "page.css";', ""), "css")}`);
 
   const { outputFiles: [seals] } = await esbuild.build({ entryPoints: [join(root, "system/sealing.mjs")], write: false, bundle: true, format: "esm", minify: true, target: TARGET, legalComments: "none" });
@@ -63,7 +64,7 @@ export async function buildShell(to) {
     // What `js/sealing.js` asks for when it is needed, in place of its source.
     plugins: [{ name: "sealing", setup: (build) => build.onResolve({ filter: /\/system\/sealing\.mjs$/ }, () => ({ path: `./${sealing}`, external: true })) }],
     bundle: true, format: "esm", minify: true, target: TARGET, legalComments: "none",
-    define: { __BRIDGE__: JSON.stringify(bridge), __FONTS__: JSON.stringify(fonts), __CUT__: JSON.stringify(CUT) },
+    define: { __BRIDGE__: JSON.stringify(bridge), __CHAT_BOX__: JSON.stringify(chatBox), __FONTS__: JSON.stringify(fonts), __CUT__: JSON.stringify(CUT) },
   })).outputFiles[0].contents;
   const { outputFiles: [early] } = await esbuild.build({ entryPoints: [join(from, "js/early.js")], write: false, bundle: true, format: "iife", minify: true, target: TARGET, legalComments: "none" });
   const js = asset("shell.js", Buffer.from(await bundled("main")));
@@ -85,6 +86,7 @@ export async function buildShell(to) {
 
   writeFileSync(join(to, "public.html"), filled("public.html"));
   writeFileSync(join(to, "bridge.js"), bridge);
+  writeFileSync(join(to, "chat-box.js"), chatBox);
   writeFileSync(join(to, "page.css"), page);
   // The machine program as one file, with what it needs of Molten in it.
   await esbuild.build({ entryPoints: [join(root, "machine/molten-machine.mjs")], outfile: join(to, "molten-machine.mjs"), bundle: true, platform: "node", format: "esm", target: "node22", legalComments: "inline", logLevel: "error" });

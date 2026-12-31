@@ -13,7 +13,7 @@
 //
 // What the forge looks like goes down to every frame the same way: the names and values of the theme, which the
 // bridge puts on the page, and the bytes of Molten's own fonts, which a frame may not fetch from here itself.
-import { BRIDGE, CUT, early } from "./built.js";
+import { BRIDGE, CHAT_BOX, CUT, early } from "./built.js";
 import { bundledFont } from "./theme.js";
 
 const frames = new Set(); // { iframe, transport, pass, entered }
@@ -31,6 +31,13 @@ function dress(frame) {
   }
 }
 
+// How much of the screen is seen, which a page in a frame cannot tell: its own height is that of its frame, and a
+// phone's keyboard lies over it unannounced. A page has it as `--visible-height`.
+const seen = globalThis.visualViewport;
+const visibleHeight = () => Math.round(seen ? seen.height * seen.scale : globalThis.innerHeight ?? 0);
+const measure = (frame) => frame.iframe.contentWindow?.postMessage({ molten: 1, visible: visibleHeight() }, "*");
+seen?.addEventListener("resize", () => { for (const frame of frames) if (frame.entered) measure(frame); });
+
 /** Say what every frame looks like from now on, those that are open included. */
 export function setLook(said) {
   look = said;
@@ -38,8 +45,8 @@ export function setLook(said) {
 }
 
 // A sandboxed frame shares no cache with the shell or with another frame, so each would fetch `page.css` and
-// `bridge.js` again. The shell has both already, and puts them into the page in place of the two tags for them. The
-// first part of the shell's own styles is `page.css`, which comes out of the browser's cache here.
+// `bridge.js` again, and `chat-box.js` where it has that. The shell has them already, and puts them into the page in
+// place of the tags for them. The first part of the shell's own styles is `page.css`, which comes out of the browser's cache here.
 const pageCss = Promise.resolve(early.styled).then(async () => {
   const answer = await fetch(document.querySelector("link[data-shell]").href);
   const [page, rest] = (await answer.text()).split(CUT);
@@ -47,12 +54,13 @@ const pageCss = Promise.resolve(early.styled).then(async () => {
 }).catch(() => null);
 const CSS_TAG = /<link rel="stylesheet" href="\/apps\/molten\/ui\/page\.css"\s*\/?>/;
 const BRIDGE_TAG = /<script src="\/apps\/molten\/ui\/bridge\.js"><\/script>/;
+const CHAT_BOX_TAG = /<script src="\/apps\/molten\/ui\/chat-box\.js"><\/script>/;
 
-/** A page that says itself what may run in it, or that names the two in another way, is left as it is. */
+/** A page that says itself what may run in it, or that names them in another way, is left as it is. */
 function whole(html, css) {
   const tag = BRIDGE_TAG.exec(html);
   if (/http-equiv=["']?content-security-policy/i.test(tag ? html.slice(0, tag.index) : html)) return html;
-  const with_ = html.replace(BRIDGE_TAG, () => `<script>${BRIDGE}</script>`);
+  const with_ = html.replace(BRIDGE_TAG, () => `<script>${BRIDGE}</script>`).replace(CHAT_BOX_TAG, () => `<script>${CHAT_BOX}</script>`);
   return css === null ? with_ : with_.replace(CSS_TAG, () => `<style>${css}</style>`);
 }
 
@@ -63,7 +71,7 @@ function whole(html, css) {
 function dressed(html) {
   if (!look) return html;
   const scheme = look.mode === "system" ? "light dark" : look.mode;
-  const css = `:root:root{${Object.entries(look.vars).map(([name, value]) => `${name}:${value}`).join(";")};color-scheme:${scheme}}`;
+  const css = `:root:root{${Object.entries(look.vars).map(([name, value]) => `${name}:${value}`).join(";")};color-scheme:${scheme};--visible-height:${visibleHeight()}px}`;
   const at = /<head[^>]*>/i.exec(html);
   return at ? `${html.slice(0, at.index + at[0].length)}<style data-molten-theme>${css}</style>${html.slice(at.index + at[0].length)}` : html;
 }
@@ -82,6 +90,7 @@ addEventListener("message", async (event) => {
     if (!frame.entered) event.source.postMessage({ molten: 1, pass: frame.pass, tabs: !window.moltenApp }, "*");
     frame.entered = true;
     dress(frame);
+    measure(frame);
     return;
   }
   if (m.pass !== frame.pass || typeof m.op !== "string") return;

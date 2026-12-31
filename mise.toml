@@ -32,19 +32,19 @@ description = "`molten token`"
 run = "node bin/molten token"
 
 [tasks.test]
-description = "Behavioural tests of the system automaton, against a real node"
+description = "What each part does and refuses, against a real node: scripts/check.mjs"
 depends = ["setup"]
-run = "node --test --test-concurrency=1 system/ runner/ steward/ cli/ release/ runner-blood/ apps/"
+run = "node scripts/check.mjs test"
 
 [tasks.e2e]
-description = "End to end, headless: fresh install, two people, one app"
+description = "End to end, in headless browsers: scripts/check.mjs"
 depends = ["setup"]
-run = ["node e2e/e2e.mjs", "node e2e/boot.mjs", "node e2e/kept.mjs", "node e2e/sign-in.mjs", "node e2e/public.mjs", "node e2e/feedback.mjs", "node e2e/chat-box.mjs", "node e2e/connect.mjs", "node apps/agent/e2e.mjs", "node e2e/attachments.mjs", "node apps/notify/e2e.mjs", "node apps/files/e2e.mjs", "node apps/requests/e2e.mjs", "node e2e/starters.mjs", "node e2e/search.mjs", "node e2e/decide.mjs", "node e2e/automations.mjs", "node apps/machines/e2e.mjs", "node apps/triage/e2e.mjs", "node e2e/binary.mjs"]
+run = "node scripts/check.mjs e2e"
 
-[tasks.page]
-description = "A page for the owner on what is new and how to try it, with pictures and recordings of the real screens, into MOLTEN_PAGE_DIR"
+[tasks.affected]
+description = "The tests and end-to-end scripts that cover what changed since main@origin. `-- --list` only says which"
 depends = ["setup"]
-run = "node e2e/page.mjs"
+run = "node scripts/check.mjs --affected"
 
 [tasks.film]
 description = "The highlights clip of the README, filmed with a real agent, into .molten/film/. Takes an agent program that is signed in, which MOLTEN_FILM_PROGRAM names, and about ten minutes"
@@ -59,7 +59,8 @@ run = "node release/build.mjs"
 
 [tasks.release]
 description = "What a release has for the systems this machine builds for, into .molten/release/. `-- --version 0.1.0` says which, and only `-- --publish` sends it to GitHub. A tag that is pushed does all of it there"
-run = ["npm ci --silent", "node release/release.mjs"]
+depends = ["setup"]
+run = "node release/release.mjs"
 
 [tasks.client]
 description = "The app for a desktop that shows Molten servers, into client/target/release/bundle/. Takes Rust, and on Linux the packages that docs/client.md names"

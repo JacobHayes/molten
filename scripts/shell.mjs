@@ -33,9 +33,9 @@ const FIRST_FONTS = ["ibm-plex-sans-latin-400", "space-grotesk-latin-700"];
 export async function buildShell(to) {
   let esbuild;
   // `require`, so that NODE_PATH can say where it is in a checkout whose node_modules are another's.
-  try { esbuild = createRequire(import.meta.url)("esbuild"); } catch { throw new Error("esbuild is not installed: run `npm ci`"); }
+  try { esbuild = createRequire(import.meta.url)("esbuild"); } catch { throw new Error("esbuild is not installed: run `molten setup`"); }
   const mermaid = join(root, "node_modules/mermaid/dist/mermaid.min.js");
-  if (!statSync(mermaid, { throwIfNoEntry: false })) throw new Error("mermaid is not installed: run `npm ci`");
+  if (!statSync(mermaid, { throwIfNoEntry: false })) throw new Error("mermaid is not installed: run `molten setup`");
 
   const read = (path) => readFileSync(join(from, path), "utf8");
   const small = async (text, loader) => (await esbuild.transform(text, { loader, minify: true, target: TARGET, legalComments: "none" })).code.trim();

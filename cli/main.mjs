@@ -8,7 +8,7 @@ import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { bytes, doctor, doctorLines, status, statusLines } from "./checks.mjs";
 import {
-  agentsAt, call, COMMAND, DEFAULT_PORT, defaultData, findInstall, forgesOf, KERNEL_PROGRAMS, kernelOf, keyOf, leftBehind, mint, moltenCommit, noteRunning, oneOwner, ownership, packagesBehind, packagesElsewhere, packagesInstalled, portOf, release, root, runsOn, short, Trouble, unitOfThis,
+  agentsAt, call, COMMAND, DEFAULT_PORT, defaultData, findInstall, forgesOf, installPackages, KERNEL_PROGRAMS, kernelOf, keyOf, leftBehind, mint, moltenCommit, noteRunning, oneOwner, ownership, packagesBehind, portOf, release, root, runsOn, short, Trouble, unitOfThis,
 } from "./install.mjs";
 import { showLogs } from "./logs.mjs";
 import { OWN_AT_NODE } from "../system/address.mjs";
@@ -206,8 +206,7 @@ const COMMANDS = {
 
   async setup() {
     if (release) return say("a release has all it needs in it");
-    if (packagesElsewhere()) say("packages: node_modules is a link to another checkout's, and is left as it is");
-    else if (packagesBehind()) { say("packages: installing"); ran("npm", ["ci", "--silent"]); packagesInstalled(); }
+    if (packagesBehind()) { say("packages: installing"); installPackages((folder) => ran("npm", ["ci", "--silent"], { cwd: folder })); }
     ran(join(root, "scripts/kernel.sh"), []);
   },
 

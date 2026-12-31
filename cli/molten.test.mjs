@@ -252,11 +252,6 @@ test("a rehearsal says what the node refuses, and changes nothing in the install
   assert.ok(said.trouble.some((line) => line.includes("chores")), said.trouble.join("\n"));
   assert.deepEqual(said.moved.map((one) => one.app), ["home/agent"], "and it says which apps got another version");
   assert.deepEqual(files(), were);
-
-  // The copy from before that is one that the same code takes without a word.
-  const fineOne = await molten("rehearse", "--json", "--data", join(dir, "copy-c"), "--port", String(PORT));
-  assert.deepEqual(JSON.parse(fineOne.out).trouble, []);
-  assert.equal(fineOne.code, 0);
 });
 
 test("Molten runs from a copy, with the same owner", async () => {

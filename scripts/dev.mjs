@@ -34,11 +34,10 @@
 // (gateway, node, connector, runner). Each line is a default, and the variable that says another first port:
 //
 //   18030-18033  `molten serve`                                               MOLTEN_PORT
-//   18034-18037  every test of `mise run test`, one after another             MOLTEN_TEST_PORT
-//   18038        the outside service that a test stands in for                MOLTEN_TEST_SERVICE_PORT
-//   18050-18053  every script of `mise run e2e`, one after another            MOLTEN_E2E_PORT
-//   18054        the outside service or provider that one of them stands in for, always the port after the stack
-//   18056-18059  `mise run page`                                              MOLTEN_PAGE_PORT
+//   18034-18038  a `*.test.mjs` started by itself, with the outside service    MOLTEN_TEST_PORT,
+//                that it stands in for on the last                            MOLTEN_TEST_SERVICE_PORT
+//   18050-18054  an end-to-end script started by itself, the same way         MOLTEN_E2E_PORT
+//   18050-18099  what `scripts/check.mjs` runs side by side, five ports for each file, the first that are free
 //   18060-18075  an app's own stack, started by hand with `node apps/<app>/dev.mjs`: agent 18060, files 18064,
 //                requests 18068, automations 18072                            MOLTEN_PORT
 //   18100 on     `molten rehearse`, the first four that are free              --port

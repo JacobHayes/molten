@@ -2,6 +2,9 @@
 # Build temper-blood's node, gateway and MCP connector into .molten/kernel/<commit>/bin, and note that commit in
 # .molten/kernel/current, which is what `scripts/dev.mjs` runs.
 #
+# What is built is kept in ~/.cache/molten-dev (or $MOLTEN_SHARED) for every checkout of this user, and `.molten` has
+# links to it, so a commit is built once. Which one a checkout runs is its own `current`.
+#
 # The commit is the one named in scripts/kernel.commit: the kernel this revision of Molten was checked with, so a
 # restart never brings a kernel nobody tried. `scripts/kernel.sh bump` writes the head of the branch
 # $MOLTEN_KERNEL_REF of $MOLTEN_KERNEL_REPO there (to be committed after the checks pass). $MOLTEN_KERNEL_COMMIT
@@ -35,7 +38,9 @@ if [ -z "$commit" ]; then
   exit 0
 fi
 
-dest="$kernel/$commit"
+shared=${MOLTEN_SHARED:-${XDG_CACHE_HOME:-$HOME/.cache}/molten-dev}
+kept="$shared/kernel/$commit-$(uname -sm | tr ' ' -)"
+mkdir -p "$shared/kernel" "$shared/webhooks"
 # The kernel is written for the Blood that mise.toml pins. Another one on the PATH would refuse it, or worse.
 find_blood() {
   want=$(sed -n 's/^blood = "\(.*\)"$/\1/p' "$root/mise.toml")
@@ -44,9 +49,9 @@ find_blood() {
   elif [ "$(blood --version 2>/dev/null | cut -d' ' -f2)" = "$want" ]; then blood=$(command -v blood)
   else echo "kernel: building it takes Blood $want (https://blood-lang.org) on the PATH, or mise to fetch it" >&2; exit 1; fi
 }
-if ! { [ -x "$dest/bin/temper-blood" ] && [ -x "$dest/bin/temper-blood-gateway" ] && [ -x "$dest/bin/unikon-mcp-blood" ] && [ -f "$dest/bin/wasm_runner.mjs" ]; }; then
+if ! { [ -x "$kept/bin/temper-blood" ] && [ -x "$kept/bin/temper-blood-gateway" ] && [ -x "$kept/bin/unikon-mcp-blood" ] && [ -f "$kept/bin/wasm_runner.mjs" ]; }; then
   find_blood
-  rm -rf "$dest"
+  dest=$(mktemp -d "$kept-XXXXXX")
   mkdir -p "$dest/src" "$dest/bin"
   if [ -n "$src" ]; then
     git -C "$src" archive "$commit" | tar -x -C "$dest/src"
@@ -65,7 +70,12 @@ if ! { [ -x "$dest/bin/temper-blood" ] && [ -x "$dest/bin/temper-blood-gateway" 
   cp "$dest/src/tools/wasm_runner.mjs" "$dest/bin/"
   # The binaries are what is run. The source and its build store are no longer needed.
   rm -rf "$dest/src"
+  # Another checkout may have built the same one meanwhile, and then this one is as good.
+  rm -rf "$kept"
+  mv "$dest" "$kept"
 fi
+dest="$kernel/$commit"
+if [ "$(readlink "$dest" || true)" != "$kept" ]; then rm -rf "$dest"; ln -s "$kept" "$dest"; fi
 
 if [ "${1:-}" = "bump" ]; then echo "$commit" > "$pin"; echo "kernel: scripts/kernel.commit names $commit"; fi
 if [ "$(cat "$kernel/current" 2>/dev/null || true)" != "$commit" ]; then
@@ -75,15 +85,21 @@ fi
 
 # The ways of signing webhooks that Molten comes with, built by that kernel from system/webhooks into .molten/webhooks.
 stamp=$(cat "$root"/system/webhooks/*.blood | { sha256sum 2>/dev/null || shasum -a 256; } | cut -d' ' -f1)-$commit
-if [ "$(cat "$root/.molten/webhooks/stamp" 2>/dev/null || true)" != "$stamp" ]; then
+built="$shared/webhooks/$stamp"
+if [ ! -d "$built" ]; then
   find_blood
   # Apple's own clang builds no WebAssembly, and Homebrew's does.
   if [ "$(uname)" = Darwin ] && [ -z "${BLOOD_WASM_LD:-}" ] && command -v brew >/dev/null; then
     export BLOOD_CC="$(brew --prefix llvm)/bin/clang" BLOOD_WASM_LD="$(brew --prefix lld)/bin/wasm-ld"
   fi
-  rm -rf "$root/.molten/webhooks"
-  BLOOD_BIN=$blood "$dest/bin/temper-blood" build-modules "$root/system/webhooks/webhooks.blood" --out "$root/.molten/webhooks"
-  echo "$stamp" > "$root/.molten/webhooks/stamp"
+  made=$(mktemp -d "$built-XXXXXX")
+  BLOOD_BIN=$blood "$dest/bin/temper-blood" build-modules "$root/system/webhooks/webhooks.blood" --out "$made"
+  rm -rf "$built"
+  mv "$made" "$built"
 fi
+if [ "$(readlink "$root/.molten/webhooks" || true)" != "$built" ]; then rm -rf "$root/.molten/webhooks"; ln -s "$built" "$root/.molten/webhooks"; fi
+# What no checkout asked for in a month is let go of.
+touch "$kept" "$built"
+find "$shared/kernel" "$shared/webhooks" -mindepth 1 -maxdepth 1 -mtime +30 -exec rm -rf {} +
 # Keep this build and the one before it, to go back to.
 ls -1t "$kernel" | { grep -E '^[0-9a-f]{40}$' || true; } | { grep -v "^$commit$" || true; } | tail -n +2 | while read -r old; do rm -rf "${kernel:?}/$old"; done

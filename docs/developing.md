@@ -6,7 +6,7 @@ Needs git, Node 24 or newer, and [Blood](https://blood-lang.org) to build the ke
 ```sh
 git clone https://github.com/JacobHayes/molten.git && cd molten
 mise trust && mise install      # or bring Node and Blood yourself
-node bin/molten setup           # the packages and the kernel, which takes a minute or so the first time
+node bin/molten setup           # the packages and the kernel: half a minute the first time, and no time in another checkout
 node bin/molten serve
 ```
 
@@ -17,13 +17,31 @@ newest). The rest is for whoever changes Molten:
 
 ```sh
 mise run dev     # `molten setup` and `molten serve`
+mise run affected # the checks that cover what changed since main@origin
 mise run test    # what each part does and refuses, against a real node
 mise run e2e     # everything in headless browsers, with a stand-in for the model; pictures of a failure land in .molten/e2e
-mise run page    # a page on what is new and how to try it, with pictures and recordings of the real screens, into $MOLTEN_PAGE_DIR
 mise run film    # the highlights clip of the README, into .molten/film
 mise run binary  # the `molten` binary for this machine, .molten/bin/molten
 mise run release # what a release has for the systems this machine builds for, into .molten/release/
 ```
+
+## Working fast
+
+- **One case while you work on it.** `node scripts/check.mjs e2e/search.mjs --only "on a phone"` runs the cases with
+  these words in their name and what they stand on. It works for a `*.test.mjs` too. A server starts in under two
+  seconds, so each run has its own.
+- **What the change can affect, once, before you hand it over**: `mise run affected`.
+- **Never everything, on your machine.** GitHub Actions runs it all on every push to main, and is the gate. Whoever
+  lands a change does not run again what it runs.
+- **One review, and never more than two.** The reviewer mends small faults instead of sending them back.
+- **Every check has a time.** `scripts/checks.json` names each file, the seconds it may take and what it covers. One
+  that takes longer is stopped and has failed. Times only go down: to raise one, say why under `raised` in the same
+  change. A new check has to earn its seconds, so first look for one that proves the same.
+
+Packages and kernels are kept in `~/.cache/molten-dev` and linked into each checkout, so they are read-only: a changed
+`package-lock.json` or `scripts/kernel.commit` gets a copy of its own from `molten setup`.
+
+## The clip in the README
 
 The clip is filmed in a forge of its own, where a real agent builds and changes an app. `MOLTEN_FILM_PROGRAM` names the
 agent program, as Settings does. It has to be signed in on this machine, and filming takes some of that account's usage.
@@ -33,6 +51,8 @@ from the release called `media`:
 ```sh
 gh release upload media .molten/film/molten-highlights.gif --clobber
 ```
+
+## Releases and the kernel
 
 A release is made on GitHub when a tag `v<version>` is pushed: `.github/workflows/release.yml` builds each system on a
 runner of its own, tries the binary there with `e2e/binary.mjs`, and publishes. `gh workflow run release.yml` does all

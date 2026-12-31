@@ -13,6 +13,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { chromium } from "playwright";
 import { raise, until } from "../apps/automations/dev.mjs";
+import { cases } from "./cases.mjs";
 import { root } from "./lib.mjs";
 
 const APP = "automations";
@@ -21,7 +22,6 @@ if (shots) mkdirSync(shots, { recursive: true });
 const up = await raise({ port: Number(process.env.MOLTEN_E2E_PORT ?? 18050) });
 let browser;
 const pages = [];
-const step = (text) => console.log(`ok  ${text}`);
 const HOME = `${up.stack.url.gateway}/apps/molten/ui/#/f/home`;
 
 async function browserOf(link, options = {}) {
@@ -81,184 +81,199 @@ async function make(page, { title, prompt, move, kind, every, whole, apps = [], 
   await detail(page).and(app.locator(`[data-automation="${title}"]`)).waitFor();
 }
 
+const { base, part, then, run } = cases();
+
 try {
-  browser = await chromium.launch();
-  const ada = await browserOf(await up.deviceLink(up.ada));
-  await ada.locator("main.home").waitFor();
-  await openApp(ada);
+  // What later cases have from earlier ones.
+  let ada, bo, boId;
 
-  await make(ada, { title: "Plants", prompt: 'add "Water the plants"', kind: "weekly", apps: ["Chores"] });
-  assert.equal(await detail(ada).getAttribute("data-status"), "Active");
-  const plants = (await up.ask(up.person(up.ada), "GET", "tdata/Automation?$top=50", undefined, APP)).rows.find((row) => row.fields.title === "Plants").fields;
-  const first = new Date(plants.next);
-  assert.equal(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Berlin", hour: "2-digit", minute: "2-digit" }).format(first), "09:00", "nine on the wall where the person is, not in UTC");
-  assert.ok(plants.next > Date.now() && plants.next < Date.now() + 4 * 86_400_000);
-  step("somebody sets up a prompt for weekdays at nine, in their own time zone, limited to one app");
+  base("somebody sets up a prompt for weekdays at nine, in their own time zone, limited to one app", async () => {
+    browser = await chromium.launch();
+    ada = await browserOf(await up.deviceLink(up.ada));
+    await ada.locator("main.home").waitFor();
+    await openApp(ada);
 
-  await detail(ada).getByRole("button", { name: "Run now" }).click();
-  await detail(ada).locator('[data-outcome="ok"]').waitFor({ timeout: 45_000 });
-  assert.ok((await chores()).includes("Water the plants"), "the agent did it, as the owner");
-  await shot(ada, "automations-01-ran");
-  step("run now has the agent do it as the owner, held to that app, and the outcome is in its history");
+    await make(ada, { title: "Plants", prompt: 'add "Water the plants"', kind: "weekly", apps: ["Chores"] });
+    assert.equal(await detail(ada).getAttribute("data-status"), "Active");
+    const plants = (await up.ask(up.person(up.ada), "GET", "tdata/Automation?$top=50", undefined, APP)).rows.find((row) => row.fields.title === "Plants").fields;
+    const first = new Date(plants.next);
+    assert.equal(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Berlin", hour: "2-digit", minute: "2-digit" }).format(first), "09:00", "nine on the wall where the person is, not in UTC");
+    assert.ok(plants.next > Date.now() && plants.next < Date.now() + 4 * 86_400_000);
+  });
 
-  await back(ada);
+  part("run now has the agent do it as the owner, held to that app, and the outcome is in its history", async () => {
+    await detail(ada).getByRole("button", { name: "Run now" }).click();
+    await detail(ada).locator('[data-outcome="ok"]').waitFor({ timeout: 45_000 });
+    assert.ok((await chores()).includes("Water the plants"), "the agent did it, as the owner");
+    await shot(ada, "automations-01-ran");
+  });
 
-  // A number that makes no schedule is refused where it is typed, and nothing is saved.
-  await stage(ada).getByRole("button", { name: "New automation" }).click();
-  await stage(ada).getByLabel("What to call it").fill("Never");
-  await stage(ada).getByLabel("What the agent is told").fill("nothing");
-  await stage(ada).getByLabel("How often").selectOption("every");
-  await stage(ada).getByLabel("Every", { exact: true }).fill("0");
-  await stage(ada).getByRole("checkbox", { name: "Chores", exact: true }).check();
-  await stage(ada).getByRole("button", { name: "Save" }).click();
-  await stage(ada).locator("#form-error:not([hidden])").waitFor();
-  await stage(ada).getByLabel("Every", { exact: true }).fill("2");
-  await stage(ada).locator("#form-error").waitFor({ state: "hidden" });
-  await stage(ada).getByRole("button", { name: "Cancel" }).click();
-  assert.equal(await item(ada, "Never").count(), 0);
-  step("every 0 hours is refused with a reason, which goes once the field is changed");
+  part("every 0 hours is refused with a reason, which goes once the field is changed", async () => {
+    await back(ada);
 
-  await make(ada, { title: "Bins", move: { app: "chores", record: "Chore", name: "add", input: { title: "Take the bins out" } }, kind: "every", every: { n: 1, unit: "minutes" } });
-  await detail(ada).locator('[data-outcome="ok"]').waitFor({ timeout: 30_000 });
-  assert.equal((await chores()).filter((title) => title === "Take the bins out").length, 1, "what was due is done once");
-  assert.equal(await detail(ada).getAttribute("data-status"), "Active", "and it goes on");
-  step("a move that is due is made by itself, with nobody pressing anything, as its owner");
+    // A number that makes no schedule is refused where it is typed, and nothing is saved.
+    await stage(ada).getByRole("button", { name: "New automation" }).click();
+    await stage(ada).getByLabel("What to call it").fill("Never");
+    await stage(ada).getByLabel("What the agent is told").fill("nothing");
+    await stage(ada).getByLabel("How often").selectOption("every");
+    await stage(ada).getByLabel("Every", { exact: true }).fill("0");
+    await stage(ada).getByRole("checkbox", { name: "Chores", exact: true }).check();
+    await stage(ada).getByRole("button", { name: "Save" }).click();
+    await stage(ada).locator("#form-error:not([hidden])").waitFor();
+    await stage(ada).getByLabel("Every", { exact: true }).fill("2");
+    await stage(ada).locator("#form-error").waitFor({ state: "hidden" });
+    await stage(ada).getByRole("button", { name: "Cancel" }).click();
+    assert.equal(await item(ada, "Never").count(), 0);
+  });
 
-  // What an agent sets up it says plainly, with no instants counted: the tender works them out, in the zone named.
-  const said = await up.move(up.person(up.ada), "Automation", "plainly", "schedule", { title: "Said plainly", text: "look into chores", apps: ["chores"], every: "week", at: "07:30", days: ["mon", "thu"], zone: "America/New_York" }, APP);
-  assert.equal(said.http, 200, JSON.stringify(said));
-  await back(ada);
-  await item(ada, "Said plainly").click();
-  await stage(ada).locator('#detail-view[data-status="Active"]').waitFor();
-  const plain = await until("its times being worked out", async () => { const f = (await up.read(up.person(up.ada), "Automation", "plainly", APP)).fields; return !f.unplanned && f; });
-  assert.equal(new Intl.DateTimeFormat("en-GB", { timeZone: "America/New_York", hour: "2-digit", minute: "2-digit" }).format(new Date(plain.next)), "07:30");
-  await detail(ada).locator("dd", { hasText: "New York" }).waitFor();
-  await detail(ada).getByRole("button", { name: "Change" }).click();
-  assert.equal(await stage(ada).getByLabel("How often").inputValue(), "weekly", "and its owner changes it in the form like one made there");
-  assert.equal(await stage(ada).locator('#days [aria-pressed="true"]').count(), 2);
-  await stage(ada).getByRole("button", { name: "Cancel" }).click();
-  await stage(ada).locator('#detail-view[data-automation="Said plainly"]').getByRole("button", { name: "Remove" }).click();
-  step("one that an agent said plainly (every week, mon and thu, 07:30 in New York) has its times worked out and reads like any other");
+  part("a move that is due is made by itself, with nobody pressing anything, as its owner", async () => {
+    await make(ada, { title: "Bins", move: { app: "chores", record: "Chore", name: "add", input: { title: "Take the bins out" } }, kind: "every", every: { n: 1, unit: "minutes" } });
+    await detail(ada).locator('[data-outcome="ok"]').waitFor({ timeout: 30_000 });
+    assert.equal((await chores()).filter((title) => title === "Take the bins out").length, 1, "what was due is done once");
+    assert.equal(await detail(ada).getAttribute("data-status"), "Active", "and it goes on");
+  });
 
-  // Every so many hours is said plainly too, and reads and changes like one from the form.
-  const often = await up.move(up.person(up.ada), "Automation", "often", "schedule", { title: "Every so often", text: "look into chores", apps: ["chores"], every: "hours", at: "", n: 2 }, APP);
-  assert.equal(often.http, 200, JSON.stringify(often));
-  await until("its beat being worked out", async () => !(await up.read(up.person(up.ada), "Automation", "often", APP)).fields.unplanned);
-  await item(ada, "Every so often").click();
-  await detail(ada).locator("dd", { hasText: "Every 2 hours" }).waitFor();
-  await detail(ada).getByRole("button", { name: "Change" }).click();
-  assert.equal(await stage(ada).getByLabel("How often").inputValue(), "every");
-  assert.deepEqual([await stage(ada).getByLabel("Every", { exact: true }).inputValue(), await stage(ada).getByLabel("Unit").inputValue()], ["2", "hours"]);
-  await stage(ada).getByRole("button", { name: "Cancel" }).click();
-  await stage(ada).locator('#detail-view[data-automation="Every so often"]').getByRole("button", { name: "Remove" }).click();
-  step("one that an agent said plainly as every 2 hours runs on that beat and is changed in the form");
+  part("one that an agent said plainly (every week, mon and thu, 07:30 in New York) has its times worked out and reads like any other", async () => {
+    // What an agent sets up it says plainly, with no instants counted: the tender works them out, in the zone named.
+    const said = await up.move(up.person(up.ada), "Automation", "plainly", "schedule", { title: "Said plainly", text: "look into chores", apps: ["chores"], every: "week", at: "07:30", days: ["mon", "thu"], zone: "America/New_York" }, APP);
+    assert.equal(said.http, 200, JSON.stringify(said));
+    await back(ada);
+    await item(ada, "Said plainly").click();
+    await stage(ada).locator('#detail-view[data-status="Active"]').waitFor();
+    const plain = await until("its times being worked out", async () => { const f = (await up.read(up.person(up.ada), "Automation", "plainly", APP)).fields; return !f.unplanned && f; });
+    assert.equal(new Intl.DateTimeFormat("en-GB", { timeZone: "America/New_York", hour: "2-digit", minute: "2-digit" }).format(new Date(plain.next)), "07:30");
+    await detail(ada).locator("dd", { hasText: "New York" }).waitFor();
+    await detail(ada).getByRole("button", { name: "Change" }).click();
+    assert.equal(await stage(ada).getByLabel("How often").inputValue(), "weekly", "and its owner changes it in the form like one made there");
+    assert.equal(await stage(ada).locator('#days [aria-pressed="true"]').count(), 2);
+    await stage(ada).getByRole("button", { name: "Cancel" }).click();
+    await stage(ada).locator('#detail-view[data-automation="Said plainly"]').getByRole("button", { name: "Remove" }).click();
+  });
 
-  // Somebody who may not drop chores: theirs fails, and the screen says why.
-  const bo = await browserOf(await up.inviteLink("participant"));
-  await bo.getByLabel("Your name").fill("Bo");
-  await bo.getByRole("button", { name: "Join" }).click();
-  await bo.locator(".person", { hasText: "Bo (you)" }).waitFor();
-  await openApp(bo);
-  const bins = (await up.ask(up.person(up.ada), "GET", "tdata/Chore?$top=500", undefined, "chores")).rows.find((row) => row.fields.title === "Take the bins out").id;
-  await make(bo, { title: "Not mine to drop", move: { app: "chores", record: "Chore", name: "drop", thing: bins, input: {} }, kind: "every", every: { n: 1, unit: "minutes" }, refusedNow: true });
-  const failed = detail(bo).locator('[data-outcome="failed"]');
-  await failed.waitFor({ timeout: 30_000 });
-  assert.ok((await failed.locator(".said").innerText()).trim().length > 0, "it says why");
-  assert.equal((await up.read(up.person(up.ada), "Chore", bins, "chores")).fields.status, "Open", "and the chore is as it was");
-  await shot(bo, "automations-02-failed");
-  step("one whose owner may not make the move fails where they see it, with the reason, and nothing is done");
+  part("one that an agent said plainly as every 2 hours runs on that beat and is changed in the form", async () => {
+    // Every so many hours is said plainly too, and reads and changes like one from the form.
+    const often = await up.move(up.person(up.ada), "Automation", "often", "schedule", { title: "Every so often", text: "look into chores", apps: ["chores"], every: "hours", at: "", n: 2 }, APP);
+    assert.equal(often.http, 200, JSON.stringify(often));
+    await until("its beat being worked out", async () => !(await up.read(up.person(up.ada), "Automation", "often", APP)).fields.unplanned);
+    await item(ada, "Every so often").click();
+    await detail(ada).locator("dd", { hasText: "Every 2 hours" }).waitFor();
+    await detail(ada).getByRole("button", { name: "Change" }).click();
+    assert.equal(await stage(ada).getByLabel("How often").inputValue(), "every");
+    assert.deepEqual([await stage(ada).getByLabel("Every", { exact: true }).inputValue(), await stage(ada).getByLabel("Unit").inputValue()], ["2", "hours"]);
+    await stage(ada).getByRole("button", { name: "Cancel" }).click();
+    await stage(ada).locator('#detail-view[data-automation="Every so often"]').getByRole("button", { name: "Remove" }).click();
+  });
 
-  // The whole forge: an admin's yes first.
-  await back(bo);
-  await make(bo, { title: "Spring clean", prompt: "look into chores", kind: "daily", whole: true });
-  assert.equal(await detail(bo).getAttribute("data-status"), "Waiting");
-  assert.equal(await detail(bo).getByRole("button", { name: "Say yes" }).count(), 0, "its owner is no admin");
-  assert.equal(await detail(bo).getByRole("button", { name: "Run now" }).count(), 0, "and cannot run it by hand meanwhile");
-  await ada.goto("about:blank");
-  await ada.goto(HOME);
-  await widget(ada).locator('#look:not([hidden])').waitFor();
-  await widget(ada).locator('[data-automation="Bins"]').waitFor();
-  assert.equal(await widget(ada).locator('[data-automation="Spring clean"]').count(), 0, "what waits for a yes is not coming up yet");
-  await shot(ada, "automations-03-home");
-  await widget(ada).locator('[data-automation="Bins"] button').click();
-  await stage(ada).getByRole("heading", { name: "Automations" }).waitFor();
-  // The one that was pressed is open, and is a place in the address: a reload keeps it, and Back is the list.
-  await detail(ada).and(stage(ada).locator('[data-automation="Bins"]')).waitFor();
-  await ada.reload();
-  await detail(ada).and(stage(ada).locator('[data-automation="Bins"]')).waitFor();
-  await ada.goBack();
-  await widget(ada).locator('[data-automation="Bins"]').waitFor();
-  await openApp(ada);
-  const listAt = ada.url();
-  await item(ada, "Bins").click();
-  await detail(ada).and(stage(ada).locator('[data-automation="Bins"]')).waitFor();
-  // The address takes the automation a moment after it is drawn.
-  await ada.waitForURL((url) => url.href !== listAt);
-  await ada.goBack();
-  await item(ada, "Bins").waitFor();
-  assert.ok(await detail(ada).isHidden(), "Back from an automation is the list");
-  await ada.goto("about:blank");
-  await ada.goto(HOME);
-  await widget(ada).locator("#look").click();
-  // The one thing that waits is what the line opens.
-  await detail(ada).and(stage(ada).locator(`[data-automation="Spring clean"]`)).waitFor();
-  step("the home screen lists what comes up and tells an admin that something waits for their yes, and both lead to the app");
+  base("one whose owner may not make the move fails where they see it, with the reason, and nothing is done", async () => {
+    // Somebody who may not drop chores: theirs fails, and the screen says why.
+    bo = await browserOf(await up.inviteLink("participant"));
+    await bo.getByLabel("Your name").fill("Bo");
+    await bo.getByRole("button", { name: "Join" }).click();
+    await bo.locator(".person", { hasText: "Bo (you)" }).waitFor();
+    await openApp(bo);
+    const bins = (await up.ask(up.person(up.ada), "GET", "tdata/Chore?$top=500", undefined, "chores")).rows.find((row) => row.fields.title === "Take the bins out").id;
+    await make(bo, { title: "Not mine to drop", move: { app: "chores", record: "Chore", name: "drop", thing: bins, input: {} }, kind: "every", every: { n: 1, unit: "minutes" }, refusedNow: true });
+    const failed = detail(bo).locator('[data-outcome="failed"]');
+    await failed.waitFor({ timeout: 30_000 });
+    assert.ok((await failed.locator(".said").innerText()).trim().length > 0, "it says why");
+    assert.equal((await up.read(up.person(up.ada), "Chore", bins, "chores")).fields.status, "Open", "and the chore is as it was");
+    await shot(bo, "automations-02-failed");
+  });
 
-  // A no leaves its owner nothing that would run it across the forge anyway: they limit it or ask again.
-  await detail(ada).getByRole("button", { name: "Say no" }).click();
-  await stage(bo).locator('#detail-view[data-status="Paused"]').waitFor();
-  assert.equal(await detail(bo).getByRole("button", { name: "Run now" }).count(), 0, "a no is not got round by hand");
-  const names = (await up.read(up.person(up.ada), "Forge", "home")).fields.names;
-  const boId = Object.entries(names).find(([, name]) => name === "Bo")[0];
-  const clean = (await up.ask(up.person(up.ada), "GET", "tdata/Automation?$top=50", undefined, APP)).rows.find((row) => row.fields.title === "Spring clean");
-  assert.notEqual((await up.move(up.person(boId), "Automation", clean.id, "run_now", {}, APP)).http, 200, "nor by making the move");
-  await detail(bo).getByRole("button", { name: "Resume" }).click();
-  await stage(bo).locator('#detail-view[data-status="Waiting"]').waitFor();
-  await stage(ada).locator('#detail-view[data-status="Waiting"]').waitFor();
-  await detail(ada).getByRole("button", { name: "Say yes" }).click();
-  await stage(bo).locator('#detail-view[data-status="Active"]').waitFor();
-  step("one that reaches the whole forge waits for an admin, and runs on their yes");
+  part("the home screen lists what comes up and tells an admin that something waits for their yes, and both lead to the app", async () => {
+    // The whole forge: an admin's yes first.
+    await back(bo);
+    await make(bo, { title: "Spring clean", prompt: "look into chores", kind: "daily", whole: true });
+    assert.equal(await detail(bo).getAttribute("data-status"), "Waiting");
+    assert.equal(await detail(bo).getByRole("button", { name: "Say yes" }).count(), 0, "its owner is no admin");
+    assert.equal(await detail(bo).getByRole("button", { name: "Run now" }).count(), 0, "and cannot run it by hand meanwhile");
+    await ada.goto("about:blank");
+    await ada.goto(HOME);
+    await widget(ada).locator('#look:not([hidden])').waitFor();
+    await widget(ada).locator('[data-automation="Bins"]').waitFor();
+    assert.equal(await widget(ada).locator('[data-automation="Spring clean"]').count(), 0, "what waits for a yes is not coming up yet");
+    await shot(ada, "automations-03-home");
+    await widget(ada).locator('[data-automation="Bins"] button').click();
+    await stage(ada).getByRole("heading", { name: "Automations" }).waitFor();
+    // The one that was pressed is open, and is a place in the address: a reload keeps it, and Back is the list.
+    await detail(ada).and(stage(ada).locator('[data-automation="Bins"]')).waitFor();
+    await ada.reload();
+    await detail(ada).and(stage(ada).locator('[data-automation="Bins"]')).waitFor();
+    await ada.goBack();
+    await widget(ada).locator('[data-automation="Bins"]').waitFor();
+    await openApp(ada);
+    const listAt = ada.url();
+    await item(ada, "Bins").click();
+    await detail(ada).and(stage(ada).locator('[data-automation="Bins"]')).waitFor();
+    // The address takes the automation a moment after it is drawn.
+    await ada.waitForURL((url) => url.href !== listAt);
+    await ada.goBack();
+    await item(ada, "Bins").waitFor();
+    assert.ok(await detail(ada).isHidden(), "Back from an automation is the list");
+    await ada.goto("about:blank");
+    await ada.goto(HOME);
+    await widget(ada).locator("#look").click();
+    // The one thing that waits is what the line opens.
+    await detail(ada).and(stage(ada).locator(`[data-automation="Spring clean"]`)).waitFor();
+  });
 
-  // Its owner pauses one and starts it again.
-  await detail(bo).getByRole("button", { name: "Pause" }).click();
-  await stage(bo).locator('#detail-view[data-status="Paused"]').waitFor();
-  await detail(bo).getByRole("button", { name: "Resume" }).click();
-  await stage(bo).locator('#detail-view[data-status="Active"]').waitFor();
-  step("its owner pauses it and starts it again");
+  part("one that reaches the whole forge waits for an admin, and runs on their yes", async () => {
+    // A no leaves its owner nothing that would run it across the forge anyway: they limit it or ask again.
+    await detail(ada).getByRole("button", { name: "Say no" }).click();
+    await stage(bo).locator('#detail-view[data-status="Paused"]').waitFor();
+    assert.equal(await detail(bo).getByRole("button", { name: "Run now" }).count(), 0, "a no is not got round by hand");
+    const names = (await up.read(up.person(up.ada), "Forge", "home")).fields.names;
+    boId = Object.entries(names).find(([, name]) => name === "Bo")[0];
+    const clean = (await up.ask(up.person(up.ada), "GET", "tdata/Automation?$top=50", undefined, APP)).rows.find((row) => row.fields.title === "Spring clean");
+    assert.notEqual((await up.move(up.person(boId), "Automation", clean.id, "run_now", {}, APP)).http, 200, "nor by making the move");
+    await detail(bo).getByRole("button", { name: "Resume" }).click();
+    await stage(bo).locator('#detail-view[data-status="Waiting"]').waitFor();
+    await stage(ada).locator('#detail-view[data-status="Waiting"]').waitFor();
+    await detail(ada).getByRole("button", { name: "Say yes" }).click();
+    await stage(bo).locator('#detail-view[data-status="Active"]').waitFor();
+  });
 
-  // Bo loses the right to make automations. Theirs stop by themselves, and say so.
-  await up.setRole((await up.read(up.person(up.ada), "Forge", "home")).fields.names && Object.entries((await up.read(up.person(up.ada), "Forge", "home")).fields.names).find(([, name]) => name === "Bo")[0], "viewer");
-  await openApp(bo);
-  await item(bo, "Not mine to drop").and(stage(bo).locator('[data-status="Blocked"]')).waitFor({ timeout: 150_000 });
-  await item(bo, "Not mine to drop").click();
-  assert.ok((await detail(bo).locator(".note.bad").innerText()).trim().length > 0, "the reason is on the screen");
-  assert.equal(await stage(bo).getByRole("button", { name: "New automation" }).isVisible(), false);
-  await shot(bo, "automations-04-stopped");
-  step("an owner who may no longer make automations has theirs stop, with the reason on the screen");
+  then("its owner pauses it and starts it again", async () => {
+    // Its owner pauses one and starts it again.
+    await detail(bo).getByRole("button", { name: "Pause" }).click();
+    await stage(bo).locator('#detail-view[data-status="Paused"]').waitFor();
+    await detail(bo).getByRole("button", { name: "Resume" }).click();
+    await stage(bo).locator('#detail-view[data-status="Active"]').waitFor();
+  });
 
-  // A phone, in the dark and in the light: nothing runs off the side.
-  const phone = await browserOf(await up.deviceLink(up.ada), { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, colorScheme: "dark" });
-  await phone.locator("main.home").waitFor();
-  await widget(phone).locator('[data-automation="Bins"]').waitFor();
-  await shot(phone, "automations-05-phone-home-dark");
-  await openApp(phone);
-  const fits = async (what) => {
-    const frame = await (await phone.locator("main.stage iframe").elementHandle()).contentFrame();
-    const [wide, room] = await frame.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
-    assert.ok(wide <= room, `${what} fits a phone (${wide} in ${room})`);
-  };
-  await item(phone, "Plants").waitFor();
-  await fits("the list");
-  await shot(phone, "automations-06-phone-list-dark");
-  await item(phone, "Plants").click();
-  await fits("one automation");
-  await shot(phone, "automations-07-phone-detail-dark");
-  await phone.emulateMedia({ colorScheme: "light" });
-  await detail(phone).getByRole("button", { name: "Change" }).click();
-  await stage(phone).getByLabel("How often").selectOption("weekly");
-  await fits("the form");
-  await shot(phone, "automations-08-phone-form-light");
-  step("a phone shows the list, one automation and the form without anything running off the side");
+  then("somebody who may no longer make automations is offered no way to", async () => {
+    // Bo loses the right to make automations. That theirs stop by themselves is in automations.test.mjs.
+    await up.setRole(boId, "viewer");
+    await openApp(bo);
+    assert.equal(await stage(bo).getByRole("button", { name: "New automation" }).isVisible(), false);
+  });
+
+  part("a phone shows the list, one automation and the form without anything running off the side", async () => {
+    // A phone, in the dark and in the light: nothing runs off the side.
+    const phone = await browserOf(await up.deviceLink(up.ada), { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, colorScheme: "dark" });
+    await phone.locator("main.home").waitFor();
+    await widget(phone).locator('[data-automation="Bins"]').waitFor();
+    await shot(phone, "automations-05-phone-home-dark");
+    await openApp(phone);
+    const fits = async (what) => {
+      const frame = await (await phone.locator("main.stage iframe").elementHandle()).contentFrame();
+      const [wide, room] = await frame.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
+      assert.ok(wide <= room, `${what} fits a phone (${wide} in ${room})`);
+    };
+    await item(phone, "Plants").waitFor();
+    await fits("the list");
+    await shot(phone, "automations-06-phone-list-dark");
+    await item(phone, "Plants").click();
+    await fits("one automation");
+    await shot(phone, "automations-07-phone-detail-dark");
+    await phone.emulateMedia({ colorScheme: "light" });
+    await detail(phone).getByRole("button", { name: "Change" }).click();
+    await stage(phone).getByLabel("How often").selectOption("weekly");
+    await fits("the form");
+    await shot(phone, "automations-08-phone-form-light");
+  });
+
+  await run();
 
   console.log("\nAutomations work end to end.");
 } catch (error) {

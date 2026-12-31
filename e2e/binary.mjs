@@ -22,6 +22,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright";
 import { buildBinary } from "../release/build.mjs";
+import { cases } from "./cases.mjs";
 import { forgeIn, open } from "./lib.mjs";
 import { machineRun } from "./machine-run.mjs";
 
@@ -44,7 +45,6 @@ impl Letter {
 `;
 
 const port = Number(process.env.MOLTEN_E2E_PORT ?? 18050);
-const step = (text) => console.log(`ok  ${text}`);
 const dir = mkdtempSync(join(tmpdir(), "molten-binary-"));
 const PATH = "/usr/bin:/bin";
 const far = process.env.MOLTEN_E2E_SSH;
@@ -69,115 +69,127 @@ const end = async ({ child, ended }) => { child.kill("SIGTERM"); await ended; };
 const once = (command, args, env) => new Promise((done) => execFile(command, args, { env, cwd: env.HOME, encoding: "utf8", timeout: 240_000 }, (error, out, err) => done({ code: error ? error.code : 0, out, err })));
 
 let browser;
+const { base, part, run } = cases();
+
 try {
-  const server = { ...home("server"), ...(process.env.MOLTEN_BINARIES ? { MOLTEN_BINARIES: resolve(process.env.MOLTEN_BINARIES) } : {}) };
-  const binary = join(server.HOME, "Downloads/molten");
-  if (process.env.MOLTEN_BINARY) { mkdirSync(join(server.HOME, "Downloads")); await once("/bin/cp", [resolve(process.env.MOLTEN_BINARY), binary], server); }
-  else await buildBinary({ out: binary, level: 6 });
+  // What later cases have from earlier ones.
+  let server, binary, stack, link, at, records, version, ada;
+
   const molten = (...args) => once(binary, args, server);
+  base("the binary serves a stack where there is no Node, no mise and no checkout", async () => {
+    server = { ...home("server"), ...(process.env.MOLTEN_BINARIES ? { MOLTEN_BINARIES: resolve(process.env.MOLTEN_BINARIES) } : {}) };
+    binary = join(server.HOME, "Downloads/molten");
+    if (process.env.MOLTEN_BINARY) { mkdirSync(join(server.HOME, "Downloads")); await once("/bin/cp", [resolve(process.env.MOLTEN_BINARY), binary], server); }
+    else await buildBinary({ out: binary, level: 6 });
 
-  let stack = await start(binary, ["serve", "--port", String(port)], server, /#claim=\w+/);
-  const link = stack.text.match(/https?:\S+#claim=\w+/)[0];
-  const at = new URL(link).origin;
-  const records = join(server.HOME, ".local/share/molten");
-  assert.ok(existsSync(join(records, "gateway.key")), "the records are where a service of this user has them");
-  const version = JSON.parse((await molten("version", "--json")).out);
-  assert.equal(version.kernel, readFileSync(new URL("../scripts/kernel.commit", import.meta.url), "utf8").trim());
-  step("the binary serves a stack where there is no Node, no mise and no checkout");
+    stack = await start(binary, ["serve", "--port", String(port)], server, /#claim=\w+/);
+    link = stack.text.match(/https?:\S+#claim=\w+/)[0];
+    at = new URL(link).origin;
+    records = join(server.HOME, ".local/share/molten");
+    assert.ok(existsSync(join(records, "gateway.key")), "the records are where a service of this user has them");
+    version = JSON.parse((await molten("version", "--json")).out);
+    assert.equal(version.kernel, readFileSync(new URL("../scripts/kernel.commit", import.meta.url), "utf8").trim());
+  });
 
-  browser = await chromium.launch();
   const person = async () => { const page = await (await browser.newContext({ viewport: { width: 1180, height: 820 } })).newPage(); page.on("dialog", (dialog) => dialog.accept()); page.setDefaultTimeout(20_000); return page; };
-  const ada = await person();
-  await ada.goto(link);
-  await ada.getByLabel("Your name").fill("Ada");
-  await ada.getByLabel("Your first forge").fill("Workshop");
-  await ada.getByRole("button", { name: "Set up" }).click();
-  await ada.locator(".person", { hasText: "Ada" }).waitFor();
-  await open(ada, "manage", "apps");
-  await ada.locator('[data-template="notes"]').getByRole("button", { name: "Install Notes" }).click();
-  await ada.locator('[data-template="notes"][data-state="installed"]').waitFor();
-  await open(ada);
-  await ada.locator('[data-app="notes"]').getByRole("link", { name: "Open" }).click();
-  await ada.frameLocator("main.stage iframe").getByRole("button").first().waitFor();
-  step("its link makes an owner of a browser, who installs an app and opens it");
+  base("its link makes an owner of a browser, who installs an app and opens it", async () => {
+    browser = await chromium.launch();
+    ada = await person();
+    await ada.goto(link);
+    await ada.getByLabel("Your name").fill("Ada");
+    await ada.getByLabel("Your first forge").fill("Workshop");
+    await ada.getByRole("button", { name: "Set up" }).click();
+    await ada.locator(".person", { hasText: "Ada" }).waitFor();
+    await open(ada, "manage", "apps");
+    await ada.locator('[data-template="notes"]').getByRole("button", { name: "Install Notes" }).click();
+    await ada.locator('[data-template="notes"][data-state="installed"]').waitFor();
+    await open(ada);
+    await ada.locator('[data-app="notes"]').getByRole("link", { name: "Open" }).click();
+    await ada.frameLocator("main.stage iframe").getByRole("button").first().waitFor();
+  });
 
-  // What checks a webhook is WebAssembly, which the binary brings and runs where there is neither Blood nor Node.
-  const forge = forgeIn(ada);
-  const token = (await molten("token", "--forge", forge, "--data", records)).out.trim();
-  const node = (path, body, headers) => fetch(`http://127.0.0.1:${port + 1}/tenants/${forge}/automatons${path}`, { method: "POST", headers: { Authorization: `Bearer ${token}`, ...headers }, body });
-  assert.equal((await node("", POST)).status, 200);
-  assert.equal((await node("/post/vault/post_key", "a shared secret", { "x-temper-vault-version": "0" })).status, 200);
-  const letter = JSON.stringify({ id: "one" });
-  const hook = (key) => fetch(`${at}/tenants/${forge}/apps/post/hooks/letters`, { method: "POST", body: letter, headers: { "X-Hub-Signature-256": `sha256=${createHmac("sha256", key).update(letter).digest("hex")}` } });
-  assert.notEqual((await hook("a guess")).status, 200);
-  assert.equal((await hook("a shared secret")).status, 200);
-  step("an app hears a webhook that is signed as GitHub signs, and none that is not");
+  part("an app hears a webhook that is signed as GitHub signs, and none that is not", async () => {
+    // What checks a webhook is WebAssembly, which the binary brings and runs where there is neither Blood nor Node.
+    const forge = forgeIn(ada);
+    const token = (await molten("token", "--forge", forge, "--data", records)).out.trim();
+    const node = (path, body, headers) => fetch(`http://127.0.0.1:${port + 1}/tenants/${forge}/automatons${path}`, { method: "POST", headers: { Authorization: `Bearer ${token}`, ...headers }, body });
+    assert.equal((await node("", POST)).status, 200);
+    assert.equal((await node("/post/vault/post_key", "a shared secret", { "x-temper-vault-version": "0" })).status, 200);
+    const letter = JSON.stringify({ id: "one" });
+    const hook = (key) => fetch(`${at}/tenants/${forge}/apps/post/hooks/letters`, { method: "POST", body: letter, headers: { "X-Hub-Signature-256": `sha256=${createHmac("sha256", key).update(letter).digest("hex")}` } });
+    assert.notEqual((await hook("a guess")).status, 200);
+    assert.equal((await hook("a shared secret")).status, 200);
+  });
 
-  const again = (await molten("owner-link", "--data", records)).out.match(/https?:\S+#device=\S+/)[0];
-  const other = await person();
-  await other.goto(again);
-  await other.locator(".person", { hasText: "Ada" }).waitFor();
-  const said = JSON.parse((await molten("status", "--json", "--data", records)).out);
-  assert.equal(said.owners[0].name, "Ada");
-  assert.ok(said.processes.every((one) => one.answers), JSON.stringify(said.processes));
-  const found = JSON.parse((await molten("doctor", "--json", "--data", records)).out);
-  assert.deepEqual(found.filter((one) => one.state === "fail"), []);
-  await ada.locator("[data-feedback]").first().click();
-  await ada.locator("[data-feedback-open] textarea").fill("From the binary");
-  await ada.locator("[data-feedback-open] textarea").press("Control+Enter");
-  await ada.locator("[data-feedback-sent]").waitFor();
-  let heard = [];
-  for (const end = Date.now() + 20_000; !heard[0]?.molten && Date.now() < end;) heard = JSON.parse((await molten("feedback", "--json", "--data", records)).out);
-  assert.deepEqual(heard.map(({ text, molten: of }) => [text, of]), [["From the binary", version.molten]]);
-  step("owner-link signs a second browser in, status and doctor find nothing wrong, and feedback is read with the version it was given on");
+  part("owner-link signs a second browser in, status and doctor find nothing wrong, and feedback is read with the version it was given on", async () => {
+    const again = (await molten("owner-link", "--data", records)).out.match(/https?:\S+#device=\S+/)[0];
+    const other = await person();
+    await other.goto(again);
+    await other.locator(".person", { hasText: "Ada" }).waitFor();
+    const said = JSON.parse((await molten("status", "--json", "--data", records)).out);
+    assert.equal(said.owners[0].name, "Ada");
+    assert.ok(said.processes.every((one) => one.answers), JSON.stringify(said.processes));
+    const found = JSON.parse((await molten("doctor", "--json", "--data", records)).out);
+    assert.deepEqual(found.filter((one) => one.state === "fail"), []);
+    await ada.locator("[data-feedback]").first().click();
+    await ada.locator("[data-feedback-open] textarea").fill("From the binary");
+    await ada.locator("[data-feedback-open] textarea").press("Control+Enter");
+    await ada.locator("[data-feedback-sent]").waitFor();
+    let heard = [];
+    for (const end = Date.now() + 20_000; !heard[0]?.molten && Date.now() < end;) heard = JSON.parse((await molten("feedback", "--json", "--data", records)).out);
+    assert.deepEqual(heard.map(({ text, molten: of }) => [text, of]), [["From the binary", version.molten]]);
+  });
 
-  // Another machine, which gets all it needs from the server with one line.
-  const joining = home("machine");
-  const folder = join(joining.HOME, "project");
-  mkdirSync(folder);
-  for (let i = 0; (await fetch(`${at}/apps/molten/ui/bin/molten-${version.platform}.gz`, { method: "GET" })).status !== 200; i++) { assert.ok(i < 60, "the server offers its own binary"); await new Promise((r) => setTimeout(r, 500)); }
-  await machineRun({ page: ada, folder, title: "Bare box", start: async ({ address, code }) => {
-    const program = await start("/bin/sh", ["-c", `curl -fsSL ${address}/apps/molten/ui/install.sh | sh -s -- machine join ${address} ${code}`], joining, /Bare box: joined/);
-    const lock = readdirSync(join(joining.HOME, ".config/molten-machine")).find((name) => name.endsWith(".lock"));
-    // The shell that was typed into waits for the program, so it is the program that is told to end.
-    const { pid } = JSON.parse(readFileSync(join(joining.HOME, ".config/molten-machine", lock), "utf8"));
-    return { stop: async () => { process.kill(pid, "SIGTERM"); await program.ended; } };
-  } });
-  const theirs = JSON.parse((await once(join(joining.HOME, ".local/bin/molten"), ["version", "--json"], joining)).out);
-  assert.deepEqual(theirs, version, "the machine has the version of its server");
-  step("an empty machine gets the binary from the server with one line, joins as a machine and passes the run that every machine passes");
+  part("an empty machine gets the binary from the server with one line, joins as a machine and passes the run that every machine passes", async () => {
+    // Another machine, which gets all it needs from the server with one line.
+    const joining = home("machine");
+    const folder = join(joining.HOME, "project");
+    mkdirSync(folder);
+    for (let i = 0; (await fetch(`${at}/apps/molten/ui/bin/molten-${version.platform}.gz`, { method: "GET" })).status !== 200; i++) { assert.ok(i < 60, "the server offers its own binary"); await new Promise((r) => setTimeout(r, 500)); }
+    await machineRun({ page: ada, folder, title: "Bare box", start: async ({ address, code }) => {
+      const program = await start("/bin/sh", ["-c", `curl -fsSL ${address}/apps/molten/ui/install.sh | sh -s -- machine join ${address} ${code}`], joining, /Bare box: joined/);
+      const lock = readdirSync(join(joining.HOME, ".config/molten-machine")).find((name) => name.endsWith(".lock"));
+      // The shell that was typed into waits for the program, so it is the program that is told to end.
+      const { pid } = JSON.parse(readFileSync(join(joining.HOME, ".config/molten-machine", lock), "utf8"));
+      return { stop: async () => { process.kill(pid, "SIGTERM"); await program.ended; } };
+    } });
+    const theirs = JSON.parse((await once(join(joining.HOME, ".local/bin/molten"), ["version", "--json"], joining)).out);
+    assert.deepEqual(theirs, version, "the machine has the version of its server");
+  });
 
-  if (far) {
-    const ssh = (...args) => execFileSync("ssh", ["-o", "BatchMode=yes", ...args], { encoding: "utf8" }).trim();
-    const there = ssh(far, "mktemp -d ~/.molten-e2e.XXXXXX");
-    try {
-      const bare = `env -i HOME=${there} PATH=${PATH}:/usr/sbin`;
-      ssh(far, `mkdir ${there}/project`);
-      await machineRun({ page: ada, folder: `${there}/project`, title: "Far away", ms: 60_000, start: async ({ code }) => {
-        const address = `http://127.0.0.1:${port}`;
-        const line = `curl -fsSL ${address}/apps/molten/ui/install.sh | sh -s -- machine join ${address} ${code}`;
-        const program = await start("ssh", ["-o", "BatchMode=yes", "-o", "ExitOnForwardFailure=yes", "-R", `${port}:127.0.0.1:${port}`, far, `${bare} sh -c '${line}'`], { ...process.env }, /Far away: joined/, 180_000);
-        return { stop: async () => { ssh(far, `kill $(sed 's/.*"pid":\\([0-9]*\\).*/\\1/' ${there}/.config/molten-machine/*.lock)`); await program.ended; } };
-      } });
-      const its = JSON.parse(ssh(far, `${bare} ${there}/.local/bin/molten version --json`));
-      assert.equal(its.molten, version.molten);
-      step(`${far} (${its.platform}) gets its own binary from the server through a tunnel, joins and passes the same run`);
-      assert.equal(ssh(far, `ps -axo pid,args | grep -F ${there} | grep -v grep || true`), "", "nothing is left running there");
-    } finally { ssh(far, `rm -rf ${there}`); }
-  }
+  part("a copy is taken while it runs, the same binary rehearses on the records, and serves from the copy", async () => {
+    if (far) {
+      const ssh = (...args) => execFileSync("ssh", ["-o", "BatchMode=yes", ...args], { encoding: "utf8" }).trim();
+      const there = ssh(far, "mktemp -d ~/.molten-e2e.XXXXXX");
+      try {
+        const bare = `env -i HOME=${there} PATH=${PATH}:/usr/sbin`;
+        ssh(far, `mkdir ${there}/project`);
+        await machineRun({ page: ada, folder: `${there}/project`, title: "Far away", ms: 60_000, start: async ({ code }) => {
+          const address = `http://127.0.0.1:${port}`;
+          const line = `curl -fsSL ${address}/apps/molten/ui/install.sh | sh -s -- machine join ${address} ${code}`;
+          const program = await start("ssh", ["-o", "BatchMode=yes", "-o", "ExitOnForwardFailure=yes", "-R", `${port}:127.0.0.1:${port}`, far, `${bare} sh -c '${line}'`], { ...process.env }, /Far away: joined/, 180_000);
+          return { stop: async () => { ssh(far, `kill $(sed 's/.*"pid":\\([0-9]*\\).*/\\1/' ${there}/.config/molten-machine/*.lock)`); await program.ended; } };
+        } });
+        const its = JSON.parse(ssh(far, `${bare} ${there}/.local/bin/molten version --json`));
+        assert.equal(its.molten, version.molten);
+        console.log(`ok  ${far} (${its.platform}) gets its own binary from the server through a tunnel, joins and passes the same run`);
+        assert.equal(ssh(far, `ps -axo pid,args | grep -F ${there} | grep -v grep || true`), "", "nothing is left running there");
+      } finally { ssh(far, `rm -rf ${there}`); }
+    }
 
-  const copy = join(server.HOME, "copy");
-  assert.equal((await molten("backup", copy, "--data", records)).code, 0);
-  await end(stack);
-  const rehearsed = await molten("rehearse", "--json", "--data", records, "--port", String(port));
-  assert.deepEqual(JSON.parse(rehearsed.out).trouble, []);
-  stack = await start(binary, ["serve", "--data", copy, "--port", String(port)], server, /the node itself is at/);
-  assert.equal(JSON.parse((await molten("status", "--json", "--data", copy)).out).owners[0].name, "Ada");
-  await end(stack);
-  step("a copy is taken while it runs, the same binary rehearses on the records, and serves from the copy");
+    const copy = join(server.HOME, "copy");
+    assert.equal((await molten("backup", copy, "--data", records)).code, 0);
+    await end(stack);
+    const rehearsed = await molten("rehearse", "--json", "--data", records, "--port", String(port));
+    assert.deepEqual(JSON.parse(rehearsed.out).trouble, []);
+    stack = await start(binary, ["serve", "--data", copy, "--port", String(port)], server, /the node itself is at/);
+    assert.equal(JSON.parse((await molten("status", "--json", "--data", copy)).out).owners[0].name, "Ada");
+    await end(stack);
+    const left = (await once("/bin/ps", ["-eo", "args"], server)).out.split("\n").filter((line) => line.includes(dir));
+    assert.deepEqual(left.filter((line) => !line.startsWith("/bin/ps")), [], "nothing it started is left");
+  });
 
-  const left = (await once("/bin/ps", ["-eo", "args"], server)).out.split("\n").filter((line) => line.includes(dir));
-  assert.deepEqual(left.filter((line) => !line.startsWith("/bin/ps")), [], "nothing it started is left");
+  await run();
 } finally {
   await browser?.close();
   for (const child of children) if (child.exitCode === null) child.kill("SIGTERM");

@@ -13,7 +13,7 @@
 // for Linux need a libatomic that a plain Debian, Ubuntu or Red Hat does not have.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve } from "node:path";
@@ -117,7 +117,7 @@ async function lay(to, { release, kernel, webhooks, nodeLicense }) {
     mkdirSync(join(to, ".molten/kernel", release.kernel, "bin"), { recursive: true });
     for (const path of files(kernel)) cpSync(path, join(to, ".molten/kernel", release.kernel, "bin", basename(path)));
     writeFileSync(join(to, ".molten/kernel/current"), `${release.kernel}\n`);
-    cpSync(webhooks, join(to, ".molten/webhooks"), { recursive: true, filter: (path) => !path.endsWith("/stamp") });
+    cpSync(realpathSync(webhooks), join(to, ".molten/webhooks"), { recursive: true });
   }
   writeFileSync(join(to, "release.json"), `${JSON.stringify(release, null, 2)}\n`);
 }

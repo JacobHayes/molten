@@ -9,7 +9,7 @@
 // records are where a service of this user keeps them.
 import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, delimiter, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -65,12 +65,40 @@ export function moltenCommit(at = root) {
   try { return `${git("rev-parse", "HEAD")}${git("status", "--porcelain", "--untracked-files=no") ? "+" : ""}`; } catch { return null; }
 }
 
+/** What every checkout of this user shares, so that a new one is ready in seconds: packages by lock file, kernels by commit. */
+export const SHARED = process.env.MOLTEN_SHARED ?? join(process.env.XDG_CACHE_HOME ?? join(homedir(), ".cache"), "molten-dev");
 const lockOf = (at) => { const lock = text(join(at, "package-lock.json")); return lock && createHash("sha256").update(lock).digest("hex"); };
-/** Whether `node_modules` is a link to another checkout's, which is not this one's to change. */
-export const packagesElsewhere = (at = root) => lstatSync(join(at, "node_modules"), { throwIfNoEntry: false })?.isSymbolicLink() ?? false;
-/** Whether `node_modules` is not what `package-lock.json` says, as far as `packagesInstalled` noted. */
-export const packagesBehind = (at = root) => !packagesElsewhere(at) && text(join(at, "node_modules/.molten-lock")) !== lockOf(at);
-export const packagesInstalled = (at = root) => writeFileSync(join(at, "node_modules/.molten-lock"), `${lockOf(at)}\n`);
+/** Whether `node_modules` is not what `package-lock.json` says, as far as `installPackages` noted. */
+export const packagesBehind = (at = root) => text(join(at, "node_modules/.molten-lock")) !== lockOf(at);
+
+/**
+ * Have `node_modules` be what `package-lock.json` says: a link to a folder that every checkout with the same lock file
+ * has. Nothing in there can be written, so an `npm ci` in one checkout fails instead of taking it from the others.
+ * `install(folder)` runs `npm ci` in a folder.
+ */
+export function installPackages(install, at = root) {
+  const modules = join(at, "node_modules");
+  const lock = lockOf(at);
+  const kept = join(SHARED, "packages", `${lock.slice(0, 16)}-${process.platform}-${process.arch}`);
+  if (!existsSync(join(kept, "node_modules/.molten-lock"))) {
+    mkdirSync(join(SHARED, "packages"), { recursive: true });
+    const made = mkdtempSync(`${kept}-`);
+    for (const name of ["package.json", "package-lock.json"]) cpSync(join(at, name), join(made, name));
+    install(made);
+    writeFileSync(join(made, "node_modules/.molten-lock"), `${lock}\n`);
+    execFileSync("chmod", ["-R", "a-w", join(made, "node_modules")]);
+    // Another checkout may have come first, and then its folder is as good.
+    try { renameSync(made, kept); } catch { execFileSync("chmod", ["-R", "u+w", made]); rmSync(made, { recursive: true }); }
+  }
+  rmSync(modules, { recursive: true, force: true }); // of a link, the link
+  utimesSync(kept, new Date(), new Date());
+  for (const name of readdirSync(join(SHARED, "packages"))) {
+    const old = join(SHARED, "packages", name);
+    // What no checkout linked to in two months. One that still has the link gets a new folder from its next setup.
+    if (Date.now() - statSync(old).mtimeMs > 60 * 86_400_000) { execFileSync("chmod", ["-R", "u+w", old]); rmSync(old, { recursive: true, force: true }); }
+  }
+  symlinkSync(join(kept, "node_modules"), modules);
+}
 
 /** Where a program is on a PATH, or null. */
 export const which = (name, path = process.env.PATH ?? "") => path.split(delimiter).map((dir) => join(dir || ".", name)).find((file) => existsSync(file)) ?? null;

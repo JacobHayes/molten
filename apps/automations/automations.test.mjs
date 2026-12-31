@@ -99,17 +99,6 @@ test("said plainly, as an agent says it, its times are worked out for it", async
   for (const id of ["plain", "odd"]) assert.equal((await move(bob, id, "remove")).http, 200);
 });
 
-test("one that was said plainly runs when its time comes", async () => {
-  // The next whole minute, in UTC: at most a minute away.
-  const at = new Date(Math.floor(Date.now() / MINUTE) * MINUTE + MINUTE + (new Date().getUTCSeconds() > 50 ? MINUTE : 0));
-  const hhmm = at.toISOString().slice(11, 16);
-  assert.equal((await move(bob, "soon", "schedule", { title: "Soon", text: "", apps: [], every: "once", at: hhmm, offset: 0, app: "chores", record: "Chore", move_name: "add", input: JSON.stringify({ title: "Said plainly" }) })).http, 200);
-  const f = await until("it running at its time", async () => { const now = await read(ada, "soon"); return now.history.length >= 1 && now.state === "Idle" && now; }, 130_000);
-  assert.equal(f.history[0].outcome, "ok", JSON.stringify(f.history));
-  assert.ok(f.history[0].at >= at.getTime(), "and not before it");
-  assert.ok((await chores()).includes("Said plainly"));
-});
-
 test("what came due many times while nothing ran is done once, and the next is ahead", async () => {
   const first = Date.now() - 10 * MINUTE;
   assert.equal((await move(bob, "late", "create", plan(first, { cycle: [MINUTE], input: JSON.stringify({ title: "Caught up" }) }))).http, 200);

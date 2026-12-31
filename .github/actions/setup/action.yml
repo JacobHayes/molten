@@ -6,11 +6,11 @@ runs:
     - uses: jdx/mise-action@52c224d3fd1306f28093070a2459b5ad26d3fcf7 # v5.8.0
     - if: runner.os == 'Linux'
       shell: bash
-      run: sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends clang lld llvm
+      run: command -v clang && command -v wasm-ld && command -v ld.lld || { sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends clang lld llvm; }
     - if: runner.os == 'macOS'
       shell: bash
       run: brew install --quiet llvm lld
     - shell: bash
-      run: npm ci --silent
+      run: node bin/molten setup
     - shell: bash
-      run: npx playwright install ${{ runner.os == 'Linux' && '--with-deps' || '' }} --only-shell chromium
+      run: npx playwright install $([ "$RUNNER_OS" = Linux ] && ! command -v google-chrome >/dev/null && echo --with-deps) --only-shell chromium

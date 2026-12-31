@@ -12,13 +12,13 @@ import { createServer, request } from "node:http";
 import { connect } from "node:net";
 import { join } from "node:path";
 import { publicOf } from "../system/sealing.mjs";
+import { cases } from "./cases.mjs";
 import { invite, menu, noForge, start } from "./lib.mjs";
 
 const port = Number(process.env.MOLTEN_E2E_PORT ?? 18050);
 const PROXY = "127.0.0.2";
 const molten = await start(port);
 const { stack, person, stop } = molten;
-const step = (text) => console.log(`ok  ${text}`);
 const shot = (page, name) => process.env.MOLTEN_E2E_SHOTS && page.screenshot({ path: join(process.env.MOLTEN_E2E_SHOTS, `${name}.png`), fullPage: true });
 
 // Whoever comes through it is who the header `x-test-login` of their browser says, and whatever else they claim is
@@ -69,189 +69,207 @@ const home = async (page) => { await page.locator("main.home").waitFor(); };
 const toSettings = async (page) => { await (await menu(page)).getByRole("link", { name: "Settings" }).click(); await settings(page).waitFor(); };
 const subject = (page) => page.evaluate(() => fetch("/auth/session", { method: "POST" }).then((answer) => answer.json()).then((said) => said.subject));
 
+const { base, part, then, run } = cases();
+
 try {
+  // What later cases have from earlier ones.
+  let ada, device, adaIs, phone, other, desk, fresh, forger, bo, boIs, later, lost, second, gone;
+
   // ---- A passkey
-  const ada = await person();
-  const device = await withKeys(ada);
-  await ada.goto(stack.ownerLink.replace("127.0.0.1", "localhost"));
-  await ada.getByLabel("Your name").fill("Ada");
-  await ada.getByLabel("Your first forge").fill("Hayes house");
-  await ada.getByRole("button", { name: "Set up" }).click();
-  await home(ada);
-  const adaIs = await subject(ada);
-  await toSettings(ada);
-  await signedIn(ada, "browser").waitFor();
-  await shot(ada, "settings-none");
-  await settings(ada).getByLabel("What to call this device").fill("Ada's laptop");
-  await settings(ada).getByRole("button", { name: "Add a passkey" }).click();
-  await way(ada, "passkey").waitFor();
-  assert.ok(await way(ada, "passkey").getByRole("button").isDisabled(), "the only way in is not taken away");
-  // The same device is asked for no second one.
-  await settings(ada).getByRole("button", { name: "Add a passkey" }).click();
-  await ada.locator("[data-toast]").waitFor();
-  assert.equal(await way(ada, "passkey").count(), 1);
-  await signOut(ada);
-  await noForge(ada, "new");
-  assert.notEqual(await subject(ada), adaIs);
-  await shot(ada, "new-here-passkey");
-  await ada.locator('[data-sign-in="passkey"]').click();
-  await home(ada);
-  assert.equal(await subject(ada), adaIs);
-  await toSettings(ada);
-  await signedIn(ada, "passkey").waitFor();
-  step("the owner adds a passkey, signs out, and is herself again with it");
+  base("the owner adds a passkey, signs out, and is herself again with it", async () => {
+    ada = await person();
+    device = await withKeys(ada);
+    await ada.goto(stack.ownerLink.replace("127.0.0.1", "localhost"));
+    await ada.getByLabel("Your name").fill("Ada");
+    await ada.getByLabel("Your first forge").fill("Hayes house");
+    await ada.getByRole("button", { name: "Set up" }).click();
+    await home(ada);
+    adaIs = await subject(ada);
+    await toSettings(ada);
+    await signedIn(ada, "browser").waitFor();
+    await shot(ada, "settings-none");
+    await settings(ada).getByLabel("What to call this device").fill("Ada's laptop");
+    await settings(ada).getByRole("button", { name: "Add a passkey" }).click();
+    await way(ada, "passkey").waitFor();
+    assert.ok(await way(ada, "passkey").getByRole("button").isDisabled(), "the only way in is not taken away");
+    // The same device is asked for no second one.
+    await settings(ada).getByRole("button", { name: "Add a passkey" }).click();
+    await ada.locator("[data-toast]").waitFor();
+    assert.equal(await way(ada, "passkey").count(), 1);
+    await signOut(ada);
+    await noForge(ada, "new");
+    assert.notEqual(await subject(ada), adaIs);
+    await shot(ada, "new-here-passkey");
+    await ada.locator('[data-sign-in="passkey"]').click();
+    await home(ada);
+    assert.equal(await subject(ada), adaIs);
+    await toSettings(ada);
+    await signedIn(ada, "passkey").waitFor();
+  });
 
-  // A passkey that a phone and a laptop share, as Apple's and Google's do.
-  const phone = await person({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
-  await withKeys(phone, await device.all());
-  await phone.goto(`${straight}${ui}`);
-  await noForge(phone, "new");
-  await shot(phone, "new-here-phone");
-  await phone.locator('[data-sign-in="passkey"]').tap();
-  await home(phone);
-  assert.equal(await subject(phone), adaIs);
-  const other = await person();
-  await withKeys(other);
-  await other.goto(`${straight}${ui}`);
-  await other.locator('[data-sign-in="passkey"]').click();
-  await other.locator('main[data-nowhere] [role="alert"]').waitFor();
-  step("a new device with that passkey is let in with it, and one without is told so");
+  part("a new device with that passkey is let in with it, and one without is told so", async () => {
+    // A passkey that a phone and a laptop share, as Apple's and Google's do.
+    phone = await person({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    await withKeys(phone, await device.all());
+    await phone.goto(`${straight}${ui}`);
+    await noForge(phone, "new");
+    await shot(phone, "new-here-phone");
+    await phone.locator('[data-sign-in="passkey"]').tap();
+    await home(phone);
+    assert.equal(await subject(phone), adaIs);
+    other = await person();
+    await withKeys(other);
+    await other.goto(`${straight}${ui}`);
+    await other.locator('[data-sign-in="passkey"]').click();
+    await other.locator('main[data-nowhere] [role="alert"]').waitFor();
+  });
 
-  // The app makes no passkeys, and sends its person to the browser of the device, which has one to sign in with first.
-  const asked = publicOf(randomBytes(32));
-  const beside = await person();
-  await withKeys(beside, await device.all());
-  await beside.goto(`${straight}${ui}index.html#app=${asked}`);
-  await beside.locator('[data-sign-in="passkey"]').click();
-  await beside.getByRole("button", { name: "Sign it in" }).click();
-  await beside.locator('a[href^="molten://in"]').waitFor();
-  step("a browser that signs in with a passkey for the app goes on to sign the app in");
+  then("a browser that signs in with a passkey for the app goes on to sign the app in", async () => {
+    // The app makes no passkeys, and sends its person to the browser of the device, which has one to sign in with first.
+    const asked = publicOf(randomBytes(32));
+    const beside = await person();
+    await withKeys(beside, await device.all());
+    await beside.goto(`${straight}${ui}index.html#app=${asked}`);
+    await beside.locator('[data-sign-in="passkey"]').click();
+    await beside.getByRole("button", { name: "Sign it in" }).click();
+    await beside.locator('a[href^="molten://in"]').waitFor();
+  });
 
   // ---- Tailscale, through a proxy
-  const desk = await person(as("Ada@example.test"));
-  await withKeys(desk, await device.all());
-  await desk.goto(`${proxied}${ui}`);
-  await noForge(desk, "new");
-  assert.equal(await desk.locator('[data-sign-in="tailscale"], [data-sign-in="unlinked"]').count(), 0, "a proxy that nobody trusts says nothing");
-  await desk.locator('[data-sign-in="passkey"]').click();
-  await home(desk);
-  await toSettings(desk);
-  await server(desk).locator(`[data-seen="${PROXY}"]`).getByRole("button").click();
-  await server(desk).locator(`[data-proxy="${PROXY}"]`).waitFor();
-  await settings(desk).locator('[data-add="tailscale"]').click();
-  await way(desk, "tailscale").waitFor();
-  await shot(desk, "settings-all");
-  step("she trusts the proxy that her own request came through, and adds the login it says is hers");
+  base("she trusts the proxy that her own request came through, and adds the login it says is hers", async () => {
+    desk = await person(as("Ada@example.test"));
+    await withKeys(desk, await device.all());
+    await desk.goto(`${proxied}${ui}`);
+    await noForge(desk, "new");
+    assert.equal(await desk.locator('[data-sign-in="tailscale"], [data-sign-in="unlinked"]').count(), 0, "a proxy that nobody trusts says nothing");
+    await desk.locator('[data-sign-in="passkey"]').click();
+    await home(desk);
+    await toSettings(desk);
+    await server(desk).locator(`[data-seen="${PROXY}"]`).getByRole("button").click();
+    await server(desk).locator(`[data-proxy="${PROXY}"]`).waitFor();
+    await settings(desk).locator('[data-add="tailscale"]').click();
+    await way(desk, "tailscale").waitFor();
+    await shot(desk, "settings-all");
+  });
 
-  const fresh = await person(as("ada@example.test"));
-  await fresh.goto(`${proxied}${ui}`);
-  await home(fresh);
-  assert.equal(await subject(fresh), adaIs);
-  await toSettings(fresh);
-  await signedIn(fresh, "tailscale").waitFor();
-  await signOut(fresh);
-  await noForge(fresh, "new");
-  await fresh.reload();
-  await noForge(fresh, "new");
-  await shot(fresh, "new-here-tailscale");
-  await fresh.locator('[data-sign-in="tailscale"]').click();
-  await home(fresh);
-  step("a new browser of hers is signed in unasked, and once she signed out only when she says so");
+  then("a new browser of hers is signed in unasked, and once she signed out only when she says so", async () => {
+    fresh = await person(as("ada@example.test"));
+    await fresh.goto(`${proxied}${ui}`);
+    await home(fresh);
+    assert.equal(await subject(fresh), adaIs);
+    await toSettings(fresh);
+    await signedIn(fresh, "tailscale").waitFor();
+    await signOut(fresh);
+    await noForge(fresh, "new");
+    await fresh.reload();
+    await noForge(fresh, "new");
+    await shot(fresh, "new-here-tailscale");
+    await fresh.locator('[data-sign-in="tailscale"]').click();
+    await home(fresh);
+  });
 
-  const forger = await person({ extraHTTPHeaders: { "Tailscale-User-Login": "ada@example.test" } });
-  for (const at of [straight, proxied]) {
-    await forger.goto(`${at}${ui}`);
-    await noForge(forger, "new");
-    assert.equal(await forger.locator('[data-sign-in="tailscale"]').count(), 0);
-    assert.notEqual(await subject(forger), adaIs);
-    assert.equal(await forger.evaluate(() => fetch("/auth/tailscale", { method: "POST" }).then((answer) => answer.status)), 401);
-  }
-  step("whoever writes the header themselves is nobody, past the proxy or through it");
+  then("whoever writes the header themselves is nobody, past the proxy or through it", async () => {
+    forger = await person({ extraHTTPHeaders: { "Tailscale-User-Login": "ada@example.test" } });
+    for (const at of [straight, proxied]) {
+      await forger.goto(`${at}${ui}`);
+      await noForge(forger, "new");
+      assert.equal(await forger.locator('[data-sign-in="tailscale"]').count(), 0);
+      assert.notEqual(await subject(forger), adaIs);
+      assert.equal(await forger.evaluate(() => fetch("/auth/tailscale", { method: "POST" }).then((answer) => answer.status)), 401);
+    }
+  });
 
   // ---- Somebody invited
-  const bo = await person(as("bo@example.test"));
-  // His login takes a while to be kept: he is not home before it is.
-  await bo.route("**/auth/tailscale", async (asked) => { await new Promise((done) => setTimeout(done, 1000)); await asked.continue(); });
-  await bo.goto(await invite(desk, "participant"));
-  await bo.getByLabel("Your name").fill("Bo");
-  await bo.getByRole("checkbox").waitFor();
-  await shot(bo, "join");
-  await bo.getByRole("button", { name: "Join" }).click();
-  await home(bo);
-  const boIs = await subject(bo);
-  const later = await person(as("bo@example.test"));
-  await later.goto(`${proxied}${ui}`);
-  await home(later);
-  assert.equal(await subject(later), boIs);
-  await toSettings(later);
-  await signedIn(later, "tailscale").waitFor();
-  assert.equal(await server(later).count(), 0, "what the server lets people use is its owner's to say");
-  await toSettings(desk);
-  assert.equal(await later.evaluate((id) => fetch("/auth/drop", { method: "POST", body: JSON.stringify({ way: id }) }).then((answer) => answer.status), await way(desk, "tailscale").getAttribute("data-way-in")), 404, "nobody takes another's away");
-  step("somebody who was invited is known by their Tailscale login from then on");
+  then("somebody who was invited is known by their Tailscale login from then on", async () => {
+    bo = await person(as("bo@example.test"));
+    // His login takes a while to be kept: he is not home before it is.
+    await bo.route("**/auth/tailscale", async (asked) => { await new Promise((done) => setTimeout(done, 1000)); await asked.continue(); });
+    await bo.goto(await invite(desk, "participant"));
+    await bo.getByLabel("Your name").fill("Bo");
+    await bo.getByRole("checkbox").waitFor();
+    await shot(bo, "join");
+    await bo.getByRole("button", { name: "Join" }).click();
+    await home(bo);
+    boIs = await subject(bo);
+    later = await person(as("bo@example.test"));
+    await later.goto(`${proxied}${ui}`);
+    await home(later);
+    assert.equal(await subject(later), boIs);
+    await toSettings(later);
+    await signedIn(later, "tailscale").waitFor();
+    assert.equal(await server(later).count(), 0, "what the server lets people use is its owner's to say");
+    await toSettings(desk);
+    assert.equal(await later.evaluate((id) => fetch("/auth/drop", { method: "POST", body: JSON.stringify({ way: id }) }).then((answer) => answer.status), await way(desk, "tailscale").getAttribute("data-way-in")), 404, "nobody takes another's away");
+  });
 
   // ---- Owners
   const people = (page) => page.locator('[data-settings="people"]');
   const one = (page, who) => people(page).locator(`[data-person="${who}"]`);
-  assert.ok(await one(desk, adaIs).getByRole("button", { name: "Stop being an owner" }).isDisabled(), "a server keeps an owner");
-  await one(desk, boIs).getByRole("button", { name: /sign-in link/ }).click();
-  await shot(desk, "settings-people");
-  const link = await one(desk, boIs).locator("input").inputValue();
-  const lost = await person();
-  await lost.goto(`${straight}${ui}`);
-  await noForge(lost, "new");
-  await shot(lost, "new-here-lost");
-  await lost.goto(link);
-  await home(lost);
-  assert.equal(await subject(lost), boIs);
-  const second = await person();
-  await second.goto(link);
-  await noForge(second, "new");
-  step("an owner lets somebody back in who has lost every device, with a link that works once");
+  then("an owner lets somebody back in who has lost every device, with a link that works once", async () => {
+    assert.ok(await one(desk, adaIs).getByRole("button", { name: "Stop being an owner" }).isDisabled(), "a server keeps an owner");
+    await one(desk, boIs).getByRole("button", { name: /sign-in link/ }).click();
+    await shot(desk, "settings-people");
+    const link = await one(desk, boIs).locator("input").inputValue();
+    lost = await person();
+    await lost.goto(`${straight}${ui}`);
+    await noForge(lost, "new");
+    await shot(lost, "new-here-lost");
+    await lost.goto(link);
+    await home(lost);
+    assert.equal(await subject(lost), boIs);
+    second = await person();
+    await second.goto(link);
+    await noForge(second, "new");
+  });
 
-  assert.equal(await people(later).count(), 0);
-  await one(desk, boIs).getByRole("button", { name: /an owner/ }).click();
-  await one(desk, boIs).and(desk.locator("[data-owner]")).waitFor();
-  await one(later, adaIs).waitFor();
-  await server(later).waitFor();
-  await later.goto(`${proxied}${ui}#/new`);
-  await later.getByLabel("Its name").fill("Bo's boat");
-  await later.getByLabel("Your name there").fill("Bo");
-  await later.getByRole("button", { name: "Make it" }).click();
-  await home(later);
-  // Ada is not in that forge. She has it in the list of who is where, and nowhere that she could go to.
-  await one(desk, boIs).getByText("Bo's boat").waitFor();
-  await desk.keyboard.press("Control+Shift+K");
-  await desk.locator("dialog.switcher").waitFor();
-  assert.equal(await desk.locator("dialog.switcher [data-forge]").count(), 1);
-  await desk.keyboard.press("Escape");
-  await toSettings(later);
-  await one(later, adaIs).getByRole("button", { name: /Remove .* as an owner/ }).click();
-  await people(desk).waitFor({ state: "detached" });
-  assert.equal(await server(desk).count(), 0);
-  await one(later, adaIs).getByRole("button", { name: /an owner/ }).click();
-  await people(desk).waitFor();
-  await one(later, boIs).getByRole("button", { name: "Stop being an owner" }).click();
-  await people(later).waitFor({ state: "detached" });
-  step("one owner makes another, either removes the other, and their screens follow at once");
+  then("one owner makes another, either removes the other, and their screens follow at once", async () => {
+    assert.equal(await people(later).count(), 0);
+    await one(desk, boIs).getByRole("button", { name: /an owner/ }).click();
+    await one(desk, boIs).and(desk.locator("[data-owner]")).waitFor();
+    await one(later, adaIs).waitFor();
+    await server(later).waitFor();
+    await later.goto(`${proxied}${ui}#/new`);
+    await later.getByLabel("Its name").fill("Bo's boat");
+    await later.getByLabel("Your name there").fill("Bo");
+    await later.getByRole("button", { name: "Make it" }).click();
+    await home(later);
+    // Ada is not in that forge. She has it in the list of who is where, and nowhere that she could go to.
+    await one(desk, boIs).getByText("Bo's boat").waitFor();
+    await desk.keyboard.press("Control+Shift+K");
+    await desk.locator("dialog.switcher").waitFor();
+    assert.equal(await desk.locator("dialog.switcher [data-forge]").count(), 1);
+    await desk.keyboard.press("Escape");
+    await toSettings(later);
+    await one(later, adaIs).getByRole("button", { name: /Remove .* as an owner/ }).click();
+    await people(desk).waitFor({ state: "detached" });
+    assert.equal(await server(desk).count(), 0);
+    await one(later, adaIs).getByRole("button", { name: /an owner/ }).click();
+    await people(desk).waitFor();
+    await one(later, boIs).getByRole("button", { name: "Stop being an owner" }).click();
+    await people(later).waitFor({ state: "detached" });
+  });
 
   // ---- Taking away, and turning off
-  await way(desk, "passkey").getByRole("button").click();
-  await way(desk, "passkey").waitFor({ state: "detached" });
-  assert.ok(await way(desk, "tailscale").getByRole("button").isDisabled());
-  await other.locator('[data-sign-in="passkey"]').waitFor();
-  await server(desk).getByRole("checkbox", { name: /passkeys/ }).click();
-  await settings(desk).locator('[data-add="passkey"]').waitFor({ state: "detached" });
-  await other.reload();
-  await noForge(other, "new");
-  assert.equal(await other.locator('[data-sign-in="passkey"]').count(), 0);
-  const gone = await person();
-  await withKeys(gone, await device.all());
-  await gone.goto(`${straight}${ui}`);
-  await noForge(gone, "new");
-  assert.equal(await gone.evaluate(() => fetch("/auth/offers", { method: "POST" }).then((answer) => answer.json()).then((said) => said.passkeys)), false);
-  step("a way in that was taken away is gone, the last one stays, and what the owner turns off nobody is offered");
-  assert.deepEqual([ada, phone, other, desk, fresh, forger, bo, later, lost, second, gone].flatMap((page) => page.failures.map(String)), []);
+  then("a way in that was taken away is gone, the last one stays, and what the owner turns off nobody is offered", async () => {
+    await way(desk, "passkey").getByRole("button").click();
+    await way(desk, "passkey").waitFor({ state: "detached" });
+    assert.ok(await way(desk, "tailscale").getByRole("button").isDisabled());
+    await other.locator('[data-sign-in="passkey"]').waitFor();
+    await server(desk).getByRole("checkbox", { name: /passkeys/ }).click();
+    await settings(desk).locator('[data-add="passkey"]').waitFor({ state: "detached" });
+    await other.reload();
+    await noForge(other, "new");
+    assert.equal(await other.locator('[data-sign-in="passkey"]').count(), 0);
+    gone = await person();
+    await withKeys(gone, await device.all());
+    await gone.goto(`${straight}${ui}`);
+    await noForge(gone, "new");
+    assert.equal(await gone.evaluate(() => fetch("/auth/offers", { method: "POST" }).then((answer) => answer.json()).then((said) => said.passkeys)), false);
+  });
+
+  await run();
+
+  assert.deepEqual([ada, phone, other, desk, fresh, forger, bo, later, lost, second, gone].filter(Boolean).flatMap((page) => page.failures.map(String)), []);
   console.log("\nAll of it works.");
 } catch (error) {
   console.error(`what was on the screens: ${await molten.record(process.env.MOLTEN_E2E_SHOTS ?? molten.data, error)}`);

@@ -1,10 +1,11 @@
-// What the end-to-end check, the pictures and the page for the owner share: a stack of their own with the stand-in
+// What the end-to-end scripts share: a stack of their own with the stand-in
 // for the model, apps put on it from outside, and the few things a person does on every screen.
 //
 // A new forge gets the Agent app (`apps/agent`) in its chat slot from the steward, so that is what is written to through
 // here. It is driven only by what its page promises anyone: the label of its box, its Send button, `data-run` and
 // `data-status` on a run, `data-outcome` on a step, and `role="status"` on what it says when no provider is
 // connected. What else that app does is checked by its own `apps/agent/e2e.mjs`.
+import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
@@ -16,7 +17,8 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import { chromium } from "playwright";
 import { OUTBOUND } from "../cli/install.mjs";
 import { startStack } from "../scripts/dev.mjs";
-import { atNode, OWN_AT_NODE } from "../system/address.mjs";
+import { compile } from "../shell/js/theme.js";
+import { atNode, OWN_AT_GATEWAY, OWN_AT_NODE } from "../system/address.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 export const root = resolve(here, "..");
@@ -316,3 +318,45 @@ export async function connectModel(page, { title, model, key, url, provider, dec
   await row.and(page.locator('[data-checked="ok"], [data-checked="no"]')).waitFor();
   return row;
 }
+
+// ---- What a person has on screen
+
+export const pageOf = (page) => page.frameLocator("main.stage iframe");
+export const openApp = async (page, app = "chores") => {
+  await open(page);
+  await page.locator(`[data-app="${app}"]`).getByRole("link", { name: "Open" }).click();
+};
+/** The frame of a page that a person has on screen, to run something in as that page. */
+export const frameOf = async (page, selector) => (await page.locator(selector).elementHandle()).contentFrame();
+export const stage = (page) => frameOf(page, "main.stage iframe");
+
+export async function until(what, look, ms = 15_000) {
+  for (const end = Date.now() + ms; ;) {
+    const seen = await look();
+    if (seen) return seen;
+    if (Date.now() > end) throw new Error(`${what} did not happen`);
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
+
+/** The colour a theme has for something, as a browser says a colour. */
+export const shade = (theme, scheme, name) => {
+  const hex = compile(theme)[scheme][name];
+  return `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(", ")})`;
+};
+/** Wait until a page's frame, or the shell around it, is drawn with what a theme says. */
+export async function wears(what, where, theme, scheme) {
+  const read = () => where.locator("body").evaluate((body) => `${getComputedStyle(body).color} ${getComputedStyle(body).fontFamily.split(",")[0].replaceAll('"', "")}`);
+  const want = `${shade(theme, scheme, "color-text")} ${compile(theme)[scheme]["font-body"].split(",")[0].replaceAll('"', "")}`;
+  for (let i = 0; i < 100 && (await read()) !== want; i++) await new Promise((r) => setTimeout(r, 50));
+  assert.equal(await read(), want, what);
+}
+
+/** Read one of Molten's own records with the sign-in of a page's browser, or make a move on it with `input`. */
+export const own = (page, path, input) => page.evaluate(async ([url, input]) => {
+  const { token } = await (await fetch("/auth/session", { method: "POST" })).json();
+  const answer = await fetch(url, { method: input ? "POST" : "GET", headers: { Authorization: `Bearer ${token}`, ...(input ? { "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() } : {}) }, body: input && JSON.stringify(input) });
+  return { status: answer.status, text: await answer.text() };
+}, [`${OWN_AT_GATEWAY}/tdata/${path}`, input]);
+/** A forge as somebody in it reads it. */
+export const forgeOf = async (page, id) => JSON.parse((await own(page, `Forge('${id}')`)).text).fields;

@@ -1,0 +1,275 @@
+// What the bridge gives an app's page (`shell/bridge.js`, `molten.*`), each call made from a page in the shell as an app
+// would make it, by an admin and by somebody who is none: reading and asking about another app, keeping a draft,
+// showing another app's page, Manage by its parts, requests, a code for a key, stopping a run, drops, and themes.
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { BUILT_IN } from "../shell/js/theme.js";
+import { atGateway, atNode, OWN_AT_NODE } from "../system/address.mjs";
+import { cases } from "./cases.mjs";
+import { chatBar, connectModel, forgeIn, forgeOf, frameOf, invite, open, openApp, own, pageOf, root, stage, start, until, wears } from "./lib.mjs";
+
+const { stack, stop, node, person, record, data } = await start(Number(process.env.MOLTEN_E2E_PORT ?? 18050), { templates: [join(root, "e2e/fixtures/helper")] });
+async function joins(link, name) {
+  const page = await person();
+  await page.goto(link);
+  await page.getByLabel("Your name").fill(name);
+  await page.getByRole("button", { name: "Join" }).click();
+  await page.locator(".person", { hasText: `${name} (you)` }).waitFor();
+  return page;
+}
+
+const { base, part, then, run } = cases();
+
+try {
+  // What later cases have from earlier ones.
+  let ada, forge, inChores, eve, evesChores;
+
+  /** Somebody who is an admin of every app of the forge, and in none of its lists. */
+  const checkAdmin = () => stack.token({ subject: "p-check", roles: ["admin"], tenant: forge });
+  /** Make a call of the bridge in a page, and answer with what it gave or how it was refused. */
+  const called = (frame, body, arg) => frame.evaluate(new Function("arg", `return (async () => { ${body} })().then((value) => ({ value }), (error) => ({ error: { status: error?.status, code: error?.code, why: error?.why } }));`), arg);
+  base("a page reads another app's record types, moves and inputs, and asks whether the viewer may make them", async () => {
+    ada = await person();
+    await ada.goto(stack.ownerLink);
+    await ada.getByLabel("Your name").fill("Ada");
+    await ada.getByLabel("Your first forge").fill("Hayes house");
+    await ada.getByRole("button", { name: "Set up" }).click();
+    await ada.locator("[data-slot-chat]").waitFor();
+    forge = forgeIn(ada);
+    await connectModel(ada, { title: "Ada's key", model: "stub-1", key: "adas-secret" });
+    await open(ada, "manage", "apps");
+    await ada.locator('[data-template="helper"]').getByRole("checkbox").check();
+    for (const name of ["chores", "palette", "helper"]) await ada.locator(`[data-template="${name}"]`).getByRole("button", { name: /^Install/ }).click();
+    for (const name of ["chores", "palette", "helper"]) await ada.locator(`[data-template="${name}"][data-state="installed"]`).waitFor({ timeout: 30_000 });
+    await openApp(ada, "chores");
+    await pageOf(ada).getByLabel("A new chore").waitFor();
+    inChores = await stage(ada);
+
+    const described = (await called(inChores, "return molten.describe(arg);", "chores")).value;
+    const chore = described.records.find((r) => r.name === "Chore");
+    const add = chore.moves.find((m) => m.name === "add");
+    assert.ok(described.title && add.opening && !chore.moves.find((m) => m.name === "finish").opening, "a page reads which moves of another app make a record");
+    assert.equal(add.input.find((i) => i.name === "title")?.type, "string", "and what each move takes");
+    // A title that the forge keeps for an app is what the app is called, on the shell's screens and to a page.
+    const entitle = async (title) => (await own(ada, `Forge('${forge}')/App.entitle`, { app: "chores", title })).status;
+    assert.equal(await entitle("House chores"), 200, "an admin gives an app of the forge a title");
+    await until("a page being told the app's title", async () => (await called(inChores, "return molten.describe(arg);", "chores")).value?.title === "House chores");
+    await until("the shell calling the app by it", async () => (await ada.title()).includes("House chores"));
+    await entitle("");
+    await until("the title the app had being back", async () => !(await ada.title()).includes("House chores"));
+    // Ctrl with K inside an app's page opens the shell's go-to list, as it does on the shell's own screens.
+    await inChores.locator("body").press("Control+k");
+    await ada.locator("[data-launcher-open]").waitFor();
+    await ada.keyboard.press("Escape");
+    await ada.locator("[data-launcher-open]").waitFor({ state: "detached" });
+    assert.equal((await called(inChores, 'return molten.describe("ledger");')).error.code, "no_such_app", "but nothing of an app that is not the forge's");
+    const [another, its] = (await called(inChores, 'return molten.can([{ app: arg, record: "Pin", move: "keep", input: { text: "x" } }, { record: "Chore", move: "add", input: { title: "x" } }]);', "helper")).value;
+    assert.ok(another.allowed && its.allowed, "a page asks whether the viewer may make a move of another app of the forge");
+    assert.equal((await called(inChores, 'return molten.can([{ app: "ledger", record: "Theme", move: "add" }]);')).error.code, "no_such_app");
+    const many = (await called(inChores, 'return molten.can(Array.from({ length: 150 }, (_, n) => ({ record: "Chore", move: "add", input: { title: "x" + n } })));')).value;
+    assert.deepEqual([many.length, many.every((a) => a.allowed === its.allowed)], [150, true], "a page asks about a long list at once and is answered for each");
+  });
+
+  part("a page keeps up to 64 KB for the tab, and the chat slot's page is told which screen it is under", async () => {
+    const long = "k".repeat(40_000);
+    assert.equal((await called(inChores, "await molten.keep({ draft: arg }); return (await molten.kept()).draft.length;", long)).value, long.length, "a page keeps a long draft for the tab");
+    assert.equal((await called(inChores, "return molten.keep({ draft: arg });", "k".repeat(70_000))).error.code, "bad_input", "up to 64 KB");
+    await called(inChores, "return molten.keep(null);");
+
+    const bar = await frameOf(ada, "[data-slot-chat] iframe");
+    assert.deepEqual((await called(bar, "return molten.looking();")).value, { app: "chores", page: null, at: "", screen: "", section: "" });
+    await open(ada, "settings");
+    assert.equal((await called(await frameOf(ada, "[data-slot-chat] iframe"), "return molten.looking();")).value.screen, "settings", "what fills the chat slot hears which of the shell's own screens is open");
+    await open(ada);
+    assert.equal((await called(await frameOf(ada, "[data-slot-chat] iframe"), "return molten.looking();")).value.screen, "home");
+  });
+
+  part("a page shows and opens another app's main page by asking for it", async () => {
+    // The page of one app shows another app's main page, though that app has a widget.
+    await ada.evaluate((to) => { location.hash = to; }, `#/f/${forge}/helper/front`);
+    await ada.locator("main.stage iframe").waitFor();
+    const inHelper = await until("the helper's page is up", async () => { const f = await stage(ada); return (await f?.evaluate(() => typeof window.molten === "object").catch(() => false)) && f; });
+    const shows = (what) => called(inHelper, `const room = document.body.appendChild(Object.assign(document.createElement("div"), { style: "height:120px" }));
+    return new Promise((found, gone) => { const stop = molten.embed(arg, room, { onOpen: (said) => { stop(); room.remove(); found(said); }, onGone: gone }); });`, what);
+    assert.equal((await shows({ app: "chores" })).value.kind, "widget");
+    assert.deepEqual((await shows({ app: "chores", main: true })).value, { page: null, kind: "page" }, "a page asks for an app's main page even when the app has a widget");
+    assert.deepEqual((await shows({ app: "chores", page: "index" })).value, { page: null, kind: "page" }, "and `index` is the main page too");
+    // Going elsewhere takes the page that asked away, so nothing is waited for from it.
+    await called(inHelper, "molten.navigate({ app: arg, page: 'index' });", "chores").catch(() => {});
+    await pageOf(ada).getByLabel("A new chore").waitFor();
+    assert.equal(new URL(ada.url()).hash, `#/f/${forge}/chores`);
+  });
+
+  part("a page sends an admin to a part of Manage", async () => {
+    // Manage, by its parts: for an admin, and nobody else.
+    assert.equal((await called(await stage(ada), 'return molten.navigate({ manage: true, section: "nowhere" });')).error.code, "bad_name");
+    await called(await stage(ada), 'molten.navigate({ manage: true, section: "secrets" });').catch(() => {});
+    await ada.locator('main[data-screen="manage"]').waitFor();
+    await until("the part that was asked for is on the screen", () => ada.locator('[data-manage="secrets"]').evaluate((el) => { const r = el.getBoundingClientRect(); return r.top < innerHeight && r.bottom > 0; }));
+    eve = await joins(await invite(ada, "participant"), "Eve");
+    await openApp(eve, "chores");
+    await pageOf(eve).locator("body").waitFor();
+    evesChores = await until("Eve's page is up", async () => { const f = await stage(eve); return (await f?.evaluate(() => typeof window.molten === "object").catch(() => false)) && f; });
+    assert.equal((await called(evesChores, "return molten.navigate({ manage: true });")).error.code, "not_allowed", "somebody who is no admin is not sent to Manage");
+    assert.equal((await called(evesChores, 'return molten.look.wear("any", { forge: true });')).error.code, "not_allowed", "nor does a page of theirs change what the forge looks like");
+    assert.equal((await called(evesChores, 'return molten.look.wear("any");')).error.code, "no_such_theme", "and an app that keeps no themes has none to put on");
+  });
+
+  then("a page raises a request through the forge's Requests app, as the viewer, and follows how far it is", async () => {
+    // A request through the forge's Requests app, which this forge gets now.
+    const aRequest = { kind: "yes_no", title: "Order more stamps?", body: "", about: "", choices: [], rule: "first", need: 0, voters: [], fallback: "", within: 0 };
+    assert.equal((await called(evesChores, "return molten.requests.raise(arg);", aRequest)).error.code, "no_requests", "a forge without Requests says so");
+    await open(ada, "manage", "apps");
+    await ada.locator('[data-template="requests"]').getByRole("button", { name: /^Install/ }).click();
+    await ada.locator('[data-template="requests"][data-state="installed"]').waitFor({ timeout: 30_000 });
+    let refusal = null;
+    const raised = await until("the request is made once the forge has Requests", async () => { const said = await called(evesChores, "return molten.requests.raise(arg);", aRequest); refusal = said.error; return said.value; }).catch((error) => { throw new Error(`${error.message}: ${JSON.stringify(refusal)}`); });
+    const kept = (await node(checkAdmin(), "GET", `${atNode(forge, "requests")}/Request('${raised.id}')`)).body;
+    assert.equal(kept.fields.title, aRequest.title, "what a page raises is a request in the forge's Requests app");
+    const eveId = await eve.evaluate(() => fetch("/auth/session", { method: "POST" }).then((r) => r.json()).then((s) => s.subject));
+    assert.equal(kept.fields.requester, eveId, "made as whoever is looking");
+    // How far the request is, for the page that raised it: who has not answered yet, and how it ended.
+    const adaId = await ada.evaluate(() => fetch("/auth/session", { method: "POST" }).then((r) => r.json()).then((s) => s.subject));
+    const far = (await called(evesChores, "return molten.requests.state(arg);", raised.id)).value;
+    assert.deepEqual({ status: far.status, outcome: far.outcome, answered: far.answered, left: far.asked - far.waiting.length }, { status: "Open", outcome: "", answered: 0, left: 0 });
+    assert.ok(far.waiting.includes(adaId) && !far.waiting.includes(eveId), "a request of nobody by name waits for those who may answer, and not for whoever asked");
+    assert.deepEqual(Object.keys(far).sort(), ["answered", "asked", "outcome", "status", "waiting"], "nothing else of the request is told");
+    assert.equal((await called(evesChores, 'return molten.requests.state("no-such-request");')).error.code, "no_such_request");
+    await called(evesChores, "window.heard = []; molten.requests.watch(arg, (state) => window.heard.push(state));", raised.id);
+    await until("the page that watches is told how far the request is", () => evesChores.evaluate(() => window.heard.at(-1)?.status === "Open"));
+    assert.equal((await node(checkAdmin(), "POST", `${atNode(forge, "requests")}/Request('${raised.id}')/App.answer`, { choice: "Yes" })).status, 200);
+    const ended = await until("and when somebody answers, how it ended", () => evesChores.evaluate(() => { const last = window.heard.at(-1); return last?.status === "Settled" && last; }));
+    assert.deepEqual({ answered: ended.answered, waiting: ended.waiting, outcome: ended.outcome.toLowerCase() }, { answered: 1, waiting: [], outcome: "yes" });
+    await eve.context().close();
+  });
+
+  part("a page asks for a code in place of a key, and a program trades it for the key once", async () => {
+    // A code in place of a key, which a program somewhere else trades for the key, once.
+    await openApp(ada, "chores");
+    await pageOf(ada).getByLabel("A new chore").waitFor();
+    const coded = (await called(await stage(ada), 'return molten.key.make({ name: "Lamp", moves: ["Chore.add"], code: true });')).value;
+    assert.ok(/^[0-9a-f]{16}$/.test(coded.code) && coded.key === undefined && coded.origin === stack.url.gateway && coded.expiresAt > Date.now(), "a page gets a short code and not the key");
+    const redeem = () => fetch(`${coded.origin}/auth/redeem`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code: coded.code }) });
+    const traded = await (await redeem()).json();
+    const lamp = await fetch(`${stack.url.gateway}${atGateway(forge, "chores")}/tdata/Chore('lamp1')/App.add`, { method: "POST", headers: { Authorization: `Bearer ${traded.key}`, "Content-Type": "application/json", "Idempotency-Key": "lamp1" }, body: JSON.stringify({ title: "Change the bulb" }) });
+    assert.equal(lamp.status, 200, "whoever brings the code gets a key that makes the moves it was for");
+    assert.equal((await redeem()).status, 404, "once");
+    await called(await stage(ada), "return molten.key.revoke(arg);", coded.id);
+  });
+
+  part("a page stops a run that is going", async () => {
+    // A run is stopped by its user, where this Molten's runs can be stopped.
+    assert.equal((await called(await stage(ada), 'return molten.agent.stop("nosuchrun");')).error.status, 404, "a run that is not this app's is not stopped");
+    const stops = (await node(stack.token({ subject: "p-check", roles: ["admin"] }), "GET", `${OWN_AT_NODE}/openapi.json`)).body?.paths?.["/tdata/Run('{id}')/App.stop"];
+    assert.ok(stops, "this Molten's runs can be stopped");
+    const stopped = await called(await stage(ada), `const run = await molten.agent.run({ text: "Slowly now: count the chores", thread: "stopping" });
+      await molten.agent.stop(run.id);
+      return new Promise((done) => molten.agent.watch("stopping", (runs) => { const mine = runs.find((r) => r.id === run.id)?.fields; if (mine && !["Queued", "Running"].includes(mine.status)) done(mine.status); }));`);
+    assert.equal(stopped.value, "Failed", `a run that its user stopped has ended: ${JSON.stringify(stopped)}`);
+  });
+
+  part("files and folders dropped over a page reach it through the shell, with their folders", async () => {
+    // Files and a folder dropped over a page: the shell reads the folder through and hands the page its files.
+    const dropDir = mkdtempSync(join(tmpdir(), "molten-drop-"));
+    try {
+      mkdirSync(join(dropDir, "trip/photos/empty"), { recursive: true });
+      writeFileSync(join(dropDir, "trip/plan.txt"), "ferry at nine");
+      writeFileSync(join(dropDir, "trip/photos/quay.txt"), "quay");
+      writeFileSync(join(dropDir, "loose.txt"), "loose");
+      mkdirSync(join(dropDir, "many"));
+      for (let i = 0; i < 520; i++) writeFileSync(join(dropDir, "many", `f${String(i).padStart(3, "0")}.txt`), "x");
+      await called(await stage(ada), `window.drops = []; window.overs = [];
+      molten.onDrop(async (items, more) => window.drops.push({ files: await Promise.all(items.map(async (i) => [[...i.path, i.file.name].join("/"), i.file.size < 100 ? await i.file.text() : ""])), ...more }), { onOver: (over) => window.overs.push(over) });`);
+      const line = await ada.context().newCDPSession(ada);
+      const box = await ada.locator("main.stage iframe").boundingBox();
+      const [x, y] = [Math.round(box.x + box.width / 2), Math.round(box.y + box.height / 2)];
+      const drag = (type, files, at = { x, y }) => line.send("Input.dispatchDragEvent", { type, ...at, data: { items: [], files, dragOperationsMask: 1 } });
+      const drop = async (files) => {
+        const had = await (await stage(ada)).evaluate(() => window.drops.length);
+        // The drag comes in over the bar, which is the shell's own, and goes on over the page.
+        await drag("dragEnter", files, { x, y: 10 });
+        await ada.locator("main.stage [data-drop-sheet]").waitFor({ state: "attached" });
+        await drag("dragOver", files);
+        await drag("drop", files);
+        return until("the page is handed what was dropped", async () => (await stage(ada)).evaluate((n) => window.drops[n], had));
+      };
+      const first = await drop([join(dropDir, "trip"), join(dropDir, "loose.txt")]);
+      assert.deepEqual(first.files.sort(), [["loose.txt", "loose"], ["trip/photos/quay.txt", "quay"], ["trip/plan.txt", "ferry at nine"]], "each file comes with the folders it was in, and its bytes");
+      assert.ok(first.folders.some((f) => f.join("/") === "trip/photos/empty") && !first.cut, "a folder with nothing in it is said too");
+      assert.equal(await ada.locator("main.stage [data-drop-sheet]").count(), 0, "and nothing lies over the page once the drop is done");
+      assert.ok((await (await stage(ada)).evaluate(() => window.overs)).includes(true), "the page hears the drag come over it");
+      // A drag that comes in over the page itself is the frame's to hear: its bridge says so, and the sheet is there.
+      await (await stage(ada)).evaluate(() => { const carried = new DataTransfer(); carried.items.add(new File(["x"], "x.txt")); document.dispatchEvent(new DragEvent("dragenter", { dataTransfer: carried, bubbles: true })); });
+      await ada.locator("main.stage [data-drop-sheet]").waitFor({ state: "attached" });
+      await ada.mouse.move(x, y);
+      await ada.locator("main.stage [data-drop-sheet]").waitFor({ state: "detached" });
+      const second = await drop([join(dropDir, "many")]);
+      assert.ok(second.cut && second.files.length === 500, "a drop of more files than a page is handed says that it was cut");
+      await line.detach();
+    } finally {
+      rmSync(dropDir, { recursive: true, force: true });
+    }
+  });
+
+  // A theme that the forge wears from an app's record is on every screen the moment the record is revised.
+  const tide = (text) => ({ tokens: { "color-text": text } });
+  part("a theme that is worn from an app's record changes on the screen when the record is revised", async () => {
+    const themed = (move, text) => node(checkAdmin(), "POST", `${atNode(forge, "palette")}/Theme('tide')/App.${move}`, { title: "Tide", tokens: JSON.stringify(tide(text)) });
+    await until("the palette takes a theme", async () => (await themed("add", "#123456")).status === 200);
+    // The themes to pick from are read when Manage is come to.
+    await open(ada);
+    await open(ada, "manage", "look");
+    await ada.locator("[data-theme-pick] option", { hasText: "Tide (" }).first().waitFor({ state: "attached" });
+    await ada.getByLabel("Theme of this forge").selectOption(await ada.locator('[data-manage="look"] option', { hasText: "Tide (" }).first().getAttribute("value"));
+    await wears("the forge wears a theme that an app keeps", chatBar(ada), tide("#123456"), "light");
+    assert.equal((await themed("revise", "#5a1e6b")).status, 200);
+    await wears("and when somebody revises that theme, it is on the screen at once", chatBar(ada), tide("#5a1e6b"), "light");
+    await wears("in the shell too", ada, tide("#5a1e6b"), "light");
+    await ada.getByLabel("Theme of this forge").selectOption({ index: 0 });
+  });
+
+  part("a page puts its app's theme on for the viewer or, with an admin's yes, for the forge, and the go-to list puts a theme on by name", async () => {
+    // A page of the app that keeps a theme puts it on: for whoever is looking, and for the forge by an admin.
+    await ada.evaluate((to) => { location.hash = to; }, `#/f/${forge}/palette`);
+    await ada.locator("main.stage iframe").waitFor();
+    const inPalette = await until("the palette's page is up", async () => { const f = await stage(ada); return (await f?.evaluate(() => typeof window.molten?.look?.wear === "function").catch(() => false)) && f; });
+    await wears("before anything is put on, the default", ada, BUILT_IN.graticule, "light");
+    assert.deepEqual((await called(inPalette, 'return molten.look.wear("tide");')).value, { theme: `palette/tide`, forge: false });
+    await wears("a page puts one of its app's own themes on for whoever is looking", ada, tide("#5a1e6b"), "light");
+    await wears("in every frame", chatBar(ada), tide("#5a1e6b"), "light");
+    assert.equal((await called(inPalette, 'return molten.look.wear("no-such");')).error.code, "no_such_theme");
+    // These pages say yes to what they are asked, which an admin is before the forge's theme changes.
+    assert.deepEqual((await called(inPalette, 'return molten.look.wear("tide", { forge: true });')).value, { theme: `palette/tide`, forge: true });
+    await until("the forge's theme is the app's", async () => (await forgeOf(ada, forge)).theme === `palette/tide`);
+
+    // The go-to list takes a theme's name too, and Enter puts it on for this person alone.
+    const goTo = async (typed) => {
+      await ada.locator("[data-launcher]").first().click();
+      await ada.getByRole("combobox", { name: "Go to an app, a page or a record" }).fill(typed);
+    };
+    await goTo("");
+    assert.equal(await ada.locator("[data-launcher-open] [data-theme-place]").count(), 0, "with nothing typed the list is one of places");
+    await ada.keyboard.press("Escape");
+    await goTo("ember");
+    await ada.locator('[data-launcher-open] [data-theme-place="ember"][aria-selected="true"]').waitFor();
+    await ada.keyboard.press("Enter");
+    await wears("a theme typed into the go-to list is on after Enter", ada, BUILT_IN.ember, "light");
+    assert.equal(new URL(ada.url()).hash, `#/f/${forge}/palette`, "and the person is where they were");
+    await goTo("forge's theme");
+    await ada.locator('[data-launcher-open] [data-theme-place=""]').click();
+    await wears("and the forge's own is one of them", ada, tide("#5a1e6b"), "light");
+    await open(ada, "manage", "look");
+    await ada.getByLabel("Theme of this forge").selectOption({ index: 0 });
+  });
+
+  await run();
+
+  for (const page of [ada]) assert.deepEqual(page.failures.map(String), [], "no page threw anything");
+} catch (error) {
+  console.error(`What each page showed is in ${await record(process.env.MOLTEN_SHOTS ?? data, error).catch(() => "nothing: it could not be written")}`);
+  throw error;
+} finally {
+  await stop();
+}

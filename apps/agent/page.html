@@ -194,7 +194,13 @@
   .ref .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
   /* ---- In the chat slot: one row, and the exchange above it when there is one */
-  .bar { display: grid; gap: var(--space-2); width: min(1120px, 100%); margin: 0 auto; padding: 0 var(--gap); }
+  /* The shell gives it no more than 70% of the screen, nor than 640px. Where all of it would be taller the answer gives
+     way, so that the chat's name, the box and Send are always there. */
+  .bar { display: flex; flex-direction: column; gap: var(--space-2); width: min(1120px, 100%); max-height: min(640px, var(--visible-height) * 0.7); margin: 0 auto; padding: 0 var(--gap); }
+  .bar > * { flex: none; }
+  .bar > .shown { flex: 0 1 auto; display: flex; flex-direction: column; min-height: 0; }
+  .bar > .shown[hidden] { display: none; }
+  .shown-head { flex: none; }
   .bar-row { display: flex; gap: var(--space-2); align-items: end; padding: var(--space-3) 0; }
   /* With no model there is nothing to chat with: one quiet line says so, and can be put away. */
   .quiet-line { flex: 1; display: flex; align-items: center; gap: var(--space-1); min-width: 0; padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3); color: var(--color-muted); font-size: var(--type-label-size); line-height: 1.4; }
@@ -217,7 +223,7 @@
   .peek .said { flex: 1; font-size: var(--type-label-size); }
   .shown[data-open] .peek .label { max-width: none; flex: 1; }
   .shown[data-open] .peek .said { display: none; }
-  /* The shell caps this frame. The answer keeps to well under half of what is seen, on a small screen too. */
+  /* The answer keeps to well under half of what is seen, on a small screen too. */
   .shown-body { max-height: clamp(120px, var(--visible-height) * 0.38, 420px); padding: var(--space-3); border-top: var(--border-width) solid var(--color-border); overflow-y: auto; display: grid; gap: var(--space-3); }
   .shown-body[hidden] { display: none; }
   .shown:not([hidden]) ~ .bar-row { margin-top: calc(-1 * var(--space-2)); }
@@ -869,8 +875,8 @@ const Rich = (() => {
     return `The person's time zone is ${zone} (${offset} now). Their local time is ${local}. Times they say are in that zone unless they say otherwise.`;
   }
 
-  /** Write in a chat, or in a new one. Answers with the chat's id once the run is started. */
-  async function write(text, chat, { wide, brief = "", whole = null, files = [], connection = "" }) {
+  /** Write in a chat, or in a new one, which `onOpened` hears the id of. Answers with the chat's id once the run is started. */
+  async function write(text, chat, { wide, brief = "", whole = null, files = [], connection = "", onOpened }) {
     let id = chat?.id;
     const title = titleOf(text);
     if (!chat) {
@@ -879,6 +885,7 @@ const Rich = (() => {
       id = molten.newId();
       await openKept(id);
       await molten.move("Chat", id, "open", { title }, { optimistic: { status: "Open", owner: me.viewer.id, title, shared_with: [], users: [], created: Date.now() } });
+      onOpened?.(id);
     } else if (mine(chat)) {
       await openKept(id).catch(() => {});
       if (!chat.fields.title) molten.move("Chat", id, "rename", { title }).catch(() => {});
@@ -1273,15 +1280,18 @@ const Rich = (() => {
     // The chat that the box goes on in, once something was sent from here, as it was left. It is named over the box for as
     // long, with what was said in it behind a tap: the agent is given what a person can see that it is given, and with
     // nothing over the box what is sent starts a chat. Whether it is open is not kept: at rest it is a line.
-    let chatId = typeof left.chat === "string" ? left.chat : null;
-    const held = () => chats.find((s) => s.id === chatId && mine(s)) ?? null;
+    // `begin` puts another one in its place, and a message goes on in the one that was here when it was sent, however long
+    // that takes. `id` is null until its first message made the chat, and `writing` is the last message on its way in it.
+    let talk = { id: typeof left.chat === "string" ? left.chat : null, writing: Promise.resolve() };
+    const held = (of = talk) => chats.find((s) => s.id === of.id && mine(s)) ?? null;
+    let sending = null; // the one whose message waits for its files, with its words still in the box
     let open = false;
     const size = () => molten.resize(away || nothing ? 0 : Math.ceil(document.documentElement.getBoundingClientRect().height));
     /** Which of the forge's own screens the person has open, for the model. */
     const ownScreen = (at) => ({
       settings: "The person is on the forge's Settings screen, which has their model connections and how agents from outside connect, and is not about any one app.",
       manage: `The person is on the forge's Manage screen, where an admin sees to its people, apps, look and secrets${at?.section ? `; they have its part "${at.section}" open` : ""}.`,
-      feedback: "The person is on the forge's Feedback screen, which has the feedback that they gave on this forge.",
+      feedback: "The person is on the forge's Feedback screen, which lists the feedback that they gave, and for an admin what everyone here gave.",
     })[at?.screen] ?? "The person is on the forge's home screen, which lists its apps and their widgets.";
     const placeOf = (at) => (at ? `${at.screen ?? ""}|${at.app ?? ""}|${at.page ?? ""}` : null);
     async function look() {
@@ -1300,7 +1310,7 @@ const Rich = (() => {
       draw();
       size();
     }
-    const remember = () => molten.keep({ hushed, chat: chatId }).catch(() => {});
+    const remember = () => molten.keep({ hushed, chat: talk.id }).catch(() => {});
     sentAgain = () => { following = true; draw(); };
     // The answer is followed to its end while it is written, and read from its start once it is there. Somebody
     // who scrolls it themselves is left where they are.
@@ -1309,9 +1319,17 @@ const Rich = (() => {
     chatBox(form.text);
     const body = $("shown-body");
     $("bar-open").onclick = () => molten.navigate({ app: me.app, page: undefined }).catch(() => {});
-    $("shown-open").onclick = () => molten.navigate({ app: me.app, page: undefined, at: chatId ?? "" }).catch(() => {});
+    $("shown-open").onclick = () => molten.navigate({ app: me.app, page: undefined, at: talk.id ?? "" }).catch(() => {});
     /** The box alone again. What was said is still in its chat, in the app. */
-    const begin = () => { chatId = null; open = false; remember(); draw(); size(); };
+    const begin = () => {
+      // Words that wait for their files were sent already, to the chat before. What is written from here on is not theirs.
+      if (sending === talk) { talk.words = form.text.value.trim(); form.text.value = ""; }
+      talk = { id: null, writing: Promise.resolve() };
+      open = false;
+      remember();
+      draw();
+      size();
+    };
     $("shown-new").onclick = () => { begin(); form.text.focus(); };
     $("bar-connect").onclick = goToSettings;
     $("bar-hush").onclick = () => {
@@ -1377,8 +1395,6 @@ const Rich = (() => {
     size();
 
     const handed = tray({ holder: $("bar-files"), button: $("bar-attach"), picker: $("bar-picker"), choose: $("bar-choose"), box: form.text, error: $("bar-error"), wide: () => !!status.wide });
-    let sending = false;
-    let writing = Promise.resolve();
     // The shell hands over the start of a question ("Let's build an app that"), to finish here, in a chat of its own. With no model yet the
     // line that says so is what answers, and the words wait in the box for one. What somebody
     // was writing already is not written over.
@@ -1397,33 +1413,37 @@ const Rich = (() => {
       if (sending) return;
       if (!text) return void (handed.any() && say($("bar-error"), { why: "Say what is to be done with it." }));
       $("bar-error").hidden = true;
+      const to = talk;
       let taken = [];
       try {
         // More may be written while the last of a file is on its way.
         if (handed.any()) {
-          sending = true;
-          taken = await handed.take().finally(() => { sending = false; });
-          text = form.text.value.trim() || text;
+          sending = to;
+          taken = await handed.take().finally(() => { sending = null; });
+          text = (to.words ?? form.text.value.trim()) || text;
+          delete to.words;
         }
-        form.text.value = "";
+        if (to === talk) form.text.value = "";
         // Where the person is when they write is what "this" and "here" mean to them.
         const at = await molten.looking().catch(() => null);
         // Sending is not going elsewhere: the answer stays open where it was sent from.
         if (at) place = placeOf(at);
         const where = at?.app ? `The person is looking at the app \`${at.app}\`${at.page ? `, its page \`${at.page}\`` : ""}${at.at ? `, at \`${at.at.replace(/[`\s]+/g, " ")}\`${/^file:/.test(at.at) ? `, which is a file: read_file has it as \`${at.app}/File/${at.at.slice(5).replace(/[^A-Za-z0-9_.~-]/g, "")}\`` : ", which is most often a record's id"}` : ""}. "This" and "here" mean that app unless they say otherwise.` : ownScreen(at);
-        open = true;
-        following = true;
-        // It goes on in the chat that is named over the box, and starts one where none is. It is never one that somebody
-        // else pays for.
+        if (to === talk) open = true;
+        // It goes on in the chat that was named over the box as it was sent, and starts one where none was. It is never one
+        // that somebody else pays for.
         // Two sent in one breath are written one after the other, so that the second finds the chat of the first.
-        const from = chatId;
-        const sent = await (writing = writing.catch(() => {}).then(() => write(text, held(), { wide: status.wide, brief: where, files: taken.map((one) => one.given) })));
-        // "New chat" may have been pressed meanwhile.
-        if (chatId === from) chatId = sent.id;
-        remember();
+        await (to.writing = to.writing.catch(() => {}).then(() => write(text, held(to), {
+          wide: status.wide, brief: where, files: taken.map((one) => one.given),
+          // It is known from when it is there: sent again after the run was refused, the message goes into it too.
+          onOpened: (id) => { to.id = id; if (to === talk) remember(); },
+        })));
+        // Not before there is a run to follow: the answer above it is done, and would end the following.
+        if (to === talk) following = true;
         draw();
       } catch (error) {
-        form.text.value ||= text;
+        if (!form.text.value) form.text.value = text;
+        else if (to !== talk) form.text.value = `${text}\n\n${form.text.value}`;
         handed.back(taken);
         say($("bar-error"), error);
       }

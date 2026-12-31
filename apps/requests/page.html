@@ -302,7 +302,7 @@
     if (may && f.kind === "Text") {
       const input = h("textarea", { maxLength: 2000, required: true, rows: 1, value: drafts.get(row.id) ?? said ?? "", ariaLabel: `Your answer to ${f.title}` });
       input.oninput = () => { drafts.set(row.id, input.value); remember(); };
-      answer = h("form", { className: "words", onsubmit: (event) => { event.preventDefault(); if (input.value.trim()) say(row, input.value.trim()); } }, chatBox(input), h("button", { className: "primary", textContent: said ? "Change" : "Send" }));
+      answer = h("form", { className: "words", onsubmit: (event) => { event.preventDefault(); if (input.value.trim()) say(row, input.value.trim()); } }, chatBox(input), h("button", { className: "primary", textContent: said ? "Change" : "Send", title: `${said ? "Change" : "Send"}: Ctrl or ⌘ with Enter` }));
     } else if (may) {
       answer = h("div", { className: "choices", role: "group", ariaLabel: `Your answer to ${f.title}` }, f.choices.map((choice, i) =>
         h("button", { type: "button", className: waits(f) && i === 0 && f.kind !== "Pick" ? "primary" : "", ariaPressed: String(said === choice), textContent: choice, onclick: () => said !== choice && say(row, choice) })));

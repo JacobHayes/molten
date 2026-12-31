@@ -376,6 +376,73 @@ try {
     assert.equal(new Set([fromBar.thread, ...anew]).size, 3, "building one's own and New chat each start a chat");
   });
 
+  then("New chat parts from a message or its file that is still on its way, a refused message leaves one chat, and the bar stays in its frame on a short window", async () => {
+    const starts = /\/tdata\/Run\([^)]*\)\/App\.start/;
+    const threadOf = async (text) => (await runsOf(up.ada)).find((row) => row.fields.text === text)?.fields.thread;
+    let release;
+    const holding = new Promise((done) => { release = done; });
+    const onItsWay = ada.waitForRequest(starts);
+    await ada.route(starts, async (route) => { await holding; await route.continue(); });
+    await words.fill("What did they ask, on its way?");
+    await words.press("Control+Enter");
+    await onItsWay;
+    await words.fill("What did they ask, behind it?");
+    await words.press("Control+Enter");
+    await until("that being sent too", async () => (await words.inputValue()) === "");
+    await bar(ada).locator("#shown-new").click();
+    await words.fill("What did they ask, right after?");
+    await words.press("Control+Enter");
+    release();
+    await exchange(bar(ada), "right after?").and(bar(ada).locator('[data-status="Done"]')).waitFor();
+    await until("all of them being asked", () => threadOf("What did they ask, behind it?"));
+    await ada.unroute(starts);
+    assert.equal(await bar(ada).locator(".turn").count(), 1, "the new chat has nothing of the one before");
+    const was = await threadOf("What did they ask, once more?"), now = await threadOf("What did they ask, right after?");
+    assert.deepEqual([await threadOf("What did they ask, on its way?"), await threadOf("What did they ask, behind it?")], [was, was]);
+    assert.notEqual(now, was);
+
+    // A file that is still on its way holds the words back in the box. They too go where they were sent.
+    let arrive;
+    const travelling = new Promise((done) => { arrive = done; });
+    const slowly = async (route) => { if (route.request().method() !== "GET") await travelling; await route.continue(); };
+    await ada.route("**", slowly);
+    await bar(ada).locator("#bar-picker").setInputFiles({ name: "late.txt", mimeType: "text/plain", buffer: Buffer.from("late") });
+    await words.fill("With a file");
+    await words.press("Control+Enter");
+    await bar(ada).locator("#shown-new").click();
+    assert.equal(await words.inputValue(), "", "what was sent is not left in the box of the new chat");
+    await words.pressSequentially("Not with it");
+    arrive();
+    await until("the message with the file being asked", () => threadOf("With a file"));
+    await ada.unroute("**", slowly);
+    assert.equal(await threadOf("With a file"), now);
+    assert.equal(await words.inputValue(), "Not with it", "and it takes nothing with it that was written since");
+
+    // A first message whose run is refused leaves one chat, which it goes into when it is sent again.
+    const chatsNow = async () => (await up.ask(up.person(up.ada), "GET", "tdata/Chat?$top=500", undefined, APP)).rows.length;
+    const chatsBefore = await chatsNow();
+    await ada.route(starts, (route) => route.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ error: { code: "refused", message: "Not now." } }) }));
+    await words.fill("What did they ask, twice?");
+    for (let tries = 0; tries < 2; tries++) {
+      await words.press("Control+Enter");
+      await until("the message being back in the box", async () => (await words.inputValue()) === "What did they ask, twice?" && await bar(ada).locator("#bar-error").isVisible());
+    }
+    await ada.unroute(starts);
+    await words.press("Control+Enter");
+    await exchange(bar(ada), "twice?").and(bar(ada).locator('[data-status="Done"]')).waitFor();
+    assert.equal(await chatsNow(), chatsBefore + 1, "sending again starts no other chat");
+
+    // On a short window the answer gives way to a long message, and the chat's name and Send stay in sight.
+    const usual = ada.viewportSize();
+    for (const short of [{ width: 1180, height: 500 }, { width: 844, height: 390 }]) {
+      await ada.setViewportSize(short);
+      await words.fill("one more line\n".repeat(12));
+      await until("all of the bar being in its frame", () => bar(ada).locator("#bar-form .primary").evaluate((send) => document.documentElement.scrollHeight <= innerHeight && send.getBoundingClientRect().bottom <= innerHeight));
+    }
+    await words.fill("");
+    await ada.setViewportSize(usual);
+  });
+
   then("on Manage and Settings the model is told that, writing in the bar scrolls nothing, and what the keyboard goes to is not covered", async () => {
     // On the shell's own screens the model is told which one it is, and a screen that scrolls stays where it is while
     // somebody writes in the bar below it.
@@ -389,7 +456,7 @@ try {
     await words.pressSequentially("Where am I now?");
     assert.equal(await ada.evaluate(() => scrollY), from, "writing in the bar scrolls nothing");
     // What the keyboard goes to on that screen comes out from under the bar above and the box below.
-    const covered = await ada.evaluate(async () => {
+    const covered = () => ada.evaluate(async () => {
       const under = [];
       document.documentElement.style.scrollBehavior = "auto";
       for (const one of [...document.querySelectorAll("main :is(a, button, input, select)")].filter((el) => el.checkVisibility() && !el.disabled)) {
@@ -404,9 +471,10 @@ try {
       document.documentElement.style.scrollBehavior = "";
       return under;
     });
-    assert.deepEqual(covered, []);
+    assert.deepEqual(await covered(), []);
     await words.press("Control+Enter");
     await exchange(bar(ada), "Where am I now?").and(bar(ada).locator('[data-status="Done"]')).waitFor();
+    assert.deepEqual(await covered(), [], "with an answer open over the box as well");
     await ada.evaluate(() => { location.hash = "#/f/home/-/settings"; });
     await ada.locator('main[data-screen="settings"]').waitFor();
     await words.fill("And where now?");

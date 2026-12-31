@@ -1944,6 +1944,8 @@ function chatSlot(forge) {
         el.querySelector("iframe").style.height = `${height}px`;
         el.toggleAttribute("data-empty", height === 0);
         el.inert = height === 0;
+        // What a key goes to on the screen comes to rest above it, however tall it is (shell.css).
+        document.documentElement.style.setProperty("--chat-height", `${height}px`);
       },
     }),
   }]);

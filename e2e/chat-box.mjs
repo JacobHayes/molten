@@ -163,6 +163,8 @@ try {
   await own.page.evaluate(() => { document.forms.f.reset(); });
   await own.page.waitForTimeout(50);
   assert.equal(await own.text(), "");
+  await own.page.evaluate(() => { document.forms.f.text.setRangeText("**put in**"); });
+  assert.deepEqual([await own.text(), await own.drawn("b")], ["**put in**", ["put in"]], "what a page puts in by a range is drawn too");
   step("undoing, selecting, composing and resetting the form are the textarea's own");
   console.log("\nThe chat box works.");
 } finally {

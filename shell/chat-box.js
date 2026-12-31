@@ -225,6 +225,7 @@
 
     // What a page puts into it by itself says nothing, so it is heard here.
     Object.defineProperty(textarea, "value", { configurable: true, enumerable: true, get() { return VALUE.get.call(this); }, set(to) { VALUE.set.call(this, to); draw(); } });
+    textarea.setRangeText = function (...how) { HTMLTextAreaElement.prototype.setRangeText.apply(this, how); draw(); };
     textarea.addEventListener("input", draw);
     textarea.addEventListener("scroll", follow, { passive: true });
     textarea.addEventListener("compositionstart", () => { composed = { from: textarea.selectionStart, size: 0 }; });

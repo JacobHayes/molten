@@ -5,7 +5,7 @@ html, body { height: 100%; }
 /* What is scrolled to, by a key say, comes to rest clear of the bar above and of what fills the chat slot below. The room
    is around those things and not a padding of the page: with one, the page would take the chat slot itself for covered,
    and scroll on each letter that is written in it. */
-main :is(a, button, input, select, textarea, summary, iframe, [tabindex], [id]) { scroll-margin: 72px 0 120px; }
+main :is(a, button, input, select, textarea, summary, iframe, [tabindex], [id]) { scroll-margin: 72px 0 max(120px, min(var(--chat-height, 0px), 70vh) + env(safe-area-inset-bottom) + var(--space-4)); }
 body { background: var(--color-ground); }
 #app { min-height: 100%; display: flex; flex-direction: column; }
 .center { text-align: center; padding: 20vh var(--gap); }

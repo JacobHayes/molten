@@ -272,7 +272,7 @@ try {
     assert.throws(() => execFileSync(process.execPath, [join(root, "bin/molten"), "feedback", "done", "nosuch", "--data", molten.data, "--port", String(port)], { stdio: "pipe" }), "the command fails for one that is not there");
   });
 
-  part("an agent with an admin's key for the forge reads what is open through the connector and says what came of it", async () => {
+  then("an agent with an admin's key for the forge reads what is open through the connector and says what came of it", async () => {
     await askForgeKey(cy, "Cy's agent");
     agent = await forgeAgent(cy, "Cy's agent");
     const told = await agent("inspect_app", { app: "system/molten_system", thing: "Feedback", place: "Open", full: true });

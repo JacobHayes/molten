@@ -50,7 +50,7 @@ await new Promise((done, failed) => service.once("error", failed).listen(SERVICE
 process.env.MOLTEN_NODE_FLAGS = `--egress-override ntfy=http://127.0.0.1:${SERVICE_PORT}`;
 const up = await start(port).catch(async (error) => { service.close(); throw error; });
 
-const { base, part, run } = cases();
+const { base, part, then, run } = cases();
 
 try {
   // What later cases have from earlier ones.
@@ -118,7 +118,7 @@ try {
     await shot("secrets-2-set");
   });
 
-  part("the app's call reaches the service with the key", async () => {
+  then("the app's call reaches the service with the key", async () => {
     // The app's own page sends a note, and the service hears the key.
     const app = await row.locator("xpath=ancestor::*[@data-secrets-app]").getAttribute("data-secrets-app");
     await ada.goto(`${up.stack.url.gateway}/apps/molten/ui/#/f/${new URL(ada.url()).hash.split("/")[2]}/${app}`);
@@ -131,7 +131,7 @@ try {
     assert.equal(await page.locator("#key").isVisible(), false, "once a note got through, nothing is said about a key any more");
   });
 
-  part("the key is replaced, on a phone and in the dark", async () => {
+  then("the key is replaced, on a phone and in the dark", async () => {
     await ada.goBack();
     await open(ada, "manage", "secrets");
     await row.and(ada.locator('[data-secret-state="set"]')).waitFor();
@@ -147,7 +147,7 @@ try {
     await row.locator('input[type="password"]').waitFor({ state: "detached" });
   });
 
-  part("the key is taken away, is needed again, and is set again", async () => {
+  then("the key is taken away, is needed again, and is set again", async () => {
     await row.getByRole("button", { name: "Delete ntfy_token" }).click();
     await row.and(ada.locator('[data-secret-state="needed"]')).waitFor();
     await row.getByLabel("Key", { exact: true }).fill(KEY);

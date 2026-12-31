@@ -7,7 +7,7 @@ permissions:
   contents: read
 concurrency:
   group: checks-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false # a run that began ends, and of the pushes meanwhile the last one is checked next
 jobs:
   checks:
     strategy:
@@ -16,7 +16,7 @@ jobs:
         what: [test, e2e]
     name: ${{ matrix.what }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - if: matrix.what == 'test' && github.event_name == 'push'
@@ -24,11 +24,18 @@ jobs:
         env:
           BEFORE: ${{ github.event.before }}
         run: git fetch -q --depth 1 origin "$BEFORE" && node scripts/check.mjs budgets "$BEFORE"
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: kernel
         with:
-          path: |
+          path: &kept |
             ~/.cache/molten-dev/kernel
             ~/.cache/molten-dev/webhooks
           key: kernel-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/kernel.commit', 'scripts/kernel.sh', 'system/webhooks/*.blood') }}
       - uses: ./.github/actions/setup
+      # Kept before the checks, so that one that fails does not have the next run build it again.
+      - if: steps.kernel.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: *kept
+          key: ${{ steps.kernel.outputs.cache-primary-key }}
       - run: mise run ${{ matrix.what }}

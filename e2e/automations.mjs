@@ -126,14 +126,14 @@ try {
     assert.equal(await item(ada, "Never").count(), 0);
   });
 
-  part("a move that is due is made by itself, with nobody pressing anything, as its owner", async () => {
+  then("a move that is due is made by itself, with nobody pressing anything, as its owner", async () => {
     await make(ada, { title: "Bins", move: { app: "chores", record: "Chore", name: "add", input: { title: "Take the bins out" } }, kind: "every", every: { n: 1, unit: "minutes" } });
     await detail(ada).locator('[data-outcome="ok"]').waitFor({ timeout: 30_000 });
     assert.equal((await chores()).filter((title) => title === "Take the bins out").length, 1, "what was due is done once");
     assert.equal(await detail(ada).getAttribute("data-status"), "Active", "and it goes on");
   });
 
-  part("one that an agent said plainly (every week, mon and thu, 07:30 in New York) has its times worked out and reads like any other", async () => {
+  then("one that an agent said plainly (every week, mon and thu, 07:30 in New York) has its times worked out and reads like any other", async () => {
     // What an agent sets up it says plainly, with no instants counted: the tender works them out, in the zone named.
     const said = await up.move(up.person(up.ada), "Automation", "plainly", "schedule", { title: "Said plainly", text: "look into chores", apps: ["chores"], every: "week", at: "07:30", days: ["mon", "thu"], zone: "America/New_York" }, APP);
     assert.equal(said.http, 200, JSON.stringify(said));
@@ -150,7 +150,7 @@ try {
     await stage(ada).locator('#detail-view[data-automation="Said plainly"]').getByRole("button", { name: "Remove" }).click();
   });
 
-  part("one that an agent said plainly as every 2 hours runs on that beat and is changed in the form", async () => {
+  then("one that an agent said plainly as every 2 hours runs on that beat and is changed in the form", async () => {
     // Every so many hours is said plainly too, and reads and changes like one from the form.
     const often = await up.move(up.person(up.ada), "Automation", "often", "schedule", { title: "Every so often", text: "look into chores", apps: ["chores"], every: "hours", at: "", n: 2 }, APP);
     assert.equal(often.http, 200, JSON.stringify(often));
@@ -164,7 +164,7 @@ try {
     await stage(ada).locator('#detail-view[data-automation="Every so often"]').getByRole("button", { name: "Remove" }).click();
   });
 
-  base("one whose owner may not make the move fails where they see it, with the reason, and nothing is done", async () => {
+  then("one whose owner may not make the move fails where they see it, with the reason, and nothing is done", async () => {
     // Somebody who may not drop chores: theirs fails, and the screen says why.
     bo = await browserOf(await up.inviteLink("participant"));
     await bo.getByLabel("Your name").fill("Bo");
@@ -180,7 +180,7 @@ try {
     await shot(bo, "automations-02-failed");
   });
 
-  part("the home screen lists what comes up and tells an admin that something waits for their yes, and both lead to the app", async () => {
+  then("the home screen lists what comes up and tells an admin that something waits for their yes, and both lead to the app", async () => {
     // The whole forge: an admin's yes first.
     await back(bo);
     await make(bo, { title: "Spring clean", prompt: "look into chores", kind: "daily", whole: true });
@@ -217,7 +217,7 @@ try {
     await detail(ada).and(stage(ada).locator(`[data-automation="Spring clean"]`)).waitFor();
   });
 
-  part("one that reaches the whole forge waits for an admin, and runs on their yes", async () => {
+  then("one that reaches the whole forge waits for an admin, and runs on their yes", async () => {
     // A no leaves its owner nothing that would run it across the forge anyway: they limit it or ask again.
     await detail(ada).getByRole("button", { name: "Say no" }).click();
     await stage(bo).locator('#detail-view[data-status="Paused"]').waitFor();
@@ -248,7 +248,7 @@ try {
     assert.equal(await stage(bo).getByRole("button", { name: "New automation" }).isVisible(), false);
   });
 
-  part("a phone shows the list, one automation and the form without anything running off the side", async () => {
+  then("a phone shows the list, one automation and the form without anything running off the side", async () => {
     // A phone, in the dark and in the light: nothing runs off the side.
     const phone = await browserOf(await up.deviceLink(up.ada), { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, colorScheme: "dark" });
     await phone.locator("main.home").waitFor();

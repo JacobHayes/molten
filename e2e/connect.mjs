@@ -146,7 +146,7 @@ try {
     assert.equal(await bo.locator("[data-program]").count(), 0, "somebody else's machine is not his to connect");
   });
 
-  part("a machine that is away says so, and another model answers only once she picks it", async () => {
+  then("a machine that is away says so, and another model answers only once she picks it", async () => {
     // The machine goes away: nothing else is asked until she says so.
     const left = new Promise((done) => den.once("exit", done));
     den.kill("SIGTERM");

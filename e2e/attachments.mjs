@@ -191,7 +191,7 @@ try {
 
   // ---- The same file picked from a list instead of named, on the home screen and in the page
   const filesOf = async (words) => (await up.ask(up.person(up.ada), "GET", "tdata/Run?$top=50")).rows.find((run) => run.fields.text === words).fields.files;
-  part("files that the forge keeps are picked from a list, and the page reads no other", async () => {
+  then("files that the forge keeps are picked from a list, and the page reads no other", async () => {
     const [mapId, folderId] = [randomBytes(8).toString("hex"), randomBytes(8).toString("hex")];
     await up.ask(up.person(up.ada), "POST", `tdata/Folder('${folderId}')/App.add`, { name: "House", parent: "" }, "files");
     await up.ask(up.person(up.ada), "POST", `tdata/File('${mapId}')/App.write`, { name: "rooms.md", folder: folderId, kind: "text/markdown", text: "The study faces north." }, "files");

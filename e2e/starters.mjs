@@ -190,7 +190,7 @@ try {
     await mine.locator('[data-task="Paint the fence"]').waitFor({ state: "detached" });
   });
 
-  part("a viewer only watches the board, and a participant cannot hand tasks out: the node says so, not just the page", async () => {
+  then("a viewer only watches the board, and a participant cannot hand tasks out: the node says so, not just the page", async () => {
     // A viewer watches and changes nothing.
     assert.equal(await stage(cy).getByLabel("A new task").isVisible(), false, "a viewer is offered no way to add a task");
     assert.equal(await task(cy, "Paint the fence").getByRole("button").count(), 0, "nor anything to press on one");
@@ -206,7 +206,7 @@ try {
   // ---- Notes
   const noteRow = (page, title) => stage(page).locator(`[data-note="${title}"]`);
   const read = (page) => stage(page).locator("#body");
-  part("a note is on a viewer's screen, drawn from its Markdown, while an admin is still writing it", async () => {
+  then("a note is on a viewer's screen, drawn from its Markdown, while an admin is still writing it", async () => {
     for (const page of [ada, bo, cy]) await openApp(page, "notes");
     await stage(ada).getByRole("button", { name: "New note" }).click();
     await stage(ada).getByLabel("Title").waitFor();
@@ -269,7 +269,7 @@ try {
   });
 
   const text = (page) => stage(page).getByLabel("Text, in Markdown");
-  part("two people type on different lines of one note at once and both lines stand on every screen; a list inside a list is drawn inside it", async () => {
+  then("two people type on different lines of one note at once and both lines stand on every screen; a list inside a list is drawn inside it", async () => {
     // Two people write in one note at once, each on a line of their own, and neither loses a letter.
     for (const page of [ada, bo, cy]) await openApp(page, "notes");
     /** Type at the end of the line of the open note that starts with `line`, a key at a time. */
@@ -350,7 +350,7 @@ try {
   const counts = async (page, want) => {
     for (const [what, n] of Object.entries(want)) await count(page, what).filter({ hasText: new RegExp(`^${n}$`) }).waitFor();
   };
-  part("people pick an answer each, a second pick moves the first, and the bars move on every screen", async () => {
+  then("people pick an answer each, a second pick moves the first, and the bars move on every screen", async () => {
     for (const page of [ada, bo, cy]) await openApp(page, "polls");
     const LONG = `https://example.com/${"a-long-way-round-".repeat(2)}`;
     await stage(bo).getByRole("button", { name: "Ask something" }).click();
@@ -445,7 +445,7 @@ try {
   });
 
   // ---- Chores, Palette and Notify, from the catalog like the rest
-  part("a chore that is off the list is put back from the list of them, and Palette and Notify open from the catalog too", async () => {
+  then("a chore that is off the list is put back from the list of them, and Palette and Notify open from the catalog too", async () => {
     for (const page of [ada, cy]) await openApp(page, "chores");
     const chore = (page, title) => stage(page).locator(`[data-chore="${title}"]`);
     await stage(ada).getByLabel("A new chore").fill("Feed the cat");

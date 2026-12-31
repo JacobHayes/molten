@@ -136,7 +136,7 @@ try {
   });
 
   // ---- Tailscale, through a proxy
-  base("she trusts the proxy that her own request came through, and adds the login it says is hers", async () => {
+  then("she trusts the proxy that her own request came through, and adds the login it says is hers", async () => {
     desk = await person(as("Ada@example.test"));
     await withKeys(desk, await device.all());
     await desk.goto(`${proxied}${ui}`);

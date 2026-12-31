@@ -391,7 +391,7 @@ try {
   });
 
   // ---- Changed after it asked, the automation has its old request taken back, so no admin approves what is gone
-  part("an automation that changes after it asked has its old request taken back, and so has one that an admin said yes to on its page", async () => {
+  then("an automation that changes after it asked has its old request taken back, and so has one that an admin said yes to on its page", async () => {
     await stage(bo).getByRole("button", { name: "All automations" }).click();
     await stage(bo).getByRole("button", { name: "New automation" }).click();
     await stage(bo).getByLabel("What to call it").fill("Autumn clean");

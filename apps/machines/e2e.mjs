@@ -246,7 +246,7 @@ try {
   });
 
   // ---- An agent asks, and waits for a person
-  base("what an agent asks over MCP waits for a person's yes to exactly that command, the agent cannot answer itself, and a no means it never runs", async () => {
+  then("what an agent asks over MCP waits for a person's yes to exactly that command, the agent cannot answer itself, and a no means it never runs", async () => {
     agent = await outsideAgent(ada, "Claude Code");
     await open(ada);
     await ada.locator(`[data-app="${name}"]`).getByRole("link", { name: "Open" }).click();
@@ -288,7 +288,7 @@ try {
     assert.ok(existsSync(join(folder, "notes/today.md")), "what was denied never ran");
   });
 
-  part("a yes given for good lets the agent run exactly that again without asking, by asking it anew or with `again`, until a person takes it back", async () => {
+  then("a yes given for good lets the agent run exactly that again without asking, by asking it anew or with `again`, until a person takes it back", async () => {
     // What the log holds can be searched by who answered, which is a field that may be empty.
     const adaId = (await read(`Host('${at.machine}')`)).fields.keeper;
     reader = adaId;
@@ -351,7 +351,7 @@ try {
     await app(ada).locator('#waiting li[data-request="agent-count-late"]').waitFor({ state: "detached" });
   });
 
-  part("a double press on one request does not answer the next", async () => {
+  then("a double press on one request does not answer the next", async () => {
     // A second press, meant for the request that was just answered, is no answer to the one that moved into its place.
     for (const id of ["agent-twice-1", "agent-twice-2"]) await agent("use_app", { app: name, thing: "Job", move: "exec", id, input: { ...at, command: `echo ${id}` }, why: "Twice." });
     const twice = (id) => app(ada).locator(`#waiting li[data-request="${id}"]`);
@@ -367,7 +367,7 @@ try {
     await job(ada, "echo agent-twice-2", "Denied").waitFor();
   });
 
-  part("a request that names no real machine is refused at once", async () => {
+  then("a request that names no real machine is refused at once", async () => {
     // An agent can name a machine that is not there, and is told so when it asks.
     const nowhere = await agent("use_app", { app: name, thing: "Job", move: "exec", id: "agent-nowhere", input: { machine: "no-such-machine", command: "ls" }, why: "Guessing." });
     assert.equal(nowhere.ok, false, "a request for a machine that does not exist is refused");
@@ -375,7 +375,7 @@ try {
   });
 
   // ---- What a page is wide
-  part("a no can carry the person's words back to the agent; the page fits a desktop and a phone", async () => {
+  then("a no can carry the person's words back to the agent; the page fits a desktop and a phone", async () => {
     await app(ada).locator('#jobs li[data-what="echo molten-$((6 * 7)) && pwd"] summary').first().click();
     // Long commands, with and without a place to break, in the log and in what waits: they must not widen the page.
     const longCommand = `echo ${"a-long-argument ".repeat(9)}&& echo ${"x".repeat(150)}`;
@@ -571,7 +571,7 @@ try {
     await job(ada, "echo left behind; sleep 300", "Failed").waitFor({ timeout: 15_000 });
   });
 
-  part("a new command for a machine that is away brings it back with a new key", async () => {
+  then("a new command for a machine that is away brings it back with a new key", async () => {
     // Whoever attached it gets a new command for it, and the old key is good for nothing.
     const oldKey = kept(code);
     await host.getByRole("button", { name: "New command for Build box" }).click();

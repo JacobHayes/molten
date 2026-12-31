@@ -14,7 +14,7 @@ const molten = await start(port);
 const { stack, person, stop } = molten;
 const shot = (page, name) => process.env.MOLTEN_E2E_SHOTS && page.screenshot({ path: join(process.env.MOLTEN_E2E_SHOTS, `${name}.png`), fullPage: true });
 
-const { base, part, run } = cases();
+const { base, part, then, run } = cases();
 
 try {
   // What later cases have from earlier ones.
@@ -95,7 +95,7 @@ try {
     assert.deepEqual(await one.evaluate(() => Promise.all([molten.agent.run({ text: "Hello", thread: "t" }), molten.files.pick()].map((call) => call.then(() => "done", () => "refused")))), ["refused", "refused"]);
   });
 
-  part("no other app of the forge opens for them, and its people see which one is public", async () => {
+  then("no other app of the forge opens for them, and its people see which one is public", async () => {
     for (const app of ["inner", "agent", "nothing"]) await shutOut(app);
     await open(ada);
     await ada.locator('[data-app="guestbook"] [data-public]').waitFor();
@@ -105,7 +105,7 @@ try {
   });
 
   // ---- Closed again, by the forge and then by the server
-  part("closing it shuts out whoever had it open, and where the forge asks for no yes a new one opens by itself", async () => {
+  then("closing it shuts out whoever had it open, and where the forge asks for no yes a new one opens by itself", async () => {
     await visit("guestbook");
     await frame().locator("#list li").first().waitFor();
     await open(ada, "manage", "apps");

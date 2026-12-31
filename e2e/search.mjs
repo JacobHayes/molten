@@ -88,7 +88,7 @@ const stage = (page) => page.frameLocator("main.stage iframe");
 const until = async (what, is) => { for (const end = Date.now() + 15_000; !(await is());) { if (Date.now() > end) throw new Error(`waited for ${what}`); await new Promise((done) => setTimeout(done, 50)); } };
 const hash = (page) => new URL(page.url()).hash;
 
-const { base, part, run } = cases();
+const { base, part, then, run } = cases();
 
 try {
   // What later cases have from earlier ones.
@@ -196,7 +196,7 @@ try {
     await page.route(/\/search\?/, slow);
     return { asked, release: () => { release(); return page.unroute(/\/search\?/, slow); } };
   };
-  part("places, things to do and types of record are there at once, and a slow app moves nothing when it answers", async () => {
+  then("places, things to do and types of record are there at once, and a slow app moves nothing when it answers", async () => {
     const lines = () => list(ada).locator("[role=option]").evaluateAll((all) => all.map((li) => li.dataset.found ?? li.dataset.type ?? li.dataset.place ?? li.dataset.does ?? li.dataset.themePlace));
     const none = await holding(ada, null);
     await ada.keyboard.press("Control+k");

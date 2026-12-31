@@ -195,7 +195,7 @@ try {
     assert.equal((await named("large.bin")).length + (await named("")).length, 0);
   });
 
-  part("a large picture is shown and downloads as the same bytes", async () => {
+  then("a large picture is shown and downloads as the same bytes", async () => {
     await menu(ada, row(ada, "asked.bin"));
     await pick(ada, "Delete");
 
@@ -338,7 +338,7 @@ try {
   });
 
   // ---- What each role may do
-  base("a viewer reads, a participant adds and changes their own, and the node holds both to it", async () => {
+  then("a viewer reads, a participant adds and changes their own, and the node holds both to it", async () => {
     bo = await joins("viewer", "Bo", { colorScheme: "dark" });
     await openFiles(bo);
     await row(bo, "trip-notes.md").waitFor();
@@ -398,7 +398,7 @@ try {
     await row(cy, "trip-notes.md").waitFor();
   });
 
-  base("an editor deletes and brings back anybody's file, and removes a folder without losing what was in it", async () => {
+  then("an editor deletes and brings back anybody's file, and removes a folder without losing what was in it", async () => {
     dee = await joins("editor", "Dee");
     await openFiles(dee);
     // Somebody who has the file open when it is deleted is told, and has it again when it is brought back.
@@ -437,7 +437,7 @@ try {
   });
 
   // ---- A folder from the computer, several files at once, and a folder as a zip
-  part("a folder is added with its folders and leaves as a zip, and several files are moved and deleted at once", async () => {
+  then("a folder is added with its folders and leaves as a zip, and several files are moved and deleted at once", async () => {
     const picked = mkdtempSync(join(tmpdir(), "molten-files-picked-"));
     mkdirSync(join(picked, "Camp", "Maps"), { recursive: true });
     const camp = { "Camp/kit.txt": "tent\nstove\n", "Camp/Maps/north.txt": "north\n", "Camp/Maps/blob.dat": randomBytes(70_000), "Camp/README": "read me first\n" };
@@ -531,7 +531,7 @@ try {
   });
 
   // ---- A note: a small text file that is written in the page
-  part("a note is made and written in the page, and is the record an agent reads", async () => {
+  then("a note is made and written in the page, and is the record an agent reads", async () => {
     await stage(cy).locator("#new-note").click();
     await stage(cy).locator("#ask-name").fill("plan.md");
     await stage(cy).locator("#ask-ok").click();
@@ -577,7 +577,7 @@ try {
   });
 
   // ---- An agent, which reads and writes small text files as records
-  part("an agent writes a text file that people open, and reads the ones people added", async () => {
+  then("an agent writes a text file that people open, and reads the ones people added", async () => {
     await up.join("p-eve", "Eve", "participant");
     const eve = up.person("p-eve"); // an agent acts as its person, with their role
     up.fine(await up.move(eve, "File", "from-agent", "write", { name: "summary.md", folder: "", kind: "text/markdown", text: "# Summary\n\nTwo things are packed.\n" }, up.app), "an agent writing a file");
@@ -594,7 +594,7 @@ try {
   });
 
   // ---- A reference: another app's page, and the widget at home, open a file
-  part("another app's page and the widget at home open a file by its reference", async () => {
+  then("another app's page and the widget at home open a file by its reference", async () => {
     const harbour = (await all("File")).find((r) => r.fields.name === "harbour.png");
     await ada.goto(`${up.home}/chores`);
     await stage(ada).locator("#open").waitFor({ state: "attached" });
@@ -616,7 +616,7 @@ try {
 
   // ---- Deleted files keep their bytes, and go for good when an editor says so
   const fields = async (id) => (await up.read(up.person(up.ada), "File", id, up.app)).fields;
-  part("a deleted file keeps its bytes and comes back, and an admin deletes it for good, one or all", async () => {
+  then("a deleted file keeps its bytes and comes back, and an admin deletes it for good, one or all", async () => {
     await openFiles(ada);
     const DAY = 86_400_000;
     const same = randomBytes(40_000);
@@ -740,7 +740,7 @@ try {
   });
 
   // ---- A small text file is counted in characters, as the app counts
-  part("a text file of up to 32,000 characters is kept in its record", async () => {
+  then("a text file of up to 32,000 characters is kept in its record", async () => {
     const accents = "é".repeat(20_000); // 40,000 bytes
     const long = "a".repeat(32_001);
     await stage(dee).locator("#picker").setInputFiles([{ name: "accents.txt", mimeType: "text/plain", buffer: Buffer.from(accents) }, { name: "long.txt", mimeType: "text/plain", buffer: Buffer.from(long) }]);
@@ -752,7 +752,7 @@ try {
   });
 
   // ---- What the shell hands over of a drop, where it takes drops: files with the folders they came in
-  part("files and folders dropped from the computer over the page land with their folders, once", async () => {
+  then("files and folders dropped from the computer over the page land with their folders, once", async () => {
     const dropper = await browser.newContext({ viewport: { width: 1180, height: 820 } });
     const eli = await dropper.newPage();
     eli.setDefaultTimeout(20_000);
@@ -801,7 +801,7 @@ try {
   });
 
   // ---- What is fetched only when it is asked for, and where a deleted file comes back to
-  part("a picture with no preview and a video that was not asked for are not fetched, and a deleted file says where it comes back to", async () => {
+  then("a picture with no preview and a video that was not asked for are not fetched, and a deleted file says where it comes back to", async () => {
     await openFiles(cy);
     await openFiles(dee);
     const fetched = [];
@@ -847,7 +847,7 @@ try {
   });
 
   // ---- A phone, in the dark
-  part("on a phone the list, the menu and a file are within the screen", async () => {
+  then("on a phone the list, the menu and a file are within the screen", async () => {
     phone = await browserOf(await up.deviceLink(up.ada), { viewport: { width: 390, height: 780 }, colorScheme: "dark", hasTouch: true, isMobile: true });
     await phone.locator(".person", { hasText: "Ada" }).waitFor();
     await openFiles(phone);

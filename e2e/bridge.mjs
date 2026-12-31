@@ -230,7 +230,7 @@ try {
     await ada.getByLabel("Theme of this forge").selectOption({ index: 0 });
   });
 
-  part("a page puts its app's theme on for the viewer or, with an admin's yes, for the forge, and the go-to list puts a theme on by name", async () => {
+  then("a page puts its app's theme on for the viewer or, with an admin's yes, for the forge, and the go-to list puts a theme on by name", async () => {
     // A page of the app that keeps a theme puts it on: for whoever is looking, and for the forge by an admin.
     await ada.evaluate((to) => { location.hash = to; }, `#/f/${forge}/palette`);
     await ada.locator("main.stage iframe").waitFor();

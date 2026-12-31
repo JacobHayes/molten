@@ -107,14 +107,14 @@ try {
     await placed("pick up Sam", "no");
   });
 
-  part("a question the provider refuses is the person's call", async () => {
+  then("a question the provider refuses is the person's call", async () => {
     await addNote("refuse-this: a message the provider will not judge.");
     await placed("refuse-this", "unsure");
     assert.equal(await note("refuse-this").locator("[data-answer]").count(), 0, "a question that was not answered has no answer, and is not a no");
   });
 
   const lastAsked = () => provider.calls.filter((c) => c.path === "/v1/decisions").at(-1).body.model;
-  part("a call that fails as a whole is said on the message, and asking again with a model that is there answers it", async () => {
+  then("a call that fails as a whole is said on the message, and asking again with a model that is there answers it", async () => {
     // Another model, named by the person: the call says which, and the provider is asked for that one. The page
     // reads the box as it stands when it asks, so nobody has to leave the field first.
     assert.equal(await note("refuse-this").locator("[data-model]").count(), 1, "a model that was asked and gave no answer is named");
@@ -143,7 +143,7 @@ try {
     await model.fill("");
   });
 
-  part("Control and Enter in the box add the message, and the page says what became of it", async () => {
+  then("Control and Enter in the box add the message, and the page says what became of it", async () => {
     await triage.getByLabel("A new message").fill("Newsletter: sent with the keyboard alone.");
     await triage.getByLabel("A new message").press("Control+Enter");
     await triage.locator("#latest").waitFor();
@@ -152,7 +152,7 @@ try {
 
   // ---- A second person, who has no model of their own
   const bobNote = (text) => theirs.locator("li[data-note]", { hasText: text });
-  base("what one person said themselves is shown to the others as that person's", async () => {
+  then("what one person said themselves is shown to the others as that person's", async () => {
     const link = await invite(ada, "participant");
     bob = await person();
     await bob.goto(link);
@@ -166,7 +166,7 @@ try {
     assert.ok(said.includes("Ada") && !said.includes("You"), "what Ada said is shown to Bob as Ada's word, not his");
   });
 
-  part("a message from somebody with no model is asked about by the page of somebody who has one", async () => {
+  then("a message from somebody with no model is asked about by the page of somebody who has one", async () => {
     await openTriage();
     await theirs.getByRole("status").waitFor();
     await theirs.getByLabel("A new message").fill("FINAL NOTICE: the parking permit runs out tomorrow.");
@@ -176,7 +176,7 @@ try {
     assert.ok((await note("parking permit").locator("[data-from]").textContent()).includes("Bob"), "and whose message it is is said");
   });
 
-  part("messages removed one after another are put back together, for everyone, a done one as done", async () => {
+  then("messages removed one after another are put back together, for everyone, a done one as done", async () => {
     // Several removed in a row, the last far down the page, come back with one press: each as it was.
     await note("keyboard alone").getByRole("button", { name: /^Done with/ }).click();
     const finished = (list, text) => list.locator('li[data-note][data-status="Done"]', { hasText: text });
@@ -196,14 +196,14 @@ try {
     }
   });
 
-  part("a message can be removed, for everyone", async () => {
+  then("a message can be removed, for everyone", async () => {
     await note("parking permit").getByRole("button", { name: /^Remove/ }).click();
     await note("parking permit").waitFor({ state: "detached" });
     await bobNote("parking permit").waitFor({ state: "detached" });
     assert.ok(await triage.getByRole("button", { name: "Try some examples" }).isVisible(), "the examples are on offer while they are not on the list");
   });
 
-  part("who answers can be changed on a connection that is there, and answers without a probability are said to be so", async () => {
+  then("who answers can be changed on a connection that is there, and answers without a probability are said to be so", async () => {
     await bob.close();
 
     // ---- A chat model answers without a probability, and the cut-off says that it has nothing to sort those by
@@ -226,7 +226,7 @@ try {
   });
 
   // ---- The call itself, from the page, with each kind of provider
-  part("a page's decide call is answered by a decision provider with probabilities, and by a chat model without", async () => {
+  then("a page's decide call is answered by a decision provider with probabilities, and by a chat model without", async () => {
     const frame = await (await ada.locator("main.stage iframe").elementHandle()).contentFrame();
     const questions = { urgent: { type: "yes_no", ask: "Does the reader have to do something about this today?" }, kind: { type: "choice", ask: "What is it about?", options: { money: "A bill or a payment", people: "Plans with people" } }, effort: { type: "score", ask: "How much work is it?", levels: ["None", "A few minutes", "An hour or more"] } };
     const call = (more) => frame.evaluate((input) => molten.decide(input).then((said) => ({ said }), (error) => ({ error })), { state: "FINAL NOTICE: the phone bill is unpaid. Pay it today.", questions, ...more });

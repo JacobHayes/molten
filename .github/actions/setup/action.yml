@@ -6,7 +6,11 @@ runs:
     - uses: jdx/mise-action@52c224d3fd1306f28093070a2459b5ad26d3fcf7 # v5.8.0
     - if: runner.os == 'Linux'
       shell: bash
-      run: command -v clang && command -v wasm-ld && command -v ld.lld || { sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends clang lld llvm; }
+      # GitHub's machines have them, but not on the PATH. A package mirror can take minutes.
+      run: |
+        at=$(ls -d /usr/lib/llvm-*/bin 2>/dev/null | sort -V | tail -1)
+        if [ -x "$at/clang" ] && [ -x "$at/ld.lld" ] && [ -x "$at/wasm-ld" ] && [ -x "$at/llvm-ar" ]; then echo "$at" >> "$GITHUB_PATH"
+        else ls "$at"; sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends clang lld llvm; fi
     - if: runner.os == 'macOS'
       shell: bash
       run: brew install --quiet llvm lld

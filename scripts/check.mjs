@@ -11,8 +11,8 @@
 //                                               With --list it only says which
 //   node scripts/check.mjs budgets <commit>     whether a time went up since then without a reason
 //
-// A file that takes longer than its `seconds` is stopped and has failed, and so has a run longer than `run`. Times go
-// down: whoever raises one says why under `raised`, in the same change.
+// A file that takes longer than its `seconds` is stopped and has failed, and so has a run longer than `run`, with half
+// as much again on GitHub. Times go down: whoever raises one says why under `raised`, in the same change.
 import { execFileSync, spawn } from "node:child_process";
 import { closeSync, mkdirSync, openSync, readFileSync, rmSync, writeSync } from "node:fs";
 import { createServer } from "node:net";
@@ -23,6 +23,7 @@ import { globSync } from "node:fs";
 
 const root = resolve(fileURLToPath(import.meta.url), "../..");
 const AT_ONCE = 3; // the machines this runs on have other work
+const SLACK = process.env.GITHUB_ACTIONS ? 1.5 : 1; // its machines are slower, and one is a third slower than the next
 
 /** The names of what went up from one set of times to the next with no new reason beside it. */
 export function raisedWithoutReason(was, is) {
@@ -103,6 +104,7 @@ async function runOne(file, seconds, { only, loud }) {
 async function main(args) {
   const all = JSON.parse(readFileSync(join(root, "scripts/checks.json"), "utf8"));
   const { files } = all;
+  const time = (seconds) => Math.round(seconds * SLACK);
   if (args[0] === "budgets") {
     let was;
     try { was = JSON.parse(git("show", `${args[1]}:scripts/checks.json`)); } catch { console.log(`${args[1]} has no times to compare with`); return 0; }
@@ -131,18 +133,18 @@ async function main(args) {
   const queue = chosen.toSorted((a, b) => files[b].seconds - files[a].seconds);
   const failed = [];
   let over = false;
-  const deadline = setTimeout(() => { over = true; queue.length = 0; for (const child of running) end(child); }, all.run * 1000);
+  const deadline = setTimeout(() => { over = true; queue.length = 0; for (const child of running) end(child); }, time(all.run) * 1000);
   const loud = chosen.length === 1;
   await Promise.all(Array.from({ length: AT_ONCE }, async () => {
     for (let file; (file = queue.shift());) {
-      const one = await runOne(file, files[file].seconds, { only, loud });
+      const one = await runOne(file, time(files[file].seconds), { only, loud });
       if (!one.ok) failed.push(one);
-      console.log(`${one.ok ? "ok    " : "FAILED"} ${one.took.toFixed(1).padStart(6)} s of ${String(files[file].seconds).padStart(3)}  ${file}${one.late ? "  took too long" : ""}`);
+      console.log(`${one.ok ? "ok    " : "FAILED"} ${one.took.toFixed(1).padStart(6)} s of ${String(time(files[file].seconds)).padStart(3)}  ${file}${one.late ? "  took too long" : ""}`);
     }
   }));
   clearTimeout(deadline);
   if (!loud) for (const one of failed) console.log(`\n---- ${one.file}\n${one.said}`);
-  if (over) console.log(`the run took longer than its ${all.run} s`);
+  if (over) console.log(`the run took longer than its ${time(all.run)} s`);
   console.log(`${chosen.length - failed.length} of ${chosen.length} in ${((Date.now() - began) / 1000).toFixed(0)} s${failed.length ? `. Failed: ${failed.map((one) => one.file).join(", ")}` : ""}`);
   return failed.length || over ? 1 : 0;
 }

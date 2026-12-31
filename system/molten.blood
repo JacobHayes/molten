@@ -1129,6 +1129,9 @@ impl Chat {
     // Who else reads the chat, and who of them may write in it, which the owner then pays for.
     @temper.action
     pub fn share(mut self, readers: Set<User>, @temper.was("askers") users: Set<User>) {
+        if self.status != ChatStatus.Open {
+            fail "This chat is closed. Reopen it to share it."
+        }
         if readers.size() > 64 || users.size() > 64 {
             fail "A chat is shared with 64 people at most."
         }

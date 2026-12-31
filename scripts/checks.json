@@ -51,6 +51,7 @@
     "runner/machines.test.mjs": {"seconds": 24, "covers": ["runner/machines.mjs", "runner/commands.mjs", "runner/jobs.mjs", "runner/harness/remote.mjs", "apps/machines/**", "machine/**", "system/channel.mjs"]},
     "runner/keys.test.mjs": {"seconds": 8, "covers": ["runner/keys.mjs", "system/keys.mjs", "runner/harness/wire/**", "runner/harness/sse.mjs", "cli/outbound.mjs", "shell/js/providers.js"]},
     "runner/runner.test.mjs": {"seconds": 39, "covers": ["runner/*.mjs", "system/molten.blood", "apps/agent/agent.blood"]},
+    "runner/chats.test.mjs": {"seconds": 14, "covers": ["runner/runner.mjs", "runner/files.mjs"]},
     "runner/signins.test.mjs": {"seconds": 10, "covers": ["runner/signins.mjs", "runner/harness/openai-chatgpt.mjs"]},
     "scripts/check.test.mjs": {"seconds": 5, "covers": ["scripts/check.mjs", "scripts/checks.json"]},
     "steward/steward.test.mjs": {"seconds": 30, "covers": ["steward/**", "system/molten.blood", "scripts/dev.mjs"]},

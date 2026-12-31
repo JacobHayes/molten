@@ -219,6 +219,26 @@ test("a chat that somebody keeps is paid for by its owner, whoever writes, and e
   await move(ada, "Chat", "t9", "share", { readers: [], users: [] });
   await until("the runs being taken from view", async () => !(await ask(bob, "GET", "Run")).rows.some((r) => r.fields.text === "Remember the heron"));
 
+  // What is meant for a chat never becomes a run of the user's own, which they would pay for: not in one that was closed, and not in none.
+  await move(ada, "Chat", "t9", "share", { readers: [], users: ["p-bob"] });
+  await move(ada, "Chat", "t9", "close");
+  for (const thread of ["t9", "t-none"]) {
+    const late = await run(bob, { text: "Who pays?", thread, shared: true, wide: false });
+    assert.deepEqual([late.status, late.connection, late.payer], ["Failed", "", ""], thread);
+  }
+
+  // Whoever keeps a chat sees what failed in it, too, for want of a model of theirs.
+  const dee = person("p-dee");
+  const door = code();
+  await move(ada, "Forge", "home", "use_connection", { connection: "" });
+  await move(ada, "Forge", "home", "invite", { code: door, role: "participant" });
+  assert.equal((await move(dee, "Forge", "home", "join", { code: door, name: "Dee" })).http, 200);
+  await move(dee, "Chat", "t-dee", "open", { forge: "home", app: "chores" });
+  await move(dee, "Chat", "t-dee", "share", { readers: [], users: ["p-bob"] });
+  assert.equal((await run(bob, { text: "Who pays?", thread: "t-dee", shared: true, wide: false })).status, "Failed");
+  await until("its owner reading it", async () => (await ask(dee, "GET", "Run")).rows.some((r) => r.fields.thread === "t-dee"));
+  await move(ada, "Forge", "home", "use_connection", { connection: "ka" });
+
   await run(ada, { text: "Remember the secret", thread: "loose" });
   assert.doesNotMatch((await run(bob, { text: "What did they ask?", thread: "loose", wide: false })).reply, /secret/, "a thread that nobody keeps is each user's own");
 });
@@ -315,7 +335,7 @@ test("the runs of one chat are answered one at a time in the order written, and 
   await move(ada, "Chat", "t-turns", "share", { readers: [], users: ["p-bob"] });
   const starts = async (who, text, thread = "t-turns") => {
     const id = code();
-    assert.equal((await move(who, "Run", id, "start", { forge: "home", app: "chores", thread, shared: true, wide: false, brief: "", text })).http, 200);
+    assert.equal((await move(who, "Run", id, "start", { forge: "home", app: "chores", thread, shared: thread === "t-turns", wide: false, brief: "", text })).http, 200);
     return id;
   };
   const fields = async (who, id) => (await read(who, "Run", id)).fields;

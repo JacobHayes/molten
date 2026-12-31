@@ -493,6 +493,7 @@ test("a closed chat is its owner's to reopen, as theirs alone until it is shared
   await move(bob, "Chat", "th2", "close");
   assert.equal((await read(ada, "Chat", "th2")).http, 403);
   assert.notEqual((await move(ada, "Chat", "th2", "reopen")).http, 200, "nobody else reopens it");
+  await refused(move(bob, "Chat", "th2", "share", { readers: ["p-ada"], users: [] }), bob, "Chat", "th2");
   const again = (await move(bob, "Chat", "th2", "reopen")).fields;
   assert.deepEqual([again.status, again.owner, again.readers, again.users], ["Open", "p-bob", [], []]);
   assert.equal((await read(ada, "Chat", "th2")).http, 403, "reopening lets nobody back in by itself");

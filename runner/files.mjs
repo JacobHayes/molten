@@ -89,10 +89,10 @@ export function fileReader({ gateway, molten, tokens, agentToken }) {
     async keep(row, readers) {
       for (const file of (row.fields.files ?? []).filter((one) => !one.app)) {
         const path = `Attachment('${encodeURIComponent(file.id)}')`;
-        const held = await molten("GET", path).catch(() => null);
+        const held = await molten("GET", path).catch((error) => { if (error.status === 404) return null; throw error; });
         const { user, forge, app, thread } = row.fields;
-        if (!held || held.fields.status === "Gone") throw new Error(`"${file.name}" is not there any more. Attach it again.`);
-        if (held.fields.owner !== user || held.fields.forge !== forge || held.fields.app !== app) throw new Error(`"${file.name}" was not attached here by you. Attach it again.`);
+        if (!held || held.fields.status === "Gone") throw Object.assign(new Error(`"${file.name}" is not there any more. Attach it again.`), { status: 404 });
+        if (held.fields.owner !== user || held.fields.forge !== forge || held.fields.app !== app) throw Object.assign(new Error(`"${file.name}" was not attached here by you. Attach it again.`), { status: 403 });
         await molten("POST", `${path}/App.keep`, { thread, readers });
       }
     },

@@ -107,6 +107,8 @@ them may write in it (`users`).
 - Each run says who it is for (`user`) and who paid (`payer`), and the owner reads every run in their chat.
 - The runner keeps each run's `readers` in step with the chat, so taking somebody off the chat takes its runs
   from their view, and so does their leaving the forge.
+- A run that was started with `shared` belongs to that chat or to none: if the chat is closed, is not there or cannot be
+  read, the run fails, and never becomes one of the user's own that they pay for.
 - The owner closes a chat (`Chat.close`), which takes it and its runs from everybody else, and takes it up again
   (`Chat.reopen`): open, and theirs alone until they share it anew. From a page: `molten.agent.chat.close(id)`
   and `molten.agent.chat.reopen(id)`.

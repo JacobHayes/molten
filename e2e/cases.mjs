@@ -15,11 +15,14 @@ export function cases() {
       if (!meant.length) throw new Error(`no case has "${only}" in its name. There are:\n  ${all.map(({ name }) => name).join("\n  ")}`);
       const wanted = new Set(meant);
       for (const one of meant) for (let i = all.indexOf(one); all[i].kind === "then"; i--) wanted.add(all[i - 1]);
+      // What takes too long is told to stop: the case that it is in fails, and the script clears up after itself.
+      const stopped = new Promise((_, fail) => { process.once("SIGTERM", () => fail(new Error("it was told to stop"))); });
+      stopped.catch(() => {});
       const last = all.findLastIndex((one) => wanted.has(one));
       for (const one of all.slice(0, last + 1)) {
         if (one.kind !== "base" && !wanted.has(one)) continue;
         const began = Date.now();
-        try { await one.does(); } catch (error) { console.error(`FAILED  ${one.name}`); throw error; }
+        try { await Promise.race([one.does(), stopped]); } catch (error) { console.error(`FAILED  ${one.name}`); throw error; }
         console.log(`ok  ${((Date.now() - began) / 1000).toFixed(1).padStart(5)} s  ${one.name}`);
       }
     },

@@ -105,7 +105,7 @@ try {
     await open(ada, "manage", "apps");
     const apps = ["chores", "files", "machines", "notes", "notify", "palette", "polls", "tasks", "triage"];
     for (const app of apps) await ada.locator(`[data-template="${app}"]`).getByRole("button", { name: /^Install / }).click();
-    for (const app of apps) await ada.locator(`[data-template="${app}"][data-state="installed"]`).waitFor({ timeout: 60_000 });
+    for (const app of apps) await ada.locator(`[data-template="${app}"][data-state="installed"]`).waitFor();
     await up.deploy({ forge, source: DIARY, main: DIARY_PAGE });
     await open(ada);
     await ada.locator('[data-app="diary"]').waitFor();
@@ -140,7 +140,7 @@ try {
     other = forgeIn(ada);
     await open(ada, "manage", "apps");
     await ada.locator('[data-template="notes"]').getByRole("button", { name: "Install Notes" }).click();
-    await ada.locator('[data-template="notes"][data-state="installed"]').waitFor({ timeout: 60_000 });
+    await ada.locator('[data-template="notes"][data-state="installed"]').waitFor();
     await make(ada, other, "notes", "Note", "lisbon", "write", { title: "Lisbon harbour", body: "Far away." });
 
     // ---- By the keys

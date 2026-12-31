@@ -92,7 +92,7 @@ async function runOne(file, seconds, { only, loud }) {
   let said = "";
   for (const from of [child.stdout, child.stderr]) from.on("data", (chunk) => { said += chunk; if (loud) process.stdout.write(chunk); });
   let late = false;
-  const timer = setTimeout(() => { late = true; end(child); }, seconds * 1000);
+  const timer = setTimeout(() => { late = true; child.kill("SIGTERM"); setTimeout(() => end(child), 5000).unref(); }, seconds * 1000);
   const code = await new Promise((done) => child.once("close", done));
   clearTimeout(timer);
   running.delete(child);

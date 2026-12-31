@@ -361,16 +361,12 @@ export const own = (page, path, input) => page.evaluate(async ([url, input]) => 
 /** A forge as somebody in it reads it. */
 export const forgeOf = async (page, id) => JSON.parse((await own(page, `Forge('${id}')`)).text).fields;
 
-/** Install these apps from the catalog, on Manage's Apps: each is asked for before the next, and then all are there. */
+/** Install these apps from the catalog, on Manage's Apps. A forge takes no more than eight that are not there yet. */
 export async function installs(page, apps) {
   const row = (app, state) => page.locator(`[data-template="${app}"]${state}`);
-  try {
-    for (const app of apps) {
-      await row(app, "").getByRole("button", { name: /^Install / }).click();
-      await row(app, ':not([data-state="offered"])').waitFor();
-    }
-    for (const app of apps) await row(app, '[data-state="installed"]').waitFor();
-  } catch (error) {
-    throw new Error(`${error.message}\nThe catalog says: ${await page.locator('[data-manage="catalog"]').innerText().catch(String)}`);
+  for (let i = 0; i < apps.length; i += 8) {
+    const some = apps.slice(i, i + 8);
+    for (const app of some) await row(app, "").getByRole("button", { name: /^Install / }).click();
+    for (const app of some) await row(app, '[data-state="installed"]').waitFor();
   }
 }

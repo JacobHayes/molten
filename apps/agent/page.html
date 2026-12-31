@@ -202,13 +202,13 @@
   .quiet-line button { min-height: 28px; font-size: inherit; }
   @media (pointer: coarse) { .quiet-line { padding-top: 0; padding-bottom: 0; } .quiet-line button { min-height: 40px; padding: 0 var(--space-3); } }
   .bar-row:has(.quiet-line:not([hidden])) { padding: 0; }
-  /* What was last sent from here. At rest it is one line over the box, which opens on a tap; it is the whole
-     exchange only when the person has just sent it or opened it, and it folds again when they go elsewhere. */
+  /* The chat that the box goes on in, so that what the agent will know of is always named over it. At rest it is one
+     line, which opens on a tap. It is open once something was sent, and folds again when the person goes elsewhere. */
   .shown { background: var(--color-surface); border: var(--border-width) solid var(--color-edge); border-radius: var(--radius-sm); margin-top: var(--space-2); min-width: 0; }
   .shown:not([data-open]) { background: none; border-color: transparent; margin-top: var(--space-1); }
   .shown-head { display: flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-1) 0 0; min-width: 0; }
   .shown-head button { min-height: 28px; flex: none; }
-  .shown-head .peek { flex: 1; min-width: 0; display: flex; gap: var(--space-2); align-items: baseline; justify-content: flex-start; padding: 0 var(--space-3); border: 0; background: none; text-align: left; font-weight: 400; color: var(--color-muted); }
+  .shown-head .peek { flex: 1; min-width: 0; display: flex; gap: var(--space-2); align-items: center; justify-content: flex-start; padding: 0 var(--space-3); border: 0; background: none; text-align: left; font-weight: 400; color: var(--color-muted); }
   .shown-head .peek:hover { background: none; color: var(--color-text); }
   .shown-head .peek::before { content: "▸"; flex: none; }
   .shown[data-open] .peek::before { content: "▾"; }
@@ -216,7 +216,7 @@
   .peek .label { flex: 0 1 auto; max-width: 45%; }
   .peek .said { flex: 1; font-size: var(--type-label-size); }
   .shown[data-open] .peek .label { max-width: none; flex: 1; }
-  .shown[data-open] .peek .said, .shown:not([data-open]) #shown-open { display: none; }
+  .shown[data-open] .peek .said { display: none; }
   /* The shell caps this frame. The answer keeps to well under half of what is seen, on a small screen too. */
   .shown-body { max-height: clamp(120px, var(--visible-height) * 0.38, 420px); padding: var(--space-3); border-top: var(--border-width) solid var(--color-border); overflow-y: auto; display: grid; gap: var(--space-3); }
   .shown-body[hidden] { display: none; }
@@ -289,8 +289,8 @@
   <section class="shown" id="shown" hidden>
     <div class="shown-head">
       <button type="button" class="peek" id="shown-toggle" aria-expanded="false" aria-controls="shown-body"><span class="label" id="shown-title"></span><span class="said" id="shown-line"></span></button>
-      <button class="plain" id="shown-open">Open</button>
-      <button class="plain" id="shown-away" aria-label="Put this answer away">✕</button>
+      <button type="button" class="plain" id="shown-new">New chat</button>
+      <button type="button" class="plain" id="shown-open">Open</button>
     </div>
     <div class="shown-body" id="shown-body"></div>
   </section>
@@ -725,8 +725,6 @@ const Rich = (() => {
   const runsOf = (chat) => runs.filter((run) => run.fields.thread === chat.id);
   const lastOf = (chat) => Math.max(chat.fields.created ?? 0, ...runsOf(chat).map((run) => run.fields.created ?? 0));
   const recent = () => [...chats].sort((a, b) => lastOf(b) - lastOf(a));
-  /** For how long after its last exchange the bar goes on in a chat instead of starting one. */
-  const FRESH_MS = 30 * 60_000;
 
   // ---- What Molten itself knows of each chat
   //
@@ -1122,15 +1120,15 @@ const Rich = (() => {
   setInterval(() => { if (!document.hidden) for (const node of document.querySelectorAll('.turn[data-status="Running"], .turn[data-status="Queued"]')) node.tick?.(); }, 1000);
   /** Whether nobody typed what a run was started with: a job on a machine ended, and the runner had its agent go on (`runner/jobs.mjs`). */
   const isOwn = (run) => run.id.startsWith("job-");
-  let sentAgain = () => {}; // the bar shows one run, and goes on to the new one
+  let sentAgain = () => {}; // the bar follows the new run
   /** Send again what a run that failed was started with, in its chat, to the model it went to or to another that it names. */
   async function again(run, connection = "") {
     const chat = chats.find((s) => s.id === run.fields.thread);
     if (!chat || !mayWrite(chat)) throw { why: "This chat is no longer one you may write in." };
     // Going on again after a turn of the agent's own is this person's word, so it says what they want.
-    const { run: id } = isOwn(run) ? await write(`Go on: ${run.fields.text}`, chat, { connection, wide: !!run.fields.wide && !!status.wide })
-      : await write(run.fields.text, chat, { connection, wide: !!run.fields.wide && !!status.wide, whole: run.fields.brief ?? "", files: run.fields.files ?? [] });
-    sentAgain(id);
+    await (isOwn(run) ? write(`Go on: ${run.fields.text}`, chat, { connection, wide: !!run.fields.wide && !!status.wide })
+      : write(run.fields.text, chat, { connection, wide: !!run.fields.wide && !!status.wide, whole: run.fields.brief ?? "", files: run.fields.files ?? [] }));
+    sentAgain();
   }
   function turn(run) {
     const md = el("div", { class: "md" });
@@ -1272,8 +1270,11 @@ const Rich = (() => {
     const left = (await molten.kept().catch(() => null)) ?? {};
     let hushed = left.hushed === true;
     let nothing = false;
-    // The run that was started from here, as it was left. Whether its answer is open is not kept: at rest it is a line.
-    let shownRun = typeof left.shown === "string" ? left.shown : null;
+    // The chat that the box goes on in, once something was sent from here, as it was left. It is named over the box for as
+    // long, with what was said in it behind a tap: the agent is given what a person can see that it is given, and with
+    // nothing over the box what is sent starts a chat. Whether it is open is not kept: at rest it is a line.
+    let chatId = typeof left.chat === "string" ? left.chat : null;
+    const held = () => chats.find((s) => s.id === chatId && mine(s)) ?? null;
     let open = false;
     const size = () => molten.resize(away || nothing ? 0 : Math.ceil(document.documentElement.getBoundingClientRect().height));
     const placeOf = (at) => (at ? `${at.screen ?? ""}|${at.app ?? ""}|${at.page ?? ""}` : null);
@@ -1293,10 +1294,8 @@ const Rich = (() => {
       draw();
       size();
     }
-    const remember = () => molten.keep({ hushed, shown: shownRun }).catch(() => {});
-    sentAgain = (id) => { shownRun = id; remember(); draw(); };
-    // The runs that were still going when the shown one was started after them, from here: shown above it.
-    const before = new Set();
+    const remember = () => molten.keep({ hushed, chat: chatId }).catch(() => {});
+    sentAgain = () => { following = true; draw(); };
     // The answer is followed to its end while it is written, and read from its start once it is there. Somebody
     // who scrolls it themselves is left where they are.
     let following = false;
@@ -1304,17 +1303,17 @@ const Rich = (() => {
     chatBox(form.text);
     const body = $("shown-body");
     $("bar-open").onclick = () => molten.navigate({ app: me.app, page: undefined }).catch(() => {});
-    // The answer's own Open goes to its chat, whichever is the latest by then.
-    $("shown-open").onclick = () => molten.navigate({ app: me.app, page: undefined, at: runs.find((r) => r.id === shownRun)?.fields.thread ?? "" }).catch(() => {});
-    // Put away, the answer is still in its chat. Here there is the box alone again.
-    $("shown-away").onclick = () => { shownRun = null; open = false; before.clear(); remember(); draw(); size(); };
+    $("shown-open").onclick = () => molten.navigate({ app: me.app, page: undefined, at: chatId ?? "" }).catch(() => {});
+    /** The box alone again. What was said is still in its chat, in the app. */
+    const begin = () => { chatId = null; open = false; remember(); draw(); size(); };
+    $("shown-new").onclick = () => { begin(); form.text.focus(); };
     $("bar-connect").onclick = goToSettings;
     $("bar-hush").onclick = () => {
       hushed = true;
       remember();
       draw();
     };
-    $("shown-toggle").onclick = () => { open = !open; following = false; draw(); if (open) body.scrollTop = 0; };
+    $("shown-toggle").onclick = () => { open = !open; following = false; draw(); if (open) body.scrollTop = body.scrollHeight; };
     for (const moved of ["wheel", "touchmove", "keydown"]) body.addEventListener(moved, () => { following = false; }, { passive: true });
     /** One line of an answer, for the bar at rest. */
     const lineOf = (run) => {
@@ -1325,7 +1324,9 @@ const Rich = (() => {
     };
 
     function draw() {
-      const run = runs.find((r) => r.id === shownRun);
+      const chat = held();
+      const all = chat ? runsOf(chat) : [];
+      const run = all.at(-1);
       // On Settings the person is where a model is connected, and is told there what is missing.
       const quiet = hushed || screenNow === "settings";
       $("bar-no-provider").hidden = usable() || quiet;
@@ -1337,22 +1338,21 @@ const Rich = (() => {
       $("bar").hidden = away || nothing;
       if (was !== nothing) size();
       $("shown").hidden = !run;
-      $("bar-open").hidden = !!run && open;
+      // The chat's own Open takes this one's place.
+      $("bar-open").hidden = !!run;
       if (!run) return;
-      const chat = chats.find((s) => s.id === run.fields.thread);
-      // The chat is called after what it began with. What is written into it later says that it goes on.
-      const began = chat ? runsOf(chat)[0]?.id === run.id : true;
+      const others = chat.fields.shared_with?.length ?? 0;
       $("shown").toggleAttribute("data-open", open);
-      $("shown-title").textContent = open ? `${chat?.fields.title || "Agent"}${began ? "" : " · continued"}` : run.fields.text.replace(/\s+/g, " ").trim();
+      $("shown-title").textContent = `${others > 0 ? `Shared with ${others}: ` : ""}${chat.fields.title || "Chat"}`;
       $("shown-line").textContent = lineOf(run);
       body.hidden = !open;
       $("shown-toggle").setAttribute("aria-expanded", String(open));
-      turnsInto(body, [...runs.filter((r) => before.has(r.id) && r.id !== run.id && r.fields.thread === run.fields.thread), run]);
+      turnsInto(body, all);
       if (!following) return;
       if (going(run)) body.scrollTop = body.scrollHeight;
       else {
         // Its start, with the last line of what was written above it.
-        const answer = body.querySelector(".answer");
+        const answer = body.querySelector(".turn:last-child .answer");
         body.scrollTop = Math.max(0, answer.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop - 44);
         following = false;
       }
@@ -1372,10 +1372,12 @@ const Rich = (() => {
 
     const handed = tray({ holder: $("bar-files"), button: $("bar-attach"), picker: $("bar-picker"), choose: $("bar-choose"), box: form.text, error: $("bar-error"), wide: () => !!status.wide });
     let sending = false;
-    // The shell hands over the start of a question ("Let's build an app that"), to finish here. With no model yet the
+    let writing = Promise.resolve();
+    // The shell hands over the start of a question ("Let's build an app that"), to finish here, in a chat of its own. With no model yet the
     // line that says so is what answers, and the words wait in the box for one. What somebody
     // was writing already is not written over.
     molten.agent.onBegin((text) => {
+      begin();
       if (!form.text.value.trim()) form.text.value = String(text ?? "").slice(0, 2000);
       if (!usable()) { hushed = false; remember(); draw(); $("bar-connect").focus(); return; }
       draw();
@@ -1403,21 +1405,15 @@ const Rich = (() => {
         // Sending is not going elsewhere: the answer stays open where it was sent from.
         if (at) place = placeOf(at);
         const where = at?.app ? `The person is looking at the app \`${at.app}\`${at.page ? `, its page \`${at.page}\`` : ""}${at.at ? `, at \`${at.at.replace(/[`\s]+/g, " ")}\`${/^file:/.test(at.at) ? `, which is a file: read_file has it as \`${at.app}/File/${at.at.slice(5).replace(/[^A-Za-z0-9_.~-]/g, "")}\`` : ", which is most often a record's id"}` : ""}. "This" and "here" mean that app unless they say otherwise.` : "The person is on the forge's home screen, which lists its apps and their widgets.";
-        // From here a person goes on in the chat of their own that they were just in, if nobody else reads
-        // it: what they write at the foot of some screen is not for whoever an older chat was shared with.
-        // Otherwise it is a new one. Never one that somebody else pays for.
-        // Which one that is, is known once the chats were read: before that, sending would start another.
-        await loaded;
-        const latest = recent().find(mine);
-        const goesOn = latest && !(latest.fields.shared_with?.length) && Date.now() - lastOf(latest) < FRESH_MS ? latest : null;
         open = true;
         following = true;
-        // While the agent is still answering there, this waits its turn, under the answer that is still coming.
-        const ahead = goesOn ? runsOf(goesOn).filter(going) : [];
-        if (ahead.length === 0) before.clear();
-        for (const r of ahead) before.add(r.id);
-        const sent = await write(text, goesOn, { wide: status.wide, brief: where, files: taken.map((one) => one.given) });
-        shownRun = sent.run;
+        // It goes on in the chat that is named over the box, and starts one where none is. It is never one that somebody
+        // else pays for.
+        // Two sent in one breath are written one after the other, so that the second finds the chat of the first.
+        const from = chatId;
+        const sent = await (writing = writing.catch(() => {}).then(() => write(text, held(), { wide: status.wide, brief: where, files: taken.map((one) => one.given) })));
+        // "New chat" may have been pressed meanwhile.
+        if (chatId === from) chatId = sent.id;
         remember();
         draw();
       } catch (error) {

@@ -206,9 +206,10 @@ chore added, say), it is put to the people who may, at the top of their home scr
 and "Do it" makes it as them. Several at once are only refused: ask for them one at a time, or ask somebody who
 may.
 
-Each message from the foot of the screen goes on with the chat you had last, so the agent remembers what came
-before. For a fresh one, open the Agent app, press the list button at its top left, then "New". A chat
-is yours alone until you share it ("Share", in the Agent app).
+Your first message from the foot of the screen starts a chat, and the ones after it go on in that one, so the agent
+remembers what came before. The chat's name is over the box for as long, with what was said in it behind a tap, "New chat"
+for a fresh one and "Open" for all of it in the Agent app. With no name over the box, a message starts a new chat, and so
+does "build your own" on the home screen. A chat is yours alone until you share it ("Share", in the Agent app).
 
 ## 8. Ask each other
 

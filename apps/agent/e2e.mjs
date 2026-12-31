@@ -286,6 +286,8 @@ try {
   await ada.goto(`${HOME}/chores`);
   step("what a model says between its tools is shown while it works and kept behind the answer, which is what it said last");
 
+  const runsOf = async (who) => (await up.ask(up.person(who), "GET", "tdata/Run?$top=500")).rows.filter((row) => row.fields?.text);
+
   // ---- The bar, on another app's screen and on the home screen
   await bar(ada).locator("#bar-form textarea").waitFor();
   const resting = (await slot.boundingBox()).height;
@@ -309,8 +311,9 @@ try {
   assert.ok(fromBar.brief.includes("chores"), "the model is told which app the person was looking at");
   assert.ok(fromBar.brief.includes(ZONE), "and which time zone their clock is in");
   assert.equal(fromBar.app, APP);
-  const threads = new Set(runs.rows.map((row) => row.fields.thread));
-  assert.equal(threads.size, 1, "the bar goes on in the chat the person was just in");
+  const threadOf = (text) => runs.rows.find((row) => row.fields.text === text).fields.thread;
+  assert.ok(!runs.rows.some((row) => row.fields.thread === fromBar.thread && !["Who pays, slowly?", "What did they ask?"].includes(row.fields.text)), "with no chat named over the box, what is sent starts one");
+  assert.equal(threadOf("What did they ask?"), fromBar.thread, "and the next goes on in the one that is named there");
   // On another screen the answer is one line over the box, and takes little of the screen.
   const atRest = async (page, most) => {
     await until("the bar folding to a line", async () => (await bar(page).locator(".turn").first().isHidden()) && (await page.locator("[data-slot-chat] > iframe").boundingBox()).height <= most);
@@ -330,11 +333,35 @@ try {
   await bar(ada).locator("#shown-open").click();
   await ada.waitForURL((url) => url.hash.split("?")[0] === `#/f/home/${APP}`);
   await stage(ada).locator(".wrote .text", { hasText: "Who pays, slowly?" }).waitFor();
-  step("the bar goes on in the chat the person was just in, says where and when they are, has a second question wait, rests as one line on another screen and after a reload, and opens the whole of it");
+  await stage(ada).locator(`[data-chat="${fromBar.thread}"][aria-current="true"]`).waitFor();
+  // What is built anew is asked in a chat of its own, however lately something else was talked of.
+  await ada.goto(HOME);
+  await bar(ada).locator("#shown").waitFor();
+  await ada.locator("[data-build-way]").click();
+  await bar(ada).locator("#shown").waitFor({ state: "hidden" });
+  const words = bar(ada).getByRole("textbox", { name: "Message the agent" });
+  await until("the message being begun", async () => (await words.inputValue()) !== "");
+  await words.press("End");
+  await words.pressSequentially("asks: What did they ask?");
+  await words.press("Control+Enter");
+  const built = exchange(bar(ada), "asks: What did they ask?");
+  await built.and(bar(ada).locator('[data-status="Done"]')).waitFor();
+  assert.ok(!(await built.locator(".md").textContent()).includes("Who pays"), "the agent is told nothing of the chat before");
+  assert.equal(await bar(ada).locator(".turn").count(), 1);
+  await bar(ada).locator("#shown-new").click();
+  await bar(ada).locator("#shown").waitFor({ state: "hidden" });
+  await words.fill("What did they ask, once more?");
+  await words.press("Control+Enter");
+  await exchange(bar(ada), "once more?").and(bar(ada).locator('[data-status="Done"]')).waitFor();
+  const anew = (await runsOf(up.ada)).filter((row) => /asks:|once more/.test(row.fields.text)).map((row) => row.fields.thread);
+  assert.equal(new Set([fromBar.thread, ...anew]).size, 3, "building one's own and New chat each start a chat");
+  step("the bar starts a chat, goes on in the one it names, begins another to build something and on New chat, says where and when they are, has a second question wait, rests as one line on another screen and after a reload, and opens the whole of it");
 
   // ---- A chat shared with a second person: its owner pays, and says who reads and who writes
-  const chatId = [...threads][0];
-  const runsOf = async (who) => (await up.ask(up.person(who), "GET", "tdata/Run?$top=500")).rows.filter((row) => row.fields?.text);
+  const chatId = threadOf("Show me mermaid");
+  await openAgent(ada);
+  await stage(ada).locator(`[data-chat="${chatId}"]`).click();
+  await write(ada, "Who pays, slowly?");
   const bo = await browserOf(await up.inviteLink("viewer"), { colorScheme: "dark" });
   await bo.getByLabel("Your name").fill("Bo");
   await bo.getByRole("button", { name: "Join" }).click();
@@ -470,7 +497,7 @@ try {
   const addOnPhone = await stage(phone).getByRole("button", { name: "Add" }).boundingBox();
   assert.ok(addOnPhone.y + addOnPhone.height <= footOnPhone.y, "and lies over none of the page's controls");
   await shot(phone, "12b-phone-chores-dark");
-  await openAgent(phone);
+  await phone.goto(`${HOME}/${APP}?at=${chatId}`);
   await stage(phone).locator(".wrote .text", { hasText: "Show me everything" }).waitFor();
   assert.ok(await stage(phone).locator(".side").isHidden(), "on a phone the chat has the screen");
   await exchange(stage(phone), "Show me mermaid").locator('[data-rich="mermaid"] iframe').contentFrame().locator("#out svg").waitFor();
@@ -479,7 +506,7 @@ try {
   await stage(phone).locator("#show-side").click();
   await stage(phone).locator("[data-chat]").first().waitFor();
   await shot(phone, "14-phone-list-dark");
-  await stage(phone).locator("[data-chat]").first().click();
+  await stage(phone).locator(`[data-chat="${chatId}"]`).click();
   await phone.emulateMedia({ colorScheme: "light" });
   await stage(phone).locator("#people").click();
   await stage(phone).locator("#sharing").getByRole("group", { name: "Bo" }).getByLabel("Can read").check();
@@ -494,9 +521,9 @@ try {
   await bar(ada).getByRole("button", { name: "Send", exact: true }).click();
   await bar(ada).locator('.turn[data-status="Done"]', { hasText: "Who pays, privately?" }).waitFor();
   const apart = (await runsOf(up.ada)).find((row) => row.fields.text === "Who pays, privately?").fields;
-  assert.notEqual(apart.thread, chatId, "what is written from the bar starts a chat of its own when the latest is shared");
+  assert.notEqual(apart.thread, chatId, "what is written from the bar goes into no chat but the one it names");
   assert.ok(!(await runsOf(boId)).some((row) => row.fields.text === "Who pays, privately?"), "and whoever reads the shared one does not read this");
-  step("with the latest chat shared, the bar starts a private one");
+  step("however lately a shared chat was written in, the bar keeps to its own");
 
   // ---- The answer's Open goes to its own chat, and a reload stays in the one that was open
   await openAgent(ada);

@@ -452,7 +452,8 @@
         onStatus: (fn) => follow("agent.status", fn),
         /**
          * For the page in the chat slot: the shell hands it the start of a message, for the person to finish in its box
-         * (`fn(text)`), as "build your own" on the home screen does. Answers with a way to stop.
+         * (`fn(text)`), as "build your own" on the home screen does. It is about something new, so it belongs in a new
+         * chat. Answers with a way to stop.
          */
         onBegin: (fn) => follow("agent.begin", fn),
       },

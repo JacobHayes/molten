@@ -6,14 +6,12 @@ minutes later everybody in the group can use it. You say what should be differen
 they use it. A group's own space, with its people and its apps, is called a **forge**.
 
 You run it yourself, as one program on a Linux machine or a Mac, and everybody else opens it in a browser. For the agent
-you connect a model you already have: an API key, a ChatGPT subscription, or Claude Code or Codex. Tasks, polls and most
-other ready-made apps work without one.
+you connect a model you already have: with an API key, a subscription, or an agent program that is signed in on your
+machine ([how](docs/getting-started.md#6-connect-a-model)). Tasks, polls and most other ready-made apps work without one.
 
-[![Robin asks the agent for a trip budget, it builds the app, Sam adds an expense on a phone and Robin's screen follows, then Robin asks for a bar chart and it appears on both screens.](https://github.com/JacobHayes/molten/releases/download/media/molten-highlights.gif)](https://github.com/JacobHayes/molten/releases/download/media/molten-highlights.mp4)
+![Robin asks the agent for a trip budget, it builds the app, Sam adds an expense on a phone and Robin's screen follows, then Robin asks for a bar chart and it appears on both screens.](https://github.com/JacobHayes/molten/releases/download/media/molten-highlights.gif)
 
-*Sped up: building the app took about three minutes, the change under two.
-A [one-minute video](https://github.com/JacobHayes/molten/releases/download/media/molten-highlights.mp4) (MP4, a
-download) also shows the home screen, search, a command on a machine, and themes.*
+*Sped up: building the app took about three minutes, the change under two.*
 
 ## What you do with it
 

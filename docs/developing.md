@@ -25,12 +25,13 @@ mise run binary  # the `molten` binary for this machine, .molten/bin/molten
 mise run release # what a release has for the systems this machine builds for, into .molten/release/
 ```
 
-The clip is filmed in a forge of its own, where a real agent (Claude Code, signed in on this machine) builds and changes
-an app, so it takes some of that account's usage, and ffmpeg, which mise brings. What it builds differs each time: look at the result, and
-film again if a scene is not right. The README shows the two files from the release called `media`:
+The clip is filmed in a forge of its own, where a real agent builds and changes an app. `MOLTEN_FILM_PROGRAM` names the
+agent program, as Settings does. It has to be signed in on this machine, and filming takes some of that account's usage.
+What it builds differs each time: look at the result, and film again if a scene is not right. The README shows the file
+from the release called `media`:
 
 ```sh
-gh release upload media .molten/film/molten-highlights.mp4 .molten/film/molten-highlights.gif --clobber
+gh release upload media .molten/film/molten-highlights.gif --clobber
 ```
 
 A release is made on GitHub when a tag `v<version>` is pushed: `.github/workflows/release.yml` builds each system on a

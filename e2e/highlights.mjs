@@ -1,27 +1,26 @@
 // Films the highlights clip of the README: a real forge, with a real agent that builds and changes an app.
 //
-//   mise run film                           films into .molten/film
-//   node e2e/highlights.mjs <folder>        films every scene and cuts them into <folder>/molten-highlights.mp4 and .gif
+//   MOLTEN_FILM_PROGRAM="<agent program>" mise run film    films into .molten/film
+//   node e2e/highlights.mjs <folder>        films every scene and cuts them into <folder>/molten-highlights.gif
 //   node e2e/highlights.mjs cut <folder>    cuts them again from what was filmed
 //
-// The README shows both from the release called `media`, since the repository holds no pictures:
-//   gh release upload media <folder>/molten-highlights.mp4 <folder>/molten-highlights.gif --clobber
+// The README shows it from the release called `media`, since the repository holds no pictures:
+//   gh release upload media <folder>/molten-highlights.gif --clobber
 //
 // It takes about ten minutes and is part of no check. It needs ffmpeg (FFMPEG names one that is not on the PATH) and
-// an agent program on the PATH that is signed in (`Claude Code`, or what MOLTEN_FILM_PROGRAM says), which this
-// machine is attached to the forge for. MOLTEN_E2E_PORT is the first of the four ports.
+// an agent program on the PATH that is signed in, which this machine is attached to the forge for. MOLTEN_FILM_PROGRAM
+// says which, by its name under Settings, "Agent program on a machine". MOLTEN_E2E_PORT is the first of the four ports.
 //
 // What the agent builds is another app each time. The scenes that use it find their way by the words an app like that
-// has; where one does not, the run says so, and is started again. Look at the pictures of what came out before it goes anywhere.
+// has; where one does not, the run says so, and is started again. Look at what came out before it goes anywhere.
 import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
 import { chromium } from "playwright";
 import { forgeIn, invite, open, root, start, wayToConnect } from "./lib.mjs";
 
 const ffmpeg = process.env.FFMPEG ?? "ffmpeg";
-const FPS = 30, PACE = 1.15; // the cut is that much quicker than it was filmed
+const FPS = 15, PACE = 1.67; // the cut is that much quicker than it was filmed
 const WIDE = { width: 1200, height: 750 }, LEFT = { width: 814, height: 750 }, PHONE = { width: 360, height: 750 };
 // The picture is 1920 wide: a strip for the caption, and the screens under it at this many pixels for each of theirs.
 const SCALE = 1920 / WIDE.width, STRIP = 88, SIZE = { width: 1920, height: STRIP + 1200 };
@@ -29,7 +28,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const now = () => Date.now() / 1000;
 
 /** A forge with people, apps and an agent, and the scenes that are filmed in it. */
-export async function film(dir) {
+async function film(dir) {
+  const program = process.env.MOLTEN_FILM_PROGRAM;
+  if (!program) throw new Error("MOLTEN_FILM_PROGRAM has to name the agent program that builds the app, as Settings does");
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(join(dir, "frames"), { recursive: true });
   const port = Number(process.env.MOLTEN_E2E_PORT ?? 18050);
@@ -59,8 +60,8 @@ export async function film(dir) {
   }
 
   /** The pointer, which a browser without a window has none of. It is in the top layer, over the frames and the dialogs. */
-  async function point(page, x, y, press = false) {
-    await page.evaluate(({ x, y, from, press }) => {
+  async function point(page, x, y) {
+    await page.evaluate(({ x, y, from }) => {
       let dot = document.getElementById("film-pointer");
       if (!dot) {
         dot = document.createElement("div");
@@ -73,8 +74,8 @@ export async function film(dir) {
       dot.hidePopover(); dot.showPopover();
       dot.getBoundingClientRect();
       dot.style.transition = "transform .55s cubic-bezier(.4,0,.2,1)";
-      dot.style.transform = `translate(${x - 4}px,${y - 2}px)${press ? " scale(.8)" : ""}`;
-    }, { x, y, from: page.at, press });
+      dot.style.transform = `translate(${x - 4}px,${y - 2}px)`;
+    }, { x, y, from: page.at });
     page.at = { x, y };
   }
   async function click(page, target) {
@@ -119,14 +120,12 @@ export async function film(dir) {
     await play(async (seconds, what) => { const at = now(); await what(); fast.push({ from: at, to: now(), seconds }); });
     const to = now();
     for (const page of pages) { await page.film.stop(); await hidePointer(page); }
-    const kept = { name, caption, from, to, fast, screens: pages.map((page) => ({ name: page.film.name, ...page.viewportSize() })) };
-    const was = scenes.findIndex((s) => s.name === name);
-    if (was >= 0) scenes[was] = kept; else scenes.push(kept);
+    scenes.push({ name, caption, from, to, fast, screens: pages.map((page) => ({ name: page.film.name, ...page.viewportSize() })) });
     writeFileSync(join(dir, "scenes.json"), JSON.stringify(scenes, null, 2));
     console.log(`ok  filmed ${name}: ${(to - from).toFixed(0)} s`);
   }
 
-  const it = { dir, molten, scenes, stop, screen, scene, ask, click, point, type, stage, bar, box, sleep };
+  const it = { stop };
 
   /** Everything that is there before the first scene. */
   it.setUp = async () => {
@@ -157,13 +156,11 @@ export async function film(dir) {
     const command = machines.getByLabel("Command to run on the machine");
     for (const end = now() + 15; !(await command.inputValue()) && now() < end;) await sleep(100);
     const [, address, code] = (await command.inputValue()).match(/join (\S+) (\S+)/);
-    // The app shows as whom the program runs, and nobody's own name belongs in the clip.
-    const robins = 'import os from "node:os"; import { syncBuiltinESMExports } from "node:module"; const real = os.userInfo; os.userInfo = (...a) => ({ ...real(...a), username: "robin" }); syncBuiltinESMExports();';
-    machine = spawn(process.execPath, ["--import", `data:text/javascript,${encodeURIComponent(robins)}`, join(root, "machine/molten-machine.mjs"), "join", address, code, "--name", "workshop"], { env: { ...process.env, MOLTEN_MACHINE_HOME: join(dir, "machine") }, stdio: "ignore" });
+    machine = spawn(process.execPath, [join(root, "machine/molten-machine.mjs"), "join", address, code, "--name", "workshop"], { env: { ...process.env, MOLTEN_MACHINE_HOME: join(dir, "machine") }, stdio: "ignore" });
     await machines.locator('#hosts li[data-status="Joined"]').getByRole("button", { name: "Admit" }).click();
     await machines.locator('#hosts li[data-status="Live"]').waitFor();
     const programs = await wayToConnect(robin, "program");
-    await programs.locator("[data-program]", { hasText: process.env.MOLTEN_FILM_PROGRAM ?? "Claude Code" }).click();
+    await programs.locator("[data-program]", { hasText: program }).click();
     // The clip names no vendor and no model. An answer says which model gave it, and what a program runs by default is called just that.
     await programs.getByLabel("What to call it").fill("Our agent");
     await programs.getByRole("button", { name: "Connect" }).click();
@@ -192,15 +189,17 @@ export async function film(dir) {
         for (const move of moves) await molten.move("Task", id, move, {});
       }
     }, [["Book the ferry to Norway", noon(2), ["take"]], ["Pack the tent", noon(4), []], ["Check the tyres", null, ["take", "start"]], ["Find a dog sitter", null, ["take", "finish"]]]);
-    await inside(robin, "chores", async (all) => { for (const title of all) await molten.move("Chore", molten.newId(), "add", { title }); }, ["Take out the recycling", "Water the plants"]);
+    await inside(robin, "chores", async (all) => { for (const title of all) await molten.move("Chore", molten.newId(), "add", { title }); }, ["Take out the recycling"]);
     const note = async (all) => { for (const [title, body] of all) await molten.move("Note", molten.newId(), "write", { title, body }); };
     await inside(robin, "notes", note, [["Norway packing list", "- [x] Tent and pegs\n- [x] Camp stove\n- [ ] Head torches\n- [ ] Rain jackets\n\nThe nights are cold in **June**: bring a warm layer for everyone."]]);
     await inside(sam, "notes", note, [["Neighbours' cat", "Dry food twice a day. The key is under the blue pot."], ["Cabin in Norway", "Cabin 14, next to the water. Arrive before 18:00."]]);
-    await inside(sam, "polls", async () => {
+    const poll = await inside(sam, "polls", async () => {
       const id = molten.newId();
       await molten.move("Poll", id, "ask", { question: "What do we cook in Norway?", options: ["Chilli", "Pasta", "Burgers"] });
       await molten.move("Poll", id, "vote", { choice: 0 });
+      return id;
     });
+    await inside(robin, "polls", (id) => molten.move("Poll", id, "vote", { choice: 1 }).then(() => {}), poll);
     await open(robin);
     await robin.locator("[data-first-steps]").getByRole("button").first().click();
     await robin.locator("[data-first-steps]").waitFor({ state: "detached" });
@@ -210,16 +209,6 @@ export async function film(dir) {
   };
 
   it.takes = {
-    async home() {
-      const page = it.wide;
-      await scene("home", "A forge: the apps a household or a team shares, on one screen", [page], async () => {
-        await sleep(1300);
-        await click(page, page.frameLocator('[data-widget^="chores/"] iframe').getByRole("button", { name: /Water the plants/ }));
-        await sleep(1000);
-        await click(page, page.frameLocator('[data-widget^="polls/"] iframe').getByText("Pasta"));
-        await sleep(1300);
-      });
-    },
     async build() {
       const page = it.wide;
       await page.evaluate(() => scrollTo(0, 0));
@@ -269,75 +258,13 @@ export async function film(dir) {
         await sleep(3000);
       });
     },
-    async search() {
-      const page = it.wide;
-      await page.goto("about:blank");
-      await page.goto(it.home);
-      await sleep(2000);
-      await it.fold(page);
-      await page.evaluate(() => scrollTo(0, 0));
-      await scene("search", "One search over the records of every app", [page], async () => {
-        await sleep(600);
-        await page.keyboard.press("Control+k");
-        await sleep(450);
-        await page.keyboard.type("norway", { delay: 130 });
-        await sleep(1500);
-        for (let i = 0; i < 8 && !/packing/i.test(await page.locator('[role="option"][aria-selected="true"]').innerText().catch(() => "")); i++) { await page.keyboard.press("ArrowDown"); await sleep(260); }
-        await sleep(300);
-        await page.keyboard.press("Enter");
-        await sleep(2000);
-      });
-    },
-    async machine() {
-      const page = it.wide;
-      await page.goto(it.home);
-      await sleep(1500);
-      await it.fold(page);
-      await page.evaluate(() => scrollTo(0, 0));
-      await scene("machine", "The agent asks before it runs a command on a machine of yours", [page], async (squeeze) => {
-        const done = await ask(page, "How much memory is free on Workshop?");
-        await squeeze(2.5, done);
-        await sleep(900);
-        await it.fold(page, true);
-        await page.evaluate(() => scrollTo({ top: 0, behavior: "smooth" }));
-        await sleep(900);
-        const widget = page.frameLocator('[data-widget^="machines/"] iframe');
-        await click(page, widget.getByRole("button", { name: "Approve" }));
-        await sleep(900);
-        await page.evaluate((to) => { location.hash = to; }, `${new URL(it.home).hash}/machines`);
-        const job = stage(page).locator("#jobs li").first();
-        await job.waitFor();
-        await sleep(900);
-        await click(page, job.locator("summary"));
-        await sleep(2600);
-      });
-    },
-    async theme() {
-      const page = it.wide;
-      await page.goto(it.trip);
-      await sleep(1800);
-      await it.fold(page);
-      await open(it.robin, "manage", "look");
-      const pick = it.robin.locator("main select").first();
-      await scene("theme", "One theme restyles every app, light and dark", [page], async () => {
-        await sleep(900);
-        await pick.selectOption({ label: "Ember" });
-        await sleep(1700);
-        await page.evaluate((to) => { location.hash = to; }, new URL(it.home).hash);
-        await sleep(1500);
-        await page.emulateMedia({ colorScheme: "dark" });
-        await sleep(2200);
-      });
-      await page.emulateMedia({ colorScheme: "light" });
-      await pick.selectOption({ label: "Graticule" });
-    },
   };
 
   /** Fold the last answer away, so that the screen above it is seen. */
-  it.fold = async (page, seen = false) => {
+  it.fold = async (page) => {
     const away = bar(page).getByRole("button", { name: "Put this answer away" }).filter({ visible: true });
     if (!(await away.count())) return;
-    if (seen) await click(page, away); else await away.click();
+    await away.click();
     await sleep(300);
   };
   /** Tick every box of a form, which are the people it is for. */
@@ -384,36 +311,27 @@ export async function film(dir) {
 async function strips(dir, all) {
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: SIZE });
-  const font = (name) => `data:font/woff2;base64,${readFileSync(join(root, `shell/fonts/${name}.woff2`)).toString("base64")}`;
+  const font = readFileSync(join(root, "shell/fonts/ibm-plex-sans-latin-500.woff2")).toString("base64");
   const drop = '<svg viewBox="140 80 232 320"><path d="M256 92c58 74 104 124 104 190a104 104 0 0 1-208 0c0-66 46-116 104-190z" fill="#ff7a45"/></svg>';
-  const style = `<style>@font-face{font-family:G;src:url(${font("space-grotesk-latin-700")})}@font-face{font-family:P;src:url(${font("ibm-plex-sans-latin-500")})}@font-face{font-family:M;src:url(${font("ibm-plex-mono-latin-500")})}
-    body{margin:0;background:#12171b;color:#f0f4f8;font:500 40px P}header{height:${STRIP}px;display:flex;align-items:center;gap:20px;padding:0 36px}header svg{height:44px}small{margin-left:auto;font-size:28px;color:#9aa7b4}
-    main{height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:36px}main svg{height:200px}h1{font:700 120px G;margin:0}main p{margin:0;font-size:44px;color:#b5bfc9}code{font:500 36px M;color:#f0f4f8}</style>`;
+  const style = `<style>@font-face{font-family:P;src:url(data:font/woff2;base64,${font})}
+    body{margin:0;background:#12171b;color:#f0f4f8;font:500 40px P}header{height:${STRIP}px;display:flex;align-items:center;gap:20px;padding:0 36px}header svg{height:44px}small{margin-left:auto;font-size:28px;color:#9aa7b4}</style>`;
   for (const { name, caption, note } of all) {
     await page.setContent(`${style}<header>${drop}<span>${caption}</span>${note ? `<small>${note}</small>` : ""}</header>`);
     await page.evaluate(() => document.fonts.ready);
     await page.screenshot({ path: join(dir, `strip-${name}.png`) });
   }
-  await page.setContent(`${style}<main>${drop}<h1>Molten</h1><p>Software you change while you use it. One binary, on your own server.</p><code>github.com/JacobHayes/molten</code></main>`);
-  await page.evaluate(() => document.fonts.ready);
-  await page.screenshot({ path: join(dir, "strip-end.png") });
   await browser.close();
 }
 
-const run = (args) => {
-  const said = spawnSync(ffmpeg, ["-v", "error", "-y", ...args], { encoding: "utf8" });
-  if (said.status !== 0) throw new Error(`ffmpeg: ${said.error?.message ?? said.stderr}`);
-};
 const long = (seconds) => (seconds < 60 ? `${Math.round(seconds)} s` : `${Math.floor(seconds / 60)} min ${Math.round(seconds % 60)} s`);
 
-const COLOURS = ["-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709"];
-
-/** Cut what was filmed. `gif` names the scenes that the short one has. */
-export async function cut(dir, gif = ["build", "together", "change"]) {
+/** Cut what was filmed into the clip. */
+async function cut(dir) {
   const scenes = JSON.parse(readFileSync(join(dir, "scenes.json"), "utf8"));
   await strips(dir, scenes.map((s) => ({ ...s, note: s.fast.length ? `${long(s.fast.reduce((sum, f) => sum + f.to - f.from, 0))}, sped up` : "" })));
-  const parts = [];
-  for (const s of scenes) {
+  const inputs = [], graph = [];
+  const input = (...args) => { inputs.push(...args); return inputs.filter((arg) => arg === "-i").length - 1; };
+  scenes.forEach((s, n) => {
     // When in the filming each picture of the cut is.
     const times = [];
     for (let at = s.from; at < s.to;) {
@@ -421,49 +339,40 @@ export async function cut(dir, gif = ["build", "together", "change"]) {
       const f = s.fast.find((f) => at >= f.from && at < f.to);
       at += (PACE * (f ? Math.max(1, (f.to - f.from) / f.seconds) : 1)) / FPS;
     }
-    const inputs = s.screens.flatMap((screen, i) => {
+    let under = `[${input("-loop", "1", "-framerate", String(FPS), "-i", join(dir, `strip-${s.name}.png`))}:v]`;
+    s.screens.forEach((screen, i) => {
       const folder = join(dir, "frames", screen.name);
       const shots = readdirSync(folder).map((file) => ({ file, at: Number(file.slice(0, -4)) })).sort((a, b) => a.at - b.at);
-      let n = 0;
-      const lines = times.map((at) => { while (n + 1 < shots.length && shots[n + 1].at <= at) n++; return `file '${join(folder, shots[n].file)}'\nduration ${1 / FPS}`; });
+      let shot = 0;
+      const lines = times.map((at) => { while (shot + 1 < shots.length && shots[shot + 1].at <= at) shot++; return `file '${join(folder, shots[shot].file)}'\nduration ${1 / FPS}`; });
       const list = join(dir, `list-${s.name}-${i}.txt`);
       writeFileSync(list, `ffconcat version 1.0\n${lines.join("\n")}\n`);
-      return ["-f", "concat", "-safe", "0", "-i", list];
-    });
-    let x = 0, over = "[0:v]";
-    const chain = s.screens.map((screen, i) => {
       const [w, h] = [Math.round(screen.width * SCALE), Math.round(screen.height * SCALE)];
-      const line = `[${i + 1}:v]scale=${w}:${h}:flags=lanczos,setsar=1[s${i}];${over}[s${i}]overlay=${i ? 1920 - w : x}:${STRIP}[o${i}]`;
-      over = `[o${i}]`;
-      return line;
+      const at = input("-f", "concat", "-safe", "0", "-i", list);
+      graph.push(`[${at}:v]scale=${w}:${h}:flags=lanczos,setsar=1[s${at}]`, `${under}[s${at}]overlay=${i ? SIZE.width - w : 0}:${STRIP}[o${at}]`);
+      under = `[o${at}]`;
     });
-    const out = join(dir, `part-${s.name}.mp4`);
-    run(["-loop", "1", "-framerate", String(FPS), "-i", join(dir, `strip-${s.name}.png`), ...inputs, "-filter_complex", `${chain.join(";")};${over}fps=${FPS},scale=out_color_matrix=bt709:out_range=tv,format=yuv420p[v]`, "-map", "[v]", "-frames:v", String(times.length), ...COLOURS, "-c:v", "libx264", "-preset", "fast", "-crf", "12", "-threads", "4", out]);
-    parts.push({ name: s.name, out });
-  }
-  const end = join(dir, "part-end.mp4");
-  run(["-loop", "1", "-framerate", String(FPS), "-i", join(dir, "strip-end.png"), "-t", "2.8", "-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p", ...COLOURS, "-c:v", "libx264", "-crf", "12", "-threads", "4", end]);
-  const joined = (name, some) => { const list = join(dir, `${name}.txt`); writeFileSync(list, some.map((p) => `file '${p}'\n`).join("")); return ["-f", "concat", "-safe", "0", "-i", list]; };
-  run([...joined("all", [...parts.map((p) => p.out), end]), ...COLOURS, "-c:v", "libx264", "-preset", "slow", "-crf", "18", "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-threads", "4", join(dir, "molten-highlights.mp4")]);
-  const short = gif.map((name) => parts.find((p) => p.name === name)?.out).filter(Boolean);
-  run([...joined("short", short), "-filter_complex", "setpts=PTS/1.45,fps=15,tpad=stop_mode=clone:stop_duration=1.2,scale=960:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=256:stats_mode=full[p];[b][p]paletteuse=dither=none:diff_mode=rectangle", join(dir, "molten-highlights.gif")]);
+    graph.push(`${under}fps=${FPS},trim=end_frame=${times.length},scale=960:-1:flags=lanczos,format=rgb24[c${n}]`);
+  });
+  graph.push(`${scenes.map((_, n) => `[c${n}]`).join("")}concat=n=${scenes.length},tpad=stop_mode=clone:stop_duration=1.2,split[a][b]`,
+    "[a]palettegen=max_colors=256:stats_mode=full[p]", "[b][p]paletteuse=dither=none:diff_mode=rectangle");
+  const said = spawnSync(ffmpeg, ["-v", "error", "-y", ...inputs, "-filter_complex", graph.join(";"), join(dir, "molten-highlights.gif")], { encoding: "utf8" });
+  if (said.status !== 0) throw new Error(`ffmpeg: ${said.error?.message ?? said.stderr}`);
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
-  const again = process.argv[2] === "cut", dir = resolve(process.argv[again ? 3 : 2] ?? "molten-highlights");
-  if (!again) {
-    const it = await film(dir);
-    try {
-      await it.setUp();
-      for (const take of Object.values(it.takes)) await take();
-    } catch (error) {
-      // What the app that was built looks like says which of its words the scene did not find.
-      await it.robin?.screenshot({ path: join(dir, "failure.png") }).catch(() => {});
-      throw error;
-    } finally {
-      await it.stop();
-    }
+const again = process.argv[2] === "cut", dir = resolve(process.argv[again ? 3 : 2] ?? "molten-highlights");
+if (!again) {
+  const it = await film(dir);
+  try {
+    await it.setUp();
+    for (const take of Object.values(it.takes)) await take();
+  } catch (error) {
+    // What the app that was built looks like says which of its words the scene did not find.
+    await it.robin?.screenshot({ path: join(dir, "failure.png") }).catch(() => {});
+    throw error;
+  } finally {
+    await it.stop();
   }
-  await cut(dir);
-  console.log(`cut into ${dir}`);
 }
+await cut(dir);
+console.log(`cut into ${dir}`);

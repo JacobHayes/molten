@@ -542,6 +542,7 @@ impl Job {
         self.stopping = false
         self.tails = 0
         self.started = None
+        self.note = "Allowed for good: exactly this, asked again by the same agent, runs without waiting for a yes."
         temper.arm_timer("patience")
     }
 
@@ -593,7 +594,10 @@ impl Job {
             fail "This was not allowed for good."
         }
         self.standing = false
-        self.note = ""
+        // Why it failed, if it did, stays said.
+        if self.status != JobStatus.Failed {
+            self.note = ""
+        }
     }
 
     @temper.action

@@ -56,6 +56,9 @@ test("the service starts this program's `run` with the node it was set up with, 
     for (const part of ["/opt/node/bin/node", "/home/a b/molten-machine.mjs", "run", "/kept/here", "mm-test"]) assert.ok(`${file.path}\n${file.text}`.includes(part), `${platform}: ${part}`);
   }
   assert.equal(serviceFile({ platform: "win32" }), null, "and says where it knows no way");
+  const was = process.env.MOLTEN_MACHINE_HOME;
+  process.env.MOLTEN_MACHINE_HOME = "beside";
+  try { for (const platform of ["linux", "darwin"]) assert.ok(serviceFile({ platform }).text.includes(resolve("beside")), "a service starts in another folder, so it is told the whole path"); } finally { if (was === undefined) delete process.env.MOLTEN_MACHINE_HOME; else process.env.MOLTEN_MACHINE_HOME = was; }
 });
 
 test("the service starts with the Node it was set up with, and once that is gone with the newest beside it or the one on the PATH", { skip: process.platform === "win32" }, () => {
@@ -184,4 +187,97 @@ test("a command that writes for hours is told of more seldom, and never more sel
     at += next;
   }
   assert.ok(at > 10 * 3600_000, "two thousand times is more than ten hours");
+});
+
+// ---- Its jobs, against as much of a node as the program talks to
+
+/** Records, their changes and the program's own moves. `refuse(path)` has it away for some, `before(move)` holds an answer back. */
+async function node(status) {
+  const records = { Host: new Map([["h", { title: "Box", status, patience: 250, program_key: "machine@k", keeper: "ada", everyone: false, people: [] }]]), Job: new Map(), Session: new Map() };
+  const changes = [], waiting = new Set();
+  const at = { seen: [], refuse: () => false, before: () => {}, job: (id) => records.Job.get(id) };
+  at.set = (record, id, fields) => {
+    records[record].set(id, { ...records[record].get(id), ...fields });
+    changes.push({ record, id, fields: records[record].get(id) });
+    for (const wake of waiting) wake();
+  };
+  at.asks = (id, what) => at.set("Job", id, { status: "Queued", machine: "h", folder: "", kind: "Exec", what, text: "", requester: "ada", answered_by: null, program_key: "machine@k", started: null });
+  let clock = 0;
+  const whileIt = (status, does) => (id, input) => { if (records.Job.get(id).status !== status) return "not now"; does(id, input); };
+  const moves = {
+    "Host.beat": () => at.set("Host", "h", { status: "Live" }),
+    "Job.take": whileIt("Queued", (id) => at.set("Job", id, { status: "Running", started: ++clock })),
+    "Job.tail": whileIt("Running", () => {}),
+    "Job.finish": whileIt("Running", (id, input) => at.set("Job", id, { ...input, status: "Done" })),
+    "Job.fault": (id, input) => at.set("Job", id, { ...input, status: "Failed" }),
+  };
+  const server = createServer(async (request, response) => {
+    const url = new URL(request.url, "http://x");
+    const say = (status, body) => { response.writeHead(status, { "Content-Type": "application/json" }); response.end(JSON.stringify(body)); };
+    const path = decodeURIComponent(url.pathname).split("/tdata/")[1];
+    let text = "";
+    for await (const part of request) text += part;
+    if (!path) return say(404, {});
+    const [, record, id, move] = path.match(/^(\w+)\('(.+)'\)(?:\/App\.(\w+))?$/) ?? [];
+    at.seen.push(move ? `${record}.${move}` : path);
+    if (at.refuse(path)) return say(503, { why: "away for a moment" });
+    if (move) {
+      const why = moves[`${record}.${move}`]?.(id, JSON.parse(text));
+      await at.before(`${record}.${move}`);
+      return why ? say(409, { why }) : say(200, { fields: records[record].get(id) });
+    }
+    if (record) return say(200, { fields: records[record].get(id) });
+    if (path !== "$events") return say(200, { rows: [...records[path]].map(([id, fields]) => ({ id, fields })), next: null });
+    const [set, after] = [url.searchParams.get("set"), Number(url.searchParams.get("after"))];
+    if (!url.searchParams.has("after")) return say(200, { after: changes.length, rows: [] });
+    const rows = () => changes.slice(after).filter((one) => one.record === set);
+    if (rows().length === 0) await new Promise((wake) => { const on = () => { if (rows().length > 0) { waiting.delete(on); wake(); } }; waiting.add(on); });
+    say(200, { after: changes.length, rows: rows() });
+  });
+  await new Promise((done) => server.listen(Number(process.env.MOLTEN_TEST_SERVICE_PORT ?? 0), "127.0.0.1", done));
+  const machine = startMachine({ url: `http://127.0.0.1:${server.address().port}`, forge: "f", app: "machines", host: "h", key: keyUntil(Date.now() + 20 * DAY) }, { log: () => {} });
+  at.close = async () => { at.refuse = () => false; await machine.stop({ quietly: true }); server.closeAllConnections(); await new Promise((done) => server.close(done)); };
+  await seen("the program following", () => at.seen.filter((one) => one === "$events").length >= 6);
+  return at;
+}
+const times = (up, what) => up.seen.filter((one) => one === what).length;
+
+test("what is asked again before the program heard that it had ended runs again", async () => {
+  const up = await node("Live");
+  try {
+    up.before = async (move) => {
+      if (move !== "Job.finish" || times(up, move) > 1) return;
+      up.asks("j", "echo hi");
+      await new Promise((done) => setTimeout(done, 200));
+    };
+    up.asks("j", "echo hi");
+    await seen("the second run", () => times(up, "Job.finish") === 2 && up.job("j").status === "Done");
+  } finally { await up.close(); }
+});
+
+test("a command that the forge took for lost is ended, and what is asked again meanwhile is taken up", async () => {
+  const up = await node("Live");
+  const file = join(dir, "lost");
+  try {
+    up.asks("j", `echo x >> ${file}; [ $(wc -l < ${file}) -gt 1 ] || sleep 60`);
+    await seen("the command running", () => { try { return readFileSync(file, "utf8") === "x\n"; } catch { return false; } });
+    up.set("Job", "j", { status: "Failed", note: "The machine went quiet while this ran." });
+    up.set("Job", "j", { status: "Queued", started: null });
+    await seen("the second run", () => up.job("j").status === "Done");
+    assert.deepEqual([readFileSync(file, "utf8"), up.job("j").exit, times(up, "Job.fault")], ["x\nx\n", 0, 0], "and nothing is said of the first one");
+  } finally { await up.close(); }
+});
+
+test("a Molten that is away for a moment as the machine is live again ends nothing, and what waited is taken up", async () => {
+  const up = await node("Away");
+  try {
+    up.asks("j", "echo hi");
+    await new Promise((done) => setTimeout(done, 100));
+    up.refuse = (path) => path === "Job";
+    up.set("Host", "h", { status: "Live" });
+    await seen("the first try", () => times(up, "Job") >= 2);
+    assert.equal(up.job("j").status, "Queued");
+    up.refuse = () => false;
+    await seen("the job", () => up.job("j").status === "Done");
+  } finally { await up.close(); }
 });

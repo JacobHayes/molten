@@ -63,7 +63,9 @@ let harness = null;
 const driving = () => (harness ??= existsSync(fileURLToPath(HARNESS[0])) ? Promise.all(HARNESS.map((url) => import(url.href))).then(([{ drive }, { programsHere }]) => ({ drive, programsHere })) : Promise.resolve(null));
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const home = () => process.env.MOLTEN_MACHINE_HOME ?? join(homedir(), ".config", "molten-machine");
+/** Where this program keeps things if that is not the usual place, whole, since a service starts in another folder. */
+const keptAt = () => (process.env.MOLTEN_MACHINE_HOME ? resolve(process.env.MOLTEN_MACHINE_HOME) : undefined);
+const home = () => keptAt() ?? join(homedir(), ".config", "molten-machine");
 const stamp = () => new Date().toTimeString().slice(0, 8);
 
 /** What the Machines page hands over: a code to fetch the key with, and which machine it is for, `<code>.<machine>`. */
@@ -335,13 +337,13 @@ export function startMachine(config, { log = (line) => console.log(`${stamp()} $
     return { close: () => { clearInterval(telling); line.close(); } };
   }
 
-  function exec(id, folder, command) {
+  function exec(id, folder, command, started) {
     return new Promise((over) => {
       // Nobody sits at a terminal here, and most programs that are told so leave colours and progress bars out.
       const env = { ...process.env, NO_COLOR: "1", TERM: "dumb" };
       delete env.FORCE_COLOR;
       const child = spawn(command, { cwd: folder, env, shell: true, detached: process.platform !== "win32", stdio: ["ignore", "pipe", "pipe"] });
-      const job = { child, late: false, halted: false };
+      const job = { child, started, late: false, halted: false, lost: false };
       running.set(id, job);
       let all = "";
       let cut = false;
@@ -366,7 +368,8 @@ export function startMachine(config, { log = (line) => console.log(`${stamp()} $
         said = shown.output;
         saidAt = Date.now();
         tails++;
-        await move("Job", id, "tail", shown).catch(() => {});
+        const heard = await move("Job", id, "tail", shown).catch(() => null);
+        if (heard && !heard.ok && heard.status < 500) lookAfter(id);
       }, 2000);
       const limit = setTimeout(() => { job.late = true; end(job); }, (config.timeout ?? 600) * 1000);
       child.once("error", (error) => { all += `\n${error.message}`; });
@@ -376,7 +379,7 @@ export function startMachine(config, { log = (line) => console.log(`${stamp()} $
         live.close();
         running.delete(id);
         if (job.late) all += `\n[ended by molten-machine after ${config.timeout ?? 600} seconds]`;
-        over({ exit: code ?? 128 + (constants.signals[signal] ?? 0), halted: job.halted, ...now() });
+        over({ exit: code ?? 128 + (constants.signals[signal] ?? 0), halted: job.halted, lost: job.lost, ...now() });
       });
     });
   }
@@ -404,8 +407,10 @@ export function startMachine(config, { log = (line) => console.log(`${stamp()} $
       if (!existsSync(folder) || !statSync(folder).isDirectory()) throw new Error(`There is no folder ${folder} on this machine.`.slice(0, 400));
       if (kind === "Exec") {
         log(`${config.title}: runs in ${folder}: ${what}`);
-        const { halted, ...ran } = await exec(row.id, folder, what);
+        const { halted, lost, ...ran } = await exec(row.id, folder, what, took.body?.fields?.started);
         log(`${config.title}: ended with ${ran.exit}: ${what}`);
+        // The forge gave this run up, and the job may be asked again by now: nothing said here would be about it.
+        if (lost) return;
         // What this program ended because it was stopped itself did not end by its own doing, and says so. What it
         // wrote until then is kept.
         if (halted) {
@@ -437,6 +442,7 @@ export function startMachine(config, { log = (line) => console.log(`${stamp()} $
 
   const taken = new Set(); // every job this run of the program took up
   const atWork = new Set(); // the ones it is at now
+  const anew = new Set(); // the ones of those that were asked again meanwhile, to be looked at once it is done with them
   let leaving = false;
   let quiet = 90; // for how many seconds a job may say nothing before the forge takes it for lost
   let keepAlive = 30_000;
@@ -447,6 +453,24 @@ export function startMachine(config, { log = (line) => console.log(`${stamp()} $
   const standingRows = new Map(); // that job -> what it says
   const vouched = new Set(); // the requests that were passed on once
   const same = (f) => JSON.stringify([f.requester, f.agent, f.machine, f.folder, f.kind, f.what, f.text]);
+  /** One job as it is in the forge now, or null if that cannot be read. */
+  async function look(id) {
+    const said = await call("GET", `tdata/Job('${encodeURIComponent(id)}')`).catch(() => null);
+    return said?.ok ? { id, fields: said.body.fields } : null;
+  }
+  /**
+   * A command runs here and its job does not say so. Either the row is an old one, or this machine was out of touch for so
+   * long that the forge took the job for lost. Then nobody can see or stop the command any more, and it may be asked again
+   * beside itself, so it is ended.
+   */
+  async function lookAfter(id) {
+    const job = running.get(id);
+    const row = job && (await look(id));
+    if (!row || running.get(id) !== job || (row.fields.status === "Running" && row.fields.started === job.started)) return;
+    if (!job.lost) log(`${config.title}: ends what ran while this machine was out of touch: ${row.fields.what}`);
+    job.lost = true;
+    end(job);
+  }
   async function jobs(rows) {
     for (const row of rows) {
       if (!row.fields) continue;
@@ -465,6 +489,8 @@ export function startMachine(config, { log = (line) => console.log(`${stamp()} $
         }
       }
       if (at === "Running" && asked && running.has(row.id)) end(running.get(row.id));
+      if (at !== "Running" && running.has(row.id)) lookAfter(row.id);
+      if (at === "Queued" && atWork.has(row.id)) anew.add(row.id);
       // A job of this machine that is called running and that this program never took was left by a run of the
       // program that ended without a word. Nobody is at it any more, and whoever watches is told at once.
       if (at === "Running" && !taken.has(row.id)) {
@@ -476,7 +502,12 @@ export function startMachine(config, { log = (line) => console.log(`${stamp()} $
       atWork.add(row.id);
       // Each job runs beside the others, so a long one holds nothing up. One that was allowed for good may come
       // again once it has ended.
-      const doing = work(row).catch((error) => { if (error instanceof Ended) finish(error.message); else log(`${config.title}: ${error.message}`); }).finally(() => { working.delete(doing); atWork.delete(row.id); });
+      const doing = work(row).catch((error) => { if (error instanceof Ended) finish(error.message); else log(`${config.title}: ${error.message}`); }).finally(async () => {
+        working.delete(doing);
+        atWork.delete(row.id);
+        const next = anew.delete(row.id) && !leaving && (await look(row.id));
+        if (next) await jobs([next]);
+      });
       working.add(doing);
     }
   }
@@ -513,7 +544,9 @@ export function startMachine(config, { log = (line) => console.log(`${stamp()} $
     leaving = true;
     for (const job of running.values()) { job.halted = why; end(job); }
     for (const over of [...sessions.values()]) over();
-    await Promise.race([Promise.allSettled([...working]), sleep(5000)]);
+    let limit;
+    await Promise.race([Promise.allSettled([...working]), new Promise((over) => { limit = setTimeout(over, 5000); })]);
+    clearTimeout(limit);
   }
 
   function finish(why) {
@@ -532,7 +565,15 @@ export function startMachine(config, { log = (line) => console.log(`${stamp()} $
     if (!said?.ok || leaving) return;
     status = said.body.fields.status;
     // What was asked while it was taken for gone is taken up now.
-    if (status === "Live" && was !== "Live") await jobs(await every("Job")).catch(() => {});
+    if (status === "Live" && was !== "Live") takeUp();
+  }
+
+  /** Take up what lies queued now. Molten may be away again just then, which ends nothing here. */
+  async function takeUp() {
+    for (let wait = 500; status === "Live" && !leaving && !stopping.signal.aborted; wait = Math.min(wait * 2, 30_000)) {
+      try { return await jobs(await every("Job")); } catch (error) { if (error instanceof Ended) return finish(error.message); }
+      await sleep(wait);
+    }
   }
 
   (async () => {
@@ -566,7 +607,7 @@ export function startMachine(config, { log = (line) => console.log(`${stamp()} $
         // Somebody's page took this machine for gone, or time ran out on it, and it is here: it says so at once.
         if (status === "Away" && was === "Live" && !leaving) return beat();
         // What was asked while this program was away is taken up now.
-        if (status === "Live" && was !== "Live") await jobs(await every("Job")).catch(() => {});
+        if (status === "Live" && was !== "Live") takeUp();
       });
       follow("Job", jobs);
       follow("Session", answer);
@@ -630,14 +671,15 @@ const SERVICE = process.env.MOLTEN_MACHINE_SERVICE ?? "molten-machine";
 const START = 'n=$0; like=$1; shift; if [ ! -x "$n" ]; then IFS=; n=$(ls -tL $like 2>/dev/null | head -n 1); if [ -x "$n" ]; then PATH="${n%/*}:$PATH"; export PATH; else n=node; fi; fi; exec "$n" "$@"';
 export const starting = (node, args) => ["/bin/sh", "-c", START, node, node.replace(/^(.*\/)[^/]*\d+\.\d+[^/]*(?=\/)/, "$1*"), ...args];
 /** The file that tells this system to keep `run` going, and what is in it. Null where this program knows no way. */
-export function serviceFile({ platform = process.platform, node = process.execPath, program = fileURLToPath(import.meta.url), name = SERVICE, kept = process.env.MOLTEN_MACHINE_HOME, path = process.env.PATH ?? "" } = {}) {
+export function serviceFile({ platform = process.platform, node = process.execPath, program = fileURLToPath(import.meta.url), name = SERVICE, kept = keptAt(), path = process.env.PATH ?? "" } = {}) {
   const args = part ? [...part.args, "run", "--service"] : starting(node, [program, "run", "--service"]);
   if (platform === "linux") {
-    // systemd takes `%` for itself in every line, and `$` in the command.
+    // systemd takes `%` for itself in every line, and `$` in the command. Only the program is told to end (KillMode): it
+    // ends what it runs itself, and says that it was cut short.
     const said = (text) => `"${text.replaceAll("\\", "\\\\").replaceAll('"', '\\"').replaceAll("%", "%%")}"`;
     return {
       path: join(homedir(), ".config/systemd/user", `${name}.service`),
-      text: `[Unit]\nDescription=molten-machine: works for a Molten forge on this machine\nAfter=network-online.target\n\n[Service]\nExecStart=${args.map((a) => said(a).replaceAll("$", "$$$$")).join(" ")}\nRestart=always\nRestartSec=10\nEnvironment=${said(`PATH=${path}`)}\n${kept ? `Environment=${said(`MOLTEN_MACHINE_HOME=${kept}`)}\n` : ""}\n[Install]\nWantedBy=default.target\n`,
+      text: `[Unit]\nDescription=molten-machine: works for a Molten forge on this machine\nAfter=network-online.target\n\n[Service]\nExecStart=${args.map((a) => said(a).replaceAll("$", "$$$$")).join(" ")}\nRestart=always\nRestartSec=10\nKillMode=mixed\nEnvironment=${said(`PATH=${path}`)}\n${kept ? `Environment=${said(`MOLTEN_MACHINE_HOME=${kept}`)}\n` : ""}\n[Install]\nWantedBy=default.target\n`,
     };
   }
   if (platform === "darwin") {
@@ -823,6 +865,7 @@ export async function main(args, as = null) {
     try { address = new URL(url).origin; } catch { throw new Error(`${url} is not an address. It starts with http:// or https://, as in the command from the Machines app.`); }
     if (!/^https?:/.test(url)) throw new Error(`${url} is not an address. It starts with http:// or https://, as in the command from the Machines app.`);
     const { code: once, host } = readCode(code);
+    if (said.service && !serviceFile()) throw new Error(`This program does not know how to be a service on ${system()}. Leave out --service.`);
     // A code is good once, so the key it gives is kept the moment it is given.
     const config = { url: address, host, ...(await redeem(address, once)), ...(said.name ? { name: said.name } : {}), ...(said.timeout > 0 ? { timeout: said.timeout } : {}) };
     // The service works for every machine that is kept here, so it takes this one as well, and nothing runs twice.

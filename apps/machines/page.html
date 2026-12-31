@@ -550,8 +550,8 @@
           : f.status === "Running" && stuck(f.machine) === "away" ? "Its machine is not answering. If it stays quiet for a few seconds more, this is marked as failed."
           : f.status === "Denied" && f.note ? `${nameOf(f.answered_by)} said: ${f.note}`
           // What the record says there is for the agent. A person is told what it means for them.
-          : f.standing ? `Always allowed for ${itsAgent(now)}: exactly this runs without asking. Any other agent still asks.`
-          : f.under ? `It did not wait: exactly this was always allowed for ${itsAgent(now)}.` : f.note;
+          : f.standing ? `${f.status === "Failed" && f.note ? `${f.note} ` : ""}Always allowed for ${itsAgent(now)}: exactly this runs without asking. Any other agent still asks.`
+          : f.under && f.status !== "Failed" ? `It did not wait: exactly this was always allowed for ${itsAgent(now)}.` : f.note;
         note.hidden = !note.textContent;
         text.hidden = f.kind !== "Write" || f.text === "";
         if (f.kind === "Write") text.textContent = f.text;
@@ -702,7 +702,8 @@
       const mark = `${f.started ?? ""} ${f.tails} ${f.status === "Done" || (f.status === "Stopped" && f.started) || (f.status === "Failed" && f.started && f.exit < 0 && !/went quiet/.test(f.note))}`;
       const was = worked.get(job.id);
       worked.set(job.id, mark);
-      if (first || was === mark || (was === undefined && !f.started)) continue;
+      // One that is queued was asked, for the first time or again, which says nothing of the machine.
+      if (first || was === mark || f.status === "Queued" || (was === undefined && !f.started)) continue;
       const host = hostOf(f.machine);
       if (!host) continue;
       woke ||= isDeaf(host);

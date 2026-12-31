@@ -46,6 +46,11 @@
   .said .aside button, .said > button { min-height: 0; padding-block: 0; }
   .said .mono + .aside, .said .mono + button, .said > button + .aside { margin-left: 0; }
   .said > button { margin-left: auto; }
+  /* The row stays as low as its line for a finger as well, and what a finger hits is as tall as any other button. */
+  @media (pointer: coarse) {
+    .said button { position: relative; }
+    .said button::after { content: ""; position: absolute; inset-inline: 0; top: 50%; height: var(--touch-target); transform: translateY(-50%); }
+  }
   /* A message that is done is its text and a way to remove it, on one line. */
   li[data-status="Done"] .body { grid-template-columns: 1fr auto; column-gap: var(--space-3); align-items: start; }
   li[data-status="Done"] .more, li[data-status="Done"] .said { grid-column: 1 / -1; }

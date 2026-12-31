@@ -218,6 +218,14 @@ test("a job is stopped or run again by a person or the agent that asked for it, 
   refused(await m(ada, "Job", past.id, "again"), "what is only kept is not run");
   ok(await m(mine, "Job", "a1", "stop"), "the agent that asked takes it back");
   assert.equal((await job("a1")).status, "Stopped");
+  // Why one failed is there for whoever reads it after the yes was taken back, and not once it is run again.
+  ok(await m(mine, "Job", "a1", "again"), "again");
+  ok(await m(program, "Job", "a1", "fault", { why: "There is no such folder." }), "fault");
+  ok(await m(ada, "Job", "a1", "again"), "again");
+  assert.notEqual((await job("a1")).note, "There is no such folder.");
+  ok(await m(program, "Job", "a1", "fault", { why: "Nor now." }), "fault");
+  ok(await m(ada, "Job", "a1", "revoke"), "revoke");
+  assert.equal((await job("a1")).note, "Nor now.");
 });
 
 const ASKS = [["exec", { command: "ls" }], ["read", { path: "a" }], ["write", { path: "a", text: "" }]];

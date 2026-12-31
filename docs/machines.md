@@ -227,6 +227,9 @@ started again fails the jobs it finds still `Running` from before ("…was resta
 that is removed fails them with "The machine was removed while this ran.", and its program ends and forgets it,
 so `run` does not come back to it.
 
+A machine that was out of touch for so long that a job was called failed ends that command as soon as it hears of
+it, since nobody can see or stop it any more, and `again` on that job then runs it anew.
+
 A program that dies without a word (no power, no network, `kill -9`) cannot say anything. Three things find it
 out:
 

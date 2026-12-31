@@ -1,28 +1,29 @@
-// What people said of this Molten and its apps, for whoever works on it.
+// What people said of this Quicksilver and its apps, for whoever works on it.
 //
-//   molten feedback                      what is open, the oldest first
-//   molten feedback --done               what is done instead, and --all for both
-//   molten feedback --json               the same as JSON
-//   molten feedback done <id> [--note "What came of it"]
-//   molten feedback note <id> --note "..."        add a note and leave it as it is
-//   molten feedback reopen <id>
+//   quicksilver feedback                      what is open, the oldest first
+//   quicksilver feedback --done               what is done instead, and --all for both
+//   quicksilver feedback --json               the same as JSON
+//   quicksilver feedback done <id> [--note "What came of it"]
+//   quicksilver feedback note <id> --note "..."        add a note and leave it as it is
+//   quicksilver feedback reopen <id>
 //
-//   --as <name>                the name its notes are under, "molten feedback" if not given
+//   --as <name>                the name its notes are under, "quicksilver feedback" if not given
 //
-// An id may be cut short, as the list shows it. It works on the machine that Molten runs on, where the gateway's key
-// is: with it a token of the service's own is made, as `owner-link` does, and all of the install's feedback is read.
+// An id may be cut short, as the list shows it. It works on the machine that Quicksilver runs on, where the gateway's
+// key is: with it a token of the service's own is made, as `owner-link` does, and all of the install's feedback is
+// read.
 import { randomBytes } from "node:crypto";
 import { parseArgs } from "node:util";
 import { OWN_AT_NODE } from "../system/address.mjs";
 import { keyOf, mint } from "./install.mjs";
 
-const USAGE = 'feedback [--done | --all] [--json]          what is open, done, or both\nfeedback done <id> [--note "what came of it"]\nfeedback note <id> --note "..."\nfeedback reopen <id>\n\nAn id may be cut short. --as <name> is who a note is from, "molten feedback" if not given.';
+const USAGE = 'feedback [--done | --all] [--json]          what is open, done, or both\nfeedback done <id> [--note "what came of it"]\nfeedback note <id> --note "..."\nfeedback reopen <id>\n\nAn id may be cut short. --as <name> is who a note is from, "quicksilver feedback" if not given.';
 
 /** The address of the screen it was written on, for somebody who is in that forge. */
 function addressOf(url, { forge, seen }) {
   if (!forge || ["claim", "join", "nowhere"].includes(seen.screen)) return null;
   const rest = seen.screen === "app" ? `/${seen.app}${seen.page ? `/${seen.page}` : ""}${seen.at ? `?at=${encodeURIComponent(seen.at)}` : ""}` : seen.screen === "home" ? "" : `/-/${seen.screen}`;
-  return `${url}/apps/molten/ui/#/f/${forge}${rest}`;
+  return `${url}/apps/quicksilver/ui/#/f/${forge}${rest}`;
 }
 
 function inWords(one) {
@@ -34,7 +35,7 @@ function inWords(one) {
     ...one.text.split("\n").map((line) => `  ${line}`),
     `  where: ${seen.screen === "nowhere" ? "the " : seen.app ? `${seen.app_title} (${seen.app}${seen.page ? `, page ${seen.page}` : ""}), ` : ""}${seen.screen === "nowhere" ? "screen for somebody in no forge" : `${seen.screen} screen`}${seen.at ? `, at ${seen.at}` : ""}${seen.about ? `, about: ${seen.about}` : ""}`,
     ...pointed.map((what, i) => `  ${pointed.length > 1 ? `pointing at ${i + 1} of ${pointed.length}` : "pointing at"}: ${what}`),
-    `  seen on: ${seen.device} ${seen.width}x${seen.height}, ${seen.mode} ${seen.theme},${seen.app ? ` page version ${seen.page_version},` : ""} Molten ${one.molten.slice(0, 12) || "?"}, shell ${seen.shell || "?"}, kernel ${one.kernel.slice(0, 12) || "?"}`,
+    `  seen on: ${seen.device} ${seen.width}x${seen.height}, ${seen.mode} ${seen.theme},${seen.app ? ` page version ${seen.page_version},` : ""} Quicksilver ${one.quicksilver.slice(0, 12) || "?"}, shell ${seen.shell || "?"}, kernel ${one.kernel.slice(0, 12) || "?"}`,
     seen.browser && `  browser: ${seen.browser}`,
     one.address && `  ${one.address}`,
     ...one.notes.map((note) => `  note (${[note.name, note.agent.split("@")[0]].filter(Boolean).join("'s agent ") || note.by || "?"}): ${note.text}`),
@@ -42,20 +43,20 @@ function inWords(one) {
   return lines.filter(Boolean).join("\n");
 }
 
-/** `install` is the Molten it is about, as `findInstall` has it. */
+/** `install` is the Quicksilver it is about, as `findInstall` has it. */
 export async function feedback(args, { install }) {
   const { values: said, positionals: [what = "list", asked, ...more] } = parseArgs({ args, allowPositionals: true, options: {
-    json: { type: "boolean" }, done: { type: "boolean" }, all: { type: "boolean" }, note: { type: "string" }, as: { type: "string", default: "molten feedback" }, help: { type: "boolean", short: "h" },
+    json: { type: "boolean" }, done: { type: "boolean" }, all: { type: "boolean" }, note: { type: "string" }, as: { type: "string", default: "quicksilver feedback" }, help: { type: "boolean", short: "h" },
   } });
   if (said.help || what === "help") return console.log(USAGE);
   if (what === "note" && asked && !said.note) throw new Error("say the note with --note \"...\"");
   if (!["list", "done", "note", "reopen"].includes(what) || more.length > 0 || (what === "list") !== (asked === undefined)) throw new Error(`that is no way to ask. There is:\n${USAGE}`);
 
-  const token = mint(keyOf(install), { subject: "molten-feedback", roles: ["system"], agent: said.as, ttl: 60 });
+  const token = mint(keyOf(install), { subject: "quicksilver-feedback", roles: ["system"], agent: said.as, ttl: 60 });
   const node = `http://127.0.0.1:${Number(install.port) + 1}${OWN_AT_NODE}/tdata/`;
   const call = async (path, body) => {
     const answer = await fetch(node + path, { method: body ? "POST" : "GET", headers: { Authorization: `Bearer ${token}`, ...(body ? { "Idempotency-Key": randomBytes(12).toString("hex") } : {}) }, body: body && JSON.stringify(body) })
-      .catch(() => { throw new Error(`Molten does not answer on port ${install.port}. Is it running?`); });
+      .catch(() => { throw new Error(`Quicksilver does not answer on port ${install.port}. Is it running?`); });
     const it = await answer.json().catch(() => null);
     if (!answer.ok) throw new Error(it?.why ?? it?.error ?? `the node answered ${answer.status}`);
     return it;

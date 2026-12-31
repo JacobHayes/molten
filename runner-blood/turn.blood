@@ -1,6 +1,6 @@
 /// What a run asks of a model and hears back, whichever model or agent program it is: the same events and
 /// stop reasons as `runner/harness/index.mjs`.
-namespace molten_runner
+namespace quicksilver_runner
 
 @derive(std.Json, Eq, Show)
 pub struct Said { pub role: str, pub text: str }
@@ -37,8 +37,8 @@ pub struct Failed { pub why: str }
 
 fn failed(why: str) -> Failed { Failed { why: why.clone() } }
 
-/// Run one turn with a connection, which is plain JSON as `runner/connections.mjs` opens it. It fails for nothing that a
-/// model, a provider or an agent program does: that is in what it gives.
+/// Run one turn with a connection, which is plain JSON as `runner/connections.mjs` opens it. It fails for nothing that
+/// a model, a provider or an agent program does: that is in what it gives.
 pub fn run_turn(connection: std.json.Value, turn: Turn, stop: std.tasks.CancelSource, on_event: |Event| -> ()) -> Ended
     needs { http.Tls, http.HostLookup, http.Client, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Process, std.sys.Env, std.sys.Fs, std.tasks.Tasks } {
     if text_at(connection, "kind") == "native" {

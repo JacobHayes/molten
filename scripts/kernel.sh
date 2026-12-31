@@ -1,23 +1,23 @@
 #!/usr/bin/env bash
-# Build temper-blood's node, gateway and MCP connector into .molten/kernel/<commit>/bin, and note that commit in
-# .molten/kernel/current, which is what `scripts/dev.mjs` runs.
+# Build temper-blood's node, gateway and MCP connector into .quicksilver/kernel/<commit>/bin, and note that commit in
+# .quicksilver/kernel/current, which is what `scripts/dev.mjs` runs.
 #
-# What is built is kept in ~/.cache/molten-dev (or $MOLTEN_SHARED) for every checkout of this user, and `.molten` has
-# links to it, so a commit is built once. Which one a checkout runs is its own `current`.
+# What is built is kept in ~/.cache/quicksilver-dev (or $QUICKSILVER_SHARED) for every checkout of this user, and
+# `.quicksilver` has links to it, so a commit is built once. Which one a checkout runs is its own `current`.
 #
-# The commit is the one named in scripts/kernel.commit: the kernel this revision of Molten was checked with, so a
+# The commit is the one named in scripts/kernel.commit: the kernel this revision of Quicksilver was checked with, so a
 # restart never brings a kernel nobody tried. `scripts/kernel.sh bump` writes the head of the branch
-# $MOLTEN_KERNEL_REF of $MOLTEN_KERNEL_REPO there (to be committed after the checks pass). $MOLTEN_KERNEL_COMMIT
-# names another for one run, and `head` there follows the branch. With $MOLTEN_KERNEL_SRC the source comes from
-# that local clone.
+# $QUICKSILVER_KERNEL_REF of $QUICKSILVER_KERNEL_REPO there (to be committed after the checks pass).
+# $QUICKSILVER_KERNEL_COMMIT names another for one run, and `head` there follows the branch. With
+# $QUICKSILVER_KERNEL_SRC the source comes from that local clone.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
-kernel="$root/.molten/kernel"
-repo=${MOLTEN_KERNEL_REPO:-https://github.com/JacobHayes/temper-blood.git}
-ref=${MOLTEN_KERNEL_REF:-molten}
-src=${MOLTEN_KERNEL_SRC:-}
-commit=${MOLTEN_KERNEL_COMMIT:-}
+kernel="$root/.quicksilver/kernel"
+repo=${QUICKSILVER_KERNEL_REPO:-https://github.com/JacobHayes/temper-blood.git}
+ref=${QUICKSILVER_KERNEL_REF:-quicksilver}
+src=${QUICKSILVER_KERNEL_SRC:-}
+commit=${QUICKSILVER_KERNEL_COMMIT:-}
 pin="$root/scripts/kernel.commit"
 mkdir -p "$kernel"
 
@@ -38,7 +38,7 @@ if [ -z "$commit" ]; then
   exit 0
 fi
 
-shared=${MOLTEN_SHARED:-${XDG_CACHE_HOME:-$HOME/.cache}/molten-dev}
+shared=${QUICKSILVER_SHARED:-${XDG_CACHE_HOME:-$HOME/.cache}/quicksilver-dev}
 kept="$shared/kernel/$commit-$(uname -sm | tr ' ' -)"
 mkdir -p "$shared/kernel" "$shared/webhooks"
 # The kernel is written for the Blood that mise.toml pins. Another one on the PATH would refuse it, or worse.
@@ -83,7 +83,8 @@ if [ "$(cat "$kernel/current" 2>/dev/null || true)" != "$commit" ]; then
   echo "$commit" > "$kernel/current"
 fi
 
-# The ways of signing webhooks that Molten comes with, built by that kernel from system/webhooks into .molten/webhooks.
+# The ways of signing webhooks that Quicksilver comes with, built by that kernel from system/webhooks into
+# .quicksilver/webhooks.
 stamp=$(cat "$root"/system/webhooks/*.blood | { sha256sum 2>/dev/null || shasum -a 256; } | cut -d' ' -f1)-$commit
 built="$shared/webhooks/$stamp"
 if [ ! -d "$built" ]; then
@@ -97,7 +98,7 @@ if [ ! -d "$built" ]; then
   rm -rf "$built"
   mv "$made" "$built"
 fi
-if [ "$(readlink "$root/.molten/webhooks" || true)" != "$built" ]; then rm -rf "$root/.molten/webhooks"; ln -s "$built" "$root/.molten/webhooks"; fi
+if [ "$(readlink "$root/.quicksilver/webhooks" || true)" != "$built" ]; then rm -rf "$root/.quicksilver/webhooks"; ln -s "$built" "$root/.quicksilver/webhooks"; fi
 # What no checkout asked for in a month is let go of.
 touch "$kept" "$built"
 find "$shared/kernel" "$shared/webhooks" -mindepth 1 -maxdepth 1 -mtime +30 -exec rm -rf {} +

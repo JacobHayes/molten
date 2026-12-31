@@ -29,9 +29,9 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
-            .molten/release/kernel
-            .molten/release/sysroot
-            .molten/release/fetched
+            .quicksilver/release/kernel
+            .quicksilver/release/sysroot
+            .quicksilver/release/fetched
           key: release-${{ matrix.platform }}-${{ hashFiles('scripts/kernel.commit', 'release/*') }}
       - uses: ./.github/actions/setup
       - name: Build
@@ -40,13 +40,13 @@ jobs:
         run: mise run release -- --only ${{ matrix.platform }} ${VERSION:+--version "$VERSION"}
       - name: Try it
         run: |
-          gunzip -c .molten/release/v*/molten-${{ matrix.platform }}.gz > "$RUNNER_TEMP/molten"
-          chmod +x "$RUNNER_TEMP/molten"
-          MOLTEN_BINARY="$RUNNER_TEMP/molten" mise exec -- node e2e/binary.mjs
+          gunzip -c .quicksilver/release/v*/quicksilver-${{ matrix.platform }}.gz > "$RUNNER_TEMP/quicksilver"
+          chmod +x "$RUNNER_TEMP/quicksilver"
+          QUICKSILVER_BINARY="$RUNNER_TEMP/quicksilver" mise exec -- node e2e/binary.mjs
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: molten-${{ matrix.platform }}
-          path: .molten/release/v*/molten-*.gz
+          name: quicksilver-${{ matrix.platform }}
+          path: .quicksilver/release/v*/quicksilver-*.gz
           compression-level: 0
           retention-days: 3
   publish:
@@ -63,7 +63,7 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: built
-          pattern: molten-*
+          pattern: quicksilver-*
           merge-multiple: true
       - name: Put it together, and publish it for a tag
         env:
@@ -72,16 +72,16 @@ jobs:
         run: |
           VERSION=${VERSION#v}
           VERSION=${VERSION:-0.0.0-$(git rev-parse --short=10 HEAD)}
-          mkdir -p ".molten/release/v$VERSION"
-          find built -name 'molten-*.gz' -exec mv {} ".molten/release/v$VERSION/" ';'
+          mkdir -p ".quicksilver/release/v$VERSION"
+          find built -name 'quicksilver-*.gz' -exec mv {} ".quicksilver/release/v$VERSION/" ';'
           rm -r built
           npm ci --silent # and no kernel, which `mise run release` would build
           node release/release.mjs --version "$VERSION" ${{ github.ref_type == 'tag' && '--publish' || '--together' }}
-          cat ".molten/release/v$VERSION.md" >> "$GITHUB_STEP_SUMMARY"
+          cat ".quicksilver/release/v$VERSION.md" >> "$GITHUB_STEP_SUMMARY"
       - if: github.ref_type != 'tag'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release
-          path: .molten/release/v*
+          path: .quicksilver/release/v*
           compression-level: 0
           retention-days: 3

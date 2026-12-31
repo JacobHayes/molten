@@ -1,4 +1,4 @@
-// The `molten` command. Each command is a few lines here and its work beside it.
+// The `quicksilver` command. Each command is a few lines here and its work beside it.
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
@@ -8,7 +8,7 @@ import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { bytes, doctor, doctorLines, status, statusLines } from "./checks.mjs";
 import {
-  agentsAt, call, COMMAND, DEFAULT_PORT, defaultData, findInstall, forgesOf, installPackages, KERNEL_PROGRAMS, kernelOf, keyOf, leftBehind, mint, moltenCommit, noteRunning, oneOwner, ownership, packagesBehind, portOf, release, root, runsOn, short, Trouble, unitOfThis,
+  agentsAt, call, COMMAND, DEFAULT_PORT, defaultData, findInstall, forgesOf, installPackages, KERNEL_PROGRAMS, kernelOf, keyOf, leftBehind, mint, quicksilverCommit, noteRunning, oneOwner, ownership, packagesBehind, portOf, release, root, runsOn, short, Trouble, unitOfThis,
 } from "./install.mjs";
 import { showLogs } from "./logs.mjs";
 import { OWN_AT_NODE } from "../system/address.mjs";
@@ -18,15 +18,15 @@ const say = (line = "") => console.log(line);
 /**
  * The install a command acts on. One that nobody named is said first, on stderr. What lets somebody in, or copies the
  * keys, is only done to it with a yes (`what` says what that is): a command that is only tried would otherwise do it to
- * whatever Molten happens to run on the machine.
+ * whatever Quicksilver happens to run on the machine.
  */
 async function agreed(options, what) {
   const install = await findInstall(options);
   if (!install.found) return install;
-  console.error(`molten: this is about ${install.url}, with its records in ${short(install.data)}`);
+  console.error(`quicksilver: this is about ${install.url}, with its records in ${short(install.data)}`);
   if (!what || options.yes) return install;
   const other = "Say --yes, or name it with --data";
-  if (!process.stdin.isTTY) throw new Trouble(`nobody said which Molten ${what}. ${other}`);
+  if (!process.stdin.isTTY) throw new Trouble(`nobody said which Quicksilver ${what}. ${other}`);
   const ask = createInterface({ input: process.stdin, output: process.stderr });
   const said = await ask.question(`${what[0].toUpperCase()}${what.slice(1)}. Go on? [y/N] `).finally(() => ask.close());
   if (!/^y(es)?$/i.test(said.trim())) throw new Trouble(`nothing was done. ${other}`);
@@ -35,16 +35,16 @@ async function agreed(options, what) {
 
 /** Commands that take their own words and options. Each is `cli/<name>.mjs`, which exports a function of that name. */
 const OWN = {
-  machine: { what: "attach this machine to a forge: `molten machine` says how", alone: true },
-  // `alone` is not set, so it is handed `{ install }`, the Molten it is about.
-  feedback: { what: "read what people said of this Molten, and say what came of it" },
+  machine: { what: "attach this machine to a forge: `quicksilver machine` says how", alone: true },
+  // `alone` is not set, so it is handed `{ install }`, the Quicksilver it is about.
+  feedback: { what: "read what people said of this Quicksilver, and say what came of it" },
 };
 const own = (name) => (Object.hasOwn(OWN, name) && existsSync(join(root, "cli", `${name}.mjs`)) ? OWN[name] : null);
 
 const line = (name, what) => `  ${name.padEnd(22)} ${what}`;
 const HELP = () => [
-  "molten <command>", "",
-  line("serve", "run Molten until it is stopped (`start` is the same)"),
+  "quicksilver <command>, or `qs <command>` for short", "",
+  line("serve", "run Quicksilver until it is stopped (`start` is the same)"),
   line("status", "what runs, where, from which code, and who owns it"),
   line("doctor", "look for what is wrong, and say what to do about it"),
   line("owner-link [name]", "print a link that signs one browser in as an owner, once and within ten minutes. The name"),
@@ -54,29 +54,29 @@ const HELP = () => [
   line("", "somebody, --direct asks Tailscale itself, --owner <login> says whose this server is,"),
   line("", "or makes whoever signs in with that login an owner of it too"),
   line("logs [name]", "what the processes said. -f follows, -n <lines> says how many"),
-  line("backup <folder>", "copy the records and keys into a new folder, while Molten runs or not"),
+  line("backup <folder>", "copy the records and keys into a new folder, while Quicksilver runs or not"),
   line("rehearse", "start this code on a copy of the records, on spare ports, and say what is refused."),
   line("", "--keep leaves the copy there"),
-  line("service", "keep Molten running as a service of this user. --print only shows what is written,"),
+  line("service", "keep Quicksilver running as a service of this user. --print only shows what is written,"),
   line("", "--force replaces one that is there"),
   line("outbound", "which private addresses apps and model connections may reach: none, unless listed."),
   line("", "add <address> and remove <address> change it at once, --forge <id> for one forge alone"),
   line("token --forge <id>", "print a token, good for an hour, for an agent of your own that builds apps in that forge"),
   ...Object.entries(OWN).filter(([name]) => own(name)).map(([name, { what }]) => line(name, what)),
-  ...(release ? [line("install", "put this file at ~/.local/bin/molten. --to <folder> names another")] : [
+  ...(release ? [line("install", "put this file at ~/.local/bin/quicksilver, and `qs` beside it. --to <folder> names another")] : [
     line("setup", "what an upgrade needs before a start: the packages and the kernel, if either is behind"),
     line("kernel [build|bump]", "which kernel this code names and has; build it; or move to the newest of its branch"),
   ]),
-  line("version", "which Molten and which kernel this is. --short is the version alone"),
-  "", "Every command finds the Molten that runs by itself. These name another:",
-  line("--data <folder>", "where its records are (or MOLTEN_DATA)"),
-  line("--port <port>", "its first port (or MOLTEN_PORT)"),
+  line("version", "which Quicksilver and which kernel this is. --short is the version alone"),
+  "", "Every command finds the Quicksilver that runs by itself. These name another:",
+  line("--data <folder>", "where its records are (or QUICKSILVER_DATA)"),
+  line("--port <port>", "its first port (or QUICKSILVER_PORT)"),
   line("--json", "for status, doctor, rehearse, outbound and version: the same as JSON"),
   line("--yes", "for owner-link, sign-in, token, outbound, backup and rehearse --keep: do it to the one that was found, without asking"),
-  "", "What `molten serve` reads from the environment:",
-  line("MOLTEN_URL", "the address people open, which every link starts with"),
-  line("MOLTEN_LISTEN", "the address to listen on: 127.0.0.1, or 0.0.0.0 for other machines to reach it"),
-  `The rest is listed at the top of ${release ? "https://github.com/JacobHayes/molten/blob/main/scripts/dev.mjs" : "scripts/dev.mjs"}.`,
+  "", "What `quicksilver serve` reads from the environment:",
+  line("QUICKSILVER_URL", "the address people open, which every link starts with"),
+  line("QUICKSILVER_LISTEN", "the address to listen on: 127.0.0.1, or 0.0.0.0 for other machines to reach it"),
+  `The rest is listed at the top of ${release ? "https://github.com/JacobHayes/quicksilver/blob/main/scripts/dev.mjs" : "scripts/dev.mjs"}.`,
 ].join("\n");
 
 const OPTIONS = {
@@ -99,23 +99,23 @@ const COMMANDS = {
   async start({ data, port }) {
     const { startStack } = await import("../scripts/dev.mjs");
     const { pinned, built } = kernelOf();
-    if (built && built !== pinned && !process.env.MOLTEN_KERNEL_COMMIT) console.error(`molten: the kernel that is built is ${built.slice(0, 12)}, and this code names ${pinned?.slice(0, 12)}. \`molten setup\` builds that one`);
-    const dataDir = resolve(data ?? process.env.MOLTEN_DATA ?? defaultData());
-    const first = portOf(port ?? process.env.MOLTEN_PORT ?? DEFAULT_PORT);
+    if (built && built !== pinned && !process.env.QUICKSILVER_KERNEL_COMMIT) console.error(`quicksilver: the kernel that is built is ${built.slice(0, 12)}, and this code names ${pinned?.slice(0, 12)}. \`quicksilver setup\` builds that one`);
+    const dataDir = resolve(data ?? process.env.QUICKSILVER_DATA ?? defaultData());
+    const first = portOf(port ?? process.env.QUICKSILVER_PORT ?? DEFAULT_PORT);
     const there = await runsOn(dataDir);
     if (there && leftBehind(there)) throw new Trouble(`the last start on ${short(dataDir)} was killed, and its processes still run. End them first:  ${leftBehind(there)}`);
-    if (there) throw new Trouble(`Molten runs on ${short(dataDir)} already, at ${there.url ?? `http://${there.listen === "0.0.0.0" ? "127.0.0.1" : there.listen}:${there.port}`} (\`molten status\`). For a second one name another folder with --data, and another --port`);
+    if (there) throw new Trouble(`Quicksilver runs on ${short(dataDir)} already, at ${there.url ?? `http://${there.listen === "0.0.0.0" ? "127.0.0.1" : there.listen}:${there.port}`} (\`quicksilver status\`). For a second one name another folder with --data, and another --port`);
     const stack = await startStack({ dataDir, port: first }).catch((error) => {
-      console.error(`molten: ${error.message}`);
+      console.error(`quicksilver: ${error.message}`);
       process.exit(1);
     });
     noteRunning({
-      data: dataDir, port: first, listen: process.env.MOLTEN_LISTEN ?? "127.0.0.1", url: process.env.MOLTEN_URL, mcp: process.env.MOLTEN_MCP_URL, root, started: new Date().toISOString(),
-      pid: process.pid, processes: stack.processes, logs: process.env.MOLTEN_LOGS, logFrom: stack.logFrom, unit: unitOfThis(), kernel: stack.kernel, commit: moltenCommit(), version: release?.version,
+      data: dataDir, port: first, listen: process.env.QUICKSILVER_LISTEN ?? "127.0.0.1", url: process.env.QUICKSILVER_URL, mcp: process.env.QUICKSILVER_MCP_URL, root, started: new Date().toISOString(),
+      pid: process.pid, processes: stack.processes, logs: process.env.QUICKSILVER_LOGS, logFrom: stack.logFrom, unit: unitOfThis(), kernel: stack.kernel, commit: quicksilverCommit(), version: release?.version,
     });
     for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => stack.stop().then(() => process.exit(0)));
-    say(`Molten ${release ? `${release.version} ` : ""}is at ${process.env.MOLTEN_URL ?? stack.url.gateway}/   kernel ${stack.kernel.slice(0, 12)}`);
-    say(`  agents come to ${agentsAt({ port: first, listen: process.env.MOLTEN_LISTEN, url: process.env.MOLTEN_URL, mcp: process.env.MOLTEN_MCP_URL })}   the node itself is at ${stack.url.node}`);
+    say(`Quicksilver ${release ? `${release.version} ` : ""}is at ${process.env.QUICKSILVER_URL ?? stack.url.gateway}/   kernel ${stack.kernel.slice(0, 12)}`);
+    say(`  agents come to ${agentsAt({ port: first, listen: process.env.QUICKSILVER_LISTEN, url: process.env.QUICKSILVER_URL, mcp: process.env.QUICKSILVER_MCP_URL })}   the node itself is at ${stack.url.node}`);
     if (stack.ownerLink) say(`\nNobody owns this server yet. Open this once to become its owner:\n  ${stack.ownerLink}\n`);
     return new Promise(() => {});
   },
@@ -136,9 +136,9 @@ const COMMANDS = {
   async "owner-link"(options, words) {
     const install = await agreed(options, "gets a link that signs a browser in as an owner of it");
     const own = await ownership(install);
-    const at = `${install.url}/apps/molten/ui/`;
+    const at = `${install.url}/apps/quicksilver/ui/`;
     if (own.status === "Unclaimed") return say(`Nobody owns this server yet. Open this once to become its owner:\n  ${at}#claim=${own.setup_code}`);
-    const owner = await oneOwner(install, own, words.length ? words.join(" ") : undefined, "Say which: `molten owner-link <name or id>`");
+    const owner = await oneOwner(install, own, words.length ? words.join(" ") : undefined, "Say which: `quicksilver owner-link <name or id>`");
     const id = randomBytes(12).toString("hex");
     const code = randomBytes(24).toString("hex");
     const made = await call(install.at.node, own.system, "POST", `${OWN_AT_NODE}/DeviceLink('${id}')/App.offer_for`, { who: owner.id, code });
@@ -160,7 +160,7 @@ const COMMANDS = {
   },
 
   async backup(options, [to]) {
-    if (!to) throw new Trouble("say where: `molten backup <folder>`");
+    if (!to) throw new Trouble("say where: `quicksilver backup <folder>`");
     const { backup } = await import("./backup.mjs");
     const install = await agreed(options, "is copied with its keys");
     const made = await backup(install, to);
@@ -172,7 +172,7 @@ const COMMANDS = {
     const { rehearse } = await import("./rehearse.mjs");
     // The port is where to rehearse. Which install it is about is said by its data.
     const install = await agreed({ data: options.data, yes: options.yes }, options.keep ? "is copied with its keys, and the copy stays" : null);
-    if (!options.json) say(`Rehearsing ${release ? release.version : "this code"} (${moltenCommit()?.slice(0, 12) ?? "no commit"}, kernel ${kernelOf().built?.slice(0, 12)}) on the records of ${install.url}`);
+    if (!options.json) say(`Rehearsing ${release ? release.version : "this code"} (${quicksilverCommit()?.slice(0, 12) ?? "no commit"}, kernel ${kernelOf().built?.slice(0, 12)}) on the records of ${install.url}`);
     const said = await rehearse(install, { port: options.port, keep: options.keep, say: options.json ? undefined : (line) => say(`  ${line}`) });
     if (options.json) say(JSON.stringify(said, null, 2));
     else {
@@ -186,20 +186,20 @@ const COMMANDS = {
   },
 
   async version({ json, short: brief }) {
-    const { PROTOCOL } = await import("../machine/molten-machine.mjs");
+    const { PROTOCOL } = await import("../machine/quicksilver-machine.mjs");
     const { pinned, built } = kernelOf();
-    const is = { version: release?.version ?? "source", molten: moltenCommit(), kernel: release ? release.kernel : built ?? pinned, node: process.versions.node, platform: release?.platform ?? `${process.platform}-${process.arch}`, server: release ? release.server : built !== null, machine: PROTOCOL };
+    const is = { version: release?.version ?? "source", quicksilver: quicksilverCommit(), kernel: release ? release.kernel : built ?? pinned, node: process.versions.node, platform: release?.platform ?? `${process.platform}-${process.arch}`, server: release ? release.server : built !== null, machine: PROTOCOL };
     if (json) return say(JSON.stringify(is, null, 2));
     if (brief) return say(is.version);
-    say(`molten ${is.version} (${is.platform})`);
-    say(`  molten   ${is.molten ?? "unknown"}`);
+    say(`quicksilver ${is.version} (${is.platform})`);
+    say(`  source   ${is.quicksilver ?? "unknown"}`);
     say(`  kernel   ${is.kernel}${is.server ? "" : release ? "   (no server for this system: it can be a machine)" : "   (not built yet)"}`);
     say(`  node     ${is.node}`);
     say(`  machine  protocol ${is.machine}`);
   },
 
   async install({ to }) {
-    if (!release) throw new Trouble("this is a checkout. `molten service` puts its command on your PATH");
+    if (!release) throw new Trouble("this is a checkout. `quicksilver service` puts its command on your PATH");
     const { installSelf } = await import("./service.mjs");
     installSelf({ to, say });
   },
@@ -214,10 +214,10 @@ const COMMANDS = {
     if (release && what !== "show") throw new Trouble("a release has its kernel in it. A checkout can build another");
     if (what === "build") return ran(join(root, "scripts/kernel.sh"), []);
     if (what === "bump") return ran(join(root, "scripts/kernel.sh"), ["bump"]);
-    if (what !== "show") throw new Trouble("`molten kernel` shows it, `molten kernel build` builds it and `molten kernel bump` moves to the newest");
+    if (what !== "show") throw new Trouble("`quicksilver kernel` shows it, `quicksilver kernel build` builds it and `quicksilver kernel bump` moves to the newest");
     const { pinned, built, bin } = kernelOf();
     say(`this code names  ${pinned}`);
-    say(`built            ${built ?? "nothing yet"}${built && built !== pinned ? "   (`molten kernel build` builds the one it names)" : ""}`);
+    say(`built            ${built ?? "nothing yet"}${built && built !== pinned ? "   (`quicksilver kernel build` builds the one it names)" : ""}`);
     if (built) say(`                 ${short(bin)}: ${KERNEL_PROGRAMS.join(", ")}`);
     return built === pinned ? 0 : 1;
   },
@@ -233,7 +233,7 @@ const COMMANDS = {
 
   async outbound(options, [what, address]) {
     const { change, listed } = await import("./outbound.mjs");
-    if (what && (!["add", "remove"].includes(what) || !address)) throw new Trouble("`molten outbound` shows what is listed, and `molten outbound add <address>` and `remove <address>` change it");
+    if (what && (!["add", "remove"].includes(what) || !address)) throw new Trouble("`quicksilver outbound` shows what is listed, and `quicksilver outbound add <address>` and `remove <address>` change it");
     const install = await agreed(options, what && (what === "add" ? "lets its apps reach a private address" : "keeps its apps from an address"));
     if (what) await change(install, what, address, options.forge);
     const all = listed(install.data);
@@ -247,7 +247,7 @@ const COMMANDS = {
     await ownership(install); // says it when nothing runs there
     const forges = await forgesOf(install);
     if (!forges.some((forge) => forge.id === options.forge)) {
-      if (!forges.length) throw new Trouble("a token is for the apps of one forge, and there is none yet. `molten owner-link` prints the link that makes the first");
+      if (!forges.length) throw new Trouble("a token is for the apps of one forge, and there is none yet. `quicksilver owner-link` prints the link that makes the first");
       throw new Trouble(`${options.forge === undefined ? "a token is for the apps of one forge. Say which" : `there is no forge ${options.forge}. There ${forges.length > 1 ? "are" : "is"}`}:\n${forges.map(({ id, title }) => `  --forge ${id.padEnd(16)} ${title}`).join("\n")}`);
     }
     say(mint(keyOf(install), { subject: "builder", tenant: options.forge, agent: "builder", agentKind: "builder", roles: ["admin"], ttl: 3600 }));
@@ -270,7 +270,7 @@ export async function main(args) {
   try {
     if (own(args[0])) return await ownCommand(args[0], args.slice(1));
   } catch (error) {
-    console.error(`molten: ${error.message}`);
+    console.error(`quicksilver: ${error.message}`);
     return 1;
   }
   let options, words;
@@ -278,16 +278,16 @@ export async function main(args) {
     ({ values: options, positionals: words } = parseArgs({ args, options: OPTIONS, allowPositionals: true }));
   } catch (error) {
     // Node says after the first sentence how to pass it as a word, which no command here takes.
-    console.error(`molten: ${error.message.split(". ")[0]}. \`molten help\` lists what there is`);
+    console.error(`quicksilver: ${error.message.split(". ")[0]}. \`quicksilver help\` lists what there is`);
     return 2;
   }
   const [name = "help", ...rest] = words;
   const command = options.version ? COMMANDS.version : options.help ? COMMANDS.help : Object.hasOwn(COMMANDS, name) ? COMMANDS[name] : null;
-  if (!command) { console.error(`molten: there is no command ${name}. \`molten help\` lists them`); return 2; }
+  if (!command) { console.error(`quicksilver: there is no command ${name}. \`quicksilver help\` lists them`); return 2; }
   try {
     return (await command(options, rest)) ?? 0;
   } catch (error) {
-    if (error instanceof Trouble || error.syscall) { console.error(`molten: ${error.message}`); return 1; }
+    if (error instanceof Trouble || error.syscall) { console.error(`quicksilver: ${error.message}`); return 1; }
     throw error;
   }
 }

@@ -10,7 +10,7 @@ const { beginSignIn, finishSignIn, refresh } = openaiChatGPT;
 
 /** Begin a sign-in and give what the browser would come back with after the person agreed. */
 function begun(provider, more = {}) {
-  const { url, pending } = beginSignIn({ hostId: "urn:uuid:host-1", appName: "Molten", endpoints: provider.endpoints, ...more });
+  const { url, pending } = beginSignIn({ hostId: "urn:uuid:host-1", appName: "Quicksilver", endpoints: provider.endpoints, ...more });
   const asked = new URL(url).searchParams;
   provider.sawNonce(asked.get("nonce"));
   const callback = (params) => `${pending.redirectUri}?${new URLSearchParams({ code: "code-1", state: asked.get("state"), ...params })}`;

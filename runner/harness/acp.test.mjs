@@ -56,7 +56,7 @@ test("an agent that takes MCP servers only as commands reaches the same tools th
 
 test("the agent's own tools, files and terminals are refused", async () => {
   const { report } = await run({ http: true });
-  assert.equal(report.moltenTool, "yes");
+  assert.equal(report.quicksilverTool, "yes");
   assert.equal(report.ownTool, "no");
   assert.equal(report.readFile, "refused");
   assert.equal(report.terminal, "refused");

@@ -1,7 +1,8 @@
-// Who is on this server and who owns it, for its owners: they make others owners, and let back in whoever is locked out.
+// Who is on this server and who owns it, for its owners: they make others owners, and let back in whoever is locked
+// out.
 //
 // A person has a name in each forge they are in and none elsewhere, so that is what they are listed by. An owner reads
-// that much of every forge (`system/molten.blood`), whether they are in it or not.
+// that much of every forge (`system/quicksilver.blood`), whether they are in it or not.
 
 /** `ui` is the shell's own. `linkTo` makes the address of a link out of its id, its code and whom it is for. */
 export function owners({ h, attempt, state, me, render, getSys, linkTo, linkField, picture }) {

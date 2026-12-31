@@ -8,7 +8,7 @@
 //
 // and takes its own request back by sending `recall` to the same request.
 //
-// The request notes which app that was, as the node says it. When it ends, Molten's courier makes the move the app
+// The request notes which app that was, as the node says it. When it ends, Quicksilver's courier makes the move the app
 // named, on the app that asked and on no other: `decided(request, status, outcome, about)`. docs/requests.md.
 //
 // A request is typed: an approval of one exact thing (`about`, kept as it was asked and shown beside the buttons),
@@ -100,8 +100,8 @@ pub struct Request {
     // Where a person's agent did it: the name of the agent that asked, and of the one that gave somebody's answer.
     @temper.was("ask_agent")
     pub requester_agent: String,
-    // Who began what had the app ask, as the node says it (`ctx.origin_user()`): `requester_agent` is then that person's
-    // agent. It is told to people and counts for nothing else, since the request is the app's own.
+    // Who began what had the app ask, as the node says it (`ctx.origin_user()`): `requester_agent` is then that
+    // person's agent. It is told to people and counts for nothing else, since the request is the app's own.
     pub raised_by: Option<User>,
     pub answer_agents: Map<User, String>,
 }

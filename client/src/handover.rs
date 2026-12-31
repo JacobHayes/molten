@@ -1,8 +1,8 @@
 //! Signing the app in with this device's own browser, where the person is signed in already.
 //!
 //! The app opens the browser at the server with a key that it made for this alone. The shell there asks the person,
-//! makes a sign-in link as for any other device, seals it to that key, and goes to `molten://in?k=…&s=…`. Any app may
-//! say that it opens `molten://`, so an address that came so is worth nothing by itself: one that this key does not
+//! makes a sign-in link as for any other device, seals it to that key, and goes to `qs://in?k=…&s=…`. Any app may
+//! say that it opens `qs://`, so an address that came so is worth nothing by itself: one that this key does not
 //! open is nobody's, and each key opens one. How it is sealed is said in `system/sealing.mjs`, which the shell seals with.
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as BASE64};
 use ring::aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey};
@@ -13,7 +13,7 @@ use x_wing::{CIPHERTEXT_SIZE, Ciphertext, Decapsulate, DecapsulationKey, Decapsu
 /// How long somebody has to say yes in the browser.
 const LONG: Duration = Duration::from_secs(10 * 60);
 /// What the shell seals it for.
-const ABOUT: &[u8] = b"molten app sign-in";
+const ABOUT: &[u8] = b"quicksilver app sign-in";
 /// Each text has a key of its own, so the nonce is always this one.
 const NONCE: [u8; 12] = [0; 12];
 
@@ -77,7 +77,7 @@ mod tests {
     }
 
     fn back(said: &str, sealed: &str) -> Url {
-        format!("molten://in?k={}&s={sealed}", &said[..16]).parse().unwrap()
+        format!("qs://in?k={}&s={sealed}", &said[..16]).parse().unwrap()
     }
 
     #[test]

@@ -1,7 +1,7 @@
 # Building an app
 
 An app is a folder: one automaton that keeps its records and says who may change them, and a few web pages that
-show them. This is how the ones that come with Molten are put together, for people and for agents that build
+show them. This is how the ones that come with Quicksilver are put together, for people and for agents that build
 more. The task board, [`apps/tasks`](../apps/tasks), is the example all the way through; `apps/notes`,
 `apps/polls` and `apps/chores` are three more of the same shape.
 
@@ -19,7 +19,7 @@ name or reach. From then on the copy is the forge's: its agent may change the so
 else's copy moves.
 
 A name is up to 64 small letters, digits and `_`, and starts with a letter. The node refuses any other for a new app and
-says so. No name is Molten's own: what Molten keeps for itself is in no forge.
+says so. No name is Quicksilver's own: what Quicksilver keeps for itself is in no forge.
 
 An app that is built and not installed takes one deploy into the forge's tenant (`construct_app` for an agent). The
 steward hears of it at once, gives it the forge's people and lists it (`Forge.apps`). A name that an app of
@@ -152,7 +152,7 @@ does for closing and Tasks for rewording a task of one's own:
 pub fn asked_it(self, ctx: temper.Context) -> bool { Some(self.asked_by) == ctx.acting_for() }
 ```
 
-The page cannot ask about such a move with `molten.can` before there is a record, so it reads the record: Tasks
+The page cannot ask about such a move with `quicksilver.can` before there is a record, so it reads the record: Tasks
 offers the box to reword where the role may anyway, or `added_by` is the viewer.
 
 What the app does by itself (a timer's move, the answer to something it sent, a message to a record of its own)
@@ -192,10 +192,10 @@ An app runs as the kernel read it that deployed it, until its next version. Afte
 sends every forge's copy of a template its own source again, once, so that it is read as a new one is (one that
 reads the same stays the version it was). An app that an agent built is read anew when it is evolved.
 
-A move that no statement permits is taken, and nobody can make it. The answer to the deploy names it under
-`advisories`, which are for whoever wrote the app. An agent of Molten's is told so in the same turn, and if it leaves
-one, its answer ends by saying so. The `limits` beside them say where the checker stopped trying, and there is nothing
-to mend for them: Molten's agent is not shown them.
+A move that no statement permits is taken, and nobody can make it. The answer to the deploy names it under `advisories`,
+which are for whoever wrote the app. An agent of Quicksilver's is told so in the same turn, and if it leaves one, its
+answer ends by saying so. The `limits` beside them say where the checker stopped trying, and there is nothing to mend
+for them: Quicksilver's agent is not shown them.
 
 `ctx.agent_name()` is the name of the agent that makes a move, and `""` for a person: for a record that should say
 which it was. A move that a timer, an effect's answer or another app's message sets off was begun by somebody too:
@@ -203,7 +203,7 @@ which it was. A move that a timer, an effect's answer or another app's message s
 apps and timers lie between. Only the node sets them. They are there to show and to keep: a policy predicate may not
 read them, and a move that allows something because of them gives an app the rights of whoever last touched it.
 
-Check the source before it goes anywhere: `.molten/kernel/<commit>/bin/temper-blood admit apps/tasks/tasks.blood`
+Check the source before it goes anywhere: `.quicksilver/kernel/<commit>/bin/temper-blood admit apps/tasks/tasks.blood`
 prints the policy, the walk from status to status, and what was not reached. "Advisories: None" is what to aim
 for. What it lists under "Where the checker stopped" is about the checker. A move whose conditions weigh several inputs has more mixes of values than are tried, which is one reason
 a chore's plan is three small moves (`plan`, `repeat`, `share`) and not one with everything in it; a record that
@@ -215,15 +215,15 @@ apps, files, calls out.
 
 ## A page
 
-A page is one HTML file with everything in it. It includes two things from the shell and gets `molten`:
+A page is one HTML file with everything in it. It includes two things from the shell and gets `quicksilver`:
 
 ```html
-<link rel="stylesheet" href="/apps/molten/ui/page.css">
-<script src="/apps/molten/ui/bridge.js"></script>
+<link rel="stylesheet" href="/apps/quicksilver/ui/page.css">
+<script src="/apps/quicksilver/ui/bridge.js"></script>
 <script>
 (async () => {
-  const me = await molten.ready;   // { viewer: { id, name, role }, people: { id: { name, role } }, forge, app, kind }
-  molten.watch("Task", (rows) => draw(rows));   // every Task now, and again whenever one changes, for anybody
+  const me = await quicksilver.ready;   // { viewer: { id, name, role }, people: { id: { name, role } }, forge, app, kind }
+  quicksilver.watch("Task", (rows) => draw(rows));   // every Task now, and again whenever one changes, for anybody
 })();
 </script>
 ```
@@ -233,19 +233,19 @@ node decides. `shell/bridge.js` lists what there is, at its top.
 
 ### Live for everyone
 
-`molten.watch(record, draw)` is the whole of it. `draw` gets every record as `{ id, fields, pending }`, at once
+`quicksilver.watch(record, draw)` is the whole of it. `draw` gets every record as `{ id, fields, pending }`, at once
 and again after each change, whoever made it. So a page keeps no state of its own about records: it draws what
 it is given. A second person sees a card move because their `draw` ran again.
 
-A move is made with `molten.move`, and `optimistic` says what the record will look like, so the person who made
+A move is made with `quicksilver.move`, and `optimistic` says what the record will look like, so the person who made
 it sees it at once and everyone else a moment later:
 
 ```js
 // Dragging a card to a column, or tapping the column's name on the card. `column.move` is start, finish or reopen.
-molten.move("Task", row.id, column.move, {}, { optimistic: (f) => ({ ...f, status: column.status }) });
+quicksilver.move("Task", row.id, column.move, {}, { optimistic: (f) => ({ ...f, status: column.status }) });
 
 // A move that makes a record takes the id it is to have, and the fields it will have.
-molten.move("Task", molten.newId(), "add", { title, due }, { optimistic: { status: "Todo", title, assignee: null, off: false, due, added_by: me.viewer.id, created: Date.now() } });
+quicksilver.move("Task", quicksilver.newId(), "add", { title, due }, { optimistic: { status: "Todo", title, assignee: null, off: false, due, added_by: me.viewer.id, created: Date.now() } });
 ```
 
 If the node refuses, the display goes back and the promise rejects with `{ status, code, why }`. Show `why`.
@@ -263,7 +263,7 @@ itself for that reason.
 Ask once what the viewer's role allows, and leave out what it does not:
 
 ```js
-const asked = await molten.can(["add", "start", "assign"].map((move) => ({ record: "Task", move, input: move === "add" ? { title: "x" } : {} })));
+const asked = await quicksilver.can(["add", "start", "assign"].map((move) => ({ record: "Task", move, input: move === "add" ? { title: "x" } : {} })));
 const [mayAdd, mayMove, mayAssign] = asked.map((a) => a.allowed || a.code !== "not_allowed");
 ```
 
@@ -271,44 +271,44 @@ const [mayAdd, mayMove, mayAssign] = asked.map((a) => a.allowed || a.code !== "n
 stays. This is a courtesy to the person. The policy in the automaton is what holds, and the end-to-end check
 tries the moves past the buttons to see that it does.
 
-One `molten.can` may ask about every row of a list: the shell asks the node in parts of 64 (2048 moves at most).
+One `quicksilver.can` may ask about every row of a list: the shell asks the node in parts of 64 (2048 moves at most).
 
 `me.people` has everyone in the forge by id, which is where an assignee's name and the list to pick one from
-come from. Somebody may join later: when a record names an id that is not in it, ask again with `molten.who()`.
+come from. Somebody may join later: when a record names an id that is not in it, ask again with `quicksilver.who()`.
 
 ### What else a page asks of the shell
 
 A page in a frame cannot reach past it, so the shell does a few things for it. The ones the starters use:
 
-- `molten.badge(n)`: how many things of this app wait for whoever is looking, drawn on the app's tile. Polls
+- `quicksilver.badge(n)`: how many things of this app wait for whoever is looking, drawn on the app's tile. Polls
   counts the open polls the viewer may pick in and has not, from its page and from its widget.
-- `molten.setAt(id)`, `molten.onAt(fn)` and `me.at`: where somebody is in the app, in the address. Notes keeps
+- `quicksilver.setAt(id)`, `quicksilver.onAt(fn)` and `me.at`: where somebody is in the app, in the address. Notes keeps
   the open note there, so Back, a reload, a link and a row of its widget all find it.
-- `molten.pointAt(find)`: for a page that shows its records in a list, the row of the one that the address names,
+- `quicksilver.pointAt(find)`: for a page that shows its records in a list, the row of the one that the address names,
   in view and marked, as when somebody searched for it. Chores gives each row `data-id` and calls what it answers
   after each draw. Tasks also has it show the column that the task is in first.
-- `molten.keep(what)` and `await molten.kept()`: how the page was left, for this browser tab alone, up to 64 KB.
-  Notes keeps what is typed and not yet saved, so a reload in the middle of a word loses nothing. A shell that
-  takes less refuses, and Notes then keeps only what was typed since the last save.
-- `molten.feedback.open({ about })`, from a press, opens the box in which somebody says what is off or missing
+- `quicksilver.keep(what)` and `await quicksilver.kept()`: how the page was left, for this browser tab alone, up to 64
+  KB. Notes keeps what is typed and not yet saved, so a reload in the middle of a word loses nothing. A shell that takes
+  less refuses, and Notes then keeps only what was typed since the last save.
+- `quicksilver.feedback.open({ about })`, from a press, opens the box in which somebody says what is off or missing
   ([feedback.md](feedback.md)). It is on every screen already, so a page needs it only to say what `about`.
-- `molten.navigate({ settings: true })` goes to the person's own settings, and
-  `molten.navigate({ manage: true, section: "secrets" })` to a part of Manage (`"people"`, `"apps"`, `"look"`,
+- `quicksilver.navigate({ settings: true })` goes to the person's own settings, and
+  `quicksilver.navigate({ manage: true, section: "secrets" })` to a part of Manage (`"people"`, `"apps"`, `"look"`,
   `"secrets"`). Notify leads an admin to Secrets when a note went out with no key. A page only leads there:
   setting a key is the shell's.
-- `molten.look.wear(id, { forge })` puts a theme of the app's own on (a `Theme` record, docs/themes.md): for
+- `quicksilver.look.wear(id, { forge })` puts a theme of the app's own on (a `Theme` record, docs/themes.md): for
   whoever is looking, or with `forge: true` for the whole forge, which is an admin's and which the shell asks
-  about first. Palette has a button for each on every theme where the shell has this (`molten.look?.wear`), and
+  about first. Palette has a button for each on every theme where the shell has this (`quicksilver.look?.wear`), and
   leads to the menu behind one's name and to Manage, Look where it has not.
 - A limit is said, not met in silence: where a box stops taking letters (`maxlength`), the starters show a
   line that says so.
 
 ### A box to write a message in
 
-A page where somebody writes to an agent, or at any length to anybody, gives its textarea the box that Molten's own chat has:
+A page where somebody writes to an agent, or at any length to anybody, gives its textarea the box that Quicksilver's own chat has:
 
 ```html
-<script src="/apps/molten/ui/chat-box.js"></script>
+<script src="/apps/quicksilver/ui/chat-box.js"></script>
 <form id="compose" class="row"><textarea name="text" aria-label="Message"></textarea><button class="primary">Send</button></form>
 <script>chatBox(document.querySelector("#compose textarea"));</script>
 ```
@@ -349,10 +349,10 @@ A widget is a page made to be glanced at: what is yours, what is newest, the one
 kind of file with a few differences, all in `apps/tasks/widget.html`:
 
 - `body { background: transparent }` and little padding: the shell draws the tile and its title around it.
-- It says how tall it is after each draw: `molten.resize(document.body.offsetHeight)`.
-- It shows a few records and says how many more there are. One move at most, the obvious one: tick a task off,
-  pick an answer. Everything else is in the app, which the tile's header links to; from inside,
-  `molten.navigate({ app: me.app })` goes there. That works from a press in the widget, and not by itself as it is drawn.
+- It says how tall it is after each draw: `quicksilver.resize(document.body.offsetHeight)`.
+- It shows a few records and says how many more there are. One move at most, the obvious one: tick a task off, pick an
+  answer. Everything else is in the app, which the tile's header links to; from inside, `quicksilver.navigate({ app:
+  me.app })` goes there. That works from a press in the widget, and not by itself as it is drawn.
 
 ## Checking it
 
@@ -360,7 +360,7 @@ kind of file with a few differences, all in `apps/tasks/widget.html`:
 a move leaves behind (`apps/tasks/tasks.test.mjs`, and the same beside Chores, Notes and Polls).
 `node e2e/starters.mjs` runs three of the starters from a fresh install in headless browsers: an admin, a
 participant on a phone and a viewer, each doing what their role allows while the others watch it arrive, and
-trying what it does not. With `MOLTEN_STARTERS_SHOTS=<folder>` it leaves pictures of every screen in the light
+trying what it does not. With `QUICKSILVER_STARTERS_SHOTS=<folder>` it leaves pictures of every screen in the light
 and in the dark, on a desktop and on a phone. Write the same for a new app: what a person does, what a second
 person then sees, and what the node refuses. Find things by their labels and by `data-` attributes that say what
 a thing is (`data-task`, `data-column`), not by how they look.

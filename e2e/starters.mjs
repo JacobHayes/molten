@@ -4,9 +4,9 @@
 //
 //   node e2e/starters.mjs
 //
-// MOLTEN_E2E_PORT says which four ports the stack has. With MOLTEN_STARTERS_SHOTS, a folder, it also leaves
+// QUICKSILVER_E2E_PORT says which four ports the stack has. With QUICKSILVER_STARTERS_SHOTS, a folder, it also leaves
 // pictures of every screen there, in the light and in the dark, on a desktop and on a phone. Pictures of a failure
-// land in .molten/e2e.
+// land in .quicksilver/e2e.
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -14,12 +14,12 @@ import { BUILT_IN, compile } from "../shell/js/theme.js";
 import { cases } from "./cases.mjs";
 import { invite, open, root, start } from "./lib.mjs";
 
-const failures = join(root, ".molten/e2e");
+const failures = join(root, ".quicksilver/e2e");
 mkdirSync(failures, { recursive: true });
-const { stack, stop, person, browser, record } = await start(Number(process.env.MOLTEN_E2E_PORT ?? 18050));
+const { stack, stop, person, browser, record } = await start(Number(process.env.QUICKSILVER_E2E_PORT ?? 18050));
 
 const stage = (page) => page.frameLocator("main.stage iframe");
-const shots = process.env.MOLTEN_STARTERS_SHOTS;
+const shots = process.env.QUICKSILVER_STARTERS_SHOTS;
 if (shots) mkdirSync(shots, { recursive: true });
 /** A picture of what somebody has on their screen at this moment, when pictures are asked for. */
 const snap = async (page, name) => { if (shots) await page.screenshot({ path: join(shots, `moment-${name}.png`) }); };
@@ -41,10 +41,10 @@ async function until(what, look, ms = 10_000) {
   }
 }
 /** The id of the first record of a type, as the app's page that is open reads it. */
-const firstOf = (page, record) => stage(page).locator("body").evaluate((_, name) => molten.list(name).then((rows) => rows[0].id), record);
+const firstOf = (page, record) => stage(page).locator("body").evaluate((_, name) => quicksilver.list(name).then((rows) => rows[0].id), record);
 /** A move made past the buttons of the app's page that somebody has open: the status it was refused with, or 0. */
 const tried = (page, record, move, input, id) => stage(page).locator("body").evaluate(
-  (_, said) => molten.move(said.record, said.id ?? molten.newId(), said.move, said.input).then(() => 0, (error) => error.status),
+  (_, said) => quicksilver.move(said.record, said.id ?? quicksilver.newId(), said.move, said.input).then(() => 0, (error) => error.status),
   { record, move, input, id });
 /** Whether the node refuses that move to them for who they are. */
 const refused = async (...move) => (await tried(...move)) === 403;
@@ -493,7 +493,7 @@ try {
 
     // ---- The look: every page is drawn from the theme's names, in the light and in the dark
     const storage = await ada.context().storageState();
-    const home = `${stack.url.gateway}/apps/molten/ui/#/f/${forge}`;
+    const home = `${stack.url.gateway}/apps/quicksilver/ui/#/f/${forge}`;
     const SIZES = { desktop: { viewport: { width: 1180, height: 820 } }, phone: PHONE };
     for (const scheme of ["light", "dark"]) {
       for (const [size, options] of Object.entries(SIZES)) {

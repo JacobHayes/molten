@@ -3,7 +3,7 @@
 ///
 /// Four tasks work on runs, each on a thread, and one follows the node. What they share is the `Board`, behind a lock,
 /// and a channel that hands a run to whichever is free.
-namespace molten_runner
+namespace quicksilver_runner
 
 /// How many runs go on at once, and how many of them for one forge.
 const AT_ONCE: u64 = 4
@@ -86,7 +86,7 @@ fn Board.before(b: Board, row: std.json.Value) -> Vec<Said> {
 fn log(line: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln("runner-blood: $line") }
 
 /// Work until the process is told to stop.
-fn serve(m: Molten) needs { Works, std.sys.Signals } fails { std.sys.IoError } {
+fn serve(m: Quicksilver) needs { Works, std.sys.Signals } fails { std.sys.IoError } {
     // Before any thread is made, so that none of them takes the signal instead.
     let signals = std.sys.Signals.open([.Term, .Int])?
     defer std.sys.Signals.close(move signals) ?? ()
@@ -103,12 +103,12 @@ fn serve(m: Molten) needs { Works, std.sys.Signals } fails { std.sys.IoError } {
 }
 
 /// `AT_ONCE` tasks that work on runs, and one that hears of them.
-fn labour_all(m: Molten, board: std.sync.Shared<std.sync.Mutex<Board>>, ready: std.sync.Channel<std.json.Value>) needs { Works } {
+fn labour_all(m: Quicksilver, board: std.sync.Shared<std.sync.Mutex<Board>>, ready: std.sync.Channel<std.json.Value>) needs { Works } {
     let _ = all { labour(m, board, ready), labour(m, board, ready), labour(m, board, ready), labour(m, board, ready), follow(m, board, ready) }
 }
 
 /// Work on one run after another.
-fn labour(m: Molten, board: std.sync.Shared<std.sync.Mutex<Board>>, ready: std.sync.Channel<std.json.Value>) needs { Works } {
+fn labour(m: Quicksilver, board: std.sync.Shared<std.sync.Mutex<Board>>, ready: std.sync.Channel<std.json.Value>) needs { Works } {
     while true {
         let row = ready.recv() catch { std.sync.ChannelClosed => return }
         work(m, board, row)
@@ -124,7 +124,7 @@ fn hand_out(board: std.sync.Shared<std.sync.Mutex<Board>>, ready: std.sync.Chann
 }
 
 /// Hear of runs as they are asked and change, by a request that the node holds until there is something to say.
-fn follow(m: Molten, board: std.sync.Shared<std.sync.Mutex<Board>>, ready: std.sync.Channel<std.json.Value>) needs { Works } {
+fn follow(m: Quicksilver, board: std.sync.Shared<std.sync.Mutex<Board>>, ready: std.sync.Channel<std.json.Value>) needs { Works } {
     let after: Option<u64> = .None
     let wait: u64 = 500
     while !std.tasks.scope_cancelled() {
@@ -151,7 +151,8 @@ fn follow(m: Molten, board: std.sync.Shared<std.sync.Mutex<Board>>, ready: std.s
     }
 }
 
-/// The connection that pays for a run: what its user prefers here, else one of their own, else the one lent to the forge.
+/// The connection that pays for a run: what its user prefers here, else one of their own, else the one lent to the
+/// forge.
 fn pick(all: Vec<std.json.Value>, forge: std.json.Value, user: str) -> Option<std.json.Value> {
     let fields = value_at(forge, "fields")
     let prefers = text_at(value_at(fields, "prefers"), user)
@@ -180,7 +181,7 @@ fn key_of(id: str) -> str {
 }
 
 /// A connection record as `run_turn` takes it.
-fn opened(m: Molten, row: std.json.Value) -> std.json.Value needs { std.sys.Fs } fails { Failed } {
+fn opened(m: Quicksilver, row: std.json.Value) -> std.json.Value needs { std.sys.Fs } fails { Failed } {
     let kind = field(row, "kind")
     let all: Vec<(str, std.json.Value)> = [(key.clone(), value.clone()) for (key, value) in members(parsed(field(row, "settings"))) if key != "kind"]
     all.push(("kind", js(kind)))
@@ -200,13 +201,13 @@ fn opened(m: Molten, row: std.json.Value) -> std.json.Value needs { std.sys.Fs }
 struct Written { text: str = "", message: str = "", before: str = "", input: u64 = 0, output: u64 = 0 }
 
 /// One run from start to end. Whatever goes wrong is said in the run.
-fn work(m: Molten, board: std.sync.Shared<std.sync.Mutex<Board>>, row: std.json.Value) needs { Works } {
+fn work(m: Quicksilver, board: std.sync.Shared<std.sync.Mutex<Board>>, row: std.json.Value) needs { Works } {
     let at = one("Run", text_at(row, "id"))
     let (user, forge_id, app) = (field(row, "user"), field(row, "forge"), field(row, "app"))
     let wide = bool_at(value_at(row, "fields"), "wide")
     let started = false
     try {
-        if parsed(field(row, "text")).get_view("molten.decide") is .Some(_) { fail failed("This runner answers no decide calls.") }
+        if parsed(field(row, "text")).get_view("quicksilver.decide") is .Some(_) { fail failed("This runner answers no decide calls.") }
         let forge = m.get(one("Forge", forge_id))?
         let fields = value_at(forge, "fields")
         let role = text_at(value_at(fields, "members"), user)
@@ -222,7 +223,7 @@ fn work(m: Molten, board: std.sync.Shared<std.sync.Mutex<Board>>, row: std.json.
         let secret = std.enc.hex_str(std.sys.Random.bytes(24) catch { _ => fail failed("there is no randomness") })
         let job = Job { id: text_at(row, "id"), user: user.clone(), forge: forge_id.clone(), app: app.clone(), wide, apps: if wide { apps } else { [app.clone()] }, secret }
         let system = std.text.join([
-            "You are the agent of Molten, a home for a household's or a team's small apps. Do what is asked with the tools you are given, and answer in short, plain words.",
+            "You are the agent of Quicksilver, a home for a household's or a team's small apps. Do what is asked with the tools you are given, and answer in short, plain words.",
             "You are working for ${text_at(value_at(fields, "names"), user)}, who is $role in the forge \"${text_at(fields, "title")}\".",
             "The apps you reach, by the names that your tools take: ${std.text.join(job.apps, ", ")}.",
             "It is ${std.time.format_rfc3339(std.sys.Clock.wall())} now.",
@@ -247,7 +248,7 @@ fn work(m: Molten, board: std.sync.Shared<std.sync.Mutex<Board>>, row: std.json.
 }
 
 /// The turn of a run, with its gate open and what the model writes going to the run as it comes.
-fn turn_of(m: Molten, board: std.sync.Shared<std.sync.Mutex<Board>>, job: Job, connection: std.json.Value, move turn: Turn) -> (Ended, Written) needs { Works } fails { Failed } {
+fn turn_of(m: Quicksilver, board: std.sync.Shared<std.sync.Mutex<Board>>, job: Job, connection: std.json.Value, move turn: Turn) -> (Ended, Written) needs { Works } fails { Failed } {
     let listener = http.listen_on(http.LOOPBACK, 0) catch { _ => fail failed("there is no port for the tools") }
     defer std.sys.Fs.close_quiet(move listener)
     turn.mcp_url = "http://127.0.0.1:${std.sys.Net.local_port(listener) catch { _ => fail failed("there is no port for the tools") }}/t/${job.secret}"
@@ -268,7 +269,7 @@ fn turn_of(m: Molten, board: std.sync.Shared<std.sync.Mutex<Board>>, job: Job, c
     (ended, written.with_mutex({ mut w => std.mem.take(mut w) }))
 }
 
-fn keep_gate(m: Molten, job: Job, listener: std.os.Fd, over: std.sync.Atomic<bool>) needs { Works } {
+fn keep_gate(m: Quicksilver, job: Job, listener: std.os.Fd, over: std.sync.Atomic<bool>) needs { Works } {
     provide { Gate(m, job) } {
         http.serve_on(listener, http.ServeOptions { tick_ms: .Some(100), drain_ms: 100 }, { _ => if over.load(.Acquire) { .Stop } else { .Continue } }) catch {
             _ => log("the gate of run ${job.id} closed early"),
@@ -277,7 +278,7 @@ fn keep_gate(m: Molten, job: Job, listener: std.os.Fd, over: std.sync.Atomic<boo
 }
 
 /// Write what the model wrote to the run now and then, and stop the turn when the run has ended at the node.
-fn keep_told(m: Molten, board: std.sync.Shared<std.sync.Mutex<Board>>, id: str, written: std.sync.Shared<std.sync.Mutex<Written>>, stop: std.tasks.CancelSource, over: std.sync.Atomic<bool>) needs { Works } {
+fn keep_told(m: Quicksilver, board: std.sync.Shared<std.sync.Mutex<Board>>, id: str, written: std.sync.Shared<std.sync.Mutex<Written>>, stop: std.tasks.CancelSource, over: std.sync.Atomic<bool>) needs { Works } {
     let at = one("Run", id)
     let sent: str = ""
     let streamed = std.sys.Clock.now()
@@ -300,7 +301,7 @@ fn keep_told(m: Molten, board: std.sync.Shared<std.sync.Mutex<Board>>, id: str, 
 }
 
 /// Something came of the model.
-fn hear(m: Molten, job: Job, written: std.sync.Shared<std.sync.Mutex<Written>>, event: Event) needs { Reach } {
+fn hear(m: Quicksilver, job: Job, written: std.sync.Shared<std.sync.Mutex<Written>>, event: Event) needs { Reach } {
     match event {
         .Text { text, message } => written.with_mutex({ mut w => {
             // Two messages of an agent that follow each other are two paragraphs.

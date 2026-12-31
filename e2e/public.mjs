@@ -1,18 +1,18 @@
 // Public apps (docs/public-apps.md): Ada's forge has a guestbook whose rules let anybody sign it. Nobody but her forge
 // gets in until she, as the server's owner, lets forges have public apps, and then, as the forge's admin, says yes to
-// this one. A browser that never signed in then reads and signs it, is the same visitor after a reload, and sees no other
-// app. Closing it, by the forge or by the server, shuts that browser out.
+// this one. A browser that never signed in then reads and signs it, is the same visitor after a reload, and sees no
+// other app. Closing it, by the forge or by the server, shuts that browser out.
 //
-// MOLTEN_E2E_SHOTS=<folder> keeps pictures of the screens it passes.
+// QUICKSILVER_E2E_SHOTS=<folder> keeps pictures of the screens it passes.
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { cases } from "./cases.mjs";
 import { file, forgeIn, open, start } from "./lib.mjs";
 
-const port = Number(process.env.MOLTEN_E2E_PORT ?? 18050);
-const molten = await start(port);
-const { stack, person, stop } = molten;
-const shot = (page, name) => process.env.MOLTEN_E2E_SHOTS && page.screenshot({ path: join(process.env.MOLTEN_E2E_SHOTS, `${name}.png`), fullPage: true });
+const port = Number(process.env.QUICKSILVER_E2E_PORT ?? 18050);
+const quicksilver = await start(port);
+const { stack, person, stop } = quicksilver;
+const shot = (page, name) => process.env.QUICKSILVER_E2E_SHOTS && page.screenshot({ path: join(process.env.QUICKSILVER_E2E_SHOTS, `${name}.png`), fullPage: true });
 
 const { base, part, then, run } = cases();
 
@@ -33,12 +33,12 @@ try {
     forge = forgeIn(ada);
     source = file("e2e/fixtures/guestbook/guestbook.blood");
     main = file("e2e/fixtures/guestbook/page.html");
-    await molten.deploy({ forge, source, main });
-    await molten.deploy({ forge, source: source.replace(/^.*permit anonymous.*\n/gm, ""), name: "inner", main });
+    await quicksilver.deploy({ forge, source, main });
+    await quicksilver.deploy({ forge, source: source.replace(/^.*permit anonymous.*\n/gm, ""), name: "inner", main });
     await ada.locator('[data-app="guestbook"]').waitFor();
 
     // ---- Nobody is let in by an app's own rules
-    shell = `${new URL(ada.url()).origin}/apps/molten/ui/`;
+    shell = `${new URL(ada.url()).origin}/apps/quicksilver/ui/`;
     visitor = await person();
     await shutOut("guestbook");
     await shot(visitor, "public-closed");
@@ -73,7 +73,7 @@ try {
     await frame().getByRole("button", { name: "Sign" }).click();
     await frame().locator("#list li", { hasText: "Hello from outside" }).waitFor();
     await shot(visitor, "public-visitor");
-    const me = () => visitor.evaluate((name) => JSON.parse(localStorage.getItem(name)).subject, `molten.guest.${forge}/guestbook`);
+    const me = () => visitor.evaluate((name) => JSON.parse(localStorage.getItem(name)).subject, `quicksilver.guest.${forge}/guestbook`);
     const was = await me();
     await visitor.reload();
     await frame().locator("#list li", { hasText: "Hello from outside" }).waitFor();
@@ -85,14 +85,14 @@ try {
     // Two visitors hear each other, and what is the forge's own is refused to them.
     const inside = async (page) => (await (await page.locator("iframe").elementHandle()).contentFrame());
     const [one, two] = [await inside(visitor), await inside(phone)];
-    const line = await one.evaluate(() => molten.list("Line").then((rows) => (rows.rows ?? rows)[0].id));
-    await two.evaluate((id) => { window.heard = []; molten.onSignal("Line", id, (said) => { if (said.channel === "wave") window.heard.push(said.data.hi); }); }, line);
+    const line = await one.evaluate(() => quicksilver.list("Line").then((rows) => (rows.rows ?? rows)[0].id));
+    await two.evaluate((id) => { window.heard = []; quicksilver.onSignal("Line", id, (said) => { if (said.channel === "wave") window.heard.push(said.data.hi); }); }, line);
     for (let i = 0; i < 100 && !(await two.evaluate(() => window.heard.length)); i++) {
-      await one.evaluate((id) => molten.signal("Line", id, "wave", { hi: 1 }), line);
+      await one.evaluate((id) => quicksilver.signal("Line", id, "wave", { hi: 1 }), line);
       await visitor.waitForTimeout(100);
     }
     assert.equal(await two.evaluate(() => window.heard[0]), 1);
-    assert.deepEqual(await one.evaluate(() => Promise.all([molten.agent.run({ text: "Hello", thread: "t" }), molten.files.pick()].map((call) => call.then(() => "done", () => "refused")))), ["refused", "refused"]);
+    assert.deepEqual(await one.evaluate(() => Promise.all([quicksilver.agent.run({ text: "Hello", thread: "t" }), quicksilver.files.pick()].map((call) => call.then(() => "done", () => "refused")))), ["refused", "refused"]);
   });
 
   then("no other app of the forge opens for them, and its people see which one is public", async () => {
@@ -118,7 +118,7 @@ try {
     await shutOut("guestbook");
     await manage.locator("[data-public-rule]").selectOption("open");
     await ada.locator('[data-public-app="guestbook"][data-state="open"]').waitFor();
-    await molten.deploy({ forge, source, name: "second_book", main });
+    await quicksilver.deploy({ forge, source, name: "second_book", main });
     await ada.locator('[data-public-app="second_book"][data-state="open"]').waitFor();
     await visit("second_book");
     await frame().getByText("You are a visitor.").waitFor();
@@ -137,7 +137,7 @@ try {
 
   for (const page of [ada, visitor, phone].filter(Boolean)) assert.deepEqual(page.failures.map(String), []);
 } catch (error) {
-  if (process.env.MOLTEN_E2E_SHOTS) console.log(await molten.record(process.env.MOLTEN_E2E_SHOTS, error));
+  if (process.env.QUICKSILVER_E2E_SHOTS) console.log(await quicksilver.record(process.env.QUICKSILVER_E2E_SHOTS, error));
   throw error;
 } finally {
   await stop();

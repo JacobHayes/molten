@@ -1,4 +1,4 @@
-/.molten/
+/.quicksilver/
 /node_modules
 /shell/vendor/
 /client/gen/

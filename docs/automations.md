@@ -11,7 +11,7 @@ forge installs a copy under Manage, and an agent may change that copy.
   and the last twenty times it ran, each with its outcome and what was said.
 - A form: a name, a prompt for the agent or a move (app, type of record, move, its input as JSON), and when: once,
   every few minutes or hours, every day at a time, or on some days of the week at a time. An app's record types and
-  moves are picked from lists (`molten.describe`), and the JSON starts with the move's fields. A move that the node would refuse right now is said so when it is
+  moves are picked from lists (`quicksilver.describe`), and the JSON starts with the move's fields. A move that the node would refuse right now is said so when it is
   saved, with the node's reason, and a second press of Save keeps it anyway.
 - A widget for the home screen, "Coming up": the next four, each with its owner's name if it is not yours, and a
   line when something needs a look (one of yours that stopped or failed, or for an admin one that waits for a
@@ -21,7 +21,7 @@ forge installs a copy under Manage, and an agent may change that copy.
 Everyone in the forge reads every automation. A participant, an editor or an admin makes them. An automation is
 its owner's alone to change, run and resume. Its owner and any admin may pause or remove it.
 
-## Moves of the apps that come with Molten
+## Moves of the apps that come with Quicksilver
 
 "Make a move" asks for an app, a type of record, a move and what the move is given, as JSON. These make a new
 record each time, so "Which record" stays empty. The automation runs as its owner, so the move has to be one the
@@ -54,8 +54,8 @@ node fires a timer as whoever armed it, with what that person holds at that mome
   again. The page shows it, and so does the widget.
 - **A firing does nothing by itself.** `fire` only says that a run is due (`state: Due`). The tender
   ([`apps/automations/tender.mjs`](../apps/automations/tender.mjs)), a small process that holds the runner's tokens,
-  takes it up in every forge that has the app: it says so first (`began`), does it as the owner whether they have Molten
-  open or not, and says how it went (`settled`). One firing is open at a time.
+  takes it up in every forge that has the app: it says so first (`began`), does it as the owner whether they have
+  Quicksilver open or not, and says how it went (`settled`). One firing is open at a time.
   - For a **move** it asks the gateway for a token for the owner's agent in the one app
     the move is in, held to that one move (`"moves": ["<app>/<Record>.<move>"]`), and makes the move with it, so
     the node judges it by what the owner may do then. A refusal is the firing's outcome, in the node's words.
@@ -77,7 +77,7 @@ node fires a timer as whoever armed it, with what that person holds at that mome
 - **What it may touch.** A move touches the one app it names. A prompt names the apps it is limited to, or the
   whole forge. One that reaches the whole forge waits (`Waiting`) until an admin says yes, and waits again after
   any change to it. An admin's own is approved as they save.
-- **The yes.** Where the forge has Requests, the owner's page asks the forge's admins there (`molten.requests.raise`): an approval of the one move `Automation.approve {"rev": n}` on this automation
+- **The yes.** Where the forge has Requests, the owner's page asks the forge's admins there (`quicksilver.requests.raise`): an approval of the one move `Automation.approve {"rev": n}` on this automation
   ([requests.md](requests.md), "An approval of a move"), shown by the automation's title, which waits in every admin's inbox for a week. The page
   notes the request (`sought`) and links to it. When it ends the courier tells `Automation.decided`, which makes the
   move itself: Approve sets it `Active` (`approved_via` is the request), Decline pauses it with the reason, and

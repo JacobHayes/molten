@@ -57,8 +57,8 @@ const answer = (response, words) => { say(response, { content: words }, "stop");
 const tool = (response, name, args) => { say(response, { tool_calls: [{ index: 0, id: code(), function: { name, arguments: JSON.stringify(args) } }] }, "tool_calls"); response.end(); };
 
 before(async () => {
-  dir = mkdtempSync(join(tmpdir(), "molten-runner-blood-"));
-  stack = await startStack({ dataDir: dir, port: Number(process.env.MOLTEN_TEST_PORT ?? 18080), harness: "none", tender: false });
+  dir = mkdtempSync(join(tmpdir(), "quicksilver-runner-blood-"));
+  stack = await startStack({ dataDir: dir, port: Number(process.env.QUICKSILVER_TEST_PORT ?? 18080), harness: "none", tender: false });
   provider = await serve(async (request, response) => {
     authorized = request.headers.authorization;
     const { messages } = await bodyOf(request);
@@ -66,7 +66,7 @@ before(async () => {
     await model(messages, response);
   });
   writeFileSync(join(dir, "outbound-allow"), `${new URL(provider.url).host}\n`);
-  runner = spawn(program(), ["serve"], { stdio: ["ignore", "ignore", "pipe"], env: { ...process.env, MOLTEN_GATEWAY: stack.url.gateway, MOLTEN_NODE: stack.url.node, MOLTEN_MCP: stack.url.mcp, MOLTEN_RUNNER_TOKENS: join(dir, "runner") } });
+  runner = spawn(program(), ["serve"], { stdio: ["ignore", "ignore", "pipe"], env: { ...process.env, QUICKSILVER_GATEWAY: stack.url.gateway, QUICKSILVER_NODE: stack.url.node, QUICKSILVER_MCP: stack.url.mcp, QUICKSILVER_RUNNER_TOKENS: join(dir, "runner") } });
   runner.stderr.on("data", (said) => { log += said; });
 
   [ada, bob] = [person("p-ada"), person("p-bob")];

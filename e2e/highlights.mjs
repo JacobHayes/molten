@@ -1,15 +1,16 @@
 // Films the highlights clip of the README: a real forge, with a real agent that builds and changes an app.
 //
-//   MOLTEN_FILM_PROGRAM="<agent program>" mise run film    films into .molten/film
-//   node e2e/highlights.mjs <folder>        films every scene and cuts them into <folder>/molten-highlights.gif
+//   QUICKSILVER_FILM_PROGRAM="<agent program>" mise run film    films into .quicksilver/film
+//   node e2e/highlights.mjs <folder>        films every scene and cuts them into <folder>/quicksilver-highlights.gif
 //   node e2e/highlights.mjs cut <folder>    cuts them again from what was filmed
 //
 // The README shows it from the release called `media`, since the repository holds no pictures:
-//   gh release upload media <folder>/molten-highlights.gif --clobber
+//   gh release upload media <folder>/quicksilver-highlights.gif --clobber
 //
-// It takes about ten minutes and is part of no check. It needs ffmpeg (FFMPEG names one that is not on the PATH) and
-// an agent program on the PATH that is signed in, which this machine is attached to the forge for. MOLTEN_FILM_PROGRAM
-// says which, by its name under Settings, "Agent program on a machine". MOLTEN_E2E_PORT is the first of the four ports.
+// It takes about ten minutes and is part of no check. It needs ffmpeg (FFMPEG names one that is not on the PATH) and an
+// agent program on the PATH that is signed in, which this machine is attached to the forge for.
+// QUICKSILVER_FILM_PROGRAM says which, by its name under Settings, "Agent program on a machine". QUICKSILVER_E2E_PORT
+// is the first of the four ports.
 //
 // What the agent builds is another app each time. The scenes that use it find their way by the words an app like that
 // has; where one does not, the run says so, and is started again. Look at what came out before it goes anywhere.
@@ -29,17 +30,17 @@ const now = () => Date.now() / 1000;
 
 /** A forge with people, apps and an agent, and the scenes that are filmed in it. */
 async function film(dir) {
-  const program = process.env.MOLTEN_FILM_PROGRAM;
-  if (!program) throw new Error("MOLTEN_FILM_PROGRAM has to name the agent program that builds the app, as Settings does");
+  const program = process.env.QUICKSILVER_FILM_PROGRAM;
+  if (!program) throw new Error("QUICKSILVER_FILM_PROGRAM has to name the agent program that builds the app, as Settings does");
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(join(dir, "frames"), { recursive: true });
-  const port = Number(process.env.MOLTEN_E2E_PORT ?? 18050);
-  const molten = await start(port, { harness: join(root, "runner/harness/index.mjs") });
+  const port = Number(process.env.QUICKSILVER_E2E_PORT ?? 18050);
+  const quicksilver = await start(port, { harness: join(root, "runner/harness/index.mjs") });
   // What the browser hands over of a page while it draws has the device's pixels only if the whole browser is told of them.
   const camera = await chromium.launch({ args: ["--force-device-scale-factor=2"] });
   let machine = null;
   const scenes = [];
-  const stop = async () => { machine?.kill(); await camera.close(); await molten.stop(); };
+  const stop = async () => { machine?.kill(); await camera.close(); await quicksilver.stop(); };
 
   /** A screen that is filmed for as long as it is there: every picture of it, with when it was. */
   async function screen(name, viewport, state, options = {}) {
@@ -129,20 +130,20 @@ async function film(dir) {
 
   /** Everything that is there before the first scene. */
   it.setUp = async () => {
-    const robin = it.robin = await molten.person({ viewport: WIDE, colorScheme: "light" });
-    await robin.goto(molten.stack.ownerLink);
+    const robin = it.robin = await quicksilver.person({ viewport: WIDE, colorScheme: "light" });
+    await robin.goto(quicksilver.stack.ownerLink);
     await robin.getByLabel("Your name").fill("Robin");
     await robin.getByLabel("Your first forge").fill("Maple House");
     await robin.getByRole("button", { name: "Set up" }).click();
     await robin.locator("[data-slot-chat]").waitFor();
     const forge = forgeIn(robin);
-    it.home = `${molten.stack.url.gateway}/apps/molten/ui/#/f/${forge}`;
+    it.home = `${quicksilver.stack.url.gateway}/apps/quicksilver/ui/#/f/${forge}`;
     await open(robin, "manage", "apps");
     for (const app of ["machines", "tasks", "notes", "polls", "chores"]) {
       await robin.locator(`[data-template="${app}"]`).getByRole("button", { name: /^Install/ }).click();
       await robin.locator(`[data-template="${app}"][data-state="installed"]`).waitFor({ timeout: 30_000 });
     }
-    const sam = it.sam = await molten.person({ viewport: WIDE, colorScheme: "light" });
+    const sam = it.sam = await quicksilver.person({ viewport: WIDE, colorScheme: "light" });
     await sam.goto(await invite(robin, "editor"));
     await sam.getByLabel("Your name").fill("Sam");
     await sam.getByRole("button", { name: "Join" }).click();
@@ -156,7 +157,7 @@ async function film(dir) {
     const command = machines.getByLabel("Command to run on the machine");
     for (const end = now() + 15; !(await command.inputValue()) && now() < end;) await sleep(100);
     const [, address, code] = (await command.inputValue()).match(/join (\S+) (\S+)/);
-    machine = spawn(process.execPath, [join(root, "machine/molten-machine.mjs"), "join", address, code, "--name", "workshop"], { env: { ...process.env, MOLTEN_MACHINE_HOME: join(dir, "machine") }, stdio: "ignore" });
+    machine = spawn(process.execPath, [join(root, "machine/quicksilver-machine.mjs"), "join", address, code, "--name", "workshop"], { env: { ...process.env, QUICKSILVER_MACHINE_HOME: join(dir, "machine") }, stdio: "ignore" });
     await machines.locator('#hosts li[data-status="Joined"]').getByRole("button", { name: "Admit" }).click();
     await machines.locator('#hosts li[data-status="Live"]').waitFor();
     const programs = await wayToConnect(robin, "program");
@@ -184,22 +185,22 @@ async function film(dir) {
     const noon = (days) => new Date().setHours(12, 0, 0, 0) + days * 864e5;
     await inside(robin, "tasks", async (all) => {
       for (const [title, due, moves] of all) {
-        const id = molten.newId();
-        await molten.move("Task", id, "add", due ? { title, due } : { title });
-        for (const move of moves) await molten.move("Task", id, move, {});
+        const id = quicksilver.newId();
+        await quicksilver.move("Task", id, "add", due ? { title, due } : { title });
+        for (const move of moves) await quicksilver.move("Task", id, move, {});
       }
     }, [["Book the ferry to Norway", noon(2), ["take"]], ["Pack the tent", noon(4), []], ["Check the tyres", null, ["take", "start"]], ["Find a dog sitter", null, ["take", "finish"]]]);
-    await inside(robin, "chores", async (all) => { for (const title of all) await molten.move("Chore", molten.newId(), "add", { title }); }, ["Take out the recycling"]);
-    const note = async (all) => { for (const [title, body] of all) await molten.move("Note", molten.newId(), "write", { title, body }); };
+    await inside(robin, "chores", async (all) => { for (const title of all) await quicksilver.move("Chore", quicksilver.newId(), "add", { title }); }, ["Take out the recycling"]);
+    const note = async (all) => { for (const [title, body] of all) await quicksilver.move("Note", quicksilver.newId(), "write", { title, body }); };
     await inside(robin, "notes", note, [["Norway packing list", "- [x] Tent and pegs\n- [x] Camp stove\n- [ ] Head torches\n- [ ] Rain jackets\n\nThe nights are cold in **June**: bring a warm layer for everyone."]]);
     await inside(sam, "notes", note, [["Neighbours' cat", "Dry food twice a day. The key is under the blue pot."], ["Cabin in Norway", "Cabin 14, next to the water. Arrive before 18:00."]]);
     const poll = await inside(sam, "polls", async () => {
-      const id = molten.newId();
-      await molten.move("Poll", id, "ask", { question: "What do we cook in Norway?", options: ["Chilli", "Pasta", "Burgers"] });
-      await molten.move("Poll", id, "vote", { choice: 0 });
+      const id = quicksilver.newId();
+      await quicksilver.move("Poll", id, "ask", { question: "What do we cook in Norway?", options: ["Chilli", "Pasta", "Burgers"] });
+      await quicksilver.move("Poll", id, "vote", { choice: 0 });
       return id;
     });
-    await inside(robin, "polls", (id) => molten.move("Poll", id, "vote", { choice: 1 }).then(() => {}), poll);
+    await inside(robin, "polls", (id) => quicksilver.move("Poll", id, "vote", { choice: 1 }).then(() => {}), poll);
     await open(robin);
     await robin.locator("[data-first-steps]").getByRole("button").first().click();
     await robin.locator("[data-first-steps]").waitFor({ state: "detached" });
@@ -356,11 +357,11 @@ async function cut(dir) {
   });
   graph.push(`${scenes.map((_, n) => `[c${n}]`).join("")}concat=n=${scenes.length},tpad=stop_mode=clone:stop_duration=1.2,split[a][b]`,
     "[a]palettegen=max_colors=256:stats_mode=full[p]", "[b][p]paletteuse=dither=none:diff_mode=rectangle");
-  const said = spawnSync(ffmpeg, ["-v", "error", "-y", ...inputs, "-filter_complex", graph.join(";"), join(dir, "molten-highlights.gif")], { encoding: "utf8" });
+  const said = spawnSync(ffmpeg, ["-v", "error", "-y", ...inputs, "-filter_complex", graph.join(";"), join(dir, "quicksilver-highlights.gif")], { encoding: "utf8" });
   if (said.status !== 0) throw new Error(`ffmpeg: ${said.error?.message ?? said.stderr}`);
 }
 
-const again = process.argv[2] === "cut", dir = resolve(process.argv[again ? 3 : 2] ?? "molten-highlights");
+const again = process.argv[2] === "cut", dir = resolve(process.argv[again ? 3 : 2] ?? "quicksilver-highlights");
 if (!again) {
   const it = await film(dir);
   try {

@@ -3,7 +3,7 @@
 // The list of forges is one activity, and the server that is open is another, since a webview keeps one store for all
 // its life and each server has a store of its own. One server is open at a time: going to another closes it, and it is
 // there at once from what is kept when somebody comes back.
-package dev.jacobhayes.molten
+package software.quicksilver
 
 import android.app.Activity
 import android.content.ContentValues
@@ -23,7 +23,7 @@ import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import java.io.OutputStream
 
-abstract class MoltenActivity : TauriActivity() {
+abstract class QuicksilverActivity : TauriActivity() {
   /** Android's own way back, which each of the two has an answer of its own to. */
   override val handleBackNavigation = false
   protected var view: WebView? = null
@@ -113,7 +113,7 @@ abstract class MoltenActivity : TauriActivity() {
 }
 
 /** The list of forges. */
-class MainActivity : MoltenActivity() {
+class MainActivity : QuicksilverActivity() {
   companion object { var here: MainActivity? = null }
 
   override fun onCreate(savedInstanceState: Bundle?) {
@@ -132,7 +132,7 @@ class MainActivity : MoltenActivity() {
 }
 
 /** A server's own screens. */
-class ServerActivity : MoltenActivity() {
+class ServerActivity : QuicksilverActivity() {
   companion object { var here: ServerActivity? = null }
 
   override fun onCreate(savedInstanceState: Bundle?) {

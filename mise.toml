@@ -1,35 +1,35 @@
-# The kernel (node, gateway and MCP connector) is temper-blood, built from the `molten` branch of a fork.
+# The kernel (node, gateway and MCP connector) is temper-blood, built from the `quicksilver` branch of a fork.
 # It is written for Blood 0.0.25, so that is the toolchain this repo pins.
 [tools]
 blood = "0.0.25"
 node = "26"
 
-# Whoever runs an install uses `bin/molten`, which needs none of this file but the versions above. These tasks are
-# for working on Molten, and say what they have in common with it by calling it.
+# Whoever runs an install uses `bin/quicksilver`, which needs none of this file but the versions above. These tasks are
+# for working on Quicksilver, and say what they have in common with it by calling it.
 [tasks.setup]
 description = "What this checkout needs before it can start: the packages and the kernel, if either is behind"
-run = "node bin/molten setup"
+run = "node bin/quicksilver setup"
 
 [tasks.kernel]
-description = "Build the kernel at the commit in scripts/kernel.commit into .molten/kernel/"
-run = "node bin/molten kernel build"
+description = "Build the kernel at the commit in scripts/kernel.commit into .quicksilver/kernel/"
+run = "node bin/quicksilver kernel build"
 
 [tasks.kernel-bump]
-description = "Move scripts/kernel.commit to the head of the fork's `molten` branch and build it (commit the file once the checks pass)"
-run = "node bin/molten kernel bump"
+description = "Move scripts/kernel.commit to the head of the fork's `quicksilver` branch and build it (commit the file once the checks pass)"
+run = "node bin/quicksilver kernel bump"
 
 [tasks.dev]
-description = "Run Molten on 127.0.0.1, with data under .molten/data"
+description = "Run Quicksilver on 127.0.0.1, with data under .quicksilver/data"
 depends = ["setup"]
-run = "node bin/molten serve"
+run = "node bin/quicksilver serve"
 
 [tasks.owner-link]
-description = "`molten owner-link`"
-run = "node bin/molten owner-link"
+description = "`quicksilver owner-link`"
+run = "node bin/quicksilver owner-link"
 
 [tasks.token]
-description = "`molten token`"
-run = "node bin/molten token"
+description = "`quicksilver token`"
+run = "node bin/quicksilver token"
 
 [tasks.test]
 description = "What each part does and refuses, against a real node: scripts/check.mjs"
@@ -52,28 +52,28 @@ depends = ["setup"]
 run = "node scripts/check.mjs gate"
 
 [tasks.film]
-description = "The highlights clip of the README, filmed with a real agent, into .molten/film/. Takes an agent program that is signed in, which MOLTEN_FILM_PROGRAM names, and about ten minutes"
+description = "The highlights clip of the README, filmed with a real agent, into .quicksilver/film/. Takes an agent program that is signed in, which QUICKSILVER_FILM_PROGRAM names, and about ten minutes"
 depends = ["setup"]
 tools = { "conda:ffmpeg" = "9.1.0" }
-run = "node e2e/highlights.mjs .molten/film"
+run = "node e2e/highlights.mjs .quicksilver/film"
 
 [tasks.binary]
-description = "The `molten` binary for this machine, into .molten/bin/molten"
+description = "The `quicksilver` binary for this machine, into .quicksilver/bin/quicksilver"
 depends = ["setup"]
 run = "node release/build.mjs"
 
 [tasks.release]
-description = "What a release has for the systems this machine builds for, into .molten/release/. `-- --version 0.1.0` says which, and only `-- --publish` sends it to GitHub. A tag that is pushed does all of it there"
+description = "What a release has for the systems this machine builds for, into .quicksilver/release/. `-- --version 0.1.0` says which, and only `-- --publish` sends it to GitHub. A tag that is pushed does all of it there"
 depends = ["setup"]
 run = "node release/release.mjs"
 
 [tasks.client]
-description = "The app for a desktop that shows Molten servers, into client/target/release/bundle/. Takes Rust, and on Linux the packages that docs/client.md names"
+description = "The app for a desktop that shows Quicksilver servers, into client/target/release/bundle/. Takes Rust, and on Linux the packages that docs/client.md names"
 dir = "client"
 run = ["npm ci --silent", "npm run icons --silent", "npm run ui --silent", "npm run tauri --silent -- build"]
 
 [tasks.client-try]
-description = "The app used as a person does, on a Mac and an iPhone's simulator, against servers of its own. MOLTEN_MAC names a Mac that ssh reaches"
+description = "The app used as a person does, on a Mac and an iPhone's simulator, against servers of its own. QUICKSILVER_MAC names a Mac that ssh reaches"
 depends = ["setup"]
 run = "node e2e/client.mjs"
 

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>Machines</title>
-<link rel="stylesheet" href="/apps/molten/ui/page.css">
+<link rel="stylesheet" href="/apps/quicksilver/ui/page.css">
 <style>
   body { background: transparent; padding: var(--space-2) var(--space-3) var(--space-3); }
   .rows { margin-top: var(--space-1); }
@@ -25,12 +25,12 @@
 <p class="error" id="error" role="alert" hidden></p>
 <ul class="rows" id="waiting"></ul>
 <p class="quiet" id="more" hidden></p>
-<script src="/apps/molten/ui/bridge.js"></script>
+<script src="/apps/quicksilver/ui/bridge.js"></script>
 <script>
 (async () => {
   const $ = (id) => document.getElementById(id);
   const h = (tag, props = {}, ...kids) => { const el = Object.assign(document.createElement(tag), props); el.append(...kids.filter(Boolean)); return el; };
-  const me = await molten.ready;
+  const me = await quicksilver.ready;
   const mayAnswer = me.viewer.role !== "viewer";
   const nameOf = (id) => (id === me.viewer.id ? "Your" : `${me.people[id]?.name ?? "Somebody"}'s`);
   /**
@@ -66,14 +66,14 @@
   const answer = (id, move, input) => {
     if (Date.now() - moved < 700) return;
     $("error").hidden = true;
-    return molten.move("Job", id, move, input).catch(async (error) => {
+    return quicksilver.move("Job", id, move, input).catch(async (error) => {
       if (error?.code === "not_given") return;
       // Somebody else answered it in the same moment. That is no error of this person's.
       for (let i = 0; i < 10 && jobs.find((j) => j.id === id)?.fields.status === "Waiting"; i++) await new Promise((r) => setTimeout(r, 150));
       if (jobs.find((j) => j.id === id)?.fields.status !== "Waiting") return;
       $("error").textContent = error?.why ?? error?.message ?? "That did not work.";
       $("error").hidden = false;
-      molten.resize(document.body.offsetHeight);
+      quicksilver.resize(document.body.offsetHeight);
     });
   };
   function draw() {
@@ -126,11 +126,11 @@
     if (rows.length !== $("waiting").children.length || rows.some((li, i) => $("waiting").children[i] !== li)) $("waiting").replaceChildren(...rows);
     $("more").hidden = waiting.length <= 3;
     $("more").textContent = `and ${waiting.length - 3} more`;
-    molten.resize(document.body.offsetHeight);
+    quicksilver.resize(document.body.offsetHeight);
   }
-  molten.watch("Host", (rows) => { hosts = rows; read = true; draw(); });
+  quicksilver.watch("Host", (rows) => { hosts = rows; read = true; draw(); });
   setInterval(draw, 30_000);
-  molten.watch("Job", (rows) => { jobs = rows; draw(); });
+  quicksilver.watch("Job", (rows) => { jobs = rows; draw(); });
 })();
 </script>
 </body>

@@ -1,9 +1,9 @@
 # Webhooks: how a sender is checked
 
 A service outside calls an app at a hook that the app declares (`@temper.ingress`). A module checks each request before
-anything reads it, and the hook names that module as its `verifier`. Molten itself knows no service's way of signing. The
-ones it comes with are modules like any other, written against the same interface, so a forge that needs another adds it
-and is as well off.
+anything reads it, and the hook names that module as its `verifier`. Quicksilver itself knows no service's way of
+signing. The ones it comes with are modules like any other, written against the same interface, so a forge that needs
+another adds it and is as well off.
 
 | `verifier` | Who signs so |
 | --- | --- |
@@ -17,8 +17,8 @@ They are the automaton [`system/webhooks`](../system/webhooks/webhooks.blood), w
 ## Adding a service
 
 1. Write the module. [`slack.blood`](../system/webhooks/examples/slack.blood) and
-   [`discord.blood`](../system/webhooks/examples/discord.blood) are two whole ones. It is one function of the request, the
-   hook's keys and its `params`:
+   [`discord.blood`](../system/webhooks/examples/discord.blood) are two whole ones. It is one function of the request,
+   the hook's keys and its `params`:
 
    ```blood
    namespace module
@@ -49,7 +49,7 @@ They are the automaton [`system/webhooks`](../system/webhooks/webhooks.blood), w
    the `modules` of `construct_app`. `temper-blood build-modules signatures.blood` builds each `@<name>.wasm` that a source
    names from the `<name>.blood` beside it, and takes Blood, a clang and a wasm-ld. Another language does as well: the module
    exports what the head of `wasm_runner.mjs` says, and gets the request as JSON. On a server that has Blood on its `PATH`
-   (or in `MOLTEN_BLOOD`) the source can be sent as it is, as `slack.blood`, with `source_hash: "@slack.blood"`.
+   (or in `QUICKSILVER_BLOOD`) the source can be sent as it is, as `slack.blood`, with `source_hash: "@slack.blood"`.
 
-A module sees the keys of the hooks that name it, so whoever may change an app like `signatures` is trusted with them. It
-has no files, no network and no clock, and it is ended after ten seconds.
+A module sees the keys of the hooks that name it, so whoever may change an app like `signatures` is trusted with them.
+It has no files, no network and no clock, and it is ended after ten seconds.

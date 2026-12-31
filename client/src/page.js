@@ -1,6 +1,6 @@
 // What the client adds to a server's page, in the page itself and in no frame inside it: a way to the list of forges,
-// and a way for the shell to say which it has. The page can call nothing of the client's. These go to addresses that the
-// client's navigation handler takes.
+// and a way for the shell to say which it has. The page can call nothing of the client's. These go to addresses that
+// the client's navigation handler takes.
 (() => {
   if (window !== window.top || location.protocol === "tauri:" || location.hostname === "tauri.localhost") return;
   // Something in front of the server that asks who this is has no forges to say, and may still be left.
@@ -9,21 +9,21 @@
   let button = null;
   let said = "";
   const files = new Map();
-  const servers = () => { location.href = "molten://servers?{{key}}"; };
+  const servers = () => { location.href = "qs://servers?{{key}}"; };
   // A server is shown from what is kept here of it before it has proved that it is who it was. Until then its page asks
   // nobody anything, if it knows to wait for this. The client says when, to every page it loads (`frame.rs`).
   let waits = false;
-  const sure = "{{early}}" ? new Promise((done) => addEventListener("molten-sure", done, { once: true })) : Promise.resolve();
-  if (isOwn) Object.defineProperty(window, "moltenApp", { value: Object.freeze({
+  const sure = "{{early}}" ? new Promise((done) => addEventListener("quicksilver-sure", done, { once: true })) : Promise.resolve();
+  if (isOwn) Object.defineProperty(window, "quicksilverApp", { value: Object.freeze({
     version: "{{version}}",
     servers,
     get sure() { waits = true; return sure; },
     /** Follow a link out of the app, or into another server that it has. */
-    open: (url) => { location.href = `molten://out?{{key}}#${btoa(String.fromCharCode(...new TextEncoder().encode(url)))}`; },
+    open: (url) => { location.href = `qs://out?{{key}}#${btoa(String.fromCharCode(...new TextEncoder().encode(url)))}`; },
     /** Have this device's own browser sign the app in here, where somebody is signed in already. */
-    signIn: () => { location.href = "molten://sign-in?{{key}}"; },
+    signIn: () => { location.href = "qs://sign-in?{{key}}"; },
     /** On a phone: read a sign-in code off another screen with the camera, which the client's own screen does. */
-    ...("{{phone}}" && { scan: () => { location.href = "molten://scan?{{key}}"; } }),
+    ...("{{phone}}" && { scan: () => { location.href = "qs://scan?{{key}}"; } }),
     /** For the client: what a file is that is to be saved, a part of it in base64, or (with null) that it is done with. */
     file(id, from, most) {
       const file = files.get(id);
@@ -41,7 +41,7 @@
       const now = JSON.stringify({ forges: Array.from(list, ({ id, title }) => ({ id: String(id), title: String(title) })), at, waits });
       if (now === said) return;
       said = now;
-      location.href = `molten://forges?{{key}}#${btoa(String.fromCharCode(...new TextEncoder().encode(now)))}`;
+      location.href = `qs://forges?{{key}}#${btoa(String.fromCharCode(...new TextEncoder().encode(now)))}`;
     },
   }) });
   // A webview on Android downloads nothing that a page made, so the client fetches it from here.
@@ -52,7 +52,7 @@
     const [id, name] = [String(files.size + Date.now()), link.download || "file"];
     fetch(link.href).then((answer) => answer.arrayBuffer()).then((bytes) => {
       files.set(id, { name, bytes: new Uint8Array(bytes) });
-      location.href = `molten://save?{{key}}#${id}`;
+      location.href = `qs://save?{{key}}#${id}`;
     });
   }, true);
   // A computer has the menu. On a phone, a page that shows no way back (an older server, or something in front of it) gets one.

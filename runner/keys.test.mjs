@@ -1,5 +1,5 @@
-// A provider's key from the browser that seals it to the provider that is asked with it, on a real node and runner, with
-// a stand-in for the provider: who has it on the way, and where it and the requests may go.
+// A provider's key from the browser that seals it to the provider that is asked with it, on a real node and runner,
+// with a stand-in for the provider: who has it on the way, and where it and the requests may go.
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -20,7 +20,7 @@ const code = () => randomBytes(12).toString("hex");
 const list = (...lines) => writeFileSync(join(dir, "outbound-allow"), lines.map((line) => `${line}\n`).join(""));
 
 before(async () => {
-  dir = mkdtempSync(join(tmpdir(), "molten-keys-"));
+  dir = mkdtempSync(join(tmpdir(), "quicksilver-keys-"));
   server = createServer(async (request, response) => {
     let body = "";
     for await (const part of request) body += part;
@@ -30,7 +30,7 @@ before(async () => {
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   at = `http://127.0.0.1:${server.address().port}`;
   list(new URL(at).host);
-  stack = await startStack({ dataDir: dir, port: Number(process.env.MOLTEN_TEST_PORT ?? 18034), harness: join(root, "runner/harness/index.mjs") });
+  stack = await startStack({ dataDir: dir, port: Number(process.env.QUICKSILVER_TEST_PORT ?? 18034), harness: join(root, "runner/harness/index.mjs") });
   keys = keeper({ node: stack.url.node, token: () => readFileSync(join(dir, "runner/own.token"), "utf8").trim() });
   await ask("POST", "Forge('home')/App.found", { title: "Home", name: "Ada" });
 });

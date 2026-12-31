@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>Tasks</title>
-<link rel="stylesheet" href="/apps/molten/ui/page.css">
+<link rel="stylesheet" href="/apps/quicksilver/ui/page.css">
 <style>
   body { background: var(--color-ground); }
   main { width: min(1080px, 100%); margin: 0 auto; padding: var(--space-5) var(--gap); display: grid; gap: var(--space-4); }
@@ -89,7 +89,7 @@
   <div class="board" id="board" data-show="Todo"></div>
   <details id="off" hidden><summary></summary><ul class="rows panel"></ul></details>
 </main>
-<script src="/apps/molten/ui/bridge.js"></script>
+<script src="/apps/quicksilver/ui/bridge.js"></script>
 <script>
 (async () => {
   const $ = (id) => document.getElementById(id);
@@ -107,10 +107,10 @@
     { status: "Done", title: "Done", move: "finish", none: "Nothing is finished yet." },
   ];
 
-  let me = await molten.ready;
+  let me = await quicksilver.ready;
 
   // What this viewer's role lets them do at all. A refusal for any other reason is about one task's state.
-  const asked = await molten.can(["add", "start", "take", "assign", "drop", "plan"].map((move) => ({ record: "Task", move, input: move === "add" ? { title: "x" } : {} })));
+  const asked = await quicksilver.can(["add", "start", "take", "assign", "drop", "plan"].map((move) => ({ record: "Task", move, input: move === "add" ? { title: "x" } : {} })));
   const [mayAdd, mayMove, mayTake, mayAssign, mayDrop, mayPlan] = asked.map((a) => a.allowed || a.code !== "not_allowed");
   $("add").hidden = !mayAdd;
   const mayChange = mayMove || mayTake || mayAssign || mayDrop || mayPlan;
@@ -142,24 +142,24 @@
 
   // ---- What can be done with a task. Each is one move, shown as if it were made until the node answers.
   const place = (row, column) => row.fields.status !== column.status
-    && act(() => molten.move("Task", row.id, column.move, {}, { optimistic: (f) => ({ ...f, status: column.status }) }));
-  const give = (row, move, to) => act(() => molten.move("Task", row.id, move, move === "assign" ? { to } : {}, { optimistic: (f) => ({ ...f, assignee: to }) }));
+    && act(() => quicksilver.move("Task", row.id, column.move, {}, { optimistic: (f) => ({ ...f, status: column.status }) }));
+  const give = (row, move, to) => act(() => quicksilver.move("Task", row.id, move, move === "assign" ? { to } : {}, { optimistic: (f) => ({ ...f, assignee: to }) }));
   const reword = (row, title) => title && title !== row.fields.title
-    && act(() => molten.move("Task", row.id, "reword", { title }, { optimistic: (f) => ({ ...f, title }) }));
+    && act(() => quicksilver.move("Task", row.id, "reword", { title }, { optimistic: (f) => ({ ...f, title }) }));
   const describe = (row, about) => about !== (row.fields.about ?? "")
-    && act(() => molten.move("Task", row.id, "describe", { about }, { optimistic: (f) => ({ ...f, about }) }));
+    && act(() => quicksilver.move("Task", row.id, "describe", { about }, { optimistic: (f) => ({ ...f, about }) }));
   const plan = (row, due) => (due ?? null) !== (row.fields.due ?? null)
-    && act(() => molten.move("Task", row.id, "plan", due ? { due } : {}, { optimistic: (f) => ({ ...f, due }) }));
+    && act(() => quicksilver.move("Task", row.id, "plan", due ? { due } : {}, { optimistic: (f) => ({ ...f, due }) }));
   // A task that is taken off is gone for everyone at once, so the way back is offered for a while.
   let undoing = null;
   const drop = (row) => {
-    act(() => molten.move("Task", row.id, "drop", {}, { optimistic: (f) => ({ ...f, off: true }) }));
+    act(() => quicksilver.move("Task", row.id, "drop", {}, { optimistic: (f) => ({ ...f, off: true }) }));
     clearTimeout(undoing);
     $("undo").firstChild.textContent = `Took "${row.fields.title}" off the board.`;
     $("undo").lastChild.onclick = () => {
       $("undo").hidden = true;
       show(row.fields.status);
-      act(() => molten.move("Task", row.id, "restore", {}, { optimistic: (f) => ({ ...f, off: false }) }));
+      act(() => quicksilver.move("Task", row.id, "restore", {}, { optimistic: (f) => ({ ...f, off: false }) }));
     };
     $("undo").hidden = false;
     undoing = setTimeout(() => { $("undo").hidden = true; }, 20_000);
@@ -173,7 +173,7 @@
     $("limit").hidden = true;
     if (!title) return;
     show("Todo");
-    act(() => molten.move("Task", molten.newId(), "add", due ? { title, due } : { title }, { optimistic: { status: "Todo", title, assignee: null, off: false, due, added_by: me.viewer.id, about: "", created: Date.now() } }));
+    act(() => quicksilver.move("Task", quicksilver.newId(), "add", due ? { title, due } : { title }, { optimistic: { status: "Todo", title, assignee: null, off: false, due, added_by: me.viewer.id, about: "", created: Date.now() } }));
   });
 
   // ---- The board
@@ -331,7 +331,7 @@
       const back = el("button", { type: "button", onclick: () => {
         $("undo").hidden = true;
         show(row.fields.status);
-        act(() => molten.move("Task", row.id, "restore", {}, { optimistic: (f) => ({ ...f, off: false }) }));
+        act(() => quicksilver.move("Task", row.id, "restore", {}, { optimistic: (f) => ({ ...f, off: false }) }));
       } }, "Put back");
       back.setAttribute("aria-label", `Put ${row.fields.title} back`);
       const li = el("li", {}, el("span", { className: "grow" }, row.fields.title), back);
@@ -347,7 +347,7 @@
   }
 
   // The task that the address names is on the board whatever was shown of it: everyone's, and its own column on a phone.
-  const point = molten.pointAt((id, first) => {
+  const point = quicksilver.pointAt((id, first) => {
     const row = first && rows.find((r) => r.id === id && !r.fields.off);
     if (row) {
       show(row.fields.status);
@@ -355,10 +355,10 @@
     }
     return document.querySelector(`[data-id="${CSS.escape(id)}"]`);
   });
-  molten.watch("Task", async (now) => {
+  quicksilver.watch("Task", async (now) => {
     rows = now;
     // Somebody who joined the forge after this page was opened: ask who is here again.
-    if (rows.some((r) => r.fields.assignee && !me.people[r.fields.assignee])) me = await molten.who().catch(() => me);
+    if (rows.some((r) => r.fields.assignee && !me.people[r.fields.assignee])) me = await quicksilver.who().catch(() => me);
     draw();
   });
 })();

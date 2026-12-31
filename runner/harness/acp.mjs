@@ -12,8 +12,8 @@ import { partsOf } from "./files.mjs";
 import { aboutFiles, leftOut, ofAgent, shortly, SORTS } from "./takes.mjs";
 
 const shim = join(dirname(fileURLToPath(import.meta.url)), "mcp-shim.mjs");
-/** The name Molten's tools go by in every agent. */
-export const MCP_NAME = "molten";
+/** The name Quicksilver's tools go by in every agent. */
+export const MCP_NAME = "quicksilver";
 const AUTH_REQUIRED = -32000;
 
 /** Start `command` and talk JSON-RPC with it. `onRequest` answers what the agent asks, `onNotification` hears the rest. */
@@ -147,14 +147,14 @@ function reasonOf(error, profile) {
 }
 
 /**
- * Open a connection and a session as `profile` says. Gives `{ agent, session, init, promptPrefix, cwd, close }`.
- * A profile is `{ command, args, env, mcp, signIn, signedIn(status), allowTool(toolCall), prepare({ system, cwd })
- * -> { env, systemDone, cleanup }, sessionParams({ caps }), kind, takes, opensFiles }`: `takes` is what the connection's
+ * Open a connection and a session as `profile` says. Gives `{ agent, session, init, promptPrefix, cwd, close }`. A
+ * profile is `{ command, args, env, mcp, signIn, signedIn(status), allowTool(toolCall), prepare({ system, cwd }) -> {
+ * env, systemDone, cleanup }, sessionParams({ caps }), kind, takes, opensFiles }`: `takes` is what the connection's
  * owner says of files (`takes.mjs`), and `opensFiles` is true for an agent that has tools of its own to open one with.
  * `agents.mjs` holds them.
  */
 async function open(profile, { system = "", mcpUrl, model, cwd: given, signal, onEvent = () => {}, permit = () => false }) {
-  const cwd = given ?? mkdtempSync(join(tmpdir(), "molten-acp-"));
+  const cwd = given ?? mkdtempSync(join(tmpdir(), "quicksilver-acp-"));
   const made = profile.prepare?.({ system, cwd }) ?? {};
   let agent;
   // A permission request may name a tool call only by its id, so what was said of each call is kept.
@@ -187,7 +187,7 @@ async function open(profile, { system = "", mcpUrl, model, cwd: given, signal, o
         return { outcome: option ? { outcome: "selected", optionId: option.optionId } : { outcome: "cancelled" } };
       },
     });
-    const init = await agent.request("initialize", { protocolVersion: 1, clientCapabilities: {}, clientInfo: { name: "molten", title: "Molten", version: "0" } });
+    const init = await agent.request("initialize", { protocolVersion: 1, clientCapabilities: {}, clientInfo: { name: "quicksilver", title: "Quicksilver", version: "0" } });
     const caps = init.agentCapabilities ?? {};
     const prompts = caps.sessionCapabilities?.systemPrompt;
     const params = { cwd, mcpServers: mcpUrl ? [mcpServer(mcpUrl, profile.mcp !== "stdio" && caps.mcpCapabilities?.http === true)] : [] };

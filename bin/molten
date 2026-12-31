@@ -1,5 +1,0 @@
-#!/usr/bin/env node
-// The command that whoever runs Molten uses. It needs Node and nothing else; `molten help` lists what it does.
-import { main } from "../cli/main.mjs";
-
-process.exitCode = await main(process.argv.slice(2));

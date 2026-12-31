@@ -1,4 +1,4 @@
-// The parts of a screen that the shell in a browser and the list of forges in the Molten app have in common
+// The parts of a screen that the shell in a browser and the list of forges in the Quicksilver app have in common
 // (`client/src/list.js`, docs/client.md). So nothing here knows of a session, of a server, or of whose screen it is on:
 // whoever uses a part says what is in it and what comes of a press.
 import { icon } from "./icons.js";
@@ -17,7 +17,7 @@ export function h(tag, props, ...kids) {
   return el;
 }
 
-/** The bar at the top: `first` (Molten's mark or a title), and what is at its other end. */
+/** The bar at the top: `first` (Quicksilver's mark or a title), and what is at its other end. */
 export const bar = (first, ...kids) => h("header", { class: "bar" }, first, h("span", { class: "grow" }), kids);
 
 /** A card for one thing: what it is, a line on it, what went wrong, and what there is to do. */

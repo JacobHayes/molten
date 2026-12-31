@@ -57,7 +57,7 @@ export function providerOf(connection, secret = connection.secret) {
     headers: { ...sign(secret ?? ""), ...connection.headers },
     model: connection.model,
     maxTurns: connection.maxTurns ?? MAX_TURNS,
-    options: { ...(connection.maxTokens ? { maxTokens: connection.maxTokens } : {}), ...(connection.auth === "openai-chatgpt" ? { namespace: "molten" } : {}) },
+    options: { ...(connection.maxTokens ? { maxTokens: connection.maxTokens } : {}), ...(connection.auth === "openai-chatgpt" ? { namespace: "quicksilver" } : {}) },
   };
 }
 

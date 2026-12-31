@@ -5,7 +5,7 @@
 //
 //   node e2e/attachments.mjs
 //
-// Pictures go to MOLTEN_SHOTS if it is set.
+// Pictures go to QUICKSILVER_SHOTS if it is set.
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { mkdirSync } from "node:fs";
@@ -17,8 +17,8 @@ import { aDocx, aPdf, aPng, aWav, aZip, bodyOf } from "../runner/harness/testing
 import { cases } from "./cases.mjs";
 import { atNode, OWN_AT_NODE } from "../system/address.mjs";
 
-const port = Number(process.env.MOLTEN_E2E_PORT ?? 18050);
-const shots = process.env.MOLTEN_SHOTS;
+const port = Number(process.env.QUICKSILVER_E2E_PORT ?? 18050);
+const shots = process.env.QUICKSILVER_SHOTS;
 if (shots) mkdirSync(shots, { recursive: true });
 
 // ---- The provider: it says ok, or calls `read_file` when it is asked to read a file and has not yet
@@ -38,10 +38,10 @@ const provider = createServer(async (request, response) => {
   response.writeHead(200, { "Content-Type": "text/event-stream" });
   response.end(`data: ${JSON.stringify({ choices: [{ index: 0, delta, finish_reason: delta.content ? "stop" : "tool_calls" }] })}\n\ndata: [DONE]\n\n`);
 });
-await new Promise((done) => provider.listen(Number(process.env.MOLTEN_E2E_SERVICE_PORT ?? port + 4), "127.0.0.1", done));
+await new Promise((done) => provider.listen(Number(process.env.QUICKSILVER_E2E_SERVICE_PORT ?? port + 4), "127.0.0.1", done));
 const up = await raise({ port, files: true, reaches: ["127.0.0.1"], connected: false, harness: resolve(import.meta.dirname, "../runner/harness/index.mjs") });
 let browser;
-const HOME = `${up.stack.url.gateway}/apps/molten/ui/#/f/home`;
+const HOME = `${up.stack.url.gateway}/apps/quicksilver/ui/#/f/home`;
 const shot = async (page, name) => { if (shots) await page.screenshot({ path: join(shots, `${name}.png`) }); };
 const stage = (page) => page.frameLocator("main.stage > div > iframe");
 const bar = (page) => page.frameLocator("[data-slot-chat] > iframe");
@@ -218,7 +218,7 @@ try {
     await stage(ada).getByRole("button", { name: "Send", exact: true }).click();
     assert.ok(JSON.stringify((await sent("And in here alone?")).messages.at(-1)).includes("The study faces north."), "an agent that does not reach Files has a copy");
     assert.deepEqual((await filesOf("And in here alone?")).map((file) => file.app), [""]);
-    const refused = await stage(ada).locator("body").evaluate((_, unpicked) => molten.files.bytes({ id: unpicked }).then(() => "", (no) => no.code), folderId);
+    const refused = await stage(ada).locator("body").evaluate((_, unpicked) => quicksilver.files.bytes({ id: unpicked }).then(() => "", (no) => no.code), folderId);
     assert.equal(refused, "not_picked", "a page reads no file that nobody picked for it");
   });
 

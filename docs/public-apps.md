@@ -10,8 +10,8 @@ A public app opens for anybody who has its address, without signing in. No app i
 3. **The app's own rules give people who are not signed in something**, with a line that says `permit anonymous`.
 
 With approval, an app waits for one yes. It stays open through its new versions, and asks again only if a version came
-that had nothing for the public any more. Without approval, an app opens as soon as its rules say it is for the public. An
-admin may close one at any time, and it then stays closed until an admin opens it. Putting an app away closes it too.
+that had nothing for the public any more. Without approval, an app opens as soon as its rules say it is for the public.
+An admin may close one at any time, and it then stays closed until an admin opens it. Putting an app away closes it too.
 No agent can change any of this.
 
 So whoever may change an open app decides what the public can do in it. An admin who wants a look at that first keeps
@@ -33,7 +33,7 @@ shows them who wrote each record. [`e2e/fixtures/guestbook`](../e2e/fixtures/gue
 
 ## What a visitor has
 
-The address is `/apps/molten/ui/public.html#/<forge>/<app>`, with a page and a place after it as in the shell
+The address is `/apps/quicksilver/ui/public.html#/<forge>/<app>`, with a page and a place after it as in the shell
 (`/<page>?at=<place>`). It is the app's page in the same sandboxed frame, with a bar that has the app's name and "Sign in".
 
 - A visitor gets a name that was made up for them, one in each app. The browser keeps it for 30 days after each visit, so what they made is
@@ -53,6 +53,7 @@ who is not signed in, whatever its policy says. The gateway makes no visitor a t
 them, so there is none for a forge or an app that does not exist, and none for a private one. A token from before an
 app was closed is good for nothing from the next request on.
 
-The steward reads from the node which apps have something for `anonymous` and notes it in the forge (`Forge.for_public`).
+The steward reads from the node which apps have something for `anonymous` and notes it in the forge
+(`Forge.for_public`).
 
 Public pages are served from the same address as everything else.

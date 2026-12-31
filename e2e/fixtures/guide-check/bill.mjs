@@ -27,9 +27,9 @@ export default async ({ frame, sleep, all, move, until, app, args }) => {
   }
   const out = { pressed, bill: bill?.fields, asked: asked.map((r) => ({ id: r.id, kind: r.fields.kind, title: r.fields.title, about: r.fields.about, voters: r.fields.voters, status: r.fields.status })) };
   if (asked.length === 0 || !bill) return out;
-  process.env.MOLTEN_AS = "p-bo";
+  process.env.QUICKSILVER_AS = "p-bo";
   const answered = await move("Request", asked.at(-1).id, "answer", { choice: asked.at(-1).fields.choices[0] }, "requests");
-  delete process.env.MOLTEN_AS;
+  delete process.env.QUICKSILVER_AS;
   out.answered = { http: answered.http, status: answered.fields?.status, why: answered.message };
   await sleep(4000);
   out.told = (await all("requests", "Request")).find((r) => r.id === asked.at(-1).id).fields;

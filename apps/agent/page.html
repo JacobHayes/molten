@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>Agent</title>
-<link rel="stylesheet" href="/apps/molten/ui/page.css">
+<link rel="stylesheet" href="/apps/quicksilver/ui/page.css">
 <!--
   The Agent app's one page. The shell shows it twice: as the app's own page, with every chat, and in the
   chat slot at the foot of each screen of the forge (`kind` is "chat" there), as one box and the answer above it.
@@ -315,8 +315,8 @@
   <p class="error" id="bar-error" role="alert" hidden></p>
 </div>
 
-<script src="/apps/molten/ui/bridge.js"></script>
-<script src="/apps/molten/ui/chat-box.js"></script>
+<script src="/apps/quicksilver/ui/bridge.js"></script>
+<script src="/apps/quicksilver/ui/chat-box.js"></script>
 <script>
 "use strict";
 const $ = (id) => document.getElementById(id);
@@ -339,12 +339,12 @@ function el(tag, props, ...kids) {
 // diagram, the diagram library). It gets the theme from here, and says back how tall its content is. That number
 // is all that is read of what it says.
 const Sealed = (() => {
-  const base = new URL("/apps/molten/ui/", document.baseURI).href;
+  const base = new URL("/apps/quicksilver/ui/", document.baseURI).href;
   // Nothing in such a frame may take it to an address, which would carry off what is in the address. What is drawn
   // here is no address, so this page may forbid them all.
   document.head.append(el("meta", { "http-equiv": "Content-Security-Policy", content: "frame-src 'none'" }));
   const frames = new Set();
-  const themeNow = () => ({ vars: molten.theme?.vars ?? {}, mode: molten.theme?.mode ?? "system" });
+  const themeNow = () => ({ vars: quicksilver.theme?.vars ?? {}, mode: quicksilver.theme?.mode ?? "system" });
   const cssOf = ({ vars, mode }) => `:root:root{${Object.entries(vars).filter(([name, value]) => /^--[a-z0-9-]+$/.test(name) && !/[;{}<>]/.test(String(value))).map(([name, value]) => `${name}:${value}`).join(";")};color-scheme:${mode === "system" ? "light dark" : mode === "dark" ? "dark" : "light"}}`;
 
   addEventListener("message", (event) => {
@@ -355,7 +355,7 @@ const Sealed = (() => {
       if (frame.contentWindow === event.source) frame.style.height = `${Math.max(24, Math.min(Math.ceil(m.height), 1600))}px`;
     }
   });
-  molten.onTheme?.(() => {
+  quicksilver.onTheme?.(() => {
     for (const frame of frames) frame.contentWindow?.postMessage({ sealed: 1, css: cssOf(themeNow()) }, "*");
   });
 
@@ -571,7 +571,7 @@ const Rich = (() => {
 
   /**
    * Another app of the forge, by name: its page, live, with a way to open it. This page leaves the room and the
-   * shell shows the other app's page over it (`molten.embed`), so nothing of that app passes through here. What a
+   * shell shows the other app's page over it (`quicksilver.embed`), so nothing of that app passes through here. What a
    * model wrote says which app and page, and no more. If the shell does not show it, it is a card that goes there.
    */
   function reference(block) {
@@ -585,9 +585,9 @@ const Rich = (() => {
     // An app is called by its title alone, as the shell calls it.
     const name = el("span", { class: "name" }, Rich.titleOf(app));
     const said = el("span", { class: "quiet" });
-    const open = el("button", { onclick: () => molten.navigate({ app, page: named }).catch((error) => { said.textContent = error?.why ?? "It could not be opened."; said.className = "error"; }) }, "Open");
+    const open = el("button", { onclick: () => quicksilver.navigate({ app, page: named }).catch((error) => { said.textContent = error?.why ?? "It could not be opened."; said.className = "error"; }) }, "Open");
     const card = () => el("div", { class: "panel ref", "data-rich": "widget", "data-app": app }, el("span", { class: "grow" }, name, said), open);
-    if (typeof molten.embed !== "function") return card();
+    if (typeof quicksilver.embed !== "function") return card();
     const room = el("div", { class: "room" });
     const expand = el("button", { class: "plain", type: "button", "data-expand": true, "aria-expanded": "false", onclick: () => { const tall = holder.toggleAttribute("data-tall"); expand.textContent = tall ? "Smaller" : "Larger"; expand.setAttribute("aria-expanded", String(tall)); } }, "Larger");
     const holder = el("div", { class: "live", "data-rich": "widget", "data-app": app, "data-live": "opening" }, el("div", { class: "live-head" }, name, said, expand, open), room);
@@ -599,7 +599,7 @@ const Rich = (() => {
       clearTimeout(again);
       if (stop || !near || !holder.isConnected) return;
       // A shell that does not know `main` yet shows the app's widget where it has one, as it always did.
-      stop = molten.embed(named === undefined && whole ? { app, main: true } : { app, page: named }, room, {
+      stop = quicksilver.embed(named === undefined && whole ? { app, main: true } : { app, page: named }, room, {
         onOpen: ({ kind }) => { holder.dataset.live = kind === "page" ? "page" : "widget"; if (kind === "page") room.style.height = ""; },
         // A widget says how tall it is. A page is given its room here, and scrolls in it.
         onHeight: (height) => { if (holder.dataset.live !== "page") room.style.height = `${height}px`; },
@@ -641,13 +641,13 @@ const Rich = (() => {
         el("thead", null, el("tr", null, block.head.map((cell, c) => el("th", { style: block.align[c] && `text-align:${block.align[c]}` }, inline(cell))))),
         el("tbody", null, block.rows.map((row) => el("tr", null, block.head.map((_, c) => el("td", { style: block.align[c] && `text-align:${block.align[c]}` }, inline(row[c] ?? ""))))))));
       case "code": {
-        const rich = ["mermaid", "svg", "html", "molten-widget"].includes(block.lang);
+        const rich = ["mermaid", "svg", "html", "quicksilver-widget"].includes(block.lang);
         if (!rich) return code(block);
         // While it is still being written there is nothing whole to draw.
         if (!block.closed && !final) return code(block, "being written…");
         if (block.bare && !block.closed) return el("p", null, block.text);
         if (block.lang === "svg") return drawing(block);
-        if (block.lang === "molten-widget") return reference(block);
+        if (block.lang === "quicksilver-widget") return reference(block);
         return el("div", { class: "block", "data-rich": block.lang }, block.lang === "mermaid" ? Sealed.mermaid(block.text) : Sealed.html(block.text));
       }
       default: return el("p", null, inline(block.text));
@@ -678,7 +678,7 @@ const Rich = (() => {
 
 // ---- What both the page and the bar know: the chats, their runs, and how to write
 (async () => {
-  let me = await molten.ready;
+  let me = await quicksilver.ready;
   const inBar = me.kind === "chat";
   document.body.dataset.kind = inBar ? "chat" : "page";
   const nameOf = (id) => (id === me.viewer.id ? "You" : me.people[id]?.name ?? "Somebody");
@@ -687,16 +687,16 @@ const Rich = (() => {
   const appTitle = (app) => me.apps?.find((one) => one.name === app)?.title || worded(app);
   Rich.titleOf = appTitle;
   let appsKey = JSON.stringify(me.apps?.map((one) => [one.name, one.title]) ?? []);
-  molten.onPeople?.((now) => { me = now; appsKey = JSON.stringify(me.apps?.map((one) => [one.name, one.title]) ?? []); redraw(); });
+  quicksilver.onPeople?.((now) => { me = now; appsKey = JSON.stringify(me.apps?.map((one) => [one.name, one.title]) ?? []); redraw(); });
 
-  /** What the model is told about where its answer is shown, after what Molten tells every agent. */
+  /** What the model is told about where its answer is shown, after what Quicksilver tells every agent. */
   const BRIEF = [
     "Your answer is shown in the Agent app, which draws Markdown: headings, lists, tables, links, code. Plain sentences are still best when they are enough.",
     "Besides Markdown, a fenced block of one of these kinds is drawn in place:",
     "- ```mermaid: a Mermaid diagram.",
     "- ```svg: one <svg> element with a viewBox, shown as a picture on white paper in every theme. Give it colours of its own that read on white. Scripts and outside files in it do nothing.",
-    "- ```html: a small piece of live HTML with its own styles and scripts, in a sealed frame. It reaches no network and no app's records, so put what it shows into it. It has the forge's theme: the classes of /apps/molten/ui/page.css and names such as var(--color-text), var(--color-surface), var(--space-3). Write no colour of your own.",
-    "- ```molten-widget: one line naming an app of this forge, shown live in your answer with a button, Open, that brings the person to it. `app` alone is the app itself: its own page, at a size it can be used at, with a button to make it larger. Use that when the person asks to see or use an app, and to show one you built or changed, instead of describing it. `app/` with the slash is the app's widget, a glance that often does less than the app: use it for a quick look, and say only what can be done in what is shown. `app/name` is a page or widget that was given a name. Once per app is enough.",
+    "- ```html: a small piece of live HTML with its own styles and scripts, in a sealed frame. It reaches no network and no app's records, so put what it shows into it. It has the forge's theme: the classes of /apps/quicksilver/ui/page.css and names such as var(--color-text), var(--color-surface), var(--space-3). Write no colour of your own.",
+    "- ```quicksilver-widget: one line naming an app of this forge, shown live in your answer with a button, Open, that brings the person to it. `app` alone is the app itself: its own page, at a size it can be used at, with a button to make it larger. Use that when the person asks to see or use an app, and to show one you built or changed, instead of describing it. `app/` with the slash is the app's widget, a glance that often does less than the app: use it for a quick look, and say only what can be done in what is shown. `app/name` is a page or widget that was given a name. Once per app is enough.",
     "Pictures by address are not fetched; use svg.",
   ].join("\n");
 
@@ -704,9 +704,9 @@ const Rich = (() => {
   // has not heard of, and when the list of people is put up to pick from.
   let asked = 0;
   async function lookAtPeople() {
-    if (!molten.who || Date.now() - asked < 2000) return;
+    if (!quicksilver.who || Date.now() - asked < 2000) return;
     asked = Date.now();
-    const now = await molten.who().catch(() => null);
+    const now = await quicksilver.who().catch(() => null);
     if (!now || JSON.stringify(now.people) === JSON.stringify(me.people)) return;
     me = now;
     redraw();
@@ -732,32 +732,32 @@ const Rich = (() => {
   const lastOf = (chat) => Math.max(chat.fields.created ?? 0, ...runsOf(chat).map((run) => run.fields.created ?? 0));
   const recent = () => [...chats].sort((a, b) => lastOf(b) - lastOf(a));
 
-  // ---- What Molten itself knows of each chat
+  // ---- What Quicksilver itself knows of each chat
   //
   // A chat of this app lists who reads it and who its users are, for this page and for each of those people. What the
-  // runner goes by is Molten's own chat of the same id (docs/model-runs.md): who it shows the runs to, who it lets
+  // runner goes by is Quicksilver's own chat of the same id (docs/model-runs.md): who it shows the runs to, who it lets
   // write, and that its owner pays. Whoever changes the one says it to the other at once (`tell`, and closing).
   // Besides, the owner's page says the lists of the first to the second whenever the two have differed for a moment, so
   // a change that only half happened is put right the next time the owner has the app open. The app's is what counts,
   // and it is always changed first, so every page of the owner's moves the other the same way.
-  const kept = new Map(); // id -> row, of Molten's own chats that the viewer keeps or was let into
+  const kept = new Map(); // id -> row, of Quicksilver's own chats that the viewer keeps or was let into
   let keptLoaded = false;
   const telling = new Set(); // chats whose sharing is being changed from here just now
   const lists = (fields, readers) => JSON.stringify([[...(fields[readers] ?? [])].sort(), [...(fields.users ?? [])].sort()]);
   const keep = (row) => { if (row?.fields) kept.set(row.id, row); };
-  const canReopen = typeof molten.agent.chat.reopen === "function";
+  const canReopen = typeof quicksilver.agent.chat.reopen === "function";
   async function openKept(id) {
-    if (!kept.has(id)) keep(await molten.agent.chat.open(id));
+    if (!kept.has(id)) keep(await quicksilver.agent.chat.open(id));
   }
-  /** What Molten has yet to be told of a chat, or null. */
+  /** What Quicksilver has yet to be told of a chat, or null. */
   function owed(chat) {
     const its = kept.get(chat.id);
     const open = chat.fields.status === "Open";
-    // One that did not come to be opened at Molten gets it now.
+    // One that did not come to be opened at Quicksilver gets it now.
     if (!its) return open ? "open" : null;
     const itsOpen = its.fields.status === "Open";
     if (!open) return itsOpen ? "close" : null;
-    // One that was reopened is reopened at Molten, where the shell has a way to.
+    // One that was reopened is reopened at Quicksilver, where the shell has a way to.
     if (!itsOpen) return canReopen ? "reopen" : null;
     return lists(chat.fields, "shared_with") === lists(its.fields, "readers") ? null : "share";
   }
@@ -774,14 +774,14 @@ const Rich = (() => {
         const want = settling(chat);
         if (!want) continue;
         const said = want === "open" ? openKept(chat.id)
-          : want === "close" ? molten.agent.chat.close(chat.id).then(keep)
-          : want === "reopen" ? molten.agent.chat.reopen(chat.id).then(keep)
-          : molten.agent.chat.share(chat.id, { readers: [...(chat.fields.shared_with ?? [])], users: [...(chat.fields.users ?? [])] }).then(keep);
+          : want === "close" ? quicksilver.agent.chat.close(chat.id).then(keep)
+          : want === "reopen" ? quicksilver.agent.chat.reopen(chat.id).then(keep)
+          : quicksilver.agent.chat.share(chat.id, { readers: [...(chat.fields.shared_with ?? [])], users: [...(chat.fields.users ?? [])] }).then(keep);
         said.then(tellKept, () => {});
       }
     }, 1500);
   }
-  molten.agent.chat.watch((rows) => {
+  quicksilver.agent.chat.watch((rows) => {
     kept.clear();
     for (const row of rows) kept.set(row.id, row);
     keptLoaded = true;
@@ -804,7 +804,7 @@ const Rich = (() => {
   async function stillThere() {
     const theirs = watched.filter((row) => !row.pending && row.fields.owner !== me.viewer.id && lost.get(row.id) !== row.position);
     if (theirs.length === 0 || document.hidden) return;
-    const listed = await molten.list("Chat", { top: 1000 }).catch(() => null);
+    const listed = await quicksilver.list("Chat", { top: 1000 }).catch(() => null);
     if (!listed || listed.length >= 1000) return;
     const there = new Set(listed.filter((row) => row.fields).map((row) => row.id));
     const gone = theirs.filter((row) => !there.has(row.id));
@@ -816,12 +816,12 @@ const Rich = (() => {
   // Until both have been read once, the page knows of no chat, which is not the same as there being none.
   const heard = { chats: null, runs: null };
   const loaded = Promise.all([new Promise((done) => { heard.chats = done; }), new Promise((done) => { heard.runs = done; })]);
-  molten.watch("Chat", (rows) => {
+  quicksilver.watch("Chat", (rows) => {
     watched = rows;
     taken();
     heard.chats();
   });
-  molten.agent.watch(null, (rows) => {
+  quicksilver.agent.watch(null, (rows) => {
     runs = rows;
     redraw();
     heard.runs();
@@ -832,17 +832,17 @@ const Rich = (() => {
   const broken = () => status.connected === true && status.checked?.ok === false;
   const usable = () => !!status.connected && !broken();
   async function readStatus() {
-    status = await molten.agent.status().catch(() => status);
+    status = await quicksilver.agent.status().catch(() => status);
     redraw();
   }
   await readStatus();
   // The shell says so the moment a connection is made, lent, picked or taken away.
-  molten.agent.onStatus((now) => { status = now; redraw(); });
+  quicksilver.agent.onStatus((now) => { status = now; redraw(); });
   addEventListener("focus", () => { readStatus(); stillThere(); });
 
   // In a chat that somebody else keeps, they pay for every run, and whether they have a provider is
   // theirs to know. What the shell says of each such chat is kept here.
-  const paying = new Map(); // chat id -> { connected, payer, ... } as `molten.agent.status(id)` said
+  const paying = new Map(); // chat id -> { connected, payer, ... } as `quicksilver.agent.status(id)` said
   /** Who pays for a run in this chat, as far as the viewer is told, or null before that is known. */
   function payOf(chat) {
     if (!chat || mine(chat)) return status;
@@ -851,7 +851,7 @@ const Rich = (() => {
       const { id, fields: { owner } } = chat;
       const again = () => setTimeout(() => { if (paying.get(id) === null) { paying.delete(id); redraw(); } }, 1500);
       // An answer that names anybody but the owner was given before the shell could read the chat. It is asked again.
-      molten.agent.status(id).then((said) => { if (said?.payer !== owner) return again(); paying.set(id, said); redraw(); }, again);
+      quicksilver.agent.status(id).then((said) => { if (said?.payer !== owner) return again(); paying.set(id, said); redraw(); }, again);
     }
     return paying.get(chat.id);
   }
@@ -880,17 +880,17 @@ const Rich = (() => {
     let id = chat?.id;
     const title = titleOf(text);
     if (!chat) {
-      // Molten's own chat has the same id and comes first: a run in a thread that is no chat would be a private one
+      // Quicksilver's own chat has the same id and comes first: a run in a thread that is no chat would be a private one
       // that could never be shared.
-      id = molten.newId();
+      id = quicksilver.newId();
       await openKept(id);
-      await molten.move("Chat", id, "open", { title }, { optimistic: { status: "Open", owner: me.viewer.id, title, shared_with: [], users: [], created: Date.now() } });
+      await quicksilver.move("Chat", id, "open", { title }, { optimistic: { status: "Open", owner: me.viewer.id, title, shared_with: [], users: [], created: Date.now() } });
       onOpened?.(id);
     } else if (mine(chat)) {
       await openKept(id).catch(() => {});
-      if (!chat.fields.title) molten.move("Chat", id, "rename", { title }).catch(() => {});
+      if (!chat.fields.title) quicksilver.move("Chat", id, "rename", { title }).catch(() => {});
     }
-    const run = await molten.agent.run({ text, thread: id, shared: !!chat && !mine(chat), wide, files, connection, brief: whole !== null ? whole.replace(CLOCK, clock()) : [BRIEF, clock(), brief].filter(Boolean).join("\n\n") });
+    const run = await quicksilver.agent.run({ text, thread: id, shared: !!chat && !mine(chat), wide, files, connection, brief: whole !== null ? whole.replace(CLOCK, clock()) : [BRIEF, clock(), brief].filter(Boolean).join("\n\n") });
     // The watch says it too, a moment later. Until then the page shows what was written.
     if (run?.fields && !runs.some((r) => r.id === run.id)) runs = [...runs, run];
     readStatus();
@@ -898,14 +898,14 @@ const Rich = (() => {
   }
 
   const say = (where, error) => { where.textContent = error?.why ?? error?.message ?? "That did not work."; where.hidden = false; };
-  const goToSettings = () => molten.navigate({ settings: true }).catch(() => {});
+  const goToSettings = () => quicksilver.navigate({ settings: true }).catch(() => {});
 
   // ---- Files that go with a question
   //
   // They are sent the moment they are picked, pasted or dropped, so that sending waits for little. Each is kept once,
-  // by Molten's own automaton, and the run names it (`fields.files`).
-  const LIMITS = molten.agent.fileLimits ?? { most: 0, together: 0 };
-  const canAttach = typeof molten.agent.attach === "function";
+  // by Quicksilver's own automaton, and the run names it (`fields.files`).
+  const LIMITS = quicksilver.agent.fileLimits ?? { most: 0, together: 0 };
+  const canAttach = typeof quicksilver.agent.attach === "function";
   const sized = (n) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : n >= 1024 ? `${Math.round(n / 1024)} kB` : `${n} B`);
   const isPicture = (file) => /^image\//.test(file.kind ?? file.type ?? "");
 
@@ -941,10 +941,10 @@ const Rich = (() => {
       box.focus();
     }
     /** What was attached and is not sent goes. A file that the forge keeps stays where it is. */
-    const letGo = (given) => { if (given && !given.app) molten.agent.detach(given.id).catch(() => {}); };
+    const letGo = (given) => { if (given && !given.app) quicksilver.agent.detach(given.id).catch(() => {}); };
     function send(one) {
       Object.assign(one, { state: "going", why: "", far: 0 });
-      one.sending = Promise.resolve(one.file ?? molten.files.bytes(one.from)).then((file) => molten.agent.attach(file, { name: one.name, onProgress: (sent, of) => { one.far = of > 0 ? sent / of : 0; if (held.includes(one)) drawTray(); } })).then((given) => {
+      one.sending = Promise.resolve(one.file ?? quicksilver.files.bytes(one.from)).then((file) => quicksilver.agent.attach(file, { name: one.name, onProgress: (sent, of) => { one.far = of > 0 ? sent / of : 0; if (held.includes(one)) drawTray(); } })).then((given) => {
         Object.assign(one, { state: "there", given });
         if (!held.includes(one)) letGo(given);
       }, (no) => {
@@ -967,13 +967,13 @@ const Rich = (() => {
       button.hidden = false;
       button.onclick = () => picker.click();
       picker.onchange = () => { add([...picker.files]); picker.value = ""; box.focus(); };
-      const offered = (now = me) => { choose.hidden = typeof molten.files?.pick !== "function" || !now.apps?.some((one) => one.name === "files"); };
+      const offered = (now = me) => { choose.hidden = typeof quicksilver.files?.pick !== "function" || !now.apps?.some((one) => one.name === "files"); };
       offered();
-      molten.onPeople?.(offered);
+      quicksilver.onPeople?.(offered);
       choose.onclick = async () => {
         error.hidden = true;
         if (held.length >= LIMITS.most) return complain(`Up to ${LIMITS.most} files go with one question.`);
-        const files = await molten.files.pick({ most: LIMITS.most - held.length }).catch((no) => { complain(no?.why ?? "The files could not be shown."); return []; });
+        const files = await quicksilver.files.pick({ most: LIMITS.most - held.length }).catch((no) => { complain(no?.why ?? "The files could not be shown."); return []; });
         for (const from of files) if (!held.some((one) => one.from?.id === from.id)) held.push({ from, name: from.name, size: from.size, state: "there", given: from });
         drawTray();
         box.focus();
@@ -985,7 +985,7 @@ const Rich = (() => {
         event.preventDefault();
         add(files);
       });
-      molten.onDrop?.((items) => add(items.map((item) => item.file)), { onOver: (over) => document.body.toggleAttribute("data-over", over) });
+      quicksilver.onDrop?.((items) => add(items.map((item) => item.file)), { onOver: (over) => document.body.toggleAttribute("data-over", over) });
     }
     return {
       any: () => held.length > 0,
@@ -1014,7 +1014,7 @@ const Rich = (() => {
   const fetched = new Map(); // attachment id -> Promise<Blob>
   function bytesOf(file) {
     if (!fetched.has(file.id)) {
-      const coming = molten.agent.file(file);
+      const coming = quicksilver.agent.file(file);
       fetched.set(file.id, coming);
       coming.catch(() => fetched.delete(file.id));
     }
@@ -1045,8 +1045,8 @@ const Rich = (() => {
   }
   /** Show a file: one of an app's in that app, and one that was attached over this page. The bar has no room and goes to the chat. */
   function openFile(file, thread) {
-    if (file.app) return void molten.navigate({ app: file.app, at: file.thing === "File" ? `file:${file.id}` : file.id }).catch(() => {});
-    if (inBar) return void molten.navigate({ app: me.app, page: undefined, at: thread }).catch(() => {});
+    if (file.app) return void quicksilver.navigate({ app: file.app, at: file.thing === "File" ? `file:${file.id}` : file.id }).catch(() => {});
+    if (inBar) return void quicksilver.navigate({ app: me.app, page: undefined, at: thread }).catch(() => {});
     const view = $("viewer");
     const inside = $("viewer-inside");
     const save = $("viewer-save");
@@ -1062,7 +1062,7 @@ const Rich = (() => {
       const drawn = await drawFile(file, blob, address);
       if (view.showing !== showing) return;
       save.disabled = false;
-      save.onclick = () => molten.save({ name: file.name, data: blob }).catch(() => {});
+      save.onclick = () => quicksilver.save({ name: file.name, data: blob }).catch(() => {});
       inside.replaceChildren(drawn);
     }).catch((error) => { if (view.showing === showing) inside.replaceChildren(el("p", { class: "error", role: "alert" }, error?.why ?? "It could not be opened.")); });
   }
@@ -1094,7 +1094,7 @@ const Rich = (() => {
   const ALONE = { find_app: "Looked at the forge's apps", search: "Searched the forge's apps", construction_manual: "Read how apps are built", whoami: "Checked who it works for" };
   // What it only read is, like what it said on its way, there while it works and behind "How it got there" after.
   const READS = new Set(["inspect_app", "find_app", "search", "construction_manual", "whoami", "app_history", "read_file"]);
-  /** Whether a step is what Molten itself says of a file that did not go to the model as it is, which stays in sight. */
+  /** Whether a step is what Quicksilver itself says of a file that did not go to the model as it is, which stays in sight. */
   const isNote = (step) => step.tool === "" && step.outcome !== "ok";
   /** Why a step did not go through, as one sentence: what the node said, without the body it came in. */
   function reason(said) {
@@ -1163,9 +1163,9 @@ const Rich = (() => {
     // Its user, and whoever keeps the chat, may stop a run that is going, where the shell has a way to.
     const halt = el("button", { type: "button", "data-stop": true, onclick: () => {
       halt.disabled = true;
-      molten.agent.stop(node.run.id).catch((error) => { failed.textContent = error?.why ?? "It could not be stopped."; failed.hidden = false; }).finally(() => { halt.disabled = false; });
+      quicksilver.agent.stop(node.run.id).catch((error) => { failed.textContent = error?.why ?? "It could not be stopped."; failed.hidden = false; }).finally(() => { halt.disabled = false; });
     } });
-    const copy = el("button", { type: "button", onclick: () => molten.copy(node.run.fields.reply ?? "").then(() => { copy.textContent = "Copied"; setTimeout(() => { copy.textContent = "Copy"; }, 1500); }, () => {}) }, "Copy");
+    const copy = el("button", { type: "button", onclick: () => quicksilver.copy(node.run.fields.reply ?? "").then(() => { copy.textContent = "Copied"; setTimeout(() => { copy.textContent = "Copy"; }, 1500); }, () => {}) }, "Copy");
     const who = el("span", { class: "who" });
     const at = el("span", { class: "at" });
     const node = el("article", { class: "turn", "data-run": run.id, "data-own": isOwn(run) }, el("div", { class: "wrote" }, el("span", { class: "by" }, who, at), el("div", { class: "text" }, run.fields.text), run.fields.files?.length > 0 && el("ul", { class: "files", "aria-label": "Files that came with this" }, run.fields.files.map((file) => chip(file, run.fields.thread)))), answer);
@@ -1175,7 +1175,7 @@ const Rich = (() => {
     // and only a length that a run can have.
     let took = null;
     const tookOf = (f) => {
-      // A run says when it ended, where the forge's Molten keeps that.
+      // A run says when it ended, where the forge's Quicksilver keeps that.
       if (f.ended > 0 && f.created && f.ended >= f.created) return lasted(f.ended - f.created);
       const ms = (f.updated ?? 0) - (f.created ?? 0);
       return f.status === "Done" && !(f.readers?.length) && ms > 0 && ms < 20 * 60_000 ? lasted(ms) : "";
@@ -1194,7 +1194,7 @@ const Rich = (() => {
       const chat = chats.find((s) => s.id === f.thread);
       const mayRetry = f.status === "Failed" && f.user === me.viewer.id && !!chat && mayWrite(chat) && !runs.some((r) => r.fields.thread === f.thread && (r.fields.created ?? 0) > (f.created ?? 0));
       // A run that waits its turn is its user's to take back. Whoever keeps the chat stops it once it runs.
-      const mayStop = going(now) && typeof molten.agent.stop === "function" && (f.user === me.viewer.id || (mine(chat) && f.status === "Running"));
+      const mayStop = going(now) && typeof quicksilver.agent.stop === "function" && (f.user === me.viewer.id || (mine(chat) && f.status === "Running"));
       // The run of this chat that it waits behind, as the runner says, while it has not been taken up.
       const behind = f.status === "Queued" && f.behind ? f.behind : "";
       const ahead = behind ? runs.find((r) => r.id === behind) : null;
@@ -1237,7 +1237,7 @@ const Rich = (() => {
       rest.hidden = !(failedNow && long);
       afterwards.hidden = retry.hidden && instead.hidden && fix.hidden && rest.hidden;
       const used = f.tokens_in || f.tokens_out ? `${tokens(f.tokens_in ?? 0)} in · ${tokens(f.tokens_out ?? 0)} out` : "";
-      meta.replaceChildren(...[f.model && el("span", { "data-model": f.model }, f.model), used && el("span", { "data-tokens": true }, used), clock, mayStop && halt, f.status === "Done" && reply !== "" && typeof molten.copy === "function" && copy].filter(Boolean));
+      meta.replaceChildren(...[f.model && el("span", { "data-model": f.model }, f.model), used && el("span", { "data-tokens": true }, used), clock, mayStop && halt, f.status === "Done" && reply !== "" && typeof quicksilver.copy === "function" && copy].filter(Boolean));
       node.tick();
     };
     node.update(run);
@@ -1274,7 +1274,7 @@ const Rich = (() => {
     let screenNow = ""; // "settings", "manage", "home" or "", where the shell says
     let place = null; // the screen the person is on, to know when they go to another
     // Somebody who put the line about no model away has nothing here until there is a model: not in this tab.
-    const left = (await molten.kept().catch(() => null)) ?? {};
+    const left = (await quicksilver.kept().catch(() => null)) ?? {};
     let hushed = left.hushed === true;
     let nothing = false;
     // The chat that the box goes on in, once something was sent from here, as it was left. It is named over the box for as
@@ -1286,7 +1286,7 @@ const Rich = (() => {
     const held = (of = talk) => chats.find((s) => s.id === of.id && mine(s)) ?? null;
     let sending = null; // the one whose message waits for its files, with its words still in the box
     let open = false;
-    const size = () => molten.resize(away || nothing ? 0 : Math.ceil(document.documentElement.getBoundingClientRect().height));
+    const size = () => quicksilver.resize(away || nothing ? 0 : Math.ceil(document.documentElement.getBoundingClientRect().height));
     /** Which of the forge's own screens the person has open, for the model. */
     const ownScreen = (at) => ({
       settings: "The person is on the forge's Settings screen, which has their model connections and how agents from outside connect, and is not about any one app.",
@@ -1295,7 +1295,7 @@ const Rich = (() => {
     })[at?.screen] ?? "The person is on the forge's home screen, which lists its apps and their widgets.";
     const placeOf = (at) => (at ? `${at.screen ?? ""}|${at.app ?? ""}|${at.page ?? ""}` : null);
     async function look() {
-      const at = await molten.looking().catch(() => null);
+      const at = await quicksilver.looking().catch(() => null);
       const here = placeOf(at);
       const now = !!at && at.app === me.app;
       const screen = typeof at?.screen === "string" ? at.screen : "";
@@ -1310,7 +1310,7 @@ const Rich = (() => {
       draw();
       size();
     }
-    const remember = () => molten.keep({ hushed, chat: talk.id }).catch(() => {});
+    const remember = () => quicksilver.keep({ hushed, chat: talk.id }).catch(() => {});
     sentAgain = () => { following = true; draw(); };
     // The answer is followed to its end while it is written, and read from its start once it is there. Somebody
     // who scrolls it themselves is left where they are.
@@ -1318,8 +1318,8 @@ const Rich = (() => {
     const form = $("bar-form");
     chatBox(form.text);
     const body = $("shown-body");
-    $("bar-open").onclick = () => molten.navigate({ app: me.app, page: undefined }).catch(() => {});
-    $("shown-open").onclick = () => molten.navigate({ app: me.app, page: undefined, at: talk.id ?? "" }).catch(() => {});
+    $("bar-open").onclick = () => quicksilver.navigate({ app: me.app, page: undefined }).catch(() => {});
+    $("shown-open").onclick = () => quicksilver.navigate({ app: me.app, page: undefined, at: talk.id ?? "" }).catch(() => {});
     /** The box alone again. What was said is still in its chat, in the app. */
     const begin = () => {
       // Words that wait for their files were sent already, to the chat before. What is written from here on is not theirs.
@@ -1398,7 +1398,7 @@ const Rich = (() => {
     // The shell hands over the start of a question ("Let's build an app that"), to finish here, in a chat of its own. With no model yet the
     // line that says so is what answers, and the words wait in the box for one. What somebody
     // was writing already is not written over.
-    molten.agent.onBegin((text) => {
+    quicksilver.agent.onBegin((text) => {
       begin();
       if (!form.text.value.trim()) form.text.value = String(text ?? "").slice(0, 2000);
       if (!usable()) { hushed = false; remember(); draw(); $("bar-connect").focus(); return; }
@@ -1425,7 +1425,7 @@ const Rich = (() => {
         }
         if (to === talk) form.text.value = "";
         // Where the person is when they write is what "this" and "here" mean to them.
-        const at = await molten.looking().catch(() => null);
+        const at = await quicksilver.looking().catch(() => null);
         // Sending is not going elsewhere: the answer stays open where it was sent from.
         if (at) place = placeOf(at);
         const where = at?.app ? `The person is looking at the app \`${at.app}\`${at.page ? `, its page \`${at.page}\`` : ""}${at.at ? `, at \`${at.at.replace(/[`\s]+/g, " ")}\`${/^file:/.test(at.at) ? `, which is a file: read_file has it as \`${at.app}/File/${at.at.slice(5).replace(/[^A-Za-z0-9_.~-]/g, "")}\`` : ", which is most often a record's id"}` : ""}. "This" and "here" mean that app unless they say otherwise.` : ownScreen(at);
@@ -1462,7 +1462,7 @@ const Rich = (() => {
   // The chat the address names: the one that was open before a reload, or that the bar sent here. It is
   // opened once it is among the ones the viewer has.
   let sought = typeof me.at === "string" && me.at ? me.at : null;
-  const place = (id) => molten.setAt?.(id ?? "", { replace: true })?.catch(() => {});
+  const place = (id) => quicksilver.setAt?.(id ?? "", { replace: true })?.catch(() => {});
   let sheetOpen = false;
   let renaming = false;
   let wideSet = false;
@@ -1583,7 +1583,7 @@ const Rich = (() => {
   const atEnd = new ResizeObserver(() => { const s = $("scroll"); if (s.scrollHeight - s.scrollTop - s.clientHeight < 200) s.scrollTop = s.scrollHeight; });
   for (const one of ["turns", "scroll"]) atEnd.observe($(one));
 
-  // A change of who is in a chat goes to the app's record, which may refuse it, and then to Molten's own, which
+  // A change of who is in a chat goes to the app's record, which may refuse it, and then to Quicksilver's own, which
   // is what has the runner show the runs to those people, take them from view, and let them write.
   async function tell(id) {
     if (telling.has(id)) return;
@@ -1592,9 +1592,9 @@ const Rich = (() => {
       for (let sent = null; wanted.has(id) && wanted.get(id) !== sent;) {
         sent = wanted.get(id);
         const { people, users } = sent;
-        await molten.move("Chat", id, "share", { people, users }, { optimistic: (f) => ({ ...f, shared_with: people, users }) });
+        await quicksilver.move("Chat", id, "share", { people, users }, { optimistic: (f) => ({ ...f, shared_with: people, users }) });
         await openKept(id).catch(() => {});
-        keep(await molten.agent.chat.share(id, { readers: people, users }));
+        keep(await quicksilver.agent.chat.share(id, { readers: people, users }));
       }
     } catch (error) {
       say($("sheet-error"), error);
@@ -1625,7 +1625,7 @@ const Rich = (() => {
   }
 
   $("new").onclick = () => { pick(null); };
-  molten.onAt?.((at) => { if (at && at !== current) { sought = at; draw(); $("scroll").scrollTop = $("scroll").scrollHeight; } });
+  quicksilver.onAt?.((at) => { if (at && at !== current) { sought = at; draw(); $("scroll").scrollTop = $("scroll").scrollHeight; } });
   $("show-side").onclick = () => $("app").toggleAttribute("data-side");
   $("hide-side").onclick = () => $("app").removeAttribute("data-side");
   $("people").onclick = () => { sheetOpen = !sheetOpen; closing = false; draw(); if (sheetOpen) lookAtPeople(); };
@@ -1648,7 +1648,7 @@ const Rich = (() => {
     const now = chat();
     renaming = false;
     draw();
-    if (now && title) molten.move("Chat", now.id, "rename", { title }, { optimistic: (f) => ({ ...f, title }) }).catch((error) => say($("error"), error));
+    if (now && title) quicksilver.move("Chat", now.id, "rename", { title }, { optimistic: (f) => ({ ...f, title }) }).catch((error) => say($("error"), error));
   });
   $("close").onclick = (event) => { event.stopPropagation(); closing = true; draw(); $("close-no").focus(); };
   $("close-no").onclick = (event) => { event.stopPropagation(); closing = false; draw(); };
@@ -1662,9 +1662,9 @@ const Rich = (() => {
     picked = false;
     place(null);
     $("turns").replaceChildren();
-    // Molten's own closes after it, which takes its runs from everybody else's view.
-    molten.move("Chat", now.id, "close", {}, { optimistic: (f) => ({ ...f, status: "Closed" }) })
-      .then(() => molten.agent.chat.close(now.id).then(keep, tellKept), (error) => say($("error"), error));
+    // Quicksilver's own closes after it, which takes its runs from everybody else's view.
+    quicksilver.move("Chat", now.id, "close", {}, { optimistic: (f) => ({ ...f, status: "Closed" }) })
+      .then(() => quicksilver.agent.chat.close(now.id).then(keep, tellKept), (error) => say($("error"), error));
   };
 
   // A closed chat is its owner's to take up again: theirs alone, until they share it anew.
@@ -1673,8 +1673,8 @@ const Rich = (() => {
     if (!now || !mine(now) || isOpen(now)) return;
     $("error").hidden = true;
     $("reopen").disabled = true;
-    molten.move("Chat", now.id, "reopen", {}, { optimistic: (f) => ({ ...f, status: "Open", shared_with: [], users: [] }) })
-      .then(() => molten.agent.chat.reopen(now.id).then(keep, tellKept), (error) => say($("error"), error))
+    quicksilver.move("Chat", now.id, "reopen", {}, { optimistic: (f) => ({ ...f, status: "Open", shared_with: [], users: [] }) })
+      .then(() => quicksilver.agent.chat.reopen(now.id).then(keep, tellKept), (error) => say($("error"), error))
       .finally(() => { $("reopen").disabled = false; draw(); if (matchMedia("(pointer: fine)").matches) box.focus(); });
   };
 

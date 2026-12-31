@@ -1,7 +1,7 @@
 // Saying what is wrong or missing, from wherever one notices it (docs/feedback.md): the button on every bar, the box
 // it opens over the screen, and the list of what was said. The box is the shell's own and lies over an app's page, so
 // it works when the page does not. What goes with the words is where the person was and what they saw it on, as the
-// shell knows it by itself. A page can open the box (`molten.feedback.open`) and say what it is about, and learns
+// shell knows it by itself. A page can open the box (`quicksilver.feedback.open`) and say what it is about, and learns
 // nothing of what is written.
 
 import { icon } from "./icons.js";
@@ -26,7 +26,7 @@ export function feedback(ui) {
   let gone = null; // the timer of the line that says it was sent
 
   // What was written and not sent is kept in this browser, under the id it will be sent as.
-  const kept = () => `molten.feedback.${me()}`;
+  const kept = () => `quicksilver.feedback.${me()}`;
   const draft = () => { try { return JSON.parse(localStorage.getItem(kept())) ?? {}; } catch { return {}; } };
   const keep = (now) => { try { if (now) localStorage.setItem(kept(), JSON.stringify(now)); else localStorage.removeItem(kept()); } catch { /* it is only lost with the box */ } };
 
@@ -124,7 +124,7 @@ export function feedback(ui) {
         sent(forge);
       } catch (error) {
         tried = true;
-        wrong.textContent = `${error?.code === "offline" ? "There is no connection to Molten just now." : ui.words(error)} What you wrote is kept.`;
+        wrong.textContent = `${error?.code === "offline" ? "There is no connection to Quicksilver just now." : ui.words(error)} What you wrote is kept.`;
         wrong.hidden = false;
         send.disabled = false;
       }
@@ -132,7 +132,7 @@ export function feedback(ui) {
       h("header", null, h("h2", null, "Feedback on ", place), h("button", { type: "button", class: "plain", "aria-label": "Close", title: "Close", onclick: shut }, icon("close"))),
       about && h("p", { class: "quiet", "data-feedback-about": true }, about),
       words, chosen, wrong,
-      h("footer", null, h("p", { class: "hint grow" }, forge ? "The admins here and whoever runs this Molten read it, with where you are and what you see it on." : "Whoever runs this Molten reads it, with where you are and what you see it on."), send));
+      h("footer", null, h("p", { class: "hint grow" }, forge ? "The admins here and whoever runs this Quicksilver read it, with where you are and what you see it on." : "Whoever runs this Quicksilver reads it, with where you are and what you see it on."), send));
     box.el = h("div", { class: "feedback-away", "data-feedback-open": true,
       onpointerdown: (event) => { if (event.target === box.el) shut(); },
       onkeydown: (event) => {
@@ -168,13 +168,13 @@ export function feedback(ui) {
   /** What is at a point of the screen, as `{ element, rect, from }`, or null. */
   async function lookAt(x, y) {
     const el = document.elementsFromPoint(x, y).find((one) => !one.closest(OURS));
-    if (el?.tagName !== "IFRAME") return MoltenBridge.pointed(x, y, OURS);
+    if (el?.tagName !== "IFRAME") return QuicksilverBridge.pointed(x, y, OURS);
     const box = el.getBoundingClientRect();
     return inFrame(el, { x: x - box.left - el.clientLeft, y: y - box.top - el.clientTop });
   }
   /** Something that was pointed at, with where it is by now. */
   async function lookAgain(one) {
-    const now = !one.frame ? MoltenBridge.pointedAgain(one.element) : one.frame.isConnected ? await inFrame(one.frame, { again: one.element }) : null;
+    const now = !one.frame ? QuicksilverBridge.pointedAgain(one.element) : one.frame.isConnected ? await inFrame(one.frame, { again: one.element }) : null;
     return { ...one, rect: now?.rect ?? null };
   }
   /** Ask the page in a frame, which the shell cannot see into, about a point of it or something that it said before. */
@@ -183,7 +183,7 @@ export function feedback(ui) {
     const said = await new Promise((done) => {
       questions.set(n, done);
       setTimeout(done, 1000, null);
-      el.contentWindow?.postMessage({ molten: 1, point: { n, ...what } }, "*");
+      el.contentWindow?.postMessage({ quicksilver: 1, point: { n, ...what } }, "*");
     });
     questions.delete(n);
     if (!said) return null;
@@ -220,7 +220,7 @@ export function feedback(ui) {
         if (el?.tagName !== "IFRAME") return;
         const box = el.getBoundingClientRect();
         moved();
-        el.contentWindow?.postMessage({ molten: 1, drag: { x: x - box.left - el.clientLeft, y: y - box.top - el.clientTop, dx, dy } }, "*");
+        el.contentWindow?.postMessage({ quicksilver: 1, drag: { x: x - box.left - el.clientLeft, y: y - box.top - el.clientTop, dx, dy } }, "*");
       };
       // What was pressed is elsewhere on the screen after a scroll, and is looked for again once that rests.
       let resting = 0;
@@ -338,7 +338,7 @@ export function feedback(ui) {
     const may = mayAct(f);
     const to = placeOf(f);
     const place = placed({ ...seen, page_title: seen.page && ui.worded(seen.page) });
-    const by = (n) => (names[n.by] ? `${names[n.by]}${n.agent ? `'s agent${agentCalled(n.agent)}` : ""}` : n.agent.split("@")[0] || (n.by === f.author ? f.name : "Whoever runs this Molten"));
+    const by = (n) => (names[n.by] ? `${names[n.by]}${n.agent ? `'s agent${agentCalled(n.agent)}` : ""}` : n.agent.split("@")[0] || (n.by === f.author ? f.name : "Whoever runs this Quicksilver"));
     const written = (el) => el.closest("li").querySelector("[name=note]").value.trim();
     return h("li", { class: "stack", "data-feedback-id": id, "data-state": f.status, "data-keep": `feedback-${id}` },
       h("p", { class: "words" }, f.text),
@@ -347,7 +347,7 @@ export function feedback(ui) {
       pointedAt(f).length > 0 && h("p", { class: "quiet" }, "Pointing at: ", pointedAt(f).map((one) => h("span", { class: "feedback-chip", "data-feedback-at": true }, inShort(one)))),
       f.notes.length > 0 && h("ul", { class: "notes" }, f.notes.map((n) => h("li", null, h("p", { class: "words" }, n.text), h("p", { class: "quiet" }, `${by(n)}, ${when(n.at)}`)))),
       h("details", { class: "more" }, h("summary", null, "Seen on"),
-        h("p", { class: "quiet" }, [`${seen.device}, ${seen.width} × ${seen.height}`, `${seen.mode} (${seen.theme || "default"})`, seen.at && `at ${seen.at}`, ...pointedAt(f), seen.app && `${seen.app}, page version ${seen.page_version}`, f.molten && `Molten ${f.molten.slice(0, 8)}`, seen.shell && `shell ${seen.shell}`, f.kernel && `kernel ${f.kernel.slice(0, 8)}`, seen.browser].filter(Boolean).join(" · "))),
+        h("p", { class: "quiet" }, [`${seen.device}, ${seen.width} × ${seen.height}`, `${seen.mode} (${seen.theme || "default"})`, seen.at && `at ${seen.at}`, ...pointedAt(f), seen.app && `${seen.app}, page version ${seen.page_version}`, f.quicksilver && `Quicksilver ${f.quicksilver.slice(0, 8)}`, seen.shell && `shell ${seen.shell}`, f.kernel && `kernel ${f.kernel.slice(0, 8)}`, seen.browser].filter(Boolean).join(" · "))),
       (may || f.author === me()) && ui.form(({ note }) => note.trim() && ui.sys.move("Feedback", id, "note", { note: note.trim() }),
         h("div", { class: "row" }, h("input", { name: "note", class: "grow", maxlength: 4000, "aria-label": "A note", placeholder: f.status === "Open" && may ? "What came of it, if you like" : "A note" }),
           h("button", null, "Add note"),

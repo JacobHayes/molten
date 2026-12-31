@@ -4,15 +4,15 @@
 // for the people of its forge alone, and puts it in a frame that is sandboxed without `allow-same-origin`. Such a
 // page has an origin of its own: it cannot read the shell's memory, storage or cookies, cannot reach the gateway
 // with anyone's sign-in, and cannot move the window it sits in. It can load from the internet and send there, as any
-// page can: no policy holds it back. To Molten, all it can do is send messages up. The shell
+// page can: no policy holds it back. To Quicksilver, all it can do is send messages up. The shell
 // answers a message only from a window it made itself, for the app it made that window for, and only with the
 // pass it gave that window's first page when it came in. A page that the frame went on to afterwards has the
 // window but not the pass. A frame that loads a second time is therefore taken away and the app's page is put up
 // afresh, in a new frame with a new pass: Back does that to a frame whose page made a step of its own in the
-// browser's history. The page finds where the person was in `me.at` and `molten.kept()`.
+// browser's history. The page finds where the person was in `me.at` and `quicksilver.kept()`.
 //
 // What the forge looks like goes down to every frame the same way: the names and values of the theme, which the
-// bridge puts on the page, and the bytes of Molten's own fonts, which a frame may not fetch from here itself.
+// bridge puts on the page, and the bytes of Quicksilver's own fonts, which a frame may not fetch from here itself.
 import { BRIDGE, CHAT_BOX, CUT, early } from "./built.js";
 import { bundledFont } from "./theme.js";
 
@@ -23,11 +23,11 @@ let look = null; // what `theme.js` calls a message: { contract, title, mode, va
 function dress(frame) {
   const to = frame.iframe.contentWindow;
   if (!look || !to) return;
-  to.postMessage({ molten: 1, theme: look }, "*");
+  to.postMessage({ quicksilver: 1, theme: look }, "*");
   const sent = (frame.fonts ??= new Set());
   for (const family of look.fonts.filter((f) => !sent.has(f))) {
     sent.add(family);
-    bundledFont(family).then((fonts) => { if (fonts.length > 0) frame.iframe.contentWindow?.postMessage({ molten: 1, fonts }, "*"); });
+    bundledFont(family).then((fonts) => { if (fonts.length > 0) frame.iframe.contentWindow?.postMessage({ quicksilver: 1, fonts }, "*"); });
   }
 }
 
@@ -35,7 +35,7 @@ function dress(frame) {
 // phone's keyboard lies over it unannounced. A page has it as `--visible-height`.
 const seen = globalThis.visualViewport;
 const visibleHeight = () => Math.round(seen ? seen.height * seen.scale : globalThis.innerHeight ?? 0);
-const measure = (frame) => frame.iframe.contentWindow?.postMessage({ molten: 1, visible: visibleHeight() }, "*");
+const measure = (frame) => frame.iframe.contentWindow?.postMessage({ quicksilver: 1, visible: visibleHeight() }, "*");
 seen?.addEventListener("resize", () => { for (const frame of frames) if (frame.entered) measure(frame); });
 
 /** Say what every frame looks like from now on, those that are open included. */
@@ -52,9 +52,9 @@ const pageCss = Promise.resolve(early.styled).then(async () => {
   const [page, rest] = (await answer.text()).split(CUT);
   return answer.ok && rest !== undefined ? page : null;
 }).catch(() => null);
-const CSS_TAG = /<link rel="stylesheet" href="\/apps\/molten\/ui\/page\.css"\s*\/?>/;
-const BRIDGE_TAG = /<script src="\/apps\/molten\/ui\/bridge\.js"><\/script>/;
-const CHAT_BOX_TAG = /<script src="\/apps\/molten\/ui\/chat-box\.js"><\/script>/;
+const CSS_TAG = /<link rel="stylesheet" href="\/apps\/quicksilver\/ui\/page\.css"\s*\/?>/;
+const BRIDGE_TAG = /<script src="\/apps\/quicksilver\/ui\/bridge\.js"><\/script>/;
+const CHAT_BOX_TAG = /<script src="\/apps\/quicksilver\/ui\/chat-box\.js"><\/script>/;
 
 /** A page that says itself what may run in it, or that names them in another way, is left as it is. */
 function whole(html, css) {
@@ -73,7 +73,7 @@ function dressed(html) {
   const scheme = look.mode === "system" ? "light dark" : look.mode;
   const css = `:root:root{${Object.entries(look.vars).map(([name, value]) => `${name}:${value}`).join(";")};color-scheme:${scheme};--visible-height:${visibleHeight()}px}`;
   const at = /<head[^>]*>/i.exec(html);
-  return at ? `${html.slice(0, at.index + at[0].length)}<style data-molten-theme>${css}</style>${html.slice(at.index + at[0].length)}` : html;
+  return at ? `${html.slice(0, at.index + at[0].length)}<style data-quicksilver-theme>${css}</style>${html.slice(at.index + at[0].length)}` : html;
 }
 
 addEventListener("message", async (event) => {
@@ -81,20 +81,20 @@ addEventListener("message", async (event) => {
   let frame = null;
   for (const one of frames) if (one.iframe.contentWindow === event.source) frame = one;
   const m = event.data;
-  if (!m || m.molten !== 1) return;
+  if (!m || m.quicksilver !== 1) return;
   // What a page sends as it is taken away (`pagehide`: a text not saved yet, an answer held for a moment) comes when
   // its window is gone. A move is still made, and there is nobody left to answer.
   if (!frame) return m.op === "move" && leaving.get(m.pass)?.call(m.op, m.args).catch(() => {});
   if (m.enter === true) {
     // A sandboxed frame's origin is opaque, so `*` is the only target there is. The window is the one made here.
-    if (!frame.entered) event.source.postMessage({ molten: 1, pass: frame.pass, tabs: !window.moltenApp }, "*");
+    if (!frame.entered) event.source.postMessage({ quicksilver: 1, pass: frame.pass, tabs: !window.quicksilverApp }, "*");
     frame.entered = true;
     dress(frame);
     measure(frame);
     return;
   }
   if (m.pass !== frame.pass || typeof m.op !== "string") return;
-  const reply = (rest) => event.source.postMessage({ molten: 1, id: m.id, ...rest }, "*");
+  const reply = (rest) => event.source.postMessage({ quicksilver: 1, id: m.id, ...rest }, "*");
   try {
     reply({ ok: true, value: await frame.transport.call(m.op, m.args) });
   } catch (error) {
@@ -116,7 +116,7 @@ export function heightOf(height, mayVanish = false) {
 //
 // A frame takes the drag events over it, and a page in a sandboxed frame cannot read a folder that is dropped on
 // it. So while files are dragged over the window, the shell lays a sheet of nothing over the frame of each page
-// that asked for drops (`molten.onDrop`), takes the drop there itself, reads the folders through, and hands the
+// that asked for drops (`quicksilver.onDrop`), takes the drop there itself, reads the folders through, and hands the
 // page the files with the folders each was in. A drag that comes in over a frame is the frame's to hear, so its
 // bridge says so (`drop.near`). The sheets go when the drag leaves the window or ends.
 
@@ -201,7 +201,7 @@ if (typeof addEventListener === "function") {
   }, true);
   // Leaving the last thing the drag was inside of is leaving the window, or going into a frame that has no sheet.
   addEventListener("dragleave", (event) => { if (withFiles(event) && --over <= 0) setTimeout(() => { if (over <= 0) uncover(); }, 80); }, true);
-  // A file that is dropped beside a page's frame is not opened in place of Molten.
+  // A file that is dropped beside a page's frame is not opened in place of Quicksilver.
   addEventListener("dragover", (event) => { if (drops.size > 0 && withFiles(event) && !event.defaultPrevented && !event.target.closest?.("[data-drop-sheet]")) { event.preventDefault(); event.dataTransfer.dropEffect = "none"; } });
   addEventListener("drop", (event) => { if (drops.size > 0 && withFiles(event)) { if (!event.target.closest?.("[data-drop-sheet]")) event.preventDefault(); setTimeout(uncover); } });
   // No mouse moves while something is dragged, so one that does says the drag is over, however it ended.
@@ -211,7 +211,7 @@ if (typeof addEventListener === "function") {
 // ---- A page of one app shown inside a page of another
 //
 // A page must not pass another app's calls on, or it could act in that app. So the page leaves room and asks the
-// shell (`molten.embed`), and the shell shows the other app's page itself: in a frame of its own, with that app's
+// shell (`quicksilver.embed`), and the shell shows the other app's page itself: in a frame of its own, with that app's
 // own context and pass, exactly as it shows a widget. The frame lies over the room the page left, in a layer that
 // is cut to the box of the page's own frame, so it is never drawn outside that frame or over the shell. The page
 // says where the room is, in its own viewport, whenever that changes, and hears how tall the other page wants to
@@ -237,7 +237,7 @@ function embedsOf(iframe, container, host, find) {
   const open = new Map(); // id -> { box, inner, unmount }
   let layer = null;
   let sized = null;
-  const tell = (id, more) => iframe.contentWindow?.postMessage({ molten: 1, event: { sub: id, ...more } }, "*");
+  const tell = (id, more) => iframe.contentWindow?.postMessage({ quicksilver: 1, event: { sub: id, ...more } }, "*");
   const px = (n) => `${n}px`;
   /** The layer lies exactly over what the page's frame shows. */
   const fit = () => {
@@ -338,14 +338,14 @@ function mountOnce(container, host, ctx, { page, title, onResize, onGone, onLeft
   // A link in a page opens in a tab of its own, which is an ordinary one: the page has no hold on it.
   iframe.setAttribute("sandbox", "allow-scripts allow-forms allow-modals allow-popups allow-popups-to-escape-sandbox");
   iframe.setAttribute("referrerpolicy", "no-referrer");
-  // `molten.copy` puts a text on the clipboard from a press in the page. Nothing lets a page read it.
+  // `quicksilver.copy` puts a text on the clipboard from a press in the page. Nothing lets a page read it.
   iframe.setAttribute("allow", "clipboard-write");
   iframe.title = title;
 
   // A page may have the shell show pages of other apps of its forge inside its own box. One that is shown that way
   // has none of its own.
   const embeds = ctx.embed ? embedsOf(iframe, container, host, ctx.embed) : null;
-  // A page that asks for drops (`molten.onDrop`) is told of them for as long as it listens.
+  // A page that asks for drops (`quicksilver.onDrop`) is told of them for as long as it listens.
   const drop = (say) => {
     const one = { iframe, container, say, sheet: null };
     drops.add(one);
@@ -355,10 +355,10 @@ function mountOnce(container, host, ctx, { page, title, onResize, onGone, onLeft
     };
   };
   const near = () => { if ([...drops].some((one) => one.iframe === iframe)) cover(); };
-  const transport = host.serve({ ...ctx, page, follow: { ...ctx.follow, drop }, extra: { ...ctx.extra, ...embeds?.calls, "drop.near": near, "drop.done": () => uncover(), "go-to": () => { dispatchEvent(new CustomEvent("molten-go-to")); }, switch: () => { dispatchEvent(new CustomEvent("molten-switch")); }, resize: ({ height }) => onResize?.(heightOf(height, mayVanish)) } });
-  transport.onEvent((event) => iframe.contentWindow?.postMessage({ molten: 1, event }, "*"));
+  const transport = host.serve({ ...ctx, page, follow: { ...ctx.follow, drop }, extra: { ...ctx.extra, ...embeds?.calls, "drop.near": near, "drop.done": () => uncover(), "go-to": () => { dispatchEvent(new CustomEvent("quicksilver-go-to")); }, switch: () => { dispatchEvent(new CustomEvent("quicksilver-switch")); }, resize: ({ height }) => onResize?.(heightOf(height, mayVanish)) } });
+  transport.onEvent((event) => iframe.contentWindow?.postMessage({ quicksilver: 1, event }, "*"));
 
-  const frame = { iframe, transport, pass: MoltenBridge.randomId(), entered: false };
+  const frame = { iframe, transport, pass: QuicksilverBridge.randomId(), entered: false };
   let gone = false;
   const unmount = () => {
     gone = true;
@@ -380,7 +380,7 @@ function mountOnce(container, host, ctx, { page, title, onResize, onGone, onLeft
   let loads = 0;
   // A second load means the page went somewhere else, or Back took the frame to where it started. Whatever is in
   // the frame now gets none of the app's records: the app's own page is put up again in a frame of its own.
-  iframe.addEventListener("load", () => { if (++loads > 1 && !gone && !onLeft?.()) say("This page left Molten. Open it again to carry on."); });
+  iframe.addEventListener("load", () => { if (++loads > 1 && !gone && !onLeft?.()) say("This page left Quicksilver. Open it again to carry on."); });
 
   Promise.all([host.page(ctx.forge().id, ctx.app, page), pageCss]).then(([html, css]) => {
     if (gone) return;

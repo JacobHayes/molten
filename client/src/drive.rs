@@ -1,5 +1,5 @@
 //! What a script needs to use the app as a person does and to see what came of it (`e2e/client.mjs`). It is in no build
-//! but one made for that, and listens on this computer alone, at the port that `MOLTEN_DRIVE` says.
+//! but one made for that, and listens on this computer alone, at the port that `QUICKSILVER_DRIVE` says.
 //!
 //! On a Mac this presses: an event is sent to the window as the system would send it, so it is WebKit that finds what
 //! is under it. That needs neither leave to control the computer nor an unlocked screen, which tools from outside do.
@@ -32,7 +32,7 @@ pub fn is_driven() -> bool {
 }
 
 pub fn listen(app: &AppHandle) {
-    let port = std::env::var("MOLTEN_DRIVE").ok().and_then(|port| port.parse::<u16>().ok());
+    let port = std::env::var("QUICKSILVER_DRIVE").ok().and_then(|port| port.parse::<u16>().ok());
     let Some(port) = port.or(cfg!(target_os = "android").then_some(18990)) else { return };
     let listener = TcpListener::bind(("127.0.0.1", port)).expect("the port to be driven from");
     let app = app.clone();

@@ -1,8 +1,8 @@
-// Which Molten a command is about, and the few ways every command has of talking to it.
+// Which Quicksilver a command is about, and the few ways every command has of talking to it.
 //
 // A start writes down where it runs, twice: in `running.json` beside its records, and in this checkout's
-// `.molten/running.json`, which lists every data folder that was started from here. So a command finds the install
-// by itself, and none has to be told the data folder and the port of a Molten that a service runs.
+// `.quicksilver/running.json`, which lists every data folder that was started from here. So a command finds the install
+// by itself, and none has to be told the data folder and the port of a Quicksilver that a service runs.
 //
 // All of this is the same in a released binary (`release/`), where "this checkout" is the folder it unpacked itself
 // into. `release` says that it is one. Its list is this user's, whichever version of the binary wrote it, and its
@@ -17,11 +17,11 @@ import { OWN_AT_NODE, SYSTEM_TENANT } from "../system/address.mjs";
 
 /** The checkout this file is in, whose code every command runs. */
 export const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-export const ISSUER = "molten";
+export const ISSUER = "quicksilver";
 export const AUDIENCE = "records";
 export const DEFAULT_PORT = 18030;
-/** The systemd user unit that `deploy/molten.service` is. */
-export const UNIT = "molten";
+/** The systemd user unit that `deploy/quicksilver.service` is. */
+export const UNIT = "quicksilver";
 /** The programs a kernel build has. */
 export const KERNEL_PROGRAMS = ["temper-blood", "temper-blood-gateway", "unikon-mcp-blood"];
 
@@ -34,42 +34,42 @@ export class Trouble extends Error {}
 export const json = (path) => { try { return JSON.parse(readFileSync(path, "utf8")); } catch { return null; } };
 const text = (path) => { try { return readFileSync(path, "utf8").trim(); } catch { return null; } };
 
-/** What a released binary is: `{ version, molten, kernel, node, platform, server }`. Null in a checkout. */
+/** What a released binary is: `{ version, quicksilver, kernel, node, platform, server }`. Null in a checkout. */
 export const release = json(join(root, "release.json"));
 /** Where a start keeps its records when nobody says. */
-export const defaultData = (at = root) => (json(join(at, "release.json")) ? join(homedir(), ".local/share/molten") : join(at, ".molten/data"));
+export const defaultData = (at = root) => (json(join(at, "release.json")) ? join(homedir(), ".local/share/quicksilver") : join(at, ".quicksilver/data"));
 /** How a person calls this command. */
-export const COMMAND = release ? basename(process.execPath) : "molten";
+export const COMMAND = release ? basename(process.execPath) : "quicksilver";
 
 // ---- What is installed
 
 /** The kernel commit this checkout is meant to run, and the one it was last built at: `{ pinned, built, bin }`. */
 export function kernelOf(at = root) {
   const pinned = text(join(at, "scripts/kernel.commit"));
-  const built = text(join(at, ".molten/kernel/current"));
-  return { pinned, built, bin: built && join(at, ".molten/kernel", built, "bin") };
+  const built = text(join(at, ".quicksilver/kernel/current"));
+  return { pinned, built, bin: built && join(at, ".quicksilver/kernel", built, "bin") };
 }
 
 /** The kernel that was built last: its commit and where its programs are. */
 export function kernel() {
   const { built, bin } = kernelOf();
-  if (!built) throw new Trouble(release ? `this molten (${release.platform}) can attach a machine to a forge, and has no server for this system` : "no kernel is built: run `molten setup`");
+  if (!built) throw new Trouble(release ? `this quicksilver (${release.platform}) can attach a machine to a forge, and has no server for this system` : "no kernel is built: run `quicksilver setup`");
   return { commit: built, bin };
 }
 
 /** The commit of the code in a checkout, with a `+` if files in it were changed. Null where git cannot say. */
-export function moltenCommit(at = root) {
+export function quicksilverCommit(at = root) {
   const released = json(join(at, "release.json"));
-  if (released) return released.molten;
+  if (released) return released.quicksilver;
   const git = (...args) => execFileSync("git", ["-C", at, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
   try { return `${git("rev-parse", "HEAD")}${git("status", "--porcelain", "--untracked-files=no") ? "+" : ""}`; } catch { return null; }
 }
 
 /** What every checkout of this user shares, so that a new one is ready in seconds: packages by lock file, kernels by commit. */
-export const SHARED = process.env.MOLTEN_SHARED ?? join(process.env.XDG_CACHE_HOME ?? join(homedir(), ".cache"), "molten-dev");
+export const SHARED = process.env.QUICKSILVER_SHARED ?? join(process.env.XDG_CACHE_HOME ?? join(homedir(), ".cache"), "quicksilver-dev");
 const lockOf = (at) => { const lock = text(join(at, "package-lock.json")); return lock && createHash("sha256").update(lock).digest("hex"); };
 /** Whether `node_modules` is not what `package-lock.json` says, as far as `installPackages` noted. */
-export const packagesBehind = (at = root) => text(join(at, "node_modules/.molten-lock")) !== lockOf(at);
+export const packagesBehind = (at = root) => text(join(at, "node_modules/.quicksilver-lock")) !== lockOf(at);
 
 /**
  * Have `node_modules` be what `package-lock.json` says: a link to a folder that every checkout with the same lock file
@@ -80,12 +80,12 @@ export function installPackages(install, at = root) {
   const modules = join(at, "node_modules");
   const lock = lockOf(at);
   const kept = join(SHARED, "packages", `${lock.slice(0, 16)}-${process.platform}-${process.arch}`);
-  if (!existsSync(join(kept, "node_modules/.molten-lock"))) {
+  if (!existsSync(join(kept, "node_modules/.quicksilver-lock"))) {
     mkdirSync(join(SHARED, "packages"), { recursive: true });
     const made = mkdtempSync(`${kept}-`);
     for (const name of ["package.json", "package-lock.json"]) cpSync(join(at, name), join(made, name));
     install(made);
-    writeFileSync(join(made, "node_modules/.molten-lock"), `${lock}\n`);
+    writeFileSync(join(made, "node_modules/.quicksilver-lock"), `${lock}\n`);
     execFileSync("chmod", ["-R", "a-w", join(made, "node_modules")]);
     // Another checkout may have come first, and then its folder is as good.
     try { renameSync(made, kept); } catch { execFileSync("chmod", ["-R", "u+w", made]); rmSync(made, { recursive: true }); }
@@ -112,7 +112,7 @@ export const answers = async (url, right = (status) => status === 200, ms = 3000
   try { return right((await fetch(url, { signal: AbortSignal.timeout(ms), redirect: "manual" })).status); } catch { return false; }
 };
 
-const checkoutList = (at) => (json(join(at, "release.json")) ? join(process.env.XDG_STATE_HOME ?? join(homedir(), ".local/state"), "molten/running.json") : join(at, ".molten/running.json"));
+const checkoutList = (at) => (json(join(at, "release.json")) ? join(process.env.XDG_STATE_HOME ?? join(homedir(), ".local/state"), "quicksilver/running.json") : join(at, ".quicksilver/running.json"));
 const put = (path, value) => { writeFileSync(`${path}.new`, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 }); renameSync(`${path}.new`, path); };
 /** What was started from a checkout, last first. */
 function startedFrom(at) {
@@ -123,7 +123,7 @@ function startedFrom(at) {
   return all.map((one) => ({ ...one, ...json(join(one.data, "running.json")) })).filter((one) => existsSync(one.data));
 }
 
-/** Write down where a Molten that just started is. */
+/** Write down where a Quicksilver that just started is. */
 export function noteRunning(record, at = root) {
   put(join(record.data, "running.json"), record);
   mkdirSync(dirname(checkoutList(at)), { recursive: true });
@@ -131,7 +131,7 @@ export function noteRunning(record, at = root) {
   put(checkoutList(at), { installs: [{ data: record.data, port: record.port, url: record.url }, ...others] });
 }
 
-/** The Molten that has a data folder open right now, as its start noted it, or null. Two on one folder would each write over the other. */
+/** The Quicksilver that has a data folder open right now, as its start noted it, or null. Two on one folder would each write over the other. */
 export async function runsOn(data) {
   const one = json(join(resolve(data), "running.json"));
   // Its processes may outlive the start that was killed, and it is the node that has the records open.
@@ -159,7 +159,7 @@ export function unitOfThis(env = process.env, cgroup = text("/proc/self/cgroup")
 /** The environment that finds the user's own systemd from a shell that was not logged in through it. */
 export const userSystemd = () => ({ ...process.env, XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR ?? `/run/user/${process.getuid?.() ?? 0}` });
 
-/** What the service of this user says about its Molten, whether it runs or not. Null if there is no such unit. */
+/** What the service of this user says about its Quicksilver, whether it runs or not. Null if there is no such unit. */
 export function serviceInstall(unit = UNIT) {
   let said;
   try { said = execFileSync("systemctl", ["--user", "show", unit, "-p", "LoadState,FragmentPath,Environment,WorkingDirectory,MainPID"], { env: userSystemd(), encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }); } catch { return null; }
@@ -170,10 +170,10 @@ export function serviceInstall(unit = UNIT) {
   if (relative(homedir(), of.FragmentPath).startsWith("..")) return null;
   const env = Object.fromEntries((of.Environment.match(/"(?:[^"\\]|\\.)*"|\S+/g) ?? []).map((one) => one.replace(/^"|"$/g, "")).map((one) => [one.slice(0, one.indexOf("=")), one.slice(one.indexOf("=") + 1)]));
   const at = of.WorkingDirectory || root;
-  const data = env.MOLTEN_DATA ?? join(at, ".molten/data");
+  const data = env.QUICKSILVER_DATA ?? join(at, ".quicksilver/data");
   if (!existsSync(data)) return null;
   return {
-    data, root: at, port: Number(env.MOLTEN_PORT ?? DEFAULT_PORT), listen: env.MOLTEN_LISTEN, url: env.MOLTEN_URL, mcp: env.MOLTEN_MCP_URL, logs: env.MOLTEN_LOGS,
+    data, root: at, port: Number(env.QUICKSILVER_PORT ?? DEFAULT_PORT), listen: env.QUICKSILVER_LISTEN, url: env.QUICKSILVER_URL, mcp: env.QUICKSILVER_MCP_URL, logs: env.QUICKSILVER_LOGS,
     unit: { name: unit, user: true }, ...(Number(of.MainPID) ? { pid: Number(of.MainPID) } : {}), ...json(join(data, "running.json")),
   };
 }
@@ -182,23 +182,23 @@ const runs = async (one) => (one.pid ? alive(one.pid) : true) && answers(`http:/
 
 /**
  * The install a command is about, with `running` and `from`, which says how it was found. What is named goes first
- * (`--data`, `--port`, then `MOLTEN_DATA`, `MOLTEN_PORT`); then what runs, started from this checkout or by the
- * service; then what ran last. Two that run from one checkout are not guessed between.
+ * (`--data`, `--port`, then `QUICKSILVER_DATA`, `QUICKSILVER_PORT`); then what runs, started from this checkout or by
+ * the service; then what ran last. Two that run from one checkout are not guessed between.
  *
  * `found` says that nobody named it, which a command that acts on it says first (`agreed` in main.mjs). A checkout's
- * own data, in its `.molten`, counts as named by calling the command there.
+ * own data, in its `.quicksilver`, counts as named by calling the command there.
  */
 export async function findInstall({ data, port, env = process.env, at = root, service = serviceInstall } = {}) {
-  data ??= env.MOLTEN_DATA;
-  port ??= env.MOLTEN_PORT;
+  data ??= env.QUICKSILVER_DATA;
+  port ??= env.QUICKSILVER_PORT;
   if (port !== undefined) port = portOf(port);
   const full = async (one, from) => {
     const base = { listen: "127.0.0.1", root: at, ...one, data: resolve(one.data), port: Number(one.port ?? DEFAULT_PORT), from };
-    base.found = !data && (Boolean(json(join(at, "release.json"))) || !`${base.data}/`.startsWith(`${join(at, ".molten")}/`));
+    base.found = !data && (Boolean(json(join(at, "release.json"))) || !`${base.data}/`.startsWith(`${join(at, ".quicksilver")}/`));
     const host = base.listen === "0.0.0.0" ? "127.0.0.1" : base.listen;
     base.at = { gateway: `http://${host}:${base.port}`, node: `http://127.0.0.1:${base.port + 1}`, mcp: `http://${host}:${base.port + 2}`, runner: `http://127.0.0.1:${base.port + 3}` };
     base.running = await runs(base);
-    base.url = (from === "named" ? env.MOLTEN_URL : undefined) ?? base.url ?? base.at.gateway;
+    base.url = (from === "named" ? env.QUICKSILVER_URL : undefined) ?? base.url ?? base.at.gateway;
     return base;
   };
   if (data) {
@@ -210,7 +210,7 @@ export async function findInstall({ data, port, env = process.env, at = root, se
   const own = await Promise.all(startedFrom(at).map((one) => full(one, "checkout")));
   if (port) return own.find((one) => one.port === Number(port)) ?? full({ data: defaultData(at), port }, "named");
   const up = own.filter((one) => one.running);
-  if (up.length > 1) throw new Trouble(`more than one Molten runs from this checkout. Say which with --data:\n${up.map((one) => `  --data ${one.data}   (port ${one.port})`).join("\n")}`);
+  if (up.length > 1) throw new Trouble(`more than one Quicksilver runs from this checkout. Say which with --data:\n${up.map((one) => `  --data ${one.data}   (port ${one.port})`).join("\n")}`);
   if (up.length === 1) return up[0];
   const served = service();
   const other = served && await full(served, "service");
@@ -219,8 +219,9 @@ export async function findInstall({ data, port, env = process.env, at = root, se
 }
 
 /**
- * The address that agents from outside come to. What MOLTEN_MCP_URL says, or else the connector's own port at the
- * name in MOLTEN_URL, where that name leads to this machine by itself: nothing but a proxy can be behind another port.
+ * The address that agents from outside come to. What QUICKSILVER_MCP_URL says, or else the connector's own port at the
+ * name in QUICKSILVER_URL, where that name leads to this machine by itself: nothing but a proxy can be behind another
+ * port.
  */
 export function agentsAt({ port, listen = "127.0.0.1", url, mcp }) {
   if (mcp) return mcp;
@@ -247,7 +248,7 @@ export function mint(key, { subject, tenant = SYSTEM_TENANT, roles = [], agent, 
 /** The key an install signs tokens with, read from its data. */
 export function keyOf(install) {
   const key = text(join(install.data, "gateway.key"));
-  if (!key) throw new Trouble(`no Molten has run on ${install.data}. Start it first (\`molten serve\`), or name its data folder with --data`);
+  if (!key) throw new Trouble(`no Quicksilver has run on ${install.data}. Start it first (\`quicksilver serve\`), or name its data folder with --data`);
   return key;
 }
 
@@ -260,18 +261,18 @@ export async function call(base, token, method, path, body) {
 
 /** The record of who owns an install that runs: `{ status, owners, setup_code }`, with the token it was read with. */
 export async function ownership(install) {
-  const system = mint(keyOf(install), { subject: "molten-setup", roles: ["system"], ttl: 60 });
+  const system = mint(keyOf(install), { subject: "quicksilver-setup", roles: ["system"], ttl: 60 });
   const said = await call(install.at.node, system, "GET", `${OWN_AT_NODE}/Install('main')`).catch(() => null);
-  if (!said) throw new Trouble(`Molten is not running at ${install.at.node}, where ${install.data} was last served. Start it first (\`molten serve\`)`);
-  if (said.status === 401) throw new Trouble(`what runs at ${install.at.node} is not the Molten of ${install.data}. Name the data folder of the one you mean with --data`);
+  if (!said) throw new Trouble(`Quicksilver is not running at ${install.at.node}, where ${install.data} was last served. Start it first (\`quicksilver serve\`)`);
+  if (said.status === 401) throw new Trouble(`what runs at ${install.at.node} is not the Quicksilver of ${install.data}. Name the data folder of the one you mean with --data`);
   if (said.status !== 200) throw new Trouble(`the install was not read: ${said.body?.why ?? said.status}`);
   return { ...said.body.fields, system };
 }
 
 /** The forges of an install that runs: `[{ id, title, names, apps }]`. */
 export async function forgesOf(install) {
-  // Of the roles that Molten's own programs have, it is the runner's that reads titles and names.
-  const runner = mint(keyOf(install), { subject: "molten-setup", roles: ["runner"], ttl: 60 });
+  // Of the roles that Quicksilver's own programs have, it is the runner's that reads titles and names.
+  const runner = mint(keyOf(install), { subject: "quicksilver-setup", roles: ["runner"], ttl: 60 });
   const forges = [];
   for (let page = "?$top=500"; page;) {
     const said = await call(install.at.node, runner, "GET", `${OWN_AT_NODE}/tdata/Forge${page}`);

@@ -1,4 +1,4 @@
-// The ways of signing webhooks, on a real node behind a real gateway: those that come with Molten, and Slack's and
+// The ways of signing webhooks, on a real node behind a real gateway: those that come with Quicksilver, and Slack's and
 // Discord's as a forge adds them. All are modules of the same kind, and an app names the one or the other the same way.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -11,7 +11,7 @@ import { kernel, root } from "../cli/install.mjs";
 import { startStack } from "../scripts/dev.mjs";
 import { atGateway, atNode, atPages, OWN_AT_NODE } from "./address.mjs";
 
-const port = Number(process.env.MOLTEN_TEST_PORT ?? 18034);
+const port = Number(process.env.QUICKSILVER_TEST_PORT ?? 18034);
 const examples = join(root, "system/webhooks/examples");
 const code = () => randomBytes(12).toString("hex");
 const hmac = (key, text, kind = "sha256", as = "hex") => createHmac(kind, key).update(text).digest(as);
@@ -60,8 +60,8 @@ const note = async (app, id) => (await ask(home, "GET", `${atNode("home", app)}/
 const built = (...names) => Object.fromEntries(names.map((name) => [`${name}.wasm`, readFileSync(join(dir, "built", `${name}.wasm`)).toString("base64")]));
 
 before(async () => {
-  dir = mkdtempSync(join(tmpdir(), "molten-webhooks-"));
-  execFileSync(join(kernel().bin, "temper-blood"), ["build-modules", join(examples, "signatures.blood"), "--out", join(dir, "built")], { env: { ...process.env, ...(process.env.MOLTEN_BLOOD ? { BLOOD_BIN: process.env.MOLTEN_BLOOD } : {}) } });
+  dir = mkdtempSync(join(tmpdir(), "quicksilver-webhooks-"));
+  execFileSync(join(kernel().bin, "temper-blood"), ["build-modules", join(examples, "signatures.blood"), "--out", join(dir, "built")], { env: { ...process.env, ...(process.env.QUICKSILVER_BLOOD ? { BLOOD_BIN: process.env.QUICKSILVER_BLOOD } : {}) } });
   stack = await startStack({ dataDir: dir, port, harness: "none", templates: dir, tender: false, steward: false });
   const ada = stack.token({ subject: "p-ada" });
   fine(await ask(ada, "POST", `${OWN_AT_NODE}/Install('main')/App.claim`, { setup_code: new URL(stack.ownerLink).hash.split("=")[1] }));
@@ -73,7 +73,7 @@ after(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-test("what comes with Molten believes who signs as that service does, and nobody else", async () => {
+test("what comes with Quicksilver believes who signs as that service does, and nobody else", async () => {
   const [key, body] = [code(), JSON.stringify({ id: "e1", what: "It came" })];
   const standard = Buffer.from(key);
   const at = now();

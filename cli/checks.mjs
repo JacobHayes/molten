@@ -1,7 +1,7 @@
 // What `status` and `doctor` look at.
 import { accessSync, constants, existsSync, readdirSync, statfsSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { agentsAt, alive, answers, COMMAND, forgesOf, KERNEL_PROGRAMS, kernelOf, leftBehind, moltenCommit, OUTBOUND, ownersOf, ownership, packagesBehind, release, root, runsOn, short } from "./install.mjs";
+import { agentsAt, alive, answers, COMMAND, forgesOf, KERNEL_PROGRAMS, kernelOf, leftBehind, quicksilverCommit, OUTBOUND, ownersOf, ownership, packagesBehind, release, root, runsOn, short } from "./install.mjs";
 import { listed, wrongIn } from "./outbound.mjs";
 import { lastLines, logNames, troubles } from "./logs.mjs";
 
@@ -24,7 +24,7 @@ const size = (path) => {
 };
 export const bytes = (n) => { for (const unit of ["B", "KB", "MB", "GB"]) { if (n < 1000) return `${n < 10 && unit !== "B" ? n.toFixed(1) : Math.round(n)} ${unit}`; n /= 1000; } return `${n.toFixed(1)} TB`; };
 
-/** Everything `molten status` says, as data. */
+/** Everything `quicksilver status` says, as data. */
 export async function status(install) {
   const processes = await Promise.all(PARTS.filter((part) => !install.processes || install.processes[part.name]).map(async (part) => {
     const pid = install.processes?.[part.name] ?? null;
@@ -38,7 +38,7 @@ export async function status(install) {
     running: install.running, from: install.from, data: install.data, checkout: install.root, url: install.url, gateway: install.at.gateway, agents: agentsAt(install),
     unit: install.unit?.name ?? null, started: install.started ?? null, pid: install.pid ?? null, processes,
     // `is` is this very command: a release that is newer than what runs is what a restart would bring.
-    molten: { running: install.commit ?? null, checkout: moltenCommit(install.root), version: install.version ?? null, is: release?.version ?? null },
+    quicksilver: { running: install.commit ?? null, checkout: quicksilverCommit(install.root), version: install.version ?? null, is: release?.version ?? null },
     kernel: { running: install.kernel ?? null, built, pinned }, owners: null, why: null,
   };
   if (install.running) {
@@ -57,19 +57,19 @@ const against = (running, there, what) => (running && there && running !== there
 export function statusLines(said) {
   const line = (name, value) => `${name.padEnd(9)} ${value}`;
   return [
-    line("Molten", said.running ? `runs${said.unit ? `, as the service ${said.unit}` : ""}${said.started ? `, since ${new Date(said.started).toLocaleString()}` : ""}` : "is not running"),
+    line("Quicksilver", said.running ? `runs${said.unit ? `, as the service ${said.unit}` : ""}${said.started ? `, since ${new Date(said.started).toLocaleString()}` : ""}` : "is not running"),
     line("address", said.url),
     line("agents", said.agents),
     line("data", short(said.data)),
-    ...((said.running && said.molten.version) || said.molten.is ? [line("version", `${said.running ? said.molten.version ?? "source" : said.molten.is}${said.molten.is && said.running && said.molten.is !== said.molten.version ? `   (this command is ${said.molten.is})` : ""}`)] : []),
-    line("code", `${short(said.checkout)}   ${against(said.molten.running, said.molten.checkout, "the checkout is at")}`),
+    ...((said.running && said.quicksilver.version) || said.quicksilver.is ? [line("version", `${said.running ? said.quicksilver.version ?? "source" : said.quicksilver.is}${said.quicksilver.is && said.running && said.quicksilver.is !== said.quicksilver.version ? `   (this command is ${said.quicksilver.is})` : ""}`)] : []),
+    line("code", `${short(said.checkout)}   ${against(said.quicksilver.running, said.quicksilver.checkout, "the checkout is at")}`),
     line("kernel", against(said.kernel.running ?? said.kernel.built, said.kernel.pinned, "this code names")),
-    ...(said.running ? [line("owners", !said.owners ? `not read: ${said.why}` : said.owners.length ? said.owners.map(({ id, name }) => `${name ?? "somebody without a name"} (${id})`).join(", ") : "nobody yet: `molten owner-link` prints the link")] : []),
+    ...(said.running ? [line("owners", !said.owners ? `not read: ${said.why}` : said.owners.length ? said.owners.map(({ id, name }) => `${name ?? "somebody without a name"} (${id})`).join(", ") : "nobody yet: `quicksilver owner-link` prints the link")] : []),
     ...(said.running ? ["", ...said.processes.map((p) => `  ${p.name.padEnd(8)} ${String(p.port ?? "").padEnd(6)} ${p.pid ? `pid ${p.pid}`.padEnd(12) : "".padEnd(12)} ${p.answers === null ? "unknown" : p.answers ? p.port ? "answers" : "lives" : "DOES NOT ANSWER"}`)] : []),
   ];
 }
 
-/** Everything `molten doctor` looks at: `{ state: "ok" | "warn" | "fail", what, say, fix? }`, one after another. */
+/** Everything `quicksilver doctor` looks at: `{ state: "ok" | "warn" | "fail", what, say, fix? }`, one after another. */
 export async function doctor(install, { inUse }) {
   const found = [];
   const add = (state, what, say, fix) => found.push({ state, what, say, ...(state === "ok" || !fix ? {} : { fix }) });
@@ -80,30 +80,30 @@ export async function doctor(install, { inUse }) {
     const [major] = process.versions.node.split(".").map(Number);
     check(major >= 24, "node.js", `version ${process.versions.node}`, `version ${process.versions.node} is too old`, "install Node 24 or newer");
     const packages = existsSync(join(root, "node_modules/esbuild")) && existsSync(join(root, "node_modules/mermaid"));
-    if (!packages) add("fail", "packages", "are not installed", "molten setup");
-    else check(!packagesBehind(), "packages", "as package-lock.json has them", "may not be what package-lock.json says: `molten setup` did not install them", "molten setup", "warn");
+    if (!packages) add("fail", "packages", "are not installed", "quicksilver setup");
+    else check(!packagesBehind(), "packages", "as package-lock.json has them", "may not be what package-lock.json says: `quicksilver setup` did not install them", "quicksilver setup", "warn");
   }
 
   const { pinned, built, bin } = kernelOf(existsSync(install.root) ? install.root : root); // a release's own folder may have been cleaned away
   const missing = bin ? KERNEL_PROGRAMS.filter((name) => { try { accessSync(join(bin, name), constants.X_OK); return false; } catch { return true; } }) : KERNEL_PROGRAMS;
-  if (!built) add("fail", "kernel", release ? "this molten has no server for this system. It can be a machine" : "is not built", release ? undefined : "molten kernel build");
-  else if (missing.length) add("fail", "kernel", `${missing.join(", ")} of ${commit(built)} cannot be run`, "molten kernel build");
-  else if (built !== pinned) add("warn", "kernel", `${commit(built)} is built, and this code names ${commit(pinned)}`, "molten kernel build, then start Molten again");
-  else if (install.running && install.kernel && install.kernel !== built) add("warn", "kernel", `${commit(install.kernel)} runs, and ${commit(built)} is built`, "start Molten again");
+  if (!built) add("fail", "kernel", release ? "this quicksilver has no server for this system. It can be a machine" : "is not built", release ? undefined : "quicksilver kernel build");
+  else if (missing.length) add("fail", "kernel", `${missing.join(", ")} of ${commit(built)} cannot be run`, "quicksilver kernel build");
+  else if (built !== pinned) add("warn", "kernel", `${commit(built)} is built, and this code names ${commit(pinned)}`, "quicksilver kernel build, then start Quicksilver again");
+  else if (install.running && install.kernel && install.kernel !== built) add("warn", "kernel", `${commit(install.kernel)} runs, and ${commit(built)} is built`, "start Quicksilver again");
   else add("ok", "kernel", commit(built));
-  if (install.running && install.commit && install.commit !== moltenCommit(install.root)) add("warn", "code", `${commit(install.commit)} runs, and the checkout is at ${commit(moltenCommit(install.root))}`, "start Molten again to run what is there");
+  if (install.running && install.commit && install.commit !== quicksilverCommit(install.root)) add("warn", "code", `${commit(install.commit)} runs, and the checkout is at ${commit(quicksilverCommit(install.root))}`, "start Quicksilver again to run what is there");
 
-  if (!existsSync(install.data)) add("warn", "data", `${short(install.data)} is not there yet`, "molten serve makes it");
+  if (!existsSync(install.data)) add("warn", "data", `${short(install.data)} is not there yet`, "quicksilver serve makes it");
   else {
     let writable = true;
     try { for (const dir of [install.data, join(install.data, "sql")]) if (existsSync(dir)) accessSync(dir, constants.R_OK | constants.W_OK | constants.X_OK); } catch { writable = false; }
-    check(writable, "data", `${short(install.data)}, ${bytes(size(join(install.data, "sql")))} of records${existsSync(join(install.data, "logs")) ? `, ${bytes(size(join(install.data, "logs")))} of logs` : ""}`, `${short(install.data)} cannot be written by this user`, `run this as the user Molten runs as, or give that user the folder`);
+    check(writable, "data", `${short(install.data)}, ${bytes(size(join(install.data, "sql")))} of records${existsSync(join(install.data, "logs")) ? `, ${bytes(size(join(install.data, "logs")))} of logs` : ""}`, `${short(install.data)} cannot be written by this user`, `run this as the user Quicksilver runs as, or give that user the folder`);
     const open = ["gateway.key", "vault.key"].filter((name) => { const at = statSync(join(install.data, name), { throwIfNoEntry: false }); return at && at.mode & 0o077; });
     if (open.length) add("warn", "keys", `others on this machine can read ${open.join(", ")}`, `chmod 600 ${open.map((name) => join(install.data, name)).join(" ")}`);
     if (built && !missing.length) {
       const wrong = wrongIn(install.data);
       const more = listed(install.data).length;
-      check(!wrong, "outbound", more ? `apps reach the public internet and ${more} listed address${more === 1 ? "" : "es"}` : "apps reach the public internet alone", `the list of private addresses cannot be read: ${wrong}`, `mend ${join(install.data, OUTBOUND)}: Molten does not start with it`);
+      check(!wrong, "outbound", more ? `apps reach the public internet and ${more} listed address${more === 1 ? "" : "es"}` : "apps reach the public internet alone", `the list of private addresses cannot be read: ${wrong}`, `mend ${join(install.data, OUTBOUND)}: Quicksilver does not start with it`);
     }
     const disk = statfsSync(install.data);
     const free = disk.bavail * disk.bsize;
@@ -114,34 +114,34 @@ export async function doctor(install, { inUse }) {
     const taken = [];
     for (let port = install.port; port < install.port + 4; port++) if (await inUse(port, "127.0.0.1")) taken.push(port);
     const left = await runsOn(install.data);
-    if (left && leftBehind(left)) add("fail", "molten", "was killed, and its processes still run", `${leftBehind(left)}, and start Molten again`);
-    else if (taken.length) add("fail", "ports", `Molten is not running, and something else listens on ${taken.join(", ")}`, "stop that, or start on other ports with --port");
-    else add("fail", "molten", "is not running", install.unit ? `systemctl ${install.unit.user ? "--user " : ""}start ${install.unit.name}` : `${COMMAND} serve`);
+    if (left && leftBehind(left)) add("fail", "quicksilver", "was killed, and its processes still run", `${leftBehind(left)}, and start Quicksilver again`);
+    else if (taken.length) add("fail", "ports", `Quicksilver is not running, and something else listens on ${taken.join(", ")}`, "stop that, or start on other ports with --port");
+    else add("fail", "quicksilver", "is not running", install.unit ? `systemctl ${install.unit.user ? "--user " : ""}start ${install.unit.name}` : `${COMMAND} serve`);
   } else {
     const now = await status(install);
     for (const p of now.processes) {
       const where = [p.port && `port ${p.port}`, p.pid && `pid ${p.pid}`].filter(Boolean).join(", ");
-      if (p.answers === null) add("warn", p.name, "was started by an older Molten, which did not note its processes", "start Molten again");
-      else check(p.answers, p.name, where, `does not answer (${where})`, "read `molten logs`, and start Molten again");
+      if (p.answers === null) add("warn", p.name, "was started by an older Quicksilver, which did not note its processes", "start Quicksilver again");
+      else check(p.answers, p.name, where, `does not answer (${where})`, "read `quicksilver logs`, and start Quicksilver again");
     }
-    if (now.owners) check(now.owners.length, "owners", now.owners.map(({ id, name }) => name ?? id).join(", "), "nobody owns this server yet", "molten owner-link", "warn");
+    if (now.owners) check(now.owners.length, "owners", now.owners.map(({ id, name }) => name ?? id).join(", "), "nobody owns this server yet", "quicksilver owner-link", "warn");
     else add("fail", "records", now.why);
     if (now.owners) {
       const forges = await forgesOf(install).catch(() => null);
-      check(forges, "forges", forges?.map(({ id, apps }) => `${id} with ${apps.length} app${apps.length === 1 ? "" : "s"}`).join(", ") || "none yet", "could not be read", "read `molten logs node`");
+      check(forges, "forges", forges?.map(({ id, apps }) => `${id} with ${apps.length} app${apps.length === 1 ? "" : "s"}`).join(", ") || "none yet", "could not be read", "read `quicksilver logs node`");
     }
     if (install.url !== install.at.gateway) {
-      const public_ = await answers(`${install.url}/apps/molten/ui/`, (code) => code === 200, 8000);
-      check(public_, "address", install.url, `${install.url} does not give Molten's page from this machine`, "look at the proxy in front of it, or MOLTEN_URL if that is not the address", "warn");
+      const public_ = await answers(`${install.url}/apps/quicksilver/ui/`, (code) => code === 200, 8000);
+      check(public_, "address", install.url, `${install.url} does not give Quicksilver's page from this machine`, "look at the proxy in front of it, or QUICKSILVER_URL if that is not the address", "warn");
       const agents = agentsAt(install);
-      check(install.mcp || new URL(agents).hostname === new URL(install.url).hostname, "agents", agents, `agents from outside are told ${agents}, which is not at ${new URL(install.url).hostname}`, "give the MCP connector an address of its own in the proxy, and name it in MOLTEN_MCP_URL", "warn");
+      check(install.mcp || new URL(agents).hostname === new URL(install.url).hostname, "agents", agents, `agents from outside are told ${agents}, which is not at ${new URL(install.url).hostname}`, "give the MCP connector an address of its own in the proxy, and name it in QUICKSILVER_MCP_URL", "warn");
     }
   }
 
   const names = logNames(install);
   const said = install.logs === "inherit" && !names.length ? [["", lastLines(install, null, { fresh: true })]] : names.map((name) => [name, lastLines(install, name, { fresh: true })]);
   const bad = said.flatMap(([name, lines]) => troubles(lines).slice(-3).map((line) => `${name ? `${name}: ` : ""}${line.length > 300 ? `${line.slice(0, 299)}…` : line}`));
-  if (bad.length) found.push({ state: "warn", what: "logs", say: "have trouble in them since the last start", lines: bad, fix: "`molten logs <name>` has the rest" });
+  if (bad.length) found.push({ state: "warn", what: "logs", say: "have trouble in them since the last start", lines: bad, fix: "`quicksilver logs <name>` has the rest" });
   else add("ok", "logs", "no trouble since the last start");
   return found;
 }

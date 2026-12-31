@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>Recent files</title>
-<link rel="stylesheet" href="/apps/molten/ui/page.css">
+<link rel="stylesheet" href="/apps/quicksilver/ui/page.css">
 <style>
   body { background: transparent; padding: var(--space-1) var(--space-3) var(--space-3); }
   .rows > li { padding: 0; }
@@ -20,11 +20,11 @@
 <body>
 <ul class="rows" id="recent" aria-label="Recent files"></ul>
 <p class="quiet" id="none" hidden>No files yet.</p>
-<script src="/apps/molten/ui/bridge.js"></script>
+<script src="/apps/quicksilver/ui/bridge.js"></script>
 <script>
 (async () => {
   const $ = (id) => document.getElementById(id);
-  let me = await molten.ready;
+  let me = await quicksilver.ready;
   const ending = (name) => (/\.([A-Za-z0-9]{1,8})$/.exec(name)?.[1] ?? "").toLowerCase();
   function when(ms) {
     const ago = Date.now() - ms;
@@ -33,7 +33,7 @@
     if (ago < 86_400_000) return `${Math.floor(ago / 3_600_000)} h`;
     return `${Math.floor(ago / 86_400_000)} d`;
   }
-  molten.watch("File", (rows) => {
+  quicksilver.watch("File", (rows) => {
     // A note that was written in since is as new as that: anything else is as new as when it was added.
     const fresh = (f) => (!f.bytes ? Math.max(f.created, f.updated ?? 0) : f.created);
     const recent = rows.filter((r) => r.fields.status === "Kept").sort((a, b) => fresh(b.fields) - fresh(a.fields)).slice(0, 5);
@@ -46,14 +46,14 @@
       const button = document.createElement("button");
       button.append(kind, name, about);
       // The Files page opens with this file shown: that is a place in it.
-      button.onclick = () => molten.navigate({ app: me.app, at: `file:${row.id}` }).catch(() => {});
+      button.onclick = () => quicksilver.navigate({ app: me.app, at: `file:${row.id}` }).catch(() => {});
       const li = document.createElement("li");
       li.dataset.file = row.fields.name;
       li.append(button);
       return li;
     }));
     $("none").hidden = recent.length > 0;
-    molten.resize(document.body.offsetHeight);
+    quicksilver.resize(document.body.offsetHeight);
   });
 })();
 </script>

@@ -13,7 +13,7 @@ place.
   and several that failed go together with "Try all again". Nothing of a file is kept until all of it is, so a
   try that failed leaves no file behind, seen or unseen.
 - **A whole folder** comes with its folders: with Upload folder on a desktop, or by being dropped. Where the shell
-  takes drops (`molten.onDrop`) it reads the folder and hands the page each file with the folders it came in. A
+  takes drops (`quicksilver.onDrop`) it reads the folder and hands the page each file with the folders it came in. A
   page in a sandboxed frame is not let read a dropped folder itself in Chromium, and then says to use Upload
   folder. A phone's browser picks no folders. For somebody who does not keep the folders, the files all land in
   the folder that is open.
@@ -71,7 +71,7 @@ yet. That is the sum of the files' sizes, not what the node's disk holds.
 
 The folder or file that is open is in the address (`at`: a folder's id, or `file:<id>`), so Back closes a file
 and then goes up a folder, a reload comes back to it, and a link to it can be sent. The sort order is kept for the
-browser tab (`molten.keep`).
+browser tab (`quicksilver.keep`).
 
 ## For an agent
 
@@ -96,7 +96,7 @@ Files are records, so an agent with the node's tools reads and writes them as wh
   with a token reads the bytes with `GET …/tdata/File('<id>')/$value` and adds a file by asking for an address
   (`POST` on that path with `{ "input": { name, folder, kind, size } }`) and sending the bytes there with `PUT`
   and the headers it was given. The node's tools for agents send and read no bytes, but an agent that answers in
-  Molten has `read_file`, which reads any of these by the ref `files/File/<id>`
+  Quicksilver has `read_file`, which reads any of these by the ref `files/File/<id>`
   ([model-runs.md](model-runs.md#files)). `bytes` is an optional field,
   and the tools' `find` can ask for it: the files that have bytes, or that have none.
 - `File.small` is a small picture of a picture: a `data:image/(jpeg|png|webp);base64` address of at most 12,000
@@ -112,11 +112,11 @@ the `File` record. Neither changes when the file is renamed or moved. Another ap
 own records, and its page opens the file for the person with:
 
 ```js
-molten.navigate({ app: "files", at: "file:<id>" });   // or at: "<folder id>"
+quicksilver.navigate({ app: "files", at: "file:<id>" });   // or at: "<folder id>"
 ```
 
 That is the place in the address ([shell.md](shell.md), "A place in an app"). The older
-`navigate({ app, with: { file } })`, which Files hears with `molten.onArrive`, still works.
+`navigate({ app, with: { file } })`, which Files hears with `quicksilver.onArrive`, still works.
 
 ## How the bytes are kept
 
@@ -125,9 +125,9 @@ that makes the File (`add`), so a file is there whole or it is not there. No mov
 the node keeps a record's bytes for as long as `bytes` names them, so a file that is deleted has them until
 `purge` or `lapse` sets `bytes` to none. That is when the node frees them. If the app is rewound to a version
 from before a file went, the file is still gone. The page cannot reach the node from its
-frame, and has the shell send and read them ([shell.md](shell.md), "Files"): `molten.upload("File", id, file,
-{ input: { name, folder, kind, size }, onProgress })` and `molten.file("File", id, { type })`, which answers with
-a Blob that the page shows from an address of its own making or hands to `molten.save`. The node keeps no media
+frame, and has the shell send and read them ([shell.md](shell.md), "Files"): `quicksilver.upload("File", id, file,
+{ input: { name, folder, kind, size }, onProgress })` and `quicksilver.file("File", id, { type })`, which answers with
+a Blob that the page shows from an address of its own making or hands to `quicksilver.save`. The node keeps no media
 type, so `kind` is the record's to say. Who may add a file is who may make `add`, and everybody who reads the
 record reads its bytes.
 

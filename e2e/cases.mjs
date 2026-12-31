@@ -1,7 +1,7 @@
 // The cases of an end-to-end script, so that one of them can be run by itself while it is worked on:
 //
 //   node e2e/search.mjs                                  all of them, in the order they are written
-//   MOLTEN_ONLY="on a phone" node e2e/search.mjs         those with these words in their name, and what they stand on
+//   QUICKSILVER_ONLY="on a phone" node e2e/search.mjs         those with these words in their name, and what they stand on
 //
 // `base` is what every later case stands on, `part` stands on the bases alone, and `then` goes on from the case before
 // it. `run` runs them, which is after a script has named them all.
@@ -10,7 +10,7 @@ export function cases() {
   const add = (kind) => (name, does) => { all.push({ kind, name, does }); };
   return {
     base: add("base"), part: add("part"), then: add("then"),
-    async run(only = process.env.MOLTEN_ONLY ?? "") {
+    async run(only = process.env.QUICKSILVER_ONLY ?? "") {
       const meant = all.filter(({ name }) => name.toLowerCase().includes(only.toLowerCase()));
       if (!meant.length) throw new Error(`no case has "${only}" in its name. There are:\n  ${all.map(({ name }) => name).join("\n  ")}`);
       const wanted = new Set(meant);

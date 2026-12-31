@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { after, before, test } from "node:test";
 import { AUDIENCE } from "../../cli/install.mjs";
-import { MOVES, redeem, startMachine } from "../../machine/molten-machine.mjs";
+import { MOVES, redeem, startMachine } from "../../machine/quicksilver-machine.mjs";
 import { atGateway } from "../../system/address.mjs";
 import { raise, until } from "../automations/dev.mjs";
 
@@ -65,7 +65,7 @@ const job = async (id, token = ada) => (await read(token, "Job", id, APP)).field
 const key = (name) => stack.token({ subject: "p-ada", tenant: "home", agent: name, agentKind: "worker" });
 const agent = (name, subject = "p-ada") => stack.token({ subject, tenant: "home", agent: name, agentKind: "assistant" });
 /** What a program says of its machine as it joins. */
-const IS = { name: "n", os: "o", user: "u", version: "1", program: "molten machine", programs: "", key_ends: Date.now() + 30 * 86_400_000, on_server: false };
+const IS = { name: "n", os: "o", user: "u", version: "1", program: "quicksilver machine", programs: "", key_ends: Date.now() + 30 * 86_400_000, on_server: false };
 
 /** A machine of Ada's that is live, and the key that its program has. */
 async function machine(id, { patience = 250, by = "machine@k1" } = {}) {
@@ -76,7 +76,7 @@ async function machine(id, { patience = 250, by = "machine@k1" } = {}) {
 }
 
 before(async () => {
-  up = await raise({ port: Number(process.env.MOLTEN_TEST_PORT ?? 18050), harness: join(root, "runner/scripted-harness.mjs"), tender: false });
+  up = await raise({ port: Number(process.env.QUICKSILVER_TEST_PORT ?? 18050), harness: join(root, "runner/scripted-harness.mjs"), tender: false });
   ({ stack, ask, move, read } = up);
   ada = up.person("p-ada");
   await up.join("p-bo", "Bo", "viewer");
@@ -120,7 +120,7 @@ test("a machine's program works with the key of its code and with the next one, 
   await assert.rejects(redeem(stack.url.gateway, once), "and is given once");
 
   ok(await m(ada, "Host", "box", "attach", { title: "Box", key: "real" }), "attach");
-  const folder = realpathSync(mkdtempSync(join(tmpdir(), "molten-machine-")));
+  const folder = realpathSync(mkdtempSync(join(tmpdir(), "quicksilver-machine-")));
   const config = { url: stack.url.gateway, host: "box", ...traded };
   const heard = [];
   const machine = startMachine(config, { log: () => {}, renewed: (now, was) => heard.push(was), refused: (now, why) => heard.push(why) });
@@ -321,8 +321,8 @@ test("on full auto nothing that an agent asks waits, for whoever may use the mac
 });
 
 test("the program itself does nothing for somebody the machine is not shared with", async () => {
-  // A forge's admin can change its Machines app, so the program does not go by what that lets through. Here it is told of
-  // a job that no Machines app of ours would have.
+  // A forge's admin can change its Machines app, so the program does not go by what that lets through. Here it is told
+  // of a job that no Machines app of ours would have.
   const did = [];
   const host = { status: "Live", title: "Box", patience: 250, program_key: "machine@k", keeper: "p-ada", people: ["p-cy"], everyone: false };
   const asked = (requester, more = {}) => ({ status: "Queued", machine: "h", folder: "", kind: "Exec", what: "true", text: "", requester, agent: "", by_agent: false, answered_by: null, program_key: "machine@k", ...more });
@@ -336,7 +336,7 @@ test("the program itself does nothing for somebody the machine is not shared wit
     if (id) did.push(`${id} ${move}`);
     say({ id: "h", fields: host, rows: [] });
   });
-  await new Promise((done) => server.listen(Number(process.env.MOLTEN_TEST_SERVICE_PORT ?? 0), "127.0.0.1", done));
+  await new Promise((done) => server.listen(Number(process.env.QUICKSILVER_TEST_SERVICE_PORT ?? 0), "127.0.0.1", done));
   const machine = startMachine({ url: `http://127.0.0.1:${server.address().port}`, forge: "f", app: APP, host: "h", key: "k" }, { log: () => {} });
   try {
     await until("all four being dealt with", async () => Object.keys(rows).every((id) => did.some((one) => one === `${id} finish` || one === `${id} fault`)));

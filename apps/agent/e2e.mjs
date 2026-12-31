@@ -6,7 +6,7 @@
 //
 //   node apps/agent/e2e.mjs
 //
-// Pictures go to MOLTEN_SHOTS if it is set.
+// Pictures go to QUICKSILVER_SHOTS if it is set.
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { mkdirSync } from "node:fs";
@@ -16,12 +16,12 @@ import { cases } from "../../e2e/cases.mjs";
 import { raise, until } from "./dev.mjs";
 
 const APP = "agent";
-const shots = process.env.MOLTEN_SHOTS;
+const shots = process.env.QUICKSILVER_SHOTS;
 if (shots) mkdirSync(shots, { recursive: true });
-const up = await raise({ port: Number(process.env.MOLTEN_E2E_PORT ?? 18050), chores: true, palette: true, connected: false });
+const up = await raise({ port: Number(process.env.QUICKSILVER_E2E_PORT ?? 18050), chores: true, palette: true, connected: false });
 const ZONE = "Pacific/Auckland"; // where the browsers say they are, which is not where this machine is
 let browser;
-const HOME = `${up.stack.url.gateway}/apps/molten/ui/#/f/home`;
+const HOME = `${up.stack.url.gateway}/apps/quicksilver/ui/#/f/home`;
 
 async function browserOf(link, options = {}) {
   const context = await browser.newContext({ viewport: { width: 1180, height: 820 }, timezoneId: ZONE, ...options });
@@ -30,7 +30,7 @@ async function browserOf(link, options = {}) {
   const page = await context.newPage();
   page.on("pageerror", (error) => { throw error; });
   page.setDefaultTimeout(15_000);
-  if (process.env.MOLTEN_E2E_DEBUG) page.on("response", (r) => { if (r.status() >= 400) console.log(`  ${r.status()} ${r.url()}`); });
+  if (process.env.QUICKSILVER_E2E_DEBUG) page.on("response", (r) => { if (r.status() >= 400) console.log(`  ${r.status()} ${r.url()}`); });
   // Whatever any frame says to the shell's window, kept to look through at the end.
   await page.addInitScript(() => { window.heard = []; addEventListener("message", (event) => { try { window.heard.push(JSON.stringify(event.data)); } catch { window.heard.push("?"); } }); });
   await page.goto(link);
@@ -90,7 +90,7 @@ try {
     // Settings is where a model is connected, so the bar does not say there that none is: where the shell tells
     // the bar which screen this is.
     const inBar = await frameOf(ada, "[data-slot-chat] > iframe");
-    if ((await inBar.evaluate(() => molten.looking())).screen === "settings") await ada.locator("[data-slot-chat][data-empty]").waitFor({ state: "attached" });
+    if ((await inBar.evaluate(() => quicksilver.looking())).screen === "settings") await ada.locator("[data-slot-chat][data-empty]").waitFor({ state: "attached" });
   });
 
   base("on the Agent app's own screen the bar is empty, and only the page's box is there", async () => {
@@ -216,7 +216,7 @@ try {
     const added = await write(ada, 'Add "Dishes"');
     assert.equal(await added.locator('.steps li[data-tool="use_app"]').count(), 1, "what the agent did is listed");
     const stepWords = await added.locator('.steps li[data-tool="use_app"]').textContent();
-    const choresTitle = await inPage.evaluate(async () => (await molten.who()).apps.find((app) => app.name === "chores").title);
+    const choresTitle = await inPage.evaluate(async () => (await quicksilver.who()).apps.find((app) => app.name === "chores").title);
     assert.ok(stepWords.includes(choresTitle) && !stepWords.includes("use_app"), `a step names the app as the shell does, and no tool: ${stepWords}`);
     await shot(ada, "07-reference-and-steps");
     await pointer.locator('[data-rich="widget"]').getByRole("button").click();
@@ -276,7 +276,7 @@ try {
     const whole = await write(ada, "Show me palette");
     const room = whole.locator('.live[data-live="page"] .room');
     await room.waitFor();
-    assert.equal(await whole.locator(".live-head .name").textContent(), await (await frameOf(ada, "main.stage > div > iframe")).evaluate(async () => (await molten.who()).apps.find((app) => app.name === "palette").title), "it is called by the app's title alone");
+    assert.equal(await whole.locator(".live-head .name").textContent(), await (await frameOf(ada, "main.stage > div > iframe")).evaluate(async () => (await quicksilver.who()).apps.find((app) => app.name === "palette").title), "it is called by the app's title alone");
     const small = (await room.boundingBox()).height;
     assert.ok(small >= 300, `an app's page gets room to be used in: ${small}`);
     await whole.locator("[data-expand]").click();
@@ -729,7 +729,7 @@ try {
 
   // ---- What the agent does by itself, because a job on a machine ended, is not drawn as something Ada said
   then("a turn that the agent took by itself is drawn as the agent's, not as the person's words", async () => {
-    const began = await up.move({ subject: "molten-runner", roles: ["runner"] }, "Run", "job-e2e", "start_for", { user: up.ada, forge: "home", app: APP, thread: apart.thread, wide: false, text: "On the machine, `npm test` ended with exit 0.", brief: "", only: [], moves: [] });
+    const began = await up.move({ subject: "quicksilver-runner", roles: ["runner"] }, "Run", "job-e2e", "start_for", { user: up.ada, forge: "home", app: APP, thread: apart.thread, wide: false, text: "On the machine, `npm test` ended with exit 0.", brief: "", only: [], moves: [] });
     assert.equal(began.http, 200, JSON.stringify(began));
     const alone = stage(ada).locator('.turn[data-run="job-e2e"]');
     await alone.and(stage(ada).locator('[data-status="Done"]')).waitFor();

@@ -11,7 +11,7 @@ import { fetched } from "./fetched-adapter.mjs";
 const long = `${"deep/".repeat(30)}file.js`;
 let dir, packed;
 before(() => {
-  dir = mkdtempSync(join(tmpdir(), "molten-adapter-"));
+  dir = mkdtempSync(join(tmpdir(), "quicksilver-adapter-"));
   mkdirSync(join(dir, "package", long, ".."), { recursive: true });
   writeFileSync(join(dir, "package/package.json"), "{}");
   writeFileSync(join(dir, "package", long), "deep");

@@ -1,6 +1,6 @@
 // Start this checkout's code on a copy of an install's data, and see what the node and the steward say to it: whether
-// Molten's own automaton and every forge's copies of the catalog's apps take their next versions with the records that
-// are really there. The install itself goes on and is not touched.
+// Quicksilver's own automaton and every forge's copies of the catalog's apps take their next versions with the records
+// that are really there. The install itself goes on and is not touched.
 //
 // Nothing the copy does reaches anybody. Its runner has no model behind it and not the key that opens people's own
 // ones, no tender starts what is due, what its apps call outside is led to a closed port, and nobody is told by
@@ -54,15 +54,15 @@ function sealed(data) {
  */
 export async function rehearse(install, { port, keep = false, say = () => {}, quietMs = 4000, longestMs = 180_000 } = {}) {
   port = port ? Number(port) : await sparePorts();
-  const dir = mkdtempSync(join(tmpdir(), "molten-rehearsal-"));
+  const dir = mkdtempSync(join(tmpdir(), "quicksilver-rehearsal-"));
   const data = join(dir, "data");
   const trouble = [];
   let stack;
   const stopped = new AbortController();
   const interrupt = () => stopped.abort();
   for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, interrupt);
-  const logs = process.env.MOLTEN_LOGS;
-  delete process.env.MOLTEN_LOGS; // what the copy says is read from its files
+  const logs = process.env.QUICKSILVER_LOGS;
+  delete process.env.QUICKSILVER_LOGS; // what the copy says is read from its files
   try {
     const copied = await backup(install, data);
     say(`copied ${copied.files} databases of ${install.data}`);
@@ -99,7 +99,7 @@ export async function rehearse(install, { port, keep = false, say = () => {}, qu
     return { ok: trouble.length === 0, moved, trouble, copied, ...(keep ? { data } : {}) };
   } finally {
     await stack?.stop();
-    if (logs !== undefined) process.env.MOLTEN_LOGS = logs;
+    if (logs !== undefined) process.env.QUICKSILVER_LOGS = logs;
     for (const signal of ["SIGINT", "SIGTERM"]) process.removeListener(signal, interrupt);
     if (!keep) rmSync(dir, { recursive: true, force: true });
   }

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>Requests</title>
-<link rel="stylesheet" href="/apps/molten/ui/page.css">
+<link rel="stylesheet" href="/apps/quicksilver/ui/page.css">
 <style>
   body { background: var(--color-ground); }
   main { width: min(680px, 100%); margin: 0 auto; padding: var(--space-5) var(--gap) var(--space-7); display: grid; gap: var(--space-5); }
@@ -154,8 +154,8 @@
     <p class="quiet" id="more" hidden></p>
   </section>
 </main>
-<script src="/apps/molten/ui/bridge.js"></script>
-<script src="/apps/molten/ui/chat-box.js"></script>
+<script src="/apps/quicksilver/ui/bridge.js"></script>
+<script src="/apps/quicksilver/ui/chat-box.js"></script>
 <script>
 (async () => {
   const $ = (id) => document.getElementById(id);
@@ -165,7 +165,7 @@
     node.append(...children.flat().filter((c) => c !== null && c !== undefined && c !== false));
     return node;
   };
-  let me = await molten.ready;
+  let me = await quicksilver.ready;
   const mine = me.viewer.id;
   $("who").textContent = me.forge.title;
 
@@ -209,13 +209,13 @@
   }
   const when = (ms) => new Date(ms).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
   const asWords = (id, agent) => byOf(id, agent).replace(/^You/, (you) => (id === mine ? you.toLowerCase() : you));
-  /** Who began what had an app ask. Molten's own programs, such as the courier, are nobody to people. */
-  const raiserOf = (f) => (f.raised_by?.startsWith("molten-") ? null : f.raised_by);
+  /** Who began what had an app ask. Quicksilver's own programs, such as the courier, are nobody to people. */
+  const raiserOf = (f) => (f.raised_by?.startsWith("quicksilver-") ? null : f.raised_by);
   /** Who asked: a person's name, or the app, as a way to the very thing in that app that asked, and whose move there set it off. */
   function fromOf(f) {
     if (f.requester) return asWords(f.requester, f.requester_agent);
     const there = (me.apps ?? []).some((app) => app.name === f.from_app);
-    const app = !there ? appOf(f.from_app) : h("button", { className: "plain", type: "button", textContent: appOf(f.from_app), title: `Open ${appOf(f.from_app)}`, onclick: () => molten.navigate({ app: f.from_app, at: f.on_id || undefined }).catch(() => {}) });
+    const app = !there ? appOf(f.from_app) : h("button", { className: "plain", type: "button", textContent: appOf(f.from_app), title: `Open ${appOf(f.from_app)}`, onclick: () => quicksilver.navigate({ app: f.from_app, at: f.on_id || undefined }).catch(() => {}) });
     return raiserOf(f) ? h("span", {}, app, `, by ${asWords(f.raised_by, f.requester_agent)}`) : app;
   }
   /** Why a request lapsed: its time ran out, or those asked by name could no longer meet its rule. */
@@ -226,12 +226,12 @@
     // The title is the requester's word for the record. Its id is what the move is made on.
     f.act_title && h("span", { className: "quiet id" }, `“${f.act_title}” is what whoever asked calls the ${f.act_record} with the id `, h("code", { textContent: f.act_id }), "."),
     h("span", { className: "quiet" }, `${appOf(f.from_app)} makes it once this is approved. `,
-      (me.apps ?? []).some((app) => app.name === f.from_app) && h("button", { className: "plain", type: "button", textContent: `See it in ${appOf(f.from_app)}`, onclick: () => molten.navigate({ app: f.from_app, at: f.act_id }).catch(() => {}) })));
+      (me.apps ?? []).some((app) => app.name === f.from_app) && h("button", { className: "plain", type: "button", textContent: `See it in ${appOf(f.from_app)}`, onclick: () => quicksilver.navigate({ app: f.from_app, at: f.act_id }).catch(() => {}) })));
   const aboutOf = (f) => (f.kind === "Perform" ? moveOf(f) : f.about && h("div", { className: "about" }, h("span", { className: "label", textContent: f.kind === "Approve" ? "Exactly this" : "About" }), h("pre", { textContent: f.about })));
 
   // What this viewer's role lets them do at all.
-  const [mayAsk] = (await molten.can([
-    { record: "Request", id: molten.newId(), move: "ask", input: { kind: "yes_no", title: "x", body: "", about: "", choices: [], rule: "first", need: 0, voters: [], fallback: "", within: 0 } },
+  const [mayAsk] = (await quicksilver.can([
+    { record: "Request", id: quicksilver.newId(), move: "ask", input: { kind: "yes_no", title: "x", body: "", about: "", choices: [], rule: "first", need: 0, voters: [], fallback: "", within: 0 } },
   ])).map((a) => a.allowed || a.code !== "not_allowed");
   // Whoever takes part answers. Which requests, each request says.
   const mayAnswer = () => holds("participant");
@@ -239,7 +239,7 @@
 
   // How the page was left is kept for this browser tab: a reload, or coming back from another app, finds the request
   // that was half written and the words that were not sent yet.
-  const before = await molten.kept().catch(() => null);
+  const before = await quicksilver.kept().catch(() => null);
   let keeping = null;
   function remember(wait = 300) {
     clearTimeout(keeping);
@@ -249,7 +249,7 @@
       const words = Object.fromEntries(drafts);
       // 2 KB is kept, so the longest texts are the first to go.
       for (const what of [{ draft, words }, { draft, words: {} }, { draft: { ...draft, about: "" }, words: {} }, { draft: { ...draft, about: "", body: "" }, words: {} }, {}]) {
-        if (await molten.keep(what).then(() => true, () => false)) return;
+        if (await quicksilver.keep(what).then(() => true, () => false)) return;
       }
     }, wait);
   }
@@ -274,7 +274,7 @@
   const shown = (f) => !f.role || holds(f.role) || f.requester === mine || f.raised_by === mine;
   // Words that are being written, by the request they answer: a card is drawn again whenever somebody else answers.
   const drafts = new Map(Object.entries(before?.words ?? {}));
-  const say = (row, choice) => act(row, () => molten.move("Request", row.id, "answer", { choice }, { optimistic: (f) => ({ ...f, answers: { ...f.answers, [mine]: choice }, answer_agents: Object.fromEntries(Object.entries(f.answer_agents ?? {}).filter(([who]) => who !== mine)) }) })
+  const say = (row, choice) => act(row, () => quicksilver.move("Request", row.id, "answer", { choice }, { optimistic: (f) => ({ ...f, answers: { ...f.answers, [mine]: choice }, answer_agents: Object.fromEntries(Object.entries(f.answer_agents ?? {}).filter(([who]) => who !== mine)) }) })
     .then(() => { if (drafts.get(row.id) === choice) { drafts.delete(row.id); remember(); } }));
   const list = (names) => names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
   /** The agent that gave somebody's answer for them, or "" where they gave it themselves. */
@@ -284,7 +284,7 @@
 
   // Taking back a request that people have answered loses what they said, so it is asked once more on the card.
   const taking = new Set(); // request ids
-  const withdraw = (row) => { taking.delete(row.id); return act(row, () => molten.move("Request", row.id, "withdraw", {}, { optimistic: (g) => ({ ...g, status: "Withdrawn" }) })); };
+  const withdraw = (row) => { taking.delete(row.id); return act(row, () => quicksilver.move("Request", row.id, "withdraw", {}, { optimistic: (g) => ({ ...g, status: "Withdrawn" }) })); };
 
   /** One request that is open, with what the viewer may do about it. */
   function card(row) {
@@ -404,7 +404,7 @@
     node.querySelector("details")?.setAttribute("open", "");
     node.scrollIntoView({ block: "center" });
   }
-  molten.onAt((at) => { named = at; pointed = ""; point(); });
+  quicksilver.onAt((at) => { named = at; pointed = ""; point(); });
 
   let rows = [];
   function draw() {
@@ -425,12 +425,12 @@
     $("past-section").hidden = ended.length === 0;
     $("more").hidden = ended.length <= 50;
     $("more").textContent = `and ${ended.length - 50} before these`;
-    molten.badge(waiting.length);
+    quicksilver.badge(waiting.length);
     point();
   }
   let all = [];
   const see = () => { rows = all.filter((r) => shown(r.fields)); draw(); };
-  molten.watch("Request", (now) => { all = now; see(); });
+  quicksilver.watch("Request", (now) => { all = now; see(); });
   // Time passes without any record changing.
   setInterval(draw, 30_000);
 
@@ -473,7 +473,7 @@
   }
   /** Whoever joined or left since the page was opened is there to be asked, or is not. */
   async function refresh() {
-    const now = await molten.who().catch(() => null);
+    const now = await quicksilver.who().catch(() => null);
     if (!now || JSON.stringify(now.people) === JSON.stringify(me.people)) return;
     me = now;
     people();
@@ -507,7 +507,7 @@
   $("kind").addEventListener("click", (event) => { if (event.target.dataset.kind) { kind = event.target.dataset.kind; right(); shape(); remember(); } });
   form.addEventListener("input", () => { right(); shape(); remember(); });
   // Whoever joins or leaves while the form is open is there to be ticked, or is not, at once.
-  molten.onPeople((now) => { me = now; people(); shape(); see(); });
+  quicksilver.onPeople((now) => { me = now; people(); shape(); see(); });
   people();
   shape();
   // A request that was being written when the page was left is there again.
@@ -555,7 +555,7 @@
       requester: mine, from_app: "", told: "Nobody", trouble: "", outcome: "", created: Date.now() };
     right();
     asking = true;
-    molten.move("Request", molten.newId(), "ask", input, { optimistic: shown }).then(clear, (refusal) => wrong(refusal?.why ?? "That did not work.")).finally(() => { asking = false; });
+    quicksilver.move("Request", quicksilver.newId(), "ask", input, { optimistic: shown }).then(clear, (refusal) => wrong(refusal?.why ?? "That did not work.")).finally(() => { asking = false; });
   });
 })();
 </script>

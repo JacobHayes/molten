@@ -23,12 +23,12 @@ export function wrongIn(data, file = join(data, OUTBOUND)) {
 /** Add an address or take one out, and leave the rest of the file, with what is written beside it, as it is. */
 export async function change(install, what, address, forge = "") {
   const file = join(install.data, OUTBOUND);
-  if (!existsSync(install.data)) throw new Trouble(`there is no Molten in ${install.data}`);
-  if (forge && install.running && !(await forgesOf(install)).some((one) => one.id === forge)) throw new Trouble(`there is no forge ${forge}. \`molten token\` lists them`);
+  if (!existsSync(install.data)) throw new Trouble(`there is no Quicksilver in ${install.data}`);
+  if (forge && install.running && !(await forgesOf(install)).some((one) => one.id === forge)) throw new Trouble(`there is no forge ${forge}. \`quicksilver token\` lists them`);
   const lines = linesOf(file);
   const same = (line) => { const [at, of = ""] = wordsOf(line); return at === address && of === forge; };
   const there = lines.some(same);
-  if (what === "remove" && !there) throw new Trouble(`${address}${forge ? ` for ${forge}` : ""} is not listed. \`molten outbound\` shows what is`);
+  if (what === "remove" && !there) throw new Trouble(`${address}${forge ? ` for ${forge}` : ""} is not listed. \`quicksilver outbound\` shows what is`);
   if (what === "add" && there) return;
   const rest = what === "remove" ? lines.filter((line) => !same(line)) : [...lines.filter((line, i) => line || i < lines.length - 1), forge ? `${address} ${forge}` : address];
   const next = `${file}.new`;

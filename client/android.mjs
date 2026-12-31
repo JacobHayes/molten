@@ -1,9 +1,9 @@
 // The app for Android, built on this computer:
 //
-//   mise -E android run client-android                      → client/target/android/Molten.apk, for any phone, signed
+//   mise -E android run client-android                      → client/target/android/Quicksilver.apk, for any phone, signed
 //                                                             with this computer's own debug key
 //   … -- --release                                          → the same without what is for finding faults, and
-//                                                             Molten.aab, for a store
+//                                                             Quicksilver.aab, for a store
 //   … -- --target x86_64 --drive                            → for an emulator, and to be used by `e2e/client.mjs`
 //
 // `mise.android.toml` has Java and Android's tools, and this fetches the parts of the SDK it names. The project that
@@ -11,10 +11,10 @@
 //
 // Who signs is no business of this repository's, so it is said from outside. Without it the debug key signs, whose
 // app a store does not take and which one signed otherwise cannot take the place of:
-//   MOLTEN_ANDROID_KEYSTORE  a keystore, with its password in MOLTEN_ANDROID_KEYSTORE_PASSWORD
-//   MOLTEN_ANDROID_KEY       the name of the key in it, `molten` if not given
-//   MOLTEN_ANDROID_ID        the app's name to Android, if not the one in tauri.conf.json
-//   MOLTEN_APP_DOMAINS       the servers whose https links open in the app, with commas between (docs/client.md)
+//   QUICKSILVER_ANDROID_KEYSTORE  a keystore, with its password in QUICKSILVER_ANDROID_KEYSTORE_PASSWORD
+//   QUICKSILVER_ANDROID_KEY       the name of the key in it, `quicksilver` if not given
+//   QUICKSILVER_ANDROID_ID        the app's name to Android, if not the one in tauri.conf.json
+//   QUICKSILVER_APP_DOMAINS       the servers whose https links open in the app, with commas between (docs/client.md)
 import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -42,7 +42,7 @@ if (missing.length > 0) {
 }
 
 const version = asked.version ?? /^version = "(.*)"/m.exec(readFileSync(join(dir, "Cargo.toml"), "utf8"))[1];
-const id = process.env.MOLTEN_ANDROID_ID;
+const id = process.env.QUICKSILVER_ANDROID_ID;
 // Every build is newer than the one before it, which is how a phone knows an update. Android counts to 2^31.
 const config = JSON.stringify({ version, ...(id && { identifier: id }), bundle: { android: { versionCode: Math.floor(Date.now() / 1000 / 60) } } });
 const all = { aarch64: "aarch64-linux-android", armv7: "armv7-linux-androideabi", i686: "i686-linux-android", x86_64: "x86_64-linux-android" };
@@ -59,9 +59,9 @@ const made = readdirSync(join(main, "java"), { recursive: true }).find((file) =>
 const at = dirname(join(main, "java", made));
 const name = /^package (.*)$/m.exec(readFileSync(join(main, "java", made), "utf8"))[1];
 rmSync(join(main, "java", made));
-writeFileSync(join(at, "Molten.kt"), readFileSync(join(dir, "android/Molten.kt"), "utf8").replace(/^package .*$/m, `package ${name}`));
+writeFileSync(join(at, "Quicksilver.kt"), readFileSync(join(dir, "android/Quicksilver.kt"), "utf8").replace(/^package .*$/m, `package ${name}`));
 // Rust calls these by name, which nothing in the project shows.
-writeFileSync(join(project, "app/molten.pro"), `-keep class ${name}.*Activity { *; }\n`);
+writeFileSync(join(project, "app/quicksilver.pro"), `-keep class ${name}.*Activity { *; }\n`);
 
 const change = (file, changes) => {
   let text = readFileSync(file, "utf8");
@@ -100,21 +100,21 @@ change(join(main, "AndroidManifest.xml"), [
             android:excludeFromRecents="true"
             android:theme="@android:style/Theme.Translucent.NoTitleBar"
             android:name=".LinkActivity"
-            android:exported="true">${link('<data android:scheme="molten" />')}${domains.map((host) => link(`<data android:scheme="https" android:host="${host}" android:path="/apps/molten/ui/" />`, ' android:autoVerify="true"')).join("")}
+            android:exported="true">${link('<data android:scheme="qs" />')}${domains.map((host) => link(`<data android:scheme="https" android:host="${host}" android:path="/apps/quicksilver/ui/" />`, ' android:autoVerify="true"')).join("")}
         </activity>
 `],
 ]);
-const store = process.env.MOLTEN_ANDROID_KEYSTORE;
+const store = process.env.QUICKSILVER_ANDROID_KEYSTORE;
 change(join(project, "app/build.gradle.kts"), [["    buildTypes {\n", `    signingConfigs {
-        create("molten") {
-            storeFile = file(System.getenv("MOLTEN_ANDROID_KEYSTORE") ?: "none")
-            storePassword = System.getenv("MOLTEN_ANDROID_KEYSTORE_PASSWORD")
-            keyAlias = System.getenv("MOLTEN_ANDROID_KEY") ?: "molten"
-            keyPassword = System.getenv("MOLTEN_ANDROID_KEYSTORE_PASSWORD")
+        create("quicksilver") {
+            storeFile = file(System.getenv("QUICKSILVER_ANDROID_KEYSTORE") ?: "none")
+            storePassword = System.getenv("QUICKSILVER_ANDROID_KEYSTORE_PASSWORD")
+            keyAlias = System.getenv("QUICKSILVER_ANDROID_KEY") ?: "quicksilver"
+            keyPassword = System.getenv("QUICKSILVER_ANDROID_KEYSTORE_PASSWORD")
         }
     }
     buildTypes {
-`], ['        getByName("release") {\n', `        getByName("release") {\n            signingConfig = signingConfigs.getByName("${store ? "molten" : "debug"}")\n`]]);
+`], ['        getByName("release") {\n', `        getByName("release") {\n            signingConfig = signingConfigs.getByName("${store ? "quicksilver" : "debug"}")\n`]]);
 
 run("npm", ["run", "tauri", "--silent", "--", "android", "build", "--ci", "--apk", ...(asked.release ? ["--aab"] : ["--debug"]), "--target", ...targets, "--config", config, ...(asked.drive ? ["--features", "drive"] : [])]);
 const out = join(dir, "target/android");
@@ -123,6 +123,6 @@ for (const ending of ["apk", "aab"]) {
   const from = join(project, "app/build/outputs", ending === "apk" ? "apk" : "bundle");
   const built = existsSync(from) && readdirSync(from, { recursive: true }).find((file) => file.endsWith(`.${ending}`));
   if (!built) continue;
-  copyFileSync(join(from, built), join(out, `Molten.${ending}`));
-  console.log(`${join(out, `Molten.${ending}`)}  ${version}`);
+  copyFileSync(join(from, built), join(out, `Quicksilver.${ending}`));
+  console.log(`${join(out, `Quicksilver.${ending}`)}  ${version}`);
 }

@@ -9,7 +9,7 @@ import { after, before, test } from "node:test";
 import { startStack } from "../../scripts/dev.mjs";
 import { atNode, SYSTEM, tenantOf } from "../../system/address.mjs";
 
-const port = Number(process.env.MOLTEN_TEST_PORT ?? 18034);
+const port = Number(process.env.QUICKSILVER_TEST_PORT ?? 18034);
 const code = () => randomBytes(12).toString("hex");
 const APP = "polls";
 const [ada, bob, cat] = ["p-ada", "p-bob", "p-cat"];
@@ -18,7 +18,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let stack, dir;
 
 before(async () => {
-  dir = mkdtempSync(join(tmpdir(), "molten-polls-"));
+  dir = mkdtempSync(join(tmpdir(), "quicksilver-polls-"));
   stack = await startStack({ dataDir: dir, port, harness: resolve(import.meta.dirname, "../../e2e/stub-harness.mjs") });
   // An admin and two participants of one forge, which has the app.
   await system(ada, "Install", "main", "claim", { setup_code: new URL(stack.ownerLink).hash.split("=")[1] });
@@ -38,7 +38,7 @@ after(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-/** One request to an app of the forge, or to Molten's own automaton, as somebody. */
+/** One request to an app of the forge, or to Quicksilver's own automaton, as somebody. */
 async function ask(who, app, method, path, body) {
   const headers = { Authorization: `Bearer ${stack.token({ subject: who, tenant: tenantOf(app === SYSTEM ? "" : "home") })}` };
   if (method === "POST") headers["Idempotency-Key"] = code();

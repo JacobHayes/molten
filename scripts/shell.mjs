@@ -1,5 +1,6 @@
-// Builds the shell (`shell/`) into the folder that the gateway serves at `/apps/molten/ui/`. `scripts/dev.mjs` does
-// it at every start, into the data's own `shell` folder, so a change to the shell is on the screen after a restart.
+// Builds the shell (`shell/`) into the folder that the gateway serves at `/apps/quicksilver/ui/`. `scripts/dev.mjs`
+// does it at every start, into the data's own `shell` folder, so a change to the shell is on the screen after a
+// restart.
 //
 //   index.html                   small: it names the two files below, and has in it what draws the frame of the
 //                                screen, asks who this browser is, and looks for a newer one of itself
@@ -10,7 +11,7 @@
 //   assets/sealing-<hash>.js     what seals a key (`system/sealing.mjs`), which is fetched when one is typed in
 //   assets/shell-<hash>.css      `page.css` and `shell.css`, with the fonts' own rules
 //   assets/<font>-<hash>.woff2   which are fetched as something is written in them
-//   bridge.js, page.css, chat-box.js, vendor/, icons, molten-machine.mjs   at fixed addresses, which app pages and people use
+//   bridge.js, page.css, chat-box.js, vendor/, icons, quicksilver-machine.mjs   at fixed addresses, which app pages and people use
 //
 // The gateway has whatever is under `assets/` kept for good, so everything there is named after what is in it.
 // Beside each text file is the same one packed (`.gz`), for a gateway that knows to send it.
@@ -33,9 +34,9 @@ const FIRST_FONTS = ["ibm-plex-sans-latin-400", "space-grotesk-latin-700"];
 export async function buildShell(to) {
   let esbuild;
   // `require`, so that NODE_PATH can say where it is in a checkout whose node_modules are another's.
-  try { esbuild = createRequire(import.meta.url)("esbuild"); } catch { throw new Error("esbuild is not installed: run `molten setup`"); }
+  try { esbuild = createRequire(import.meta.url)("esbuild"); } catch { throw new Error("esbuild is not installed: run `quicksilver setup`"); }
   const mermaid = join(root, "node_modules/mermaid/dist/mermaid.min.js");
-  if (!statSync(mermaid, { throwIfNoEntry: false })) throw new Error("mermaid is not installed: run `molten setup`");
+  if (!statSync(mermaid, { throwIfNoEntry: false })) throw new Error("mermaid is not installed: run `quicksilver setup`");
 
   const read = (path) => readFileSync(join(from, path), "utf8");
   const small = async (text, loader) => (await esbuild.transform(text, { loader, minify: true, target: TARGET, legalComments: "none" })).code.trim();
@@ -88,8 +89,8 @@ export async function buildShell(to) {
   writeFileSync(join(to, "bridge.js"), bridge);
   writeFileSync(join(to, "chat-box.js"), chatBox);
   writeFileSync(join(to, "page.css"), page);
-  // The machine program as one file, with what it needs of Molten in it.
-  await esbuild.build({ entryPoints: [join(root, "machine/molten-machine.mjs")], outfile: join(to, "molten-machine.mjs"), bundle: true, platform: "node", format: "esm", target: "node22", legalComments: "inline", logLevel: "error" });
+  // The machine program as one file, with what it needs of Quicksilver in it.
+  await esbuild.build({ entryPoints: [join(root, "machine/quicksilver-machine.mjs")], outfile: join(to, "quicksilver-machine.mjs"), bundle: true, platform: "node", format: "esm", target: "node22", legalComments: "inline", logLevel: "error" });
   for (const name of readdirSync(from).filter((f) => /\.(png|svg|webmanifest)$/.test(f))) cpSync(join(from, name), join(to, name));
   // The fonts' licence goes wherever they do.
   for (const name of readdirSync(join(from, "fonts")).filter((f) => f.startsWith("LICENSE"))) cpSync(join(from, "fonts", name), join(to, "fonts", name));

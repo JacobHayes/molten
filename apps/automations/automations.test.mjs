@@ -10,7 +10,7 @@ const APP = "automations";
 const MINUTE = 60_000;
 
 before(async () => {
-  up = await raise({ port: Number(process.env.MOLTEN_TEST_PORT ?? 18034), harness: "none" });
+  up = await raise({ port: Number(process.env.QUICKSILVER_TEST_PORT ?? 18034), harness: "none" });
   await up.join("p-bob", "Bob", "editor");
   await up.join("p-cy", "Cy", "participant");
   [ada, bob, cy] = ["p-ada", "p-bob", "p-cy"].map((who) => () => up.person(who));
@@ -205,7 +205,7 @@ test("a prompt that comes due is started for its owner with nobody there, once, 
   // How it went is the runner's to say, also of what is Bob's own.
   const settled = { n: 1, ok: true, said: "Sorted.", lost: false };
   assert.notEqual((await move(bob, "sort", "settled", settled)).http, 200);
-  assert.equal((await move(() => up.stack.token({ subject: "molten-runner", roles: ["runner"] }), "sort", "settled", settled)).http, 200);
+  assert.equal((await move(() => up.stack.token({ subject: "quicksilver-runner", roles: ["runner"] }), "sort", "settled", settled)).http, 200);
   const f = await read(cy, "sort");
   assert.deepEqual([f.state, f.history.length, f.history[0].by_hand, f.history[0].run], ["Idle", 1, true, taken.run]);
 });

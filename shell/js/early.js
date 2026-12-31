@@ -1,22 +1,23 @@
 // What runs before the shell itself is here. It is in index.html, so it costs no request of its own: it draws the
 // frame of the screen as this browser last had it, and asks at once for what the shell will ask for first. The
-// shell takes each answer from `moltenEarly` if there is one, and asks by itself if there is not.
+// shell takes each answer from `quicksilverEarly` if there is one, and asks by itself if there is not.
 //
-// The page this is in comes out of what the browser kept (the gateway's `--ui-keep-secs`), so Molten opens at once and
-// without a network. What is kept may be old, so the first thing it does is to look for the one that the server has.
+// The page this is in comes out of what the browser kept (the gateway's `--ui-keep-secs`), so Quicksilver opens at once
+// and without a network. What is kept may be old, so the first thing it does is to look for the one that the server
+// has.
 import { atGateway, OWN_AT_GATEWAY } from "../../system/address.mjs";
 
 (() => {
   const kept = (name) => { try { return JSON.parse(localStorage.getItem(name)); } catch { return null; } };
   const json = { "Content-Type": "application/json" };
-  // The Molten app opens a server from what it kept before it knows that the server is still who it was. Until it does,
-  // nothing is asked of whoever answers there.
-  const sure = window.moltenApp?.sure ?? Promise.resolve();
+  // The Quicksilver app opens a server from what it kept before it knows that the server is still who it was. Until it
+  // does, nothing is asked of whoever answers there.
+  const sure = window.quicksilverApp?.sure ?? Promise.resolve();
   const ok = (answer) => answer.then((a) => (a.ok ? a.json() : null)).catch(() => null);
   const post = (path, body) => ok(sure.then(() => fetch(path, { method: "POST", headers: json, body: JSON.stringify(body) })));
   const get = (path, signed) => early.gets.set(path, signed.then((said) => said && ok(fetch(path, { headers: { Authorization: `Bearer ${said.token}` } }))));
   const status = document.querySelector(".opening p");
-  const early = window.moltenEarly = {
+  const early = window.quicksilverEarly = {
     /** Who this browser is signed in as: what `/auth/session` said, or null. */
     session: post("/auth/session", {}),
     /** `<forge>/<app>` -> its token as `/auth/token` said it, or null. */
@@ -45,9 +46,9 @@ import { atGateway, OWN_AT_GATEWAY } from "../../system/address.mjs";
   for (const sign of ["pointerdown", "keydown", "blur"]) addEventListener(sign, () => { isTouched = true; }, { once: true, capture: true });
   /** Load the page again, which a browser asks the server for. Not twice in a row, whatever the server says. */
   function again() {
-    const last = Number(sessionStorage.getItem("molten.again")) || 0;
+    const last = Number(sessionStorage.getItem("quicksilver.again")) || 0;
     if (Date.now() - last < 10_000) return false;
-    sessionStorage.setItem("molten.again", String(Date.now()));
+    sessionStorage.setItem("quicksilver.again", String(Date.now()));
     location.reload();
     return true;
   }
@@ -60,7 +61,7 @@ import { atGateway, OWN_AT_GATEWAY } from "../../system/address.mjs";
     if (now === build) return;
     if (!isTouched && Date.now() - began < 10_000 && again()) return;
     early.isOld = true;
-    dispatchEvent(new Event("molten-old"));
+    dispatchEvent(new Event("quicksilver-old"));
   }
   early.look();
 
@@ -70,7 +71,7 @@ import { atGateway, OWN_AT_GATEWAY } from "../../system/address.mjs";
 
   // As this browser last looked, which `wearKept` reads properly in a moment.
   const root = document.documentElement;
-  const look = kept("molten.look");
+  const look = kept("quicksilver.look");
   for (const name in look?.light ?? {}) root.style.setProperty(`--${name}`, look.light[name] === look.dark?.[name] ? look.light[name] : `light-dark(${look.light[name]}, ${look.dark?.[name]})`);
   if (look?.mode === "light" || look?.mode === "dark") root.style.colorScheme = look.mode;
 
@@ -84,7 +85,7 @@ import { atGateway, OWN_AT_GATEWAY } from "../../system/address.mjs";
     early.tokens.set(`${tenant}/${app}`, token);
     get(`${atGateway(tenant, app)}/surfaces`, token);
   });
-  const was = kept("molten.was");
+  const was = kept("quicksilver.was");
   const [, forge] = hash.match(/^\/f\/([^/?]+)/) ?? [];
   if (!was?.apps || was.left || (hash.includes("=") && !forge) || (forge && forge !== was.id)) {
     // Nothing is remembered. Somebody in one forge will be shown that one, unless the shell is here by then.

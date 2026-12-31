@@ -5,7 +5,7 @@
 //
 //   node apps/triage/e2e.mjs
 //
-// MOLTEN_E2E_PORT is the first of the stack's four ports. The stand-in for the provider (`e2e/decide-standin.mjs`,
+// QUICKSILVER_E2E_PORT is the first of the stack's four ports. The stand-in for the provider (`e2e/decide-standin.mjs`,
 // behind a door that makes it slow) takes any ports that are free.
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -14,7 +14,7 @@ import { standIn } from "../../e2e/decide-standin.mjs";
 import { cases } from "../../e2e/cases.mjs";
 import { connectModel, invite, open, root, start } from "../../e2e/lib.mjs";
 
-const port = Number(process.env.MOLTEN_E2E_PORT ?? 18050);
+const port = Number(process.env.QUICKSILVER_E2E_PORT ?? 18050);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const SLOW = 1500;
 
@@ -57,7 +57,7 @@ try {
     await ada.getByRole("button", { name: "Set up" }).click();
     await ada.locator(".person", { hasText: "Ada" }).waitFor();
     const forge = new URL(ada.url()).hash.split("/")[2];
-    at = `${stack.url.gateway}/apps/molten/ui/#/f/${forge}/triage`;
+    at = `${stack.url.gateway}/apps/quicksilver/ui/#/f/${forge}/triage`;
     await open(ada, "manage", "apps");
     await ada.locator('[data-template="triage"]').getByRole("button", { name: "Install Triage" }).click();
     await ada.locator('[data-template="triage"][data-state="installed"]').waitFor();
@@ -100,7 +100,8 @@ try {
     await addNote("Can you pick up Sam from practice? Maybe today.");
     await judged(triage, "pick up Sam");
     await judged(theirs, "pick up Sam");
-    // The two presses are at one moment: the second is not a tap, which would first scroll and may find the row redrawn.
+    // The two presses are at one moment: the second is not a tap, which would first scroll and may find the row
+    // redrawn.
     await Promise.all([note(triage, "pick up Sam").getByRole("button", { name: "Needs me" }).dispatchEvent("click"), note(theirs, "pick up Sam").getByRole("button", { name: "Can wait" }).dispatchEvent("click")]);
     // Whoever of the two the node heard last is whose word stands, and both pages say the same of it.
     const called = note(triage, "pick up Sam").locator("[data-called-by]");
@@ -113,9 +114,9 @@ try {
     const stands = await note(triage, "pick up Sam").getAttribute("data-place");
     assert.equal(await note(theirs, "pick up Sam").getAttribute("data-place"), stands, "the message is in the same list for both");
     // Once the one whose word was replaced says the same, there is nothing left to say of it.
-    const adaIs = await triage.locator("body").evaluate(() => molten.ready.then((me) => me.viewer.id));
+    const adaIs = await triage.locator("body").evaluate(() => quicksilver.ready.then((me) => me.viewer.id));
     const list = was === adaIs ? triage : theirs;
-    await list.locator("body").evaluate((body, [id, urgent]) => molten.move("Note", id, "call", { urgent }), [await note(list, "pick up Sam").getAttribute("data-note"), stands]);
+    await list.locator("body").evaluate((body, [id, urgent]) => quicksilver.move("Note", id, "call", { urgent }), [await note(list, "pick up Sam").getAttribute("data-note"), stands]);
     await over.waitFor({ state: "detached" });
     await note(theirs, "pick up Sam").locator(`[data-called-by="${was}"]`).waitFor();
   });

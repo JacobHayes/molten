@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>Automations</title>
-<link rel="stylesheet" href="/apps/molten/ui/page.css">
+<link rel="stylesheet" href="/apps/quicksilver/ui/page.css">
 <style>
   body { background: var(--color-ground); }
   main { width: min(680px, 100%); margin: 0 auto; padding: var(--space-5) var(--gap) var(--space-7); display: grid; gap: var(--space-4); }
@@ -124,7 +124,7 @@
     </form>
   </section>
 </main>
-<script src="/apps/molten/ui/bridge.js"></script>
+<script src="/apps/quicksilver/ui/bridge.js"></script>
 <script>
 (async () => {
   const $ = (id) => document.getElementById(id);
@@ -133,7 +133,7 @@
   const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
   const ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 
-  let me = await molten.ready;
+  let me = await quicksilver.ready;
   const mine = (f) => f.owner === me.viewer.id;
   const admin = () => me.viewer.role === "admin";
   const nameOf = (id) => me.people[id]?.name ?? "Somebody who left";
@@ -245,7 +245,7 @@
     for (let i = f.step; t <= Date.now(); i++) t += f.cycle[i % f.cycle.length];
     return t;
   }
-  const move = (id, name, input = {}) => molten.move("Automation", id, name, input);
+  const move = (id, name, input = {}) => quicksilver.move("Automation", id, name, input);
 
   // ---- The list
 
@@ -286,7 +286,7 @@
       about: "", choices: [], rule: "first", need: 0, voters: [], fallback: "", within: 7 * 24 * 3600,
       role: "admin", app: me.app, record: "Automation", id, move: "approve", input: JSON.stringify({ rev: f.rev }), on_move: "decided",
     };
-    const made = await molten.requests.raise(request).catch(() => null);
+    const made = await quicksilver.requests.raise(request).catch(() => null);
     // The automation keeps which request it is, and has it taken back when it is of something else.
     if (made?.id) await move(id, "sought", { request: made.id }).catch(() => {});
   }
@@ -321,7 +321,7 @@
     const view = $("detail-view");
     Object.assign(view.dataset, { automation: f.title, status: f.status, state: f.state });
     const button = (label, work, kind = "") => { const b = el("button", { type: "button", className: kind, textContent: label }); b.onclick = async () => { b.disabled = true; await act(work); b.disabled = false; }; return b; };
-    const linkTo = (label, where) => { const b = el("button", { type: "button", className: "plain", textContent: label }); b.onclick = () => molten.navigate(where).catch(() => {}); return b; };
+    const linkTo = (label, where) => { const b = el("button", { type: "button", className: "plain", textContent: label }); b.onclick = () => quicksilver.navigate(where).catch(() => {}); return b; };
     const notes = [];
     const can = takesPart(f.owner), left = !me.people[f.owner];
     // One that stopped is its owner's to start again: because they may again, or once what kept failing is put right.
@@ -378,7 +378,7 @@
     });
 
     // What happens to what it missed, said only where it applies.
-    const footnote = ["Active", "Waiting"].includes(f.status) && repeats(f) ? "If Molten was down when it was due, it runs once when that is over, not once for each time it missed." : "";
+    const footnote = ["Active", "Waiting"].includes(f.status) && repeats(f) ? "If Quicksilver was down when it was due, it runs once when that is over, not once for each time it missed." : "";
 
     view.replaceChildren(...[
       el("div", { className: "back" }, button("← All automations", async () => look(null), "plain")),
@@ -394,17 +394,17 @@
     ].filter(Boolean));
   }
 
-  // Which one is open is a place in the forge's address (`me.at`, `molten.setAt`), so a reload, a link and the
+  // Which one is open is a place in the forge's address (`me.at`, `quicksilver.setAt`), so a reload, a link and the
   // way back all find it: Back from an automation is its list.
   function look(id, told = false) {
     const was = open;
     open = id;
-    if (!told) molten.setAt(id ?? "").catch(() => {});
+    if (!told) quicksilver.setAt(id ?? "").catch(() => {});
     draw();
     if (!id && was) [...$("list").children].find((item) => item.dataset.id === was)?.focus({ focusVisible: false });
   }
   if (me.at) open = me.at;
-  molten.onAt((at) => look(at || null, true));
+  quicksilver.onAt((at) => look(at || null, true));
 
   function draw() {
     if (!known || !$("form-view").hidden) return;
@@ -474,7 +474,7 @@
       ? (admin() ? "It acts as you in every app of the forge. You are an admin, so your yes is given as you save." : "It acts as you in every app of the forge. An admin has to say yes before it runs.")
       : "It acts as you, and the agent reaches these apps and no other.";
   }
-  // What an app's records and moves are called, as the shell reads them off the app (`molten.describe`): then they
+  // What an app's records and moves are called, as the shell reads them off the app (`quicksilver.describe`): then they
   // are picked, not typed. An app it cannot describe leaves the names to be typed.
   const described = new Map(); // app -> { records } or null
   let offered = "";            // what the JSON was last filled with by the form, so that it is not put over somebody's own
@@ -482,7 +482,7 @@
   const skeleton = (move) => JSON.stringify(Object.fromEntries((move?.input ?? []).filter((i) => !/^Opt/.test(i.type ?? "")).map((i) => [i.name, blank(i.type ?? "")])), null, 1).replace(/\n\s*/g, " ");
   async function describe(app) {
     if (!app) return null;
-    if (!described.has(app)) described.set(app, await molten.describe(app).then((d) => (Array.isArray(d?.records) && d.records.some((r) => r.moves?.length) ? d : null), () => null));
+    if (!described.has(app)) described.set(app, await quicksilver.describe(app).then((d) => (Array.isArray(d?.records) && d.records.some((r) => r.moves?.length) ? d : null), () => null));
     return described.get(app);
   }
   /** Offer the record types and moves of the app that is chosen, keeping what is chosen already where it is still there. */
@@ -606,7 +606,7 @@
       // here and not at 9 tomorrow. A second press of Save keeps it all the same, since tomorrow may differ.
       const key = JSON.stringify([input.app, input.record, input.move_name, input.thing, input.input]);
       if (warned !== key) {
-        const [would] = await molten.can([{ app: input.app, record: input.record, ...(input.thing ? { id: input.thing } : { id: molten.newId() }), move: input.move_name, input: given }]).catch(() => []);
+        const [would] = await quicksilver.can([{ app: input.app, record: input.record, ...(input.thing ? { id: input.thing } : { id: quicksilver.newId() }), move: input.move_name, input: given }]).catch(() => []);
         if (would && !would.allowed) {
           warned = key;
           return say(`${input.record}.${input.move_name} would be refused if it were due now: ${would.why ?? would.refusal?.why ?? (would.code === "not_allowed" ? "you may not make it there." : "the app would not take it.")} Put it right, or press Save again to keep it as it is.`);
@@ -622,7 +622,7 @@
     }
     const [a, b] = shifts(Math.min(s.first, Date.now()));
     Object.assign(input, { first: s.first, cycle: s.cycle, wall: s.wall, s1_at: a.at, s1_by: a.by, s2_at: b.at, s2_by: b.by });
-    const id = editing ?? molten.newId();
+    const id = editing ?? quicksilver.newId();
     $("save").disabled = true;
     try {
       const made = await move(id, editing ? "edit" : "create", input);
@@ -639,15 +639,15 @@
   // ---- What changes
 
   // What a move was refused for is said until the record moves on, not after.
-  molten.watch("Automation", (now) => { rows = now; known = true; $("error").hidden = true; draw(); });
-  molten.agent.watch(null, (now) => { runs = new Map(now.map((r) => [r.id, r])); draw(); });
+  quicksilver.watch("Automation", (now) => { rows = now; known = true; $("error").hidden = true; draw(); });
+  quicksilver.agent.watch(null, (now) => { runs = new Map(now.map((r) => [r.id, r])); draw(); });
   // Who may do what here changes with the forge's people: somebody who was made to only look on sees it at once.
-  molten.onPeople((now) => {
+  quicksilver.onPeople((now) => {
     me = now;
     if (!$("form-view").hidden) { offerApps(picked()); shape(); }
     draw();
   });
-  setInterval(async () => { me = await molten.who().catch(() => me); draw(); }, 30_000);
+  setInterval(async () => { me = await quicksilver.who().catch(() => me); draw(); }, 30_000);
 })();
 </script>
 </body>

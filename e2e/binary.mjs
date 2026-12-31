@@ -1,19 +1,19 @@
-// The `molten` binary on a machine that has nothing of ours: an empty home, and a PATH with neither Node nor mise.
+// The `quicksilver` binary on a machine that has nothing of ours: an empty home, and a PATH with neither Node nor mise.
 //
-//   It serves a stack. Its link makes an owner of a browser, who opens an app. `molten owner-link` signs a
-//   second browser in, and `molten feedback` reads what was said in the first. Another empty home gets the binary from the server with one
+//   It serves a stack. Its link makes an owner of a browser, who opens an app. `quicksilver owner-link` signs a
+//   second browser in, and `quicksilver feedback` reads what was said in the first. Another empty home gets the binary from the server with one
 //   line, joins as a machine and passes the run that every machine passes. What there is to say about the install is
 //   said, a copy of its records is taken, and the same binary rehearses on them. Then everything is stopped, and
 //   nothing it started is left.
 //
-//   node e2e/binary.mjs      builds one first. MOLTEN_BINARY names one that is there. Ports as in e2e/e2e.mjs
+//   node e2e/binary.mjs      builds one first. QUICKSILVER_BINARY names one that is there. Ports as in e2e/e2e.mjs
 //
-// With MOLTEN_E2E_SSH a machine that ssh reaches (a Mac, for one) joins as well, through a tunnel, from a folder of
-// its own that is taken away again. If it is another system, MOLTEN_BINARIES has the folder with its binary:
+// With QUICKSILVER_E2E_SSH a machine that ssh reaches (a Mac, for one) joins as well, through a tunnel, from a folder
+// of its own that is taken away again. If it is another system, QUICKSILVER_BINARIES has the folder with its binary:
 //
 //   mise run release -- --version 0.1.0
-//   cd .molten/release/v0.1.0 && gunzip -k molten-linux-x64.gz && chmod +x molten-linux-x64 && cd -
-//   MOLTEN_BINARY=.molten/release/v0.1.0/molten-linux-x64 MOLTEN_BINARIES=$PWD/.molten/release/v0.1.0 MOLTEN_E2E_SSH=jrh-mini node e2e/binary.mjs
+//   cd .quicksilver/release/v0.1.0 && gunzip -k quicksilver-linux-x64.gz && chmod +x quicksilver-linux-x64 && cd -
+//   QUICKSILVER_BINARY=.quicksilver/release/v0.1.0/quicksilver-linux-x64 QUICKSILVER_BINARIES=$PWD/.quicksilver/release/v0.1.0 QUICKSILVER_E2E_SSH=jrh-mini node e2e/binary.mjs
 import assert from "node:assert/strict";
 import { execFile, execFileSync, spawn } from "node:child_process";
 import { createHmac } from "node:crypto";
@@ -44,10 +44,10 @@ impl Letter {
 }
 `;
 
-const port = Number(process.env.MOLTEN_E2E_PORT ?? 18050);
-const dir = mkdtempSync(join(tmpdir(), "molten-binary-"));
+const port = Number(process.env.QUICKSILVER_E2E_PORT ?? 18050);
+const dir = mkdtempSync(join(tmpdir(), "quicksilver-binary-"));
 const PATH = "/usr/bin:/bin";
-const far = process.env.MOLTEN_E2E_SSH;
+const far = process.env.QUICKSILVER_E2E_SSH;
 for (const name of ["node", "mise"]) for (const at of PATH.split(":")) assert.ok(!existsSync(join(at, name)), `${name} is in ${at}, so this would show nothing`);
 
 const home = (name) => { const at = join(dir, name); mkdirSync(at, { recursive: true }); return { HOME: at, PATH }; };
@@ -75,19 +75,19 @@ try {
   // What later cases have from earlier ones.
   let server, binary, stack, link, at, records, version, ada;
 
-  const molten = (...args) => once(binary, args, server);
+  const quicksilver = (...args) => once(binary, args, server);
   base("the binary serves a stack where there is no Node, no mise and no checkout", async () => {
-    server = { ...home("server"), ...(process.env.MOLTEN_BINARIES ? { MOLTEN_BINARIES: resolve(process.env.MOLTEN_BINARIES) } : {}) };
-    binary = join(server.HOME, "Downloads/molten");
-    if (process.env.MOLTEN_BINARY) { mkdirSync(join(server.HOME, "Downloads")); await once("/bin/cp", [resolve(process.env.MOLTEN_BINARY), binary], server); }
+    server = { ...home("server"), ...(process.env.QUICKSILVER_BINARIES ? { QUICKSILVER_BINARIES: resolve(process.env.QUICKSILVER_BINARIES) } : {}) };
+    binary = join(server.HOME, "Downloads/quicksilver");
+    if (process.env.QUICKSILVER_BINARY) { mkdirSync(join(server.HOME, "Downloads")); await once("/bin/cp", [resolve(process.env.QUICKSILVER_BINARY), binary], server); }
     else await buildBinary({ out: binary, level: 6 });
 
     stack = await start(binary, ["serve", "--port", String(port)], server, /#claim=\w+/);
     link = stack.text.match(/https?:\S+#claim=\w+/)[0];
     at = new URL(link).origin;
-    records = join(server.HOME, ".local/share/molten");
+    records = join(server.HOME, ".local/share/quicksilver");
     assert.ok(existsSync(join(records, "gateway.key")), "the records are where a service of this user has them");
-    version = JSON.parse((await molten("version", "--json")).out);
+    version = JSON.parse((await quicksilver("version", "--json")).out);
     assert.equal(version.kernel, readFileSync(new URL("../scripts/kernel.commit", import.meta.url), "utf8").trim());
   });
 
@@ -111,7 +111,7 @@ try {
   part("an app hears a webhook that is signed as GitHub signs, and none that is not", async () => {
     // What checks a webhook is WebAssembly, which the binary brings and runs where there is neither Blood nor Node.
     const forge = forgeIn(ada);
-    const token = (await molten("token", "--forge", forge, "--data", records)).out.trim();
+    const token = (await quicksilver("token", "--forge", forge, "--data", records)).out.trim();
     const node = (path, body, headers) => fetch(`http://127.0.0.1:${port + 1}/tenants/${forge}/automatons${path}`, { method: "POST", headers: { Authorization: `Bearer ${token}`, ...headers }, body });
     assert.equal((await node("", POST)).status, 200);
     assert.equal((await node("/post/vault/post_key", "a shared secret", { "x-temper-vault-version": "0" })).status, 200);
@@ -122,22 +122,22 @@ try {
   });
 
   part("owner-link signs a second browser in, status and doctor find nothing wrong, and feedback is read with the version it was given on", async () => {
-    const again = (await molten("owner-link", "--data", records)).out.match(/https?:\S+#device=\S+/)[0];
+    const again = (await quicksilver("owner-link", "--data", records)).out.match(/https?:\S+#device=\S+/)[0];
     const other = await person();
     await other.goto(again);
     await other.locator(".person", { hasText: "Ada" }).waitFor();
-    const said = JSON.parse((await molten("status", "--json", "--data", records)).out);
+    const said = JSON.parse((await quicksilver("status", "--json", "--data", records)).out);
     assert.equal(said.owners[0].name, "Ada");
     assert.ok(said.processes.every((one) => one.answers), JSON.stringify(said.processes));
-    const found = JSON.parse((await molten("doctor", "--json", "--data", records)).out);
+    const found = JSON.parse((await quicksilver("doctor", "--json", "--data", records)).out);
     assert.deepEqual(found.filter((one) => one.state === "fail"), []);
     await ada.locator("[data-feedback]").first().click();
     await ada.locator("[data-feedback-open] textarea").fill("From the binary");
     await ada.locator("[data-feedback-open] textarea").press("Control+Enter");
     await ada.locator("[data-feedback-sent]").waitFor();
     let heard = [];
-    for (const end = Date.now() + 20_000; !heard[0]?.molten && Date.now() < end;) heard = JSON.parse((await molten("feedback", "--json", "--data", records)).out);
-    assert.deepEqual(heard.map(({ text, molten: of }) => [text, of]), [["From the binary", version.molten]]);
+    for (const end = Date.now() + 20_000; !heard[0]?.quicksilver && Date.now() < end;) heard = JSON.parse((await quicksilver("feedback", "--json", "--data", records)).out);
+    assert.deepEqual(heard.map(({ text, quicksilver: of }) => [text, of]), [["From the binary", version.quicksilver]]);
   });
 
   part("an empty machine gets the binary from the server with one line, joins as a machine and passes the run that every machine passes", async () => {
@@ -145,45 +145,45 @@ try {
     const joining = home("machine");
     const folder = join(joining.HOME, "project");
     mkdirSync(folder);
-    for (let i = 0; (await fetch(`${at}/apps/molten/ui/bin/molten-${version.platform}.gz`, { method: "GET" })).status !== 200; i++) { assert.ok(i < 60, "the server offers its own binary"); await new Promise((r) => setTimeout(r, 500)); }
+    for (let i = 0; (await fetch(`${at}/apps/quicksilver/ui/bin/quicksilver-${version.platform}.gz`, { method: "GET" })).status !== 200; i++) { assert.ok(i < 60, "the server offers its own binary"); await new Promise((r) => setTimeout(r, 500)); }
     await machineRun({ page: ada, folder, title: "Bare box", start: async ({ address, code }) => {
-      const program = await start("/bin/sh", ["-c", `curl -fsSL ${address}/apps/molten/ui/install.sh | sh -s -- machine join ${address} ${code}`], joining, /Bare box: joined/);
-      const lock = readdirSync(join(joining.HOME, ".config/molten-machine")).find((name) => name.endsWith(".lock"));
+      const program = await start("/bin/sh", ["-c", `curl -fsSL ${address}/apps/quicksilver/ui/install.sh | sh -s -- machine join ${address} ${code}`], joining, /Bare box: joined/);
+      const lock = readdirSync(join(joining.HOME, ".config/quicksilver-machine")).find((name) => name.endsWith(".lock"));
       // The shell that was typed into waits for the program, so it is the program that is told to end.
-      const { pid } = JSON.parse(readFileSync(join(joining.HOME, ".config/molten-machine", lock), "utf8"));
+      const { pid } = JSON.parse(readFileSync(join(joining.HOME, ".config/quicksilver-machine", lock), "utf8"));
       return { stop: async () => { process.kill(pid, "SIGTERM"); await program.ended; } };
     } });
-    const theirs = JSON.parse((await once(join(joining.HOME, ".local/bin/molten"), ["version", "--json"], joining)).out);
+    const theirs = JSON.parse((await once(join(joining.HOME, ".local/bin/quicksilver"), ["version", "--json"], joining)).out);
     assert.deepEqual(theirs, version, "the machine has the version of its server");
   });
 
   part("a copy is taken while it runs, the same binary rehearses on the records, and serves from the copy", async () => {
     if (far) {
       const ssh = (...args) => execFileSync("ssh", ["-o", "BatchMode=yes", ...args], { encoding: "utf8" }).trim();
-      const there = ssh(far, "mktemp -d ~/.molten-e2e.XXXXXX");
+      const there = ssh(far, "mktemp -d ~/.quicksilver-e2e.XXXXXX");
       try {
         const bare = `env -i HOME=${there} PATH=${PATH}:/usr/sbin`;
         ssh(far, `mkdir ${there}/project`);
         await machineRun({ page: ada, folder: `${there}/project`, title: "Far away", ms: 60_000, start: async ({ code }) => {
           const address = `http://127.0.0.1:${port}`;
-          const line = `curl -fsSL ${address}/apps/molten/ui/install.sh | sh -s -- machine join ${address} ${code}`;
+          const line = `curl -fsSL ${address}/apps/quicksilver/ui/install.sh | sh -s -- machine join ${address} ${code}`;
           const program = await start("ssh", ["-o", "BatchMode=yes", "-o", "ExitOnForwardFailure=yes", "-R", `${port}:127.0.0.1:${port}`, far, `${bare} sh -c '${line}'`], { ...process.env }, /Far away: joined/, 180_000);
-          return { stop: async () => { ssh(far, `kill $(sed 's/.*"pid":\\([0-9]*\\).*/\\1/' ${there}/.config/molten-machine/*.lock)`); await program.ended; } };
+          return { stop: async () => { ssh(far, `kill $(sed 's/.*"pid":\\([0-9]*\\).*/\\1/' ${there}/.config/quicksilver-machine/*.lock)`); await program.ended; } };
         } });
-        const its = JSON.parse(ssh(far, `${bare} ${there}/.local/bin/molten version --json`));
-        assert.equal(its.molten, version.molten);
+        const its = JSON.parse(ssh(far, `${bare} ${there}/.local/bin/quicksilver version --json`));
+        assert.equal(its.quicksilver, version.quicksilver);
         console.log(`ok  ${far} (${its.platform}) gets its own binary from the server through a tunnel, joins and passes the same run`);
         assert.equal(ssh(far, `ps -axo pid,args | grep -F ${there} | grep -v grep || true`), "", "nothing is left running there");
       } finally { ssh(far, `rm -rf ${there}`); }
     }
 
     const copy = join(server.HOME, "copy");
-    assert.equal((await molten("backup", copy, "--data", records)).code, 0);
+    assert.equal((await quicksilver("backup", copy, "--data", records)).code, 0);
     await end(stack);
-    const rehearsed = await molten("rehearse", "--json", "--data", records, "--port", String(port));
+    const rehearsed = await quicksilver("rehearse", "--json", "--data", records, "--port", String(port));
     assert.deepEqual(JSON.parse(rehearsed.out).trouble, []);
     stack = await start(binary, ["serve", "--data", copy, "--port", String(port)], server, /the node itself is at/);
-    assert.equal(JSON.parse((await molten("status", "--json", "--data", copy)).out).owners[0].name, "Ada");
+    assert.equal(JSON.parse((await quicksilver("status", "--json", "--data", copy)).out).owners[0].name, "Ada");
     await end(stack);
     const left = (await once("/bin/ps", ["-eo", "args"], server)).out.split("\n").filter((line) => line.includes(dir));
     assert.deepEqual(left.filter((line) => !line.startsWith("/bin/ps")), [], "nothing it started is left");

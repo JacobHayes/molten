@@ -1,13 +1,13 @@
 # Themes
 
-What Molten looks like is data. A theme is a title and a set of named values; a forge has one, and each person
+What Quicksilver looks like is data. A theme is a title and a set of named values; a forge has one, and each person
 may pick their own and whether it is light or dark. The shell and every app's page and widget are drawn from the
 same names, so a theme changes all of them at once, while they are open.
 
 The default is Graticule, after the design language of [Cairn](https://github.com/JacobHayes/cairn): cool paper,
 square panels with a plain border, a grotesk for titles, mono labels, ink for the main button and the accent only
 for what is selected or focused. It leaves out Cairn's corner marks around panels. Ember, the second that comes with
-Molten, is warm and round with a serif, to show that the names carry more than colour.
+Quicksilver, is warm and round with a serif, to show that the names carry more than colour.
 
 ## The contract, version 1
 
@@ -84,7 +84,7 @@ that still says it is used, with a note that it names something this version doe
 
 A forge's theme and a person's are names:
 
-- `graticule`, `ember`: the ones that come with Molten (`BUILT_IN` in `shell/js/theme.js`).
+- `graticule`, `ember`: the ones that come with Quicksilver (`BUILT_IN` in `shell/js/theme.js`).
 - `/<id>`, with no app before it: a theme that the forge itself keeps, in the `themes` of its `Forge` record, written
   under Manage, Look, Write a theme. An admin keeps one with `Forge.keep_theme { id, title, tokens }` and lets it
   go with `Forge.drop_theme { id }`; everyone in the forge reads them with the forge. A forge keeps up to eight,
@@ -103,8 +103,8 @@ Two more ways lead to the same two moves:
 - **The go-to list** (Ctrl or Cmd with K, or its button on the bar) takes a theme's name: type "ember", press
   Enter, and it is on for you where you are. Every theme there is to pick is found that way, and "This forge's
   theme" takes your own pick off again.
-- **A page of the app that keeps a theme** puts it on with one press: `await molten.look.wear(id)` for whoever is
-  looking, and `molten.look.wear(id, { forge: true })` for the whole forge, which the shell asks an admin about
+- **A page of the app that keeps a theme** puts it on with one press: `await quicksilver.look.wear(id)` for whoever is
+  looking, and `quicksilver.look.wear(id, { forge: true })` for the whole forge, which the shell asks an admin about
   first and offers nobody else. `id` is the id of the app's own `Theme` record; a page wears no other app's.
 
 ## A theme is typed
@@ -113,7 +113,7 @@ A theme is data that anybody in a forge may have written, so it can say only wha
 it before any of it is shown (`compile` in `shell/js/theme.js`):
 
 - Each value has to be of its name's kind: a colour is `#rrggbb`, a length a number in its range, a family one of
-  a list (`FONTS`: the three that come with Molten, and common ones a device has). There is no CSS, no `url()`, no
+  a list (`FONTS`: the three that come with Quicksilver, and common ones a device has). There is no CSS, no `url()`, no
   `var()`, no picture, so a theme loads nothing from anywhere and reaches nothing but the look. A value that is
   not of its kind is left out, the default's is used, and the picker says what was left out.
 - The floor holds: type is never under 12px, focus is never under 2px wide.
@@ -131,8 +131,8 @@ are always in the default theme, and so is the list of forges in the app (docs/c
 
 A page is in a sandboxed frame with an origin of its own. The shell writes the theme into the page as it loads it,
 so it starts right, and `bridge.js` takes each change as a message and sets the custom properties on the page
-(`molten.theme`, `molten.onTheme(fn)` for what CSS cannot follow). Such a frame may not fetch a font from the
-shell, so the shell hands it the bytes of the families that come with Molten. They are Space Grotesk, IBM Plex
+(`quicksilver.theme`, `quicksilver.onTheme(fn)` for what CSS cannot follow). Such a frame may not fetch a font from the
+shell, so the shell hands it the bytes of the families that come with Quicksilver. They are Space Grotesk, IBM Plex
 Sans and IBM Plex Mono, each under the SIL Open Font License 1.1 (`shell/fonts/LICENSE-*.txt`).
 
 After changing the default theme or the names, run `node scripts/theme-css.mjs`, which writes the defaults into

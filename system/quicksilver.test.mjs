@@ -12,8 +12,8 @@ let stack, dir, setupCode;
 const code = () => randomBytes(12).toString("hex");
 
 before(async () => {
-  dir = mkdtempSync(join(tmpdir(), "molten-test-"));
-  stack = await startStack({ dataDir: dir, port: Number(process.env.MOLTEN_TEST_PORT ?? 18034), harness: "none", templates: dir, steward: false, tender: false });
+  dir = mkdtempSync(join(tmpdir(), "quicksilver-test-"));
+  stack = await startStack({ dataDir: dir, port: Number(process.env.QUICKSILVER_TEST_PORT ?? 18034), harness: "none", templates: dir, steward: false, tender: false });
   setupCode = new URL(stack.ownerLink).hash.split("=")[1];
 });
 
@@ -24,8 +24,8 @@ after(async () => {
 
 const person = (subject) => stack.token({ subject });
 const system = () => stack.token({ subject: "temper-gateway", roles: ["system"] });
-const runner = () => stack.token({ subject: "molten-runner", roles: ["runner"] });
-const steward = () => stack.token({ subject: "molten-steward", roles: ["steward"] });
+const runner = () => stack.token({ subject: "quicksilver-runner", roles: ["runner"] });
+const steward = () => stack.token({ subject: "quicksilver-steward", roles: ["steward"] });
 
 async function ask(token, method, path, body) {
   const headers = { Authorization: `Bearer ${token}` };
@@ -59,7 +59,7 @@ test("the setup code makes one person the owner, once", async () => {
 
   assert.equal((await move(ada, "Forge", "home", "found", { title: "Home", name: "Ada" })).http, 200);
   assert.notEqual((await move(bob, "Forge", "bobs", "found", { title: "Bob's", name: "Bob" })).http, 200, "only an owner founds forges");
-  // A forge's id is the name of its tenant at the node, and this one is Molten's own.
+  // A forge's id is the name of its tenant at the node, and this one is Quicksilver's own.
   assert.notEqual((await move(ada, "Forge", "system", "found", { title: "All of it", name: "Ada" })).http, 200);
 });
 
@@ -212,7 +212,7 @@ test("a key for a whole forge counts only while an admin's approval of it stands
   for (const id of ["w3", "w4", "n1"]) await move(ada, "Forge", "home", "end_key", { key: id });
 });
 
-test("an agent with a key for a whole forge reads what the forge is called and has, and does nothing else of Molten's own", async () => {
+test("an agent with a key for a whole forge reads what the forge is called and has, and does nothing else of Quicksilver's own", async () => {
   // As the node sees an agent that came with such a key: its person, and that it is an agent that builds.
   const agentOf = (subject) => stack.token({ subject, tenant: "home", agent: "outside", agentKind: "builder" });
   const seen = (await read(agentOf("p-kim"), "Forge", "home")).fields;
@@ -239,7 +239,7 @@ test("an agent of one forge learns nothing of the others that its person is in",
     assert.ok(!JSON.stringify(strayed).includes((await read(ada, "Forge", there)).fields.title));
     assert.deepEqual((await ask(agent, "GET", "Forge")).rows.map((row) => row.id), [here]);
   }
-  // What has no forge is Molten's own programs, so nobody makes a key for that.
+  // What has no forge is Quicksilver's own programs, so nobody makes a key for that.
   for (const forge of ["system", ""]) for (const make of ["make", "make_wide"]) assert.notEqual((await move(ada, "AgentKey", code(), make, { name: "Everywhere", forge })).http, 200);
 });
 
@@ -408,7 +408,7 @@ test("an admin says what a forge looks like and keeps themes for it, which only 
   assert.deepEqual(kept.fields.themes, { t1: { title: "Dusk", tokens: dusk, by: "p-ada" } });
   assert.equal((await read(cat, "Forge", "home")).fields.themes.t1.title, "Dusk", "whoever is in the forge reads its themes");
   assert.equal((await read(dan, "Forge", "home")).http, 403, "and nobody outside it does");
-  assert.notEqual((await move(dan, "Theme", "t2", "keep", { forge: "home", title: "Stray", tokens: dusk })).http, 200, "nobody keeps a theme anywhere else in Molten's own records");
+  assert.notEqual((await move(dan, "Theme", "t2", "keep", { forge: "home", title: "Stray", tokens: dusk })).http, 200, "nobody keeps a theme anywhere else in Quicksilver's own records");
   assert.equal((await move(ada, "Forge", "home", "keep_theme", { id: "t1", title: "Dusk", tokens: "{}" })).fields.themes.t1.tokens, "{}", "keeping one again writes it anew");
   for (let i = 2; i <= 8; i++) assert.equal((await move(ada, "Forge", "home", "keep_theme", { id: `t${i}`, title: "More", tokens: "{}" })).http, 200);
   await refused(move(ada, "Forge", "home", "keep_theme", { id: "t9", title: "One too many", tokens: "{}" }), ada, "Forge", "home");
@@ -532,7 +532,7 @@ test("a sign-in is its owner's to begin and answer, and the runner's to end", as
 });
 
 test("feedback is read by its author, the install's owner and the forge's admins, and nobody else", async () => {
-  const seen = { forge_title: "Second", screen: "app", app: "chores", app_title: "Chores", page: "", at: "c1", about: "", element: "", browser: "a browser", page_version: 3, shell: "shell-x", width: 390, height: 844, device: "phone", theme: "molten", mode: "dark" };
+  const seen = { forge_title: "Second", screen: "app", app: "chores", app_title: "Chores", page: "", at: "c1", about: "", element: "", browser: "a browser", page_version: 3, shell: "shell-x", width: 390, height: 844, device: "phone", theme: "quicksilver", mode: "dark" };
   const send = (who, id, input = {}) => move(who, "Feedback", id, "send", { forge: "home", name: "Dee", text: "The list jumps when I add one.", seen, pointed: [], ...input });
   const dee = person("p-dee");
   const eve = person("p-eve");
@@ -548,13 +548,13 @@ test("feedback is read by its author, the install's owner and the forge's admins
   assert.equal((await read(ada, "Feedback", "f1")).fields.text, sent.text);
   assert.equal((await read(eve, "Feedback", "f1")).http, 403);
   assert.equal((await ask(eve, "GET", "Feedback")).rows.length, 0);
-  await refused(move(eve, "Feedback", "f1", "take", { readers: ["p-eve"], molten: "", kernel: "" }), dee, "Feedback", "f1");
+  await refused(move(eve, "Feedback", "f1", "take", { readers: ["p-eve"], quicksilver: "", kernel: "" }), dee, "Feedback", "f1");
   assert.equal((await read(steward(), "Feedback", "f1")).fields.text, undefined, "the steward reads whose it is and not what it says");
-  assert.equal((await move(steward(), "Feedback", "f1", "take", { readers: ["p-eve"], molten: "aaa", kernel: "bbb" })).http, 200);
+  assert.equal((await move(steward(), "Feedback", "f1", "take", { readers: ["p-eve"], quicksilver: "aaa", kernel: "bbb" })).http, 200);
   assert.equal((await read(eve, "Feedback", "f1")).fields.text, sent.text);
-  await move(steward(), "Feedback", "f1", "take", { readers: ["p-eve"], molten: "ccc", kernel: "ddd" });
+  await move(steward(), "Feedback", "f1", "take", { readers: ["p-eve"], quicksilver: "ccc", kernel: "ddd" });
   const kept = (await read(eve, "Feedback", "f1")).fields;
-  assert.deepEqual([kept.molten, kept.kernel], ["aaa", "bbb"], "what ran when it came in stays as it was said");
+  assert.deepEqual([kept.quicksilver, kept.kernel], ["aaa", "bbb"], "what ran when it came in stays as it was said");
 
   // Its author adds to it, and those it is for say what came of it.
   assert.equal((await move(dee, "Feedback", "f1", "note", { note: "Only on the phone." })).http, 200);
@@ -571,7 +571,7 @@ test("feedback is read by its author, the install's owner and the forge's admins
 
   // The other forge is its admins' and the owner's too, and not their agents' of this one.
   assert.equal((await send(dee, "f4", { forge: "other" })).http, 200);
-  await move(steward(), "Feedback", "f4", "take", { readers: ["p-eve"], molten: "", kernel: "" });
+  await move(steward(), "Feedback", "f4", "take", { readers: ["p-eve"], quicksilver: "", kernel: "" });
   for (const [who, theirs] of [[eve, agent], [ada, owners]]) {
     assert.equal((await read(who, "Feedback", "f4")).fields.forge, "other");
     assert.notEqual((await read(theirs, "Feedback", "f4")).http, 200);
@@ -579,7 +579,7 @@ test("feedback is read by its author, the install's owner and the forge's admins
     for (const [name, input] of [["note", { note: "Seen." }], ["done", {}]]) await refused(move(theirs, "Feedback", "f4", name, input), who, "Feedback", "f4");
   }
 
-  await move(steward(), "Feedback", "f1", "take", { readers: [], molten: "", kernel: "" });
+  await move(steward(), "Feedback", "f1", "take", { readers: [], quicksilver: "", kernel: "" });
   assert.equal((await read(eve, "Feedback", "f1")).http, 403, "whoever is no admin any more reads it no more");
 });
 
@@ -628,7 +628,7 @@ test("only the gateway says whose a login or a passkey is, one is one person's, 
     assert.notEqual((await move(token, "WayIn", "w1", "link", { ...mine, who: "p-ada" })).http, 200);
   }
   assert.equal((await move(system(), "WayIn", "w1", "link", mine)).http, 200);
-  assert.equal((await move(system(), "WayIn", "w2", "link", { ...mine, provider: "passkey", subject: "abc", key: "04", host: "molten.test" })).http, 200);
+  assert.equal((await move(system(), "WayIn", "w2", "link", { ...mine, provider: "passkey", subject: "abc", key: "04", host: "quicksilver.test" })).http, 200);
   await refused(move(system(), "WayIn", "w1", "link_again", { who: "p-cat", title: "x", key: "", host: "" }), bob, "WayIn", "w1");
 
   assert.deepEqual((await ask(bob, "GET", "WayIn")).rows.map((row) => row.id).sort(), ["w1", "w2"]);

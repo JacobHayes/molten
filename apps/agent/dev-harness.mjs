@@ -7,12 +7,12 @@ export const { describeKinds, checkConnection } = stub;
 
 const MORE = {
   // An app's widget, named as the page asks for it, and a block that names nothing.
-  widget: "Chores is where that lives:\n\n```molten-widget\nchores/\n```\n\nAnd this names nothing:\n\n```molten-widget\n../Not An App\n```",
+  widget: "Chores is where that lives:\n\n```quicksilver-widget\nchores/\n```\n\nAnd this names nothing:\n\n```quicksilver-widget\n../Not An App\n```",
   // The app itself: its own page where the shell shows that, and an app that has no widget to show instead.
-  chores: "Here is Chores:\n\n```molten-widget\nchores\n```",
-  palette: "Here is Palette:\n\n```molten-widget\npalette\n```",
-  ghost: "It would be here:\n\n```molten-widget\nno_such_app\n```",
-  index: "Here it is:\n\n```molten-widget\nchores/index\n```",
+  chores: "Here is Chores:\n\n```quicksilver-widget\nchores\n```",
+  palette: "Here is Palette:\n\n```quicksilver-widget\npalette\n```",
+  ghost: "It would be here:\n\n```quicksilver-widget\nno_such_app\n```",
+  index: "Here it is:\n\n```quicksilver-widget\nchores/index\n```",
   everything: [
     "## The week at a glance",
     "Three chores are **open** and one is *done*. The bins went out ~~Tuesday~~ Wednesday, see <https://example.com/bins>.",

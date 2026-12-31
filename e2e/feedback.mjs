@@ -4,17 +4,17 @@
 //   that page. Ada, who owns the install, and Cy, an admin, read it with where he was, go there, and say what came of
 //   it. Then the command on the machine reads the rest, and an agent of Ada's does through the MCP connector.
 //
-// MOLTEN_E2E_SHOTS=<folder> keeps a picture of the box and of the list, on a phone and on a desk, light and dark.
+// QUICKSILVER_E2E_SHOTS=<folder> keeps a picture of the box and of the list, on a phone and on a desk, light and dark.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { cases } from "./cases.mjs";
 import { askForgeKey, forgeAgent, inView, invite, noForge, open, root, start } from "./lib.mjs";
 
-const port = Number(process.env.MOLTEN_E2E_PORT ?? 18050);
-const molten = await start(port);
-const { stack, person, stop } = molten;
-const shot = (page, name) => process.env.MOLTEN_E2E_SHOTS && page.screenshot({ path: join(process.env.MOLTEN_E2E_SHOTS, `${name}.png`) });
+const port = Number(process.env.QUICKSILVER_E2E_PORT ?? 18050);
+const quicksilver = await start(port);
+const { stack, person, stop } = quicksilver;
+const shot = (page, name) => process.env.QUICKSILVER_E2E_SHOTS && page.screenshot({ path: join(process.env.QUICKSILVER_E2E_SHOTS, `${name}.png`) });
 const phone = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
 
 const box = (page) => page.getByRole("dialog", { name: "Send feedback" });
@@ -31,7 +31,7 @@ const list = async (page) => {
 };
 const item = (page, words) => page.locator("[data-feedback-id]", { hasText: words });
 const tab = (page, name) => page.locator('main[data-screen="feedback"] button[aria-pressed]', { hasText: name });
-const command = (...args) => execFileSync(process.execPath, [join(root, "bin/molten"), "feedback", ...args, "--data", molten.data, "--port", String(port)], { encoding: "utf8" });
+const command = (...args) => execFileSync(process.execPath, [join(root, "bin/quicksilver"), "feedback", ...args, "--data", quicksilver.data, "--port", String(port)], { encoding: "utf8" });
 
 const { base, part, then, run } = cases();
 
@@ -88,13 +88,13 @@ try {
     await tile.getByRole("link", { name: "Open" }).tap();
     const inside = bo.frameLocator("main.stage iframe").locator("body");
     await inside.waitFor();
-    await inside.evaluate(() => molten.setAt("shelf"));
+    await inside.evaluate(() => quicksilver.setAt("shelf"));
     await bo.waitForFunction(() => location.hash.includes("at=shelf"));
     assert.ok(await inView(button(bo)), "the button is on the bar of an app on a phone");
     assert.equal(await bo.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
     await button(bo).tap();
     await write(bo, "The list jumps when I add one.");
-    await inside.evaluate(() => molten.feedback.open({ about: "The row Buy milk" }));
+    await inside.evaluate(() => quicksilver.feedback.open({ about: "The row Buy milk" }));
     await box(bo).getByText("The row Buy milk").waitFor();
     await write(bo, "This row is too tall.");
     const done = (page) => page.locator("[data-feedback-point]").getByRole("button", { name: "Done", exact: true });
@@ -206,7 +206,7 @@ try {
     assert.deepEqual([home.seen.screen, home.seen.app, home.name, home.seen.forge_title], ["home", "", "Bo", "Hayes house"]);
     assert.deepEqual([jumps.seen.screen, jumps.seen.app, jumps.seen.at, jumps.seen.about], ["app", chores, "shelf", ""]);
     assert.deepEqual([jumps.seen.width, jumps.seen.height, jumps.seen.device, jumps.seen.mode], [390, 844, "phone", "dark"]);
-    assert.ok(jumps.seen.page_version > 0 && jumps.seen.shell && jumps.seen.browser && jumps.seen.theme && jumps.molten && jumps.kernel, "and what was running");
+    assert.ok(jumps.seen.page_version > 0 && jumps.seen.shell && jumps.seen.browser && jumps.seen.theme && jumps.quicksilver && jumps.kernel, "and what was running");
     assert.equal(row.seen.about, "The row Buy milk");
     await shot(cy, "desk-light-list");
     await item(cy, "The list jumps").locator("[data-feedback-way]").click();
@@ -262,22 +262,22 @@ try {
     await ada.keyboard.press("Control+Enter");
     await box(ada).waitFor({ state: "detached" });
 
-    // ---- By whoever works on Molten: the command, and an agent with a key for the forge
+    // ---- By whoever works on Quicksilver: the command, and an agent with a key for the forge
     assert.match(command(), /The list jumps/);
     command("done", jumps.id.slice(0, 8), "--note", "It keeps its place now.", "--as", "Claude Code");
     await list(ada);
     await item(ada, "The list jumps").waitFor({ state: "detached" });
     await tab(ada, "Done").click();
     await item(ada, "The list jumps").getByText("It keeps its place now.").waitFor();
-    assert.throws(() => execFileSync(process.execPath, [join(root, "bin/molten"), "feedback", "done", "nosuch", "--data", molten.data, "--port", String(port)], { stdio: "pipe" }), "the command fails for one that is not there");
+    assert.throws(() => execFileSync(process.execPath, [join(root, "bin/quicksilver"), "feedback", "done", "nosuch", "--data", quicksilver.data, "--port", String(port)], { stdio: "pipe" }), "the command fails for one that is not there");
   });
 
   then("an agent with an admin's key for the forge reads what is open through the connector and says what came of it", async () => {
     await askForgeKey(cy, "Cy's agent");
     agent = await forgeAgent(cy, "Cy's agent");
-    const told = await agent("inspect_app", { app: "system/molten_system", thing: "Feedback", place: "Open", full: true });
+    const told = await agent("inspect_app", { app: "system/quicksilver_system", thing: "Feedback", place: "Open", full: true });
     assert.ok(told.ok && told.text.includes("This row is too tall.") && told.text.includes(chores) && close.pointed.every((one) => told.text.includes(one.split(" ")[0])) && !told.text.includes("The list jumps"), `an admin's agent reads what is open: ${told.text.slice(0, 300)}`);
-    const ended = await agent("use_app", { app: "system/molten_system", thing: "Feedback", id: row.id, move: "done", input: { note: "One line now." } });
+    const ended = await agent("use_app", { app: "system/quicksilver_system", thing: "Feedback", id: row.id, move: "done", input: { note: "One line now." } });
     assert.ok(ended.ok, ended.text);
     await list(cy);
     await tab(cy, "Done").click();
@@ -290,10 +290,10 @@ try {
     await ada.getByLabel("Role of Cy").selectOption("participant");
     await item(cy, "This row is too tall").waitFor({ state: "detached" });
     let still = true;
-    for (const end = Date.now() + 10_000; still && Date.now() < end;) still = (await agent("inspect_app", { app: "system/molten_system", thing: "Feedback", place: "Done", full: true })).text.includes("too tall");
+    for (const end = Date.now() + 10_000; still && Date.now() < end;) still = (await agent("inspect_app", { app: "system/quicksilver_system", thing: "Feedback", place: "Done", full: true })).text.includes("too tall");
     assert.equal(still, false, "and neither does their agent");
     stranger = await person(phone);
-    await stranger.goto(`${stack.url.gateway}/apps/molten/ui/`);
+    await stranger.goto(`${stack.url.gateway}/apps/quicksilver/ui/`);
     await noForge(stranger, "new");
     await button(stranger).tap();
     await write(stranger, "How do I get in?");
@@ -307,7 +307,7 @@ try {
   assert.deepEqual([ada, bo, cy, stranger].filter(Boolean).flatMap((page) => page.failures.map(String)), []);
   console.log("\nAll of it works.");
 } catch (error) {
-  console.error(`what was on the screens: ${await molten.record(process.env.MOLTEN_E2E_SHOTS ?? molten.data, error)}`);
+  console.error(`what was on the screens: ${await quicksilver.record(process.env.QUICKSILVER_E2E_SHOTS ?? quicksilver.data, error)}`);
   throw error;
 } finally {
   await stop();

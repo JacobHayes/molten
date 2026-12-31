@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>Files</title>
-<link rel="stylesheet" href="/apps/molten/ui/page.css">
+<link rel="stylesheet" href="/apps/quicksilver/ui/page.css">
 <style>
   html, body { height: 100%; }
   body { background: var(--color-ground); overflow-y: auto; }
@@ -245,15 +245,15 @@
   </footer>
 </dialog>
 
-<script src="/apps/molten/ui/bridge.js"></script>
+<script src="/apps/quicksilver/ui/bridge.js"></script>
 <script>
 (async () => {
   const $ = (id) => document.getElementById(id);
   const el = (tag, props = {}, ...kids) => { const node = Object.assign(document.createElement(tag), props); node.append(...kids); return node; };
-  let me = await molten.ready;
+  let me = await quicksilver.ready;
 
   // ---- What a file may be
-  const MOST = molten.fileLimit;    // a file: 8 MiB, which the node keeps and files.blood says too
+  const MOST = quicksilver.fileLimit;    // a file: 8 MiB, which the node keeps and files.blood says too
   const MB = 1_048_576;             // sizes are said as most computers say them: a MB is 1,024 kB
   const MOST_SAID = `${Math.round((MOST / MB) * 10) / 10} MB`;
   const AT_ONCE = 3;                // how many files are on their way at a time
@@ -278,7 +278,7 @@
   const isPicture = (f) => f.kind.startsWith("image/") || (f.kind === "" || f.kind === "application/octet-stream") && ODD_ENDS.has(ending(f.name));
   const drawsOdd = /Apple/.test(navigator.vendor ?? "");
   const isOdd = (f) => isPicture(f) && !DRAWN.has(f.kind.slice(6).toLowerCase());
-  /** How a file can be looked at here: the page is in a frame of its own, so nothing it shows can reach Molten. */
+  /** How a file can be looked at here: the page is in a frame of its own, so nothing it shows can reach Quicksilver. */
   function showsAs(f) {
     if (isPicture(f)) return "image";
     if (f.kind.startsWith("video/")) return "video";
@@ -337,7 +337,7 @@
   const byName = (a, b) => a.fields.name.localeCompare(b.fields.name, undefined, { numeric: true, sensitivity: "base" });
 
   // ---- What this viewer may do. A refusal for any other reason than their role is about one record.
-  const asked = await molten.can([
+  const asked = await quicksilver.can([
     { record: "File", move: "write", input: { name: "x", folder: "", kind: "", text: "" } },
     { record: "Folder", move: "add", input: { name: "x", parent: "" } },
   ]);
@@ -393,7 +393,7 @@
   function tell(replace = false) {
     if (!telling || placeNow() === addressed) return;
     addressed = placeNow();
-    molten.setAt(addressed, { replace }).catch(() => {});
+    quicksilver.setAt(addressed, { replace }).catch(() => {});
   }
   const folderOf = (id) => folders.find((f) => f.id === id);
   /** The folder something is shown in: its own if that is there, and the top if it is gone. */
@@ -455,7 +455,7 @@
   }
   /** The address has where the viewer is. How the list is ordered is kept for this browser tab. */
   const remember = () => { tell(); };
-  const keepOrder = () => molten.keep({ order }).catch(() => {});
+  const keepOrder = () => quicksilver.keep({ order }).catch(() => {});
   /** Somebody who may change a file may also bring it back, so what they deleted is theirs to see. */
   const deleted = () => files.filter((r) => r.fields.status === "Trashed" && mayChange(r));
   /** How long a deleted file is still kept. */
@@ -637,7 +637,7 @@
 
   // A file is put in a folder by being dragged onto it, or onto a folder in the path above. With several chosen,
   // they all go.
-  const ROWS = "application/x-molten-files";
+  const ROWS = "application/x-quicksilver-files";
   let carried = []; // the ids that are being dragged
   function carries(li, row) {
     li.draggable = true;
@@ -721,7 +721,7 @@
     }
   }
   /** Keep a picture's small one with it, for everybody. It is no loss if that does not go. */
-  const keepSmall = (id, small) => molten.move("File", id, "picture", { small }).catch(() => {});
+  const keepSmall = (id, small) => quicksilver.move("File", id, "picture", { small }).catch(() => {});
   function drawMore() {
     while (drawing < 2 && wanted_small.length > 0) {
       const row = rowOf(wanted_small.shift().dataset.wants);
@@ -729,7 +729,7 @@
       if (!key || smalls.has(key)) continue;
       drawing++;
       smalls.set(key, null);
-      molten.file("File", row.id, { type: row.fields.kind || "image/heic" }).then(smallOf).then((url) => {
+      quicksilver.file("File", row.id, { type: row.fields.kind || "image/heic" }).then(smallOf).then((url) => {
         smalls.set(key, url);
         // The list may have been drawn again since: the mark is whichever one is there for the file now.
         const kind = document.querySelector(`.kind[data-wants="${CSS.escape(row.id)}"]`);
@@ -854,10 +854,10 @@
     ask({ title: "Rename", name: row.fields.name, ok: "Rename", run: async ({ name }) => {
       if (name === row.fields.name) return;
       if (fileThere(oneName(name), placed(row.fields.folder), row.id)) throw taken("file", "here");
-      await molten.move("File", row.id, "rename", { name }, { optimistic: (f) => ({ ...f, name }) });
+      await quicksilver.move("File", row.id, "rename", { name }, { optimistic: (f) => ({ ...f, name }) });
     } });
   }
-  const putIn = (row, folder) => molten.move("File", row.id, "move_to", { folder }, { optimistic: (f) => ({ ...f, folder }) });
+  const putIn = (row, folder) => quicksilver.move("File", row.id, "move_to", { folder }, { optimistic: (f) => ({ ...f, folder }) });
   /**
    * Put files in a folder: the ones that may be moved, are not there already, and whose names are free there.
    * What was done is said, with the way to take it back, and so is what stayed.
@@ -890,7 +890,7 @@
       stopPicking();
     } });
   }
-  const bringBack = (row) => molten.move("File", row.id, "restore", {}, { optimistic: (f) => ({ ...f, status: "Kept", goes: null }) });
+  const bringBack = (row) => quicksilver.move("File", row.id, "restore", {}, { optimistic: (f) => ({ ...f, status: "Kept", goes: null }) });
   /**
    * Put a folder back where it was. If a folder of its name was made there meanwhile, the one that comes back
    * takes a name of its own, so that no two are told apart only by what is in them.
@@ -899,8 +899,8 @@
     const { name, parent } = folder.fields;
     let free = name;
     for (let n = 2; folderThere(free, placed(parent), folder.id); n++) free = `${name.slice(0, 54)} (${n})`;
-    await molten.move("Folder", folder.id, "restore", {}, { optimistic: (f) => ({ ...f, status: "Kept" }) });
-    if (free !== name) await molten.move("Folder", folder.id, "rename", { name: free }, { optimistic: (f) => ({ ...f, name: free }) });
+    await quicksilver.move("Folder", folder.id, "restore", {}, { optimistic: (f) => ({ ...f, status: "Kept" }) });
+    if (free !== name) await quicksilver.move("Folder", folder.id, "rename", { name: free }, { optimistic: (f) => ({ ...f, name: free }) });
   }
   /**
    * Bring deleted files back to where they were. A folder that was taken away with them is put back first, by
@@ -923,7 +923,7 @@
     await bringBackAll(mine);
     note(`Brought back ${count(mine.length, "file")}`);
   });
-  const bin = (row) => molten.move("File", row.id, "trash", {}, { optimistic: (f) => ({ ...f, status: "Trashed", goes: Date.now() + KEPT_DAYS * DAY }) });
+  const bin = (row) => quicksilver.move("File", row.id, "trash", {}, { optimistic: (f) => ({ ...f, status: "Trashed", goes: Date.now() + KEPT_DAYS * DAY }) });
   /**
    * Delete deleted files for good, which whoever keeps the folders may: it is asked first, because the node frees
    * their bytes and nothing brings them back. `then` runs once they are gone.
@@ -939,7 +939,7 @@
       run: async () => {
         let done = 0;
         // One that somebody brought back or deleted for good meanwhile is not there to delete: the rest still go.
-        await each(going, (row) => molten.move("File", row.id, "purge", {}, { optimistic: (f) => ({ ...f, status: "Gone" }) }).then(() => { done++; }, (error) => { if (error?.code !== "guard" && error?.code !== "wrong_status") throw error; }));
+        await each(going, (row) => quicksilver.move("File", row.id, "purge", {}, { optimistic: (f) => ({ ...f, status: "Gone" }) }).then(() => { done++; }, (error) => { if (error?.code !== "guard" && error?.code !== "wrong_status") throw error; }));
         note(done === going.length ? `Deleted ${one ? going[0].fields.name : count(done, "file")} for good` : `Deleted ${done} of ${count(going.length, "file")} for good. The rest were brought back or are gone already.`);
         then();
       },
@@ -960,21 +960,21 @@
     const parent = at === TRASH ? "" : at;
     ask({ title: "New folder", name: "", ok: "Make folder", most: 60, run: async ({ name }) => {
       if (folderThere(oneName(name), parent)) throw taken("folder", "here");
-      await molten.move("Folder", molten.newId(), "add", { name, parent }, { optimistic: { status: "Kept", name, parent } });
+      await quicksilver.move("Folder", quicksilver.newId(), "add", { name, parent }, { optimistic: { status: "Kept", name, parent } });
     } });
   }
   function renameFolder(folder) {
     ask({ title: "Rename folder", name: folder.fields.name, ok: "Rename", most: 60, run: async ({ name }) => {
       if (name === folder.fields.name) return;
       if (folderThere(oneName(name), placed(folder.fields.parent), folder.id)) throw taken("folder", "here");
-      await molten.move("Folder", folder.id, "rename", { name }, { optimistic: (f) => ({ ...f, name }) });
+      await quicksilver.move("Folder", folder.id, "rename", { name }, { optimistic: (f) => ({ ...f, name }) });
     } });
   }
   function moveFolder(folder) {
     ask({ title: `Move ${folder.fields.name}`, ok: "Move here", places: places(folder.id), place: placed(folder.fields.parent), run: async ({ folder: parent }) => {
       if (parent === placed(folder.fields.parent)) return;
       if (folderThere(folder.fields.name, parent, folder.id)) throw taken("folder", "in that folder");
-      await molten.move("Folder", folder.id, "move_to", { parent }, { optimistic: (f) => ({ ...f, parent }) });
+      await quicksilver.move("Folder", folder.id, "move_to", { parent }, { optimistic: (f) => ({ ...f, parent }) });
     } });
   }
   /** Every folder inside a folder, at any depth, with itself first. */
@@ -983,7 +983,7 @@
     for (const one of all) for (const inner of folders) if (inner.fields.parent === one.id && !all.includes(inner)) all.push(inner);
     return all;
   }
-  const gone = (folder) => molten.move("Folder", folder.id, "drop", {}, { optimistic: (f) => ({ ...f, status: "Dropped" }) });
+  const gone = (folder) => quicksilver.move("Folder", folder.id, "drop", {}, { optimistic: (f) => ({ ...f, status: "Dropped" }) });
   /**
    * Take a folder away. An empty one just goes. One with things in it asks first, and says what becomes of them:
    * they move up to where the folder was, which can be taken back, or the files in it are deleted with it.
@@ -1012,13 +1012,13 @@
           }));
         }
         await each(mine, (row) => putIn(row, up));
-        for (const one of inner) await molten.move("Folder", one.id, "move_to", { parent: up });
+        for (const one of inner) await quicksilver.move("Folder", one.id, "move_to", { parent: up });
         await gone(folder);
         // Taking it back puts the same folder back, and what was in it.
         note(`Removed ${name}. What was in it is in ${pathOf(up)}.`, () => act(async () => {
           await putBack(folder);
           await each(mine, (row) => putIn(row, folder.id));
-          for (const one of inner) await molten.move("Folder", one.id, "move_to", { parent: folder.id });
+          for (const one of inner) await quicksilver.move("Folder", one.id, "move_to", { parent: folder.id });
         }));
       },
     });
@@ -1031,9 +1031,9 @@
       // A note with no ending to its name is Markdown, so that what is written in it shows as it is meant.
       const name = /\.[A-Za-z0-9]{1,8}$/.test(oneName(said)) ? said : `${said.slice(0, 117)}.md`;
       if (fileThere(name, folder)) throw taken("file", "here");
-      const id = molten.newId();
+      const id = quicksilver.newId();
       const kind = isMarkdown({ kind: "", name }) ? "text/markdown" : "text/plain";
-      await molten.move("File", id, "write", { name, folder, kind, text: "" });
+      await quicksilver.move("File", id, "write", { name, folder, kind, text: "" });
       for (let i = 0; i < 60 && !rowOf(id); i++) await new Promise((r) => setTimeout(r, 50));
       if (!rowOf(id)) return;
       view(id);
@@ -1051,7 +1051,7 @@
     const reading = (async () => {
       const f = row.fields;
       // The node keeps the bytes, and the shell fetches them: this page reaches no server.
-      if (f.bytes) return molten.file("File", row.id, { type: f.kind || "application/octet-stream", onProgress: said });
+      if (f.bytes) return quicksilver.file("File", row.id, { type: f.kind || "application/octet-stream", onProgress: said });
       return new Blob([f.text], { type: f.kind || "text/plain" });
     })();
     blobs.set(key, reading);
@@ -1063,7 +1063,7 @@
     await act(async () => {
       const blob = await bytesOf(row);
       // The shell saves it, since a frame may not. Without that, it opens in a tab of its own to be saved from.
-      return molten.save({ name: row.fields.name, data: blob });
+      return quicksilver.save({ name: row.fields.name, data: blob });
     });
   }
 
@@ -1127,7 +1127,7 @@
         entries.push({ path: free, blob, crc: crc32(new Uint8Array(await blob.arrayBuffer())), at: row.fields.created });
         got += blob.size;
       }
-      await molten.save({ name: `${name}.zip`, data: zipOf(entries) });
+      await quicksilver.save({ name: `${name}.zip`, data: zipOf(entries) });
       note(`${name}.zip has ${count(entries.length, "file")}`);
     });
   }
@@ -1238,7 +1238,7 @@
   async function send(entry) {
     const { file, folder, bar, far } = entry;
     const name = (entry.name ??= free(fitName(file.name), folder));
-    const id = (entry.id ??= molten.newId());
+    const id = (entry.id ??= quicksilver.newId());
     if (rowOf(id)) return;
     const kind = file.type || (isMarkdown({ kind: "", name }) ? "text/markdown" : "");
     const there = (error) => { if (error?.code !== "record_exists") throw error; };
@@ -1250,13 +1250,13 @@
       let text = null;
       try { text = new TextDecoder("utf-8", { fatal: true }).decode(bytes); } catch { /* it is sent as bytes like any other */ }
       if (text !== null && !text.includes("\0") && chars(text) <= WHOLE && new TextEncoder().encode(text).length === bytes.length) {
-        await molten.move("File", id, "write", { name, folder, kind, text }).catch(there);
+        await quicksilver.move("File", id, "write", { name, folder, kind, text }).catch(there);
         return;
       }
     }
     // A picture's small one is made from the file as it is here, and goes after it.
     const small = kind.startsWith("image/") ? smallOf(file) : null;
-    await molten.upload("File", id, file, {
+    await quicksilver.upload("File", id, file, {
       input: { name, folder, kind, size: file.size },
       onProgress: (sent, of) => {
         bar.value = of > 0 ? sent / of : 1;
@@ -1345,8 +1345,8 @@
           const parent = ids.get(dir.slice(0, -1).join("/"));
           const name = dir.at(-1).slice(0, 60);
           const there = folders.find((f) => placed(f.fields.parent) === parent && same(f.fields.name, name));
-          const id = there?.id ?? molten.newId();
-          if (!there) await molten.move("Folder", id, "add", { name, parent }, { optimistic: { status: "Kept", name, parent } });
+          const id = there?.id ?? quicksilver.newId();
+          if (!there) await quicksilver.move("Folder", id, "add", { name, parent }, { optimistic: { status: "Kept", name, parent } });
           ids.set(dir.join("/"), id);
         }
       }
@@ -1378,7 +1378,7 @@
   };
   // What is dropped over this page where the shell takes drops: it reads folders too, which a page in a frame
   // like this one is not let, and hands over each file with the folders it came in.
-  molten.onDrop?.((items) => {
+  quicksilver.onDrop?.((items) => {
     over = 0;
     $("veil").hidden = true;
     const list = (Array.isArray(items) ? items : []).filter((item) => item?.file instanceof Blob && typeof item.file.name === "string")
@@ -1647,7 +1647,7 @@
         if (chars(text) > WHOLE) { note(`This is too long to keep as a note: it has ${chars(text).toLocaleString()} characters, and a note can have up to ${WHOLE.toLocaleString()}.`); break; }
         const from = editing.rev;
         try {
-          await molten.move("File", id, "rewrite", { text, ...(from === null ? {} : { rev: from }) }, { optimistic: (f) => ({ ...f, text, size: chars(text) }) });
+          await quicksilver.move("File", id, "rewrite", { text, ...(from === null ? {} : { rev: from }) }, { optimistic: (f) => ({ ...f, text, size: chars(text) }) });
           if (editing?.id === id) stopEditing();
           break;
         } catch (error) {
@@ -1792,7 +1792,7 @@
       if (playing === row.id) { playing = null; media.play?.().catch(() => {}); }
     } else if (as === "pdf") {
       // A browser shows no PDF inside a frame like this one, so there is no looking at its first page here. It
-      // opens in a tab of its own, which can reach nothing of Molten, where the browser has a PDF viewer.
+      // opens in a tab of its own, which can reach nothing of Quicksilver, where the browser has a PDF viewer.
       if (navigator.pdfViewerEnabled === false) return shown.replaceChildren(none("This browser has no PDF viewer of its own. Download the PDF to open it in another app.", save(true)));
       // The address lasts as long as this page, so that the tab can be reloaded.
       const address = pdfs.get(state) ?? pdfs.set(state, URL.createObjectURL(new Blob([blob], { type: "application/pdf" }))).get(state);
@@ -1829,7 +1829,7 @@
   addEventListener("keydown", (event) => { if (event.key === "Escape" && picking && $("menu").hidden && !$("viewer").open && !$("ask").open) stopPicking(); });
 
   // ---- The records, and where the address or another page says to be
-  const before = await molten.kept().catch(() => null);
+  const before = await quicksilver.kept().catch(() => null);
   if (before?.order === "new") { order = "new"; $("by-name").setAttribute("aria-pressed", "false"); $("by-new").setAttribute("aria-pressed", "true"); }
   /** A place as the address has it, as what is to be shown. */
   // An id alone is a folder's, or a file's where somebody was sent to a record of this app that they searched for.
@@ -1856,14 +1856,14 @@
     go("");
     if ((file || folder) && !quiet) fail({ why: "That file is not here any more." });
   }
-  molten.watch("Folder", (rows) => {
+  quicksilver.watch("Folder", (rows) => {
     folders = rows.filter((r) => r.fields.status === "Kept");
     dropped = rows.filter((r) => r.fields.status === "Dropped");
     loaded.folders = true;
     draw();
     arrive();
   });
-  molten.watch("File", (rows) => {
+  quicksilver.watch("File", (rows) => {
     // A file that is gone for good is a record with nothing to it: it is as if it was never there.
     files = rows.filter((r) => r.fields.status !== "Gone");
     loaded.files = true;
@@ -1871,19 +1871,19 @@
     arrive();
   });
   // Another page hands a file or a folder over (`navigate({ app, with: { file } })`).
-  molten.onArrive((what) => {
+  quicksilver.onArrive((what) => {
     if (!what || typeof what !== "object" || (what.file === undefined && what.folder === undefined)) return;
     wanted = { file: what.file, folder: what.folder };
     arrive();
   });
   // Back, Forward or a link: the address names another place.
-  molten.onAt((place) => {
+  quicksilver.onAt((place) => {
     addressed = place;
     wanted = placed_at(place, true);
     arrive();
   });
   // Somebody who joined since is called by their name.
-  molten.onPeople((now) => { me = now; draw(); });
+  quicksilver.onPeople((now) => { me = now; draw(); });
 })();
 </script>
 </body>

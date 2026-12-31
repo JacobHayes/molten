@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>Notify</title>
-<link rel="stylesheet" href="/apps/molten/ui/page.css">
+<link rel="stylesheet" href="/apps/quicksilver/ui/page.css">
 <style>
   body { background: var(--color-ground); }
   main { width: min(620px, 100%); margin: 0 auto; padding: var(--space-5) var(--gap); display: grid; gap: var(--space-5); }
@@ -36,21 +36,21 @@
   <p class="error" id="error" role="alert" hidden></p>
   <section class="panel"><h3 class="label">Notes</h3><ul class="rows" id="notes"></ul><p class="quiet" id="none" hidden>Nothing was sent yet.</p></section>
 </main>
-<script src="/apps/molten/ui/bridge.js"></script>
+<script src="/apps/quicksilver/ui/bridge.js"></script>
 <script>
 (async () => {
   const $ = (id) => document.getElementById(id);
-  const me = await molten.ready;
-  const [maySend] = await molten.can([{ record: "Note", move: "send", input: { topic: "x", text: "x" } }]);
+  const me = await quicksilver.ready;
+  const [maySend] = await quicksilver.can([{ record: "Note", move: "send", input: { topic: "x", text: "x" } }]);
   $("send").hidden = !(maySend.allowed || maySend.code !== "not_allowed");
 
   // The key is the forge's, kept where no page reads it: this page finds out that it is missing only when a note
   // does not get through. An admin is then led to where it is set, on a shell that can be asked to, and everybody
   // else is told who to ask.
   const admin = me.viewer.role === "admin";
-  const leads = admin && typeof molten.describe === "function"; // the shell that goes to a part of Manage when asked
+  const leads = admin && typeof quicksilver.describe === "function"; // the shell that goes to a part of Manage when asked
   $("key").lastChild.hidden = !leads;
-  $("key").lastChild.onclick = () => molten.navigate({ manage: true, section: "secrets" }).catch(fail);
+  $("key").lastChild.onclick = () => quicksilver.navigate({ manage: true, section: "secrets" }).catch(fail);
   function keyless(is) {
     $("key").hidden = !is;
     $("key").firstChild.textContent = admin
@@ -72,13 +72,13 @@
     if (!topic || !text) return;
     event.target.text.value = "";
     $("error").hidden = true;
-    molten.move("Note", molten.newId(), "send", { topic, text }, { optimistic: { status: "Sending", topic, text, by: me.viewer.id, answered: 0, created: Date.now() } }).catch(fail);
+    quicksilver.move("Note", quicksilver.newId(), "send", { topic, text }, { optimistic: { status: "Sending", topic, text, by: me.viewer.id, answered: 0, created: Date.now() } }).catch(fail);
   });
 
   const WORDS = { Sending: ["ring", "Sending"], Sent: ["good", "Sent"], Lost: ["bad", "Not sent"] };
-  const point = molten.pointAt();
+  const point = quicksilver.pointAt();
   let offered = false; // the box is filled once, and is the person's own from then on
-  molten.watch("Note", (rows) => {
+  quicksilver.watch("Note", (rows) => {
     const notes = [...rows].sort((a, b) => (b.fields.created ?? 0) - (a.fields.created ?? 0)).filter((row, i) => i < 50 || row.id === point.at);
     $("none").hidden = notes.length > 0;
     keyless(notes[0]?.fields.status === "Lost" && !notes[0].fields.answered);

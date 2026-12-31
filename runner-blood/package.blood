@@ -1,7 +1,7 @@
 // The runner, tried in Blood. See README.md.
 Package {
-    name: "molten_runner"
-    entry: "molten_runner.main"
+    name: "quicksilver_runner"
+    entry: "quicksilver_runner.main"
     toolchain: "0.0.25"
     caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]
     deps: [

@@ -1,5 +1,5 @@
-// What is Molten's own to do is done for no app: an app of a forge may name Molten's automaton, as any tenant may name
-// one of the tenant `system`, and none of what it sends there counts, whatever it calls its records.
+// What is Quicksilver's own to do is done for no app: an app of a forge may name Quicksilver's automaton, as any tenant
+// may name one of the tenant `system`, and none of what it sends there counts, whatever it calls its records.
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -14,7 +14,7 @@ let stack, dir;
 const ada = () => stack.token({ subject: "p-ada" });
 const kim = () => stack.token({ subject: "p-kim" });
 const system = () => stack.token({ subject: "temper-gateway", roles: ["system"] });
-const steward = () => stack.token({ subject: "molten-steward", roles: ["steward"] });
+const steward = () => stack.token({ subject: "quicksilver-steward", roles: ["steward"] });
 const builder = () => stack.builderToken("home");
 
 async function ask(token, method, path, body) {
@@ -40,7 +40,7 @@ async function until(what, look) {
   throw new Error(`${what} did not happen`);
 }
 
-/** Moves that only Molten makes, each with the record it is tried on and what is sent, as Blood. */
+/** Moves that only Quicksilver makes, each with the record it is tried on and what is sent, as Blood. */
 const MOVES = [
   ["AgentKey", "wide", "approve", "{ who: self.who, by: self.who }"], ["AgentKey", "wide", "end", "{}"], ["AgentKey", "wide", "revoke", "{}"],
   ["Forge", "home", "arrived", '{ app: "puppets" }'], ["Forge", "home", "gone", '{ app: "lists" }'], ["Forge", "home", "put_away", '{ app: "lists" }'],
@@ -50,7 +50,7 @@ const MOVES = [
 
 /** An app whose record makes each of those moves on the record it is told, and keeps what came of it. */
 const puppets = (name) => `@temper.automaton(name: "${name}", visibility: "private", summary: "Sends what is not its to send.", roles: ["admin"])
-@temper.import(alias: "molten", automaton: "${SYSTEM_TENANT}/${SYSTEM}", moves: [${MOVES.map(([record, , sent]) => `"${record}.${sent}"`).join(", ")}])
+@temper.import(alias: "quicksilver", automaton: "${SYSTEM_TENANT}/${SYSTEM}", moves: [${MOVES.map(([record, , sent]) => `"${record}.${sent}"`).join(", ")}])
 @temper.statement("permit role(admin) on automaton propose")
 @temper.statement("permit role(admin) on automaton deploy")
 @temper.statement("permit role(admin) on Puppet read *")
@@ -75,7 +75,7 @@ impl Puppet {
 ${MOVES.map(([record, , sent, input]) => `
     @temper.action
     pub fn try_${sent}(mut self, to: String) {
-        temper.send_app(molten, ${record}, temper.id(${record}, to), "${sent}", ${input}, applied: "took", failed: "turned_away")
+        temper.send_app(quicksilver, ${record}, temper.id(${record}, to), "${sent}", ${input}, applied: "took", failed: "turned_away")
         self.status = PuppetStatus.Sent
     }
 `).join("")}
@@ -93,8 +93,8 @@ ${MOVES.map(([record, , sent, input]) => `
 `;
 
 before(async () => {
-  dir = mkdtempSync(join(tmpdir(), "molten-senders-"));
-  stack = await startStack({ dataDir: dir, port: Number(process.env.MOLTEN_TEST_PORT ?? 18034), harness: "none", templates: dir, steward: false, tender: false });
+  dir = mkdtempSync(join(tmpdir(), "quicksilver-senders-"));
+  stack = await startStack({ dataDir: dir, port: Number(process.env.QUICKSILVER_TEST_PORT ?? 18034), harness: "none", templates: dir, steward: false, tender: false });
   await done(move(ada(), "Install", "main", "claim", { setup_code: new URL(stack.ownerLink).hash.split("=")[1] }));
   await done(move(ada(), "Forge", "home", "found", { title: "Home", name: "Ada" }));
   await done(ask(builder(), "POST", "/tenants/home/automatons", puppets("puppets")));
@@ -124,7 +124,7 @@ for (const [record, id, sent] of MOVES) {
   });
 }
 
-test("nor does an app hear what happens in Molten's own records, or in another forge", async () => {
+test("nor does an app hear what happens in Quicksilver's own records, or in another forge", async () => {
   const listens = (to) => ask(builder(), "POST", "/tenants/home/automatons", puppets("listener").replace("@temper.statement(", `@temper.subscribe(automaton: "${to}", record: "Forge", moves: ["invite"], to: "Puppet.took")\n@temper.statement(`));
   for (const far of [`${SYSTEM_TENANT}/${SYSTEM}`, "next/lists"]) assert.notEqual((await listens(far)).http, 200);
   await done(listens("lists"));

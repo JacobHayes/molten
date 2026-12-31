@@ -9,18 +9,18 @@
     <key>NSAllowsArbitraryLoadsInWebContent</key><true/>
   </dict>
   <key>NSLocalNetworkUsageDescription</key>
-  <string>To open a Molten server on your own network.</string>
+  <string>To open a Quicksilver server on your own network.</string>
   <key>NSCameraUsageDescription</key>
   <string>To read the code that signs you in off another screen.</string>
   <!-- Downloads go into the app's documents, which the Files app shows. -->
   <key>UIFileSharingEnabled</key><true/>
   <key>LSSupportsOpeningDocumentsInPlace</key><true/>
-  <!-- Links that are for the app wherever they are pressed: `molten://open?u=…`. See docs/client.md. -->
+  <!-- Links that are for the app wherever they are pressed: `qs://open?u=…`. See docs/client.md. -->
   <key>CFBundleURLTypes</key>
   <array>
     <dict>
-      <key>CFBundleURLName</key><string>dev.jacobhayes.molten</string>
-      <key>CFBundleURLSchemes</key><array><string>molten</string></array>
+      <key>CFBundleURLName</key><string>software.quicksilver</string>
+      <key>CFBundleURLSchemes</key><array><string>qs</string></array>
     </dict>
   </array>
 </dict>

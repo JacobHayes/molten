@@ -3,8 +3,8 @@
 //
 // It is the shell with everything left out that is for a forge's own people. The page is in the same sandboxed frame,
 // and talks to the same host (`host.js`), which asks the node with a guest's token. The gateway gives one for an app
-// that its forge has open to the public and for no other, and what a guest may read and do there is the app's own rules'
-// for `anonymous`. So this page knows nothing that whoever opens it could not ask by themselves.
+// that its forge has open to the public and for no other, and what a guest may read and do there is the app's own
+// rules' for `anonymous`. So this page knows nothing that whoever opens it could not ask by themselves.
 import { atPages } from "../../system/address.mjs";
 import { BRIDGE } from "./built.js";
 import { mountFrame, setLook } from "./frames.js";
@@ -19,15 +19,15 @@ const MARGIN_MS = 60_000;
 const kept = (name) => { try { return JSON.parse(localStorage.getItem(name)); } catch { return null; } };
 
 /**
- * Who a guest is: a name that the gateway made up for them, one in each app. The browser keeps the token, so they are the
- * same guest when they come back, and what is theirs in the app is theirs still.
+ * Who a guest is: a name that the gateway made up for them, one in each app. The browser keeps the token, so they are
+ * the same guest when they come back, and what is theirs in the app is theirs still.
  */
 class Guest {
   subject = null;
   #asking = null;
 
   async tokenFor(forge, app) {
-    const name = `molten.guest.${forge}/${app}`;
+    const name = `quicksilver.guest.${forge}/${app}`;
     const held = kept(name);
     if (held?.token && held.expiresAt - Date.now() >= MARGIN_MS) {
       this.subject = held.subject;
@@ -48,7 +48,7 @@ class Guest {
 
   /** The node did not take the token: the next one is asked for without it. */
   forget(forge, app) {
-    localStorage.removeItem(`molten.guest.${forge}/${app}`);
+    localStorage.removeItem(`quicksilver.guest.${forge}/${app}`);
   }
 }
 
@@ -117,7 +117,7 @@ async function show() {
   unmount();
   unmount = () => {};
   hearing.clear();
-  const title = now ? now.app.replace(/[-_]+/g, " ").replace(/^./, (c) => c.toUpperCase()) : "Molten";
+  const title = now ? now.app.replace(/[-_]+/g, " ").replace(/^./, (c) => c.toUpperCase()) : "Quicksilver";
   document.title = title;
   document.querySelector("h1").textContent = now ? title : "";
   const into = document.querySelector(".bar a");

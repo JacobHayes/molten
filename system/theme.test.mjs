@@ -7,7 +7,7 @@ import { BUILT_IN, compile, contrast, DEFAULT, message, PAIRS, variables } from 
 
 const base = compile(BUILT_IN[DEFAULT]);
 
-test("every theme that comes with Molten is taken whole, and can be read in the light and in the dark", () => {
+test("every theme that comes with Quicksilver is taken whole, and can be read in the light and in the dark", () => {
   for (const [name, theme] of Object.entries(BUILT_IN)) {
     const made = compile(theme);
     assert.ok(made.ok, `${name}: ${made.problems.join(" ")}`);
@@ -75,7 +75,7 @@ test("what is no theme at all is not one", () => {
   }
 });
 
-test("a family that comes with Molten is named for the frames to be given, and others are the device's", () => {
+test("a family that comes with Quicksilver is named for the frames to be given, and others are the device's", () => {
   assert.deepEqual(message(base, "dark").fonts, ["Space Grotesk", "IBM Plex Sans", "IBM Plex Mono"]);
   const plain = compile({ tokens: { "font-heading": "Georgia, serif", "font-body": "system-ui", "font-label": "system-ui", "font-mono": "Menlo, monospace" } });
   assert.deepEqual(message(plain, "light").fonts, []);

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>Palette</title>
-<link rel="stylesheet" href="/apps/molten/ui/page.css">
+<link rel="stylesheet" href="/apps/quicksilver/ui/page.css">
 <style>
   body { background: var(--color-ground); }
   main { width: min(720px, 100%); margin: 0 auto; padding: var(--space-5) var(--gap); display: grid; gap: var(--space-5); }
@@ -71,18 +71,18 @@
       <label class="check"><input type="checkbox" id="night"> Show it in the dark</label>
       <p class="quiet" id="dark-note">The colours you pick are for the light. The ones for the dark are worked out from them, and are yours to change in the values below, under <span class="mono">dark</span>.</p>
       <label>Its values, as JSON<textarea name="tokens" rows="6" maxlength="8000" required spellcheck="false"></textarea></label>
-      <p class="quiet">The colours above write these for you. Every name a theme can set, fonts and sizes too, is in Molten's docs/themes.md.</p>
+      <p class="quiet">The colours above write these for you. Every name a theme can set, fonts and sizes too, is in Quicksilver's docs/themes.md.</p>
       <div class="ends"><button class="primary" id="keep">Keep it</button><button type="button" id="cancel" hidden>Cancel</button></div>
     </form>
   </section>
   <p class="quiet" id="watching" hidden>Writing themes is for editors and admins of the forge.</p>
 </main>
-<script src="/apps/molten/ui/bridge.js"></script>
+<script src="/apps/quicksilver/ui/bridge.js"></script>
 <script>
 (async () => {
   const $ = (id) => document.getElementById(id);
-  const me = await molten.ready;
-  const asked = await molten.can([{ record: "Theme", move: "add", input: { title: "x", tokens: "{}" } }, { record: "Theme", move: "drop" }]);
+  const me = await quicksilver.ready;
+  const asked = await quicksilver.can([{ record: "Theme", move: "add", input: { title: "x", tokens: "{}" } }, { record: "Theme", move: "drop" }]);
   const [mayAdd, mayDrop] = asked.map((a) => a.allowed || a.code !== "not_allowed");
   $("write").hidden = !mayAdd;
   $("watching").hidden = mayAdd;
@@ -185,15 +185,15 @@
   form.tokens.addEventListener("input", shown);
   $("night").addEventListener("change", shown);
 
-  // ---- Wearing one. A shell that can be asked to puts a theme on from here (`molten.look.wear`): for whoever is
+  // ---- Wearing one. A shell that can be asked to puts a theme on from here (`quicksilver.look.wear`): for whoever is
   // looking, or for the whole forge, which is an admin's and which the shell asks about first. On a shell that
   // cannot, the buttons lead to where a theme is picked: the menu behind one's name, and Manage, Look.
   const admin = me.viewer.role === "admin";
-  const wears = () => typeof molten.look?.wear === "function";
-  const leads = typeof molten.describe === "function"; // the shell that goes to a part of Manage when asked
-  $("wear-mine").onclick = () => molten.navigate({ settings: true }).catch(fail);
+  const wears = () => typeof quicksilver.look?.wear === "function";
+  const leads = typeof quicksilver.describe === "function"; // the shell that goes to a part of Manage when asked
+  $("wear-mine").onclick = () => quicksilver.navigate({ settings: true }).catch(fail);
   $("wear-forge").hidden = !(admin && leads);
-  $("wear-forge").onclick = () => molten.navigate({ manage: true, section: "look" }).catch(fail);
+  $("wear-forge").onclick = () => quicksilver.navigate({ manage: true, section: "look" }).catch(fail);
   $("where").textContent = wears()
     ? (admin ? "Themes this forge wrote for itself. Put one on yourself, or on the forge for everyone who has not picked their own." : "Themes this forge wrote for itself. Put one on yourself. An admin picks the forge's.")
     : admin
@@ -205,7 +205,7 @@
     $("said").textContent = "";
     button.disabled = true;
     try {
-      await molten.look.wear(row.id, { forge });
+      await quicksilver.look.wear(row.id, { forge });
       $("said").textContent = forge ? `${me.forge.title} wears ${row.fields.title} now, for everyone who has not picked a look of their own.` : `You wear ${row.fields.title} now, in this forge.`;
     } catch (error) {
       if (error?.code !== "not_given") fail(error);
@@ -241,8 +241,8 @@
     const id = editing;
     edit(null);
     act(() => (id
-      ? molten.move("Theme", id, "revise", { title, tokens }, { optimistic: (f) => ({ ...f, title, tokens }) })
-      : molten.move("Theme", molten.newId(), "add", { title, tokens }, { optimistic: { status: "Kept", title, tokens, created: Date.now() } })));
+      ? quicksilver.move("Theme", id, "revise", { title, tokens }, { optimistic: (f) => ({ ...f, title, tokens }) })
+      : quicksilver.move("Theme", quicksilver.newId(), "add", { title, tokens }, { optimistic: { status: "Kept", title, tokens, created: Date.now() } })));
   });
 
   // A few of a theme's colours, shown only if each is a plain colour. The shell reads a theme far more closely.
@@ -291,7 +291,7 @@
         drop.onclick = () => {
           if (!confirm(`Drop "${row.fields.title}"? Whoever wears it goes back to the forge's own look.`)) return;
           if (editing === row.id) edit(null);
-          act(() => molten.move("Theme", row.id, "drop", {}, { optimistic: (f) => ({ ...f, status: "Dropped" }) }));
+          act(() => quicksilver.move("Theme", row.id, "drop", {}, { optimistic: (f) => ({ ...f, status: "Dropped" }) }));
         };
         does.append(drop);
       }
@@ -299,10 +299,10 @@
     }));
     point();
   }
-  const point = molten.pointAt();
+  const point = quicksilver.pointAt();
 
   fresh();
-  molten.watch("Theme", (now) => { rows = now; draw(); });
+  quicksilver.watch("Theme", (now) => { rows = now; draw(); });
 })();
 </script>
 </body>

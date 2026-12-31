@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>Waiting for you</title>
-<link rel="stylesheet" href="/apps/molten/ui/page.css">
+<link rel="stylesheet" href="/apps/quicksilver/ui/page.css">
 <style>
   body { background: transparent; padding: var(--space-2) var(--space-3) var(--space-3); }
   .rows { margin-top: var(--space-1); }
@@ -24,14 +24,14 @@
 <p><span class="stat" id="count">–</span> <span class="quiet" id="unit"></span></p>
 <ul class="rows" id="waiting"></ul>
 <p id="more" hidden><button class="plain" type="button" id="all"></button></p>
-<script src="/apps/molten/ui/bridge.js"></script>
+<script src="/apps/quicksilver/ui/bridge.js"></script>
 <script>
 // What waits for whoever is looking, small: on the home screen, and wherever a shell has a place for an inbox.
 // Each request of two choices is answered here in one tap. Anything longer opens the app.
 (async () => {
   const $ = (id) => document.getElementById(id);
   const h = (tag, props = {}, ...children) => { const node = Object.assign(document.createElement(tag), props); node.append(...children.flat().filter(Boolean)); return node; };
-  const me = await molten.ready;
+  const me = await quicksilver.ready;
   const mine = me.viewer.id;
   // Whoever takes part answers, and a request of a role is for whoever holds that role or more.
   const RANK = ["viewer", "participant", "editor", "admin"];
@@ -51,7 +51,7 @@
     if (!own || own === "my" || own === (me.people[whose]?.name ?? "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "-")) return "";
     return ` ${own.replace(/-s(?=-|$)/g, "'s").split(/[-_]/).map((word) => word.replace(/^./, (c) => c.toUpperCase())).join(" ")}`;
   };
-  const open = () => molten.navigate({ app: me.app });
+  const open = () => quicksilver.navigate({ app: me.app });
   $("all").onclick = open;
 
   // How it is decided and how long it waits, short: a tap here may be the one that decides it.
@@ -70,7 +70,7 @@
     if (choice === undefined) return;
     clearTimeout(held.get(id).timer);
     held.delete(id);
-    molten.move("Request", id, "answer", { choice }, { optimistic: (g) => ({ ...g, answers: { ...g.answers, [mine]: choice } }) }).catch(() => draw());
+    quicksilver.move("Request", id, "answer", { choice }, { optimistic: (g) => ({ ...g, answers: { ...g.answers, [mine]: choice } }) }).catch(() => draw());
   };
   const hold = (id, choice) => { held.set(id, { choice, timer: setTimeout(() => send(id), HOLD) }); draw(); };
   const undo = (id) => { clearTimeout(held.get(id)?.timer); held.delete(id); draw(); };
@@ -99,12 +99,12 @@
       const said = held.get(row.id)?.choice;
       const li = h("li", {},
         h("span", { className: "title", textContent: f.title }),
-        h("span", { className: "from", textContent: `from ${f.requester ? byOf(f.requester, f.requester_agent) : `${appOf(f.from_app)}${f.raised_by && !f.raised_by.startsWith("molten-") ? `, by ${byOf(f.raised_by, f.requester_agent)}` : ""}`} · ${terms(f)}` }),
+        h("span", { className: "from", textContent: `from ${f.requester ? byOf(f.requester, f.requester_agent) : `${appOf(f.from_app)}${f.raised_by && !f.raised_by.startsWith("quicksilver-") ? `, by ${byOf(f.raised_by, f.requester_agent)}` : ""}`} · ${terms(f)}` }),
         said !== undefined
           ? h("div", { className: "choices held" }, h("span", { textContent: `You said ${said}` }), h("button", { type: "button", className: "plain", textContent: "Undo", ariaLabel: `Undo ${said}: ${f.title}`, onclick: () => undo(row.id) }))
           : h("div", { className: "choices" }, quick
             ? f.choices.map((choice) => h("button", { type: "button", textContent: choice, ariaLabel: `${choice}: ${f.title}`, onclick: () => hold(row.id, choice) }))
-            : h("button", { type: "button", textContent: f.about ? "Read and answer" : "Answer", ariaLabel: `Answer ${f.title}`, onclick: () => molten.navigate({ app: me.app, at: row.id }) })));
+            : h("button", { type: "button", textContent: f.about ? "Read and answer" : "Answer", ariaLabel: `Answer ${f.title}`, onclick: () => quicksilver.navigate({ app: me.app, at: row.id }) })));
       li.dataset.request = row.id;
       li.dataset.title = f.title;
       if (said !== undefined) li.dataset.held = said;
@@ -114,10 +114,10 @@
     $("more").hidden = mineToAnswer.length <= 3;
     $("all").textContent = `and ${mineToAnswer.length - 3} more`;
     // A shell that shows a count beside whatever fills its inbox takes it here.
-    molten.badge(waiting.length);
-    molten.resize(document.body.offsetHeight);
+    quicksilver.badge(waiting.length);
+    quicksilver.resize(document.body.offsetHeight);
   }
-  molten.watch("Request", (now) => { rows = now; draw(); });
+  quicksilver.watch("Request", (now) => { rows = now; draw(); });
   setInterval(draw, 30_000);
 })();
 </script>

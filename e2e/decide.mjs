@@ -4,8 +4,8 @@
 //
 //   node e2e/decide.mjs
 //
-// MOLTEN_E2E_PORT is the first of four ports, and MOLTEN_E2E_SERVICE_PORT the stand-in's (the one after them if
-// not given).
+// QUICKSILVER_E2E_PORT is the first of four ports, and QUICKSILVER_E2E_SERVICE_PORT the stand-in's (the one after them
+// if not given).
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -13,10 +13,10 @@ import { standIn } from "./decide-standin.mjs";
 import { cases } from "./cases.mjs";
 import { connectModel, inView, invite, open, root, start } from "./lib.mjs";
 
-const port = Number(process.env.MOLTEN_E2E_PORT ?? 18050);
+const port = Number(process.env.QUICKSILVER_E2E_PORT ?? 18050);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-const provider = await standIn(Number(process.env.MOLTEN_E2E_SERVICE_PORT ?? port + 4));
+const provider = await standIn(Number(process.env.QUICKSILVER_E2E_SERVICE_PORT ?? port + 4));
 const key = "a-key-for-the-stand-in";
 const up = await start(port, { harness: join(root, "runner/harness/index.mjs"), reaches: ["127.0.0.1"] });
 const { stack, person } = up;
@@ -42,7 +42,7 @@ try {
     await ada.getByRole("button", { name: "Set up" }).click();
     await ada.locator(".person", { hasText: "Ada" }).waitFor();
     const forge = new URL(ada.url()).hash.split("/")[2];
-    home = `${stack.url.gateway}/apps/molten/ui/#/f/${forge}`;
+    home = `${stack.url.gateway}/apps/quicksilver/ui/#/f/${forge}`;
 
     await open(ada, "manage", "apps");
     await ada.locator('[data-template="triage"]').getByRole("button", { name: "Install Triage" }).click();
@@ -229,7 +229,7 @@ try {
   then("a page's decide call is answered by a decision provider with probabilities, and by a chat model without", async () => {
     const frame = await (await ada.locator("main.stage iframe").elementHandle()).contentFrame();
     const questions = { urgent: { type: "yes_no", ask: "Does the reader have to do something about this today?" }, kind: { type: "choice", ask: "What is it about?", options: { money: "A bill or a payment", people: "Plans with people" } }, effort: { type: "score", ask: "How much work is it?", levels: ["None", "A few minutes", "An hour or more"] } };
-    const call = (more) => frame.evaluate((input) => molten.decide(input).then((said) => ({ said }), (error) => ({ error })), { state: "FINAL NOTICE: the phone bill is unpaid. Pay it today.", questions, ...more });
+    const call = (more) => frame.evaluate((input) => quicksilver.decide(input).then((said) => ({ said }), (error) => ({ error })), { state: "FINAL NOTICE: the phone bill is unpaid. Pay it today.", questions, ...more });
     const decided = (await call({})).said;
     assert.equal(decided.provider, "openrouter");
     assert.equal(decided.answers.urgent.answer, "yes");
@@ -249,7 +249,7 @@ try {
   assert.deepEqual(ada.failures, [], "no page threw");
   console.log("\nDecide works end to end.");
 } catch (error) {
-  const dir = join(root, ".molten/e2e");
+  const dir = join(root, ".quicksilver/e2e");
   mkdirSync(dir, { recursive: true });
   console.error(`Failed. What was on screen: ${await up.record(dir, error).catch(() => "nothing could be recorded")}`);
   throw error;

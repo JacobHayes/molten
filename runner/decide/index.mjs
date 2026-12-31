@@ -17,7 +17,7 @@
 // or was not answered, which model to ask, whether to ask several. Not answered is never a no.
 //
 // Who answers is a provider: `{ name, decide({ connection, state, questions, model, signal, chat }) }`, added
-// with `registerProvider`. Two come with Molten: `openrouter` (a Decisions API, `openrouter.mjs`), which gives
+// with `registerProvider`. Two come with Quicksilver: `openrouter` (a Decisions API, `openrouter.mjs`), which gives
 // probabilities, and `chat` (`chat.mjs`), which asks whatever chat model the connection has and gives none.
 // docs/decide.md says how to add one.
 import { resolve } from "node:path";
@@ -27,10 +27,10 @@ import openrouter from "./openrouter.mjs";
 
 /**
  * The mark of a decide call, which travels as a model run so that it is asked, paid for, counted and read exactly
- * as a run is: the first key of the run's text, `{"molten.decide":1,state,questions,provider?,model?}`, and of its
- * reply, `{"molten.decide":1,answers,provider,model,asked}`. The runner answers such a run itself (`runner.mjs`).
+ * as a run is: the first key of the run's text, `{"quicksilver.decide":1,state,questions,provider?,model?}`, and of its
+ * reply, `{"quicksilver.decide":1,answers,provider,model,asked}`. The runner answers such a run itself (`runner.mjs`).
  */
-export const MARK = "molten.decide";
+export const MARK = "quicksilver.decide";
 const NAME = /^[A-Za-z][A-Za-z0-9_]{0,39}$/;
 const OPTION = /^[A-Za-z0-9][A-Za-z0-9_ .-]{0,39}$/;
 
@@ -53,7 +53,7 @@ export const providerNames = () => [...providers.keys()];
 registerProvider(openrouter);
 registerProvider(chat);
 
-/** Add the providers of some modules, each of which has one as its default export: what `MOLTEN_DECIDE_PROVIDERS` names. */
+/** Add the providers of some modules, each of which has one as its default export: what `QUICKSILVER_DECIDE_PROVIDERS` names. */
 export async function loadProviders(paths) {
   for (const path of paths) registerProvider((await import(pathToFileURL(resolve(path)).href)).default);
 }

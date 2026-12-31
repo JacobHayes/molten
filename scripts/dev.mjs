@@ -1,46 +1,47 @@
-// Runs Molten on this machine: a Temper node, what runs the modules of apps for it, the gateway in front of it, the MCP
-// connector, the steward with its courier, the agent runner and the tender of automations.
+// Runs Quicksilver on this machine: a Temper node, what runs the modules of apps for it, the gateway in front of it,
+// the MCP connector, the steward with its courier, the agent runner and the tender of automations.
 //
-// `startStack` is what `molten serve` (cli/) runs, and what the tests and the end-to-end checks start on a directory
-// of their own. `node scripts/dev.mjs <command>` is the same as `molten <command>`, and `molten serve` without one.
+// `startStack` is what `quicksilver serve` (cli/) runs, and what the tests and the end-to-end checks start on a
+// directory of their own. `node scripts/dev.mjs <command>` is the same as `quicksilver <command>`, and `quicksilver
+// serve` without one.
 //
 // What the environment says:
-//   MOLTEN_DATA     where the records, keys and logs are kept. If not given, `.molten/data` in a checkout, and
-//                   `~/.local/share/molten` for a released binary
-//   MOLTEN_PORT     the gateway's port, 18030 if not given. The node, the connector and the runner take the next three
-//   MOLTEN_LISTEN   the address the gateway and the connector listen on, 127.0.0.1 if not given. The node and the
-//                   runner are always local
-//   MOLTEN_URL      the address people open, if it is not http://127.0.0.1:<port>. It is what the owner link has
-//   MOLTEN_MCP_URL  the address agents from outside reach the MCP connector at, if it is not port+2 of the
-//                   machine that MOLTEN_URL names (or of <listen>, behind a proxy)
-//   MOLTEN_HARNESS  the module that runs models for the runner, `runner/harness/index.mjs` if not given. `none`
-//                   runs no runner
-//   MOLTEN_DECIDE_PROVIDERS       modules that each add a provider of decide calls, with commas between: docs/decide.md
-//   MOLTEN_SIGN_IN_PORT  the port of 127.0.0.1 that a subscription's sign-in comes back to, 1455 if not given
-//   MOLTEN_TAILSCALE_SOCKET  where Tailscale's own program listens, if not at /var/run/tailscale/tailscaled.sock
-//   MOLTEN_OPENAI_AT  an OpenAI to sign in at and ask instead of the real one, for the checks
-//   MOLTEN_BLOOD    the `blood` that builds a module which an app sends as its source, the one on the PATH if not given
-//   MOLTEN_NODE_FLAGS  more flags for the node, with spaces between
-//   MOLTEN_APPLE_APPS    the Molten apps for Apple's systems that may open this server's links, as `<team id>.<bundle
-//                        id>`, with commas between: docs/client.md
-//   MOLTEN_ANDROID_APPS  those for Android, as `<package>=<SHA-256 of its certificate>`
-//   MOLTEN_APP_URL       where a phone's browser is sent to get the app
-//   MOLTEN_BINARIES  a folder with packed binaries of this version for other systems (`molten-darwin-arm64.gz`), to
-//                   hand to machines besides the one for this system: cli/offer.mjs
-//   MOLTEN_LOGS     `inherit` sends what they all say to this process's own output, for a journal. If not given it
-//                   goes to files under the data's `logs`
+//   QUICKSILVER_DATA     where the records, keys and logs are kept. If not given, `.quicksilver/data` in a checkout, and
+//                        `~/.local/share/quicksilver` for a released binary
+//   QUICKSILVER_PORT     the gateway's port, 18030 if not given. The node, the connector and the runner take the next three
+//   QUICKSILVER_LISTEN   the address the gateway and the connector listen on, 127.0.0.1 if not given. The node and the
+//                        runner are always local
+//   QUICKSILVER_URL      the address people open, if it is not http://127.0.0.1:<port>. It is what the owner link has
+//   QUICKSILVER_MCP_URL  the address agents from outside reach the MCP connector at, if it is not port+2 of the
+//                        machine that QUICKSILVER_URL names (or of <listen>, behind a proxy)
+//   QUICKSILVER_HARNESS  the module that runs models for the runner, `runner/harness/index.mjs` if not given. `none`
+//                        runs no runner
+//   QUICKSILVER_DECIDE_PROVIDERS  modules that each add a provider of decide calls, with commas between: docs/decide.md
+//   QUICKSILVER_SIGN_IN_PORT  the port of 127.0.0.1 that a subscription's sign-in comes back to, 1455 if not given
+//   QUICKSILVER_TAILSCALE_SOCKET  where Tailscale's own program listens, if not at /var/run/tailscale/tailscaled.sock
+//   QUICKSILVER_OPENAI_AT  an OpenAI to sign in at and ask instead of the real one, for the checks
+//   QUICKSILVER_BLOOD    the `blood` that builds a module which an app sends as its source, the one on the PATH if not given
+//   QUICKSILVER_NODE_FLAGS  more flags for the node, with spaces between
+//   QUICKSILVER_APPLE_APPS    the Quicksilver apps for Apple's systems that may open this server's links, as `<team id>.<bundle
+//                             id>`, with commas between: docs/client.md
+//   QUICKSILVER_ANDROID_APPS  those for Android, as `<package>=<SHA-256 of its certificate>`
+//   QUICKSILVER_APP_URL       where a phone's browser is sent to get the app
+//   QUICKSILVER_BINARIES  a folder with packed binaries of this version for other systems (`quicksilver-darwin-arm64.gz`), to
+//                        hand to machines besides the one for this system: cli/offer.mjs
+//   QUICKSILVER_LOGS     `inherit` sends what they all say to this process's own output, for a journal. If not given it
+//                        goes to files under the data's `logs`
 //
 // Ports. Everything here listens on 127.0.0.1 in 18030-18039 and 18050-18099, and a stack is four ports in a row
 // (gateway, node, connector, runner). Each line is a default, and the variable that says another first port:
 //
-//   18030-18033  `molten serve`                                               MOLTEN_PORT
-//   18034-18038  a `*.test.mjs` started by itself, with the outside service    MOLTEN_TEST_PORT,
-//                that it stands in for on the last                            MOLTEN_TEST_SERVICE_PORT
-//   18050-18054  an end-to-end script started by itself, the same way         MOLTEN_E2E_PORT
+//   18030-18033  `quicksilver serve`                                               QUICKSILVER_PORT
+//   18034-18038  a `*.test.mjs` started by itself, with the outside service    QUICKSILVER_TEST_PORT,
+//                that it stands in for on the last                            QUICKSILVER_TEST_SERVICE_PORT
+//   18050-18054  an end-to-end script started by itself, the same way         QUICKSILVER_E2E_PORT
 //   18050-18099  what `scripts/check.mjs` runs side by side, five ports for each file, the first that are free
 //   18060-18075  an app's own stack, started by hand with `node apps/<app>/dev.mjs`: agent 18060, files 18064,
-//                requests 18068, automations 18072                            MOLTEN_PORT
-//   18100 on     `molten rehearse`, the first four that are free              --port
+//                requests 18068, automations 18072                            QUICKSILVER_PORT
+//   18100 on     `quicksilver rehearse`, the first four that are free              --port
 import { spawn } from "node:child_process";
 import { createHash, generateKeyPairSync, randomBytes } from "node:crypto";
 import { chmodSync, cpSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
@@ -54,9 +55,9 @@ import { atNode, OWN_AT_NODE, SYSTEM, SYSTEM_TENANT, WEBHOOKS } from "../system/
 import { buildShell } from "./shell.mjs";
 
 export { SYSTEM };
-const RUNNER = "molten-runner";
-const STEWARD = "molten-steward";
-const COURIER = "molten-courier";
+const RUNNER = "quicksilver-runner";
+const STEWARD = "quicksilver-steward";
+const COURIER = "quicksilver-courier";
 
 /** A secret kept in a file that only its owner reads, made the first time it is asked for. */
 function kept(path, make) {
@@ -98,25 +99,25 @@ const freePort = () => new Promise((done, failed) => {
  * mint tokens with the gateway's key, which processes there are, and `stop`.
  */
 export async function startStack({
-  dataDir = resolve(process.env.MOLTEN_DATA ?? defaultData()),
-  port = Number(process.env.MOLTEN_PORT ?? DEFAULT_PORT),
-  listen = process.env.MOLTEN_LISTEN ?? "127.0.0.1",
-  harness = process.env.MOLTEN_HARNESS ?? join(root, "runner/harness/index.mjs"),
+  dataDir = resolve(process.env.QUICKSILVER_DATA ?? defaultData()),
+  port = Number(process.env.QUICKSILVER_PORT ?? DEFAULT_PORT),
+  listen = process.env.QUICKSILVER_LISTEN ?? "127.0.0.1",
+  harness = process.env.QUICKSILVER_HARNESS ?? join(root, "runner/harness/index.mjs"),
   templates = join(root, "apps"),
   // The tender of automations (`apps/automations/tender.mjs`). `false` starts none, and `{ every }` says how
   // often it looks, in milliseconds.
   tender = true,
-  // `false` starts no steward, for a check of Molten's own automaton by itself.
+  // `false` starts no steward, for a check of Quicksilver's own automaton by itself.
   steward: withSteward = true,
   // More flags for the node, as in `--egress-override <egress>=http://127.0.0.1:<port>` for a test.
-  nodeFlags = (process.env.MOLTEN_NODE_FLAGS ?? "").split(" ").filter(Boolean),
+  nodeFlags = (process.env.QUICKSILVER_NODE_FLAGS ?? "").split(" ").filter(Boolean),
   // Called with a name and a code when one of the processes ends by itself, after the others were stopped.
   onEnd = () => process.exit(1),
 } = {}) {
   const { bin, commit } = kernel();
   // Said here, in words: a gateway that finds its port taken stops with nothing a person can read.
   for (const [at, host] of [[port, listen], [port + 1, "127.0.0.1"], [port + 2, listen], [port + 3, "127.0.0.1"]]) {
-    if (await inUse(at, host)) throw new Error(`port ${at} is in use, probably by a Molten that is already running. Stop that one, or start this one with --port and the first of four free ports, and with --data and a folder of its own`);
+    if (await inUse(at, host)) throw new Error(`port ${at} is in use, probably by a Quicksilver that is already running. Stop that one, or start this one with --port and the first of four free ports, and with --data and a folder of its own`);
   }
   mkdirSync(dataDir, { recursive: true, mode: 0o700 });
   mkdirSync(join(dataDir, "logs"), { recursive: true });
@@ -128,13 +129,13 @@ export async function startStack({
   } else await buildShell(shell);
   const offering = offerBinaries(shell);
   const key = kept(join(dataDir, "gateway.key"), newSigningKey);
-  // What apps and model connections may reach besides the public internet: `molten outbound`, or by hand.
+  // What apps and model connections may reach besides the public internet: `quicksilver outbound`, or by hand.
   const allow = join(dataDir, OUTBOUND);
   if (!existsSync(allow)) writeFileSync(allow, "");
   const vaultKey = kept(join(dataDir, "vault.key"), () => randomBytes(32).toString("hex"));
   const url = { gateway: `http://${listen === "0.0.0.0" ? "127.0.0.1" : listen}:${port}`, node: `http://127.0.0.1:${port + 1}`, mcp: `http://${listen === "0.0.0.0" ? "127.0.0.1" : listen}:${port + 2}/mcp` };
 
-  const agents = agentsAt({ port, listen, url: process.env.MOLTEN_URL, mcp: process.env.MOLTEN_MCP_URL });
+  const agents = agentsAt({ port, listen, url: process.env.QUICKSILVER_URL, mcp: process.env.QUICKSILVER_MCP_URL });
   // What agents from outside are told: by the connector when they come, and by the gateway as a skill to install.
   const apps = clientApps();
   const outside = writeOutside(join(dataDir, "outside"), agents, apps.files);
@@ -152,13 +153,13 @@ export async function startStack({
     })));
   };
   const run = (name, args, env = {}) => {
-    const log = process.env.MOLTEN_LOGS === "inherit" ? "inherit" : openSync(join(dataDir, "logs", `${name}.log`), "a");
+    const log = process.env.QUICKSILVER_LOGS === "inherit" ? "inherit" : openSync(join(dataDir, "logs", `${name}.log`), "a");
     if (log !== "inherit") logFrom[name] = fstatSync(log).size;
     const command = args[0] === "node" ? process.execPath : join(bin, args[0]);
     const child = spawn(command, args.slice(1), { env: { ...process.env, ...env }, stdio: ["ignore", log, log] });
     child.on("exit", (code) => {
       if (stopping) return;
-      console.error(`molten: ${name} stopped (${code}).${log === "inherit" ? "" : ` See ${join(dataDir, "logs", `${name}.log`)}`}`);
+      console.error(`quicksilver: ${name} stopped (${code}).${log === "inherit" ? "" : ` See ${join(dataDir, "logs", `${name}.log`)}`}`);
       stop().then(() => onEnd(name, code));
     });
     children.push(child);
@@ -174,56 +175,57 @@ export async function startStack({
       "temper-blood-gateway", "serve",
       "--temper", url.node, "--issuer", ISSUER, "--audience", AUDIENCE, "--listen", `${listen}:${port}`,
       "--pubkey-out", pubkeyFile,
-      // The shell is served as `molten`, which is Molten's own automaton. The rules below call it that too.
-      "--dynamic", "--sandbox-pages", "--ui-keep-secs", String(30 * 24 * 60 * 60), "--app", `molten=${SYSTEM_TENANT}/${SYSTEM}`, "--ui", `molten=${shell}`,
+      // The shell is served as `quicksilver`, which is Quicksilver's own automaton. The rules below call it that too.
+      "--dynamic", "--sandbox-pages", "--ui-keep-secs", String(30 * 24 * 60 * 60), "--app", `quicksilver=${SYSTEM_TENANT}/${SYSTEM}`, "--ui", `quicksilver=${shell}`,
       "--sessions", "--own-role", "system",
       // Somebody who is not signed in keeps the name they were given in a public app for as long as this, from each visit.
       "--guest-ttl-secs", String(30 * 24 * 60 * 60),
       // Who is in a tenant: a forge is one, and its record has the tenant's name for its id.
-      "--roles-from", "molten/Forge=members",
-      "--agent-key", "molten/AgentKey=who,forge",
+      "--roles-from", "quicksilver/Forge=members",
+      "--agent-key", "quicksilver/AgentKey=who,forge",
       // A key for a whole forge: good once an admin approved it, for every app of the forge and for building more.
       "--agent-key-wide", "wide,approved_by",
       // What a person may say their own key's agent is: one that builds, or a program of an app that works elsewhere.
       "--agent-key-kinds", "builder,worker",
-      "--device-link", "molten/DeviceLink=redeem,who",
+      "--device-link", "quicksilver/DeviceLink=redeem,who",
       // Tailscale and passkeys, as the install's record says they are on (docs/signing-in.md).
-      "--ways-in", "molten/WayIn=Install/main",
-      ...(process.env.MOLTEN_TAILSCALE_SOCKET ? ["--tailscale-socket", process.env.MOLTEN_TAILSCALE_SOCKET] : []),
+      "--ways-in", "quicksilver/WayIn=Install/main",
+      ...(process.env.QUICKSILVER_TAILSCALE_SOCKET ? ["--tailscale-socket", process.env.QUICKSILVER_TAILSCALE_SOCKET] : []),
       "--runner", RUNNER,
       // What a client asks before anybody signs in (docs/client.md). The gateway adds the server's key and id.
-      "--well-known", `molten=${JSON.stringify({ product: "molten", shell: "/apps/molten/ui/", levels: { client: 1 }, ...(apps.said && { apps: apps.said }) })}`,
+      "--well-known", `quicksilver=${JSON.stringify({ product: "quicksilver", shell: "/apps/quicksilver/ui/", levels: { client: 1 }, ...(apps.said && { apps: apps.said }) })}`,
       "--well-known-dir", outside.wellKnown,
     ], { TEMPER_GATEWAY_KEY_HEX: key });
     await until("the gateway", async () => readFileSync(pubkeyFile, "utf8").trim().length === 130);
 
-    // Runs the WebAssembly that apps bring, such as what checks the webhooks of a service, and those that Molten comes
-    // with. The node has it on this machine alone, and it reaches nothing.
+    // Runs the WebAssembly that apps bring, such as what checks the webhooks of a service, and those that Quicksilver
+    // comes with. The node has it on this machine alone, and it reaches nothing.
     const modules = join(dataDir, "modules");
     mkdirSync(modules, { recursive: true, mode: 0o700 });
     const modulesAt = await freePort();
     run("modules", ["node", join(bin, "wasm_runner.mjs"), "--serve", `127.0.0.1:${modulesAt}`, modules]);
     await until("the runner of modules", async () => (await fetch(`http://127.0.0.1:${modulesAt}/`)).status === 400);
     // With Blood on this machine an app can send a module as its source. Without, it is sent built.
-    const found = process.env.MOLTEN_BLOOD ?? which("blood");
+    const found = process.env.QUICKSILVER_BLOOD ?? which("blood");
     // A stand-in that only finds the real one, as mise has them, is no use to the node, which goes by where it leads.
     const blood = found && basename(realpathSync(found)) === "blood" ? found : null;
 
     run("node", [
-      "temper-blood", "serve", "--node", "molten", "--port", String(port + 1), "--data", dataDir,
+      "temper-blood", "serve", "--node", "quicksilver", "--port", String(port + 1), "--data", dataDir,
       "--wasm-dir", modules, "--module-runner-url", `http://127.0.0.1:${modulesAt}/run`, ...(blood ? ["--blood-bin", blood] : []),
       // Who acts in every forge, with the roles their tokens say: the gateway and the setup, and the steward, the
       // courier and the runner, which work in the forges' apps as far as each app lets their role.
       "--installers", "role(system),role(steward),role(courier),role(runner)",
-      // Who deploys a new app: an agent of your own with `molten token`, an agent that works for an editor or an admin
-      // of a forge, in that forge alone, and the steward, which copies templates in.
+      // Who deploys a new app: an agent of your own with `quicksilver token`, an agent that works for an editor or an
+      // admin of a forge, in that forge alone, and the steward, which copies templates in.
       "--creators", "role(system),agent_kind(builder),role(steward)",
       // And whoever the agent works for has to be an editor or an admin of the forge when it does.
       "--maker-roles", `${SYSTEM_TENANT}/${SYSTEM}/Forge.members=editor,admin`,
       "--outbound-allow", allow,
       // Nobody outside a forge is told of its apps, whatever an app's source says of itself.
       "--all-private",
-      // And somebody who is not signed in reaches the apps that their forge opened to them, while the server lets any be.
+      // And somebody who is not signed in reaches the apps that their forge opened to them, while the server lets any
+      // be.
       "--public-apps", `${SYSTEM_TENANT}/${SYSTEM}/Forge.public_apps,${SYSTEM_TENANT}/${SYSTEM}/Install/main.public_apps`,
       ...nodeFlags,
     ], {
@@ -235,15 +237,15 @@ export async function startStack({
     // The connector listens where the gateway does: agents from outside come to it with a key of their person's.
     run("mcp", ["unikon-mcp-blood", "serve", "--temper", url.node, "--listen", `${listen}:${port + 2}`, "--about", outside.about,
       // Where a service outside reaches the hooks that an app declares.
-      "--hooks-at", process.env.MOLTEN_URL ?? url.gateway]);
+      "--hooks-at", process.env.QUICKSILVER_URL ?? url.gateway]);
     await until("the node", async () => (await fetch(`${url.node}/healthz`)).ok);
     await until("the gateway", async () => (await fetch(`${url.gateway}/healthz`)).ok);
 
-    const system = token({ subject: "molten-setup", roles: ["system"], ttl: 120 });
-    await deploySystem(url.node, system, SYSTEM, readFileSync(join(root, "system/molten.blood"), "utf8"));
+    const system = token({ subject: "quicksilver-setup", roles: ["system"], ttl: 120 });
+    await deploySystem(url.node, system, SYSTEM, readFileSync(join(root, "system/quicksilver.blood"), "utf8"));
     await deploySystem(url.node, system, WEBHOOKS, ...webhooks());
     const code = await setupCode(url.node, system);
-    const ownerLink = code ? `${process.env.MOLTEN_URL ?? url.gateway}/apps/molten/ui/#claim=${code}` : null;
+    const ownerLink = code ? `${process.env.QUICKSILVER_URL ?? url.gateway}/apps/quicksilver/ui/#claim=${code}` : null;
     // Nothing that runs beside the node holds the key. Each has tokens that last ten minutes and are written anew
     // every three: the steward one for its role, the courier one for its role, the runner one for its role and one
     // that the gateway takes at /auth/agent and the node for nothing. The tender reads the runner's two.
@@ -273,21 +275,21 @@ export async function startStack({
     stop = async () => { clearInterval(renewing); await stopStack(); };
     if (withSteward) {
       run("steward", ["node", join(root, "steward/main.mjs")], {
-        MOLTEN_NODE: url.node, MOLTEN_STEWARD_TOKEN: join(steward.dir, "own.token"), MOLTEN_COURIER_TOKEN: join(steward.dir, "courier.token"), MOLTEN_TEMPLATES: templates,
+        QUICKSILVER_NODE: url.node, QUICKSILVER_STEWARD_TOKEN: join(steward.dir, "own.token"), QUICKSILVER_COURIER_TOKEN: join(steward.dir, "courier.token"), QUICKSILVER_TEMPLATES: templates,
       });
     }
     if (harness !== "none") {
       run("runner", ["node", join(root, "runner/main.mjs")], {
-        MOLTEN_NODE: url.node, MOLTEN_GATEWAY: url.gateway, MOLTEN_MCP: url.mcp, MOLTEN_MCP_URL: agents, MOLTEN_RUNNER_PORT: String(port + 3),
-        MOLTEN_RUNNER_TOKENS: runner.dir, MOLTEN_HARNESS: resolve(harness),
-        MOLTEN_OUTBOUND_ALLOW: allow,
+        QUICKSILVER_NODE: url.node, QUICKSILVER_GATEWAY: url.gateway, QUICKSILVER_MCP: url.mcp, QUICKSILVER_MCP_URL: agents, QUICKSILVER_RUNNER_PORT: String(port + 3),
+        QUICKSILVER_RUNNER_TOKENS: runner.dir, QUICKSILVER_HARNESS: resolve(harness),
+        QUICKSILVER_OUTBOUND_ALLOW: allow,
       });
       await until("the runner", async () => (await fetch(`http://127.0.0.1:${port + 3}/`)).status === 404);
     }
-    // What comes due in a forge's automations is done whether anybody has Molten open or not.
+    // What comes due in a forge's automations is done whether anybody has Quicksilver open or not.
     if (tender) {
       run("tender", ["node", join(root, "apps/automations/tender.mjs")], {
-        MOLTEN_GATEWAY: url.gateway, MOLTEN_RUNNER_TOKENS: runner.dir, ...(tender.every ? { MOLTEN_TENDER_EVERY: String(tender.every) } : {}),
+        QUICKSILVER_GATEWAY: url.gateway, QUICKSILVER_RUNNER_TOKENS: runner.dir, ...(tender.every ? { QUICKSILVER_TENDER_EVERY: String(tender.every) } : {}),
       });
     }
     return { url, ownerLink, token, processes, logFrom, kernel: commit, offering, stop: () => stop(), builderToken: (forge) => token({ subject: "builder", tenant: forge, agent: "builder", agentKind: "builder", roles: ["admin"], ttl: 3600 }) };
@@ -297,18 +299,18 @@ export async function startStack({
   }
 }
 
-/** The automaton that lends every app the ways of signing webhooks that come with Molten, and its modules as they were built. */
+/** The automaton that lends every app the ways of signing webhooks that come with Quicksilver, and its modules as they were built. */
 function webhooks() {
   const source = readFileSync(join(root, "system/webhooks/webhooks.blood"), "utf8");
-  const built = join(root, ".molten/webhooks");
-  if (!existsSync(built)) throw new Error("what checks webhooks is not built: run `molten setup`");
+  const built = join(root, ".quicksilver/webhooks");
+  if (!existsSync(built)) throw new Error("what checks webhooks is not built: run `quicksilver setup`");
   const modules = readdirSync(built).filter((name) => name.endsWith(".wasm")).sort().map((name) => [name, readFileSync(join(built, name))]);
   // The source has the names of the modules alone. With what is in them said too, it is another when one of them is.
   const said = modules.map(([name, bytes]) => `// ${name}: SHA-256 ${createHash("sha256").update(bytes).digest("hex")}\n`).join("");
   return [`${source}${said}`, Object.fromEntries(modules.map(([name, bytes]) => [name, bytes.toString("base64")]))];
 }
 
-/** Deploy `source` as an automaton of Molten's own, or as its next version if the node runs another. A refusal stops the start. */
+/** Deploy `source` as an automaton of Quicksilver's own, or as its next version if the node runs another. A refusal stops the start. */
 async function deploySystem(node, system, name, source, modules) {
   const status = await call(node, system, "GET", "/status");
   const running = status.body.automatons.find((a) => a.tenant === SYSTEM_TENANT && a.name === name);

@@ -10,7 +10,7 @@
 //
 //   node apps/requests/e2e.mjs
 //
-// Pictures go to MOLTEN_SHOTS if it is set.
+// Pictures go to QUICKSILVER_SHOTS if it is set.
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -18,11 +18,11 @@ import { chromium } from "playwright";
 import { cases } from "../../e2e/cases.mjs";
 import { raise, until } from "./dev.mjs";
 
-const shots = process.env.MOLTEN_SHOTS;
+const shots = process.env.QUICKSILVER_SHOTS;
 if (shots) mkdirSync(shots, { recursive: true });
-const up = await raise({ port: Number(process.env.MOLTEN_E2E_PORT ?? 18050), automations: true });
+const up = await raise({ port: Number(process.env.QUICKSILVER_E2E_PORT ?? 18050), automations: true });
 let browser;
-const HOME = `${up.stack.url.gateway}/apps/molten/ui/#/f/home`;
+const HOME = `${up.stack.url.gateway}/apps/quicksilver/ui/#/f/home`;
 
 async function browserOf(link, options = {}) {
   const context = await browser.newContext({ viewport: { width: 1180, height: 820 }, ...options });
@@ -233,8 +233,9 @@ try {
     await glance(bo).getByRole("button", { name: "Answer Where to today?" }).click();
     await waiting(bo, "Where to today?").and(stage(bo).locator("[data-at]")).waitFor();
     await waiting(bo, "Where to today?").getByRole("button", { name: "Ramen" }).click();
-    // Where the shell says how far a request is (`molten.requests.watch`), the poll shows it, and whom it waits for.
-    if (await stage(ada).locator("body").evaluate(() => typeof molten.requests?.watch === "function")) {
+    // Where the shell says how far a request is (`quicksilver.requests.watch`), the poll shows it, and whom it waits
+    // for.
+    if (await stage(ada).locator("body").evaluate(() => typeof quicksilver.requests?.watch === "function")) {
       await poll.locator(".progress", { hasText: /^1 of \d answered, waiting for you/ }).waitFor();
       assert.ok(!(await poll.locator(".progress").textContent()).includes("Bo"), "whoever answered is not waited for");
     }
@@ -364,7 +365,7 @@ try {
     await shot(bo, "17e-desk-light-app-agent");
   });
 
-  // ---- The same from the Automations page itself, which asks through the shell (`molten.requests.raise`)
+  // ---- The same from the Automations page itself, which asks through the shell (`quicksilver.requests.raise`)
   part("an automation for the whole forge that is saved on its page asks the admins through the shell, and runs once one of them approves in their inbox", async () => {
     await bo.goto("about:blank");
     await bo.goto(`${HOME}/automations`);

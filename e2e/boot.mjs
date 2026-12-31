@@ -1,20 +1,20 @@
-// How Molten opens, counted and not timed: how many requests there are before the home screen can be used, and how
+// How Quicksilver opens, counted and not timed: how many requests there are before the home screen can be used, and how
 // many of them had to wait for one another. On a slow connection each step of that chain is a round trip, which
 // everybody feels there and nobody notices on this machine.
 //
-//   Somebody in a forge opens Molten in a browser that remembers it but has none of its files, once more in one that
+//   Somebody in a forge opens Quicksilver in a browser that remembers it but has none of its files, once more in one that
 //   has them, and in one that is signed in and remembers nothing. Then with the shell's script held back, where the
 //   frame of the screen has to be there all the same.
 //   And what of it is text comes packed: the page, the shell's script and its stylesheet.
 //
-// MOLTEN_BOOT_SAY=1 prints each request there was before home could be used, with its place in the chain.
+// QUICKSILVER_BOOT_SAY=1 prints each request there was before home could be used, with its place in the chain.
 import assert from "node:assert/strict";
 import { cases } from "./cases.mjs";
 import { open, start } from "./lib.mjs";
 
-const { stack, stop, browser, person } = await start(Number(process.env.MOLTEN_E2E_PORT ?? 18050));
-const home = `${stack.url.gateway}/apps/molten/ui/`;
-/** The requests that are there whatever a forge has: the page, its script, styles and fonts, who this is, Molten's own records. */
+const { stack, stop, browser, person } = await start(Number(process.env.QUICKSILVER_E2E_PORT ?? 18050));
+const home = `${stack.url.gateway}/apps/quicksilver/ui/`;
+/** The requests that are there whatever a forge has: the page, its script, styles and fonts, who this is, Quicksilver's own records. */
 const ALWAYS = 20;
 
 /** When every one of a forge's apps can be opened, said by the page itself. */
@@ -51,7 +51,7 @@ try {
     const remembered = await ada.context().storageState();
     await ada.context().close();
 
-    /** Open Molten in this browser, far away from it. Answers with what it took until home could be used. */
+    /** Open Quicksilver in this browser, far away from it. Answers with what it took until home could be used. */
     async function opened(context) {
       const page = await context.newPage();
       const cdp = await context.newCDPSession(page);
@@ -80,7 +80,7 @@ try {
       // How long the chain is that ends in each request: one more than the longest that had ended when it began.
       for (const r of before) r.depth = 1 + Math.max(0, ...before.filter((o) => o.to <= r.from).map((o) => o.depth));
       await page.close();
-      if (process.env.MOLTEN_BOOT_SAY) for (const r of before) console.log(`${r.depth} ${Math.round(r.from - before[0].from)}-${Math.round(r.to - before[0].from)} ${r.path}`);
+      if (process.env.QUICKSILVER_BOOT_SAY) for (const r of before) console.log(`${r.depth} ${Math.round(r.from - before[0].from)}-${Math.round(r.to - before[0].from)} ${r.path}`);
       return { requests: before.length, chain: Math.max(...before.map((r) => r.depth)), early: sockets.filter((at) => at < usable).length, paths: sent.map((r) => r.path), sent };
     }
     const within = (what, took, chain) => {
@@ -113,8 +113,8 @@ try {
     const asBefore = await fetch(home, { headers: { "If-None-Match": page.headers.get("etag") } });
     assert.equal(asBefore.status, 304, "a page that did not change is not sent again");
     const { origin } = new URL(home);
-    const said = await (await fetch(`${origin}/.well-known/molten`)).json();
-    assert.equal(said.product, "molten");
+    const said = await (await fetch(`${origin}/.well-known/quicksilver`)).json();
+    assert.equal(said.product, "quicksilver");
     assert.ok(said.server_id, "a server has an id that a client can know it by");
     assert.equal(new URL(said.shell, origin).href, new URL(home).href.replace(/#.*/, ""), "a client is led to the shell");
     const bare = await fresh({ ...remembered, origins: [] });

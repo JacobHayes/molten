@@ -129,5 +129,5 @@ test("a connection may say who answers its decide calls, whatever the harness is
   assert.ok(native.fields.some((f) => f.name === "decide" && f.values.includes("openrouter") && f.values.includes("chat")));
   assert.ok(native.fields.some((f) => f.name === "decideModel"));
   assert.equal(readCall("What is for dinner?"), null, "what a person asks is no decide call");
-  assert.equal(readCall(JSON.stringify({ "molten.decide": 1, state: "x", questions })).state, "x");
+  assert.equal(readCall(JSON.stringify({ "quicksilver.decide": 1, state: "x", questions })).state, "x");
 });

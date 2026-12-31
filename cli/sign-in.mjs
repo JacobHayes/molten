@@ -1,14 +1,15 @@
-// `molten sign-in`: how people may sign in to a server besides with a link, and which Tailscale login is an owner's.
-// It writes the record that an owner's Settings write, which the gateway reads at each sign-in: docs/signing-in.md.
+// `quicksilver sign-in`: how people may sign in to a server besides with a link, and which Tailscale login is an
+// owner's. It writes the record that an owner's Settings write, which the gateway reads at each sign-in:
+// docs/signing-in.md.
 import { createHash, randomBytes } from "node:crypto";
 import { isIPv4 } from "node:net";
 import { OWN_AT_NODE } from "../system/address.mjs";
 import { call, nameOf, oneOwner, ownersOf, ownership, Trouble } from "./install.mjs";
 
-const USE = `\`molten sign-in\` shows how people sign in. To change it:
-  molten sign-in passkeys on|off
-  molten sign-in tailscale on [--proxy <address>] [--direct] [--owner <login>]
-  molten sign-in tailscale off`;
+const USE = `\`quicksilver sign-in\` shows how people sign in. To change it:
+  quicksilver sign-in passkeys on|off
+  quicksilver sign-in tailscale on [--proxy <address>] [--direct] [--owner <login>]
+  quicksilver sign-in tailscale off`;
 
 /** An IPv4 address, or a range of them as `10.0.0.0/8`, as the gateway reads it. */
 export function isRange(text) {
@@ -37,12 +38,12 @@ async function show(install, own, say) {
   say(`Passkeys   ${passkeys ? "on, at an https address with a name" : "off"}`);
   say(`Tailscale  ${proxies.length || direct ? "on" : "off"}`);
   for (const address of proxies) say(`             the proxy at ${address} says who somebody is`);
-  if (direct) say("             Tailscale is asked who opens Molten at this machine's Tailscale address");
+  if (direct) say("             Tailscale is asked who opens Quicksilver at this machine's Tailscale address");
   const owners = await ownersOf(install, own);
   if (!owners.length) say("Owner      nobody yet");
   for (const { id, name } of owners) {
     const theirs = (await system(install, own).list(`WayIn?$filter=${encodeURIComponent(`who eq '${id}'`)}`)).body?.rows ?? [];
-    say(`Owner      ${name ?? "somebody who has no forge here yet"}${theirs.length ? "" : ", who signs in with a link (`molten owner-link`)"}`);
+    say(`Owner      ${name ?? "somebody who has no forge here yet"}${theirs.length ? "" : ", who signs in with a link (`quicksilver owner-link`)"}`);
     for (const { fields: { provider, title } } of theirs) say(`             ${provider === "passkey" ? `the passkey “${title}”` : `${title} on Tailscale`}`);
   }
 }
@@ -59,7 +60,7 @@ async function giveTo(login, install, own, say) {
   const was = (await at.read("WayIn", id)).body?.fields;
   const isFirst = own.status === "Unclaimed";
   const who = was?.who ?? (isFirst ? `p-${randomBytes(12).toString("hex")}`
-    : (await oneOwner(install, own, undefined, `${subject} is nobody's login here yet. Whose it is, that person says: sign in with \`molten owner-link <name or id>\` and add it in Settings`)).id);
+    : (await oneOwner(install, own, undefined, `${subject} is nobody's login here yet. Whose it is, that person says: sign in with \`quicksilver owner-link <name or id>\` and add it in Settings`)).id);
   const isNew = !own.owners?.includes(who);
   if (isFirst) await at.move("Install", "main", "claim_for", { who });
   else if (isNew) await at.move("Install", "main", "add_owner", { who });
@@ -84,7 +85,7 @@ export async function signIn([what, turn, ...more], { proxy = [], direct, owner 
   const next = what === "passkeys" ? { ...now, passkeys: on }
     : on ? { ...now, proxies: [...new Set([...now.proxies, ...proxy])], direct: now.direct || !!direct }
       : { ...now, proxies: [], direct: false };
-  if (what === "tailscale" && on && !next.proxies.length && !next.direct) throw new Trouble("say where Tailscale says who somebody is: `--proxy 127.0.0.1` for `tailscale serve` on this machine, `--proxy <address>` for another proxy, or `--direct` when Molten itself listens on a Tailscale address");
+  if (what === "tailscale" && on && !next.proxies.length && !next.direct) throw new Trouble("say where Tailscale says who somebody is: `--proxy 127.0.0.1` for `tailscale serve` on this machine, `--proxy <address>` for another proxy, or `--direct` when Quicksilver itself listens on a Tailscale address");
   if (owner !== undefined) await giveTo(owner, install, own, say);
   await system(install, own).move("Install", "main", "set_sign_in", next);
   await show(install, await ownership(install), say);

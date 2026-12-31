@@ -5,7 +5,7 @@
 //   Tailscale login. Bo is invited, and is known by his login from then on. Somebody who sends the header without the
 //   proxy is nobody. Bo loses every device and Ada lets him back in, and then they own the server together.
 //
-// MOLTEN_E2E_SHOTS=<folder> keeps pictures of the screens it passes.
+// QUICKSILVER_E2E_SHOTS=<folder> keeps pictures of the screens it passes.
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { createServer, request } from "node:http";
@@ -15,14 +15,15 @@ import { publicOf } from "../system/sealing.mjs";
 import { cases } from "./cases.mjs";
 import { invite, menu, noForge, start } from "./lib.mjs";
 
-const port = Number(process.env.MOLTEN_E2E_PORT ?? 18050);
+const port = Number(process.env.QUICKSILVER_E2E_PORT ?? 18050);
 const PROXY = "127.0.0.2";
-const molten = await start(port);
-const { stack, person, stop } = molten;
-const shot = (page, name) => process.env.MOLTEN_E2E_SHOTS && page.screenshot({ path: join(process.env.MOLTEN_E2E_SHOTS, `${name}.png`), fullPage: true });
+const quicksilver = await start(port);
+const { stack, person, stop } = quicksilver;
+const shot = (page, name) => process.env.QUICKSILVER_E2E_SHOTS && page.screenshot({ path: join(process.env.QUICKSILVER_E2E_SHOTS, `${name}.png`), fullPage: true });
 
 // Whoever comes through it is who the header `x-test-login` of their browser says, and whatever else they claim is
-// taken away. It asks Molten from an address of its own, so Molten can tell it from everybody else on this machine.
+// taken away. It asks Quicksilver from an address of its own, so Quicksilver can tell it from everybody else on this
+// machine.
 const proxy = createServer((req, res) => {
   const { "x-test-login": login, ...headers } = req.headers;
   for (const name of Object.keys(headers)) if (name.startsWith("tailscale-")) delete headers[name];
@@ -47,7 +48,7 @@ proxy.on("upgrade", (req, socket, head) => {
 });
 await new Promise((done) => proxy.listen(port + 4, "127.0.0.1", done));
 
-const ui = "/apps/molten/ui/";
+const ui = "/apps/quicksilver/ui/";
 const straight = `http://localhost:${port}`;
 const proxied = `http://localhost:${port + 4}`;
 const as = (login) => ({ extraHTTPHeaders: { "x-test-login": login } });
@@ -125,14 +126,15 @@ try {
   });
 
   then("a browser that signs in with a passkey for the app goes on to sign the app in", async () => {
-    // The app makes no passkeys, and sends its person to the browser of the device, which has one to sign in with first.
+    // The app makes no passkeys, and sends its person to the browser of the device, which has one to sign in with
+    // first.
     const asked = publicOf(randomBytes(32));
     const beside = await person();
     await withKeys(beside, await device.all());
     await beside.goto(`${straight}${ui}index.html#app=${asked}`);
     await beside.locator('[data-sign-in="passkey"]').click();
     await beside.getByRole("button", { name: "Sign it in" }).click();
-    await beside.locator('a[href^="molten://in"]').waitFor();
+    await beside.locator('a[href^="qs://in"]').waitFor();
   });
 
   // ---- Tailscale, through a proxy
@@ -272,7 +274,7 @@ try {
   assert.deepEqual([ada, phone, other, desk, fresh, forger, bo, later, lost, second, gone].filter(Boolean).flatMap((page) => page.failures.map(String)), []);
   console.log("\nAll of it works.");
 } catch (error) {
-  console.error(`what was on the screens: ${await molten.record(process.env.MOLTEN_E2E_SHOTS ?? molten.data, error)}`);
+  console.error(`what was on the screens: ${await quicksilver.record(process.env.QUICKSILVER_E2E_SHOTS ?? quicksilver.data, error)}`);
   throw error;
 } finally {
   proxy.closeAllConnections();

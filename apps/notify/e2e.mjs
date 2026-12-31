@@ -6,7 +6,7 @@
 //
 //   node apps/notify/e2e.mjs
 //
-// Pictures go to MOLTEN_SHOTS if it is set.
+// Pictures go to QUICKSILVER_SHOTS if it is set.
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { mkdirSync } from "node:fs";
@@ -15,9 +15,9 @@ import { join } from "node:path";
 import { cases } from "../../e2e/cases.mjs";
 import { forgeIn, open, start } from "../../e2e/lib.mjs";
 
-const port = Number(process.env.MOLTEN_E2E_PORT ?? 18050);
-const SERVICE_PORT = Number(process.env.MOLTEN_E2E_SERVICE_PORT ?? port + 4);
-const shots = process.env.MOLTEN_SHOTS;
+const port = Number(process.env.QUICKSILVER_E2E_PORT ?? 18050);
+const SERVICE_PORT = Number(process.env.QUICKSILVER_E2E_SERVICE_PORT ?? port + 4);
+const shots = process.env.QUICKSILVER_SHOTS;
 if (shots) mkdirSync(shots, { recursive: true });
 const KEY = "tk_a-key-that-is-typed-once";
 
@@ -47,7 +47,7 @@ impl Parcel {
 const heard = [];
 const service = createServer((request, response) => { heard.push(request.headers.authorization ?? ""); response.end("{}"); });
 await new Promise((done, failed) => service.once("error", failed).listen(SERVICE_PORT, "127.0.0.1", done));
-process.env.MOLTEN_NODE_FLAGS = `--egress-override ntfy=http://127.0.0.1:${SERVICE_PORT}`;
+process.env.QUICKSILVER_NODE_FLAGS = `--egress-override ntfy=http://127.0.0.1:${SERVICE_PORT}`;
 const up = await start(port).catch(async (error) => { service.close(); throw error; });
 
 const { base, part, then, run } = cases();
@@ -121,7 +121,7 @@ try {
   then("the app's call reaches the service with the key", async () => {
     // The app's own page sends a note, and the service hears the key.
     const app = await row.locator("xpath=ancestor::*[@data-secrets-app]").getAttribute("data-secrets-app");
-    await ada.goto(`${up.stack.url.gateway}/apps/molten/ui/#/f/${new URL(ada.url()).hash.split("/")[2]}/${app}`);
+    await ada.goto(`${up.stack.url.gateway}/apps/quicksilver/ui/#/f/${new URL(ada.url()).hash.split("/")[2]}/${app}`);
     const page = ada.frameLocator("main.stage iframe");
     await page.getByLabel("Topic").fill("kitchen");
     await page.getByLabel("Note").fill("The kettle is on");

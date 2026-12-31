@@ -15,6 +15,6 @@ runs:
       shell: bash
       run: brew install --quiet llvm lld
     - shell: bash
-      run: node bin/molten setup
+      run: node bin/quicksilver setup
     - shell: bash
       run: npx playwright install $([ "$RUNNER_OS" = Linux ] && ! command -v google-chrome >/dev/null && echo --with-deps) --only-shell chromium

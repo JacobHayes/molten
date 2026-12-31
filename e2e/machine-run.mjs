@@ -1,12 +1,12 @@
 // One run that whatever is a machine has to pass, whichever language it is written in: the program with Node
-// (`machine/molten-machine.mjs`), the `molten` binary, or what takes their place later. What it checks is the
+// (`machine/quicksilver-machine.mjs`), the `quicksilver` binary, or what takes their place later. What it checks is the
 // protocol of `PROTOCOL` in that file, seen from the Machines app: it trades the code it is given for its key and says
 // what it is, waits to be admitted, runs commands in the folder it is told with what they write and how they end, shows what a long one writes while it
 // runs and ends it when it is told to, reads and writes files, and says when it leaves.
 //
-// `page` is an admin's browser on Molten. `start({ address, code })` starts the program in question and
-// answers with `{ stop }`, which ends it as its owner would. `address` is where that machine reaches Molten, if not
-// where the browser does. `folder` is on that machine, and what is in it is only looked at through the machine.
+// `page` is an admin's browser on Quicksilver. `start({ address, code })` starts the program in question and answers
+// with `{ stop }`, which ends it as its owner would. `address` is where that machine reaches Quicksilver, if not where
+// the browser does. `folder` is on that machine, and what is in it is only looked at through the machine.
 import assert from "node:assert/strict";
 import { open } from "./lib.mjs";
 
@@ -49,8 +49,8 @@ export async function machineRun({ page, start, folder, title, address, ms = 30_
   await host("Joined").getByRole("button", { name: `Admit ${title}` }).click();
   await host("Live").waitFor({ timeout: ms });
 
-  const ran = await output(await ask("Command", "echo molten-$((6 * 7)) && pwd", "Done"));
-  assert.match(ran, /molten-42/, "what a command wrote comes back");
+  const ran = await output(await ask("Command", "echo quicksilver-$((6 * 7)) && pwd", "Done"));
+  assert.match(ran, /quicksilver-42/, "what a command wrote comes back");
   assert.ok(ran.includes(folder.split("/").at(-1)), `and it ran in the folder: ${ran}`);
   const failed = await ask("Command", "echo to-stderr >&2; exit 3", "Done");
   assert.match(await failed.locator(".badge").textContent(), /3/, "how it ended is said");

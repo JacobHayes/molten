@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>Polls</title>
-<link rel="stylesheet" href="/apps/molten/ui/page.css">
+<link rel="stylesheet" href="/apps/quicksilver/ui/page.css">
 <style>
   body { background: var(--color-ground); }
   main { width: min(680px, 100%); margin: 0 auto; padding: var(--space-5) var(--gap); display: grid; gap: var(--space-4); }
@@ -57,7 +57,7 @@
   <p class="empty" id="none" hidden></p>
   <section class="stack" id="closed-section" hidden><h3 class="label">Closed</h3><div class="stack" id="closed"></div></section>
 </main>
-<script src="/apps/molten/ui/bridge.js"></script>
+<script src="/apps/quicksilver/ui/bridge.js"></script>
 <script>
 (async () => {
   const $ = (id) => document.getElementById(id);
@@ -68,11 +68,11 @@
     return node;
   };
 
-  let me = await molten.ready;
+  let me = await quicksilver.ready;
   const nameOf = (id) => (id === me.viewer.id ? "you" : me.people[id]?.name ?? "somebody");
 
   // What this viewer's role lets them do at all. Closing is also for whoever asked, which the record says.
-  const asked = await molten.can([{ record: "Poll", move: "ask", input: { question: "x", options: ["a", "b"] } }, { record: "Poll", move: "vote", input: { choice: 0 } }, { record: "Poll", move: "close" }, { record: "Poll", move: "drop" }, { record: "Poll", move: "reopen" }]);
+  const asked = await quicksilver.can([{ record: "Poll", move: "ask", input: { question: "x", options: ["a", "b"] } }, { record: "Poll", move: "vote", input: { choice: 0 } }, { record: "Poll", move: "close" }, { record: "Poll", move: "drop" }, { record: "Poll", move: "reopen" }]);
   const [mayAsk, mayVote, mayCloseAny, mayDrop, mayReopenAny] = asked.map((a) => a.allowed || a.code !== "not_allowed");
   $("new").hidden = !mayAsk;
 
@@ -120,7 +120,7 @@
     if (new Set(options.map((what) => what.toLowerCase())).size < options.length) return fail({ why: "Two of the answers are the same." });
     const many = form.many.checked;
     asking(false);
-    act(() => molten.move("Poll", molten.newId(), "ask", many ? { question, options, many } : { question, options }, { optimistic: { status: "Open", question, options, votes: {}, asked_by: me.viewer.id, many, picks: {}, created: Date.now() } }));
+    act(() => quicksilver.move("Poll", quicksilver.newId(), "ask", many ? { question, options, many } : { question, options }, { optimistic: { status: "Open", question, options, votes: {}, asked_by: me.viewer.id, many, picks: {}, created: Date.now() } }));
   });
 
   // ---- A poll on the screen. It is made once and then kept up to date, so that its bars move.
@@ -133,13 +133,13 @@
     const mine = picksOf(row.fields, id);
     if (!row.fields.many) {
       return mine.includes(choice)
-        ? molten.move("Poll", row.id, "unvote", {}, { optimistic: (f) => ({ ...f, votes: without(f.votes, id) }) })
-        : molten.move("Poll", row.id, "vote", { choice }, { optimistic: (f) => ({ ...f, votes: { ...f.votes, [id]: choice } }) });
+        ? quicksilver.move("Poll", row.id, "unvote", {}, { optimistic: (f) => ({ ...f, votes: without(f.votes, id) }) })
+        : quicksilver.move("Poll", row.id, "vote", { choice }, { optimistic: (f) => ({ ...f, votes: { ...f.votes, [id]: choice } }) });
     }
     const left = mine.filter((c) => c !== choice);
     return mine.includes(choice)
-      ? molten.move("Poll", row.id, "unvote", { choice }, { optimistic: (f) => ({ ...f, picks: left.length > 0 ? { ...f.picks, [id]: left } : without(f.picks ?? {}, id) }) })
-      : molten.move("Poll", row.id, "vote", { choice }, { optimistic: (f) => ({ ...f, picks: { ...(f.picks ?? {}), [id]: [...mine, choice] } }) });
+      ? quicksilver.move("Poll", row.id, "unvote", { choice }, { optimistic: (f) => ({ ...f, picks: left.length > 0 ? { ...f.picks, [id]: left } : without(f.picks ?? {}, id) }) })
+      : quicksilver.move("Poll", row.id, "vote", { choice }, { optimistic: (f) => ({ ...f, picks: { ...(f.picks ?? {}), [id]: [...mine, choice] } }) });
   });
 
   function pollCard(first) {
@@ -152,9 +152,9 @@
       return button;
     });
     const hint = el("span", { className: "quiet grow" });
-    const close = el("button", { type: "button", onclick: () => act(() => molten.move("Poll", row.id, "close", {}, { optimistic: (f) => ({ ...f, status: "Closed" }) })) }, "Close");
-    const reopen = el("button", { type: "button", onclick: () => act(() => molten.move("Poll", row.id, "reopen", {}, { optimistic: (f) => ({ ...f, status: "Open" }) })) }, "Open again");
-    const drop = el("button", { type: "button", className: "plain", onclick: () => confirm(`Delete "${row.fields.question}"? It is gone for everyone.`) && act(() => molten.move("Poll", row.id, "drop", {}, { optimistic: (f) => ({ ...f, status: "Dropped" }) })) }, "Delete");
+    const close = el("button", { type: "button", onclick: () => act(() => quicksilver.move("Poll", row.id, "close", {}, { optimistic: (f) => ({ ...f, status: "Closed" }) })) }, "Close");
+    const reopen = el("button", { type: "button", onclick: () => act(() => quicksilver.move("Poll", row.id, "reopen", {}, { optimistic: (f) => ({ ...f, status: "Open" }) })) }, "Open again");
+    const drop = el("button", { type: "button", className: "plain", onclick: () => confirm(`Delete "${row.fields.question}"? It is gone for everyone.`) && act(() => quicksilver.move("Poll", row.id, "drop", {}, { optimistic: (f) => ({ ...f, status: "Dropped" }) })) }, "Delete");
     const node = el("article", { className: "panel poll" },
       el("h3", { className: "label" }, by, picks),
       el("h2", { className: "question" }, first.fields.question),
@@ -196,15 +196,15 @@
     return { node, update };
   }
 
-  const point = molten.pointAt();
+  const point = quicksilver.pointAt();
   const cards = new Map(); // id -> { node, update }
   function fill(list, nodes) {
     if (nodes.length !== list.children.length || nodes.some((node, i) => list.children[i] !== node)) list.replaceChildren(...nodes);
   }
 
-  molten.watch("Poll", async (rows) => {
+  quicksilver.watch("Poll", async (rows) => {
     // Somebody who joined the forge after this page was opened: ask who is here again.
-    if (rows.some((r) => !me.people[r.fields.asked_by] || pickers(r.fields).some((id) => !me.people[id]))) me = await molten.who().catch(() => me);
+    if (rows.some((r) => !me.people[r.fields.asked_by] || pickers(r.fields).some((id) => !me.people[id]))) me = await quicksilver.who().catch(() => me);
     const shown = rows.filter((r) => r.fields.status !== "Dropped").sort((a, b) => b.fields.created - a.fields.created);
     for (const id of cards.keys()) if (!shown.some((r) => r.id === id)) cards.delete(id);
     const nodes = (status) => shown.filter((r) => r.fields.status === status).map((row) => {
@@ -222,7 +222,7 @@
     $("none").textContent = mayAsk ? "No poll is open. Ask something." : "No poll is open.";
     // What waits for whoever is looking: the open polls they may pick in and have not. The app's tile says how many.
     const waiting = mayVote ? shown.filter((r) => r.fields.status === "Open" && !r.pending && picksOf(r.fields, me.viewer.id).length === 0).length : 0;
-    molten.badge(waiting);
+    quicksilver.badge(waiting);
     $("summary").textContent = `${me.forge.title} · ${open.length} open${waiting > 0 ? `, ${waiting} ${waiting === 1 ? "waits" : "wait"} for your pick` : ""}`;
   });
 })();

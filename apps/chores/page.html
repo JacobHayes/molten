@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>Chores</title>
-<link rel="stylesheet" href="/apps/molten/ui/page.css">
+<link rel="stylesheet" href="/apps/quicksilver/ui/page.css">
 <style>
   body { background: var(--color-ground); }
   main { width: min(620px, 100%); margin: 0 auto; padding: var(--space-5) var(--gap); display: grid; gap: var(--space-5); }
@@ -58,15 +58,15 @@
   <section class="panel" id="done-section" hidden><h3 class="label">Done</h3><ul class="rows" id="done"></ul></section>
   <details id="off" hidden><summary></summary><ul class="rows panel"></ul></details>
 </main>
-<script src="/apps/molten/ui/bridge.js"></script>
+<script src="/apps/quicksilver/ui/bridge.js"></script>
 <script>
 (async () => {
   const $ = (id) => document.getElementById(id);
-  const me = await molten.ready;
+  const me = await quicksilver.ready;
   $("who").textContent = `${me.forge.title} · you are ${me.viewer.role === "viewer" ? "watching" : `a${/^[ae]/.test(me.viewer.role) ? "n" : ""} ${me.viewer.role}`}`;
 
   // What this viewer's role lets them do at all. A refusal for any other reason is about one chore's state.
-  const asked = await molten.can(["add", "finish", "drop", "restore", "reword", "plan"].map((move) => ({ record: "Chore", move, input: move === "add" || move === "reword" ? { title: "x" } : {} })));
+  const asked = await quicksilver.can(["add", "finish", "drop", "restore", "reword", "plan"].map((move) => ({ record: "Chore", move, input: move === "add" || move === "reword" ? { title: "x" } : {} })));
   // `mayPlan` stands for the three moves of a chore's plan, which the same roles have: plan, repeat and share.
   const [mayAdd, mayTick, mayDrop, mayRestore, mayReword, mayPlan] = asked.map((a) => a.allowed || a.code !== "not_allowed");
   $("add").hidden = !mayAdd;
@@ -106,19 +106,19 @@
     const due = event.target.due.value ? noon(event.target.due.value) : null;
     event.target.reset();
     $("limit").hidden = true;
-    act(() => molten.move("Chore", molten.newId(), "add", due ? { title, due } : { title }, { optimistic: { status: "Open", title, done_by: null, due, every: 0, rota: [], turn: 0, last_by: null, was_due: null, created: Date.now() } }));
+    act(() => quicksilver.move("Chore", quicksilver.newId(), "add", due ? { title, due } : { title }, { optimistic: { status: "Open", title, done_by: null, due, every: 0, rota: [], turn: 0, last_by: null, was_due: null, created: Date.now() } }));
   });
 
   // A chore that is taken off is gone for everyone at once, so the way back is offered for a while.
   let undoing = null;
   function gone(row) {
-    act(() => molten.move("Chore", row.id, "drop", {}, { optimistic: (f) => ({ ...f, status: "Dropped", done_by: null }) }));
+    act(() => quicksilver.move("Chore", row.id, "drop", {}, { optimistic: (f) => ({ ...f, status: "Dropped", done_by: null }) }));
     if (!mayRestore) return;
     clearTimeout(undoing);
     $("undo").firstChild.textContent = `Took "${row.fields.title}" off the list.`;
     $("undo").lastChild.onclick = () => {
       $("undo").hidden = true;
-      act(() => molten.move("Chore", row.id, "restore", {}, { optimistic: (f) => ({ ...f, status: "Open" }) }));
+      act(() => quicksilver.move("Chore", row.id, "restore", {}, { optimistic: (f) => ({ ...f, status: "Open" }) }));
     };
     $("undo").hidden = false;
     undoing = setTimeout(() => { $("undo").hidden = true; }, 20_000);
@@ -130,13 +130,13 @@
     const gap = (f.every ?? 0) * DAY;
     const was = f.due ?? Date.now();
     const next = was + (Math.max(0, Math.floor((Date.now() - was) / gap)) + 1) * gap;
-    act(() => molten.move("Chore", row.id, "finish", {}, { optimistic: (g) => ({ ...g, was_due: g.due, due: next, turn: g.turn + 1, last_by: me.viewer.id }) }));
+    act(() => quicksilver.move("Chore", row.id, "finish", {}, { optimistic: (g) => ({ ...g, was_due: g.due, due: next, turn: g.turn + 1, last_by: me.viewer.id }) }));
     clearTimeout(undoing);
     const whose = turnOf({ ...f, turn: f.turn + 1 });
     $("undo").firstChild.textContent = `"${f.title}" is done for now. It is due again ${/^(Today|Tomorrow)$/.test(day(next)) ? day(next).toLowerCase() : `on ${day(next)}`}${whose ? `, and it is ${whose === me.viewer.id ? "your" : `${nameOf(whose)}'s`} turn` : ""}.`;
     $("undo").lastChild.onclick = () => {
       $("undo").hidden = true;
-      act(() => molten.move("Chore", row.id, "reopen", {}, { optimistic: (g) => ({ ...g, due: g.was_due, turn: g.turn - 1, last_by: null }) }));
+      act(() => quicksilver.move("Chore", row.id, "reopen", {}, { optimistic: (g) => ({ ...g, due: g.was_due, turn: g.turn - 1, last_by: null }) }));
     };
     $("undo").hidden = false;
     undoing = setTimeout(() => { $("undo").hidden = true; }, 20_000);
@@ -184,9 +184,9 @@
       planning = null;
       // Each part of the plan is a move of its own, and only what was changed is made, one after the other.
       act(async () => {
-        if (day !== (f.due ?? null)) await molten.move("Chore", row.id, "plan", day ? { due: day } : {}, { optimistic: (g) => ({ ...g, due: day, last_by: null }) });
-        if (every !== (f.every ?? 0)) await molten.move("Chore", row.id, "repeat", { every }, { optimistic: (g) => ({ ...g, every, last_by: null }) });
-        if (rota.join() !== had.join()) await molten.move("Chore", row.id, "share", { rota }, { optimistic: (g) => ({ ...g, rota, turn: 0 }) });
+        if (day !== (f.due ?? null)) await quicksilver.move("Chore", row.id, "plan", day ? { due: day } : {}, { optimistic: (g) => ({ ...g, due: day, last_by: null }) });
+        if (every !== (f.every ?? 0)) await quicksilver.move("Chore", row.id, "repeat", { every }, { optimistic: (g) => ({ ...g, every, last_by: null }) });
+        if (rota.join() !== had.join()) await quicksilver.move("Chore", row.id, "share", { rota }, { optimistic: (g) => ({ ...g, rota, turn: 0 }) });
       });
       draw();
     };
@@ -209,8 +209,8 @@
     tick.setAttribute("aria-label", status === "Done" ? `Reopen ${title}` : `Finish ${title}`);
     tick.disabled = !mayTick;
     tick.onclick = () => (status !== "Done" && comes > 0 ? again(row) : act(() => status === "Done"
-      ? molten.move("Chore", row.id, "reopen", {}, { optimistic: (f) => ({ ...f, status: "Open", done_by: null }) })
-      : molten.move("Chore", row.id, "finish", {}, { optimistic: (f) => ({ ...f, status: "Done", done_by: me.viewer.id }) })));
+      ? quicksilver.move("Chore", row.id, "reopen", {}, { optimistic: (f) => ({ ...f, status: "Open", done_by: null }) })
+      : quicksilver.move("Chore", row.id, "finish", {}, { optimistic: (f) => ({ ...f, status: "Done", done_by: me.viewer.id }) })));
     let text;
     if (rewording === row.id) {
       // Enter or leaving the box keeps what was typed, and Escape leaves the chore as it was.
@@ -222,7 +222,7 @@
         rewording = null;
         $("limit").hidden = true;
         const now = text.value.trim();
-        if (keep && now && now !== title) act(() => molten.move("Chore", row.id, "reword", { title: now }, { optimistic: (f) => ({ ...f, title: now }) }));
+        if (keep && now && now !== title) act(() => quicksilver.move("Chore", row.id, "reword", { title: now }, { optimistic: (f) => ({ ...f, title: now }) }));
         if (!drawing) draw();
       };
       text.onkeydown = (event) => { if (event.key === "Enter") done(true); else if (event.key === "Escape") done(false); };
@@ -300,7 +300,7 @@
       back.setAttribute("aria-label", `Put ${row.fields.title} back`);
       back.onclick = () => {
         $("undo").hidden = true;
-        act(() => molten.move("Chore", row.id, "restore", {}, { optimistic: (f) => ({ ...f, status: "Open" }) }));
+        act(() => quicksilver.move("Chore", row.id, "restore", {}, { optimistic: (f) => ({ ...f, status: "Open" }) }));
       };
       li.append(Object.assign(document.createElement("span"), { className: "grow", textContent: row.fields.title }), back);
       return li;
@@ -308,8 +308,8 @@
     drawing = false;
     point();
   }
-  const point = molten.pointAt();
-  molten.watch("Chore", (now) => { rows = now; draw(); });
+  const point = quicksilver.pointAt();
+  quicksilver.watch("Chore", (now) => { rows = now; draw(); });
 })();
 </script>
 </body>

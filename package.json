@@ -1,10 +1,11 @@
 {
-  "name": "molten",
+  "name": "quicksilver",
   "private": true,
   "type": "module",
   "license": "Apache-2.0",
   "bin": {
-    "molten": "bin/molten"
+    "quicksilver": "bin/quicksilver",
+    "qs": "bin/quicksilver"
   },
   "engines": {
     "node": ">=24"

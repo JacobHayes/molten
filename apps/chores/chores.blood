@@ -1,6 +1,6 @@
 // A demo app: the chores of a forge. Everyone in the forge sees them, participants add chores and tick them off,
 // and editors decide the rest of what is on the list: they reword chores, say when they are due (`plan`), how often
-// they come back (`repeat`) and who takes turns at them (`share`), take them off and put them back. The roles are the four a Molten forge gives.
+// they come back (`repeat`) and who takes turns at them (`share`), take them off and put them back. The roles are the four a Quicksilver forge gives.
 @temper.automaton(name: "chores", visibility: "private", summary: "The chores of a forge: what is to do, when, whose turn it is, and who did it.", roles: ["viewer", "participant", "editor", "admin"])
 @temper.statement("permit role(admin) on automaton propose")
 @temper.statement("permit role(admin) on automaton deploy")

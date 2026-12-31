@@ -1,13 +1,14 @@
 # The client
 
-`client/` is an app for computers and phones that opens Molten servers. It is a frame, made with Tauri 2: each server
-serves its own shell, and the app shows that shell in the system's webview. So a server and its screens are always of
-one version, and what the app has to know about Molten is how to find the shell.
+`client/` is an app for computers and phones that opens Quicksilver servers. It is a frame, made with Tauri 2: each
+server serves its own shell, and the app shows that shell in the system's webview. So a server and its screens are
+always of one version, and what the app has to know about Quicksilver is how to find the shell.
 
 It is early. It is built from source, it is in no release, and it is not in any store.
 
-A **server** is one running Molten, at one address. A **forge** is a place on a server with its own apps and people. A
-person goes from forge to forge; servers matter to them when they add one, remove one, or something is wrong with one.
+A **server** is one running Quicksilver, at one address. A **forge** is a place on a server with its own apps and
+people. A person goes from forge to forge; servers matter to them when they add one, remove one, or something is wrong
+with one.
 
 ## What it does
 
@@ -40,15 +41,16 @@ there once that server has been opened again.
 
 ## How a server is known
 
-The app asks for `/.well-known/molten?nonce=...`, with nobody signed in:
+The app asks for `/.well-known/quicksilver?nonce=...`, with nobody signed in:
 
 ```
-{"product":"molten","shell":"/apps/molten/ui/","levels":{"client":1},"server_id":"...","key":{...},"proof":"..."}
+{"product":"quicksilver","shell":"/apps/quicksilver/ui/","levels":{"client":1},"server_id":"...","key":{...},"proof":"..."}
 ```
 
 `scripts/dev.mjs` says the first three. The gateway adds `key`, its public key, `server_id`, the key's thumbprint, and
 `proof`: an ES256 signature over `temper-gateway-proof:<nonce>`, where the nonce is 16 to 128 letters, digits, `-` or
-`_`. The app checks the signature over a new nonce the first time it opens a server after it was started (`src/proof.rs`):
+`_`. The app checks the signature over a new nonce the first time it opens a server after it was started
+(`src/proof.rs`):
 
 | The server holds | The app |
 | --- | --- |
@@ -58,8 +60,8 @@ The app asks for `/.well-known/molten?nonce=...`, with nobody signed in:
 | another key than before, or none any more | warns, and opens nothing until somebody says that it was set up anew |
 | a key that it cannot prove it has | does not open it |
 
-A server of before there were keys is taken if `/apps/molten/ui/` is a Molten shell, and its key is kept once it has one.
-Plain `http` is for this machine and private networks alone.
+A server of before there were keys is taken if `/apps/quicksilver/ui/` is a Quicksilver shell, and its key is kept once
+it has one. Plain `http` is for this machine and private networks alone.
 
 **What the proof does not say** is the address. Somebody in between can pass the nonce on to the real server and hand
 back its proof. So a new address is never taken without asking, and no sign-in goes along to it: people sign in there
@@ -67,14 +69,14 @@ once more. Over `https`, being in between takes a certificate for the server's n
 
 ## Opening at once
 
-The gateway lets a browser keep `index.html` for 30 days, and what it names for good (docs/shell.md, "How it opens"). The
-app has no store of its own for this. It relies on the same one, in the webview.
+The gateway lets a browser keep `index.html` for 30 days, and what it names for good (docs/shell.md, "How it opens").
+The app has no store of its own for this. It relies on the same one, in the webview.
 
-On Apple's systems and Android the app opens the last server's window from what is kept there, without the network, while
-it asks the server for its proof. Until the proof has come the page sends no request: `shell/js/early.js` waits for
-`moltenApp.sure`. If the server does not answer, or holds another key, the window is put away and nothing was sent.
-This is not done for a server without a key, one with a sign-in in front of it, or one whose shell does not wait yet.
-On Linux and Windows the window opens once the server has answered.
+On Apple's systems and Android the app opens the last server's window from what is kept there, without the network,
+while it asks the server for its proof. Until the proof has come the page sends no request: `shell/js/early.js` waits
+for `quicksilverApp.sure`. If the server does not answer, or holds another key, the window is put away and nothing was
+sent. This is not done for a server without a key, one with a sign-in in front of it, or one whose shell does not wait
+yet. On Linux and Windows the window opens once the server has answered.
 
 A sign-out, and a cookie that the server no longer takes, make the page load anew from the server.
 
@@ -83,18 +85,18 @@ A sign-out, and a cookie that the server no longer takes, make the page load ane
 The app takes two kinds. Neither does more than to show a screen of a server that is in the list, unless somebody says
 yes to it: a link that signs in, that joins a forge or that leads to a new server is a question on the list first.
 
-- **`molten://open?u=<address>`** is the app's own scheme, and works for every server. The shell in a phone's browser
+- **`qs://open?u=<address>`** is the app's own scheme, and works for every server. The shell in a phone's browser
   has "Open in the app" for it, on servers that name an app.
-- **`https://<server>/apps/molten/ui/`**, which opens in the browser where there is no app. Apple's systems and Android
-  both want the app to name the server when it is built, and the server to name the app. So this is for servers that are
-  known when the app is built, and a server of your own takes an app that you build, or the scheme above.
+- **`https://<server>/apps/quicksilver/ui/`**, which opens in the browser where there is no app. Apple's systems and
+  Android both want the app to name the server when it is built, and the server to name the app. So this is for servers
+  that are known when the app is built, and a server of your own takes an app that you build, or the scheme above.
 
 | Who says it | What | To what |
 | --- | --- | --- |
-| the app, when it is built | `MOLTEN_APP_DOMAINS=molten.example.com,...` | `client/ios.mjs`, `client/android.mjs` |
-| the server, when it starts | `MOLTEN_APPLE_APPS=<team id>.<bundle id>` | `/.well-known/apple-app-site-association` |
-| | `MOLTEN_ANDROID_APPS=<package>=<SHA-256 of the certificate>` | `/.well-known/assetlinks.json` |
-| | `MOLTEN_APP_URL=<https address>`, where the app is to be had | the browser's offer of the app |
+| the app, when it is built | `QUICKSILVER_APP_DOMAINS=quicksilver.example.com,...` | `client/ios.mjs`, `client/android.mjs` |
+| the server, when it starts | `QUICKSILVER_APPLE_APPS=<team id>.<bundle id>` | `/.well-known/apple-app-site-association` |
+| | `QUICKSILVER_ANDROID_APPS=<package>=<SHA-256 of the certificate>` | `/.well-known/assetlinks.json` |
+| | `QUICKSILVER_APP_URL=<https address>`, where the app is to be had | the browser's offer of the app |
 
 An app for iOS then needs a profile with Apple's Associated Domains. The app for a Mac has the scheme alone: macOS takes
 the other from apps that are signed with a profile, and this one is not. Apple fetches the file from the public
@@ -102,8 +104,8 @@ internet, so a server on a private network has only the scheme on an iPhone.
 
 **Signing in with the browser.** An app that is new to a server can be signed in by the browser of the same device. The app
 makes a key pair of ML-KEM-768 and X25519 and opens `.../ui/index.html#app=<public key>`. Once its person says yes there, the browser makes a
-device link and hands it back as `molten://in?k=...&s=...`, sealed so that only the app that asked can read it
-(`client/src/handover.rs`; "Sealing" in [shell.md](shell.md)). Another app that took the `molten` scheme has nothing of it. The app takes what it asked for,
+device link and hands it back as `qs://in?k=...&s=...`, sealed so that only the app that asked can read it
+(`client/src/handover.rs`; "Sealing" in [shell.md](shell.md)). Another app that took the `quicksilver` scheme has nothing of it. The app takes what it asked for,
 once, within ten minutes. This is also how a passkey is used with the app, which makes none itself.
 
 **Scanning a code.** On a phone the list and the shell's sign-in screen have a button that reads a code with the camera:
@@ -116,7 +118,7 @@ the picture does not leave it. A server's page is refused the camera and the mic
 Something may ask who you are before the server is reached at all, as Cloudflare Access does. The app shows that page
 in the server's own window, lets it lead where it leads (other addresses included), and asks the server for its key once
 its shell has come. Whatever address was led to on the way is remembered for that server, for when the session runs out.
-The page is given nothing of the app's, not even `moltenApp`.
+The page is given nothing of the app's, not even `quicksilverApp`.
 
 Google refuses its sign-in inside any app's webview. A front that signs in with Google has to offer another way as well,
 such as a code by mail.
@@ -131,29 +133,29 @@ server has a profile of the webview's own. A webview too old for those has one p
 
 ## What a server's page can do
 
-Nothing, natively. `client/capabilities/servers.json` lists the app's commands and gives them to its own screen. It names
-no remote address, so Tauri refuses whatever a server's page or an app's frame in it calls. `whither` in
+Nothing, natively. `client/capabilities/servers.json` lists the app's commands and gives them to its own screen. It
+names no remote address, so Tauri refuses whatever a server's page or an app's frame in it calls. `whither` in
 `client/src/frame.rs` says where a page may go. A page of the server's own address finds one thing in its window:
 
 ```
-moltenApp.version           // of the app
-moltenApp.servers()         // to the list
-moltenApp.placed()          // "I show a button for that", or a phone puts one of its own at the foot of the page
-moltenApp.forges(list, at)  // the forges here, as [{ id, title }], and the id of the open one
-moltenApp.sure              // a promise, kept once the server has proven who it is
-moltenApp.signIn()          // have this device's browser sign the app in
-moltenApp.scan()            // on a phone: read a code with the camera, in the app's own page
-moltenApp.open(url)         // open a link outside, or in the window of the server it leads to
-moltenApp.file(...)         // for the app itself, on Android: a file that a page made, in parts
+quicksilverApp.version           // of the app
+quicksilverApp.servers()         // to the list
+quicksilverApp.placed()          // "I show a button for that", or a phone puts one of its own at the foot of the page
+quicksilverApp.forges(list, at)  // the forges here, as [{ id, title }], and the id of the open one
+quicksilverApp.sure              // a promise, kept once the server has proven who it is
+quicksilverApp.signIn()          // have this device's browser sign the app in
+quicksilverApp.scan()            // on a phone: read a code with the camera, in the app's own page
+quicksilverApp.open(url)         // open a link outside, or in the window of the server it leads to
+quicksilverApp.file(...)         // for the app itself, on Android: a file that a page made, in parts
 ```
 
-It is in the page itself and not in the frames of apps. These go to `molten://` addresses with a key that is made at
-each start, which the app takes for itself and never loads. The system hands the app `molten://open` and `molten://in`
+It is in the page itself and not in the frames of apps. These go to `qs://` addresses with a key that is made at
+each start, which the app takes for itself and never loads. The system hands the app `qs://open` and `qs://in`
 alone (above), and it takes neither from a page.
 
 ## Machines
 
-A machine can be attached to a forge (docs/machines.md), which `molten` does on the command line. The app has no part
+A machine can be attached to a forge (docs/machines.md), which `quicksilver` does on the command line. The app has no part
 in that yet. Its place is a step after a server was added on a desktop: "Use this machine in this forge?", which can be skipped and is off until somebody says yes. `settle` in `client/src/lib.rs` marks where.
 
 ## Building it
@@ -170,39 +172,39 @@ The icons are made from `shell/icon.svg` and are not in the repository, and neit
 
 ### For an iPhone
 
-`mise run client-ios` makes a signed `.ipa` on a Mac with Xcode, `xcodegen` and CocoaPods, and with
-`-- --hangar <address>` sends it to a Hangar, from which the devices that the profile names install it. Who signs is said
-from outside, and nothing of it is in this repository: `client/ios.mjs` has the names. `MOLTEN_MAC=<host>` does it on a
+`mise run client-ios` makes a signed `.ipa` on a Mac with Xcode, `xcodegen` and CocoaPods, and with `-- --hangar
+<address>` sends it to a Hangar, from which the devices that the profile names install it. Who signs is said from
+outside, and nothing of it is in this repository: `client/ios.mjs` has the names. `QUICKSILVER_MAC=<host>` does it on a
 Mac that ssh reaches.
 
 ### For Android
 
-`mise -E android run client-android` makes `client/target/android/Molten.apk` on Linux or a Mac. No phone and no Android
-Studio are needed. `mise.android.toml` has Java and Android's tools, apart from `mise.toml` so that nobody else
+`mise -E android run client-android` makes `client/target/android/Quicksilver.apk` on Linux or a Mac. No phone and no
+Android Studio are needed. `mise.android.toml` has Java and Android's tools, apart from `mise.toml` so that nobody else
 fetches them, and `client/android.mjs` gets the parts of the SDK, about 2.8 GB. Google's terms have to be taken once
 (`mise -E android exec -- sdkmanager --licenses`). It runs on Android 10 or later.
 
-`-- --release` also makes the `.aab` that a store takes. Without `MOLTEN_ANDROID_KEYSTORE` this machine's debug key signs
-both, and no store takes that. `client/android/Molten.kt` is all the Kotlin there is, and the project around it is made
-at each build.
+`-- --release` also makes the `.aab` that a store takes. Without `QUICKSILVER_ANDROID_KEYSTORE` this machine's debug key
+signs both, and no store takes that. `client/android/Quicksilver.kt` is all the Kotlin there is, and the project around
+it is made at each build.
 
 ### Using it as a person does
 
 `mise run client-try` builds the app, starts two servers and goes through it on a Mac and on an iPhone's simulator:
 adding servers, setting up, switching, making a forge, a page that saves and links, a dialog, a server that moved, one
 that is somebody else now, one that is slow or away, links from outside, a sign-in in front of one, and removing one.
-`MOLTEN_MAC` works here too, `MOLTEN_CLIENT_PICTURES=<folder>` leaves a picture of each step, and `-- mac`,
-`-- iphone` or `-- android` does one of them. Android is whatever phone or emulator `adb` has. It is not in CI.
-An emulator started with `-camera-back imagefile:<picture.png>` and `MOLTEN_CLIENT_CAMERA=<the same picture>` reads a
+`QUICKSILVER_MAC` works here too, `QUICKSILVER_CLIENT_PICTURES=<folder>` leaves a picture of each step, and `-- mac`,
+`-- iphone` or `-- android` does one of them. Android is whatever phone or emulator `adb` has. It is not in CI. An
+emulator started with `-camera-back imagefile:<picture.png>` and `QUICKSILVER_CLIENT_CAMERA=<the same picture>` reads a
 sign-in code with its camera too.
 
 - A panic fails it, also one that the app went on after. What it said, with where, is printed from `crashed.txt`, which
   every build keeps beside the list of servers (`src/crash.rs`): a phone shows nobody what an app prints.
 - The simulator is tapped from outside with `idb`, which works over ssh. `simctl` only takes pictures.
 - On a Mac, tools from outside need a screen that is unlocked and somebody's leave to control the computer. So the app
-  presses its own window: `src/drive.rs`, a feature that no release build can have, hands WebKit the events of a mouse and
-  presses the buttons of dialogs. The keys are tried by choosing what the menu has at them, since a menu takes keys only
-  for the app in front.
+  presses its own window: `src/drive.rs`, a feature that no release build can have, hands WebKit the events of a mouse
+  and presses the buttons of dialogs. The keys are tried by choosing what the menu has at them, since a menu takes keys
+  only for the app in front.
 
 ## What to know when changing it
 

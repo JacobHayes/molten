@@ -1,8 +1,8 @@
 <!doctype html>
 <meta charset="utf-8">
 <title>Guestbook</title>
-<link rel="stylesheet" href="/apps/molten/ui/page.css">
-<script src="/apps/molten/ui/bridge.js"></script>
+<link rel="stylesheet" href="/apps/quicksilver/ui/page.css">
+<script src="/apps/quicksilver/ui/bridge.js"></script>
 <style>body { background: var(--color-ground); padding: var(--space-4) }</style>
 <h1>Guestbook</h1>
 <p id="who" class="quiet"></p>
@@ -11,15 +11,15 @@
 <ul id="list" class="rows"></ul>
 <script>
   (async () => {
-    const me = await molten.ready;
+    const me = await quicksilver.ready;
     const form = document.getElementById("new"), list = document.getElementById("list"), error = document.getElementById("error");
     document.getElementById("who").textContent = me.viewer.role ? `You are here as ${me.viewer.role}.` : "You are a visitor.";
     form.onsubmit = async (e) => {
       e.preventDefault();
       error.hidden = true;
-      try { await molten.move("Line", molten.newId(), "sign", { text: form.text.value }); form.reset(); }
+      try { await quicksilver.move("Line", quicksilver.newId(), "sign", { text: form.text.value }); form.reset(); }
       catch (why) { error.textContent = why.message; error.hidden = false; }
     };
-    molten.watch("Line", (rows) => list.replaceChildren(...rows.filter((r) => r.fields.status === "Shown").map((r) => Object.assign(document.createElement("li"), { textContent: r.fields.text }))));
+    quicksilver.watch("Line", (rows) => list.replaceChildren(...rows.filter((r) => r.fields.status === "Shown").map((r) => Object.assign(document.createElement("li"), { textContent: r.fields.text }))));
   })();
 </script>

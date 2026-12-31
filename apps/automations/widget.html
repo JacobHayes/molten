@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>Coming up</title>
-<link rel="stylesheet" href="/apps/molten/ui/page.css">
+<link rel="stylesheet" href="/apps/quicksilver/ui/page.css">
 <style>
   body { background: transparent; padding: var(--space-2) var(--space-3) var(--space-3); }
   .rows > li { padding: var(--space-1) 0; align-items: baseline; }
@@ -28,11 +28,11 @@
 <ul class="rows" id="next"></ul>
 <p class="quiet" id="none" hidden>Nothing is coming up.</p>
 <p><button class="plain" id="all">All automations</button></p>
-<script src="/apps/molten/ui/bridge.js"></script>
+<script src="/apps/quicksilver/ui/bridge.js"></script>
 <script>
 (async () => {
   const $ = (id) => document.getElementById(id);
-  let me = await molten.ready;
+  let me = await quicksilver.ready;
   const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
   const clock = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
   const dayClock = new Intl.DateTimeFormat(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" });
@@ -46,7 +46,7 @@
   }
   let rows = [];
   // To the app, and to the one that was pressed where the shell can carry that (`at`, docs/automations.md).
-  const go = (id) => molten.navigate(id ? { app: me.app, at: id } : { app: me.app }).catch(() => {});
+  const go = (id) => quicksilver.navigate(id ? { app: me.app, at: id } : { app: me.app }).catch(() => {});
   $("all").onclick = () => go();
 
   const mine = (f) => f.owner === me.viewer.id;
@@ -83,11 +83,11 @@
     $("none").textContent = live.length ? "Nothing is coming up." : "Nothing runs by itself here yet.";
     $("all").parentNode.hidden = coming.length <= 4 && live.length > 0;
     $("all").textContent = live.length ? `and ${coming.length - 4} more` : "Set one up";
-    molten.resize(document.body.offsetHeight);
+    quicksilver.resize(document.body.offsetHeight);
   }
 
-  molten.watch("Automation", (now) => { rows = now; draw(); });
-  molten.onPeople((now) => { me = now; draw(); });
+  quicksilver.watch("Automation", (now) => { rows = now; draw(); });
+  quicksilver.onPeople((now) => { me = now; draw(); });
   setInterval(draw, 30_000);
 })();
 </script>

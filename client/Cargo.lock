@@ -2110,28 +2110,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "molten-client"
-version = "0.1.0"
-dependencies = [
- "base64 0.23.1",
- "block2",
- "dispatch2",
- "jni 0.21.1",
- "objc2",
- "objc2-app-kit",
- "objc2-foundation",
- "objc2-ui-kit",
- "ring",
- "serde",
- "serde_json",
- "tauri",
- "tauri-build",
- "tauri-plugin-opener",
- "ureq",
- "x-wing",
-]
-
-[[package]]
 name = "muda"
 version = "0.22.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2704,6 +2682,28 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "41b1177fdf999d2321d3fb46ff47159d9c1fb9ad66a4879f8c50a0b504615e9b"
 dependencies = [
  "memchr",
+]
+
+[[package]]
+name = "quicksilver-client"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "block2",
+ "dispatch2",
+ "jni 0.21.1",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-foundation",
+ "objc2-ui-kit",
+ "ring",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-opener",
+ "ureq",
+ "x-wing",
 ]
 
 [[package]]

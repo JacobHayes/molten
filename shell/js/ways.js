@@ -2,13 +2,13 @@
 // and writes it down in a `WayIn` record of theirs; this draws what it offers and what they have (docs/signing-in.md).
 //
 // A passkey needs an address with a name that came over https, or this machine's own `localhost`, and is good at that
-// name alone. The Molten app shows servers in a frame of the system's that makes none, so there it is not offered.
+// name alone. The Quicksilver app shows servers in a frame of the system's that makes none, so there it is not offered.
 
 const bytesOf = (text) => Uint8Array.from(atob(text.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
 const textOf = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 
 const byName = !/^[\d.]+$|:/.test(location.hostname);
-export const canPasskey = () => !!window.PublicKeyCredential && window.isSecureContext && byName && !window.moltenApp;
+export const canPasskey = () => !!window.PublicKeyCredential && window.isSecureContext && byName && !window.quicksilverApp;
 
 /** What this device is called, to start with. Its person may say it better. */
 function thisDevice() {
@@ -20,8 +20,8 @@ function thisDevice() {
 
 /** What the browser says when a passkey did not come of it, for a person. `null` if they put the question away. */
 function plainly(error) {
-  if (error?.name === "InvalidStateError") return { why: "This device has a passkey of yours for this Molten already." };
-  if (error?.name === "NotAllowedError") return { why: "No passkey was used: it was cancelled, or there is none for this Molten on this device." };
+  if (error?.name === "InvalidStateError") return { why: "This device has a passkey of yours for this Quicksilver already." };
+  if (error?.name === "NotAllowedError") return { why: "No passkey was used: it was cancelled, or there is none for this Quicksilver on this device." };
   return error;
 }
 
@@ -54,8 +54,8 @@ export function waysIn({ h, form, attempt, state, me, render, session, getSys, r
     try {
       const { challenge, host } = await session.challenge();
       const made = await navigator.credentials.create({ publicKey: {
-        challenge: bytesOf(challenge), rp: { id: host, name: "Molten" },
-        user: { id: new TextEncoder().encode(me()), name: nameHere() ?? "Molten", displayName: nameHere() ?? "Molten" },
+        challenge: bytesOf(challenge), rp: { id: host, name: "Quicksilver" },
+        user: { id: new TextEncoder().encode(me()), name: nameHere() ?? "Quicksilver", displayName: nameHere() ?? "Quicksilver" },
         pubKeyCredParams: [{ type: "public-key", alg: -7 }],
         excludeCredentials: (mine ?? []).filter((way) => way.fields.provider === "passkey" && way.fields.host === host).map((way) => ({ type: "public-key", id: bytesOf(way.fields.subject) })),
         authenticatorSelection: { residentKey: "required", userVerification: "required" }, attestation: "none",
@@ -102,13 +102,13 @@ export function waysIn({ h, form, attempt, state, me, render, session, getSys, r
     left: () => (mine ?? []).filter(isOn).map(titleOf),
     has: () => (mine ?? []).length > 0,
 
-    /** For a browser that Molten does not know: what it can sign in with at once. */
+    /** For a browser that Quicksilver does not know: what it can sign in with at once. */
     offered() {
       wanted();
       const you = offers?.you;
       return [
         you?.linked === "other" && h("button", { type: "button", class: "primary", "data-sign-in": "tailscale", onclick: (e) => attempt(async () => { await session.tailscale(); again(); }, e.target) }, `Sign in as ${called(you)} through Tailscale`),
-        you?.linked === "nobody" && h("p", { class: "quiet", "data-sign-in": "unlinked" }, `Tailscale says you are ${called(you)}. Nobody on this Molten has added that login yet, so it does not sign you in. Once you are in, add it under Settings.`),
+        you?.linked === "nobody" && h("p", { class: "quiet", "data-sign-in": "unlinked" }, `Tailscale says you are ${called(you)}. Nobody on this Quicksilver has added that login yet, so it does not sign you in. Once you are in, add it under Settings.`),
         offers?.passkeys && canPasskey() && h("button", { type: "button", "data-sign-in": "passkey", onclick: (e) => attempt(usePasskey, e.target) }, "Sign in with a passkey"),
       ];
     },
@@ -140,7 +140,7 @@ export function waysIn({ h, form, attempt, state, me, render, session, getSys, r
           you?.linked === "other" && h("p", { class: "quiet" }, `Tailscale says you are ${called(you)}, and that login signs somebody else in here.`),
           offers?.passkeys && (canPasskey()
             ? form(({ title }) => makePasskey(title.trim()), h("div", { class: "row" }, h("label", { class: "grow" }, "What to call this device", h("input", { name: "title", required: true, maxlength: 60, value: thisDevice() })), h("button", { "data-add": "passkey" }, "Add a passkey")))
-            : h("p", { class: "quiet" }, window.moltenApp ? "Passkeys are added in a browser, and not in this app." : "A passkey needs an https address with a name. This one has none.")))));
+            : h("p", { class: "quiet" }, window.quicksilverApp ? "Passkeys are added in a browser, and not in this app." : "A passkey needs an https address with a name. This one has none.")))));
     },
 
     /** Settings: what this server lets people sign in with, for its owners. */
@@ -168,7 +168,7 @@ export function waysIn({ h, form, attempt, state, me, render, session, getSys, r
               h("button", { type: "button", class: "plain", "aria-label": `Trust ${address} no more`, onclick: (e) => attempt(() => set({ proxies: proxies.filter((one) => one !== address) }), e.target) }, "Remove"))))),
             form(({ address }) => trust(address.trim()), h("div", { class: "row" }, h("label", { class: "grow" }, "Address of a proxy that says who somebody is", h("input", { name: "address", required: true, maxlength: 18, placeholder: "127.0.0.1 for tailscale serve on this machine" })), h("button", null, "Trust it"))),
             h("p", { class: "hint" }, "It has to remove Tailscale-User-Login from what its callers send, as tailscale serve does. Whoever can send from that address can sign in as anybody."),
-            h("label", { class: "check" }, h("input", { type: "checkbox", name: "direct", checked: direct, onchange: (e) => attempt(() => set({ direct: e.target.checked })) }), h("span", null, "Ask Tailscale who opens Molten at this machine's own Tailscale address")))));
+            h("label", { class: "check" }, h("input", { type: "checkbox", name: "direct", checked: direct, onchange: (e) => attempt(() => set({ direct: e.target.checked })) }), h("span", null, "Ask Tailscale who opens Quicksilver at this machine's own Tailscale address")))));
     },
   };
 

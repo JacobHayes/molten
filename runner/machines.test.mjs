@@ -1,4 +1,4 @@
-// An agent program on a machine that answers in Molten, whole: a real node and gateway, the runner with its own harness, the
+// An agent program on a machine that answers in Quicksilver, whole: a real node and gateway, the runner with its own harness, the
 // machine's program with a key of its own, and a small agent of ours (`harness/fake-agent.mjs`) in the place of a real one.
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
@@ -7,14 +7,14 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { after, before, test } from "node:test";
 import { raise, until } from "../apps/automations/dev.mjs";
-import { startMachine } from "../machine/molten-machine.mjs";
+import { startMachine } from "../machine/quicksilver-machine.mjs";
 import { AUDIENCE } from "../cli/install.mjs";
 import { atPages } from "../system/address.mjs";
 import { joinRecord, openTalk } from "../system/channel.mjs";
 
 const root = resolve(import.meta.dirname, "..");
 const code = () => randomBytes(8).toString("hex");
-const dir = mkdtempSync(join(tmpdir(), "molten-machines-test-"));
+const dir = mkdtempSync(join(tmpdir(), "quicksilver-machines-test-"));
 const env = { ...process.env };
 let up, ada, bo, box;
 
@@ -42,7 +42,7 @@ async function run(who, text, more = {}) {
 before(async () => {
   agent({ http: true, systemPrompt: "override", calls: "find_app" });
   process.env.PATH = `${join(dir, "bin")}:/usr/bin:/bin`;
-  up = await raise({ port: Number(process.env.MOLTEN_TEST_PORT ?? 18050), harness: join(root, "runner/harness/index.mjs"), tender: false });
+  up = await raise({ port: Number(process.env.QUICKSILVER_TEST_PORT ?? 18050), harness: join(root, "runner/harness/index.mjs"), tender: false });
   ada = up.person("p-ada");
   bo = up.person("p-bo");
   await up.join("p-bo", "Bo", "participant");
@@ -75,8 +75,8 @@ test("a machine says which agent programs it has, and one of them answers as a m
   assert.equal(said.connection, "k-goose");
   const report = JSON.parse(said.reply);
   assert.equal(report.prompt, asked, "what was asked arrives as it was");
-  assert.deepEqual([report.moltenTool, report.ownTool], ["yes", "no"], "it has Molten's tools and none of its own");
-  assert.deepEqual(JSON.parse(report.receipt).apps.map((app) => app.name), ["chores"], "and Molten's answer to a call came back to it");
+  assert.deepEqual([report.quicksilverTool, report.ownTool], ["yes", "no"], "it has Quicksilver's tools and none of its own");
+  assert.deepEqual(JSON.parse(report.receipt).apps.map((app) => app.name), ["chores"], "and Quicksilver's answer to a call came back to it");
   const sessions = await until("the sessions being over", async () => { const { rows } = await up.ask(ada, "GET", "Session", undefined, "machines"); return rows.length >= 2 && rows.every((row) => row.fields.status === "Closed") && rows; });
   assert.ok(sessions.every((row) => row.fields.machine === "box"));
   assert.equal((await up.ask(bo, "GET", "Session", undefined, "machines")).rows.length, 0);

@@ -1,7 +1,7 @@
 // The runner: takes up the model runs that apps ask for, has a model work on each with the node's own tools, and
 // writes what it does and what it answers back as moves of the run.
 //
-// A run is a record of Molten's own automaton (`Run`), and how any app's page has a model do something: see
+// A run is a record of Quicksilver's own automaton (`Run`), and how any app's page has a model do something: see
 // `docs/model-runs.md`. The runner follows them as the role `runner`, which may do no more than take runs up, write
 // to them, end them, put a refused move to the people of a forge, say what a forge calls an app that an agent built,
 // and read provider connections.
@@ -161,7 +161,7 @@ const nameIn = (source) => {
 };
 
 /**
- * `tokens.own()` is the runner's token for Molten's own records, and `tokens.agents()` the one it asks the gateway
+ * `tokens.own()` is the runner's token for Quicksilver's own records, and `tokens.agents()` the one it asks the gateway
  * for agents' tokens with. `harness` is `runner/harness/index.mjs` or something that stands in for it, `refused` a folder
  * that every source the node refuses is written to, and `reachable` gives the list of what may be reached besides the public internet. `openai` and `signInPort` are for `signins.mjs`.
  */
@@ -177,26 +177,26 @@ export async function startRunner({ gateway, node, mcp, port, tokens, harness, t
   const kinds = decideFields(harness.describeKinds());
   const allowed = new Set(kinds.map((k) => k.kind));
 
-  /** One request about Molten's own records, or about those of the app that is at `where`, as the runner. */
-  async function molten(method, path, body, where = OWN_AT_GATEWAY, signal = stopping.signal) {
+  /** One request about Quicksilver's own records, or about those of the app that is at `where`, as the runner. */
+  async function quicksilver(method, path, body, where = OWN_AT_GATEWAY, signal = stopping.signal) {
     const headers = { Authorization: `Bearer ${tokens.own()}` };
     if (method === "POST") Object.assign(headers, { "Content-Type": "application/json", "Idempotency-Key": randomBytes(12).toString("hex") });
     const answer = await fetch(`${gateway}${where}/tdata/${path}`, { method, headers, body: body && JSON.stringify(body), signal: method === "GET" ? signal : undefined });
     const said = await answer.json().catch(() => null);
-    if (!answer.ok) throw Object.assign(new Error(said?.why ?? said?.error ?? `Molten answered ${answer.status}`), { status: answer.status });
+    if (!answer.ok) throw Object.assign(new Error(said?.why ?? said?.error ?? `Quicksilver answered ${answer.status}`), { status: answer.status });
     return said;
   }
-  const move = (run, name, input = {}) => molten("POST", `Run('${run}')/App.${name}`, input);
+  const move = (run, name, input = {}) => quicksilver("POST", `Run('${run}')/App.${name}`, input);
   const keys = keeper({ node, token: tokens.own });
-  const reaches = machines({ gateway, molten, token: tokens.own });
+  const reaches = machines({ gateway, quicksilver, token: tokens.own });
 
   // ---- The gate between a model and the node's tools
 
   const text = (id, words, isError = false) => ({ jsonrpc: "2.0", id, result: { content: [{ type: "text", text: words }], isError } });
 
   /**
-   * The agent's token as the gateway gives it now, good for two minutes: for every app of the forge if the run may touch
-   * them all, else for those it names. Only for an editor or an admin is it the token of an agent that deploys.
+   * The agent's token as the gateway gives it now, good for two minutes: for every app of the forge if the run may
+   * touch them all, else for those it names. Only for an editor or an admin is it the token of an agent that deploys.
    */
   async function agentToken(ctx) {
     if (ctx.token && ctx.token.expiresAt - Date.now() > 20_000) return ctx.token.token;
@@ -212,7 +212,7 @@ export async function startRunner({ gateway, node, mcp, port, tokens, harness, t
     return said.token;
   }
 
-  const files = fileReader({ gateway, molten, tokens, agentToken });
+  const files = fileReader({ gateway, quicksilver, tokens, agentToken });
   const runOnMachine = machineRunner({ gateway, agentToken, read: (...seen) => jobs.read(...seen) });
 
   /** Answer one MCP message of a run's model: pass it on to the connector as the user's agent, or say why not. */
@@ -412,7 +412,7 @@ export async function startRunner({ gateway, node, mcp, port, tokens, harness, t
     const all = [];
     let page = `${record}?$top=500`;
     while (page) {
-      const said = await molten("GET", page, undefined, where);
+      const said = await quicksilver("GET", page, undefined, where);
       all.push(...said.rows);
       page = said.next ? `${record}${said.next}&$top=500` : null;
     }
@@ -421,8 +421,8 @@ export async function startRunner({ gateway, node, mcp, port, tokens, harness, t
   const threadOf = (row) => `${row.fields.forge}/${row.fields.app}/${row.fields.thread}`;
   const byId = new Map(); // run id -> its row, as last heard of
   // What a run asked of a machine and that ended after it (`jobs.mjs`).
-  const signIns = followSignIns({ molten, keys, openai, port: signInPort, signal: stopping.signal, log });
-  const jobs = followJobs({ molten, every, runs: (id) => byId.get(id), inThread: (row) => [...(threads.get(threadOf(row))?.values() ?? [])], signal: stopping.signal, log });
+  const signIns = followSignIns({ quicksilver, keys, openai, port: signInPort, signal: stopping.signal, log });
+  const jobs = followJobs({ quicksilver, every, runs: (id) => byId.get(id), inThread: (row) => [...(threads.get(threadOf(row))?.values() ?? [])], signal: stopping.signal, log });
   const NO_MODEL = "No model connected. Connect one in Settings, or ask an admin to share one with this forge.";
 
   async function run(row) {
@@ -444,7 +444,7 @@ export async function startRunner({ gateway, node, mcp, port, tokens, harness, t
     let unanswered = false;
     live.set(id, () => { stopped = true; ending.abort(); });
     try {
-      const forge = await molten("GET", at).catch(() => null);
+      const forge = await quicksilver("GET", at).catch(() => null);
       const role = forge?.fields.members[user];
       if (!role) throw new Error("You are not in this forge.");
       if (!forge.fields.apps.includes(app)) throw new Error(`There is no app ${app} in this forge.`);
@@ -492,7 +492,7 @@ export async function startRunner({ gateway, node, mcp, port, tokens, harness, t
         held: only.size > 0 || moves.length > 0,
         title: (name) => titleOf(name, titles),
         entitle: async (name, title) => {
-          await molten("POST", `${at}/App.entitle`, { app: name, title }).then(() => { titles = { ...titles, [name]: title }; }, (error) => log(`run ${id}: ${name} was not given its title: ${error.message}`));
+          await quicksilver("POST", `${at}/App.entitle`, { app: name, title }).then(() => { titles = { ...titles, [name]: title }; }, (error) => log(`run ${id}: ${name} was not given its title: ${error.message}`));
         },
         /** Whether the user was asked about deleting this app in the turn before this one, which is what their yes answers. */
         confirmed: (name) => {
@@ -524,14 +524,14 @@ export async function startRunner({ gateway, node, mcp, port, tokens, harness, t
         /** Wait until an app that was just made is the forge's, and the forge's people have their roles in it. */
         arrived: async (name) => {
           for (let tries = 0; tries < 60; tries++) {
-            if ((await molten("GET", at)).fields.apps.includes(name)) return;
+            if ((await quicksilver("GET", at)).fields.apps.includes(name)) return;
             await sleep(100);
           }
           log(`run ${id}: ${name} was built, and its forge's people are not its people yet`);
         },
         refer: async (request) => {
           const requestId = randomBytes(12).toString("hex");
-          return molten("POST", `${at}/App.refer`, { id: requestId, turn: id, by: user, ...request }).then(() => requestId, (error) => { log(`run ${id}: a request was not put: ${error.message}`); return ""; });
+          return quicksilver("POST", `${at}/App.refer`, { id: requestId, turn: id, by: user, ...request }).then(() => requestId, (error) => { log(`run ${id}: a request was not put: ${error.message}`); return ""; });
         },
       };
       gates.set(secret, ctx);
@@ -598,7 +598,8 @@ export async function startRunner({ gateway, node, mcp, port, tokens, harness, t
           if (saidSteps++ < SAID_MOST) ctx.note({ tool: "", app: "", outcome: "ok", said: short(words, 400), request: "" });
           flush();
         } else if (event.type === "note") {
-          // A file that did not go to the model as it is: the person has it said beside the answer, by Molten itself.
+          // A file that did not go to the model as it is: the person has it said beside the answer, by Quicksilver
+          // itself.
           ctx.note({ tool: "", app: "", outcome: "failed", said: short(event.text, 400), request: "" });
         } else if (event.type === "usage") {
           usage.in = Number(event.inputTokens ?? usage.in) || 0;
@@ -632,7 +633,7 @@ export async function startRunner({ gateway, node, mcp, port, tokens, harness, t
       const cut = result.stopReason === "max_tokens" ? "\n\n(The answer was cut short: the model reached its limit.)" : "";
       const left = ctx.left();
       await move(id, "finish", { reply: short((said || "Done.") + cut, 31000) + (left && `\n\n${short(left, 900)}`), tokens_in: usage.in, tokens_out: usage.out });
-      if (usage.in + usage.out > 0) await molten("POST", `${at}/App.tally`, { app, tokens: usage.in + usage.out }).catch((error) => log(`run ${id}: its tokens were not counted: ${error.message}`));
+      if (usage.in + usage.out > 0) await quicksilver("POST", `${at}/App.tally`, { app, tokens: usage.in + usage.out }).catch((error) => log(`run ${id}: its tokens were not counted: ${error.message}`));
     } catch (error) {
       await notes;
       const why = stopped ? "it was stopped" : ctx?.ended ? ctx.ended.message : ending.signal.aborted ? "This took too long, so it was stopped." : String(error.message ?? error);
@@ -670,7 +671,7 @@ export async function startRunner({ gateway, node, mcp, port, tokens, harness, t
     const timer = setTimeout(() => ending.abort(), DECIDE_MS);
     let started = false;
     try {
-      const forge = await molten("GET", `Forge('${encodeURIComponent(forgeId)}')`).catch(() => null);
+      const forge = await quicksilver("GET", `Forge('${encodeURIComponent(forgeId)}')`).catch(() => null);
       if (!forge?.fields.members[user]) throw new Error("You are not in this forge.");
       if (!forge.fields.apps.includes(app)) throw new Error(`There is no app ${app} in this forge.`);
       // One that was connected a moment ago may not have been heard of yet.
@@ -688,7 +689,7 @@ export async function startRunner({ gateway, node, mcp, port, tokens, harness, t
       const { answers, provider, model, asked, usage } = await decide(opened, call, { harness, signal: ending.signal });
       await move(id, "finish", { reply: JSON.stringify({ [MARK]: 1, answers, provider, model, asked }), tokens_in: usage.inputTokens, tokens_out: usage.outputTokens });
       const tokens = usage.inputTokens + usage.outputTokens;
-      if (tokens > 0) await molten("POST", `Forge('${encodeURIComponent(forgeId)}')/App.tally`, { app, tokens }).catch((error) => log(`decide ${id}: its tokens were not counted: ${error.message}`));
+      if (tokens > 0) await quicksilver("POST", `Forge('${encodeURIComponent(forgeId)}')/App.tally`, { app, tokens }).catch((error) => log(`decide ${id}: its tokens were not counted: ${error.message}`));
     } catch (error) {
       const why = ending.signal.aborted ? "the call took too long" : String(error.message ?? error);
       log(`decide ${id} failed: ${why}`);
@@ -749,7 +750,7 @@ export async function startRunner({ gateway, node, mcp, port, tokens, harness, t
   /** The chat of that id as it is now, or null if there is none. That it could not be read is not that there is none. */
   async function chatNow(id) {
     for (let wait = 250; ; wait *= 2) {
-      try { return heardOf(await molten("GET", `Chat('${encodeURIComponent(id)}')`)); } catch (error) {
+      try { return heardOf(await quicksilver("GET", `Chat('${encodeURIComponent(id)}')`)); } catch (error) {
         if (!passes(error)) return null;
         if (wait > 2000) throw new Error("This chat could not be looked up, so nothing was sent to a model. Send it again.");
       }
@@ -811,7 +812,7 @@ export async function startRunner({ gateway, node, mcp, port, tokens, harness, t
       busy.set(queue, row.id);
       run(row).finally(async () => {
         // How it ended is read before the next of its chat starts, which is told what went before.
-        await molten("GET", `Run('${encodeURIComponent(row.id)}')`).then((now) => { if (now?.fields) take([now]); }, () => {});
+        await quicksilver("GET", `Run('${encodeURIComponent(row.id)}')`).then((now) => { if (now?.fields) take([now]); }, () => {});
         running--;
         going.set(forge, going.get(forge) - 1);
         busy.delete(queue);
@@ -919,7 +920,7 @@ export async function startRunner({ gateway, node, mcp, port, tokens, harness, t
 
   /** What the harness takes for a connection, signed in where it is one of those. */
   async function ready(row, run) {
-    const opened = await open(row, { keys, molten, allowed, reaches, run });
+    const opened = await open(row, { keys, quicksilver, allowed, reaches, run });
     return signsIn(row) ? signIns.ready(row, opened) : opened;
   }
   /** The same for one that is about to answer: it needs a model, its own or the one that was found when it was tried. */
@@ -962,7 +963,7 @@ export async function startRunner({ gateway, node, mcp, port, tokens, harness, t
         }
         let text = JSON.stringify(result);
         if (text.length > 12000) text = JSON.stringify({ ...result, models: result.models.slice(0, 40) });
-        await molten("POST", `Connection('${encodeURIComponent(row.id)}')/App.checked`, { result: text }).catch((error) => log(`connection ${row.id}: what was found was not written: ${error.message}`));
+        await quicksilver("POST", `Connection('${encodeURIComponent(row.id)}')/App.checked`, { result: text }).catch((error) => log(`connection ${row.id}: what was found was not written: ${error.message}`));
       })().finally(() => checking.delete(row.id));
     }
   }
@@ -975,12 +976,12 @@ export async function startRunner({ gateway, node, mcp, port, tokens, harness, t
     while (!stopping.signal.aborted) {
       try {
         if (after === null) {
-          const start = await molten("GET", `$events?set=${record}&timeout_ms=0`);
+          const start = await quicksilver("GET", `$events?set=${record}&timeout_ms=0`);
           await first(await every(record));
           after = start.after;
         }
         const asked = Date.now();
-        const said = await molten("GET", `$events?set=${record}&after=${after}`);
+        const said = await quicksilver("GET", `$events?set=${record}&after=${after}`);
         after = said.after;
         each(said.rows);
         if (said.rows.length === 0 && Date.now() - asked < 1000) await sleep(1000);
@@ -1001,19 +1002,20 @@ export async function startRunner({ gateway, node, mcp, port, tokens, harness, t
       let now = null;
       try {
         now = look();
-        if (now !== told) { await molten("POST", `Service('runner')/App.${move}`, { [input]: now }); told = now; }
+        if (now !== told) { await quicksilver("POST", `Service('runner')/App.${move}`, { [input]: now }); told = now; }
       } catch (error) { log(`the runner could not say its ${input}: ${error.message}`); }
       await new Promise((done) => setTimeout(done, told === now ? every : 2000).unref());
     }
   }
 
-  // What may be reached besides the public internet, without what is written beside it, as the owner's Settings show it.
+  // What may be reached besides the public internet, without what is written beside it, as the owner's Settings show
+  // it.
   keepSaying("say_reach", "reaches", () => reachable().split("\n").map((line) => line.split("#")[0].trim().replace(/\s+/, " ")).filter(Boolean).join("\n").slice(0, 8000), 2000);
 
   // What a browser seals secrets to, and the kinds of connection there are here.
   (async () => {
     for (let wait = 500; !stopping.signal.aborted; wait = Math.min(wait * 2, 15_000)) {
-      const said = await keys.sealTo().then((sealing_key) => molten("POST", "Service('runner')/App.announce", { sealing_key, kinds: JSON.stringify(kinds), tools })).then(() => true, (error) => { log(`the runner could not say what it offers: ${error.message}`); return false; });
+      const said = await keys.sealTo().then((sealing_key) => quicksilver("POST", "Service('runner')/App.announce", { sealing_key, kinds: JSON.stringify(kinds), tools })).then(() => true, (error) => { log(`the runner could not say what it offers: ${error.message}`); return false; });
       if (said) return;
       await sleep(wait);
     }

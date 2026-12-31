@@ -1,4 +1,4 @@
-// The keys of model connections, in the vault that the node keeps for Molten's own automaton. A browser seals a key to the
+// The keys of model connections, in the vault that the node keeps for Quicksilver's own automaton. A browser seals a key to the
 // node (`sealing.mjs`) for one connection and one address. Whoever carries it there, the runner included, cannot open it,
 // and the node gives a key back to nobody: it puts it into the requests that the runner has it send there.
 import { SYSTEM, SYSTEM_TENANT } from "./address.mjs";

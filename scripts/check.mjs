@@ -82,7 +82,7 @@ async function gate() {
 // Ports. Several checkouts run checks on one machine, so a file takes five ports in a row that nobody has, and says so
 // in a file that is there for as long as it runs.
 const FIRST = 18050, LAST = 18095;
-const claims = join(tmpdir(), `molten-ports-${userInfo().uid}`);
+const claims = join(tmpdir(), `quicksilver-ports-${userInfo().uid}`);
 const free = (port) => new Promise((done) => { const probe = createServer().once("error", () => done(false)); probe.listen(port, "127.0.0.1", () => probe.close(() => done(true))); });
 const gone = (pid) => { try { process.kill(pid, 0); return false; } catch (error) { return error.code !== "EPERM"; } };
 async function takePorts() {
@@ -109,7 +109,7 @@ const end = (child) => { try { process.kill(-child.pid, "SIGKILL"); } catch { /*
 /** Run one file, and answer with how it went. */
 async function runOne(file, seconds, { only, loud }) {
   const { port, release } = await takePorts();
-  const env = { ...process.env, MOLTEN_TEST_PORT: port, MOLTEN_E2E_PORT: port, MOLTEN_TEST_SERVICE_PORT: port + 4, MOLTEN_E2E_SERVICE_PORT: port + 4, ...(only ? { MOLTEN_ONLY: only } : {}) };
+  const env = { ...process.env, QUICKSILVER_TEST_PORT: port, QUICKSILVER_E2E_PORT: port, QUICKSILVER_TEST_SERVICE_PORT: port + 4, QUICKSILVER_E2E_SERVICE_PORT: port + 4, ...(only ? { QUICKSILVER_ONLY: only } : {}) };
   const args = isTest(file) ? ["--test", ...(only ? [`--test-name-pattern=${only.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`] : []), file] : [file];
   const began = Date.now();
   // A group of its own, so that what it started ends with it.

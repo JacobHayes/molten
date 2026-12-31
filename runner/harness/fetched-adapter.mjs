@@ -1,6 +1,6 @@
-// Runs an adapter that Molten's releases do not carry, and fetches it from npm the first time: `adapters.json` beside
-// `release.json` names the packages, each with the hash it must have. In a checkout the adapters are in `node_modules`
-// and this is not used.
+// Runs an adapter that Quicksilver's releases do not carry, and fetches it from npm the first time: `adapters.json`
+// beside `release.json` names the packages, each with the hash it must have. In a checkout the adapters are in
+// `node_modules` and this is not used.
 //
 //   fetched-adapter.mjs <package> <command of it>
 import { createHash } from "node:crypto";
@@ -45,7 +45,7 @@ export async function fetched(pkg, { at = root, ask = fetch } = {}) {
       if (!answer.ok) throw new Error(`${url} answered ${answer.status}`);
       const packed = Buffer.from(await answer.arrayBuffer());
       const [kind, hash] = integrity.split(/-(.*)/s);
-      if (createHash(kind).update(packed).digest("base64") !== hash) throw new Error(`${url} is not the file that Molten was made with`);
+      if (createHash(kind).update(packed).digest("base64") !== hash) throw new Error(`${url} is not the file that Quicksilver was made with`);
       const folder = join(beside, "node_modules", name);
       for (const [path, body] of tarred(gunzipSync(packed))) {
         const file = resolve(folder, path.split("/").slice(1).join("/"));

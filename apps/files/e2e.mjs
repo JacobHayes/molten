@@ -15,7 +15,7 @@
 //
 //   node apps/files/e2e.mjs
 //
-// Pictures go to MOLTEN_SHOTS if it is set.
+// Pictures go to QUICKSILVER_SHOTS if it is set.
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -28,9 +28,9 @@ import { cases } from "../../e2e/cases.mjs";
 import { raise, until } from "./dev.mjs";
 
 const MOST = 8 * 1024 * 1024;
-const shots = process.env.MOLTEN_SHOTS;
+const shots = process.env.QUICKSILVER_SHOTS;
 if (shots) mkdirSync(shots, { recursive: true });
-const up = await raise({ port: Number(process.env.MOLTEN_E2E_PORT ?? 18050), templates: ["chores"] });
+const up = await raise({ port: Number(process.env.QUICKSILVER_E2E_PORT ?? 18050), templates: ["chores"] });
 let browser;
 const sha = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
@@ -108,7 +108,7 @@ const folder = (page, name) => stage(page).locator(`[data-folder="${name}"]`);
 const menu = async (page, item) => { await item.locator(".more").click(); return stage(page).locator("#menu"); };
 const pick = (page, label) => stage(page).getByRole("menuitem", { name: label, exact: true }).click();
 /** What a move comes to when the page makes it as whoever is looking: "made", or the status it was refused with. */
-const tries = async (page, record, id, name, input) => (await frame(page)).evaluate(([r, i, n, inp]) => molten.move(r, i ?? molten.newId(), n, inp).then(() => "made", (error) => error.status), [record, id, name, input]);
+const tries = async (page, record, id, name, input) => (await frame(page)).evaluate(([r, i, n, inp]) => quicksilver.move(r, i ?? quicksilver.newId(), n, inp).then(() => "made", (error) => error.status), [record, id, name, input]);
 /** Download the file that is open and answer with its bytes. */
 async function saved(page) {
   const [download] = await Promise.all([page.waitForEvent("download"), stage(page).locator("#v-download").click()]);
@@ -173,16 +173,16 @@ try {
     const asked = await (await frame(ada)).evaluate(async (most) => {
       const said = [];
       const bytes = crypto.getRandomValues(new Uint8Array(60_000));
-      const made = await molten.upload("File", molten.newId(), new Blob([bytes]), { input: { name: "asked.bin", folder: "", kind: "", size: bytes.length }, onProgress: (sent, of) => said.push([sent, of]) });
-      const back = new Uint8Array(await (await molten.file("File", made.id, { type: "x/y" })).arrayBuffer());
+      const made = await quicksilver.upload("File", quicksilver.newId(), new Blob([bytes]), { input: { name: "asked.bin", folder: "", kind: "", size: bytes.length }, onProgress: (sent, of) => said.push([sent, of]) });
+      const back = new Uint8Array(await (await quicksilver.file("File", made.id, { type: "x/y" })).arrayBuffer());
       const refused = (work) => work.then(() => "made", (error) => error.code);
       return {
         size: made.fields.bytes.size, last: said.at(-1), rising: said.every(([sent], i) => i === 0 || sent >= said[i - 1][0]),
         same: back.length === bytes.length && back.every((b, i) => b === bytes[i]),
-        large: await refused(molten.upload("File", molten.newId(), new Blob([new Uint8Array(most + 1)]), { input: { name: "large.bin", folder: "", kind: "", size: 0 } })),
-        unnamed: await refused(molten.upload("File", molten.newId(), "x", { input: { name: "", folder: "", kind: "", size: 1 } })),
-        missing: await molten.file("File", molten.newId()).then(() => 200, (error) => error.status),
-        other: await refused(molten.upload("Folder", molten.newId(), "x")),
+        large: await refused(quicksilver.upload("File", quicksilver.newId(), new Blob([new Uint8Array(most + 1)]), { input: { name: "large.bin", folder: "", kind: "", size: 0 } })),
+        unnamed: await refused(quicksilver.upload("File", quicksilver.newId(), "x", { input: { name: "", folder: "", kind: "", size: 1 } })),
+        missing: await quicksilver.file("File", quicksilver.newId()).then(() => 200, (error) => error.status),
+        other: await refused(quicksilver.upload("Folder", quicksilver.newId(), "x")),
       };
     }, MOST);
     assert.equal(asked.size, 60_000);
@@ -355,7 +355,7 @@ try {
     notes = (await all("File")).find((r) => r.fields.name === "trip-notes.md");
     assert.equal(await tries(bo, "File", null, "write", { name: "x.txt", folder: "", kind: "text/plain", text: "x" }), 403, "and the node refuses a viewer what the page does not offer");
     assert.equal(await tries(bo, "File", notes.id, "trash", {}), 403);
-    assert.equal(await (await frame(bo)).evaluate(() => molten.upload("File", molten.newId(), "x", { input: { name: "bo.bin", folder: "", kind: "", size: 1 } }).then(() => "made", (error) => error.status)), 403, "nor does it take a file from a viewer");
+    assert.equal(await (await frame(bo)).evaluate(() => quicksilver.upload("File", quicksilver.newId(), "x", { input: { name: "bo.bin", folder: "", kind: "", size: 1 } }).then(() => "made", (error) => error.status)), 403, "nor does it take a file from a viewer");
     assert.equal((await named("bo.bin")).length, 0);
 
     cy = await joins("participant", "Cy");
@@ -438,7 +438,7 @@ try {
 
   // ---- A folder from the computer, several files at once, and a folder as a zip
   then("a folder is added with its folders and leaves as a zip, and several files are moved and deleted at once", async () => {
-    const picked = mkdtempSync(join(tmpdir(), "molten-files-picked-"));
+    const picked = mkdtempSync(join(tmpdir(), "quicksilver-files-picked-"));
     mkdirSync(join(picked, "Camp", "Maps"), { recursive: true });
     const camp = { "Camp/kit.txt": "tent\nstove\n", "Camp/Maps/north.txt": "north\n", "Camp/Maps/blob.dat": randomBytes(70_000), "Camp/README": "read me first\n" };
     for (const [path, bytes] of Object.entries(camp)) writeFileSync(join(picked, path), bytes);
@@ -599,12 +599,12 @@ try {
     await ada.goto(`${up.home}/chores`);
     await stage(ada).locator("#open").waitFor({ state: "attached" });
     // The page that asks is gone once the shell has gone where it asked, so nothing is heard back from it.
-    await (await frame(ada)).evaluate(([app, file]) => { molten.navigate({ app, with: { file } }); }, [up.app, harbour.id]);
+    await (await frame(ada)).evaluate(([app, file]) => { quicksilver.navigate({ app, with: { file } }); }, [up.app, harbour.id]);
     await stage(ada).locator("#viewer-name", { hasText: "harbour.png" }).waitFor();
     await until("the picture being drawn", () => stage(ada).locator("#shown img").evaluate((img) => img.naturalWidth === 640).catch(() => false));
     // And once more while the page is open already.
     await stage(ada).locator("#close").click();
-    await (await frame(ada, "[data-slot-chat] iframe")).evaluate(([app, file]) => molten.navigate({ app, with: { file } }), [up.app, notes.id]);
+    await (await frame(ada, "[data-slot-chat] iframe")).evaluate(([app, file]) => quicksilver.navigate({ app, with: { file } }), [up.app, notes.id]);
     await stage(ada).locator("#viewer-name", { hasText: "trip-notes.md" }).waitFor();
     await ada.goto(up.home);
     const widget = ada.frameLocator(`[data-widget="${up.app}/recent"] iframe`);
@@ -675,7 +675,7 @@ try {
     for (const move of ["restore", "trash", "purge"]) assert.notEqual(await tries(ada, "File", goes, move, {}), "made", `${move} does nothing to a file that is gone`);
     // A link to it finds Files, and no file.
     await ada.goto(`${up.home}/${up.app}?at=${encodeURIComponent(`file:${goes}`)}`).catch(() => {});
-    await (await frame(ada)).evaluate((id) => molten.setAt(`file:${id}`), goes);
+    await (await frame(ada)).evaluate((id) => quicksilver.setAt(`file:${id}`), goes);
     await ada.reload();
     await row(ada, "twin.bin").waitFor();
     assert.ok(await stage(ada).locator("#viewer").evaluate((dialog) => !dialog.open), "a file that is gone is not opened");
@@ -764,7 +764,7 @@ try {
     const handed = { "Camp/list.txt": "tent\n", "Camp/maps/north.bin": [...randomBytes(5000)], "loose.txt": "by itself\n" };
     // A real drag from the computer: it comes in over the shell's bar, goes on over the page, and is dropped there,
     // on the sheet that the shell laid over the frame.
-    const dropDir = mkdtempSync(join(tmpdir(), "molten-files-drop-"));
+    const dropDir = mkdtempSync(join(tmpdir(), "quicksilver-files-drop-"));
     try {
       for (const [path, said] of Object.entries(handed)) {
         mkdirSync(join(dropDir, path, ".."), { recursive: true });

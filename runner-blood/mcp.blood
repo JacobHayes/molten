@@ -1,6 +1,6 @@
 /// The tools a model works with, at an MCP endpoint that takes plain JSON-RPC over POST, and the shim that hands them
 /// to an agent program that takes MCP servers as commands only.
-namespace molten_runner
+namespace quicksilver_runner
 
 /// How long a tool may take. Building an app takes the node a while.
 const TOOL_MS: u64 = 300_000

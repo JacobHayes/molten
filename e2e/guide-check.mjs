@@ -1,9 +1,9 @@
-// Whether real models get Molten's primitives right from what they are told (`runner/guide.md`,
+// Whether real models get Quicksilver's primitives right from what they are told (`runner/guide.md`,
 // `runner/building.md`, the sentences about apps in `runner/runner.mjs`): asking people through Requests,
 // decide on a page, a file kept as a blob, an automation, and what the language refuses. It is not part of
 // `mise run e2e`: it asks real models, which costs money, and what they build is judged by using it, partly by hand.
 //
-//   node e2e/guide-check.mjs up                        a stack on MOLTEN_PORT (18030) until it is stopped, with
+//   node e2e/guide-check.mjs up                        a stack on QUICKSILVER_PORT (18030) until it is stopped, with
 //                                                      Ada as its owner. Start it anew for each round, or name
 //                                                      another forge: an app that was built has its name there for
 //                                                      good. `up again` goes on with what the last one kept
@@ -21,19 +21,19 @@
 //                                                      that uses the page: `e2e/fixtures/guide-check/` has some
 //   node e2e/guide-check.mjs api <forge> <GET|POST> <app>/<path> [json]
 //                                                      one request to the node about an app of a forge, or about
-//                                                      `molten_system`
+//                                                      `quicksilver_system`
 //   node e2e/guide-check.mjs records <forge> <app> <Record>
 //                                                      every record of a type
 //   node e2e/guide-check.mjs prefer <forge> <model>    which connection answers Ada there, decide calls included:
 //                                                      `standin` tries what was built with decide and asks no model
 //
 // `<model>` is `haiku` (anthropic/claude-haiku-4.5 through OpenRouter, a model by API). `standin`
-// is no model but `decide-standin.mjs`, on the port after the stack's four or MOLTEN_GUIDE_STANDIN, for `prefer`
-// alone. `<case>` is one of CASES below. A forge is named after its case and model, as in `reqh`. MOLTEN_AS makes a request as
+// is no model but `decide-standin.mjs`, on the port after the stack's four or QUICKSILVER_GUIDE_STANDIN, for `prefer`
+// alone. `<case>` is one of CASES below. A forge is named after its case and model, as in `reqh`. QUICKSILVER_AS makes a request as
 // somebody else than Ada: `p-bo` is Bo, a participant.
 //
-// MOLTEN_GUIDE_CHECK is the check's folder (the data, what was built, pictures), `molten-guide-check` under the
-// temporary folder if not given. Only the connection of the model that is asked is made. For `haiku` the OpenRouter key is read from the file MOLTEN_OPENROUTER_ENV names
+// QUICKSILVER_GUIDE_CHECK is the check's folder (the data, what was built, pictures), `quicksilver-guide-check` under the
+// temporary folder if not given. Only the connection of the model that is asked is made. For `haiku` the OpenRouter key is read from the file QUICKSILVER_OPENROUTER_ENV names
 // (~/.config/codemap/openrouter.env if not given), sealed into the connection, and written nowhere.
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -48,10 +48,10 @@ import { atNode, tenantOf } from "../system/address.mjs";
 import { standIn } from "./decide-standin.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const dir = resolve(process.env.MOLTEN_GUIDE_CHECK ?? join(tmpdir(), "molten-guide-check"));
+const dir = resolve(process.env.QUICKSILVER_GUIDE_CHECK ?? join(tmpdir(), "quicksilver-guide-check"));
 const dataDir = join(dir, "data");
-const port = Number(process.env.MOLTEN_PORT ?? 18030);
-const standInPort = Number(process.env.MOLTEN_GUIDE_STANDIN ?? port + 4);
+const port = Number(process.env.QUICKSILVER_PORT ?? 18030);
+const standInPort = Number(process.env.QUICKSILVER_GUIDE_STANDIN ?? port + 4);
 const url = { gateway: `http://127.0.0.1:${port}`, node: `http://127.0.0.1:${port + 1}` };
 const ADA = "p-ada";
 /** Where Ada is, for the page's clock and what the agent is told of it. */
@@ -81,11 +81,11 @@ const token = (claims) => mint(readFileSync(join(dataDir, "gateway.key"), "utf8"
 const BUILDER = { subject: "builder", agent: "builder", agentKind: "builder", roles: ["admin"] };
 
 /**
- * Ways to ask the node about the apps of a forge, and about Molten's own records, as Ada if nobody else is named. A
- * path starts with the app's name. `api` answers with `{ http, ...body }`, and `all` with every record of a type.
+ * Ways to ask the node about the apps of a forge, and about Quicksilver's own records, as Ada if nobody else is named.
+ * A path starts with the app's name. `api` answers with `{ http, ...body }`, and `all` with every record of a type.
  */
 function within(forge) {
-  async function api(method, path, body, { as = { subject: process.env.MOLTEN_AS ?? ADA }, raw = false } = {}) {
+  async function api(method, path, body, { as = { subject: process.env.QUICKSILVER_AS ?? ADA }, raw = false } = {}) {
     const [app, ...rest] = path.split("/");
     const headers = { Authorization: `Bearer ${token({ ...as, tenant: tenantOf(app === SYSTEM ? "" : forge) })}` };
     if (method === "POST") headers["Idempotency-Key"] = code();
@@ -124,7 +124,7 @@ async function up(again) {
   // The wrapped agent starts each run in a folder of its own under the temporary folder: the check's own.
   process.env.TMPDIR = join(dir, "tmp");
   // Every source the node refuses an agent is kept, with why: that is what the guide is mended from.
-  process.env.MOLTEN_RUNNER_REFUSED = join(dir, "refused");
+  process.env.QUICKSILVER_RUNNER_REFUSED = join(dir, "refused");
   // The stand-in is on this machine, which a connection may name only where it is listed.
   mkdirSync(dataDir, { recursive: true, mode: 0o700 });
   writeFileSync(join(dataDir, OUTBOUND), "127.0.0.1\n");
@@ -137,7 +137,7 @@ async function up(again) {
       fine(await move("Install", "main", "claim", { setup_code: new URL(stack.ownerLink).hash.split("=")[1] }), "the claim");
       fine(await move("Forge", "first", "found", { title: "First", name: "Ada" }), "the forge");
     }
-    console.log(`up: ${url.gateway}/apps/molten/ui/   the node is at ${url.node}   pid ${process.pid}`);
+    console.log(`up: ${url.gateway}/apps/quicksilver/ui/   the node is at ${url.node}   pid ${process.pid}`);
   } catch (error) {
     console.error(error);
     await stack.stop();
@@ -170,7 +170,7 @@ async function connected(forge, model) {
   const id = `k-${model}-${forge}`;
   if ((await read("Connection", id)).http === 200) return id;
   const service = await until("the runner saying what it offers", async () => (await read("Service", "runner")).fields?.sealing_key && (await read("Service", "runner")).fields);
-  const key = given ?? readFileSync(process.env.MOLTEN_OPENROUTER_ENV ?? join(homedir(), ".config/codemap/openrouter.env"), "utf8").match(/^\s*(?:export\s+)?[A-Z_]*KEY[A-Z_]*\s*=\s*["']?([^"'\s]+)/m)?.[1];
+  const key = given ?? readFileSync(process.env.QUICKSILVER_OPENROUTER_ENV ?? join(homedir(), ".config/codemap/openrouter.env"), "utf8").match(/^\s*(?:export\s+)?[A-Z_]*KEY[A-Z_]*\s*=\s*["']?([^"'\s]+)/m)?.[1];
   if (!key) throw new Error("there is no OpenRouter key in that file");
   fine(await move("Connection", id, "add", { forge, title, settings: JSON.stringify(native), sealed: seal(service.sealing_key, key, sealedFor(id, native.baseUrl)) }), `the connection ${title}`);
   const checked = await until(`the runner trying ${title}`, async () => (await read("Connection", id)).fields?.checked, 120_000);
@@ -246,9 +246,9 @@ async function look(forge, app, script, ...args) {
     page.on("console", (message) => { if (message.type() === "error") said.push(`error: ${message.text()}`); });
     page.on("dialog", (dialog) => { said.push(`dialog: ${dialog.message()}`); dialog.accept(); });
     page.setDefaultTimeout(15_000);
-    await page.goto(`${url.gateway}/apps/molten/ui/#device=${linkId}.${secret}`);
+    await page.goto(`${url.gateway}/apps/quicksilver/ui/#device=${linkId}.${secret}`);
     await page.locator(".person", { hasText: "Ada" }).waitFor();
-    await page.goto(`${url.gateway}/apps/molten/ui/#/f/${forge}/${app}`);
+    await page.goto(`${url.gateway}/apps/quicksilver/ui/#/f/${forge}/${app}`);
     const frame = page.frameLocator("main.stage iframe");
     await frame.locator("body").waitFor();
     await sleep(1500);

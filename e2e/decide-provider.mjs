@@ -1,4 +1,4 @@
-// A provider of decide calls for the checks of the runner, named in MOLTEN_DECIDE_PROVIDERS: it asks nobody and
+// A provider of decide calls for the checks of the runner, named in QUICKSILVER_DECIDE_PROVIDERS: it asks nobody and
 // says yes to every question, half sure.
 export default {
   name: "fixed",

@@ -1,42 +1,43 @@
 #!/usr/bin/env node
-// molten-machine: attaches this machine to a Molten forge, so that you and your agents can run commands and read and
-// write files on it from there, and whoever you share it with.
+// quicksilver-machine: attaches this machine to a Quicksilver forge, so that you and your agents can run commands and
+// read and write files on it from there, and whoever you share it with.
 //
-//   node molten-machine.mjs join <address> <code> [--name <name>] [--service]
-//   node molten-machine.mjs run            every machine that was joined from here before
-//   node molten-machine.mjs service        keep `run` going as a service of this user, also after a restart
-//   node molten-machine.mjs service off    take that service away again
-//   node molten-machine.mjs list           what was joined from here
-//   node molten-machine.mjs forget <id>    forget one of them
+//   node quicksilver-machine.mjs join <address> <code> [--name <name>] [--service]
+//   node quicksilver-machine.mjs run            every machine that was joined from here before
+//   node quicksilver-machine.mjs service        keep `run` going as a service of this user, also after a restart
+//   node quicksilver-machine.mjs service off    take that service away again
+//   node quicksilver-machine.mjs list           what was joined from here
+//   node quicksilver-machine.mjs forget <id>    forget one of them
 //
-// The address and the code come from the Machines app of the forge ("Attach a machine"). The code is good once,
-// for ten minutes: the program trades it for a key, which is kept in ~/.config/molten-machine (or
-// $MOLTEN_MACHINE_HOME), in a file that only you read, so `run` needs nothing more. A key ends after thirty days.
-// The program asks Molten for the next one ten days before, and if none has come it says from seven days before that
-// the machine needs "New command". What was kept stays kept when a key is refused: only a machine that was
-// removed from its forge is forgotten.
+// The address and the code come from the Machines app of the forge ("Attach a machine"). The code is good once, for ten
+// minutes: the program trades it for a key, which is kept in ~/.config/quicksilver-machine (or
+// $QUICKSILVER_MACHINE_HOME), in a file that only you read, so `run` needs nothing more. A key ends after thirty days.
+// The program asks Quicksilver for the next one ten days before, and if none has come it says from seven days before
+// that the machine needs "New command". What was kept stays kept when a key is refused: only a machine that was removed
+// from its forge is forgotten.
 //
 // One program at a time works for a machine. Where the service is installed, `join` gives it the new key and ends.
 // Where another `run` or `join` is at it, that one goes on with the new key. `service` takes over from either.
 //
-// What it does: it dials out to Molten and never listens. It says what this machine is, and waits for whoever attached
-// it to admit it. Then it takes up jobs: a shell command, a text file read, a text file written. It sends back the end of
-// what a command wrote and how it ended, and what it writes while somebody looks on (`system/channel.mjs`).
+// What it does: it dials out to Quicksilver and never listens. It says what this machine is, and waits for whoever
+// attached it to admit it. Then it takes up jobs: a shell command, a text file read, a text file written. It sends back
+// the end of what a command wrote and how it ended, and what it writes while somebody looks on (`system/channel.mjs`).
 //
-// It also has the agent programs of this machine, such as Claude Code and Codex, answer in Molten: whoever may use the
-// machine can connect one as a model there. Molten sends what was asked, this program drives the other with the sign-in
-// that it has here, and what it asks of Molten's tools goes back to Molten. Its own shell, file and web tools are off.
+// It also has the agent programs of this machine, such as Claude Code and Codex, answer in Quicksilver: whoever may use
+// the machine can connect one as a model there. Quicksilver sends what was asked, this program drives the other with
+// the sign-in that it has here, and what it asks of Quicksilver's tools goes back to Quicksilver. Its own shell, file
+// and web tools are off.
 //
 // Who it works for: whoever attached it, and whom they share it with in the Machines app. The app holds to that, and
-// this program looks again at who asked and who said yes before it does anything. Both have it from Molten, so attaching a
-// machine is trusting that Molten, and whoever runs it, with this user's account.
+// this program looks again at who asked and who said yes before it does anything. Both have it from Quicksilver, so attaching a
+// machine is trusting that Quicksilver, and whoever runs it, with this user's account.
 //
 // What a job can reach: EVERYTHING THIS USER CAN. A command runs in a shell as the user who started this program, with
 // their files, keys and network, and a file is read or written as that user. The folder of a job is where it starts and
 // limits nothing. Start the program as a user, or in a container, that has only what you would hand over.
 //
-// It needs no packages and Node 22 or newer. Molten hands it out as one file, which knows how to do all this but drive agent
-// programs: that takes the `molten` binary or a checkout, where the harness is beside it (`runner/harness/remote.mjs`).
+// It needs no packages and Node 22 or newer. Quicksilver hands it out as one file, which knows how to do all this but drive agent
+// programs: that takes the `quicksilver` binary or a checkout, where the harness is beside it (`runner/harness/remote.mjs`).
 import { execFileSync, spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -57,15 +58,15 @@ const KEEP_BYTES = 8000;
 /** The moves a machine's key is for. The Machines page asks for a key that is held to these. */
 export const MOVES = ["Host.join", "Host.beat", "Host.leave", "Job.take", "Job.tail", "Job.finish", "Job.fault", "Job.vouch", "Job.rekey"];
 
-/** What drives agent programs, and says which are here: a part of Molten, and not of this program where it is a file of its own. */
+/** What drives agent programs, and says which are here: a part of Quicksilver, and not of this program where it is a file of its own. */
 const HARNESS = ["remote.mjs", "programs.mjs"].map((name) => new URL(`../runner/harness/${name}`, import.meta.url));
 let harness = null;
 const driving = () => (harness ??= existsSync(fileURLToPath(HARNESS[0])) ? Promise.all(HARNESS.map((url) => import(url.href))).then(([{ drive }, { programsHere }]) => ({ drive, programsHere })) : Promise.resolve(null));
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 /** Where this program keeps things if that is not the usual place, whole, since a service starts in another folder. */
-const keptAt = () => (process.env.MOLTEN_MACHINE_HOME ? resolve(process.env.MOLTEN_MACHINE_HOME) : undefined);
-const home = () => keptAt() ?? join(homedir(), ".config", "molten-machine");
+const keptAt = () => (process.env.QUICKSILVER_MACHINE_HOME ? resolve(process.env.QUICKSILVER_MACHINE_HOME) : undefined);
+const home = () => keptAt() ?? join(homedir(), ".config", "quicksilver-machine");
 const stamp = () => new Date().toTimeString().slice(0, 8);
 
 /** What the Machines page hands over: a code to fetch the key with, and which machine it is for, `<code>.<machine>`. */
@@ -76,16 +77,16 @@ export function readCode(said) {
 }
 
 /**
- * Trade a code for the key it stands for, as `{ forge, app, key }`: the key is for the Machines app of one forge. Molten
- * gives it once, to whoever brings the code within ten minutes.
+ * Trade a code for the key it stands for, as `{ forge, app, key }`: the key is for the Machines app of one forge.
+ * Quicksilver gives it once, to whoever brings the code within ten minutes.
  */
 export async function redeem(url, code) {
   const answer = await fetch(`${url}/auth/redeem`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code }) }).catch(() => null);
   if (!answer) throw new Error(`Nothing answers at ${url}. Copy the whole command from the Machines app.`);
   const said = await answer.json().catch(() => null);
   if (answer.status === 404) throw new Error("This code was used already, or is more than ten minutes old. \"New command\" on the machine's row in the Machines app makes another.");
-  if (!answer.ok || typeof said?.key !== "string") throw new Error(`Molten did not give a key for this code (${said?.error ?? answer.status}).`);
-  if (typeof said.tenant !== "string" || typeof said.apps?.[0] !== "string") throw new Error("Molten gave a key that does not say which forge's Machines it is for.");
+  if (!answer.ok || typeof said?.key !== "string") throw new Error(`Quicksilver did not give a key for this code (${said?.error ?? answer.status}).`);
+  if (typeof said.tenant !== "string" || typeof said.apps?.[0] !== "string") throw new Error("Quicksilver gave a key that does not say which forge's Machines it is for.");
   return { forge: said.tenant, app: said.apps[0], key: said.key };
 }
 
@@ -130,9 +131,9 @@ const about = (name) => ({ name: name ?? hostname(), os: `${system()} ${systemVe
 export const pace = (patience = 250) => ({ beat: Math.round(patience * 480), quiet: Math.max(5, Math.min(600, Math.round(patience * 0.36))) });
 
 /**
- * What tells this machine from others, each hashed with `salt`: the id its system was given when it was installed, and on
- * Linux the id of this start of its kernel, which every container on it shares. A server says its own in `machine.json`
- * (`cli/offer.mjs`), and a program that has one of them runs on the machine that the server runs on.
+ * What tells this machine from others, each hashed with `salt`: the id its system was given when it was installed, and
+ * on Linux the id of this start of its kernel, which every container on it shares. A server says its own in
+ * `machine.json` (`cli/offer.mjs`), and a program that has one of them runs on the machine that the server runs on.
  */
 export function marksOf(salt) {
   const text = (file) => { try { return readFileSync(file, "utf8").trim(); } catch { return ""; } };
@@ -156,11 +157,11 @@ export const tellEvery = (told) => (told < 60 ? 2000 : told < 200 ? 10_000 : 30_
 class Ended extends Error {}
 
 /**
- * One attached machine at work until `stop()`. `config` is `{ url, forge, app, host, key, name?, timeout? }`. `log` hears what happens, a line at a time, `refused` that Molten does not take the key any more,
+ * One attached machine at work until `stop()`. `config` is `{ url, forge, app, host, key, name?, timeout? }`. `log` hears what happens, a line at a time, `refused` that Quicksilver does not take the key any more,
  * `removed` that the forge has no such machine any more, and `renewed` the key that this one had before.
  */
 export function startMachine(config, { log = (line) => console.log(`${stamp()} ${line}`), joined = () => {}, refused = () => {}, removed = () => {}, renewed = () => {} } = {}) {
-  config.title ??= "This machine"; // until Molten has said what it is called there
+  config.title ??= "This machine"; // until Quicksilver has said what it is called there
   const base = `${config.url.replace(/\/+$/, "")}/api/tenants/${config.forge}/automatons/${config.app}`;
   /** The live channel of a record, for `joinRecord` and `openTalk`, with the key of now. */
   const channel = (record, id) => ({ token: () => config.key, address: `${config.url.replace(/\/+$/, "").replace(/^http/, "ws")}/tenants/${config.forge}/apps/${config.app}/ws/${record}/${encodeURIComponent(id)}` });
@@ -183,11 +184,11 @@ export function startMachine(config, { log = (line) => console.log(`${stamp()} $
     }
     // The key was taken back, or it ran out: nothing more can be done with it until there is another.
     if (answer.status === 401) {
-      const why = `${said?.code === "delegation_ended" ? "The key of this machine was taken back." : (endOfKey(config.key) ?? Infinity) < Date.now() ? "The key of this machine has ended." : "Molten does not take this machine's key any more."} "New command" on its row in the Machines app starts it again. What is kept here stays.`;
+      const why = `${said?.code === "delegation_ended" ? "The key of this machine was taken back." : (endOfKey(config.key) ?? Infinity) < Date.now() ? "The key of this machine has ended." : "Quicksilver does not take this machine's key any more."} "New command" on its row in the Machines app starts it again. What is kept here stays.`;
       refused(config, why);
       throw new Ended(why);
     }
-    return { status: answer.status, ok: answer.ok, body: said, why: said?.why ?? said?.error ?? `Molten answered ${answer.status}` };
+    return { status: answer.status, ok: answer.ok, body: said, why: said?.why ?? said?.error ?? `Quicksilver answered ${answer.status}` };
   }
   const move = (record, id, name, input = {}) => call("POST", `tdata/${record}('${encodeURIComponent(id)}')/App.${name}`, input);
 
@@ -243,13 +244,13 @@ export function startMachine(config, { log = (line) => console.log(`${stamp()} $
 
   /** Whether the server runs on this machine too. It says what to know it by, and one that says nothing is somewhere else. */
   async function onServer() {
-    const answer = await fetch(new URL("/apps/molten/ui/machine.json", config.url), { signal: stopping.signal });
-    if (answer.status >= 500) throw new Error(`Molten answered ${answer.status}`);
+    const answer = await fetch(new URL("/apps/quicksilver/ui/machine.json", config.url), { signal: stopping.signal });
+    if (answer.status >= 500) throw new Error(`Quicksilver answered ${answer.status}`);
     const said = answer.ok ? (await answer.json().catch(() => null))?.runs_on : null;
     return Array.isArray(said?.marks) && marksOf(said.salt).some((mark) => said.marks.includes(mark));
   }
 
-  /** The agent programs here that this program can drive, for whoever connects one in Molten. */
+  /** The agent programs here that this program can drive, for whoever connects one in Quicksilver. */
   let programs = "";
   async function lookForPrograms() {
     const at = await driving();
@@ -276,7 +277,7 @@ export function startMachine(config, { log = (line) => console.log(`${stamp()} $
 
   // ---- The key's end
 
-  /** Ask Molten for the key after this one, and go on with it. Says whether it gave one. */
+  /** Ask Quicksilver for the key after this one, and go on with it. Says whether it gave one. */
   async function renew() {
     const was = config.key;
     const answer = await fetch(`${config.url.replace(/\/+$/, "")}/auth/renew`, { method: "POST", headers: { Authorization: `Bearer ${was}` }, signal: stopping.signal }).catch(() => null);
@@ -313,9 +314,9 @@ export function startMachine(config, { log = (line) => console.log(`${stamp()} $
   }
 
   /**
-   * Say what a job writes to whoever has it open, as it writes it. Nothing is sent before somebody asks, with a signal on
-   * `output`, and then the whole of what `shown` gives, and after that what has changed: `{ skip, keep, text }` is the
-   * text from before, `keep` characters of it from `skip` on, and then `text`.
+   * Say what a job writes to whoever has it open, as it writes it. Nothing is sent before somebody asks, with a signal
+   * on `output`, and then the whole of what `shown` gives, and after that what has changed: `{ skip, keep, text }` is
+   * the text from before, `keep` characters of it from `skip` on, and then `text`.
    */
   function tellLive(id, shown) {
     let before = null; // what whoever listens has, null before anybody asked and "" for somebody who has nothing yet
@@ -378,7 +379,7 @@ export function startMachine(config, { log = (line) => console.log(`${stamp()} $
         clearTimeout(limit);
         live.close();
         running.delete(id);
-        if (job.late) all += `\n[ended by molten-machine after ${config.timeout ?? 600} seconds]`;
+        if (job.late) all += `\n[ended by quicksilver-machine after ${config.timeout ?? 600} seconds]`;
         over({ exit: code ?? 128 + (constants.signals[signal] ?? 0), halted: job.halted, lost: job.lost, ...now() });
       });
     });
@@ -447,8 +448,8 @@ export function startMachine(config, { log = (line) => console.log(`${stamp()} $
   let quiet = 90; // for how many seconds a job may say nothing before the forge takes it for lost
   let keepAlive = 30_000;
   const working = new Set(); // what is being worked on, each a promise
-  // What a person allowed for good: exactly that, asked anew by the same agent of the same person, does not wait. The job
-  // that holds the yes says so to the new one (`Job.vouch`), and the new one checks that it is the same.
+  // What a person allowed for good: exactly that, asked anew by the same agent of the same person, does not wait. The
+  // job that holds the yes says so to the new one (`Job.vouch`), and the new one checks that it is the same.
   const standing = new Map(); // what was asked -> the job whose yes to it stands
   const standingRows = new Map(); // that job -> what it says
   const vouched = new Set(); // the requests that were passed on once
@@ -512,7 +513,7 @@ export function startMachine(config, { log = (line) => console.log(`${stamp()} $
     }
   }
 
-  // ---- Agent programs that answer in Molten
+  // ---- Agent programs that answer in Quicksilver
 
   const sessions = new Map(); // session id -> a way to end it, for those that go on
   const met = new Set(); // every session that this run of the program looked at
@@ -522,9 +523,9 @@ export function startMachine(config, { log = (line) => console.log(`${stamp()} $
       met.add(id);
       const at = await driving();
       if (!at || !worksFor(f.requester) || (f.requester !== shared.keeper && !worksFor(f.person))) { log(`${config.title}: ${f.program} was asked for, and not started.`); continue; }
-      log(`${config.title}: ${f.program} answers in Molten${f.run ? "" : ", to see that it works"}.`);
+      log(`${config.title}: ${f.program} answers in Quicksilver${f.run ? "" : ", to see that it works"}.`);
       const talk = openTalk({
-        // Only Molten's own runner is answered, which is who opened the session.
+        // Only Quicksilver's own runner is answered, which is who opened the session.
         ...channel("Session", id), from: f.runner, onMessage: (said) => program.hear(said),
         onRecord: (row) => { if (row.fields.status !== "Open") over(); }, onLost: (why) => { log(`${config.title}: ${f.program} was stopped: ${why}.`); over(); },
       });
@@ -568,7 +569,7 @@ export function startMachine(config, { log = (line) => console.log(`${stamp()} $
     if (status === "Live" && was !== "Live") takeUp();
   }
 
-  /** Take up what lies queued now. Molten may be away again just then, which ends nothing here. */
+  /** Take up what lies queued now. Quicksilver may be away again just then, which ends nothing here. */
   async function takeUp() {
     for (let wait = 500; status === "Live" && !leaving && !stopping.signal.aborted; wait = Math.min(wait * 2, 30_000)) {
       try { return await jobs(await every("Job")); } catch (error) { if (error instanceof Ended) return finish(error.message); }
@@ -586,7 +587,7 @@ export function startMachine(config, { log = (line) => console.log(`${stamp()} $
       const { beat: between, quiet: mayBeQuiet } = pace(host.patience);
       quiet = mayBeQuiet;
       keepAlive = quiet >= 90 ? 30_000 : quiet * 250;
-      // It goes by the name it was given in the forge, and is kept on this machine once Molten has taken it.
+      // It goes by the name it was given in the forge, and is kept on this machine once Quicksilver has taken it.
       config.title = host.title;
       joined(config);
       log(`${config.title}: joined ${config.url} as ${about(config.name).name}`);
@@ -640,8 +641,8 @@ export function startMachine(config, { log = (line) => console.log(`${stamp()} $
 // ---- What is kept on this machine
 
 /**
- * How this program is called where it is not a file of its own: in the `molten` binary (cli/machine.mjs). `words` is
- * what a person types before `run`, `program` what `ps` shows of it, and `args` what starts it, for the service.
+ * How this program is called where it is not a file of its own: in the `quicksilver` binary (cli/machine.mjs). `words`
+ * is what a person types before `run`, `program` what `ps` shows of it, and `args` what starts it, for the service.
  */
 let part = null;
 const again = (rest) => (part ? `${part.words} ${rest}` : `node ${here()} ${rest}`);
@@ -661,7 +662,7 @@ function here() {
 
 // ---- Running as a service of this user, so that a machine comes back after a restart
 
-const SERVICE = process.env.MOLTEN_MACHINE_SERVICE ?? "molten-machine";
+const SERVICE = process.env.QUICKSILVER_MACHINE_SERVICE ?? "quicksilver-machine";
 /**
  * What the service starts the program with. Version managers and Homebrew keep each Node in a folder named after its
  * version, which goes away with an upgrade. Then the newest Node beside it takes its place, whose own folder also
@@ -674,20 +675,20 @@ export const starting = (node, args) => ["/bin/sh", "-c", START, node, node.repl
 export function serviceFile({ platform = process.platform, node = process.execPath, program = fileURLToPath(import.meta.url), name = SERVICE, kept = keptAt(), path = process.env.PATH ?? "" } = {}) {
   const args = part ? [...part.args, "run", "--service"] : starting(node, [program, "run", "--service"]);
   if (platform === "linux") {
-    // systemd takes `%` for itself in every line, and `$` in the command. Only the program is told to end (KillMode): it
-    // ends what it runs itself, and says that it was cut short.
+    // systemd takes `%` for itself in every line, and `$` in the command. Only the program is told to end (KillMode):
+    // it ends what it runs itself, and says that it was cut short.
     const said = (text) => `"${text.replaceAll("\\", "\\\\").replaceAll('"', '\\"').replaceAll("%", "%%")}"`;
     return {
       path: join(homedir(), ".config/systemd/user", `${name}.service`),
-      text: `[Unit]\nDescription=molten-machine: works for a Molten forge on this machine\nAfter=network-online.target\n\n[Service]\nExecStart=${args.map((a) => said(a).replaceAll("$", "$$$$")).join(" ")}\nRestart=always\nRestartSec=10\nKillMode=mixed\nEnvironment=${said(`PATH=${path}`)}\n${kept ? `Environment=${said(`MOLTEN_MACHINE_HOME=${kept}`)}\n` : ""}\n[Install]\nWantedBy=default.target\n`,
+      text: `[Unit]\nDescription=quicksilver-machine: works for a Quicksilver forge on this machine\nAfter=network-online.target\n\n[Service]\nExecStart=${args.map((a) => said(a).replaceAll("$", "$$$$")).join(" ")}\nRestart=always\nRestartSec=10\nKillMode=mixed\nEnvironment=${said(`PATH=${path}`)}\n${kept ? `Environment=${said(`QUICKSILVER_MACHINE_HOME=${kept}`)}\n` : ""}\n[Install]\nWantedBy=default.target\n`,
     };
   }
   if (platform === "darwin") {
     const xml = (text) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;");
-    const env = { PATH: path, ...(kept ? { MOLTEN_MACHINE_HOME: kept } : {}) };
+    const env = { PATH: path, ...(kept ? { QUICKSILVER_MACHINE_HOME: kept } : {}) };
     return {
-      path: join(homedir(), "Library/LaunchAgents", `dev.molten.${name}.plist`),
-      text: `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict>\n<key>Label</key><string>dev.molten.${xml(name)}</string>\n<key>ProgramArguments</key><array>${args.map((a) => `<string>${xml(a)}</string>`).join("")}</array>\n<key>EnvironmentVariables</key><dict>${Object.entries(env).map(([k, v]) => `<key>${k}</key><string>${xml(v)}</string>`).join("")}</dict>\n<key>RunAtLoad</key><true/>\n<key>KeepAlive</key><true/>\n<key>ExitTimeOut</key><integer>20</integer>\n<key>StandardOutPath</key><string>${xml(join(home(), "service.log"))}</string>\n<key>StandardErrorPath</key><string>${xml(join(home(), "service.log"))}</string>\n</dict></plist>\n`,
+      path: join(homedir(), "Library/LaunchAgents", `software.quicksilver.${name}.plist`),
+      text: `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict>\n<key>Label</key><string>software.quicksilver.${xml(name)}</string>\n<key>ProgramArguments</key><array>${args.map((a) => `<string>${xml(a)}</string>`).join("")}</array>\n<key>EnvironmentVariables</key><dict>${Object.entries(env).map(([k, v]) => `<key>${k}</key><string>${xml(v)}</string>`).join("")}</dict>\n<key>RunAtLoad</key><true/>\n<key>KeepAlive</key><true/>\n<key>ExitTimeOut</key><integer>20</integer>\n<key>StandardOutPath</key><string>${xml(join(home(), "service.log"))}</string>\n<key>StandardErrorPath</key><string>${xml(join(home(), "service.log"))}</string>\n</dict></plist>\n`,
     };
   }
   return null;
@@ -697,7 +698,7 @@ export function serviceFile({ platform = process.platform, node = process.execPa
 function serviced() {
   const file = serviceFile();
   if (!file || !existsSync(file.path)) return false;
-  const kept = (text) => text.split("\n").map((line) => line.match(/MOLTEN_MACHINE_HOME(?:=|<\/key><string>)([^"<]*)/)?.[1]).find(Boolean) ?? null;
+  const kept = (text) => text.split("\n").map((line) => line.match(/QUICKSILVER_MACHINE_HOME(?:=|<\/key><string>)([^"<]*)/)?.[1]).find(Boolean) ?? null;
   return kept(readFileSync(file.path, "utf8")) === kept(file.text);
 }
 
@@ -750,8 +751,8 @@ async function service(off) {
   } catch (error) {
     throw new Error(`${file.path} is written, but this system did not start it: ${String(error.stderr || error.message).trim()}`);
   }
-  console.log(started ? `molten-machine now runs as a service of ${userInfo().username}, and starts again by itself (${file.path}).`
-    : `molten-machine is a service of ${userInfo().username} from the next time they sign in at this Mac's screen (${file.path}).`);
+  console.log(started ? `quicksilver-machine now runs as a service of ${userInfo().username}, and starts again by itself (${file.path}).`
+    : `quicksilver-machine is a service of ${userInfo().username} from the next time they sign in at this Mac's screen (${file.path}).`);
   if (linux) {
     console.log(`  What it says:  journalctl --user -u ${SERVICE} -f`);
     // Without this a user's services run only while that user is signed in.
@@ -840,7 +841,7 @@ function options(args) {
   return out;
 }
 
-const usage = (us = part?.words ?? "node molten-machine.mjs") => `molten-machine ${VERSION}: attach this machine to a Molten forge.
+const usage = (us = part?.words ?? "node quicksilver-machine.mjs") => `quicksilver-machine ${VERSION}: attach this machine to a Quicksilver forge.
 
   ${us} join <address> <code> [--name <name>] [--timeout <seconds>] [--service]
   ${us} run
@@ -953,7 +954,7 @@ async function serve({ configs, service = false, joined = () => {} }) {
     if (handed && !stopping) console.log("The service goes on with this from now on.");
     stopping ??= Promise.all([...at.values()].map(({ machine }) => machine.stop({ quietly: handed }))).then(() => process.exit(0));
   });
-  const refusals = new Map(); // machine id -> the key that Molten did not take, and when it was tried
+  const refusals = new Map(); // machine id -> the key that Quicksilver did not take, and when it was tried
   const rests = (config) => refusals.get(config.host)?.key === config.key && Date.now() - refusals.get(config.host).at < 600_000;
   const told = new Set(); // the machines that were said to be another run's
   const take = (config) => {

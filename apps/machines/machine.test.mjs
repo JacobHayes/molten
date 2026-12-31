@@ -7,9 +7,9 @@ import { createServer } from "node:http";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { after, test } from "node:test";
-import { endOf, endOfKey, marksOf, pace, pathFrom, plain, readCode, serviceFile, starting, startMachine, tellEvery } from "../../machine/molten-machine.mjs";
+import { endOf, endOfKey, marksOf, pace, pathFrom, plain, readCode, serviceFile, starting, startMachine, tellEvery } from "../../machine/quicksilver-machine.mjs";
 
-const dir = realpathSync(mkdtempSync(join(tmpdir(), "molten-machine-test-")));
+const dir = realpathSync(mkdtempSync(join(tmpdir(), "quicksilver-machine-test-")));
 const folder = join(dir, "work");
 mkdirSync(folder);
 after(() => rmSync(dir, { recursive: true, force: true }));
@@ -52,13 +52,13 @@ test("how often the program speaks follows from how long the forge waits for it"
 
 test("the service starts this program's `run` with the node it was set up with, on the systems it knows", () => {
   for (const platform of ["linux", "darwin"]) {
-    const file = serviceFile({ platform, node: "/opt/node/bin/node", program: "/home/a b/molten-machine.mjs", name: "mm-test", kept: "/kept/here", path: "/usr/bin" });
-    for (const part of ["/opt/node/bin/node", "/home/a b/molten-machine.mjs", "run", "/kept/here", "mm-test"]) assert.ok(`${file.path}\n${file.text}`.includes(part), `${platform}: ${part}`);
+    const file = serviceFile({ platform, node: "/opt/node/bin/node", program: "/home/a b/quicksilver-machine.mjs", name: "mm-test", kept: "/kept/here", path: "/usr/bin" });
+    for (const part of ["/opt/node/bin/node", "/home/a b/quicksilver-machine.mjs", "run", "/kept/here", "mm-test"]) assert.ok(`${file.path}\n${file.text}`.includes(part), `${platform}: ${part}`);
   }
   assert.equal(serviceFile({ platform: "win32" }), null, "and says where it knows no way");
-  const was = process.env.MOLTEN_MACHINE_HOME;
-  process.env.MOLTEN_MACHINE_HOME = "beside";
-  try { for (const platform of ["linux", "darwin"]) assert.ok(serviceFile({ platform }).text.includes(resolve("beside")), "a service starts in another folder, so it is told the whole path"); } finally { if (was === undefined) delete process.env.MOLTEN_MACHINE_HOME; else process.env.MOLTEN_MACHINE_HOME = was; }
+  const was = process.env.QUICKSILVER_MACHINE_HOME;
+  process.env.QUICKSILVER_MACHINE_HOME = "beside";
+  try { for (const platform of ["linux", "darwin"]) assert.ok(serviceFile({ platform }).text.includes(resolve("beside")), "a service starts in another folder, so it is told the whole path"); } finally { if (was === undefined) delete process.env.QUICKSILVER_MACHINE_HOME; else process.env.QUICKSILVER_MACHINE_HOME = was; }
 });
 
 test("the service starts with the Node it was set up with, and once that is gone with the newest beside it or the one on the PATH", { skip: process.platform === "win32" }, () => {
@@ -93,13 +93,13 @@ test("a machine is known again by its marks, which say nothing without the salt 
   assert.ok(marksOf("b").every((mark) => !marks.includes(mark)));
 });
 
-// ---- Its key, against a stand-in for Molten
+// ---- Its key, against a stand-in for Quicksilver
 
 const DAY = 86_400_000;
-const program = resolve(import.meta.dirname, "../../machine/molten-machine.mjs");
+const program = resolve(import.meta.dirname, "../../machine/quicksilver-machine.mjs");
 const keyUntil = (at, name = "k") => `x.${Buffer.from(JSON.stringify({ exp: Math.floor(at / 1000), name })).toString("base64url")}.y`;
-/** A Molten that takes the keys in `takes`, has one machine and no jobs, and gives `next` for a key that is renewed. While `hides` it has no Machines app for them. */
-async function molten({ takes, next = null, hides = () => false }) {
+/** A Quicksilver that takes the keys in `takes`, has one machine and no jobs, and gives `next` for a key that is renewed. While `hides` it has no Machines app for them. */
+async function quicksilver({ takes, next = null, hides = () => false }) {
   const asked = [];
   const server = createServer((request, response) => {
     const key = request.headers.authorization?.slice(7);
@@ -114,23 +114,23 @@ async function molten({ takes, next = null, hides = () => false }) {
     if (request.method === "GET") return say(200, { rows: [] });
     return say(200, { id: "h", fields: host });
   });
-  await new Promise((done) => server.listen(Number(process.env.MOLTEN_TEST_SERVICE_PORT ?? 0), "127.0.0.1", done));
+  await new Promise((done) => server.listen(Number(process.env.QUICKSILVER_TEST_SERVICE_PORT ?? 0), "127.0.0.1", done));
   return { asked, url: `http://127.0.0.1:${server.address().port}`, close: () => { server.closeAllConnections(); return new Promise((done) => server.close(done)); } };
 }
 const seen = async (what, look) => { for (const end = Date.now() + 10_000; ; await new Promise((r) => setTimeout(r, 50))) { const now = look(); if (now) return now; if (Date.now() > end) throw new Error(`${what} did not happen`); } };
 
-test("a key that Molten refuses leaves the machine kept, with what it needs, and `run` goes back to it", async () => {
+test("a key that Quicksilver refuses leaves the machine kept, with what it needs, and `run` goes back to it", async () => {
   const good = keyUntil(Date.now() + 20 * DAY);
   const takes = new Set();
   let left = false;
-  const up = await molten({ takes, hides: () => left });
+  const up = await quicksilver({ takes, hides: () => left });
   const kept = join(dir, "kept");
   const file = join(kept, "h.json");
   mkdirSync(kept);
   const config = { url: up.url, forge: "f", app: "machines", host: "h", key: good, title: "Box" };
   writeFileSync(file, JSON.stringify(config));
   const start = (...args) => {
-    const child = spawn(process.execPath, [program, ...args], { env: { ...process.env, MOLTEN_MACHINE_HOME: kept }, stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(process.execPath, [program, ...args], { env: { ...process.env, QUICKSILVER_MACHINE_HOME: kept }, stdio: ["ignore", "pipe", "pipe"] });
     const said = { text: "" };
     for (const out of [child.stdout, child.stderr]) out.on("data", (d) => { said.text += d; });
     return { child, said, ended: new Promise((done) => child.once("exit", done)) };
@@ -155,10 +155,10 @@ test("a key that Molten refuses leaves the machine kept, with what it needs, and
   } finally { await up.close(); }
 });
 
-test("a key is changed for the next one before it ends where Molten gives one, and else the program says that it ends", async () => {
+test("a key is changed for the next one before it ends where Quicksilver gives one, and else the program says that it ends", async () => {
   const [old, next] = [keyUntil(Date.now() + 5 * DAY, "old"), keyUntil(Date.now() + 30 * DAY, "next")];
   const attempt = async (given, key = old) => {
-    const up = await molten({ takes: new Set([old, next]), next: given });
+    const up = await quicksilver({ takes: new Set([old, next]), next: given });
     const lines = [], changed = [];
     const config = { url: up.url, forge: "f", app: "machines", host: "h", key };
     const machine = startMachine(config, { log: (line) => lines.push(line), renewed: (now, was) => changed.push([now.key, was]) });
@@ -234,7 +234,7 @@ async function node(status) {
     if (rows().length === 0) await new Promise((wake) => { const on = () => { if (rows().length > 0) { waiting.delete(on); wake(); } }; waiting.add(on); });
     say(200, { after: changes.length, rows: rows() });
   });
-  await new Promise((done) => server.listen(Number(process.env.MOLTEN_TEST_SERVICE_PORT ?? 0), "127.0.0.1", done));
+  await new Promise((done) => server.listen(Number(process.env.QUICKSILVER_TEST_SERVICE_PORT ?? 0), "127.0.0.1", done));
   const machine = startMachine({ url: `http://127.0.0.1:${server.address().port}`, forge: "f", app: "machines", host: "h", key: keyUntil(Date.now() + 20 * DAY) }, { log: () => {} });
   at.close = async () => { at.refuse = () => false; await machine.stop({ quietly: true }); server.closeAllConnections(); await new Promise((done) => server.close(done)); };
   await seen("the program following", () => at.seen.filter((one) => one === "$events").length >= 6);
@@ -268,7 +268,7 @@ test("a command that the forge took for lost is ended, and what is asked again m
   } finally { await up.close(); }
 });
 
-test("a Molten that is away for a moment as the machine is live again ends nothing, and what waited is taken up", async () => {
+test("a Quicksilver that is away for a moment as the machine is live again ends nothing, and what waited is taken up", async () => {
   const up = await node("Away");
   try {
     up.asks("j", "echo hi");

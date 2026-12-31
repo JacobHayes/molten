@@ -11,8 +11,8 @@ import { AUDIENCE, OUTBOUND } from "../cli/install.mjs";
 import { startStack } from "../scripts/dev.mjs";
 import { atGateway, atNode, atPages, OWN_AT_NODE } from "./address.mjs";
 
-const port = Number(process.env.MOLTEN_TEST_PORT ?? 18034);
-const SERVICE = Number(process.env.MOLTEN_TEST_SERVICE_PORT ?? 18038);
+const port = Number(process.env.QUICKSILVER_TEST_PORT ?? 18034);
+const SERVICE = Number(process.env.QUICKSILVER_TEST_SERVICE_PORT ?? 18038);
 const KEY = randomBytes(12).toString("hex");
 /** An address that other machines know this one by, or none where it is alone. */
 const own = Object.values(networkInterfaces()).flat().find((one) => one.family === "IPv4" && !one.internal)?.address;
@@ -118,7 +118,7 @@ const letter = async () => fine(await node(stack.builderToken("cabin"), "GET", `
 const LETTER = JSON.stringify({ id: "one", text: "Hello" });
 
 before(async () => {
-  dir = mkdtempSync(join(tmpdir(), "molten-outside-"));
+  dir = mkdtempSync(join(tmpdir(), "quicksilver-outside-"));
   service = createServer((request, response) => { heard.push(request.url); response.end("{}"); });
   await new Promise((done, failed) => service.once("error", failed).listen(SERVICE, "127.0.0.1", done));
   stack = await startStack({ dataDir: dir, port, harness: "none", templates: dir, tender: false });
@@ -150,7 +150,7 @@ before(async () => {
   assert.ok(key && guest);
   Object.assign(strangers, {
     "nobody": null, "a guest of an app of another forge": guest, "a person of another forge": stack.token({ subject: "p-bo", tenant: "home" }),
-    "a person of another forge, at Molten itself": bo, "a key for an agent of another forge": key,
+    "a person of another forge, at Quicksilver itself": bo, "a key for an agent of another forge": key,
     "an agent that builds in another forge": stack.builderToken("home"), "something that is no token": "x.y.z",
   });
 });

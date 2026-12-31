@@ -1,49 +1,49 @@
-// The Molten page bridge: what an app's page or widget talks to its records through.
+// The Quicksilver page bridge: what an app's page or widget talks to its records through.
 //
-//   <script src="/apps/molten/ui/bridge.js"></script>
-//   const me = await molten.ready;                         // { viewer: { id, name, role }, app, page, at, forge, people, apps, kind }
+//   <script src="/apps/quicksilver/ui/bridge.js"></script>
+//   const me = await quicksilver.ready;                         // { viewer: { id, name, role }, app, page, at, forge, people, apps, kind }
 //                                                          // kind: "page", "widget", "chat", "inbox", "home", or "embed" inside another page
-//   const stop = molten.watch("Chore", (rows) => draw(rows)); // every record of a type, and again on each change
-//   await molten.move("Chore", id, "finish", {}, { optimistic: (f) => ({ ...f, status: "Done" }) });
-//   const [add] = await molten.can([{ record: "Chore", move: "add", input: { title: "x" } }]);
-//   await molten.agent.run({ text: "Sort these by who is free", thread: "main" });   // a model run: docs/model-runs.md
-//   molten.agent.watch("main", (runs) => draw(runs));      // and molten.agent.stop(id) ends one that is still going
-//   molten.onTheme((theme) => redraw(theme.mode));         // only for what CSS cannot follow, like a canvas
-//   const stop = molten.embed({ app: "chores", page: "glance" }, element);   // another app's page, live, where `element` is
-//   const { title, records } = await molten.describe("chores");   // another app's record types, their moves and inputs
-//   const { id } = await molten.requests.raise({ kind, title, ... });   // a request in the forge's Requests app, as the viewer
-//   molten.requests.watch(id, ({ status, outcome, answered, asked, waiting }) => draw());   // and how far it is
-//   await molten.look.wear("moss");                        // one of this app's own Theme records, put on for the viewer
+//   const stop = quicksilver.watch("Chore", (rows) => draw(rows)); // every record of a type, and again on each change
+//   await quicksilver.move("Chore", id, "finish", {}, { optimistic: (f) => ({ ...f, status: "Done" }) });
+//   const [add] = await quicksilver.can([{ record: "Chore", move: "add", input: { title: "x" } }]);
+//   await quicksilver.agent.run({ text: "Sort these by who is free", thread: "main" });   // a model run: docs/model-runs.md
+//   quicksilver.agent.watch("main", (runs) => draw(runs));      // and quicksilver.agent.stop(id) ends one that is still going
+//   quicksilver.onTheme((theme) => redraw(theme.mode));         // only for what CSS cannot follow, like a canvas
+//   const stop = quicksilver.embed({ app: "chores", page: "glance" }, element);   // another app's page, live, where `element` is
+//   const { title, records } = await quicksilver.describe("chores");   // another app's record types, their moves and inputs
+//   const { id } = await quicksilver.requests.raise({ kind, title, ... });   // a request in the forge's Requests app, as the viewer
+//   quicksilver.requests.watch(id, ({ status, outcome, answered, asked, waiting }) => draw());   // and how far it is
+//   await quicksilver.look.wear("moss");                        // one of this app's own Theme records, put on for the viewer
 //
 // Where somebody is, in three kinds (docs/shell.md, "A place in an app"):
-//   molten.navigate({ app, page, at: id });                // `at`: a place in an app, such as a record's id. It is in the
-//   molten.setAt(id); molten.onAt((at) => show(at));       //   address, so Back, a reload and a link all find it: me.at
-//   const point = molten.pointAt();                         // for a list whose rows have data-id: call point() after each draw, and the
+//   quicksilver.navigate({ app, page, at: id });                // `at`: a place in an app, such as a record's id. It is in the
+//   quicksilver.setAt(id); quicksilver.onAt((at) => show(at));       //   address, so Back, a reload and a link all find it: me.at
+//   const point = quicksilver.pointAt();                         // for a list whose rows have data-id: call point() after each draw, and the
 //                                                          // row of the record that the address names is in view and marked
-//   molten.navigate({ app, with: { file: id } });          // `with`: something handed over once, to the page gone to,
-//   molten.onArrive((what) => show(what.file));            //   which hears it and nobody else
-//   molten.keep({ tab: "done" }); await molten.kept();     // `keep`: how the page was left, for this browser tab alone
-//   molten.feedback.open({ about: "The sums are wrong" }); // the shell's box to tell Molten's people something, from a press
-//   molten.navigate({ manage: true, section: "secrets" }); // the shell's own screens: Manage (admins), `{ settings: true }`
+//   quicksilver.navigate({ app, with: { file: id } });          // `with`: something handed over once, to the page gone to,
+//   quicksilver.onArrive((what) => show(what.file));            //   which hears it and nobody else
+//   quicksilver.keep({ tab: "done" }); await quicksilver.kept();     // `keep`: how the page was left, for this browser tab alone
+//   quicksilver.feedback.open({ about: "The sums are wrong" }); // the shell's box to tell Quicksilver's people something, from a press
+//   quicksilver.navigate({ manage: true, section: "secrets" }); // the shell's own screens: Manage (admins), `{ settings: true }`
 //
 // What every page may ask of the shell, since a page in a frame cannot do it itself:
-//   molten.copy(text);                                     // onto the clipboard, from a press
-//   molten.save({ name: "notes.csv", data: text });        // a download
-//   await molten.upload("Photo", id, file, { input: { title }, onProgress: (sent, of) => {} });  // a record's file, up
-//   const blob = await molten.file("Photo", id, { type: "image/png" });   // to 8 MiB (molten.fileLimit), and back
-//   molten.onDrop((items, { cut, folders }) => { ... });   // files and folders dropped on the page: [{ file, path: ["folder"] }]
-//   molten.badge(3);                                       // how many things of this app wait for whoever is looking
-//   molten.onPeople((me) => { ... });                      // the forge's people or apps changed: `ready`, as it is now
+//   quicksilver.copy(text);                                     // onto the clipboard, from a press
+//   quicksilver.save({ name: "notes.csv", data: text });        // a download
+//   await quicksilver.upload("Photo", id, file, { input: { title }, onProgress: (sent, of) => {} });  // a record's file, up
+//   const blob = await quicksilver.file("Photo", id, { type: "image/png" });   // to 8 MiB (quicksilver.fileLimit), and back
+//   quicksilver.onDrop((items, { cut, folders }) => { ... });   // files and folders dropped on the page: [{ file, path: ["folder"] }]
+//   quicksilver.badge(3);                                       // how many things of this app wait for whoever is looking
+//   quicksilver.onPeople((me) => { ... });                      // the forge's people or apps changed: `ready`, as it is now
 //
-// The bridge also puts the forge's theme on the page: the custom properties of /apps/molten/ui/page.css, now and
+// The bridge also puts the forge's theme on the page: the custom properties of /apps/quicksilver/ui/page.css, now and
 // whenever somebody picks another. A page that is written with those names needs to do nothing. `--visible-height` is
 // how much of the screen is seen now, also while a phone's keyboard is up, which `vh` in a frame does not say.
 //
 // The box that a message is written in is a script of its own: chat-box.js, beside this one.
 //
-// A page holds no token and reaches no server: it works only in a frame of the Molten shell. Each call is a message
-// to the shell, which makes it for this page's own app, as whoever is looking at it. The shell uses this same
-// file to read and change Molten's own records.
+// A page holds no token and reaches no server: it works only in a frame of the Quicksilver shell. Each call is a
+// message to the shell, which makes it for this page's own app, as whoever is looking at it. The shell uses this same
+// file to read and change Quicksilver's own records.
 (function () {
   "use strict";
 
@@ -518,8 +518,8 @@
 
       /**
        * Ask the people of the forge something through its Requests app, as whoever is looking: `raise(input)` makes
-       * `Request.ask` there with `input` as given (docs/requests.md says what a request takes) and answers `{ id }`, the
-       * new request's id. Rejects with `{ code: "no_requests" }` in a forge that has no Requests app, and with the
+       * `Request.ask` there with `input` as given (docs/requests.md says what a request takes) and answers `{ id }`,
+       * the new request's id. Rejects with `{ code: "no_requests" }` in a forge that has no Requests app, and with the
        * node's refusal otherwise.
        */
       /** The files that the forge's Files app keeps, as somebody picks them for this page (docs/shell.md, "Files"). */
@@ -527,7 +527,7 @@
         /**
          * Have whoever is looking pick up to `most` files, in a list that the shell shows over the screen. Only after
          * a press in this page. Answers with `[{ app, thing, id, name, kind, size }]`, or with none if they closed it.
-         * Such an entry goes into `files` of `molten.agent.run` as it is, where the agent reaches the Files app.
+         * Such an entry goes into `files` of `quicksilver.agent.run` as it is, where the agent reaches the Files app.
          */
         pick: ({ most = 1 } = {}) => transport.call("files.pick", { most }),
         /** The bytes of a file that was picked here, as a Blob. The page can read no other file of that app. */
@@ -564,7 +564,7 @@
       },
 
       /**
-       * What Molten looks like, from an app that keeps themes (records called `Theme` with a `title`, the theme's
+       * What Quicksilver looks like, from an app that keeps themes (records called `Theme` with a `title`, the theme's
        * JSON in `tokens` and the status `Kept`: docs/themes.md). `wear(id)` puts this app's own Theme record of
        * that id on for whoever is looking, in this forge, as picking it in the menu behind their name does. With
        * `{ forge: true }` it becomes the theme of the whole forge: the shell asks the person first, and only an
@@ -585,13 +585,13 @@
        * `model` ask for another than the connection's own. It is started and paid for as a model run is.
        */
       decide({ state, questions, provider, model } = {}) {
-        const text = JSON.stringify({ "molten.decide": 1, state, questions, ...(provider ? { provider } : {}), ...(model ? { model } : {}) });
+        const text = JSON.stringify({ "quicksilver.decide": 1, state, questions, ...(provider ? { provider } : {}), ...(model ? { model } : {}) });
         if (text.length > 8000) return Promise.reject({ status: 400, code: "too_long", why: "The state and the questions come to more than 8000 characters." });
         const id = randomId();
         return new Promise((resolve, reject) => {
           let stop = () => {};
           const end = (settle, value) => { stop(); settle(value); };
-          stop = api.agent.watch("molten.decide", (runs, error) => {
+          stop = api.agent.watch("quicksilver.decide", (runs, error) => {
             if (error) return end(reject, error);
             const run = runs.find((r) => r.id === id)?.fields;
             if (run?.status === "Failed") return end(reject, { status: 502, code: "not_decided", why: run.reply });
@@ -602,10 +602,10 @@
               end(resolve, { answers: said.answers, provider: said.provider, model: said.model, asked: said.asked ?? said.model });
             } catch {
               // Whatever takes up runs here does not answer decide calls.
-              end(reject, { status: 502, code: "not_decided", why: "This Molten does not answer decide calls yet." });
+              end(reject, { status: 502, code: "not_decided", why: "This Quicksilver does not answer decide calls yet." });
             }
           });
-          transport.call("agent.run", { id, text, thread: "molten.decide", wide: false, brief: "" }).catch((error) => end(reject, error));
+          transport.call("agent.run", { id, text, thread: "quicksilver.decide", wide: false, brief: "" }).catch((error) => end(reject, error));
         });
       },
 
@@ -613,7 +613,7 @@
        * A key for a program of this app's own that works from somewhere else, as whoever is looking: a machine's
        * program, a worker. `moves` are the moves of this app that it is for, as `["Job.take", "Job.finish"]`, and
        * it makes no others. The shell asks the person first. Answers `{ id, key, expiresAt, origin }`: the key is
-       * said once, and `origin` is the address the program reaches Molten at. The node takes the key from an
+       * said once, and `origin` is the address the program reaches Quicksilver at. The node takes the key from an
        * agent of the kind `worker` (`ctx.agent_kind_is("worker")` in a move), with the role its person has then.
        *
        * With `code: true` it answers `{ id, code, expiresAt, origin }` instead: a code of 16 characters in place of
@@ -790,7 +790,7 @@
     const pass = new Promise((resolve) => { enter = resolve; });
     addEventListener("message", (event) => {
       const m = event.data;
-      if (event.source !== parent || !m || m.molten !== 1) return;
+      if (event.source !== parent || !m || m.quicksilver !== 1) return;
       if (typeof m.pass === "string") return enter(m.pass);
       if (m.event) return listeners.forEach((fn) => fn(m.event));
       const call = waiting.get(m.id);
@@ -800,12 +800,12 @@
       else call.reject(m.error);
     });
     // The shell's address is not this page's to know, and nothing secret goes up.
-    parent.postMessage({ molten: 1, enter: true }, "*");
+    parent.postMessage({ quicksilver: 1, enter: true }, "*");
     return {
       call: async (op, args) => {
         const id = ++count;
         const answer = new Promise((resolve, reject) => waiting.set(id, { resolve, reject }));
-        parent.postMessage({ molten: 1, pass: await pass, id, op, args }, "*");
+        parent.postMessage({ quicksilver: 1, pass: await pass, id, op, args }, "*");
         return answer;
       },
       onEvent: (fn) => listeners.push(fn),
@@ -814,14 +814,14 @@
 
   /**
    * What the forge looks like, as the shell says it: `{ contract, title, mode, vars }`. The values go onto this
-   * page as custom properties, and the fonts that come with Molten are added to it.
+   * page as custom properties, and the fonts that come with Quicksilver are added to it.
    */
   function followTheme() {
     const listeners = [];
     let current = null;
     addEventListener("message", (event) => {
       const m = event.data;
-      if (event.source !== parent || !m || m.molten !== 1) return;
+      if (event.source !== parent || !m || m.quicksilver !== 1) return;
       if (Array.isArray(m.fonts)) {
         for (const font of m.fonts) {
           try { document.fonts.add(new FontFace(font.family, font.data, { weight: String(font.weight), display: "swap" })); } catch { /* a page without it reads in the next family */ }
@@ -930,17 +930,17 @@
     }
   }
 
-  window.MoltenBridge = { create, randomId, pointed, pointedAgain };
+  window.QuicksilverBridge = { create, randomId, pointed, pointedAgain };
   /**
    * What a page does as any page of the web does, and a sandboxed frame is not let do: save a file with
-   * `<a download>`, and follow a link. A file goes to the shell, which saves it. A link opens beside Molten and never
-   * in the frame, where it would take the page's place. The Molten app has no tabs (`tabs: false` beside the pass), so
+   * `<a download>`, and follow a link. A file goes to the shell, which saves it. A link opens beside Quicksilver and never
+   * in the frame, where it would take the page's place. The Quicksilver app has no tabs (`tabs: false` beside the pass), so
    * there a file is saved where a browser would show it, and the shell hands a link on to the system's browser. A page does nothing for any of this. What it cannot be done
    * for is a page that sets its own `location`, which nothing can hear: the shell puts such a page back.
    */
   function letOut(transport) {
     let hasTabs = true;
-    addEventListener("message", ({ source, data: m }) => { if (source === parent && m?.molten === 1 && m.pass) hasTabs = m.tabs !== false; });
+    addEventListener("message", ({ source, data: m }) => { if (source === parent && m?.quicksilver === 1 && m.pass) hasTabs = m.tabs !== false; });
 
     // The bytes behind an address that the page made. Most pages take the address back right after the click.
     const made = new Map();
@@ -1021,11 +1021,11 @@
   if (window.parent !== window) {
     const looks = followTheme();
     const transport = frameTransport();
-    window.molten = Object.defineProperties(create(transport), {
+    window.quicksilver = Object.defineProperties(create(transport), {
       theme: { get: () => looks.theme, enumerable: true },
       onTheme: { value: looks.onTheme, enumerable: true },
     });
-    window.molten.ready.then((me) => { if (me.kind === "embed") passScroll(transport); }, () => {});
+    window.quicksilver.ready.then((me) => { if (me.kind === "embed") passScroll(transport); }, () => {});
     letOut(transport);
     // Ctrl or Cmd with K opens the shell's go-to list from inside a page too, and with Shift its list of forges.
     addEventListener("keydown", (event) => {
@@ -1036,7 +1036,7 @@
     // While somebody points at what their feedback is about, the shell asks what is at that point of this page, and
     // passes on a wheel or a finger, which cannot reach the page then.
     addEventListener("message", ({ source, data: m }) => {
-      if (source !== parent || m?.molten !== 1) return;
+      if (source !== parent || m?.quicksilver !== 1) return;
       if (m.drag) scrollAt(m.drag);
       if (!m.point) return;
       transport.call("feedback.pointed", { n: m.point.n, found: typeof m.point.again === "string" ? pointedAgain(m.point.again) : pointed(m.point.x, m.point.y) }).catch(() => {});

@@ -1,4 +1,4 @@
-// The list that somebody picks files of the forge from, for a page that asked for some (`molten.files.pick`).
+// The list that somebody picks files of the forge from, for a page that asked for some (`quicksilver.files.pick`).
 //
 // The shell draws it over the screen, and no page does: what an app may read of the Files app is decided by which
 // files are pressed here, and the page gets those and hears nothing of the others.

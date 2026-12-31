@@ -9,7 +9,7 @@ let up, ada, bo, cy, vi;
 let count = 0;
 
 before(async () => {
-  up = await raise({ port: Number(process.env.MOLTEN_TEST_PORT ?? 18034), automations: true });
+  up = await raise({ port: Number(process.env.QUICKSILVER_TEST_PORT ?? 18034), automations: true });
   await up.join("p-bo", "Bo", "participant");
   await up.join("p-cy", "Cy", "editor");
   await up.join("p-vi", "Vi", "viewer");
@@ -276,7 +276,7 @@ test("a request for a yes to an automation is taken back when the automation cha
   await until("the request being taken back", async () => (await read(ada, "new5")).status === "Withdrawn");
   assert.equal((await autoNow("a5")).status, "Active");
 
-  const courier = () => ({ subject: "molten-courier", roles: ["courier"] });
+  const courier = () => ({ subject: "quicksilver-courier", roles: ["courier"] });
   const plain = await asked({ voters: ["p-bo"] });
   await refused(move(courier, plain, "recalled", { request: plain, status: "Wanted" }), "taking back, this way, what is no approval of a move");
   await refused(move(ada, "new5", "recalled", { request: "new5", status: "Wanted" }), "a person taking back as the courier");
@@ -417,7 +417,7 @@ test("whoever started a poll calls it off, which takes its request back, and nob
 });
 
 test("a poll hears why its request lapsed where the courier says, and why it was never asked", async () => {
-  const courier = () => ({ subject: "molten-courier", roles: ["courier"] });
+  const courier = () => ({ subject: "quicksilver-courier", roles: ["courier"] });
   await poll(ada, "l7", "start", { question: "Monday?", places: ["Tacos", "Ramen"], voters: ["p-ada", "p-bo"], within: 0 });
   await until("the poll being asked", async () => (await pollNow("l7")).status === "Open");
   assert.equal((await poll(courier, "l7", "decided", { request: "l7", status: "Lapsed", outcome: "", about: "", reason: "time" })).http, 200);
@@ -437,8 +437,8 @@ test("a poll that Requests would not take is refused where it is started", async
 });
 
 test("the outcome is carried by a role of its own, which the steward has not and which does nothing else", async () => {
-  const steward = () => ({ subject: "molten-steward", roles: ["steward", "admin"] });
-  const courier = () => ({ subject: "molten-courier", roles: ["courier"] });
+  const steward = () => ({ subject: "quicksilver-steward", roles: ["steward", "admin"] });
+  const courier = () => ({ subject: "quicksilver-courier", roles: ["courier"] });
   await refused(poll(steward, "l1", "decided", { request: "l1", status: "Settled", outcome: "Tacos", about: "" }), "the steward saying what was decided");
   await refused(move(steward, "l1", "told", { trouble: "" }), "the steward saying an app was told");
   await refused(poll(courier, "l9", "start", { question: "Where to?", places: ["Tacos", "Ramen"], voters: [], within: 0 }), "the courier asking something");

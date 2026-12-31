@@ -1,7 +1,7 @@
-// The keys of connections, which the node keeps (`system/keys.mjs`). The runner puts them there and never has them again:
-// a request to a provider goes through the node, which writes the key in where the request names it and passes the answer
-// on as it comes. The node also holds each request to where one may go, the public internet and what whoever runs this
-// server listed (`molten outbound`), and each key to the address that it is for.
+// The keys of connections, which the node keeps (`system/keys.mjs`). The runner puts them there and never has them
+// again: a request to a provider goes through the node, which writes the key in where the request names it and passes
+// the answer on as it comes. The node also holds each request to where one may go, the public internet and what whoever
+// runs this server listed (`quicksilver outbound`), and each key to the address that it is for.
 import { request } from "node:http";
 import { Readable } from "node:stream";
 import { OWN_AT_NODE } from "../system/address.mjs";
@@ -84,13 +84,13 @@ export function keeper({ node, token }) {
   }
 
   /**
-   * A `fetch` for a connection of `forge`, which goes through the node and follows no redirect. `fill` has the keys that
-   * the body names written in too, as they are in the headers.
+   * A `fetch` for a connection of `forge`, which goes through the node and follows no redirect. `fill` has the keys
+   * that the body names written in too, as they are in the headers.
    */
   const within = (forge) => (address, { method = "GET", headers = {}, body, signal, fill = false } = {}) => new Promise((done, failed) => {
     signal?.throwIfAborted();
     if (Buffer.byteLength(body ?? "") > SEND_MOST) throw new Error(`the question and the files with it come to more than the ${SEND_MOST / 1024 / 1024} MB that are sent at once`);
-    const said = JSON.stringify({ url: String(address), method, headers: { "User-Agent": "molten", ...headers }, tenant: forge, ...(fill ? { fill_body: true } : {}) });
+    const said = JSON.stringify({ url: String(address), method, headers: { "User-Agent": "quicksilver", ...headers }, tenant: forge, ...(fill ? { fill_body: true } : {}) });
     // A header holds no letters but these. The node reads it as JSON.
     const plain = said.replace(/[^\x20-\x7e]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
     const asking = request(`${at}/send`, { method: "POST", headers: { Authorization: `Bearer ${token()}`, "x-temper-send": plain, "Content-Length": Buffer.byteLength(body ?? "") }, agent: false, signal }, (answer) => {

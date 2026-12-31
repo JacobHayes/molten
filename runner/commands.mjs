@@ -35,7 +35,7 @@ export function machineRunner({ gateway, agentToken, read, wait = WAIT_MS }) {
     const headers = { Authorization: `Bearer ${await agentToken(ctx)}`, ...(body ? { "Content-Type": "application/json", "Idempotency-Key": randomBytes(12).toString("hex") } : {}) };
     const answer = await fetch(`${gateway}${atGateway(ctx.forge.id, MACHINES)}/tdata/${path}`, { method: body ? "POST" : "GET", headers, body: body && JSON.stringify(body), signal });
     const said = await answer.json().catch(() => null);
-    if (!answer.ok) throw new Error(said?.why ?? said?.error ?? `Molten answered ${answer.status}`);
+    if (!answer.ok) throw new Error(said?.why ?? said?.error ?? `Quicksilver answered ${answer.status}`);
     return said;
   }
   const pause = (ms, signal) => new Promise((done) => { const end = () => { clearTimeout(timer); signal.removeEventListener("abort", end); done(); }; const timer = setTimeout(end, ms); signal.addEventListener("abort", end); });
@@ -60,7 +60,7 @@ export function machineRunner({ gateway, agentToken, read, wait = WAIT_MS }) {
     const said = name.trim().toLowerCase();
     const one = usable.find(({ id }) => id === name) ?? usable.find(({ fields }) => fields.title.trim().toLowerCase() === said);
     if (!one) throw new Error(`${ctx.name} can use no machine called "${name.slice(0, 60)}". ${which}`);
-    if (one.fields.status !== "Live") throw new Error(`"${one.fields.title}" ${one.fields.status === "Away" ? "is away: its program is not running or cannot reach Molten" : "was not admitted yet"}. ${which}`);
+    if (one.fields.status !== "Live") throw new Error(`"${one.fields.title}" ${one.fields.status === "Away" ? "is away: its program is not running or cannot reach Quicksilver" : "was not admitted yet"}. ${which}`);
     return one;
   }
 

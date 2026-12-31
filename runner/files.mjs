@@ -32,8 +32,8 @@ export const refOf = (file) => (file.app ? `${file.app}/${file.thing}/${file.id}
 /** What a model is told of the files that came with an earlier question, or "". */
 export const mention = (files = []) => (files.length === 0 ? "" : `\n[Came with this, to be read with read_file: ${files.map((file) => `"${file.name.replace(/["\r\n]+/g, " ")}" (${refOf(file)})`).join(", ")}]`);
 
-/** `molten` makes one request about Molten's own records as the runner, `tokens.own()` is its token, and `agentToken(ctx)` the agent's. */
-export function fileReader({ gateway, molten, tokens, agentToken }) {
+/** `quicksilver` makes one request about Quicksilver's own records as the runner, `tokens.own()` is its token, and `agentToken(ctx)` the agent's. */
+export function fileReader({ gateway, quicksilver, tokens, agentToken }) {
   const plain = (words) => Object.assign(new Error(words), { told: true });
 
   async function bytesAt(where, path, token, signal) {
@@ -44,7 +44,7 @@ export function fileReader({ gateway, molten, tokens, agentToken }) {
 
   async function attachment(id, signal) {
     const path = `Attachment('${encodeURIComponent(id)}')`;
-    const { fields } = await molten("GET", path);
+    const { fields } = await quicksilver("GET", path);
     if (fields.status === "Gone") throw Object.assign(new Error("gone"), { status: 404 });
     return look(await bytesAt(OWN_AT_GATEWAY, path, tokens.own(), signal), { name: fields.name, type: fields.kind, ref: `attachment/${id}` });
   }
@@ -89,11 +89,11 @@ export function fileReader({ gateway, molten, tokens, agentToken }) {
     async keep(row, readers) {
       for (const file of (row.fields.files ?? []).filter((one) => !one.app)) {
         const path = `Attachment('${encodeURIComponent(file.id)}')`;
-        const held = await molten("GET", path).catch((error) => { if (error.status === 404) return null; throw error; });
+        const held = await quicksilver("GET", path).catch((error) => { if (error.status === 404) return null; throw error; });
         const { user, forge, app, thread } = row.fields;
         if (!held || held.fields.status === "Gone") throw Object.assign(new Error(`"${file.name}" is not there any more. Attach it again.`), { status: 404 });
         if (held.fields.owner !== user || held.fields.forge !== forge || held.fields.app !== app) throw Object.assign(new Error(`"${file.name}" was not attached here by you. Attach it again.`), { status: 403 });
-        await molten("POST", `${path}/App.keep`, { thread, readers });
+        await quicksilver("POST", `${path}/App.keep`, { thread, readers });
       }
     },
 

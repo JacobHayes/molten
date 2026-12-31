@@ -1,5 +1,5 @@
-# The app that Molten's screens are shown in (docs/client.md). It is built to see that it does, and kept nowhere. By
-# itself, since only what is named here changes it and a Mac to build it on can be long in coming.
+# The app that Quicksilver's screens are shown in (docs/client.md). It is built to see that it does, and kept nowhere.
+# By itself, since only what is named here changes it and a Mac to build it on can be long in coming.
 name: Client
 on:
   push:

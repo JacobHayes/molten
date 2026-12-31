@@ -1,4 +1,4 @@
-// The harness: one way to have a model answer a prompt with Molten's tools, whichever model or agent it is.
+// The harness: one way to have a model answer a prompt with Quicksilver's tools, whichever model or agent it is.
 //
 // A connection is plain data, `{ kind, ...settings, secret }`, for a provider also `fetch`, which sends what goes there, and for a
 // program on a machine `reach`, which opens a channel to it. `createBackend(connection).run(...)` runs one
@@ -44,7 +44,7 @@ export function describeKinds() {
         { name: "executable", required: false, description: "Where Claude Code or Codex is on that machine, if not where it is usually found." },
       ],
       secret: "none", models: "fetched",
-      note: "Its own shell, file and web tools are switched off where Molten knows how. It turns down whatever else a program asks leave for.",
+      note: "Its own shell, file and web tools are switched off where Quicksilver knows how. It turns down whatever else a program asks leave for.",
     },
     {
       kind: "native", systemPrompt: "replace",
@@ -79,10 +79,10 @@ function credentialsOf(connection) {
 }
 
 /**
- * The backend of a connection: `{ run({ system, prompt, files, history, mcpUrl, model, cwd, signal, onEvent }) }`, which
- * resolves to `{ stopReason, text, usage, error }` and does not throw for what a model, provider or agent does.
- * `files` are what came with the prompt, each as `look` in `files.mjs` gives it.
- * `onSecret(secret)` is called when a sign-in's credentials were renewed, with the new secret to store.
+ * The backend of a connection: `{ run({ system, prompt, files, history, mcpUrl, model, cwd, signal, onEvent }) }`,
+ * which resolves to `{ stopReason, text, usage, error }` and does not throw for what a model, provider or agent does.
+ * `files` are what came with the prompt, each as `look` in `files.mjs` gives it. `onSecret(secret)` is called when a
+ * sign-in's credentials were renewed, with the new secret to store.
  */
 export function createBackend(connection, { onSecret = () => {} } = {}) {
   if (isAcp(connection)) {

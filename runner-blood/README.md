@@ -1,7 +1,7 @@
 # The runner, tried in Blood
 
 A prototype of `runner/` in Blood 0.0.25. It is not part of the product: nothing starts it and no release has
-it, and only `node --test runner-blood/` runs its tests. It is here to answer one question: can the part of Molten that runs models be written
+it, and only `node --test runner-blood/` runs its tests. It is here to answer one question: can the part of Quicksilver that runs models be written
 in Blood? It was written in JavaScript because Blood was thought to lack two things, talking to a child process while it
 runs and reading an HTTP answer while it arrives. Blood has both, and they work.
 
@@ -14,9 +14,9 @@ Needs what the repository needs: `mise install`, `npm ci`, and the kernel built.
     node runner-blood/real-agent.mjs claude-code             # one real turn, on your own login (or `codex`)
     /tmp/runner-blood get https://example.com/               # is this site's certificate taken?
 
-`loop.test.mjs` starts a whole Molten in a temporary folder on ports 18080 to 18083 (`MOLTEN_TEST_PORT` names
-others). `serve` takes the same settings from the environment as `runner/main.mjs`; the test shows them.
-`ask <connection> <turn>` runs one turn without Molten and prints what comes. It takes both on the command line, where
+`loop.test.mjs` starts a whole Quicksilver in a temporary folder on ports 18080 to 18083 (`QUICKSILVER_TEST_PORT` names
+others). `serve` takes the same settings from the environment as `runner/main.mjs`; the test shows them. `ask
+<connection> <turn>` runs one turn without Quicksilver and prints what comes. It takes both on the command line, where
 other users of the machine can read them, so give it no real key.
 
 ## What it does
@@ -24,8 +24,8 @@ other users of the machine can read them, so give it no real key.
 - **`wire.blood`**: asks a model over the OpenAI Chat Completions API, hears the answer as it is written, and
   calls the tools the model asks for.
 - **`acp.blood`**: runs an agent program as a child process and speaks the Agent Client Protocol with it. It allows
-  Molten's tools and refuses the agent's own, and ends the program and all it started. In the product agent programs
-  run on machines (`runner/harness/remote.mjs`), which this runner does not reach: only `ask` uses this.
+  Quicksilver's tools and refuses the agent's own, and ends the program and all it started. In the product agent
+  programs run on machines (`runner/harness/remote.mjs`), which this runner does not reach: only `ask` uses this.
 - **`gate.blood`**: a small local server for each run that stands between the model and the kernel's tools. It adds
   the token, which the model never sees, and keeps the run to its apps.
 - **Keys** stay in the node's vault: it sends the requests to providers, as for `runner/keys.mjs`. This runner puts none there.
@@ -54,7 +54,7 @@ other users of the machine can read them, so give it no real key.
 - **One bug can end every run.** An index out of range or a number that overflows ends the whole process, not the one run. A
   JavaScript error ends one run.
 - **No modules at run time.** Providers of decide calls are JavaScript files that the runner loads by name
-  (`MOLTEN_DECIDE_PROVIDERS`). They would have to become programs or addresses.
+  (`QUICKSILVER_DECIDE_PROVIDERS`). They would have to become programs or addresses.
 - **Smaller things.** The compiler makes you say what threads share, which took most of the fixing here and is worth it. An
   HTTP error status is not a failure and has to be looked at. JSON whose shape varies takes helpers (`json.blood`).
 
@@ -80,6 +80,6 @@ accept unaudited TLS for people's provider keys.
 
 - For: the hard parts work, it takes a tenth of the memory, and what threads share and which errors can happen are
   checked by the compiler.
-- Against: nobody using Molten would notice. Node stays anyway, for the steward and the agents' adapters. Until the
+- Against: nobody using Quicksilver would notice. Node stays anyway, for the steward and the agents' adapters. Until the
   switch, every change to the runner has to be made twice, so it should not be done in halves or while the runner still
   changes every day.

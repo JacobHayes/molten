@@ -1,6 +1,6 @@
 /// The OpenAI Chat Completions API, streamed, and the loop around it that calls the tools a model asks for.
 /// `runner/harness/wire/openai-completions.mjs` and `runner/harness/native.mjs` are what this follows.
-namespace molten_runner
+namespace quicksilver_runner
 
 const MAX_TURNS: u64 = 40
 /// The longest that a read of an answer waits before it looks whether it was told to stop.

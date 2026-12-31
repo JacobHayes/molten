@@ -1,6 +1,7 @@
-// Makes a release: one `molten` for each system, packed, with checksums, what changed and the line that installs it.
+// Makes a release: one `quicksilver` for each system, packed, with checksums, what changed and the line that installs
+// it.
 //
-//   mise run release                          what this machine can build, into .molten/release/v<version>/, and nothing is sent
+//   mise run release                          what this machine can build, into .quicksilver/release/v<version>/, and nothing is sent
 //   mise run release -- --version 0.1.0       the version, if no tag on this commit says it
 //   mise run release -- --only linux-x64      one system
 //   mise run release -- --together            builds nothing: checksums, install.sh and what changed, for what is in that folder
@@ -20,7 +21,7 @@ import { dirname, join, relative } from "node:path";
 import { parseArgs } from "node:util";
 import { gzipSync } from "node:zlib";
 import { installer, packedName, REPOSITORY } from "../cli/offer.mjs";
-import { KERNEL_PROGRAMS, kernelOf, moltenCommit, root } from "../cli/install.mjs";
+import { KERNEL_PROGRAMS, kernelOf, quicksilverCommit, root } from "../cli/install.mjs";
 import { buildBinary, got, kept, NODE, once, versionHere } from "./build.mjs";
 
 const { values: said } = parseArgs({ options: { version: { type: "string" }, only: { type: "string" }, together: { type: "boolean" }, publish: { type: "boolean" } } });
@@ -35,7 +36,7 @@ const PACKAGES = { "temper-blood": "pkg/serve", "temper-blood-gateway": "pkg/gat
 const out = join(kept, tag);
 const blood = /^blood = "(.*)"$/m.exec(readFileSync(join(root, "mise.toml"), "utf8"))[1];
 const kernelCommit = kernelOf().pinned;
-const kernelRepo = process.env.MOLTEN_KERNEL_REPO ?? "https://github.com/JacobHayes/temper-blood.git";
+const kernelRepo = process.env.QUICKSILVER_KERNEL_REPO ?? "https://github.com/JacobHayes/temper-blood.git";
 
 const say = (line) => console.log(`release: ${line}`);
 const stop = (why) => { console.error(`release: ${why}`); process.exit(1); };
@@ -75,7 +76,7 @@ const linuxKernel = (platform) => once(join(kept, "kernel", kernelCommit, `${pla
   const { triple, lib } = PLATFORMS[platform];
   const [source, system] = [await kernelSource(), await sysroot(platform.split("-")[1])];
   const gcc = join(system, "usr/lib/gcc", lib, "10");
-  const work = mkdtempSync(join(tmpdir(), "molten-cc-"));
+  const work = mkdtempSync(join(tmpdir(), "quicksilver-cc-"));
   const script = (name, text) => writeFileSync(join(work, name), `#!/bin/sh\n${text}\n`, { mode: 0o755 });
   try {
     // Blood goes by the name of the C compiler, so it has to be called `clang`. It asks that where the linker is, and
@@ -97,7 +98,7 @@ const macKernel = () => once(join(kept, "kernel", kernelCommit, "darwin-arm64"),
   cpSync(join(source, "tools/wasm_runner.mjs"), join(dir, "wasm_runner.mjs"));
 });
 
-/** What Molten comes with to check webhooks, built from system/webhooks. It is the same for every system. */
+/** What Quicksilver comes with to check webhooks, built from system/webhooks. It is the same for every system. */
 const webhooks = () => {
   const from = join(root, "system/webhooks");
   const sources = readdirSync(from).filter((name) => name.endsWith(".blood")).sort();
@@ -123,11 +124,11 @@ function notes() {
       .map((line) => line.replace(/^(feat|fix)(\(([^)]+)\))?: /, (_, _kind, _of, area) => (area ? `${area}: ` : ""))).map((line) => `- ${line[0].toUpperCase()}${line.slice(1)}`)
     : ["The first release. Small apps that people and agents build, change and use together, while they run. In the catalog of every new forge:", "", ...apps.map(({ title, summary }) => `- **${title}**: ${summary}`)];
   return [
-    `# Molten ${version}`, "", ...lines, "", "## Install", "",
-    "```sh", `curl -fsSL ${REPOSITORY}/releases/download/${tag}/install.sh | sh`, "molten serve", "```", "",
-    "One file is the server, its commands and a machine: `molten help`. Linux (x64 and arm64, glibc 2.28 or newer) and macOS 15 or newer on Apple silicon.",
-    before ? "To upgrade, run that line again, `molten rehearse` to try the new version on a copy of your records, and start Molten again." : "", "",
-    `Molten ${moltenCommit().slice(0, 12)}, kernel ${kernelCommit.slice(0, 12)}, Node ${NODE.slice(1)}.`, "",
+    `# Quicksilver ${version}`, "", ...lines, "", "## Install", "",
+    "```sh", `curl -fsSL ${REPOSITORY}/releases/download/${tag}/install.sh | sh`, "quicksilver serve", "```", "",
+    "One file is the server, its commands and a machine: `quicksilver help`. Linux (x64 and arm64, glibc 2.28 or newer) and macOS 15 or newer on Apple silicon.",
+    before ? "To upgrade, run that line again, `quicksilver rehearse` to try the new version on a copy of your records, and start Quicksilver again." : "", "",
+    `Quicksilver ${quicksilverCommit().slice(0, 12)}, kernel ${kernelCommit.slice(0, 12)}, Node ${NODE.slice(1)}.`, "",
   ].join("\n");
 }
 
@@ -145,12 +146,12 @@ if (!said.together && !said.publish) {
   for (const platform of said.only ? [said.only] : built) {
     say(`${platform}: the kernel`);
     const kernel = await (platform.startsWith("darwin") ? macKernel() : linuxKernel(platform));
-    const file = join(out, `molten-${platform}`);
+    const file = join(out, `quicksilver-${platform}`);
     say(`${platform}: the binary`);
     const strip = platform.startsWith("darwin") ? undefined : sh("sh", ["-c", "command -v llvm-strip || ls /usr/bin/llvm-strip-* | tail -n 1"]).trim();
     let is = await buildBinary({ out: file, version, platform, kernel, webhooks: await webhooks(), strip });
     if (platform === HERE) {
-      const cache = mkdtempSync(join(tmpdir(), "molten-try-"));
+      const cache = mkdtempSync(join(tmpdir(), "quicksilver-try-"));
       try { is = JSON.parse(sh(file, ["version", "--json"], { env: { HOME: cache, PATH: "/usr/bin:/bin" } })); } finally { rmSync(cache, { recursive: true, force: true }); }
     }
     if (is.version !== version || is.kernel !== kernelCommit || is.platform !== platform) stop(`the binary for ${platform} says it is ${JSON.stringify(is)}`);
@@ -170,7 +171,7 @@ if (said.publish || said.together) {
   if (missing.length) stop(`a release has every system in it, and ${missing.join(", ")} is not in ${out}`);
 }
 if (said.publish) {
-  if (moltenCommit().endsWith("+")) stop("files are changed that no commit has");
+  if (quicksilverCommit().endsWith("+")) stop("files are changed that no commit has");
   git("fetch", "-q", "origin", "main");
   if (spawnSync("git", ["-C", root, "merge-base", "--is-ancestor", "HEAD", "FETCH_HEAD"]).status !== 0) stop("this commit is not on main at GitHub yet");
   const tagged = git("ls-remote", "origin", `refs/tags/${tag}`, `refs/tags/${tag}^{}`).split("\n").at(-1).split("\t")[0];
@@ -183,5 +184,5 @@ writeFileSync(join(kept, `${tag}.md`), notes());
 say(`${tag} is in ${out}: ${[...assets, "SHA256SUMS"].join(", ")}`);
 say(`what it says of itself is in ${join(kept, `${tag}.md`)}`);
 if (said.publish) {
-  sh("gh", ["release", "create", tag, "--repo", REPOSITORY.replace("https://github.com/", ""), "--verify-tag", "--title", `Molten ${version}`, "--notes-file", join(kept, `${tag}.md`), ...(version.includes("-") ? ["--prerelease"] : []), ...[...assets, "SHA256SUMS"].map((name) => join(out, name))], { stdio: "inherit" });
+  sh("gh", ["release", "create", tag, "--repo", REPOSITORY.replace("https://github.com/", ""), "--verify-tag", "--title", `Quicksilver ${version}`, "--notes-file", join(kept, `${tag}.md`), ...(version.includes("-") ? ["--prerelease"] : []), ...[...assets, "SHA256SUMS"].map((name) => join(out, name))], { stdio: "inherit" });
 } else say("nothing was published. `--publish` does");

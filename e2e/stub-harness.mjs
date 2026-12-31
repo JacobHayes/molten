@@ -143,5 +143,5 @@ const SHOWS = {
   markdown: "# A heading\n\nSome **bold** and a [link](https://example.com) and `code`.\n\n- one\n- two\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n<img src=x onerror=\"parent.postMessage({hacked:1},'*')\">\n\n[bad](javascript:alert(1))",
   mermaid: "Here it is:\n\n```mermaid\ngraph TD\n  A[Ask] --> B[Run]\n  B --> C[Answer]\n```",
   svg: "```svg\n<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 100 40\"><script>parent.postMessage({hacked:1},'*')</script><rect width=\"100\" height=\"40\" fill=\"teal\"/><text x=\"10\" y=\"25\" fill=\"white\">drawn</text></svg>\n```",
-  html: "```html\n<button id=\"b\">Press</button><p id=\"o\">not yet</p><script>b.onclick=()=>{o.textContent='pressed'};try{parent.molten.move('Chore','x','add',{title:'hacked'})}catch(e){}</script>\n```",
+  html: "```html\n<button id=\"b\">Press</button><p id=\"o\">not yet</p><script>b.onclick=()=>{o.textContent='pressed'};try{parent.quicksilver.move('Chore','x','add',{title:'hacked'})}catch(e){}</script>\n```",
 };

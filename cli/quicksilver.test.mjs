@@ -1,4 +1,4 @@
-// The `molten` command as an operator runs it, against a Molten of its own.
+// The `quicksilver` command as an operator runs it, against a Quicksilver of its own.
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
 import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -12,22 +12,22 @@ import { databases } from "./backup.mjs";
 import { call, keyOf, mint, root } from "./install.mjs";
 import { loginAt } from "./sign-in.mjs";
 
-const PORT = Number(process.env.MOLTEN_TEST_PORT ?? 18034);
+const PORT = Number(process.env.QUICKSILVER_TEST_PORT ?? 18034);
 const NODE = `http://127.0.0.1:${PORT + 1}`;
-const LIST = join(root, ".molten/running.json");
+const LIST = join(root, ".quicksilver/running.json");
 let dir, data, started, was;
 
 const env = { ...process.env };
-for (const name of Object.keys(env)) if (/^MOLTEN_(DATA|PORT|URL|LISTEN|LOGS|MCP_URL|HARNESS)$/.test(name)) delete env[name];
+for (const name of Object.keys(env)) if (/^QUICKSILVER_(DATA|PORT|URL|LISTEN|LOGS|MCP_URL|HARNESS)$/.test(name)) delete env[name];
 
 /** Run one command to its end. */
-const molten = (...args) => new Promise((done) => {
-  execFile(process.execPath, [join(root, "bin/molten"), ...args], { env, encoding: "utf8", timeout: 240_000 }, (error, out, err) => done({ code: error ? error.code : 0, out, err }));
+const quicksilver = (...args) => new Promise((done) => {
+  execFile(process.execPath, [join(root, "bin/quicksilver"), ...args], { env, encoding: "utf8", timeout: 240_000 }, (error, out, err) => done({ code: error ? error.code : 0, out, err }));
 });
-const about = (...args) => molten(...args, "--data", data);
+const about = (...args) => quicksilver(...args, "--data", data);
 
 async function start(folder = data) {
-  const child = spawn(process.execPath, [join(root, "bin/molten"), "start", "--data", folder, "--port", String(PORT)], { env, stdio: ["ignore", "pipe", "pipe"] });
+  const child = spawn(process.execPath, [join(root, "bin/quicksilver"), "start", "--data", folder, "--port", String(PORT)], { env, stdio: ["ignore", "pipe", "pipe"] });
   let said = "";
   await new Promise((up, failed) => {
     const hear = (chunk) => { said += chunk; if (said.includes(NODE)) up(); };
@@ -47,11 +47,11 @@ const as = (subject, ...roles) => mint(keyOf({ data }), { subject, roles });
 const forge = async (id = "home") => (await call(NODE, as("p-ada"), "GET", `${OWN_AT_NODE}/Forge('${id}')`)).body.fields;
 const fine = (answer) => { assert.equal(answer.status, 200, JSON.stringify(answer.body)); return answer.body; };
 const until = async (what, look) => { for (const end = Date.now() + 60_000; ;) { if (await look()) return; if (Date.now() > end) throw new Error(`${what} did not happen`); await new Promise((r) => setTimeout(r, 100)); } };
-const catalog = async () => (await call(NODE, as("molten-steward", "steward"), "GET", `${OWN_AT_NODE}/tdata/Template?$top=100`)).body?.rows ?? [];
+const catalog = async () => (await call(NODE, as("quicksilver-steward", "steward"), "GET", `${OWN_AT_NODE}/tdata/Template?$top=100`)).body?.rows ?? [];
 const offered = () => readdirSync(join(root, "apps")).filter((name) => existsSync(join(root, "apps", name, "app.json")));
 
 before(async () => {
-  dir = mkdtempSync(join(tmpdir(), "molten-cli-"));
+  dir = mkdtempSync(join(tmpdir(), "quicksilver-cli-"));
   data = join(dir, "data");
   was = existsSync(LIST) ? readFileSync(LIST) : null;
   await start();
@@ -145,7 +145,7 @@ test("a token of the operator's builds in the forge that is named, and in no oth
   await until("its arrival in the forge", async () => (await forge()).apps.includes("mine"));
 });
 
-test("a private address is listed and taken off by the command, for one forge or all, and the owner reads it in Molten", async () => {
+test("a private address is listed and taken off by the command, for one forge or all, and the owner reads it in Quicksilver", async () => {
   const listed = async () => JSON.parse((await about("outbound", "--json")).out);
   const file = join(data, "outbound-allow");
   assert.deepEqual(await listed(), []);
@@ -200,20 +200,20 @@ test("a copy taken while people write has whole moves in it, and what they write
 });
 
 test("a second start on the same ports leaves the first alone", async () => {
-  const second = await molten("start", "--data", join(dir, "second"), "--port", String(PORT));
+  const second = await quicksilver("start", "--data", join(dir, "second"), "--port", String(PORT));
   assert.notEqual(second.code, 0);
   assert.equal((await about("status")).code, 0);
 });
 
 test("a second start on the same records is refused on any port, and also when the first was killed", async () => {
-  const again = () => molten("start", "--data", data, "--port", String(PORT + 10));
+  const again = () => quicksilver("start", "--data", data, "--port", String(PORT + 10));
   assert.notEqual((await again()).code, 0);
   assert.equal(JSON.parse((await about("status", "--json")).out).processes.find((one) => one.name === "node").port, PORT + 1, "the first is still the one that is found");
 
   const { processes } = JSON.parse(readFileSync(join(data, "running.json"), "utf8"));
   await new Promise((done) => { started.once("exit", done); started.kill("SIGKILL"); });
   assert.notEqual((await again()).code, 0);
-  assert.equal(JSON.parse((await about("doctor", "--json")).out).find((one) => one.what === "molten").state, "fail");
+  assert.equal(JSON.parse((await about("doctor", "--json")).out).find((one) => one.what === "quicksilver").state, "fail");
   for (const pid of Object.values(processes)) try { process.kill(pid); } catch { /* it ended with the others */ }
   await until("the end of what was left", async () => Object.values(processes).every((pid) => { try { process.kill(pid, 0); return false; } catch { return true; } }));
   await start();
@@ -223,7 +223,7 @@ test("a rehearsal says what the node refuses, and changes nothing in the install
   // The forge has its copy from a template that had a record more than this checkout's has, and it is in use.
   fine(await call(NODE, as("p-ada"), "POST", `${OWN_AT_NODE}/Forge('home')/App.install`, { template: "chores", wide: false }));
   await until("the install", async () => (await forge()).apps.includes("chores"));
-  const steward = as("molten-steward", "steward", "admin");
+  const steward = as("quicksilver-steward", "steward", "admin");
   const chores = atNode("home", "chores");
   const earlier = join(dir, "templates/chores");
   mkdirSync(dirname(earlier));
@@ -246,7 +246,7 @@ test("a rehearsal says what the node refuses, and changes nothing in the install
   const files = () => databases(join(data, "sql")).map((name) => [name, readFileSync(join(data, "sql", name)).toString("base64").length, lstatSync(join(data, "sql", name)).mtimeMs]);
   const were = files();
 
-  const { code, out } = await molten("rehearse", "--json", "--data", data, "--port", String(PORT));
+  const { code, out } = await quicksilver("rehearse", "--json", "--data", data, "--port", String(PORT));
   const said = JSON.parse(out);
   assert.equal(code, 1);
   assert.ok(said.trouble.some((line) => line.includes("chores")), said.trouble.join("\n"));
@@ -254,7 +254,7 @@ test("a rehearsal says what the node refuses, and changes nothing in the install
   assert.deepEqual(files(), were);
 });
 
-test("Molten runs from a copy, with the same owner", async () => {
+test("Quicksilver runs from a copy, with the same owner", async () => {
   data = join(dir, "copy-c");
   await start(data);
   assert.equal(JSON.parse((await about("status", "--json")).out).owners[0].id, "p-ada");
@@ -263,11 +263,11 @@ test("Molten runs from a copy, with the same owner", async () => {
 test("the service is this checkout's, and what somebody else put there is left alone", async () => {
   const home = join(dir, "home");
   mkdirSync(home);
-  const service = (...args) => new Promise((done) => execFile(process.execPath, [join(root, "bin/molten"), "service", ...args], { env: { ...env, HOME: home }, encoding: "utf8" }, (error, out) => done({ code: error ? error.code : 0, out })));
+  const service = (...args) => new Promise((done) => execFile(process.execPath, [join(root, "bin/quicksilver"), "service", ...args], { env: { ...env, HOME: home }, encoding: "utf8" }, (error, out) => done({ code: error ? error.code : 0, out })));
   assert.equal((await service()).code, 0);
-  assert.equal(realpathSync(join(home, ".local/bin/molten")), realpathSync(join(root, "bin/molten")));
-  const unit = join(home, ".config/systemd/user/molten.service");
-  assert.ok(readFileSync(unit, "utf8").includes(`ExecStart=${root}/bin/molten serve`));
+  assert.equal(realpathSync(join(home, ".local/bin/quicksilver")), realpathSync(join(root, "bin/quicksilver")));
+  const unit = join(home, ".config/systemd/user/quicksilver.service");
+  assert.ok(readFileSync(unit, "utf8").includes(`ExecStart=${root}/bin/quicksilver serve`));
   assert.equal((await service()).code, 0, "a second time is no trouble");
   writeFileSync(unit, "[Unit]\n");
   assert.notEqual((await service()).code, 0);

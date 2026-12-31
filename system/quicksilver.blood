@@ -1,10 +1,11 @@
-// Molten's own automaton: who owns the server, the forges, who is in each with which role, the invites into
+// Quicksilver's own automaton: who owns the server, the forges, who is in each with which role, the invites into
 // them, and the chats and runs of the agent.
 //
 // A forge is a tenant of the kernel, with the forge's id as the tenant's name, so its apps are apart from every other
 // forge's by themselves. This automaton is of the tenant `system`, which every tenant may name. It lets no app send to
-// it: whoever moves a record here is a person, an agent of theirs, one of Molten's own programs, or this automaton.
-@temper.automaton(name: "molten_system", visibility: "private", summary: "Molten's own records: forges, the people in them and the apps they hold. Before an agent builds or changes an app it reads Molten's guide: construction_manual with the topic molten.", roles: ["system", "owner", "runner", "steward"])
+// it: whoever moves a record here is a person, an agent of theirs, one of Quicksilver's own programs, or this
+// automaton.
+@temper.automaton(name: "quicksilver_system", visibility: "private", summary: "Quicksilver's own records: forges, the people in them and the apps they hold. Before an agent builds or changes an app it reads Quicksilver's guide: construction_manual with the topic quicksilver.", roles: ["system", "owner", "runner", "steward"])
 // An owner of the server is whoever its record names, and nothing else says so.
 @temper.role(name: "owner", held_by: "Install/main.owners")
 @temper.statement("permit role(system) on automaton propose")
@@ -45,7 +46,8 @@
 @temper.statement("permit person on Forge read [keys] when is_member")
 @temper.statement("permit agent on Forge read [title, apps, titles] when is_member")
 // An agent comes from one forge, and its token says which. Its person may be in more of them, or own the server, and
-// what they have there is not for this agent. No role is a way around that, since what forbids goes before what permits.
+// what they have there is not for this agent. No role is a way around that, since what forbids goes before what
+// permits.
 @temper.statement("forbid agent on Forge read * when is_elsewhere")
 @temper.statement("forbid agent on Feedback read * when is_elsewhere")
 @temper.statement("forbid agent on Feedback moves [note, done, reopen] when is_elsewhere")
@@ -107,7 +109,7 @@
 @temper.statement("permit role(owner) on Feedback moves [note, done, reopen]")
 @temper.statement("permit role(system) on Feedback read *")
 @temper.statement("permit role(system) on Feedback moves [note, done, reopen]")
-@temper.statement("permit role(steward) on Feedback read [status, forge, author, readers, molten, kernel]")
+@temper.statement("permit role(steward) on Feedback read [status, forge, author, readers, quicksilver, kernel]")
 @temper.statement("permit role(steward) on Feedback moves [take]")
 @temper.statement("permit role(steward) on Template moves [list]")
 @temper.statement("permit person on Template read *")
@@ -161,7 +163,8 @@ impl Install {
         self.status = InstallStatus.Claimed
     }
 
-    // The same without the code, for whoever runs Molten on its machine: `molten sign-in tailscale on --owner`.
+    // The same without the code, for whoever runs Quicksilver on its machine: `quicksilver sign-in tailscale on
+    // --owner`.
     @temper.action
     pub fn claim_for(mut self, who: User) {
         if self.status != InstallStatus.Unclaimed {
@@ -312,7 +315,7 @@ pub struct Forge {
     pub wanted: Map<String, bool>,
     // The tokens that model runs have used here, by the app that started them.
     pub used: Map<String, i64>,
-    // The theme of the forge: "" for Molten's default, the name of one that comes with Molten, "/<id>"
+    // The theme of the forge: "" for Quicksilver's default, the name of one that comes with Quicksilver, "/<id>"
     // for one of `themes`, or "<app>/<id>" for a Theme record of an app of this forge. It is only a name. The shell
     // reads the theme and every value in it, and shows the default when the name leads nowhere or its app has left.
     pub theme: String,
@@ -337,7 +340,7 @@ pub struct Forge {
 
 @derive(temper.Transitions)
 impl Forge {
-    // Whether whoever asks came with a token of another forge than this. One of `system` is of none: Molten's own
+    // Whether whoever asks came with a token of another forge than this. One of `system` is of none: Quicksilver's own
     // programs have such, and no key is made for it.
     @temper.predicate
     pub fn is_elsewhere(self, ctx: temper.Context) -> bool {
@@ -435,7 +438,8 @@ impl Forge {
     }
 
     // The steward says whether an app's rules let `anonymous` do something. One that starts to is public at once where
-    // the forge asks for no yes. One that is public stays so with each new version, until its rules let them do nothing.
+    // the forge asks for no yes. One that is public stays so with each new version, until its rules let them do
+    // nothing.
     @temper.action
     pub fn asks_public(mut self, app: String, asks: bool) {
         if !self.apps.contains(app) && !self.away.contains(app) {
@@ -988,7 +992,7 @@ impl DeviceLink {
     }
 
     // A link for somebody who has no signed-in browser left to offer one from. Only the service makes it, for
-    // whoever runs Molten on its machine (`molten owner-link`).
+    // whoever runs Quicksilver on its machine (`quicksilver owner-link`).
     @temper.action
     pub fn offer_for(who: User, code: String, ctx: temper.Context) -> DeviceLink {
         if len(code) < 16 {
@@ -1029,9 +1033,10 @@ impl DeviceLink {
 
 pub enum WayInStatus { Linked, Ended }
 
-// Who somebody is elsewhere, and which person that is here: their login at Tailscale, or a passkey on a device of theirs.
-// The id is made from the provider and the subject, so nobody's is two people's. Only the gateway makes these moves,
-// once it has seen for itself who is there. `key` is a passkey's public half, and `host` the name it is good for.
+// Who somebody is elsewhere, and which person that is here: their login at Tailscale, or a passkey on a device of
+// theirs. The id is made from the provider and the subject, so nobody's is two people's. Only the gateway makes these
+// moves, once it has seen for itself who is there. `key` is a passkey's public half, and `host` the name it is good
+// for.
 @derive(temper.Entity)
 pub struct WayIn {
     pub status: WayInStatus,
@@ -1254,7 +1259,7 @@ impl Attachment {
     }
 }
 
-// A file that a run was handed: an Attachment of Molten's own with `app` and `thing` empty, or else the file of a
+// A file that a run was handed: an Attachment of Quicksilver's own with `app` and `thing` empty, or else the file of a
 // record of the forge, by its app, its type and its id. The runner reads that as the run's user. What it is called,
 // what kind it is and how many bytes it has is for whoever shows the run.
 pub struct RunFile {
@@ -1282,8 +1287,8 @@ pub struct Step {
     pub app: String,
     pub outcome: Outcome,
     pub said: String,
-    // The request of the forge that this refusal was put to its people as, if it was. (Steps are kept inside runs, where
-    // a new version of an automaton can give nothing another name.)
+    // The request of the forge that this refusal was put to its people as, if it was. (Steps are kept inside runs,
+    // where a new version of an automaton can give nothing another name.)
     pub ask: String,
 }
 
@@ -1307,11 +1312,11 @@ pub struct Run {
     // Without it a run in such a chat's name is the user's own: anybody may open a chat under any name.
     @temper.initial(false)
     pub shared: bool,
-    // "app" lets the agent use the app that started it and nothing else. "forge" lets it use and change every app of the
-    // forge, and build new ones, which the forge's admins have to have let that app do.
+    // "app" lets the agent use the app that started it and nothing else. "forge" lets it use and change every app of
+    // the forge, and build new ones, which the forge's admins have to have let that app do.
     pub wide: bool,
     pub text: String,
-    // What the app tells the model about its task, besides what Molten tells every agent.
+    // What the app tells the model about its task, besides what Quicksilver tells every agent.
     pub brief: String,
     // Who else may read this run: the people its chat is shared with, as the runner keeps it.
     pub readers: Set<User>,
@@ -1338,8 +1343,8 @@ pub struct Run {
     // What the run was handed with its words.
     @temper.initial([])
     pub files: Vec<RunFile>,
-    // Where the model that the run went to did not answer: the other connections that could, for the person to pick one.
-    // The run is then started anew with that one, and nothing picks it by itself.
+    // Where the model that the run went to did not answer: the other connections that could, for the person to pick
+    // one. The run is then started anew with that one, and nothing picks it by itself.
     @temper.initial([])
     pub others: Vec<OtherModel>,
 }
@@ -1783,7 +1788,7 @@ pub struct Service {
     @temper.initial("")
     pub tools: String,
     // What apps and model connections may reach besides the public internet, a line each with an address and, if it is for
-    // one forge alone, its id. Whoever runs the server keeps the list (`molten outbound`), and only its owners read it here.
+    // one forge alone, its id. Whoever runs the server keeps the list (`quicksilver outbound`), and only its owners read it here.
     @temper.initial("")
     pub reaches: String,
 }
@@ -1846,7 +1851,7 @@ impl Template {
     }
 }
 
-// What Molten tells an agent that comes from outside with a key, where such an agent finds it: how apps are
+// What Quicksilver tells an agent that comes from outside with a key, where such an agent finds it: how apps are
 // written here, and how a new one comes into a forge. The steward writes it at each start.
 pub enum GuideStatus { Free }
 
@@ -1906,7 +1911,7 @@ pub struct FeedbackNote {
     pub at: Time,
 }
 
-// What somebody has to say about Molten or an app of it, written where they noticed it. It is for whoever can do
+// What somebody has to say about Quicksilver or an app of it, written where they noticed it. It is for whoever can do
 // something about it: the server's owners, the admins of the forge it was written in, and the agents of either.
 @derive(temper.Entity)
 pub struct Feedback {
@@ -1923,16 +1928,16 @@ pub struct Feedback {
     pub pointed: Vec<String>,
     // The forge's admins, as the steward keeps it. Empty when the author is not in the forge they named.
     pub readers: Set<User>,
-    // The commits that Molten and its kernel ran at when it came in, as the steward says.
-    pub molten: String,
+    // The commits that Quicksilver and its kernel ran at when it came in, as the steward says.
+    pub quicksilver: String,
     pub kernel: String,
     pub notes: Vec<FeedbackNote>,
 }
 
 @derive(temper.Transitions)
 impl Feedback {
-    // Whether whoever asks came with a token of another forge than the one this was written in. `molten feedback` on the
-    // machine is an agent of no forge, and reads all of it.
+    // Whether whoever asks came with a token of another forge than the one this was written in. `quicksilver feedback`
+    // on the machine is an agent of no forge, and reads all of it.
     @temper.predicate
     pub fn is_elsewhere(self, ctx: temper.Context) -> bool {
         ctx.caller_tenant() != "system" && self.forge != ctx.caller_tenant()
@@ -1966,18 +1971,18 @@ impl Feedback {
         if pointed.length() > 20 || pointed.any({ one => one == "" || len(one) > 600 }) {
             fail "Point at 20 things at most, each said in short."
         }
-        Feedback { status: FeedbackStatus.Open, author: ctx.user(), name: name, forge: forge, text: text, seen: seen, pointed: pointed, readers: Set(), molten: "", kernel: "", notes: [] }
+        Feedback { status: FeedbackStatus.Open, author: ctx.user(), name: name, forge: forge, text: text, seen: seen, pointed: pointed, readers: Set(), quicksilver: "", kernel: "", notes: [] }
     }
 
     // The steward says who else reads it, now and whenever the forge has other admins, and what was running when it
     // came in, which stays as it was first said.
     @temper.action
-    pub fn take(mut self, readers: Set<User>, molten: String, kernel: String) {
-        if len(molten) > 64 || len(kernel) > 64 {
+    pub fn take(mut self, readers: Set<User>, quicksilver: String, kernel: String) {
+        if len(quicksilver) > 64 || len(kernel) > 64 {
             fail "A commit is said by its hash."
         }
-        if self.molten == "" && self.kernel == "" {
-            self.molten = molten
+        if self.quicksilver == "" && self.kernel == "" {
+            self.quicksilver = quicksilver
             self.kernel = kernel
         }
         self.readers = readers

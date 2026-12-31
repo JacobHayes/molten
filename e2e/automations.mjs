@@ -7,7 +7,7 @@
 //
 //   node e2e/automations.mjs
 //
-// Pictures go to MOLTEN_SHOTS if it is set, and those of a failure to .molten/e2e.
+// Pictures go to QUICKSILVER_SHOTS if it is set, and those of a failure to .quicksilver/e2e.
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -17,12 +17,12 @@ import { cases } from "./cases.mjs";
 import { root } from "./lib.mjs";
 
 const APP = "automations";
-const shots = process.env.MOLTEN_SHOTS;
+const shots = process.env.QUICKSILVER_SHOTS;
 if (shots) mkdirSync(shots, { recursive: true });
-const up = await raise({ port: Number(process.env.MOLTEN_E2E_PORT ?? 18050) });
+const up = await raise({ port: Number(process.env.QUICKSILVER_E2E_PORT ?? 18050) });
 let browser;
 const pages = [];
-const HOME = `${up.stack.url.gateway}/apps/molten/ui/#/f/home`;
+const HOME = `${up.stack.url.gateway}/apps/quicksilver/ui/#/f/home`;
 
 async function browserOf(link, options = {}) {
   const context = await browser.newContext({ viewport: { width: 1180, height: 820 }, timezoneId: "Europe/Berlin", ...options });
@@ -277,7 +277,7 @@ try {
 
   console.log("\nAutomations work end to end.");
 } catch (error) {
-  const dir = join(root, ".molten/e2e");
+  const dir = join(root, ".quicksilver/e2e");
   mkdirSync(dir, { recursive: true });
   for (const [i, page] of pages.entries()) await page.screenshot({ path: join(dir, `automations-failure-${i}.png`), fullPage: true }).catch(() => {});
   console.error(`Pictures of the failure are in ${dir}`);

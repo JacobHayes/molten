@@ -7,7 +7,7 @@ let up, ada, bob, cy;
 const APP = "agent";
 
 before(async () => {
-  up = await raise({ port: Number(process.env.MOLTEN_TEST_PORT ?? 18034), harness: "none" });
+  up = await raise({ port: Number(process.env.QUICKSILVER_TEST_PORT ?? 18034), harness: "none" });
   await up.join("p-bob", "Bob", "participant");
   await up.join("p-cy", "Cy", "viewer");
   [ada, bob, cy] = ["p-ada", "p-bob", "p-cy"].map((who) => () => up.person(who));

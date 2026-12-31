@@ -2,7 +2,7 @@
 /// the gate adds the token of the user's agent, holds the run to its apps, and keeps a line of each call in the run.
 ///
 /// Each run has a gate of its own, on a port of its own, which goes when the run does.
-namespace molten_runner
+namespace quicksilver_runner
 
 /// One run, as its gate and its agent need to know it.
 struct Job {
@@ -21,7 +21,7 @@ fn tool_text(id: std.json.Value, words: str, wrong: bool) -> http.Response {
     ]))]))
 }
 
-layer Gate(m: Molten, job: Job): http.App needs { Reach } {
+layer Gate(m: Quicksilver, job: Job): http.App needs { Reach } {
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } { b.add(.Post, "/t/{secret}", 1)? }
 
     fn handle(mut req: http.Request) -> http.Response {
@@ -35,7 +35,7 @@ layer Gate(m: Molten, job: Job): http.App needs { Reach } {
 }
 
 /// Answer one message of the model's: pass it on to the connector, or say why not.
-fn answer(m: Molten, job: Job, asked: std.json.Value, id: std.json.Value) -> http.Response needs { Reach } fails { Failed } {
+fn answer(m: Quicksilver, job: Job, asked: std.json.Value, id: std.json.Value) -> http.Response needs { Reach } fails { Failed } {
     // Which tools there are is the same for everyone, and is asked as the runner.
     if text_at(asked, "method") != "tools/call" { return pass(m, asked, m.token("own.token")?)? }
     let params = value_at(asked, "params")
@@ -67,13 +67,13 @@ fn answer(m: Molten, job: Job, asked: std.json.Value, id: std.json.Value) -> htt
 }
 
 /// Pass a message on to the connector as whoever `token` is, and give what it says as it is.
-fn pass(m: Molten, asked: std.json.Value, token: str) -> http.Response needs { http.Client } fails { Failed } {
+fn pass(m: Quicksilver, asked: std.json.Value, token: str) -> http.Response needs { http.Client } fails { Failed } {
     let request = http.ClientRequest.post(m.mcp).with_json_body(asked.encode()).with_header("Accept", "application/json") catch { _ => fail failed("a header was refused") }
     let said = send(move request, token, TOOL_MS)?
     if said.is_null() { http.Response.empty(202) } else { http.Response.text(200, said.encode()).with_content_type("application/json") }
 }
 
 /// Keep a step in the run. One that cannot be kept is only a line less.
-fn note(m: Molten, job: Job, tool: str, app: str, outcome: str, said: str) needs { Reach } {
+fn note(m: Quicksilver, job: Job, tool: str, app: str, outcome: str, said: str) needs { Reach } {
     m.move_(one("Run", job.id), "note", [("tool", js(tool)), ("app", js(app)), ("outcome", js(outcome)), ("said", js(short(said, 400))), ("request", js(""))]) ?? ()
 }

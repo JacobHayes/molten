@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>Machines</title>
-<link rel="stylesheet" href="/apps/molten/ui/page.css">
+<link rel="stylesheet" href="/apps/quicksilver/ui/page.css">
 <style>
   body { background: var(--color-ground); }
   main { width: min(860px, 100%); margin: 0 auto; padding: var(--space-5) var(--gap) var(--space-7); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-5); }
@@ -110,7 +110,7 @@
     <div class="stack">
       <ul class="rows" id="hosts"></ul>
       <p class="quiet" id="no-hosts" hidden>No machine is here for you to use yet.</p>
-      <p class="quiet" id="attach-how" hidden>Attaching one gives you a command to run on it. It starts a small program there that calls out to Molten, so the machine needs no open port, and nothing runs on it until you have admitted it here. Only you can use it, and see that it is there, until you share it. Admins of the forge see it too, and can only remove it.</p>
+      <p class="quiet" id="attach-how" hidden>Attaching one gives you a command to run on it. It starts a small program there that calls out to Quicksilver, so the machine needs no open port, and nothing runs on it until you have admitted it here. Only you can use it, and see that it is there, until you share it. Admins of the forge see it too, and can only remove it.</p>
       <p class="quiet" id="watching" hidden>You are watching here. Participants, editors and admins attach their machines and use those that are shared with them.</p>
       <form id="attach" hidden>
         <div class="row">
@@ -119,11 +119,11 @@
         </div>
       </form>
       <div class="stack" id="attached" hidden>
-        <p>Run this on <b id="attached-name"></b>, in a terminal. It puts one file there, <code>~/.local/bin/molten</code>, and joins with it. The code in it works once, within ten minutes: the program trades it for a key of yours, which lasts 30 days and is listed under Settings, where you can take it back. If the code has run out, "New command" on the machine's row makes another.</p>
+        <p>Run this on <b id="attached-name"></b>, in a terminal. It puts one file there, <code>~/.local/bin/quicksilver</code>, and joins with it. The code in it works once, within ten minutes: the program trades it for a key of yours, which lasts 30 days and is listed under Settings, where you can take it back. If the code has run out, "New command" on the machine's row makes another.</p>
         <label>Command<textarea class="snippet" id="command" readonly aria-label="Command to run on the machine"></textarea></label>
         <div class="row"><button type="button" class="primary" id="copy">Copy</button><button type="button" id="shown">Done</button><small id="copied" role="status"></small></div>
         <p class="quiet" id="service-how">To have the machine come back by itself after it restarts, add <code>--service</code> to the end of the line, or run <code id="service-line"></code> there later. That keeps the program going as a service of that user (Linux with systemd, macOS).</p>
-        <p class="note">This Molten, and anyone you share the machine with, can then do anything on it that the user who runs the command can: their files, their keys, the network. Run it as a user, or in a container, that has only what you would hand over.</p>
+        <p class="note">This Quicksilver, and anyone you share the machine with, can then do anything on it that the user who runs the command can: their files, their keys, the network. Run it as a user, or in a container, that has only what you would hand over.</p>
       </div>
     </div>
   </section>
@@ -152,7 +152,7 @@
     </div>
   </details>
 </main>
-<script src="/apps/molten/ui/bridge.js"></script>
+<script src="/apps/quicksilver/ui/bridge.js"></script>
 <script>
 (async () => {
   const $ = (id) => document.getElementById(id);
@@ -168,17 +168,17 @@
     el.append(...kids.flat().filter((kid) => kid !== null && kid !== undefined && kid !== false));
     return el;
   };
-  // The moves a machine's own program makes, which its key is held to (machine/molten-machine.mjs).
+  // The moves a machine's own program makes, which its key is held to (machine/quicksilver-machine.mjs).
   const MOVES = ["Host.join", "Host.beat", "Host.leave", "Job.take", "Job.tail", "Job.finish", "Job.fault", "Job.vouch", "Job.rekey"];
   const SHOWN = 40;
   // Where the command that attaches a machine puts its program on it.
-  const PROGRAM = "~/.local/bin/molten machine";
+  const PROGRAM = "~/.local/bin/quicksilver machine";
   let shownFor = null; // the machine whose command is on the screen
   // Where a machine's program is there: by its own word, or where the command puts it.
-  /** What starts it, as somebody types it there: the `molten` command, or Node with the program's own file. */
+  /** What starts it, as somebody types it there: the `quicksilver` command, or Node with the program's own file. */
   const programOf = (host) => { const program = host?.fields.program || PROGRAM; return program.endsWith(".mjs") ? `node ${program}` : program; };
 
-  let me = await molten.ready;
+  let me = await quicksilver.ready;
   const nameOf = (id) => (id === me.viewer.id ? "You" : me.people[id]?.name ?? "Somebody");
   const byName = (id) => (id === me.viewer.id ? "you" : nameOf(id));
   const mayRemove = me.viewer.role === "admin";
@@ -275,7 +275,7 @@
     const ask = hosts.filter((x) => unallowed(x) && x.fields.status !== "Gone" && !mayAllow.has(x.id));
     if (ask.length === 0) return;
     for (const x of ask) mayAllow.set(x.id, false);
-    const said = await molten.can(ask.map((x) => ({ record: "Host", id: x.id, move: "allow" }))).catch(() => []);
+    const said = await quicksilver.can(ask.map((x) => ({ record: "Host", id: x.id, move: "allow" }))).catch(() => []);
     ask.forEach((x, i) => mayAllow.set(x.id, !!said[i]?.allowed));
     drawHosts();
   }
@@ -286,7 +286,7 @@
     const set = (auto) => (e) => act(async () => {
       if (auto === f.auto) return;
       if (auto && !confirm(`Put ${f.title} on full auto? Your agents, and those of whoever you share it with, then do anything there that ${f.user || "the user its program runs as"} can, without asking first.${f.on_server ? ` ${ON_SERVER}` : ""}`)) return;
-      await molten.move("Host", host.id, "set_auto", { auto });
+      await quicksilver.move("Host", host.id, "set_auto", { auto });
     }, e.target);
     return h("div", { class: "auto" },
       h("div", { class: "segments", role: "group", "aria-label": `Agents on ${f.title}` },
@@ -313,7 +313,7 @@
         f.status === "Joined" && !(waits && !allows) && h("small", {}, mine ? "Admit it if this is the machine you expect. Nothing runs on it before that." : `Waiting for ${nameOf(f.keeper)} to admit it.`),
         f.status === "Live" && !quiet && h("small", {}, `Heard ${ago(f.seen)}.`),
         quiet && h("small", {}, `${isDeaf(host) ? "It has not taken up what was asked of it, and was" : "Called live, but"} last heard ${ago(f.seen)}: it may be asleep, off or without network. Nothing runs on it until it speaks again. If its program has stopped, start it there with "${programOf(host)} run".`),
-        f.status === "Away" && h("small", {}, `Its program is not running, or cannot reach Molten. Last heard ${ago(f.seen)}. Start it there with "${programOf(host)} run", or with "service" in place of "run" to have it start by itself from now on. If its key ran out or was taken back, ${again}.`),
+        f.status === "Away" && h("small", {}, `Its program is not running, or cannot reach Quicksilver. Last heard ${ago(f.seen)}. Start it there with "${programOf(host)} run", or with "service" in place of "run" to have it start by itself from now on. If its key ran out or was taken back, ${again}.`),
         left < ENDING && h("small", { class: "note", dataset: { ending: f.title } }, `${left <= 0 ? "Its key has ended" : `Its key ends ${left < 86_400_000 ? "within a day" : `in ${Math.floor(left / 86_400_000)} ${left < 2 * 86_400_000 ? "day" : "days"}`}, and it stops working then`}. ${mine ? "\"New command\" gives it another" : `${nameOf(f.keeper)} attached it and can give it another with "New command"`}. Its folders and log stay.`),
         h("small", { dataset: { sharing: f.title } }, sharing(host)),
         mine && f.status !== "Offered" && autoRow(host),
@@ -322,19 +322,19 @@
       (mine || mayRemove || allows) && h("div", { class: "actions" },
         mine && h("button", { "aria-label": `Share ${f.title}`, "aria-expanded": String(sharingOf === host.id), onclick: () => { sharingOf = sharingOf === host.id ? null : host.id; drawHosts(); } }, "Share"),
         mine && f.status === "Joined" && (!waits || allows) && h("button", { class: "primary", "aria-label": `Admit ${f.title}`, onclick: (e) => act(async () => {
-          if (waits) await molten.move("Host", host.id, "allow");
-          await molten.move("Host", host.id, "admit");
+          if (waits) await quicksilver.move("Host", host.id, "allow");
+          await quicksilver.move("Host", host.id, "admit");
         }, e.target) }, "Admit"),
-        !mine && allows && h("button", { class: "primary", "aria-label": `Allow ${f.title}`, onclick: (e) => act(() => molten.move("Host", host.id, "allow"), e.target) }, "Allow"),
+        !mine && allows && h("button", { class: "primary", "aria-label": `Allow ${f.title}`, onclick: (e) => act(() => quicksilver.move("Host", host.id, "allow"), e.target) }, "Allow"),
         mine && (["Offered", "Away"].includes(f.status) || quiet || left < ENDING) && h("button", { "aria-label": `New command for ${f.title}`, onclick: (e) => act(() => renew(host), e.target) }, "New command"),
         (mine || mayRemove) && h("button", { class: "plain", "aria-label": `Remove ${f.title}`, onclick: (e) => act(async () => {
           const busy = () => jobs.some((j) => j.fields.status === "Running" && j.fields.machine === host.id);
           if (!confirm(`Remove ${f.title}? Its program stops taking commands${busy() ? ", and what runs on it now is ended" : ""}.`)) return;
-          await molten.move("Host", host.id, "retire");
+          await quicksilver.move("Host", host.id, "retire");
           // Its program says what it cut short with the key it has, so the key is good for a moment longer.
           for (let i = 0; i < 25 && busy(); i++) await new Promise((r) => setTimeout(r, 200));
           // The key is its keeper's to take back. Somebody else removing the machine leaves it, good for nothing here.
-          if (f.keeper === me.viewer.id && f.key) await molten.key.revoke(f.key).catch(() => {});
+          if (f.keeper === me.viewer.id && f.key) await quicksilver.key.revoke(f.key).catch(() => {});
         }, e.target) }, "Remove"),
       ),
       mine && sharingOf === host.id && shareForm(host),
@@ -364,7 +364,7 @@
     const form = h("form", { class: "sharing", dataset: { share: f.title }, onchange: say, onsubmit: (e) => {
       e.preventDefault();
       act(async () => {
-        await molten.move("Host", host.id, "share", { people: everyone.checked ? [] : boxes.filter(([, box]) => box.checked).map(([, box]) => box.value), everyone: everyone.checked });
+        await quicksilver.move("Host", host.id, "share", { people: everyone.checked ? [] : boxes.filter(([, box]) => box.checked).map(([, box]) => box.value), everyone: everyone.checked });
         sharingOf = null;
         forms.delete(host.id);
         drawHosts();
@@ -377,7 +377,7 @@
     forms.set(host.id, { form, as });
     return form;
   }
-  molten.onPeople((now) => { me = now; forms.clear(); drawHosts(); });
+  quicksilver.onPeople((now) => { me = now; forms.clear(); drawHosts(); });
 
   function drawHosts() {
     const there = hosts.filter((x) => x.fields.status !== "Gone").sort((a, b) => a.fields.created - b.fields.created);
@@ -425,7 +425,7 @@
     const why = stuck(f.machine);
     // Two people can answer one request at the same moment. The second finds it answered, which is no error of theirs.
     const answerIt = async (move, input) => {
-      try { await molten.move("Job", job.id, move, input); } catch (error) {
+      try { await quicksilver.move("Job", job.id, move, input); } catch (error) {
         for (let i = 0; i < 10 && jobs.find((j) => j.id === job.id)?.fields.status === "Waiting"; i++) await new Promise((r) => setTimeout(r, 150));
         if (jobs.find((j) => j.id === job.id)?.fields.status === "Waiting") throw error;
       }
@@ -485,8 +485,8 @@
     const out = h("pre", { class: "mono out", "aria-label": "Output" });
     const cut = h("small", {});
     const why = h("p", { class: "reason", "aria-label": "What the agent said it is for" });
-    const stop = h("button", { type: "button", onclick: (e) => act(() => molten.move("Job", job.id, "stop"), e.target) }, "Stop");
-    const revoke = h("button", { type: "button", class: "plain", onclick: (e) => act(() => molten.move("Job", job.id, "revoke"), e.target) }, "Stop allowing");
+    const stop = h("button", { type: "button", onclick: (e) => act(() => quicksilver.move("Job", job.id, "stop"), e.target) }, "Stop");
+    const revoke = h("button", { type: "button", class: "plain", onclick: (e) => act(() => quicksilver.move("Job", job.id, "revoke"), e.target) }, "Stop allowing");
     let last = job;
     // What a command writes while it is unfolded, as it writes it: the machine's program sends it to whoever has the job open
     // and asks. The record has the same every few seconds, and at the end.
@@ -502,8 +502,8 @@
       if (status !== "Running" || kind !== "Exec" || !details.open) { live?.stop(); live = null; return; }
       if (live) return;
       const now = (live = { text: null, stop: () => {} });
-      now.stop = molten.onSignal("Job", job.id, ({ channel, data }) => {
-        if (channel === "$open" || (channel === "output" && data?.ready)) return void molten.signal("Job", job.id, "output");
+      now.stop = quicksilver.onSignal("Job", job.id, ({ channel, data }) => {
+        if (channel === "$open" || (channel === "output" && data?.ready)) return void quicksilver.signal("Job", job.id, "output");
         if (channel !== "output" || typeof data?.text !== "string" || live !== now) return;
         now.text = `${(now.text ?? "").slice(data.skip, data.skip + data.keep)}${data.text}`;
         putOut(now.text);
@@ -512,7 +512,7 @@
     const again = h("button", { type: "button", onclick: () => refill(last.fields) }, "Run again");
     const copied = h("small", { role: "status" });
     const copy = h("button", { type: "button", class: "plain", onclick: async () => {
-      try { await molten.copy(out.textContent); } catch { await navigator.clipboard.writeText(out.textContent).catch(() => {}); }
+      try { await quicksilver.copy(out.textContent); } catch { await navigator.clipboard.writeText(out.textContent).catch(() => {}); }
       copied.textContent = "Copied.";
       setTimeout(() => { copied.textContent = ""; }, 2000);
     } }, "Copy output");
@@ -606,7 +606,7 @@
         queueMicrotask(drawHosts);
         // Said on the record, so that every screen has it and it holds after a reload. A program that is there
         // after all answers in the next moment, and the machine is live again.
-        if (mayRun && host.fields.status === "Live") molten.move("Host", host.id, "doubt").catch(() => {});
+        if (mayRun && host.fields.status === "Live") quicksilver.move("Host", host.id, "doubt").catch(() => {});
       }
     }
 
@@ -621,7 +621,7 @@
       if (Date.now() - Math.max(runs.get(job.id), spoke.get(host.id) ?? 0) < silentFor(host)) continue;
       deaf.set(host.id, Date.now());
       queueMicrotask(drawHosts);
-      if (mayRun) molten.move("Host", host.id, "doubt").catch(() => {});
+      if (mayRun) quicksilver.move("Host", host.id, "doubt").catch(() => {});
     }
     // A machine that is away and has stayed away for a few seconds is at nothing any more. What is still called
     // running on it is said to have failed, now and not when its own time runs out.
@@ -632,7 +632,7 @@
       for (const job of jobs) {
         if (job.fields.status !== "Running" || orphaned.has(job.id) || job.fields.machine !== host.id) continue;
         orphaned.add(job.id);
-        molten.move("Host", host.id, "orphan", { job: job.id }).catch(() => {});
+        quicksilver.move("Host", host.id, "orphan", { job: job.id }).catch(() => {});
       }
     }
 
@@ -659,7 +659,7 @@
   }
 
   // What the address names: a machine, or something that was run, which is unfolded.
-  const point = molten.pointAt((id, first) => {
+  const point = quicksilver.pointAt((id, first) => {
     const row = document.querySelector(`[data-id="${CSS.escape(id)}"]`);
     if (row && first && row.dataset.job) row.querySelector("details").open = true;
     return row;
@@ -670,14 +670,14 @@
   setInterval(async () => {
     const theirs = hosts.filter((x) => x.fields.keeper !== me.viewer.id);
     if (theirs.length === 0 || document.hidden) return;
-    const there = await molten.list("Host").catch(() => null);
+    const there = await quicksilver.list("Host").catch(() => null);
     if (!there) return;
     for (const row of theirs) if (!there.some((x) => x.id === row.id)) lost.set(row.id, row.position);
     hosts = hosts.filter((x) => lost.get(x.id) !== x.position);
     drawHosts();
     drawJobs();
   }, 5000);
-  molten.watch("Host", (rows) => {
+  quicksilver.watch("Host", (rows) => {
     const all = rows.filter((x) => !lost.has(x.id) || lost.get(x.id) !== x.position);
     hosts = all;
     for (const host of all) {
@@ -694,7 +694,7 @@
   });
   // A job that a machine takes up, writes to or ends says that its program is there, as its own word does.
   const worked = new Map(); // job id -> what of it only the program changes
-  molten.watch("Job", (all) => {
+  quicksilver.watch("Job", (all) => {
     const first = jobs.length === 0 && worked.size === 0;
     let woke = false;
     for (const job of all) {
@@ -775,14 +775,14 @@
     const form = event.target;
     const what = form.what.value.trim();
     if (!what || !form.machine.value) return;
-    const id = molten.newId();
+    const id = quicksilver.newId();
     open.add(id);
     const at = { machine: form.machine.value, folder: form.folder.value.trim() };
     const input = kind === "exec" ? { ...at, command: what } : kind === "read" ? { ...at, path: what } : { ...at, path: what, text: form.text.value };
     const text = kind === "write" ? form.text.value : "";
     const Kind = { exec: "Exec", read: "Read", write: "Write" }[kind];
     act(async () => {
-      await molten.move("Job", id, kind, input, { optimistic: { status: "Queued", ...at, kind: Kind, what, text, requester: me.viewer.id, by_agent: false, answered_by: null, output: "", cut: false, exit: -1, note: "", stopping: false, tails: 0, reason: "", started: null, created: Date.now(), updated: Date.now() } });
+      await quicksilver.move("Job", id, kind, input, { optimistic: { status: "Queued", ...at, kind: Kind, what, text, requester: me.viewer.id, by_agent: false, answered_by: null, output: "", cut: false, exit: -1, note: "", stopping: false, tails: 0, reason: "", started: null, created: Date.now(), updated: Date.now() } });
       form.what.value = "";
       fit();
       if (kind === "write") form.text.value = "";
@@ -794,7 +794,7 @@
   // ---- Attaching a machine
 
   /** A code for a machine's key, which is held to this app and to the program's own moves. The shell asks the person first. */
-  const keyFor = (title) => molten.key.make({ name: `Machine: ${title}`, moves: MOVES, code: true });
+  const keyFor = (title) => quicksilver.key.make({ name: `Machine: ${title}`, moves: MOVES, code: true });
   function hideCommand() {
     shownFor = null;
     $("command").value = "";
@@ -804,8 +804,8 @@
   function show(title, id, given) {
     $("attached-name").textContent = title;
     $("service-line").textContent = `${PROGRAM} service`;
-    // Fetched from this Molten, so the two are of one version. Where there is no binary for that machine the line runs the program with Node.
-    $("command").value = `curl -fsSL ${given.origin}/apps/molten/ui/install.sh | sh -s -- machine join ${given.origin} ${given.code}.${id}`;
+    // Fetched from this Quicksilver, so the two are of one version. Where there is no binary for that machine the line runs the program with Node.
+    $("command").value = `curl -fsSL ${given.origin}/apps/quicksilver/ui/install.sh | sh -s -- machine join ${given.origin} ${given.code}.${id}`;
     shownFor = id;
     $("copied").textContent = "";
     // The command takes the form's place until the person is done with it, and comes into sight.
@@ -823,12 +823,12 @@
       // Two machines of one name could not be told apart, here or among the keys under Settings.
       if (hosts.some((x) => x.fields.status !== "Gone" && x.fields.title.toLowerCase() === title.toLowerCase())) throw { why: `A machine here is called ${title} already. Give this one another name.` };
       // A short id: it is part of the command, after the code.
-      const id = molten.newId().slice(0, 12);
+      const id = quicksilver.newId().slice(0, 12);
       const given = await keyFor(title);
       try {
-        await molten.move("Host", id, "attach", { title, key: given.id });
+        await quicksilver.move("Host", id, "attach", { title, key: given.id });
       } catch (error) {
-        await molten.key.revoke(given.id).catch(() => {});
+        await quicksilver.key.revoke(given.id).catch(() => {});
         throw error;
       }
       event.target.reset();
@@ -841,12 +841,12 @@
     const f = host.fields;
     const given = await keyFor(f.title);
     try {
-      await molten.move("Host", host.id, "renew", { key: given.id });
+      await quicksilver.move("Host", host.id, "renew", { key: given.id });
     } catch (error) {
-      await molten.key.revoke(given.id).catch(() => {});
+      await quicksilver.key.revoke(given.id).catch(() => {});
       throw error;
     }
-    if (f.key) await molten.key.revoke(f.key).catch(() => {});
+    if (f.key) await quicksilver.key.revoke(f.key).catch(() => {});
     show(f.title, host.id, given);
   }
 
@@ -854,7 +854,7 @@
   /** Copy what a box holds. The shell copies for a page in its frame. Without that, the browser's own ways, and at last the person's. */
   async function copyText(box) {
     const ways = [
-      () => molten.copy(box.value),
+      () => quicksilver.copy(box.value),
       () => navigator.clipboard.writeText(box.value),
       async () => { box.select(); if (!document.execCommand("copy")) throw new Error("not copied"); },
     ];

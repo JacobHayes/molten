@@ -1,6 +1,6 @@
 // Reads a code off another screen with the phone's camera: a sign-in link, an invite, or any other address of a server.
-// The picture stays in this page, which is the client's own. No server's page gets the camera (`on_permission_request` in
-// `frame.rs`).
+// The picture stays in this page, which is the client's own. No server's page gets the camera (`on_permission_request`
+// in `frame.rs`).
 import jsQR from "jsqr";
 import { h } from "../../shell/js/parts.js";
 
@@ -9,8 +9,8 @@ export const canScan = () => !!navigator.mediaDevices?.getUserMedia;
 /** What the camera sees is looked at in this many pixels a side, which has a few for each part of the largest code. */
 const SIDE = 640;
 
-const why = ({ name }) => new Error(name === "NotAllowedError" ? "Molten may not use the camera. Let it in this phone's settings, or paste the link."
-  : name === "NotFoundError" || name === "OverconstrainedError" ? "This phone has no camera that Molten can use. Paste the link."
+const why = ({ name }) => new Error(name === "NotAllowedError" ? "Quicksilver may not use the camera. Let it in this phone's settings, or paste the link."
+  : name === "NotFoundError" || name === "OverconstrainedError" ? "This phone has no camera that Quicksilver can use. Paste the link."
     : "The camera did not start. Another app may be using it. Try again, or paste the link.");
 
 /** Show what the camera sees until there is a code in it. Answers with what that says, or null if somebody put it away. */

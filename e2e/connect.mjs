@@ -1,12 +1,12 @@
 // The ways to a model besides a key (docs/getting-started.md), on a phone and with the real harness: signing in with a
 // subscription at an OpenAI of our own, and an agent program on a machine of the forge, which is a stand-in on a PATH.
 //
-//   Ada, on the machine that Molten runs on, signs in and it finishes by itself. Bo is somewhere else, so the page he
+//   Ada, on the machine that Quicksilver runs on, signs in and it finishes by itself. Bo is somewhere else, so the page he
 //   ends on does not open, and he brings its address back. Ada attaches a machine and connects the program that is found
 //   on it, which answers what she writes. Once the machine is away the run says so and offers her other model, which
 //   answers when she picks it. Bo, whom the machine is not shared with, is told that none here is his.
 //
-// MOLTEN_E2E_SHOTS=<folder> keeps a picture of each step.
+// QUICKSILVER_E2E_SHOTS=<folder> keeps a picture of each step.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -16,13 +16,13 @@ import { fakeOpenAI } from "../runner/harness/fake-openai.mjs";
 import { cases } from "./cases.mjs";
 import { chat, chatBar, chatBox, invite, open, root, sent, start, wayToConnect } from "./lib.mjs";
 
-const port = Number(process.env.MOLTEN_E2E_PORT ?? 18050);
-const back = Number(process.env.MOLTEN_E2E_SERVICE_PORT ?? port + 4);
-const shot = (page, name) => process.env.MOLTEN_E2E_SHOTS && page.screenshot({ path: join(process.env.MOLTEN_E2E_SHOTS, `${name}.png`), fullPage: true });
+const port = Number(process.env.QUICKSILVER_E2E_PORT ?? 18050);
+const back = Number(process.env.QUICKSILVER_E2E_SERVICE_PORT ?? port + 4);
+const shot = (page, name) => process.env.QUICKSILVER_E2E_SHOTS && page.screenshot({ path: join(process.env.QUICKSILVER_E2E_SHOTS, `${name}.png`), fullPage: true });
 const phone = { viewport: { width: 393, height: 852 }, hasTouch: true, isMobile: true, colorScheme: "light" };
 
 // What is on this machine is what the check says, and nobody's own sign-in is looked at.
-const machine = mkdtempSync(join(tmpdir(), "molten-programs-"));
+const machine = mkdtempSync(join(tmpdir(), "quicksilver-programs-"));
 mkdirSync(join(machine, "bin"));
 writeFileSync(join(machine, "bin/goose"), `#!/bin/sh\nexec "${process.execPath}" "${join(root, "runner/harness/fake-agent.mjs")}"\n`.replace("exec", `FAKE_AGENT='{"http":true,"chatty":true,"calls":"find_app"}' exec`));
 chmodSync(join(machine, "bin/goose"), 0o755);
@@ -30,10 +30,10 @@ const openai = await fakeOpenAI();
 Object.assign(process.env, {
   PATH: [join(machine, "bin"), dirname(process.execPath), "/usr/bin", "/bin"].join(":"),
   CLAUDE_CONFIG_DIR: join(machine, "claude"), CODEX_HOME: join(machine, "codex"),
-  MOLTEN_OPENAI_AT: openai.url, MOLTEN_SIGN_IN_PORT: String(back),
+  QUICKSILVER_OPENAI_AT: openai.url, QUICKSILVER_SIGN_IN_PORT: String(back),
 });
-const molten = await start(port, { harness: join(root, "runner/harness/index.mjs"), reaches: [new URL(openai.url).host] });
-const { stack, person, stop } = molten;
+const quicksilver = await start(port, { harness: join(root, "runner/harness/index.mjs"), reaches: [new URL(openai.url).host] });
+const { stack, person, stop } = quicksilver;
 let den = null; // the program that makes this a machine of the forge
 
 /** A plan's connection of whoever is looking, once it works. */
@@ -77,7 +77,7 @@ try {
   // ---- Signed in from somewhere else, where 127.0.0.1 is another machine
   part("from somewhere else the address of the page that did not open is brought back, and that signs them in", async () => {
     bo = await person(phone);
-    const elsewhere = (address) => address.replace("127.0.0.1", "molten.localhost");
+    const elsewhere = (address) => address.replace("127.0.0.1", "quicksilver.localhost");
     await bo.goto(elsewhere(await invite(ada, "editor")));
     await bo.getByLabel("Your name").fill("Bo");
     await bo.getByRole("button", { name: "Join" }).tap();
@@ -126,7 +126,7 @@ try {
     const command = app.getByLabel("Command to run on the machine");
     for (const end = Date.now() + 15_000; !(await command.inputValue()) && Date.now() < end;) await new Promise((done) => setTimeout(done, 50));
     const [, address, code] = (await command.inputValue()).match(/join (\S+) (\S+)/);
-    const attach = (...args) => (den = spawn(process.execPath, [join(root, "machine/molten-machine.mjs"), ...args], { env: { ...process.env, MOLTEN_MACHINE_HOME: join(machine, "kept") }, stdio: "ignore" }));
+    const attach = (...args) => (den = spawn(process.execPath, [join(root, "machine/quicksilver-machine.mjs"), ...args], { env: { ...process.env, QUICKSILVER_MACHINE_HOME: join(machine, "kept") }, stdio: "ignore" }));
     attach("join", address, code, "--name", "den");
     await app.locator('#hosts li[data-status="Joined"]').getByRole("button", { name: "Admit" }).tap();
     await app.locator('#hosts li[data-status="Live"]').waitFor();
@@ -200,7 +200,7 @@ try {
   assert.deepEqual([ada, bo].filter(Boolean).flatMap((page) => page.failures.map(String)), []);
   console.log("\nAll of it works.");
 } catch (error) {
-  console.error(`what was on the screens: ${await molten.record(process.env.MOLTEN_E2E_SHOTS ?? molten.data, error)}`);
+  console.error(`what was on the screens: ${await quicksilver.record(process.env.QUICKSILVER_E2E_SHOTS ?? quicksilver.data, error)}`);
   throw error;
 } finally {
   den?.kill("SIGTERM");

@@ -6,8 +6,8 @@ use std::{fs, io, net::IpAddr, path::Path, time::Duration};
 use tauri::Url;
 
 /// Where a server has its shell, unless its descriptor says another place.
-const SHELL: &str = "/apps/molten/ui/";
-const DESCRIPTOR: &str = "/.well-known/molten";
+const SHELL: &str = "/apps/quicksilver/ui/";
+const DESCRIPTOR: &str = "/.well-known/quicksilver";
 
 /// A forge, as the server's shell last said it. What it is called is its members' to say, so it is text and no more.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -213,7 +213,7 @@ pub struct Address {
 /// Read a host, an address, or a link into a server.
 pub fn address(typed: &str) -> Result<Address, String> {
     let typed = typed.trim();
-    let not_one = || "That is not the address of a server. It looks like molten.example.com.".to_string();
+    let not_one = || "That is not the address of a server. It looks like quicksilver.example.com.".to_string();
     if typed.is_empty() {
         return Err("Type the address of a server, or paste a link you were given.".into());
     }
@@ -267,7 +267,7 @@ pub struct Found {
 /// What answers at an address.
 #[derive(Debug, PartialEq)]
 pub enum Look {
-    Molten(Found),
+    Quicksilver(Found),
     /// Something that wants to know who asks before it lets anybody near what is behind it.
     Door,
 }
@@ -281,11 +281,11 @@ struct Descriptor {
     proof: Option<String>,
 }
 
-/// Ask who is at `origin`, as somebody with these cookies if there are any. What goes wrong is said of `called`, which is
-/// what the person knows the server as, or of its host.
+/// Ask who is at `origin`, as somebody with these cookies if there are any. What goes wrong is said of `called`, which
+/// is what the person knows the server as, or of its host.
 pub fn look(origin: &Url, cookies: Option<&str>, called: Option<&str>) -> Result<Look, String> {
     let host = called.map_or_else(|| host_of(origin), str::to_string);
-    let not_molten = || format!("There is something at {host}, but it is not a Molten server.");
+    let not_quicksilver = || format!("There is something at {host}, but it is not a Quicksilver server.");
     // A phone's own list of who to trust is out of this library's reach on Android without a Java part.
     let roots = if cfg!(target_os = "android") { ureq::tls::RootCerts::WebPki } else { ureq::tls::RootCerts::PlatformVerifier };
     let agent: ureq::Agent = ureq::Agent::config_builder()
@@ -310,8 +310,8 @@ pub fn look(origin: &Url, cookies: Option<&str>, called: Option<&str>) -> Result
     if answer.status() == 200
         && let Ok(said) = answer.body_mut().with_config().limit(64 * 1024).read_json::<Descriptor>()
     {
-        if said.product != "molten" {
-            return Err(not_molten());
+        if said.product != "quicksilver" {
+            return Err(not_quicksilver());
         }
         let key = match (&said.key, &said.proof) {
             (None, _) => None,
@@ -322,22 +322,22 @@ pub fn look(origin: &Url, cookies: Option<&str>, called: Option<&str>) -> Result
                     .ok_or_else(|| format!("{host} shows a key and does not prove that it is its own, so this may be somebody else."))?,
             ),
         };
-        return Ok(Look::Molten(found(origin, said, key)));
+        return Ok(Look::Quicksilver(found(origin, said, key)));
     }
     if answer.status().is_server_error() {
         return Err(format!("Can't reach {host}: it has a problem of its own ({}). Try again in a moment.", answer.status().as_u16()));
     }
-    // Everybody may read what a Molten says of itself, so whoever asks for more than that stands in front of it.
+    // Everybody may read what a Quicksilver says of itself, so whoever asks for more than that stands in front of it.
     if answer.status().is_redirection() || matches!(answer.status().as_u16(), 401 | 403) {
         return Ok(Look::Door);
     }
     // A server from before there were descriptors is known by its shell.
     let mut answer = get(SHELL)?;
     let page = if answer.status() == 200 { answer.body_mut().with_config().limit(1024 * 1024).read_to_string().unwrap_or_default() } else { String::new() };
-    if !page.contains("<title>Molten</title>") {
-        return Err(not_molten());
+    if !page.contains("<title>Quicksilver</title>") {
+        return Err(not_quicksilver());
     }
-    Ok(Look::Molten(found(origin, Descriptor::default(), None)))
+    Ok(Look::Quicksilver(found(origin, Descriptor::default(), None)))
 }
 
 fn found(origin: &Url, said: Descriptor, key: Option<String>) -> Found {
@@ -388,9 +388,9 @@ mod tests {
     #[test]
     fn an_address_is_read_as_it_is_typed_or_pasted() {
         let at = |origin: &str, hash: Option<&str>| Some((origin.to_string(), hash.map(str::to_string)));
-        assert_eq!(read(" molten.example.com "), at("https://molten.example.com", None));
-        assert_eq!(read("molten.example.com:8443/apps/molten/ui/"), at("https://molten.example.com:8443", None));
-        assert_eq!(read("https://m.example/apps/molten/ui/#join=f.c"), at("https://m.example", Some("join=f.c")));
+        assert_eq!(read(" quicksilver.example.com "), at("https://quicksilver.example.com", None));
+        assert_eq!(read("quicksilver.example.com:8443/apps/quicksilver/ui/"), at("https://quicksilver.example.com:8443", None));
+        assert_eq!(read("https://m.example/apps/quicksilver/ui/#join=f.c"), at("https://m.example", Some("join=f.c")));
         assert_eq!(read("127.0.0.1:18030"), at("http://127.0.0.1:18030", None));
         assert_eq!(read("localhost:18030"), at("http://localhost:18030", None));
         assert_eq!(read("http://100.101.2.3:80"), at("http://100.101.2.3", None));
@@ -401,7 +401,7 @@ mod tests {
     fn plain_http_is_for_private_networks_and_other_schemes_are_nobodys() {
         for typed in [
             "",
-            "http://molten.example.com",
+            "http://quicksilver.example.com",
             "http://8.8.8.8",
             "http://100.128.0.1",
             "ftp://m.example",
@@ -450,35 +450,35 @@ mod tests {
     fn holding(key: String, held: Held) -> Url {
         standing_in(move |path, _| {
             let nonce = path.strip_prefix(DESCRIPTOR)?.strip_prefix("?nonce=")?;
-            Some((200, format!(r#"{{"product":"molten","key":{key},"proof":"{}"}}"#, held.prove(nonce))))
+            Some((200, format!(r#"{{"product":"quicksilver","key":{key},"proof":"{}"}}"#, held.prove(nonce))))
         })
     }
 
     fn seen(url: &Url) -> Found {
         match look(url, None, None).unwrap() {
-            Look::Molten(found) => found,
+            Look::Quicksilver(found) => found,
             Look::Door => panic!("a door"),
         }
     }
 
     #[test]
     fn a_server_is_known_by_its_descriptor() {
-        let found = seen(&saying(r#"{"product":"molten","shell":"/ui/","title":"Home","more":1}"#, ""));
+        let found = seen(&saying(r#"{"product":"quicksilver","shell":"/ui/","title":"Home","more":1}"#, ""));
         assert_eq!((found.shell.as_str(), found.title.as_str(), found.key), ("/ui/", "Home", None));
     }
 
     #[test]
     fn a_descriptor_cannot_lead_to_another_server() {
-        for descriptor in [r#"{"product":"molten","shell":"//evil.example/"}"#, r#"{"product":"molten","shell":"https://evil.example/"}"#] {
+        for descriptor in [r#"{"product":"quicksilver","shell":"//evil.example/"}"#, r#"{"product":"quicksilver","shell":"https://evil.example/"}"#] {
             assert_eq!(seen(&saying(descriptor, "")).shell, SHELL);
         }
     }
 
     #[test]
     fn a_server_without_a_descriptor_is_known_by_its_shell_and_anything_else_is_refused() {
-        assert_eq!(seen(&saying("", "<title>Molten</title>")).shell, SHELL);
+        assert_eq!(seen(&saying("", "<title>Quicksilver</title>")).shell, SHELL);
         assert!(look(&saying("", "<title>Other</title>"), None, None).is_err());
-        assert!(look(&saying(r#"{"product":"other"}"#, "<title>Molten</title>"), None, None).is_err());
+        assert!(look(&saying(r#"{"product":"other"}"#, "<title>Quicksilver</title>"), None, None).is_err());
         assert!(look(&saying("", ""), None, None).is_err());
     }
 
@@ -497,13 +497,13 @@ mod tests {
                 Some(if !is_in {
                     (refusal, "Who are you?".into())
                 } else if path.starts_with(DESCRIPTOR) {
-                    (200, r#"{"product":"molten"}"#.into())
+                    (200, r#"{"product":"quicksilver"}"#.into())
                 } else {
                     return None;
                 })
             });
             assert_eq!(look(&url, None, None), Ok(Look::Door), "{refusal}");
-            assert!(matches!(look(&url, Some("pass=yes"), None), Ok(Look::Molten(_))), "{refusal}");
+            assert!(matches!(look(&url, Some("pass=yes"), None), Ok(Look::Quicksilver(_))), "{refusal}");
         }
     }
 

@@ -1,10 +1,9 @@
-// The Molten app (client/) used as a person does, on a Mac, on an iPhone's simulator and on an Android emulator, against
-// two servers of its own:
-// a forge on each, one list to go between them, a dialog of a page, a server with a sign-in in front of it, one that
-// moved, one that is somebody else now, and signing out by removing one.
+// The Quicksilver app (client/) used as a person does, on a Mac, on an iPhone's simulator and on an Android emulator,
+// against two servers of its own: a forge on each, one list to go between them, a dialog of a page, a server with a
+// sign-in in front of it, one that moved, one that is somebody else now, and signing out by removing one.
 //
 //   mise run client-try                        both, on this Mac
-//   MOLTEN_MAC=mini mise run client-try            both, on a Mac that ssh reaches; the servers run here
+//   QUICKSILVER_MAC=mini mise run client-try            both, on a Mac that ssh reaches; the servers run here
 //   mise run client-try mac        (or iphone) one of them
 //   mise -E android run client-try android     a phone or an emulator that `adb` reaches (ANDROID_SERIAL), from any
 //                                              computer
@@ -14,9 +13,9 @@
 // and the simulator is pressed by `idb` from outside. The app that is tried has an identifier of its own, so it shares
 // nothing with one that is installed, and the simulator is made for this and deleted.
 //
-// Servers take their ports from MOLTEN_E2E_PORT (18050) and up: two of four each, and five more for what stands in
-// between. MOLTEN_CLIENT_CAMERA is a PNG that the phone's camera sees (an emulator that was started with
-// `-camera-back imagefile:<it>`): a sign-in code is put there and the app reads it. MOLTEN_CLIENT_PICTURES is a folder for a picture of each step, and MOLTEN_CLIENT_BUILT=1 takes the app that was
+// Servers take their ports from QUICKSILVER_E2E_PORT (18050) and up: two of four each, and five more for what stands in
+// between. QUICKSILVER_CLIENT_CAMERA is a PNG that the phone's camera sees (an emulator that was started with
+// `-camera-back imagefile:<it>`): a sign-in code is put there and the app reads it. QUICKSILVER_CLIENT_PICTURES is a folder for a picture of each step, and QUICKSILVER_CLIENT_BUILT=1 takes the app that was
 // built last.
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
@@ -29,12 +28,12 @@ import { PATHS, client, far, mac, quoted, xcode } from "../client/mac.mjs";
 import { modules } from "../shell/js/qr.js";
 import { file, start } from "./lib.mjs";
 
-const first = Number(process.env.MOLTEN_E2E_PORT ?? 18050);
-const isBuilt = process.env.MOLTEN_CLIENT_BUILT === "1";
-const pictures = process.env.MOLTEN_CLIENT_PICTURES;
-const camera = process.env.MOLTEN_CLIENT_CAMERA;
+const first = Number(process.env.QUICKSILVER_E2E_PORT ?? 18050);
+const isBuilt = process.env.QUICKSILVER_CLIENT_BUILT === "1";
+const pictures = process.env.QUICKSILVER_CLIENT_PICTURES;
+const camera = process.env.QUICKSILVER_CLIENT_CAMERA;
 const wanted = process.argv.slice(2).length > 0 ? process.argv.slice(2) : ["mac", "iphone"];
-const ID = "dev.jacobhayes.molten.trial";
+const ID = "software.quicksilver.trial";
 const PORT = { one: first, two: first + 4, moves: first + 8, door: first + 9, signIn: first + 10, drive: first + 11, driveAndroid: first + 12 };
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 let what = "";
@@ -78,7 +77,7 @@ async function moving(port) {
   server.on("connection", (socket) => { if (at.isDown) socket.destroy(); });
   const on = passing(server, () => at.to);
   server.on("request", async (asked, answer) => {
-    if (asked.url.startsWith("/.well-known/molten")) await at.holds; else at.asked.push(asked.url);
+    if (asked.url.startsWith("/.well-known/quicksilver")) await at.holds; else at.asked.push(asked.url);
     on(asked, answer);
   });
   await listen(port, server);
@@ -175,7 +174,7 @@ const DEVICES = {
     let app;
     return {
       build() {
-        if (!isBuilt) mac(`cd ${quoted(dir)}; npm run tauri --silent -- build --debug --features drive --bundles app --config ${quoted(JSON.stringify({ identifier: ID, productName: "Molten Try" }))}`);
+        if (!isBuilt) mac(`cd ${quoted(dir)}; npm run tauri --silent -- build --debug --features drive --bundles app --config ${quoted(JSON.stringify({ identifier: ID, productName: "Quicksilver Try" }))}`);
         this.binary = mac(`ls ${quoted(dir)}/target/debug/bundle/macos/*.app/Contents/MacOS/*`);
       },
       // The app is what the Mac has for this bundle, whatever else opens such links there.
@@ -183,7 +182,7 @@ const DEVICES = {
       file: (name) => mac(`cat "$HOME/Downloads/${name}" && rm "$HOME/Downloads/${name}"`),
       forget: () => mac(`rm -rf "$HOME/Library/Application Support/${ID}" "$HOME/Library/WebKit/${ID}" "$HOME/Library/Caches/${ID}" "$HOME/Library/HTTPStorages/${ID}"`, { quiet: true }),
       start() {
-        const line = `${PATHS}; MOLTEN_DRIVE=${PORT.drive} exec ${quoted(this.binary)}`;
+        const line = `${PATHS}; QUICKSILVER_DRIVE=${PORT.drive} exec ${quoted(this.binary)}`;
         app = far ? spawn("ssh", ["-o", "BatchMode=yes", far, `${line} & app=$!; cat >/dev/null; kill $app`], { stdio: ["pipe", "inherit", "inherit"] }) : spawn("bash", ["-c", line], { stdio: ["ignore", "inherit", "inherit"] });
       },
       async quit() {
@@ -208,10 +207,10 @@ const DEVICES = {
     return {
       isPhone: true,
       build() {
-        const config = { identifier: ID, productName: "Molten Try" };
+        const config = { identifier: ID, productName: "Quicksilver Try" };
         if (!isBuilt) mac(`${xcode(dir, config)}\nnpm run tauri --silent -- ios build --debug --ci --no-sign --target aarch64-sim --features drive --config ${quoted(JSON.stringify(config))}`);
         this.app = mac(`ls -d ${quoted(dir)}/gen/apple/build/arm64-sim/*.app`);
-        udid = mac(`xcrun simctl create "Molten try" "$(xcrun simctl list devicetypes | sed -n 's/^iPhone 1[78] Pro (\\(.*\\))$/\\1/p' | tail -1)"`);
+        udid = mac(`xcrun simctl create "Quicksilver try" "$(xcrun simctl list devicetypes | sed -n 's/^iPhone 1[78] Pro (\\(.*\\))$/\\1/p' | tail -1)"`);
         mac(`xcrun simctl bootstatus ${udid} -b >/dev/null && for hint in DidShowContinuousPathIntroduction DidShowGestureKeyboardIntroduction; do xcrun simctl spawn ${udid} defaults write com.apple.keyboard.preferences $hint -bool true; done; xcrun simctl install ${udid} ${quoted(this.app)}`);
       },
       // The first time iOS asks, in a dialog of its own that `idb` does not see into: its Open is right of the middle.
@@ -234,7 +233,7 @@ const DEVICES = {
         return text;
       },
       forget: () => mac(`xcrun simctl uninstall ${udid} ${ID}; xcrun simctl install ${udid} ${quoted(DEVICE.app)}`, { quiet: true }),
-      start: () => mac(`SIMCTL_CHILD_MOLTEN_DRIVE=${PORT.drive} xcrun simctl launch ${udid} ${ID}`),
+      start: () => mac(`SIMCTL_CHILD_QUICKSILVER_DRIVE=${PORT.drive} xcrun simctl launch ${udid} ${ID}`),
       quit: async () => { if (udid) mac(`xcrun simctl terminate ${udid} ${ID}`, { quiet: true }); await sleep(500); },
       press: async (_, { x, y }) => { idb(`tap ${Math.round(x)} ${Math.round(y)}`); },
       type: async (_, text) => { idb(`text ${quoted(text)}`); },
@@ -284,9 +283,9 @@ DEVICES.android = () => {
     build() {
       const arch = shell("getprop ro.product.cpu.abi").trim() === "x86_64" ? "x86_64" : "aarch64";
       const root = dirname(dirname(fileURLToPath(import.meta.url)));
-      const done = isBuilt ? { status: 0 } : spawnSync("mise", ["-E", "android", "run", "client-android", "--", "--drive", "--target", arch], { cwd: root, env: { ...process.env, MOLTEN_ANDROID_ID: ID }, stdio: ["ignore", "ignore", "inherit"] });
+      const done = isBuilt ? { status: 0 } : spawnSync("mise", ["-E", "android", "run", "client-android", "--", "--drive", "--target", arch], { cwd: root, env: { ...process.env, QUICKSILVER_ANDROID_ID: ID }, stdio: ["ignore", "ignore", "inherit"] });
       if (done.status !== 0) throw new Error("the app could not be built");
-      adb("install", "-r", join(root, "client/target/android/Molten.apk"));
+      adb("install", "-r", join(root, "client/target/android/Quicksilver.apk"));
       for (const port of [PORT.one, PORT.two, PORT.moves, PORT.door, PORT.signIn]) adb("reverse", `tcp:${port}`, `tcp:${port}`);
       adb("forward", `tcp:${PORT.driveAndroid}`, "tcp:18990");
       scale = Number(shell("wm density").match(/(\d+)\s*$/)[1]) / 160;
@@ -380,7 +379,7 @@ async function isAt(title) {
   });
 }
 async function setUp(name, title) {
-  const window = await until("the screen to set up on", async () => { const at = await front(); return at && (await look(at, `document.body.innerText.toLowerCase().includes("set up molten")`)) && at; });
+  const window = await until("the screen to set up on", async () => { const at = await front(); return at && (await look(at, `document.body.innerText.toLowerCase().includes("set up quicksilver")`)) && at; });
   await fill(window, "Your name", name);
   await fill(window, "Your first forge", title);
   await press(window, "Set up");
@@ -431,13 +430,13 @@ async function tryOut(one, two, moves, door) {
   await sleep(2500);
   await picture("page");
   await pressRow(0);
-  assert.equal(await until("the file", () => DEVICE.file("molten-made.csv")), "a,b\n1,2\n".trimEnd() + (DEVICE.isAndroid ? "\n" : ""));
+  assert.equal(await until("the file", () => DEVICE.file("quicksilver-made.csv")), "a,b\n1,2\n".trimEnd() + (DEVICE.isAndroid ? "\n" : ""));
   for (const row of [3, 4, 5]) {
     await sleep(800);
     await pressRow(row);
     assert.match(await until(`the link in row ${row} goes outside`, () => ask({ do: "outside" })), /\/healthz$/);
   }
-  assert.equal(await look(windowOne, "location.pathname"), "/apps/molten/ui/");
+  assert.equal(await look(windowOne, "location.pathname"), "/apps/quicksilver/ui/");
   await look(windowOne, `location.hash = "#/f/${forge}"`);
   await isAt("Home");
   step("a page of an app saves a file and opens links outside, with nothing done for it");
@@ -565,7 +564,7 @@ async function tryOut(one, two, moves, door) {
   }
   await press(moved, "Sign in with the browser");
   const outside = new URL(await until("the browser is opened", () => ask({ do: "outside" })));
-  assert.equal(`${outside.port} ${outside.pathname}`, `${PORT.moves} /apps/molten/ui/index.html`);
+  assert.equal(`${outside.port} ${outside.pathname}`, `${PORT.moves} /apps/quicksilver/ui/index.html`);
   await browser.goto(`${one.stack.url.gateway}${outside.pathname}${outside.hash}`);
   await browser.getByRole("button", { name: "Sign it in" }).click();
   const back = await browser.getByRole("link", { name: "Open the app" }).getAttribute("href");
@@ -603,11 +602,11 @@ async function tryOut(one, two, moves, door) {
   step("without a way to the server the app has the list, and says which one it cannot reach");
 
   // Links from outside.
-  const outer = (address) => DEVICE.link(`molten://open?u=${encodeURIComponent(address)}`);
+  const outer = (address) => DEVICE.link(`qs://open?u=${encodeURIComponent(address)}`);
   await inSight(moved);
-  await outer(`http://localhost:${PORT.moves}/apps/molten/ui/#/f/${forge}/plain`);
+  await outer(`http://localhost:${PORT.moves}/apps/quicksilver/ui/#/f/${forge}/plain`);
   await until("what the link leads to", () => look(moved, `location.hash.endsWith("/plain") && !!document.querySelector("main.stage iframe")`));
-  await outer(`http://localhost:${PORT.moves}/apps/molten/ui/#device=nobody.asked.QWRh`);
+  await outer(`http://localhost:${PORT.moves}/apps/quicksilver/ui/#device=nobody.asked.QWRh`);
   await sees(LIST, " as Ada");
   await picture("link");
   await press(LIST, "Not now");
@@ -616,7 +615,7 @@ async function tryOut(one, two, moves, door) {
   await sees(LIST, "is not on your list yet");
   await press(LIST, "Not now");
   await until("the question is away", () => look(LIST, `!document.querySelector(".all-forges > .card-screen")`));
-  await DEVICE.link("molten://in?k=made-up-made-up-made-up&s=made-up");
+  await DEVICE.link("qs://in?k=made-up-made-up-made-up&s=made-up");
   await sees(LIST, "not one the app asked for");
   step("a link from outside goes to its screen, and one that does more, or is made up, does nothing by itself");
 

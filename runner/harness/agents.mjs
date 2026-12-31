@@ -1,4 +1,4 @@
-// The agents this harness wraps over ACP, and how each is held to Molten's tools alone.
+// The agents this harness wraps over ACP, and how each is held to Quicksilver's tools alone.
 //
 // A wrapped agent runs on a machine (`remote.mjs`), as the user of the machine's program, and uses that user's own login of the agent, or the login in
 // `home` when a connection names one. Its own shell, file and web tools are switched off here.
@@ -21,7 +21,7 @@ function adapter(pkg, bin) {
 
 /** What each wrapped agent is a part of in a checkout, whose packages bring it along. */
 const COMES_WITH = { "claude-code": "@anthropic-ai/claude-agent-sdk", codex: "@openai/codex/package.json" };
-/** Whether the agent of a kind came with Molten's own packages, so that it need not be on the machine besides. */
+/** Whether the agent of a kind came with Quicksilver's own packages, so that it need not be on the machine besides. */
 export const comesWithIts = (kind) => !!COMES_WITH[kind] && !!installed(COMES_WITH[kind]);
 
 /** The agent itself: in a checkout the one that came with its adapter, and in a release, which has none, the one on the PATH. */
@@ -56,7 +56,7 @@ function claudeCode({ home, executable }) {
         },
       },
     }),
-    // Molten's tools are allowed above and are not asked about. Anything that is asked about is not one of them.
+    // Quicksilver's tools are allowed above and are not asked about. Anything that is asked about is not one of them.
     allowTool: (call) => String(call._meta?.claudeCode?.toolName ?? "").startsWith(`mcp__${MCP_NAME}__`),
   };
 }
@@ -77,7 +77,7 @@ function codex({ home, executable }) {
     signIn: home ? `run \`CODEX_HOME=${home} codex login\` as that machine's user` : "run `codex login` as that machine's user",
     prepare: ({ system }) => {
       // Codex takes its base instructions from a file, which replaces its own.
-      const dir = mkdtempSync(join(tmpdir(), "molten-codex-"));
+      const dir = mkdtempSync(join(tmpdir(), "quicksilver-codex-"));
       const config = {
         sandbox_mode: "read-only",
         approval_policy: "on-request",

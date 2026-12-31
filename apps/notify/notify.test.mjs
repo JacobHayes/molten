@@ -15,8 +15,8 @@ import { declaredIn, setKey as write } from "../../shell/js/secrets.js";
 import { publicOf } from "../../system/sealing.mjs";
 import { atGateway, atNode, OWN_AT_NODE } from "../../system/address.mjs";
 
-const port = Number(process.env.MOLTEN_TEST_PORT ?? 18034);
-const SERVICE_PORT = Number(process.env.MOLTEN_TEST_SERVICE_PORT ?? 18038);
+const port = Number(process.env.QUICKSILVER_TEST_PORT ?? 18034);
+const SERVICE_PORT = Number(process.env.QUICKSILVER_TEST_SERVICE_PORT ?? 18038);
 const code = () => randomBytes(12).toString("hex");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const [NODE, GATEWAY] = [atNode("home", "notify"), atGateway("home", "notify")];
@@ -28,7 +28,7 @@ let stack, dir, service, ada, bob;
 const heard = [];
 
 before(async () => {
-  dir = mkdtempSync(join(tmpdir(), "molten-secrets-"));
+  dir = mkdtempSync(join(tmpdir(), "quicksilver-secrets-"));
   service = createServer((request, response) => {
     heard.push({ path: request.url, authorization: request.headers.authorization ?? "" });
     response.end("{}");
@@ -48,7 +48,7 @@ async function ask(base, token, method, path, { body, headers = {} } = {}) {
   const answer = await fetch(`${base}${path}`, { method, headers: all, body: typeof body === "string" ? body : body && JSON.stringify(body) });
   return { ...(await answer.json().catch(() => ({}))), http: answer.status };
 }
-/** A move on one of Molten's own records, by somebody's id. */
+/** A move on one of Quicksilver's own records, by somebody's id. */
 const system = (subject, record, id, name, input = {}) => ask(stack.url.node, stack.token({ subject }), "POST", `${OWN_AT_NODE}/${record}('${id}')/App.${name}`, { body: input });
 
 async function until(what, look, ms = 20_000) {

@@ -1,5 +1,5 @@
-// The agent programs that Molten knows by name, and which of them are on this machine. A program that is not in the
-// list and speaks ACP (https://agentclientprotocol.com) is connected with its command, under the id `other`.
+// The agent programs that Quicksilver knows by name, and which of them are on this machine. A program that is not in
+// the list and speaks ACP (https://agentclientprotocol.com) is connected with its command, under the id `other`.
 //
 // Looking is cheap and starts nothing: a command on the PATH, and the file a program keeps its sign-in in. Whether a
 // program really answers is found when its connection is tried.
@@ -20,7 +20,7 @@ const SIGNED_IN = {
   },
 };
 
-/** `command` is the program itself, and `args` what has it speak ACP where Molten has no profile of its own for it. */
+/** `command` is the program itself, and `args` what has it speak ACP where Quicksilver has no profile of its own for it. */
 const KNOWN = [
   { id: "claude-code", title: "Claude Code", command: "claude", kind: "claude-code", signIn: "claude" },
   { id: "codex", title: "Codex", command: "codex", kind: "codex", signIn: "codex login" },

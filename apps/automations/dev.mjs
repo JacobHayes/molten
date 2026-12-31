@@ -3,7 +3,7 @@
 //
 //   node apps/automations/dev.mjs       run until stopped, and say the links to open
 //
-// It starts a fresh install on ports 18072 to 18075 (MOLTEN_PORT for others), makes Ada its owner with a forge
+// It starts a fresh install on ports 18072 to 18075 (QUICKSILVER_PORT for others), makes Ada its owner with a forge
 // called Home, puts the Automations app and Chores in it, lets the app's agent act across the forge, and gives Ada
 // a provider connection that the stand-in harness answers. A browser becomes Ada by a device link, and anybody
 // else by an invite link. The data is in a temporary directory that goes when it stops.
@@ -40,16 +40,16 @@ const free = (port) => new Promise((done) => {
 });
 
 /**
- * A stack with a forge `home` that has Automations in it, whose agent may act across the forge, and Chores for it to act
- * in, both from the catalog. Answers with the stack, ways to act as a person over the node's API, links for a
+ * A stack with a forge `home` that has Automations in it, whose agent may act across the forge, and Chores for it to
+ * act in, both from the catalog. Answers with the stack, ways to act as a person over the node's API, links for a
  * browser, and `stop`, which also takes the data away. An app is named as `home` has it, or as `<forge>/<app>`.
  *
  * `harness` is the module that stands in for a model, or "none" for no runner. The tender is the stack's own, as
  * on a real install, and `tender: false` starts none.
  */
-export async function raise({ port = Number(process.env.MOLTEN_PORT ?? 18072), harness = join(root, "e2e/stub-harness.mjs"), tender = true } = {}) {
+export async function raise({ port = Number(process.env.QUICKSILVER_PORT ?? 18072), harness = join(root, "e2e/stub-harness.mjs"), tender = true } = {}) {
   for (let p = port; p < port + 4; p++) if (!(await free(p))) throw new Error(`port ${p} is in use`);
-  const dir = mkdtempSync(join(tmpdir(), "molten-automations-"));
+  const dir = mkdtempSync(join(tmpdir(), "quicksilver-automations-"));
   const stack = await startStack({ dataDir: dir, port, harness, tender });
   const stop = async () => {
     await stack.stop();
@@ -107,7 +107,7 @@ export async function raise({ port = Number(process.env.MOLTEN_PORT ?? 18072), h
     }
     if (harness !== "none") await connect(ada);
 
-    const ui = `${stack.url.gateway}/apps/molten/ui/`;
+    const ui = `${stack.url.gateway}/apps/quicksilver/ui/`;
     return {
       stack, stop, ada, person, ask, move, read, found, install, deploy, connect,
       /** A link that signs a browser in as somebody who is known already. It works once. */
@@ -138,7 +138,7 @@ export async function raise({ port = Number(process.env.MOLTEN_PORT ?? 18072), h
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const up = await raise();
-  console.log(`Automations is up at ${up.stack.url.gateway}/apps/molten/ui/#/f/home/automations`);
+  console.log(`Automations is up at ${up.stack.url.gateway}/apps/quicksilver/ui/#/f/home/automations`);
   console.log(`  Be Ada, the owner (works once):  ${await up.deviceLink(up.ada)}`);
   console.log(`  Join as somebody else:           ${await up.inviteLink()}`);
   let stopping = null;

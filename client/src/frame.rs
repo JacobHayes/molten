@@ -21,9 +21,9 @@ use tauri_plugin_opener::OpenerExt;
 /// The window of the client's own screen, the list of forges.
 pub const MAIN: &str = "main";
 
-/// What a page asks for by going to `molten://…?key`: the list, that the list has its forges, or to be signed in by the
+/// What a page asks for by going to `qs://…?key`: the list, that the list has its forges, or to be signed in by the
 /// browser. A link from outside has the same scheme, but comes by the system and never here: `come_by` in `lib.rs`.
-const SCHEME: &str = "molten";
+const SCHEME: &str = "qs";
 
 /// What a webview shows.
 #[derive(Clone)]
@@ -276,7 +276,8 @@ pub fn show_server(app: &AppHandle, server: &Server, how: How) -> Result<(), Str
 }
 
 /// Show what is kept here of a server's shell while the server is asked who it is, so that its forge is there at once.
-/// The page comes from the cache alone, and holds all it wants to ask until `begin`. Answers whether there was a way to.
+/// The page comes from the cache alone, and holds all it wants to ask until `begin`. Answers whether there was a way
+/// to.
 pub fn show_early(app: &AppHandle, server: &Server, how: &How) -> Result<bool, String> {
     if !cfg!(any(target_vendor = "apple", target_os = "android")) || server.key.is_none() || !server.waits || !server.doors.is_empty() {
         return Ok(false);
@@ -319,17 +320,17 @@ fn load_kept(_: &WebviewWindow, _: &Url) -> tauri::Result<()> {
     Ok(())
 }
 
-/// The server of a window that `show_early` made is who it was, so its page may ask it. If nothing was kept, or it was of
-/// a shell that does not wait, the page is fetched now.
+/// The server of a window that `show_early` made is who it was, so its page may ask it. If nothing was kept, or it was
+/// of a shell that does not wait, the page is fetched now.
 fn begin(window: &WebviewWindow, url: Url) -> tauri::Result<()> {
     let there = window.clone();
-    window.eval_with_callback("!!window.moltenEarly", move |is_there| {
+    window.eval_with_callback("!!window.quicksilverEarly", move |is_there| {
         let _ = if is_there == "true" { there.eval(SURE) } else { there.navigate(url.clone()) };
     })
 }
 
 /// What `page.js` waits for.
-const SURE: &str = "dispatchEvent(new Event('molten-sure'))";
+const SURE: &str = "dispatchEvent(new Event('quicksilver-sure'))";
 
 /// Take a server off the screen that did not show that it is who it was. Its page stays out of sight, where it asks
 /// nobody anything, until the server is looked for again. `was` had the front before it.
@@ -429,7 +430,7 @@ pub fn build(app: &AppHandle, label: &str, url: WebviewUrl, server: Option<&Serv
                     let _ = path;
                     let words = match (success, cfg!(mobile)) {
                         (true, false) => "Saved in your downloads",
-                        (true, true) => "Saved. The Files app has it, under Molten",
+                        (true, true) => "Saved. The Files app has it, under Quicksilver",
                         (false, _) => "The download failed",
                     };
                     let _ = webview.eval(include_str!("say.js").replace("\"{{words}}\"", &format!("{words:?}")));
@@ -619,7 +620,7 @@ mod tests {
     fn a_page_stays_on_its_server_and_other_links_go_out() {
         let shown = showing(false, &[]);
         let way = |to: &str| whither(&to.parse().unwrap(), Some(&shown), "k");
-        for own in ["https://m.example/apps/molten/ui/#/f/x", "https://m.example:443/", "about:srcdoc", "blob:https://m.example/1"] {
+        for own in ["https://m.example/apps/quicksilver/ui/#/f/x", "https://m.example:443/", "about:srcdoc", "blob:https://m.example/1"] {
             assert_eq!(way(own), Way::Stay, "{own}");
         }
         for other in ["https://other.example/", "http://m.example/", "https://m.example:8443/", "https://m.example.evil.example/", "mailto:a@b.example"] {
@@ -647,23 +648,23 @@ mod tests {
     fn what_a_page_asks_for_takes_the_key() {
         let shown = showing(false, &[]);
         let way = |to: &str| whither(&to.parse().unwrap(), Some(&shown), "k");
-        assert_eq!(way("molten://servers?k"), Way::List);
-        assert_eq!(way("molten://sign-in?k"), Way::SignIn);
-        assert_eq!(way("molten://scan?k"), Way::Scan);
-        assert_eq!(way("molten://out?k#aHR0cHM6Ly9vLmV4YW1wbGUv"), Way::Link("https://o.example/".parse().unwrap()));
-        assert_eq!(way("molten://forges?k#{}"), Way::Said("{}".into()));
+        assert_eq!(way("qs://servers?k"), Way::List);
+        assert_eq!(way("qs://sign-in?k"), Way::SignIn);
+        assert_eq!(way("qs://scan?k"), Way::Scan);
+        assert_eq!(way("qs://out?k#aHR0cHM6Ly9vLmV4YW1wbGUv"), Way::Link("https://o.example/".parse().unwrap()));
+        assert_eq!(way("qs://forges?k#{}"), Way::Said("{}".into()));
         for no in [
-            "molten://servers",
-            "molten://servers?x",
-            "molten://forges?x#{}",
-            "molten://attach?k",
-            "molten://out?k#x",
-            "molten://out?x#aHR0cHM6Ly9vLmV4YW1wbGUv",
-            "molten://open?u=m.example",
-            "molten://in?k=x&s=y",
+            "qs://servers",
+            "qs://servers?x",
+            "qs://forges?x#{}",
+            "qs://attach?k",
+            "qs://out?k#x",
+            "qs://out?x#aHR0cHM6Ly9vLmV4YW1wbGUv",
+            "qs://open?u=m.example",
+            "qs://in?k=x&s=y",
         ] {
             assert_eq!(way(no), Way::No, "{no}");
         }
-        assert_eq!(whither(&"molten://forges?k#{}".parse().unwrap(), None, "k"), Way::No, "the list has none of its own");
+        assert_eq!(whither(&"qs://forges?k#{}".parse().unwrap(), None, "k"), Way::No, "the list has none of its own");
     }
 }

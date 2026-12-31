@@ -3,7 +3,7 @@
 ///
 /// One task owns the program and does everything about it in turn: it reads for a tenth of a second, answers what
 /// came, and looks whether it was told to stop. So nothing here is shared or locked.
-namespace molten_runner
+namespace quicksilver_runner
 
 const LOOK_NS: u64 = 100_000_000
 /// How long an agent that was told to stop may take before its program is ended.
@@ -154,14 +154,15 @@ fn merged(under: std.json.Value, over: std.json.Value) -> std.json.Value {
     object(move all)
 }
 
-/// Whether a tool call is one of Molten's own tools, which each agent says in its own way (`runner/harness/agents.mjs`).
+/// Whether a tool call is one of Quicksilver's own tools, which each agent says in its own way
+/// (`runner/harness/agents.mjs`).
 fn is_ours(kind: str, call: std.json.Value) -> bool {
     match kind {
-        "claude-code" => text_at(value_at(value_at(call, "_meta"), "claudeCode"), "toolName").starts_with("mcp__molten__"),
-        "codex" => text_at(value_at(call, "rawInput"), "server") == "molten" && text_at(value_at(call, "rawInput"), "tool") != "",
+        "claude-code" => text_at(value_at(value_at(call, "_meta"), "claudeCode"), "toolName").starts_with("mcp__quicksilver__"),
+        "codex" => text_at(value_at(call, "rawInput"), "server") == "quicksilver" && text_at(value_at(call, "rawInput"), "tool") != "",
         _ => {
             let title = text_at(call, "title")
-            title.starts_with("mcp__molten__") || title.starts_with("molten: ") || title.starts_with("molten.") || title.starts_with("molten/")
+            title.starts_with("mcp__quicksilver__") || title.starts_with("quicksilver: ") || title.starts_with("quicksilver.") || title.starts_with("quicksilver/")
         },
     }
 }
@@ -201,7 +202,7 @@ fn run_acp(connection: std.json.Value, turn: Turn, stop: std.tasks.CancelSource,
     needs { std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Fs } {
     let ended = Ended {}
     try {
-        let dir = std.test.TempDir.with_prefix("molten-acp-")?
+        let dir = std.test.TempDir.with_prefix("quicksilver-acp-")?
         defer std.test.TempDir.close_quiet(move dir)
         try {
             let agent = start_agent(connection, dir.path(), turn.limit_ms)?
@@ -226,16 +227,16 @@ fn converse(mut agent: Agent, connection: std.json.Value, cwd: str, turn: Turn, 
     needs { std.sys.Clock, std.sys.Process } fails { AgentError } {
     let init = agent.ask("initialize", object([
         ("protocolVersion", num(1)), ("clientCapabilities", object([])),
-        ("clientInfo", object([("name", js("molten")), ("title", js("Molten")), ("version", js("0"))])),
+        ("clientInfo", object([("name", js("quicksilver")), ("title", js("Quicksilver")), ("version", js("0"))])),
     ]), stop, on_event)?
     let caps = value_at(init, "agentCapabilities")
     let over_http = bool_at(value_at(caps, "mcpCapabilities"), "http") && text_at(connection, "mcp") != "stdio"
     let servers: Vec<std.json.Value> = []
     if turn.mcp_url != "" {
         servers.push(if over_http {
-            object([("type", js("http")), ("name", js("molten")), ("url", js(turn.mcp_url)), ("headers", list([]))])
+            object([("type", js("http")), ("name", js("quicksilver")), ("url", js(turn.mcp_url)), ("headers", list([]))])
         } else {
-            object([("name", js("molten")), ("command", js(std.sys.Process.self_path() ?? "")), ("args", list([js("mcp-shim"), js(turn.mcp_url)])), ("env", list([]))])
+            object([("name", js("quicksilver")), ("command", js(std.sys.Process.self_path() ?? "")), ("args", list([js("mcp-shim"), js(turn.mcp_url)])), ("env", list([]))])
         })
     }
     let params: Vec<(str, std.json.Value)> = [("cwd", js(cwd)), ("mcpServers", list(servers))]

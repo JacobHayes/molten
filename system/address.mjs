@@ -1,13 +1,14 @@
-// Where things are, for every part of Molten that asks the node or the gateway for something.
+// Where things are, for every part of Quicksilver that asks the node or the gateway for something.
 //
 // An app's address at the node is `<tenant>/<name>`. A forge is a tenant, whose name is the forge's id, so an app of a
 // forge is `<forge>/<name>` and has the name alone in its own forge. What an install has one of is in the tenant
-// `system`: Molten's own automaton (`molten.blood`), and the one with the ways of signing webhooks (`webhooks/`).
+// `system`: Quicksilver's own automaton (`quicksilver.blood`), and the one with the ways of signing webhooks
+// (`webhooks/`).
 
 /** The tenant of what an install has one of. No forge has this id. */
 export const SYSTEM_TENANT = "system";
-/** The name of Molten's own automaton there. */
-export const SYSTEM = "molten_system";
+/** The name of Quicksilver's own automaton there. */
+export const SYSTEM = "quicksilver_system";
 
 /** The name of the automaton there that lends apps what checks webhooks: `verifier: "system/webhooks.github"`. */
 export const WEBHOOKS = "webhooks";
@@ -15,7 +16,7 @@ export const WEBHOOKS = "webhooks";
 /** What a forge's id has to be, since it is the name of its tenant. */
 export const isForgeId = (id) => /^[a-z0-9][a-z0-9_-]{0,63}$/.test(id) && id !== SYSTEM_TENANT;
 
-/** The tenant that a forge is. `""` stands for no forge, which is where Molten's own automaton is. */
+/** The tenant that a forge is. `""` stands for no forge, which is where Quicksilver's own automaton is. */
 export const tenantOf = (forge) => forge || SYSTEM_TENANT;
 
 /** An app at the node, at the gateway's API, and where the gateway has its pages (`ui/`, `pages/<page>`) and sockets (`ws/...`). */
@@ -25,7 +26,7 @@ export const atGateway = (forge, app) => `/api/tenants/${tenantOf(forge)}/automa
 export const atForge = (forge) => `/api/tenants/${forge}`;
 export const atPages = (forge, app) => `/tenants/${tenantOf(forge)}/apps/${app}`;
 
-/** Molten's own automaton, at the node and at the gateway. */
+/** Quicksilver's own automaton, at the node and at the gateway. */
 export const OWN_AT_NODE = atNode("", SYSTEM);
 export const OWN_AT_GATEWAY = atGateway("", SYSTEM);
 

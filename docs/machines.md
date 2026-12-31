@@ -9,8 +9,8 @@ Three parts:
 | Part | What it is |
 | --- | --- |
 | The Machines app | [`apps/machines`](../apps/machines). A template like any other: an admin installs it under Manage. Its automaton is the queue and the log, its page is where people attach machines, run things, share them and answer the agent, and its widget puts what waits for a yes on the home screen |
-| The program | `molten machine`, a part of the `molten` binary, which Molten hands out for the systems it has it for. The same program is one file for Node.js 22 or newer with no packages, built from [`machine/molten-machine.mjs`](../machine/molten-machine.mjs), served at `/apps/molten/ui/molten-machine.mjs`. Somebody starts it on the machine. It dials out and never listens |
-| A key | The program is an agent of the kind `worker` with a key of whoever attached the machine, held to this one app and to the program's own moves. `molten.key.make` in the bridge gives it, after the shell has asked the person: as a code that the program trades for the key once, so the command holds no key |
+| The program | `quicksilver machine`, a part of the `quicksilver` binary, which Quicksilver hands out for the systems it has it for. The same program is one file for Node.js 22 or newer with no packages, built from [`machine/quicksilver-machine.mjs`](../machine/quicksilver-machine.mjs), served at `/apps/quicksilver/ui/quicksilver-machine.mjs`. Somebody starts it on the machine. It dials out and never listens |
+| A key | The program is an agent of the kind `worker` with a key of whoever attached the machine, held to this one app and to the program's own moves. `quicksilver.key.make` in the bridge gives it, after the shell has asked the person: as a code that the program trades for the key once, so the command holds no key |
 
 ## Attaching one
 
@@ -19,20 +19,20 @@ The machine needs `curl` and somebody who pastes a command into a terminal there
 1. Anybody but a viewer opens Machines, types a name under "Attach a machine" and says yes when the shell asks. The page shows one line, with a Copy button:
 
    ```
-   curl -fsSL <address>/apps/molten/ui/install.sh | sh -s -- machine join <address> <code>
+   curl -fsSL <address>/apps/quicksilver/ui/install.sh | sh -s -- machine join <address> <code>
    ```
 
-   It puts `molten` into `~/.local/bin`, from the Molten it joins if that has it for this kind of machine, and else
+   It puts `quicksilver` into `~/.local/bin`, from the Quicksilver it joins if that has it for this kind of machine, and else
    from the release of the same version (the newest, if it runs from a checkout), and joins. If neither has a binary,
-   the line keeps the program's file in `~/.config/molten-machine` and starts it with the Node.js that is there, 22 or
-   newer. That file does all of this page but drive agent programs. Wherever this page says `molten machine`, it is `node ~/.config/molten-machine/molten-machine.mjs` then. `<code>` is sixteen characters, a dot and the machine's id. It
+   the line keeps the program's file in `~/.config/quicksilver-machine` and starts it with the Node.js that is there, 22 or
+   newer. That file does all of this page but drive agent programs. Wherever this page says `quicksilver machine`, it is `node ~/.config/quicksilver-machine/quicksilver-machine.mjs` then. `<code>` is sixteen characters, a dot and the machine's id. It
    works once, within ten minutes: the program trades it for the key at `<address>/auth/redeem`. So the command
    is short and holds no key. Beside the key the program is told which forge it is for. The command leaves the screen once its program has started. If the code has run out,
    the command is lost, or the key runs out later, whoever attached the machine presses "New command" on its
    row: that makes a new key, takes the old one back and keeps the machine, whom it is shared with and its log.
 2. They run that on the machine. The key is kept in
-   `~/.config/molten-machine`, in a file only that user reads, so afterwards
-   `molten machine run` is enough, from any folder. The page shows that line
+   `~/.config/quicksilver-machine`, in a file only that user reads, so afterwards
+   `quicksilver machine run` is enough, from any folder. The page shows that line
    on a machine that is away, with the place the program itself says it is at.
 3. The machine shows up as "Wants in", with the machine's name, its system and the user the program runs as. Whoever
    attached it admits it. Nothing runs before that. The machine that the server itself runs on takes one yes more
@@ -59,13 +59,13 @@ A request that was waiting already when the switch is set still waits for its an
 
 ## The machine the server runs on
 
-A command there may be able to run the server's own `molten` command, or read its data, and so make whoever asked for it an owner of
+A command there may be able to run the server's own `quicksilver` command, or read its data, and so make whoever asked for it an owner of
 the server. So that machine takes a yes from an owner of the server before whoever attached it can admit it (`Host.allow`).
 Where the keeper is an owner, admitting it says both. Else its row tells the keeper that it waits, and an owner who is in that forge sees the machine
 there with "Allow", and can do nothing else with it. The yes is given once for a machine. One that was admitted before the server came to it waits for
 that yes from the next time its program joins.
 
-How it is found out: at each start the server writes marks of its machine into `/apps/molten/ui/machine.json`, and the program compares them
+How it is found out: at each start the server writes marks of its machine into `/apps/quicksilver/ui/machine.json`, and the program compares them
 with its own as it joins, and says what it found. A mark is a hash, with a salt that is new each time, of the id the system got
 when it was installed (`/etc/machine-id`, or a Mac's hardware UUID) and on Linux of the kernel's id for this start as well, which
 all containers on one machine share. So a server or a program in a container there is recognised too, which
@@ -85,16 +85,17 @@ It is checked in two places:
 - **The program** hears of the same list and looks at who asked and who said yes before it takes a job. An admin can change the
   forge's Machines app like any app of the forge, and this holds whatever the app lets through.
 
-Both have the list, and who asked, from Molten. So this keeps out other people of the forge, and not whoever runs the server, nor
+Both have the list, and who asked, from Quicksilver. So this keeps out other people of the forge, and not whoever runs the server, nor
 an admin who rewrites the Machines app to say that somebody else asked. To attach a machine is to trust them with it.
 
-To have a machine come back by itself after a restart, add `--service` to the `join` line, or run
-`molten machine service` later. That keeps `run` going as a service of that
-user: a systemd user unit on Linux (`~/.config/systemd/user/molten-machine.service`), a launchd agent on macOS
-(`~/Library/LaunchAgents/dev.molten.molten-machine.plist`, which writes to `~/.config/molten-machine/service.log`).
-On Linux a user's services run while that user is signed in unless `loginctl enable-linger <user>` is set, and
-the program says so. `service off` takes it away again. Windows has neither, and `run` is started there by
-whatever starts programs. A service whose machines were all removed waits for the next `join`.
+To have a machine come back by itself after a restart, add `--service` to the `join` line, or run `quicksilver machine
+service` later. That keeps `run` going as a service of that user: a systemd user unit on Linux
+(`~/.config/systemd/user/quicksilver-machine.service`), a launchd agent on macOS
+(`~/Library/LaunchAgents/software.quicksilver.machine.plist`, which writes to
+`~/.config/quicksilver-machine/service.log`). On Linux a user's services run while that user is signed in unless
+`loginctl enable-linger <user>` is set, and the program says so. `service off` takes it away again. Windows has neither,
+and `run` is started there by whatever starts programs. A service whose machines were all removed waits for the next
+`join`.
 
 The service names the Node it was set up with. Version managers and Homebrew keep each Node in a folder of its
 version, so once an upgrade has taken that one away, the service starts with the newest Node beside it, or else with
@@ -122,7 +123,7 @@ Removing a machine ends its program and takes its key back, if whoever removes i
 key is also under Settings, with "Take back".
 
 **When a key ends or is refused.** A key lasts thirty days, and `Host.key_ends` says when it ends. Ten days before,
-the program asks Molten for the next one (`POST /auth/renew`, with the key it has) and goes on with it, so a machine
+the program asks Quicksilver for the next one (`POST /auth/renew`, with the key it has) and goes on with it, so a machine
 that is on now and then never needs a new command. If none has come, the machine's row says from seven days before that
 its key ends, the program says so once a day, and "New command" is on the row while the machine is still live. A program whose key is refused stops and says that it
 needs "New command". It forgets nothing: what it was joined with stays kept, `list` says what it needs, `run` tries it
@@ -138,7 +139,7 @@ starts and what a path is read from: the user's home where none is said. It limi
 So start the program as a user, or in a container or a virtual machine, that has only what you would hand to
 whom you share it with, and to your agents once you say yes.
 
-What the program says of itself (name, system, user) is its own word. Molten does not check it.
+What the program says of itself (name, system, user) is its own word. Quicksilver does not check it.
 
 ## Agent programs as models
 
@@ -147,13 +148,13 @@ A machine says which agent programs it has (`Host.programs`: Claude Code, Codex 
 under Settings, "Agent program on a machine". That connection names the machine and the program and holds no key.
 
 Each time it is to answer, the runner opens a `Session` on the machine and talks with its program over that record's live channel.
-The machine starts the agent program with the sign-in that it has there and its own tools switched off as far as Molten
-knows how ([`runner/harness/README.md`](../runner/harness/README.md)). What the agent program asks of Molten's tools goes back over the
+The machine starts the agent program with the sign-in that it has there and its own tools switched off as far as Quicksilver
+knows how ([`runner/harness/README.md`](../runner/harness/README.md)). What the agent program asks of Quicksilver's tools goes back over the
 channel and is asked by the runner, so the machine gets neither the run's rights nor its address. Nothing of a session but its record is kept.
 
 A session is opened only where the connection's owner may use the machine, and the program on the machine looks at that once more. The
 owner may lend the connection to the forge like any other. A machine that is away, or that goes silent for a minute, ends the run with those words,
-and the chat offers the person's other models. Molten never goes to another by itself.
+and the chat offers the person's other models. Quicksilver never goes to another by itself.
 
 ## What is seen while it runs
 
@@ -239,10 +240,9 @@ out:
   `Away` four seconds later is at nothing any more, and the page says so for each job still called running on it
   (`Host.orphan`, which the job checks came from its own machine): the job fails with "The machine went quiet while this ran."
 - The first thing asked of it lies `Queued`. A page that sees a job lie for ten seconds shows the machine as "Not
-  answering", and the page of somebody who may use it says so on the record with `doubt`: the machine is `Away` for every
-  screen and the home widget. A program that is there after all sees that, says it is there, and is `Live` again
-  in the same second, and takes the job up. One that is not has its running jobs failed four seconds later, as
-  above.
+  answering", and the page of somebody who may use it says so on the record with `doubt`: the machine is `Away` for
+  every screen and the home widget. A program that is there after all sees that, says it is there, and is `Live` again
+  in the same second, and takes the job up. One that is not has its running jobs failed four seconds later, as above.
 - If nothing is asked of it, the timer `patience` runs out a little over four minutes after its last word, and
   `lapse` makes it `Away`. The page does not wait for that: after two and a half minutes of silence it shows "Not
   answering", offers nothing to run on it, and gives no yes for what an agent asks of it.
@@ -305,7 +305,7 @@ An agent from outside is told nothing: it reads the job.
 
 - **A machine that is off for the last ten days of its key** comes back with none, and whoever attached it presses "New
   command".
-- **A code is the gateway's to remember**, in memory: one that was not used before Molten was started again is
+- **A code is the gateway's to remember**, in memory: one that was not used before Quicksilver was started again is
   gone, and "New command" makes another.
 - **An agent's name is what its person called it.** "Ada's agent Claude Code" says which of Ada's keys asked, not
   which program holds that key. Two keys of one name read the same on the page, and

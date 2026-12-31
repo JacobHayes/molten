@@ -1,4 +1,4 @@
-//! The Molten client: a frame around the screens that Molten servers serve themselves. See `docs/client.md`.
+//! The Quicksilver client: a frame around the screens that Quicksilver servers serve themselves. See `docs/client.md`.
 #[cfg(target_os = "android")]
 mod android;
 mod cookies;
@@ -108,7 +108,7 @@ impl Client {
 /// Go to a server that is at `origin`: ask who is there, and show its shell if it is who it was or nobody knows it.
 async fn reach(app: &AppHandle, origin: Url, called: Option<String>, how: How) -> Result<(), String> {
     match look(&origin, None, called).await? {
-        Look::Molten(found) => settle(app, found, None, how).await,
+        Look::Quicksilver(found) => settle(app, found, None, how).await,
         Look::Door => {
             let known = app.state::<Client>().book.lock().unwrap().servers.iter().find(|s| s.origin == origin.origin().ascii_serialization()).cloned();
             frame::show_server(app, &known.unwrap_or_else(|| servers::unseen(&origin)), How { door: true, ..how })
@@ -172,7 +172,7 @@ async fn arrived(app: AppHandle, label: String) {
     let done = match look(&origin, Some(cookies), None).await {
         // It was the door that showed itself at the shell's address.
         Ok(Look::Door) => return,
-        Ok(Look::Molten(found)) => {
+        Ok(Look::Quicksilver(found)) => {
             // It may have come twice meanwhile.
             let mut was_door = false;
             client.change_shown(&label, |shown| was_door = std::mem::take(&mut shown.door));
@@ -265,15 +265,15 @@ fn is_ours(app: &AppHandle, url: &Url) -> bool {
 async fn come_by(app: AppHandle, url: Url) {
     let client = app.state::<Client>();
     let done = match (url.scheme(), url.host_str()) {
-        ("molten", Some("in")) => {
+        ("qs", Some("in")) => {
             let asked = client.handover.lock().unwrap().take_if(|asked| asked.is_for(&url));
             let Some((server, hash)) = asked.and_then(|asked| Some((asked.server.clone(), asked.open(&url)?))) else {
                 return tell(&app, "That sign-in is not one the app asked for, or it took too long. Ask the browser once more.".into());
             };
             visit(&app, &server, How { hash: Some(hash), ..How::default() }).await
         }
-        ("molten", Some("open")) | ("https" | "http", _) => {
-            let typed = if url.scheme() == "molten" { handover::part(&url, "u").unwrap_or_default() } else { url.into() };
+        ("qs", Some("open")) | ("https" | "http", _) => {
+            let typed = if url.scheme() == "qs" { handover::part(&url, "u").unwrap_or_default() } else { url.into() };
             match servers::address(&typed) {
                 Ok(to) => {
                     let known = known_at(&app, &to);
@@ -348,7 +348,7 @@ fn changed(app: &AppHandle) {
         eprintln!("cannot draw the menu: {error}");
     }
     if let Some(window) = app.get_webview_window(frame::MAIN) {
-        let _ = window.eval("dispatchEvent(new Event('molten-changed'))");
+        let _ = window.eval("dispatchEvent(new Event('quicksilver-changed'))");
     }
 }
 

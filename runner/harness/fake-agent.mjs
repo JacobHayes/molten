@@ -40,10 +40,10 @@ async function prompt(params) {
   if (how.chatty) update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Looking." } });
   const report = { prompt: said, blocks: params.prompt, system: session.systemPrompt ?? null, cwd: session.cwd, cwdFiles: readdirSync(session.cwd), model: session.model ?? "small", transport: session.mcpServers[0]?.type ?? "stdio" };
 
-  update({ sessionUpdate: "tool_call", toolCallId: "t1", title: "molten: leave_note", kind: "other", status: "pending", rawInput: { note: "hi" } });
+  update({ sessionUpdate: "tool_call", toolCallId: "t1", title: "quicksilver: leave_note", kind: "other", status: "pending", rawInput: { note: "hi" } });
   const mine = await ask("session/request_permission", { sessionId: "s1", toolCall: { toolCallId: "t1" }, options: [{ optionId: "yes", name: "Allow", kind: "allow_once" }, { optionId: "no", name: "Reject", kind: "reject_once" }] });
-  report.moltenTool = mine.result?.outcome?.optionId;
-  if (report.moltenTool === "yes") {
+  report.quicksilverTool = mine.result?.outcome?.optionId;
+  if (report.quicksilverTool === "yes") {
     const result = await callTool(session.mcpServers[0], how.calls ?? "leave_note", how.calls ? {} : { note: "hi" });
     report.receipt = result.content[0].text;
     update({ sessionUpdate: "tool_call_update", toolCallId: "t1", status: "completed", rawOutput: result });

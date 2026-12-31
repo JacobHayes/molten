@@ -1,9 +1,9 @@
 // What the end-to-end scripts share: a stack of their own with the stand-in
 // for the model, apps put on it from outside, and the few things a person does on every screen.
 //
-// A new forge gets the Agent app (`apps/agent`) in its chat slot from the steward, so that is what is written to through
-// here. It is driven only by what its page promises anyone: the label of its box, its Send button, `data-run` and
-// `data-status` on a run, `data-outcome` on a step, and `role="status"` on what it says when no provider is
+// A new forge gets the Agent app (`apps/agent`) in its chat slot from the steward, so that is what is written to
+// through here. It is driven only by what its page promises anyone: the label of its box, its Send button, `data-run`
+// and `data-status` on a run, `data-outcome` on a step, and `role="status"` on what it says when no provider is
 // connected. What else that app does is checked by its own `apps/agent/e2e.mjs`.
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
@@ -34,13 +34,13 @@ const listening = (port) => new Promise((done) => {
 /**
  * A stack on `port` and the three after it, with the stand-in for the model, and a browser. Says so if something
  * listens there already, since the stack would otherwise start half and fail somewhere less clear. `templates`
- * are folders that the catalog offers besides the apps that come with Molten, each as `apps/<name>` is, and
+ * are folders that the catalog offers besides the apps that come with Quicksilver, each as `apps/<name>` is, and
  * `harness` is another stand-in for the model than `stub-harness.mjs`. `reaches` are addresses that this stack lists as ones
  * its apps and model connections may reach, for a stand-in on this machine.
  */
 export async function start(port, { templates = [], harness = join(here, "stub-harness.mjs"), reaches = [] } = {}) {
   for (let p = port; p < port + 4; p++) if (await listening(p)) throw new Error(`something listens on 127.0.0.1:${p} already, and this needs ${port} to ${port + 3}`);
-  const dir = mkdtempSync(join(tmpdir(), "molten-e2e-"));
+  const dir = mkdtempSync(join(tmpdir(), "quicksilver-e2e-"));
   let stack, browser;
   const people = []; // every page that was opened, with a name to tell them apart by
   const stop = async () => {
@@ -49,7 +49,7 @@ export async function start(port, { templates = [], harness = join(here, "stub-h
     rmSync(dir, { recursive: true, force: true });
   };
   try {
-    // The steward offers every folder of one folder, so the apps that come with Molten and the extra ones are
+    // The steward offers every folder of one folder, so the apps that come with Quicksilver and the extra ones are
     // put side by side in one of this stack's own.
     const offered = join(dir, "templates");
     cpSync(join(root, "apps"), offered, { recursive: true });
@@ -120,8 +120,8 @@ export async function start(port, { templates = [], harness = join(here, "stub-h
       }
       return app;
     },
-    /** A move on one of Molten's own records as the steward, which is who lists templates and reports installs. */
-    asSteward: async (record, id, move, input) => fine(await node(stack.token({ subject: "molten-steward", roles: ["steward"] }), "POST", `${OWN_AT_NODE}/${record}('${id}')/App.${move}`, input), `the steward's ${move} was refused`),
+    /** A move on one of Quicksilver's own records as the steward, which is who lists templates and reports installs. */
+    asSteward: async (record, id, move, input) => fine(await node(stack.token({ subject: "quicksilver-steward", roles: ["steward"] }), "POST", `${OWN_AT_NODE}/${record}('${id}')/App.${move}`, input), `the steward's ${move} was refused`),
     /** A browser of somebody's own. Anything a page throws fails whatever is waited for next. */
     async person(options = {}) {
       const context = await browser.newContext({ viewport: { width: 1180, height: 820 }, ...options });
@@ -215,7 +215,7 @@ export const steps = (run, outcome) => run.locator(`[data-outcome="${outcome}"]`
  * Have a person give an agent of their own a key, under Settings. Answers with a way to make one tool call as that
  * agent, from outside: `(tool, args) => { status, ok, text }`.
  *
- * This is the one place that knows how an agent from outside reaches Molten. It reads the address and the
+ * This is the one place that knows how an agent from outside reaches Quicksilver. It reads the address and the
  * credential from what the screen hands the person to paste into an MCP client, and posts to it.
  */
 export async function outsideAgent(page, name) {
@@ -230,7 +230,7 @@ async function handed(page, act) {
   const was = (await snippet.count()) > 0 ? await snippet.inputValue() : "";
   await act();
   for (let i = 0; i < 150 && ((await snippet.count()) === 0 || (await snippet.inputValue()) === was); i++) await new Promise((r) => setTimeout(r, 100));
-  const { url, headers } = JSON.parse(await snippet.inputValue()).mcpServers.molten;
+  const { url, headers } = JSON.parse(await snippet.inputValue()).mcpServers.quicksilver;
   let calls = 0;
   const call = async (tool, args) => {
     const answer = await fetch(url, { method: "POST", headers: { ...headers, "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: ++calls, method: "tools/call", params: { name: tool, arguments: args } }) });
@@ -352,7 +352,7 @@ export async function wears(what, where, theme, scheme) {
   assert.equal(await read(), want, what);
 }
 
-/** Read one of Molten's own records with the sign-in of a page's browser, or make a move on it with `input`. */
+/** Read one of Quicksilver's own records with the sign-in of a page's browser, or make a move on it with `input`. */
 export const own = (page, path, input) => page.evaluate(async ([url, input]) => {
   const { token } = await (await fetch("/auth/session", { method: "POST" })).json();
   const answer = await fetch(url, { method: input ? "POST" : "GET", headers: { Authorization: `Bearer ${token}`, ...(input ? { "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() } : {}) }, body: input && JSON.stringify(input) });

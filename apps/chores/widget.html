@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>Chores to do</title>
-<link rel="stylesheet" href="/apps/molten/ui/page.css">
+<link rel="stylesheet" href="/apps/quicksilver/ui/page.css">
 <style>
   body { background: transparent; padding: var(--space-2) var(--space-3) var(--space-3); }
   .rows { margin-top: var(--space-1); }
@@ -23,12 +23,12 @@
 <p><span class="stat" id="count">–</span> <span class="quiet" id="unit"></span></p>
 <ul class="rows" id="open"></ul>
 <p class="quiet" id="more" hidden></p>
-<script src="/apps/molten/ui/bridge.js"></script>
+<script src="/apps/quicksilver/ui/bridge.js"></script>
 <script>
 (async () => {
   const $ = (id) => document.getElementById(id);
-  const me = await molten.ready;
-  const [tick] = await molten.can([{ record: "Chore", move: "finish" }]);
+  const me = await quicksilver.ready;
+  const [tick] = await quicksilver.can([{ record: "Chore", move: "finish" }]);
   const mayTick = tick.allowed || tick.code !== "not_allowed";
   const DAY = 86_400_000;
   const daysTo = (ms) => Math.round((new Date(ms).setHours(12, 0, 0, 0) - new Date().setHours(12, 0, 0, 0)) / DAY);
@@ -54,7 +54,7 @@
       button.setAttribute("aria-label", `Finish ${row.fields.title}`);
       // A chore that comes back is not done for good: it moves on to its next day, which the node works out.
       const comes = (row.fields.every ?? 0) > 0;
-      button.onclick = () => molten.move("Chore", row.id, "finish", {}, { optimistic: (f) => (comes ? { ...f, due: (f.due ?? Date.now()) + f.every * DAY, turn: f.turn + 1 } : { ...f, status: "Done", done_by: me.viewer.id }) }).catch(() => {});
+      button.onclick = () => quicksilver.move("Chore", row.id, "finish", {}, { optimistic: (f) => (comes ? { ...f, due: (f.due ?? Date.now()) + f.every * DAY, turn: f.turn + 1 } : { ...f, status: "Done", done_by: me.viewer.id }) }).catch(() => {});
       li.append(button, Object.assign(document.createElement("span"), { className: "title", textContent: row.fields.title }));
       const whose = turnOf(row.fields);
       if (whose === me.viewer.id) li.dataset.mine = "";
@@ -68,9 +68,9 @@
     }));
     $("more").hidden = open.length <= 4;
     $("more").textContent = `and ${open.length - 4} more`;
-    molten.resize(document.body.offsetHeight);
+    quicksilver.resize(document.body.offsetHeight);
   };
-  molten.watch("Chore", (now) => { rows = now; draw(); });
+  quicksilver.watch("Chore", (now) => { rows = now; draw(); });
   // "Tomorrow" becomes "Today" without anything being changed.
   setInterval(draw, 3_600_000);
 })();

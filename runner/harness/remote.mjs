@@ -1,14 +1,14 @@
 // An agent program that runs on somebody's machine, driven from here: both ends of what the runner and the machine say
 // to each other over a live channel (`system/channel.mjs`). The machine starts the program with the sign-in that it has
-// there and drives it as `createBackend` does (`drive`), and whatever the program asks of Molten's tools comes back here
-// and is asked from here (`runThere`), so the machine holds neither the run's rights nor its address.
+// there and drives it as `createBackend` does (`drive`), and whatever the program asks of Quicksilver's tools comes
+// back here and is asked from here (`runThere`), so the machine holds neither the run's rights nor its address.
 //
 //   to the machine   { turn: { settings, system, prompt, files, history, model } }   { check: { settings } }
 //                    { cancel: true }   { answer: { id, status, body } }
 //   from it          { event }   { ask: { id, message } }   { result }
 //
-// Everything that a connection has besides the machine and the program's name is `settings`. A turn that is answered from
-// here says how it went in the same words whatever it was that answered (`index.mjs`).
+// Everything that a connection has besides the machine and the program's name is `settings`. A turn that is answered
+// from here says how it went in the same words whatever it was that answered (`index.mjs`).
 import { randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import { checkConnection, createBackend } from "./index.mjs";
@@ -89,7 +89,7 @@ export function drive(id, send) {
   const stopping = new AbortController();
   const waiting = new Map(); // the number of a question about the tools -> whoever waits for its answer
   let next = 0;
-  /** Where the program finds Molten's tools: an address on this machine that passes each question to the other end. */
+  /** Where the program finds Quicksilver's tools: an address on this machine that passes each question to the other end. */
   async function tools() {
     const secret = randomBytes(24).toString("hex");
     const server = createServer(async (request, response) => {

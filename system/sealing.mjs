@@ -1,5 +1,5 @@
 // Sealing: how a secret goes from whoever types it to the one program that may have it, past everything that carries or
-// keeps it. A browser seals, the holder of the key opens, and every part of Molten uses this one scheme: the keys of model
+// keeps it. A browser seals, the holder of the key opens, and every part of Quicksilver uses this one scheme: the keys of model
 // connections (the runner opens them), the keys of apps (the node does, `pkg/sealing` in the kernel), and what signs the
 // app on a phone in (`client/src/handover.rs`).
 //

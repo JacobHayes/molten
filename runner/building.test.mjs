@@ -84,8 +84,8 @@ impl Slip {
 const put = (from, to) => (source) => { assert.ok(source.includes(from), from); return source.replace(from, to); };
 
 before(async () => {
-  dir = mkdtempSync(join(tmpdir(), "molten-building-"));
-  stack = await startStack({ dataDir: dir, port: Number(process.env.MOLTEN_TEST_PORT ?? 18034), harness: resolve(import.meta.dirname, "scripted-harness.mjs") });
+  dir = mkdtempSync(join(tmpdir(), "quicksilver-building-"));
+  stack = await startStack({ dataDir: dir, port: Number(process.env.QUICKSILVER_TEST_PORT ?? 18034), harness: resolve(import.meta.dirname, "scripted-harness.mjs") });
   ada = stack.token({ subject: "p-ada", ttl: 3600 });
   await move("Install", "main", "claim", { setup_code: new URL(stack.ownerLink).hash.split("=")[1] });
   assert.equal((await move("Forge", "home", "found", { title: "Home", name: "Ada" })).http, 200);

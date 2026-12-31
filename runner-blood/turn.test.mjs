@@ -81,13 +81,13 @@ test("stopping an answer hangs up on the provider, one that breaks off is a fail
 });
 
 for (const http of [true, false]) {
-  test(`an agent program that takes tools over ${http ? "HTTP" : "stdio"} uses Molten's tools and no others`, async () => {
+  test(`an agent program that takes tools over ${http ? "HTTP" : "stdio"} uses Quicksilver's tools and no others`, async () => {
     const mcp = await fakeMcp({ receipt: "receipt-1" });
     try {
       const { events, stop } = await ask(acp({ http, systemPrompt: "override" }), { system: "Be brief.", prompt: "hello", mcpUrl: mcp.url });
       assert.equal(stop.stopReason, "end_turn", stop.error);
       const report = JSON.parse(text(events));
-      assert.deepEqual([report.transport, report.moltenTool, report.receipt, report.ownTool, report.readFile, report.terminal], [http ? "http" : "stdio", "yes", "receipt-1", "no", "refused", "refused"]);
+      assert.deepEqual([report.transport, report.quicksilverTool, report.receipt, report.ownTool, report.readFile, report.terminal], [http ? "http" : "stdio", "yes", "receipt-1", "no", "refused", "refused"]);
       assert.deepEqual([report.system, report.cwdFiles, stop.inputTokens], [{ mode: "override", content: [{ type: "text", text: "Be brief." }] }, [], 7]);
       assert.ok(events.some((e) => e.type === "tool_call_update" && e.id === "t1" && e.status === "completed"));
     } finally { await mcp.close(); }

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>My tasks</title>
-<link rel="stylesheet" href="/apps/molten/ui/page.css">
+<link rel="stylesheet" href="/apps/quicksilver/ui/page.css">
 <style>
   body { background: transparent; padding: var(--space-2) var(--space-3) var(--space-3); }
   .rows { margin-top: var(--space-1); }
@@ -22,12 +22,12 @@
 <p><span class="stat" id="count">–</span> <span class="quiet" id="unit"></span></p>
 <ul class="rows" id="mine"></ul>
 <p class="quiet" id="more" hidden></p>
-<script src="/apps/molten/ui/bridge.js"></script>
+<script src="/apps/quicksilver/ui/bridge.js"></script>
 <script>
 (async () => {
   const $ = (id) => document.getElementById(id);
-  const me = await molten.ready;
-  const [finish] = await molten.can([{ record: "Task", move: "finish" }]);
+  const me = await quicksilver.ready;
+  const [finish] = await quicksilver.can([{ record: "Task", move: "finish" }]);
   const mayFinish = finish.allowed || finish.code !== "not_allowed";
 
   const DAY = 86_400_000;
@@ -53,7 +53,7 @@
       if (row.pending) li.dataset.pending = "";
       const tick = Object.assign(document.createElement("button"), { className: "tick", disabled: !mayFinish });
       tick.setAttribute("aria-label", `Finish ${row.fields.title}`);
-      tick.onclick = () => molten.move("Task", row.id, "finish", {}, { optimistic: (f) => ({ ...f, status: "Done" }) }).catch(() => {});
+      tick.onclick = () => quicksilver.move("Task", row.id, "finish", {}, { optimistic: (f) => ({ ...f, status: "Done" }) }).catch(() => {});
       li.append(tick, Object.assign(document.createElement("span"), { className: "title", textContent: row.fields.title }));
       if (row.fields.due) {
         li.dataset.due = "";
@@ -68,9 +68,9 @@
     const rest = [mine.length > 4 && `and ${mine.length - 4} more of yours`, others > 0 && `${others} more on the board`].filter(Boolean);
     $("more").hidden = rest.length === 0;
     $("more").textContent = rest.join(" · ");
-    molten.resize(document.body.offsetHeight);
+    quicksilver.resize(document.body.offsetHeight);
   };
-  molten.watch("Task", (now) => { rows = now; draw(); });
+  quicksilver.watch("Task", (now) => { rows = now; draw(); });
   // "Tomorrow" becomes "Today" without anything being changed.
   setInterval(draw, 3_600_000);
 })();

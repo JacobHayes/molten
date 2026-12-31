@@ -18,7 +18,7 @@ const VALUES = {
   api: { "openai-completions": "As OpenAI does (chat completions)", "openai-responses": "As OpenAI does (responses)", "anthropic-messages": "As Anthropic does (messages)" },
   decide: { "": "Automatic", openrouter: "A decision model, which says how sure it is", chat: "This chat model, which does not" },
 };
-/** Who answers questions from apps, by name. One that did not come with Molten was added by whoever runs this server. */
+/** Who answers questions from apps, by name. One that did not come with Quicksilver was added by whoever runs this server. */
 const decider = (v) => VALUES.decide[v] ?? `${v} (added on this server)`;
 
 /**
@@ -91,7 +91,7 @@ const PLAN = "openai-chatgpt";
 const isPlan = (c) => read(c.fields.settings, {}).auth === PLAN;
 /** One that its owner has never been signed in to yet: it is still being made, and pays for nothing. */
 const isDraft = (c) => (c.fields.signing ?? "settled") !== "settled" && !c.fields.checked;
-/** A link out of Molten, in a tab of its own. An address that is none is only shown. */
+/** A link out of Quicksilver, in a tab of its own. An address that is none is only shown. */
 const wayOut = (h, href, props, ...kids) => (/^https?:\/\//.test(href) ? h("a", { ...props, href, target: "_blank", rel: "noopener noreferrer" }, kids) : h("span", null, kids));
 
 /** The form for a model reached over the network with a key of the person's own. */
@@ -142,8 +142,8 @@ function byKey(ui, forge, kind, service) {
 
 /**
  * The steps of signing in at OpenAI. It sends the browser back to 127.0.0.1, which is the machine that this browser
- * runs on. Where that is Molten's own, the runner hears it there. Anywhere else a page that does not open is what the
- * person sees, and its address is what they bring back here.
+ * runs on. Where that is Quicksilver's own, the runner hears it there. Anywhere else a page that does not open is what
+ * the person sees, and its address is what they bring back here.
  */
 function signInSteps(ui, c) {
   const { h, form, attempt, sys, state } = ui;
@@ -164,7 +164,7 @@ function signInSteps(ui, c) {
   }, h("label", null, "The address it ended at", h("input", { name: "address", required: true, maxlength: 6000, autocapitalize: "none", autocomplete: "off", spellcheck: "false", inputmode: "url", placeholder: "127.0.0.1:…/auth/callback?code=…" })),
   h("button", { class: "primary" }, "Finish"));
   return shell(h("ol", { class: "steps" },
-    h("li", null, h("p", null, "Sign in at OpenAI and allow Molten to use your plan."), wayOut(h, says, { class: "button", "data-sign-in-at": true }, "Open OpenAI\u00a0↗")),
+    h("li", null, h("p", null, "Sign in at OpenAI and allow Quicksilver to use your plan."), wayOut(h, says, { class: "button", "data-sign-in-at": true }, "Open OpenAI\u00a0↗")),
     here ? h("li", null, h("p", null, "Come back here. It finishes by itself."), h("details", { class: "more" }, h("summary", null, "Did it end on a page that does not open?"), paste))
       : h("li", null, h("p", null, "You end on a page that ", h("strong", null, "does not open"), ". That is right. Copy its whole address from the browser's address line and paste it here."), paste)),
   drop());
@@ -218,9 +218,9 @@ function byProgram(ui, forge, kind) {
   const picked = state.shown.program === "other" ? { id: "other", title: "" } : programs.find((p) => p.id === state.shown.program) ?? null;
   return [
     rows.length > 1 && [h("p", { class: "hint" }, "On which machine?"), chips("Machine", rows.map((r) => ({ id: r.id, title: r.fields.title, data: { "data-machine": r.id } })), at?.id, (id) => { state.shown.machine = id; delete state.shown.program; })],
-    at && !at.fields.programs && h("p", { class: "note", role: "status", "data-machines": "old" }, `${at.fields.title} runs a Molten program that cannot drive others. It takes the “molten” binary: “New command” on its row in Machines gives it that.`),
+    at && !at.fields.programs && h("p", { class: "note", role: "status", "data-machines": "old" }, `${at.fields.title} runs a Quicksilver program that cannot drive others. It takes the “quicksilver” binary: “New command” on its row in Machines gives it that.`),
     at?.fields.programs && [
-      h("p", { class: "hint" }, programs.length > 0 ? `Found on ${at.fields.title}:` : `No agent program that Molten knows was found on ${at.fields.title}. One that is installed there shows up here within a minute.`),
+      h("p", { class: "hint" }, programs.length > 0 ? `Found on ${at.fields.title}:` : `No agent program that Quicksilver knows was found on ${at.fields.title}. One that is installed there shows up here within a minute.`),
       chips("Agent program", [...programs, { id: "other", title: "Another…" }].map((p) => ({ id: p.id, title: p.title, data: { "data-program": p.id } })), picked?.id, (id) => { state.shown.program = id; }),
     ],
     at?.fields.programs && picked && form(async (said) => {
@@ -253,7 +253,7 @@ function ways(ui, forge, kinds, service) {
     plan && { id: "plan", title: "ChatGPT subscription", says: "Your ChatGPT plan pays. The model runs at OpenAI.", body: () => byPlan(ui, forge) },
     onMachine && { id: "program", title: "Agent program on a machine", says: "Claude Code, Codex and others, on a machine that you attached. The account it is signed in with there pays, and it runs on that machine.", body: () => byProgram(ui, forge, onMachine) },
   ].filter(Boolean);
-  if (all.length === 0) return h("p", { class: "quiet" }, "This Molten offers no way to connect a model.");
+  if (all.length === 0) return h("p", { class: "quiet" }, "This Quicksilver offers no way to connect a model.");
   // A sign-in that waits for the person is what they came back for.
   const waits = plan && liveIn(state, forge).some((c) => c.fields.owner === ui.me() && isPlan(c) && isDraft(c));
   const open = state.shown.way ?? (waits ? "plan" : "");
@@ -391,7 +391,7 @@ export function models(ui, forge) {
 
       h("section", { "data-models": "add", "data-keep": "models-add" }, h("h3", null, "Connect a model"),
         running ? ways(ui, forge, kinds, service)
-          : h("p", { class: "note", "data-runner": "down" }, "The part of Molten that talks to models is not running. You can connect one here as soon as it is.")),
+          : h("p", { class: "note", "data-runner": "down" }, "The part of Quicksilver that talks to models is not running. You can connect one here as soon as it is.")),
 
       h("section", { "data-models": "shared", "data-keep": "models-shared" }, h("h3", null, "Shared with this forge"),
         h("p", { "data-shared": shared?.id ?? "" }, shared ? [h("strong", null, shared.fields.title), `, ${from(shared)}.`] : "Nothing is shared here."),

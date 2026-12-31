@@ -3,8 +3,8 @@
 //
 //   node e2e/search.mjs
 //
-// MOLTEN_E2E_PORT is the first of four ports. Pictures go to MOLTEN_SHOTS if it is set. How long a search takes is for
-// `search-speed.mjs` to say.
+// QUICKSILVER_E2E_PORT is the first of four ports. Pictures go to QUICKSILVER_SHOTS if it is set. How long a search
+// takes is for `search-speed.mjs` to say.
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -12,8 +12,8 @@ import { atForge, atGateway } from "../system/address.mjs";
 import { cases } from "./cases.mjs";
 import { forgeIn, installs, inView, invite, open, outsideAgent, start } from "./lib.mjs";
 
-const port = Number(process.env.MOLTEN_E2E_PORT ?? 18050);
-const shots = process.env.MOLTEN_SHOTS;
+const port = Number(process.env.QUICKSILVER_E2E_PORT ?? 18050);
+const shots = process.env.QUICKSILVER_SHOTS;
 if (shots) mkdirSync(shots, { recursive: true });
 const shot = (page, name) => (shots ? page.screenshot({ path: join(shots, `search-${name}.png`) }) : null);
 
@@ -55,8 +55,8 @@ impl Page {
     }
 }
 `;
-const DIARY_PAGE = `<!doctype html><title>Diary</title><script src="/apps/molten/ui/bridge.js"></script><ul id="all"></ul>
-<script>const point = molten.pointAt(); molten.watch("Page", (rows) => { all.replaceChildren(...rows.map((r) => { const li = document.createElement("li"); li.dataset.id = r.id; li.textContent = r.fields.title; return li; })); point(); });</script>`;
+const DIARY_PAGE = `<!doctype html><title>Diary</title><script src="/apps/quicksilver/ui/bridge.js"></script><ul id="all"></ul>
+<script>const point = quicksilver.pointAt(); quicksilver.watch("Page", (rows) => { all.replaceChildren(...rows.map((r) => { const li = document.createElement("li"); li.dataset.id = r.id; li.textContent = r.fields.title; return li; })); point(); });</script>`;
 
 const up = await start(port);
 const { stack, person } = up;
@@ -143,7 +143,7 @@ try {
     await make(ada, other, "notes", "Note", "lisbon", "write", { title: "Lisbon harbour", body: "Far away." });
 
     // ---- By the keys
-    await ada.goto(`${stack.url.gateway}/apps/molten/ui/#/f/${forge}`);
+    await ada.goto(`${stack.url.gateway}/apps/quicksilver/ui/#/f/${forge}`);
     await ada.locator('[data-app="notes"]').first().waitFor();
     await finds(ada, "harbour");
     all = await idsIn(found(ada));
@@ -215,7 +215,7 @@ try {
     await list(ada).locator('[data-type="tasks/Task"]').click();
     await ada.waitForURL((url) => url.hash === `#/f/${forge}/tasks`);
     await stage(ada).getByText("Book the harbour berth").first().waitFor();
-    await ada.goto(`${stack.url.gateway}/apps/molten/ui/#/f/${forge}`);
+    await ada.goto(`${stack.url.gateway}/apps/quicksilver/ui/#/f/${forge}`);
     await ada.locator('[data-app="notes"]').first().waitFor();
 
     // Something to do, from the same list.

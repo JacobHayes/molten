@@ -13,15 +13,15 @@ import { callbackOf, followSignIns } from "./signins.mjs";
 
 let stack, dir, provider;
 const code = () => randomBytes(12).toString("hex");
-const port = Number(process.env.MOLTEN_TEST_PORT ?? 18034);
-const back = Number(process.env.MOLTEN_TEST_SERVICE_PORT ?? 18038);
+const port = Number(process.env.QUICKSILVER_TEST_PORT ?? 18034);
+const back = Number(process.env.QUICKSILVER_TEST_SERVICE_PORT ?? 18038);
 
 before(async () => {
-  dir = mkdtempSync(join(tmpdir(), "molten-signins-"));
+  dir = mkdtempSync(join(tmpdir(), "quicksilver-signins-"));
   // Tokens that are due for renewal as soon as they are given.
   provider = await fakeOpenAI({ lasts: 300 });
-  process.env.MOLTEN_OPENAI_AT = provider.url;
-  process.env.MOLTEN_SIGN_IN_PORT = String(back);
+  process.env.QUICKSILVER_OPENAI_AT = provider.url;
+  process.env.QUICKSILVER_SIGN_IN_PORT = String(back);
   writeFileSync(join(dir, "outbound-allow"), `${new URL(provider.url).host}\n`);
   stack = await startStack({ dataDir: dir, port });
   await ask(owner(), "POST", "Forge('home')/App.found", { title: "Home", name: "Ada" });
@@ -129,7 +129,7 @@ test("a renewal that the vault does not take is not lost, and a node that is awa
     within: () => async (url, { body, ...rest }) => { if (!answers) throw new Error("the node is away"); return fetch(url, { ...rest, body: body.replace(/\{\{(\w+)\}\}/g, (_, name) => vault.get(name)) }); },
     put: async (handle, secret) => { if (!takes) throw new Error("the vault takes nothing"); vault.set(handle, secret); },
   };
-  const { ready } = followSignIns({ molten: async () => ({}), keys, openai: { endpoints: openai.endpoints, baseUrl: openai.url }, signal: new AbortController().signal, log: () => {} });
+  const { ready } = followSignIns({ quicksilver: async () => ({}), keys, openai: { endpoints: openai.endpoints, baseUrl: openai.url }, signal: new AbortController().signal, log: () => {} });
   const row = { id: "c9", fields: { forge: "home", account: JSON.stringify({ clientId: "oaiapp_1", email: "p@example.com", expiresAt: 0, scopes: [] }) } };
   try {
     await assert.rejects(ready(row, {}), (error) => !/ended/.test(error.message));

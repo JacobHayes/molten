@@ -1,20 +1,20 @@
 // Signing in at OpenAI, for a connection that is paid for with a person's ChatGPT plan, and keeping it signed in.
 //
-// The steps go over the connection's record (`Connection` in system/molten.blood), since that is all a browser and
+// The steps go over the connection's record (`Connection` in system/quicksilver.blood), since that is all a browser and
 // the runner have between them:
 //
 //   its owner asks         add_signing_in, or sign_in later: the runner begins, and keeps what proves later that the answer is to this
 //   the runner answers     sign_in_at      with the address at OpenAI, which the owner opens in their browser
 //   OpenAI sends the browser back to 127.0.0.1, which is the browser's own machine:
-//     where Molten runs on it too, the runner listens there and is done;
+//     where Quicksilver runs on it too, the runner listens there and is done;
 //     anywhere else nothing answers, and the owner hands on the address that the browser was sent to: came_back
 //   the runner ends it     signed_in       with whose account it is, or `not_signed_in` with why
 //
 // The address that comes back is of no use to anybody else: OpenAI gives nothing for it without the verifier, which
 // never leaves this process. A runner that was started anew has none of its own, so it begins again.
 //
-// What is secret about a sign-in, the token to ask with and the one to renew it with, goes to the node's vault as soon as
-// OpenAI gives it (`keys.mjs`), and is only named from then on.
+// What is secret about a sign-in, the token to ask with and the one to renew it with, goes to the node's vault as soon
+// as OpenAI gives it (`keys.mjs`), and is only named from then on.
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
 import { keyOf, renewalOf } from "../system/keys.mjs";
@@ -35,14 +35,14 @@ export const signsIn = (row) => { try { return row.fields.kind === "native" && J
 const accountOf = ({ clientId, hostId, subject, email, expiresAt, scopes }) => ({ clientId, hostId, subject, email, expiresAt, scopes });
 
 /**
- * `molten(method, path, body)` asks the node as the runner. `openai` may name a stand-in: `{ endpoints, baseUrl }`,
- * and `port` is where the browser is sent back to on its own machine, if that one is free.
+ * `quicksilver(method, path, body)` asks the node as the runner. `openai` may name a stand-in: `{ endpoints, baseUrl
+ * }`, and `port` is where the browser is sent back to on its own machine, if that one is free.
  */
-export function followSignIns({ molten, keys, openai = {}, port = 1455, signal, log }) {
+export function followSignIns({ quicksilver, keys, openai = {}, port = 1455, signal, log }) {
   const { endpoints = chatgpt.ENDPOINTS, baseUrl } = openai;
   // This installation's id at OpenAI, which stays as long as the node's key does.
   const hostId = async () => {
-    const hash = createHash("sha256").update(`molten host ${await keys.sealTo()}`).digest("hex");
+    const hash = createHash("sha256").update(`quicksilver host ${await keys.sealTo()}`).digest("hex");
     return `urn:uuid:${hash.slice(0, 8)}-${hash.slice(8, 12)}-8${hash.slice(13, 16)}-a${hash.slice(17, 20)}-${hash.slice(20, 32)}`;
   };
   const begun = new Map(); // connection id -> { pending, account, timer }
@@ -54,7 +54,7 @@ export function followSignIns({ molten, keys, openai = {}, port = 1455, signal, 
     turns.set(id, turn);
     return turn;
   };
-  const move = (id, name, input) => molten("POST", `Connection('${encodeURIComponent(id)}')/App.${name}`, input);
+  const move = (id, name, input) => quicksilver("POST", `Connection('${encodeURIComponent(id)}')/App.${name}`, input);
   /** Put the tokens in the vault: first the one that there is no other way to have again. */
   async function put(id, { accessToken, refreshToken }) {
     if (refreshToken) await keys.put(renewalOf(id), refreshToken, endpoints.token);
@@ -71,9 +71,9 @@ export function followSignIns({ molten, keys, openai = {}, port = 1455, signal, 
         const came = new URL(request.url, "http://127.0.0.1");
         const id = came.pathname === PATH && [...begun].find(([, one]) => one.pending.state === came.searchParams.get("state"))?.[0];
         const say = (status, words) => response.writeHead(status, { "Content-Type": "text/plain; charset=utf-8", Connection: "close" }).end(words);
-        if (!id) return say(404, "No sign-in waits here. Start it again in Molten.");
+        if (!id) return say(404, "No sign-in waits here. Start it again in Quicksilver.");
         const why = await finish(id, came.toString());
-        say(why ? 400 : 200, why ? `The sign-in did not work: ${why}\nGo back to Molten and start it again.` : "You are signed in. Close this tab and go back to Molten.");
+        say(why ? 400 : 200, why ? `The sign-in did not work: ${why}\nGo back to Quicksilver and start it again.` : "You are signed in. Close this tab and go back to Quicksilver.");
       });
       const on = (at) => new Promise((done, failed) => server.once("error", failed).listen(at, "127.0.0.1", () => { server.off("error", failed); done(); }));
       // Another program may be waiting for its own sign-in there. Any port will do, as OpenAI takes each.
@@ -104,7 +104,7 @@ export function followSignIns({ molten, keys, openai = {}, port = 1455, signal, 
   async function begin(row) {
     const at = await listen();
     const account = holds(row);
-    const { url, pending } = chatgpt.beginSignIn({ hostId: account?.hostId ?? await hostId(), appName: "Molten", redirectUri: `http://127.0.0.1:${at}${PATH}`, credentials: account, endpoints });
+    const { url, pending } = chatgpt.beginSignIn({ hostId: account?.hostId ?? await hostId(), appName: "Quicksilver", redirectUri: `http://127.0.0.1:${at}${PATH}`, credentials: account, endpoints });
     const timer = setTimeout(() => { over(row.id); move(row.id, "not_signed_in", { why: "Nobody signed in within half an hour." }).catch(() => {}); }, PATIENCE);
     timer.unref();
     begun.set(row.id, { pending, account, timer });
@@ -148,7 +148,7 @@ export function followSignIns({ molten, keys, openai = {}, port = 1455, signal, 
     doing.add(key);
     (async () => {
       if (signing !== "answered") { over(row.id); return begin(row); }
-      if (!begun.has(row.id)) return move(row.id, "not_signed_in", { why: "Molten was started anew while you signed in." });
+      if (!begun.has(row.id)) return move(row.id, "not_signed_in", { why: "Quicksilver was started anew while you signed in." });
       let callback;
       try { callback = callbackOf(row.fields.answer); } catch { callback = null; }
       if (callback) return finish(row.id, callback);

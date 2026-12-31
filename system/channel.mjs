@@ -67,7 +67,7 @@ export function joinRecord({ address, token, onShown = () => {}, onRecord = () =
   return {
     /** Whether it went out: what is sent while nothing is connected goes nowhere. */
     send: (channel, data) => put("STREAM", channel, data),
-    /** A word of which only the last counts, as pages send each other (`molten.signal`). */
+    /** A word of which only the last counts, as pages send each other (`quicksilver.signal`). */
     signal: (channel, data = {}) => put("EPHEMERAL", channel, data),
     close() {
       over = true;

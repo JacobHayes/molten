@@ -18,7 +18,7 @@
 //     "summary": "...",
 //     "wide": false,                     its agent wants to act in every app of a forge, which an admin agrees to
 //     "agent": true,                     it has an agent of its own. Left out, it has one if a page of it asks for
-//                                        model runs (`molten.agent`)
+//                                        model runs (`quicksilver.agent`)
 //     "fills": { "slot": "chat", "page": "chat" } | null,
 //                                        the slot of the shell that a copy's named page fills where a forge has
 //                                        nothing there yet
@@ -29,8 +29,8 @@
 // A page with the name null is the app's own page, which has no title and no kind on the node. A named page is of
 // the kind "page" or "widget". Pages are HTML.
 //
-// At each start the steward lists every template in Molten's own automaton. The node runs none of them: when a forge
-// wants one (`Forge.wanted`), the steward deploys its source and pages in the forge's tenant and says that it is
+// At each start the steward lists every template in Quicksilver's own automaton. The node runs none of them: when a
+// forge wants one (`Forge.wanted`), the steward deploys its source and pages in the forge's tenant and says that it is
 // installed, or why not. A copy has the template's own name, so a template that works with another one names it as it
 // is (`requests`), and means the forge's own. A template whose records name a move of another app that is to hear how
 // they ended says so with `"tells": "<Record>"`; `courier.mjs` makes those moves.
@@ -45,16 +45,16 @@
 // What an agent from outside, with a person's key, is told about building here (`outside.mjs`) is kept in the record
 // `Guide('building')` too.
 //
-// And it says who reads what people wrote about Molten (`Feedback`, docs/feedback.md): the admins that its forge has
-// now, if whoever wrote it is in that forge, with the commits that were running when it came in.
+// And it says who reads what people wrote about Quicksilver (`Feedback`, docs/feedback.md): the admins that its forge
+// has now, if whoever wrote it is in that forge, with the commits that were running when it came in.
 //
-// Its token is one of the node's installers', so it reaches every forge's apps, with the roles `steward`, which Molten's
-// own automaton knows, and `admin`, which an app has to let give grants and deploy.
+// Its token is one of the node's installers', so it reaches every forge's apps, with the roles `steward`, which
+// Quicksilver's own automaton knows, and `admin`, which an app has to let give grants and deploy.
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { moltenCommit } from "../cli/install.mjs";
+import { quicksilverCommit } from "../cli/install.mjs";
 import { atNode, OWN_AT_NODE, peopleOf, SERVER_OWNERS, SYSTEM_TENANT } from "../system/address.mjs";
 import { outsideGuide } from "./outside.mjs";
 
@@ -87,7 +87,7 @@ export function readTemplates(dir, log = () => {}) {
       const name = NAMED.exec(source)?.[1];
       if (!name) throw new Error("its source names no automaton");
       const pages = (said.pages ?? []).map((p) => ({ name: p.name ?? "", title: p.name ? p.title ?? "" : "", kind: p.name ? p.kind ?? "page" : "page", body: readFileSync(join(at, p.file), "utf8") }));
-      const agent = typeof said.agent === "boolean" ? said.agent : said.wide === true || pages.some((p) => /\bmolten\.agent\.\w/.test(p.body));
+      const agent = typeof said.agent === "boolean" ? said.agent : said.wide === true || pages.some((p) => /\bquicksilver\.agent\.\w/.test(p.body));
       found.set(name, { name, title: said.title ?? name, summary: said.summary ?? "", wide: said.wide === true, agent, slot: said.fills?.slot ?? "", page: said.fills?.page ?? "", tells: typeof said.tells === "string" ? said.tells : "", needs: [...source.replace(/^\s*\/\/.*$/gm, "").matchAll(SENDS_TO)].map((m) => m[1]), made: JSON.stringify(madeOf(source, pages)), source, pages });
     } catch (error) {
       log(`the template in ${entry.name} is left out: ${error.message}`);
@@ -98,13 +98,13 @@ export function readTemplates(dir, log = () => {}) {
 
 const adminsOf = (members) => Object.keys(members).filter((who) => members[who] === "admin").sort();
 
-/** The commits that Molten and its kernel run at, as far as this copy of Molten knows them: "" where it does not. */
+/** The commits that Quicksilver and its kernel run at, as far as this copy of Quicksilver knows them: "" where it does not. */
 export function commits() {
   const top = join(dirname(fileURLToPath(import.meta.url)), "..");
   const said = (look) => { try { return look().trim().slice(0, 64); } catch { return ""; } };
   return {
-    molten: said(() => moltenCommit(top)),
-    kernel: said(() => readFileSync(join(top, ".molten/kernel/current"), "utf8")) || said(() => readFileSync(join(top, "scripts/kernel.commit"), "utf8")),
+    quicksilver: said(() => quicksilverCommit(top)),
+    kernel: said(() => readFileSync(join(top, ".quicksilver/kernel/current"), "utf8")) || said(() => readFileSync(join(top, "scripts/kernel.commit"), "utf8")),
   };
 }
 
@@ -304,7 +304,7 @@ export async function startSteward({ node, token, templates: folder, kernel = ""
     }
   }
 
-  // ---- Who reads what people said of Molten
+  // ---- Who reads what people said of Quicksilver
 
   const admins = new Map(); // forge -> its admins, as they were when its feedback was last looked at
   const ran = commits();
@@ -318,7 +318,7 @@ export async function startSteward({ node, token, templates: folder, kernel = ""
       const members = found.body?.fields?.members ?? {};
       const readers = members[fields.author] ? adminsOf(members) : [];
       // What is said already is not said again, or it would be news to this for ever.
-      if ((fields.molten || fields.kernel || !(ran.molten || ran.kernel)) && String([...fields.readers].sort()) === String(readers)) continue;
+      if ((fields.quicksilver || fields.kernel || !(ran.quicksilver || ran.kernel)) && String([...fields.readers].sort()) === String(readers)) continue;
       const said = await call("POST", `${one("Feedback", id)}/App.take`, { readers, ...ran });
       if (!said.ok) log(`the feedback ${id} was not shown to the admins of ${fields.forge}: ${said.why}`);
     }

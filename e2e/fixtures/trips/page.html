@@ -1,13 +1,13 @@
 <!doctype html>
 <meta charset="utf-8">
 <title>Trips</title>
-<link rel="stylesheet" href="/apps/molten/ui/page.css">
-<script src="/apps/molten/ui/bridge.js"></script>
+<link rel="stylesheet" href="/apps/quicksilver/ui/page.css">
+<script src="/apps/quicksilver/ui/bridge.js"></script>
 <style>body { background: var(--color-ground); }</style>
 <h1>Trips</h1>
 <ul class="rows" id="trips"></ul>
 <script>
-  molten.watch("Trip", (rows) => {
+  quicksilver.watch("Trip", (rows) => {
     const list = document.getElementById("trips");
     list.replaceChildren(...rows.map((row) => Object.assign(document.createElement("li"), { textContent: row.fields.title })));
   });

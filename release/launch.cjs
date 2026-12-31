@@ -1,11 +1,13 @@
-// What the `molten` binary starts with: Node with this file and an archive inside it (`release/build.mjs` puts them
-// there). The archive holds Molten's own files, its built pages and, for a system that can run a server, the kernel.
+// What the `quicksilver` binary starts with: Node with this file and an archive inside it (`release/build.mjs` puts
+// them there). The archive holds Quicksilver's own files, its built pages and, for a system that can run a server, the
+// kernel.
 //
 // The first run of a version unpacks it into a folder named after what is in it, and every later run finds it there:
-// $MOLTEN_CACHE, or `molten` in the user's cache folder. It may be deleted while Molten is stopped, and comes back.
+// $QUICKSILVER_CACHE, or `quicksilver` in the user's cache folder. It may be deleted while Quicksilver is stopped, and
+// comes back.
 //
-// `molten <command>` is `cli/main.mjs` in there. `molten /path/to/file.mjs …` runs that file as `node` would, which
-// is how the parts of Molten start each other by `process.execPath` whether that is Node or this.
+// `quicksilver <command>` is `cli/main.mjs` in there. `quicksilver /path/to/file.mjs …` runs that file as `node` would,
+// which is how the parts of Quicksilver start each other by `process.execPath` whether that is Node or this.
 "use strict";
 const { mkdirSync, existsSync, writeFileSync, renameSync, rmSync, readdirSync, statSync, utimesSync } = require("node:fs");
 const { homedir } = require("node:os");
@@ -18,9 +20,9 @@ const DONE = ".whole";
 const MONTH = 30 * 86_400_000;
 
 function cacheFolder() {
-  if (process.env.MOLTEN_CACHE) return resolve(process.env.MOLTEN_CACHE);
-  if (process.env.XDG_CACHE_HOME) return join(process.env.XDG_CACHE_HOME, "molten");
-  return process.platform === "darwin" ? join(homedir(), "Library/Caches/molten") : join(homedir(), ".cache/molten");
+  if (process.env.QUICKSILVER_CACHE) return resolve(process.env.QUICKSILVER_CACHE);
+  if (process.env.XDG_CACHE_HOME) return join(process.env.XDG_CACHE_HOME, "quicksilver");
+  return process.platform === "darwin" ? join(homedir(), "Library/Caches/quicksilver") : join(homedir(), ".cache/quicksilver");
 }
 
 /** Where this version's files are, unpacked now if they are not there. */
@@ -65,8 +67,8 @@ const args = process.argv.slice(2);
 const script = args[0] && isAbsolute(args[0]) && [".mjs", ".cjs", ".js"].includes(extname(args[0])) && existsSync(args[0]);
 let root;
 try { root = unpacked(); } catch (error) {
-  console.error(`molten: its files could not be unpacked into ${cacheFolder()} (${error.message}). MOLTEN_CACHE names another folder.`);
+  console.error(`quicksilver: its files could not be unpacked into ${cacheFolder()} (${error.message}). QUICKSILVER_CACHE names another folder.`);
   process.exit(1);
 }
-process.argv = script ? [process.execPath, ...args] : [process.execPath, join(root, "bin/molten"), ...args];
+process.argv = script ? [process.execPath, ...args] : [process.execPath, join(root, "bin/quicksilver"), ...args];
 createRequire(join(root, "release/start.cjs"))("./start.cjs")(process.argv[1]);

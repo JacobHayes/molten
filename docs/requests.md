@@ -24,7 +24,7 @@ Another app asks by sending it a move, and hears the outcome as a move of its ow
 - **An approval that is no longer needed** (the automation it was for changed, or an admin said yes on the
   automation's own page) leaves every inbox by itself and is listed under what came of them as such.
 - **A request from an app** names the app, as a link back to the very record that asked
-  (`molten.navigate({ app: from_app, at: on_id })`), and, where the app says so, whose move there set it off.
+  (`quicksilver.navigate({ app: from_app, at: on_id })`), and, where the app says so, whose move there set it off.
 - **A request or an answer that an agent gave** for somebody says so, and which agent: "Bo's agent Claude Code", or
   "Ada's agent in Chores" for the forge's own. Answering again yourself takes the place of what your agent said.
 - **An approval of a move** (`perform`) shows the one move exactly as the app that asked will make it: record
@@ -66,7 +66,7 @@ outcome is the words, and under the other rules it is empty and the answers are 
 
 ## What `ask` takes
 
-A person asks with `Request.ask`, from the page or through `molten.requests.raise(input)` in another app's page,
+A person asks with `Request.ask`, from the page or through `quicksilver.requests.raise(input)` in another app's page,
 which the shell passes to `ask` as given and answers with `{ id }`:
 
 ```json
@@ -96,7 +96,7 @@ what it expects, so that an approval by people who were not meant to give it, or
 record as it was before a change, counts for nothing. Automations does this: its page asks
 
 ```js
-molten.requests.raise({ kind: "perform", title: 'Let "Tidy" reach the whole forge?', body: "...", about: "",
+quicksilver.requests.raise({ kind: "perform", title: 'Let "Tidy" reach the whole forge?', body: "...", about: "",
   choices: [], rule: "first", need: 0, voters: [], fallback: "", within: 604800,
   role: "admin", app: me.app, record: "Automation", id, record_title: "Tidy", move: "approve", input: '{"rev":3}',
   on_move: "decided" })
@@ -155,14 +155,14 @@ pub fn decided(mut self, request: String, status: String, outcome: String, about
 - The app takes its own request back with `temper.send_app(requests, Request, <the same id>, "recall", {}, applied: ..., failed: ...)`,
   with `"Request.recall"` among the import's `moves`. Its hearing move then gets the status `Withdrawn`. Lunch's
   `cancel` is the example.
-- When the request ends, Molten's courier makes `on_move` on `on_record('on_id')` of the app that asked, and of no
+- When the request ends, Quicksilver's courier makes `on_move` on `on_record('on_id')` of the app that asked, and of no
   other, with `{ request, status, outcome, about }`: the request's id, `Settled`, `Lapsed` or `Withdrawn`, the
   outcome, and the exact thing again. A hearing move that takes `reason: Option<String>` can also be given why
   a request lapsed, `"time"` or `"unreachable"`, which the request keeps in `reason`; without it both arrive as
   `Lapsed` alike. Nobody has to have a page open. The request then says `told: Done`, or
   `Failed` with the refusal in `trouble`, which its line under "What came of them" shows.
 - How far an open request is, the app's page reads from the shell, since it reads no records but its own:
-  `molten.requests.watch(id, fn)` (or `state(id)`) gives `{ status, outcome, answered, asked, waiting }`
+  `quicksilver.requests.watch(id, fn)` (or `state(id)`) gives `{ status, outcome, answered, asked, waiting }`
   ([shell.md](shell.md)). Lunch shows it on each open poll, "2 of 3 answered, waiting for Bo", and makes the
   button "Answer in Requests" for whoever it waits for.
 

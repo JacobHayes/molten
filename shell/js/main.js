@@ -1,10 +1,11 @@
-// The shell: what Molten itself draws and does in a browser, and has to be trusted with (docs/shell.md). Signing
+// The shell: what Quicksilver itself draws and does in a browser, and has to be trusted with (docs/shell.md). Signing
 // in, the bar with its forges and the menu behind your name, the frames that apps' pages are kept apart in, your
 // provider connections, managing a forge, and what an agent was not allowed and waits for a yes. Everything else
 // on a screen is an app's page: in a slot of the shell (`chat`, `inbox`, `home`), as a widget, or opened by itself.
 //
-// It reads and changes Molten's own records the way any app's page does: through the bridge (`bridge.js`) and the
-// host behind it, with moves on the `molten_system` automaton. Nothing here is asked of a server of Molten's own.
+// It reads and changes Quicksilver's own records the way any app's page does: through the bridge (`bridge.js`) and the
+// host behind it, with moves on the `quicksilver_system` automaton. Nothing here is asked of a server of Quicksilver's
+// own.
 import { SYSTEM, SYSTEM_TENANT } from "../../system/address.mjs";
 import { BRIDGE, early } from "./built.js";
 import { feedback } from "./feedback.js";
@@ -32,7 +33,7 @@ const session = new Session();
 const host = new Host(session);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-/** The bridge to Molten's own automaton, once signed in. */
+/** The bridge to Quicksilver's own automaton, once signed in. */
 let sys;
 
 const state = {
@@ -60,7 +61,7 @@ const state = {
   here: new Map(),
   /** Which of the requests that wait in the forge on screen this person may answer with a yes: request id -> whether. */
   mayDo: new Map(),
-  /** How many things each app says wait for this person: "forge/app" -> count (`molten.badge`). */
+  /** How many things each app says wait for this person: "forge/app" -> count (`quicksilver.badge`). */
   badges: new Map(),
   /** The runs this person may read, for whether they have sent the agent anything yet. */
   runs: [],
@@ -85,9 +86,9 @@ const words = (error) => error?.why ?? error?.message ?? "That did not work.";
 
 function mark() {
   const svg = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2c4.6 5.9 8 9.700 8 14a8 8 0 0 1-16 0c0-4.300 3.400-8.100 8-14z" fill="currentColor"/></svg>';
-  const a = h("a", { class: "mark", href: "#/", "aria-label": "Molten, home" });
+  const a = h("a", { class: "mark", href: "#/", "aria-label": "Quicksilver, home" });
   a.innerHTML = svg;
-  a.append(h("span", null, "Molten"));
+  a.append(h("span", null, "Quicksilver"));
   return a;
 }
 
@@ -217,7 +218,7 @@ const MANAGE = "/-/manage";
 const FEEDBACK = "/-/feedback";
 
 function currentForge(r) {
-  return forgeOf(r.forge) ?? forgeOf(localStorage.getItem("molten.forge")) ?? state.forges[0] ?? null;
+  return forgeOf(r.forge) ?? forgeOf(localStorage.getItem("quicksilver.forge")) ?? state.forges[0] ?? null;
 }
 
 // ---- Screens for one thing
@@ -227,7 +228,7 @@ const switchKeys = /Mac|iPhone|iPad/.test(navigator.platform) ? "⇧⌘K" : "Ctr
 /** A button that opens the list of forges, with what it is to say beside the icon. */
 function switchButton(said, props) {
   // The app shows a button of its own on a phone, unless there is one on the screen.
-  window.moltenApp?.placed();
+  window.quicksilverApp?.placed();
   return opensSwitch(said, { title: `Switch forge (${switchKeys})`, onclick: openSwitch, ...props });
 }
 
@@ -235,11 +236,11 @@ let switching = null;
 const shutSwitch = () => switching?.close();
 
 /**
- * The forges there are to go to. A browser is at one server, and has that server's. The Molten app has those of every
- * server its person uses in a list of its own, which is opened instead: docs/client.md.
+ * The forges there are to go to. A browser is at one server, and has that server's. The Quicksilver app has those of
+ * every server its person uses in a list of its own, which is opened instead: docs/client.md.
  */
 function openSwitch() {
-  if (window.moltenApp) return window.moltenApp.servers();
+  if (window.quicksilverApp) return window.quicksilverApp.servers();
   if (switching) return shutSwitch();
   shutLauncher();
   const now = currentForge(route());
@@ -250,7 +251,7 @@ function openSwitch() {
   list.showModal();
 }
 
-/** Making a forge on this server, or being let into one. Which server that is, the Molten app has asked already. */
+/** Making a forge on this server, or being let into one. Which server that is, the Quicksilver app has asked already. */
 function newScreen() {
   const now = currentForge({});
   return single("Add a forge", "A forge holds apps and the people who use them.",
@@ -267,11 +268,11 @@ function newScreen() {
 const pasteLink = (label) => linkForm(label, "Open", (link) => {
   const hash = /#(?:device|join|claim)=[\w.-]+/.exec(link)?.[0];
   if (hash) return go(hash);
-  state.notice = "That is not one of Molten's links. It has #device=, #join= or #claim= in it.";
+  state.notice = "That is not one of Quicksilver's links. It has #device=, #join= or #claim= in it.";
   render();
 });
 
-const single = (title, lead, ...kids) => [bar(mark(), window.moltenApp && switchButton("Forges"), saying.button()), card("main", title, lead, state.notice, kids)];
+const single = (title, lead, ...kids) => [bar(mark(), window.quicksilverApp && switchButton("Forges"), saying.button()), card("main", title, lead, state.notice, kids)];
 
 const nameField = () => h("label", null, "Your name", h("input", { name: "name", required: true, maxlength: 40, autocomplete: "name", autofocus: true }));
 
@@ -282,7 +283,7 @@ async function found(title, name) {
 }
 
 function claimScreen(r) {
-  return single("Set up Molten", "This link makes you the owner of this server. It works once. You can make others owners too, later.", form(async ({ name, title, tailscale }) => {
+  return single("Set up Quicksilver", "This link makes you the owner of this server. It works once. You can make others owners too, later.", form(async ({ name, title, tailscale }) => {
     // A link that was used still works for whoever used it: making the forge tells the two apart.
     state.arriving = true;
     try {
@@ -316,66 +317,66 @@ function joinScreen(r) {
 // The forge this browser last showed its person, and whether they left it from here: what the screen for somebody
 // who is in no forge has to go by. The forge's own record is no longer theirs to read.
 const lastForge = () => {
-  try { const was = JSON.parse(localStorage.getItem("molten.was")); return was?.who === me() && typeof was.title === "string" ? was : null; } catch { return null; }
+  try { const was = JSON.parse(localStorage.getItem("quicksilver.was")); return was?.who === me() && typeof was.title === "string" ? was : null; } catch { return null; }
 };
 const noteForge = (forge, left = false) => {
   // `early.js` goes by the name and the apps at the next start.
   const now = JSON.stringify({ who: me(), id: forge.id, title: forge.fields.title, apps: forge.fields.apps, left });
-  if (localStorage.getItem("molten.was") !== now) localStorage.setItem("molten.was", now);
+  if (localStorage.getItem("quicksilver.was") !== now) localStorage.setItem("quicksilver.was", now);
 };
 
 /**
- * What somebody can do whose browser Molten does not know: a phone that was just picked up, or a browser that forgot
+ * What somebody can do whose browser Quicksilver does not know: a phone that was just picked up, or a browser that forgot
  * them. Whoever added a passkey or their Tailscale login uses that. For everybody else a way in is a link, and where that link comes from is what this says. The field
  * is for whoever has the link and no address bar to open it in, as on a phone's home screen.
  */
 function waysIn() {
   const way = (id, title, ...say) => h("li", { "data-way": id }, h("strong", null, title), h("p", { class: "quiet" }, say));
   return [
-    window.moltenApp?.signIn && h("div", { "data-way": "browser" }, h("p", { class: "quiet" }, `This device's browser can sign the app in, if you are signed in to ${location.host} there or have a passkey for it.`),
-      h("button", { type: "button", class: "primary", onclick: () => window.moltenApp.signIn() }, "Sign in with the browser")),
-    window.moltenApp?.scan && h("button", { type: "button", "data-way": "scan", onclick: () => window.moltenApp.scan() }, "Scan a sign-in code"),
+    window.quicksilverApp?.signIn && h("div", { "data-way": "browser" }, h("p", { class: "quiet" }, `This device's browser can sign the app in, if you are signed in to ${location.host} there or have a passkey for it.`),
+      h("button", { type: "button", class: "primary", onclick: () => window.quicksilverApp.signIn() }, "Sign in with the browser")),
+    window.quicksilverApp?.scan && h("button", { type: "button", "data-way": "scan", onclick: () => window.quicksilverApp.scan() }, "Scan a sign-in code"),
     ways.offered(),
     h("ul", { class: "ways-in" },
-      way("device", "You already use this Molten on another device", `There, press your name (or initials) at the top right, then “Sign in another device”. ${window.moltenApp?.scan ? "Then press “Scan a sign-in code” here" : "Point this device's camera at the code"}, or open the link here.`),
+      way("device", "You already use this Quicksilver on another device", `There, press your name (or initials) at the top right, then “Sign in another device”. ${window.quicksilverApp?.scan ? "Then press “Scan a sign-in code” here" : "Point this device's camera at the code"}, or open the link here.`),
       way("invite", "Somebody sent you an invite or a sign-in link", "Open that link in this browser."),
-      way("lost", "You lost every device you used this Molten on", "Ask an owner of this server for a new sign-in link. They make one in their Settings, under “People on this server”."),
-      way("owner", "You run this Molten", "On the machine it runs on, run ", h("code", null, "molten owner-link"), " and open the link it prints. Your other browsers stay signed in.")),
+      way("lost", "You lost every device you used this Quicksilver on", "Ask an owner of this server for a new sign-in link. They make one in their Settings, under “People on this server”."),
+      way("owner", "You run this Quicksilver", "On the machine it runs on, run ", h("code", null, "quicksilver owner-link"), " and open the link it prints. Your other browsers stay signed in.")),
     pasteLink("Or paste the link here"),
   ];
 }
 
-// ---- The Molten app, seen from a browser (docs/client.md)
+// ---- The Quicksilver app, seen from a browser (docs/client.md)
 
 const LATER = 30 * 24 * 60 * 60_000;
 /**
  * Whether there is an app for this phone that opens this server, as the server says it (`apps` of
- * `/.well-known/molten`), and where to get it. Null in the app itself, on a computer, and from a home screen.
+ * `/.well-known/quicksilver`), and where to get it. Null in the app itself, on a computer, and from a home screen.
  */
 async function appHere() {
   const kind = /iPhone|iPad|iPod/.test(navigator.userAgent) ? "apple" : /Android/.test(navigator.userAgent) ? "android" : null;
-  if (!kind || window.moltenApp || navigator.standalone || matchMedia("(display-mode: standalone)").matches) return null;
-  const said = await fetch("/.well-known/molten").then((a) => a.json()).catch(() => null);
+  if (!kind || window.quicksilverApp || navigator.standalone || matchMedia("(display-mode: standalone)").matches) return null;
+  const said = await fetch("/.well-known/quicksilver").then((a) => a.json()).catch(() => null);
   return said?.apps?.[kind] ? { get: /^https:/.test(said.apps.get ?? "") ? said.apps.get : null } : null;
 }
 
 /** Open an address of this server in the app. A browser never says whether there was one, so a page still seen after a moment was not left. */
 async function openInApp(address, app) {
-  location.href = `molten://open?u=${encodeURIComponent(address)}`;
+  location.href = `qs://open?u=${encodeURIComponent(address)}`;
   await sleep(2000);
   if (document.hidden) return;
   state.notice = null;
   offer.replaceChildren(h("span", { class: "grow" }, "The app did not open. It may not be on this phone. "), app.get && h("a", { class: "button", href: app.get }, "Get it"), notNow());
 }
 
-const offer = h("aside", { class: "offer", "aria-label": "The Molten app" });
-const notNow = () => h("button", { type: "button", class: "plain", "aria-label": "Not now", title: "Not now", onclick: () => { localStorage.setItem("molten.app-later", String(Date.now())); offer.remove(); } }, icon("close"));
+const offer = h("aside", { class: "offer", "aria-label": "The Quicksilver app" });
+const notNow = () => h("button", { type: "button", class: "plain", "aria-label": "Not now", title: "Not now", onclick: () => { localStorage.setItem("quicksilver.app-later", String(Date.now())); offer.remove(); } }, icon("close"));
 /** Say on a phone that this address opens in the app, unless they said not now this month. */
 async function offerApp() {
-  if (Date.now() - (Number(localStorage.getItem("molten.app-later")) || 0) < LATER) return;
+  if (Date.now() - (Number(localStorage.getItem("quicksilver.app-later")) || 0) < LATER) return;
   const app = await appHere();
   if (!app) return;
-  offer.replaceChildren(h("span", { class: "grow" }, "Molten has an app."), h("button", { type: "button", onclick: () => openInApp(location.href, app) }, "Open in the app"), notNow());
+  offer.replaceChildren(h("span", { class: "grow" }, "Quicksilver has an app."), h("button", { type: "button", onclick: () => openInApp(location.href, app) }, "Open in the app"), notNow());
   document.body.append(offer);
 }
 
@@ -384,26 +385,26 @@ async function forTheApp() {
   const app = await appHere();
   if (!app) return false;
   return new Promise((done) => {
-    show(null, single("Sign in", "This link signs one place in, once: this browser, or the Molten app.",
+    show(null, single("Sign in", "This link signs one place in, once: this browser, or the Quicksilver app.",
       h("button", { type: "button", class: "primary", onclick: () => done(false) }, "Sign this browser in"),
       h("button", { type: "button", onclick: () => { openInApp(location.href, app); document.body.append(offer); } }, "Open in the app")));
   });
 }
 
 /**
- * The app asked this device's browser to sign it in, and gave it a key it made for this alone. What signs it in is sealed
- * to that key, so whatever else took the address in the app's place would have nothing of it.
+ * The app asked this device's browser to sign it in, and gave it a key it made for this alone. What signs it in is
+ * sealed to that key, so whatever else took the address in the app's place would have nothing of it.
  */
 function appInScreen(r) {
   const who = currentForge({})?.fields.names[me()];
   if (state.forges.length === 0 && !state.mayFound) return single("This browser is not signed in either", `It can sign the app in to ${location.host} once it is. Sign in here, or go back to the app and use a link from a device that is signed in.`, ways.offered());
   if (state.shown.appIn) return single("Go back to the app", `It is signed in to ${location.host}. If it did not open, press again within ten minutes.`, h("a", { class: "button", href: state.shown.appIn }, "Open the app"));
-  return single(`Sign the app in${who ? ` as ${who}` : ""}?`, `The Molten app on this device asked to be signed in to ${location.host} with everything you can do here. If you did not just press “Sign in with the browser” in it, say no.`,
+  return single(`Sign the app in${who ? ` as ${who}` : ""}?`, `The Quicksilver app on this device asked to be signed in to ${location.host} with everything you can do here. If you did not just press “Sign in with the browser” in it, say no.`,
     form(async () => {
       const [id, code] = [sys.newId(), sys.newId()];
-      const sealed = await seal(r.key, `${id}.${code}`, "molten app sign-in");
+      const sealed = await seal(r.key, `${id}.${code}`, "quicksilver app sign-in");
       await sys.move("DeviceLink", id, "offer", { code });
-      state.shown.appIn = `molten://in?k=${r.key.slice(0, 16)}&s=${sealed}`;
+      state.shown.appIn = `qs://in?k=${r.key.slice(0, 16)}&s=${sealed}`;
       location.href = state.shown.appIn;
       render();
     }, h("div", { class: "row" }, h("button", { class: "primary" }, "Sign it in"), h("a", { class: "button", href: "#/" }, "No"))));
@@ -419,7 +420,7 @@ function nowhereScreen() {
   const back = "To come back, ask somebody in it for an invite link.";
   const [title, lead] = why === "left" ? [`You left ${was.title}`, `You are in no forge now. ${back}`]
     : why === "removed" ? [`You are no longer in ${was?.title ?? "the forge you were in"}`, `An admin took you out of it, or you left it on another device. ${back}`]
-      : ["This browser is new here", "Molten does not know who you are on it yet. There is no password."];
+      : ["This browser is new here", "Quicksilver does not know who you are on it yet. There is no password."];
   const screen = state.mayFound
     ? single(why === "new" ? "Make a forge" : title, why === "new" ? "A forge holds apps and the people who use them." : `${lead} Or make a forge of your own: it holds apps and the people who use them.`, form(({ name, title: called }) => found(called, name), nameField(), h("label", null, "Its name", h("input", { name: "title", required: true, maxlength: 60, value: "Home" })), h("button", { class: "primary" }, "Make it")))
     : single(title, lead, why === "new" && waysIn());
@@ -461,8 +462,8 @@ async function lookAtApps() {
 const presence = { forge: null, stop: null };
 /** What tells this browser from another that the same person is signed in on. It says nothing about either. */
 function thisBrowser() {
-  if (!localStorage.getItem("molten.browser")) localStorage.setItem("molten.browser", crypto.randomUUID?.() ?? String(Math.random()).slice(2));
-  return localStorage.getItem("molten.browser");
+  if (!localStorage.getItem("quicksilver.browser")) localStorage.setItem("quicksilver.browser", crypto.randomUUID?.() ?? String(Math.random()).slice(2));
+  return localStorage.getItem("quicksilver.browser");
 }
 
 function attend(forge) {
@@ -474,8 +475,8 @@ function attend(forge) {
   const say = (channel) => sys.signal("Forge", forge, channel, { browser: thisBrowser() }).catch(() => {});
   const stop = sys.onSignal("Forge", forge, ({ channel, from, data }) => {
     // Hearing oneself from another browser is how this one learns that its person has a second device.
-    if (from === me() && typeof data?.browser === "string" && data.browser !== thisBrowser() && localStorage.getItem("molten.linked") !== me()) {
-      localStorage.setItem("molten.linked", me());
+    if (from === me() && typeof data?.browser === "string" && data.browser !== thisBrowser() && localStorage.getItem("quicksilver.linked") !== me()) {
+      localStorage.setItem("quicksilver.linked", me());
       render();
     }
     // Whoever just came has heard of nobody yet, so they ask and everyone answers.
@@ -623,7 +624,7 @@ function frameContext(forge, app, kind, page) {
       // What this page has at a point that the shell asked about.
       "feedback.pointed": ({ n, found }) => saying.pointed(n, found, { app, page, here }),
     },
-    // Somebody picks files of the forge for this page, in a list that is the shell's (`molten.files.pick`).
+    // Somebody picks files of the forge for this page, in a list that is the shell's (`quicksilver.files.pick`).
     pickFiles: (most) => {
       const now = current();
       if (!openApps(now).some((one) => one.name === FILES.app)) throw { status: 404, code: "no_files", why: "This forge has no Files app for you to open." };
@@ -631,7 +632,7 @@ function frameContext(forge, app, kind, page) {
       if (document.querySelector("[data-pick-files]")) return [];
       return pickFiles({ h, follow: (record, fn) => host.follow(forge.id, FILES.app, record, fn), asks: titled(now, app), most });
     },
-    // A page has one of its own app's themes put on (`molten.look.wear`): for whoever is looking, as their own
+    // A page has one of its own app's themes put on (`quicksilver.look.wear`): for whoever is looking, as their own
     // pick is, or for the whole forge, which an admin is asked about here and nobody else is offered.
     wear: async (id, wide) => {
       const now = current();
@@ -743,7 +744,7 @@ function dropFrames(keep) {
 
 // ---- What it looks like
 //
-// A forge has a theme and each person may have their own, by name: one that comes with Molten, "/<id>"
+// A forge has a theme and each person may have their own, by name: one that comes with Quicksilver, "/<id>"
 // for one that the forge keeps in its own record, or "<app>/<id>" for a Theme record of an app of the forge.
 // Whatever the name leads to is read by `compile`, value by value, so that a theme is plain values and nothing
 // else. One whose colours are hard to tell apart is shown all the same, and whoever picks it is told which. The
@@ -832,13 +833,13 @@ function showLook(forge) {
   wear(now);
   followWorn(forge);
   // What this browser wore last is what it starts in next time, before it has read anything.
-  if (forge) localStorage.setItem("molten.look", JSON.stringify({ mode: now.mode, light: now.compiled.light, dark: now.compiled.dark }));
+  if (forge) localStorage.setItem("quicksilver.look", JSON.stringify({ mode: now.mode, light: now.compiled.light, dark: now.compiled.dark }));
 }
 
 /** Start as this browser last looked. What was kept is read like any theme. */
 function wearKept() {
   try {
-    const kept = JSON.parse(localStorage.getItem("molten.look"));
+    const kept = JSON.parse(localStorage.getItem("quicksilver.look"));
     wear({ mode: MODES.includes(kept.mode) ? kept.mode : "system", compiled: compile({ tokens: kept.light, dark: kept.dark }) });
   } catch {
     wear(lookOf(null));
@@ -981,7 +982,7 @@ function meMenu(forge, inApp = false) {
         if (!confirm(`Leave ${forge.fields.title}? You will need an invite to come back.`)) return null;
         return sys.move("Forge", forge.id, "leave").then(() => noteForge(forge, true));
       }, e.target) }, `Leave ${forge.fields.title}`),
-      h("button", { type: "button", class: "plain", onclick: () => confirm(signOutWords()) && session.leave().then(() => { localStorage.removeItem("molten.was"); location.reload(); }) }, "Sign out")));
+      h("button", { type: "button", class: "plain", onclick: () => confirm(signOutWords()) && session.leave().then(() => { localStorage.removeItem("quicksilver.was"); location.reload(); }) }, "Sign out")));
 }
 
 /** The same from elsewhere than the menu, which is opened at the link and its code for a camera. */
@@ -1006,7 +1007,7 @@ function signOutWords() {
   if (left.length > 0) return `Sign out of this browser? To come back, use ${left.join(" or ")}.`;
   const back = "This browser will forget you, and there is no password to come back with. To be you again here you need a passkey (add one in Settings first), or a link from “Sign in another device”, made in a browser that is still signed in. If this is the only one, do that first, or you are locked out.";
   // An owner of the server has one more way, on the machine itself.
-  return `Sign out of this browser? ${back}${state.mayFound ? " As an owner of this server you can also get a new link on the machine Molten runs on (molten owner-link), or from another owner." : ""}`;
+  return `Sign out of this browser? ${back}${state.mayFound ? " As an owner of this server you can also get a new link on the machine Quicksilver runs on (quicksilver owner-link), or from another owner." : ""}`;
 }
 
 /** Which forge this is, which is also the way to another. */
@@ -1116,7 +1117,7 @@ const beginning = new Set(); // what each page in a chat slot that can be handed
 
 // ---- The first things to do in a forge, for whoever runs it
 
-const putAway = (forge) => `molten.started.${forge.id}.${me()}`;
+const putAway = (forge) => `quicksilver.started.${forge.id}.${me()}`;
 
 /**
  * What an admin does first in a forge, each said to be done when the forge's own records show that it is. Nothing
@@ -1139,7 +1140,7 @@ function firstSteps(forge) {
     { id: "invite", title: "Invite somebody", done: Object.keys(members).length > 1,
       say: Object.keys(members).length > 1 ? `${Object.keys(members).length} people are here.` : Object.keys(invites).length > 0 ? "A link is made. It is done when they have opened it." : "A link lets one person in. No account is needed.",
       act: h("a", { class: "button", href: at(forge, `${MANAGE}/people`) }, "Make a link") },
-    { id: "device", title: "Add a second device", done: localStorage.getItem("molten.linked") === me() || state.devices.some((d) => d.fields?.status === "Used") || ways.has(),
+    { id: "device", title: "Add a second device", done: localStorage.getItem("quicksilver.linked") === me() || state.devices.some((d) => d.fields?.status === "Used") || ways.has(),
       say: "Your phone, say. It is also the way back in if this browser forgets you, as a passkey is (in Settings).",
       act: h("button", { type: "button", "data-step-device": true, onclick: (e) => attempt(showDevice, e.target) }, "Link a device") },
     chats && { id: "chat", title: "Message the agent", done: state.runs.some((r) => r.fields?.user === me() && r.fields.forge === forge.id),
@@ -1211,12 +1212,12 @@ const ways = signingIn({ ...ui, session, getSys: () => sys,
 const owning = owners({ ...ui, getSys: () => sys, linkTo: deviceLink, linkField, picture });
 
 /**
- * Where an agent that runs somewhere else reaches Molten, and what it is told to send. This is the one place that
+ * Where an agent that runs somewhere else reaches Quicksilver, and what it is told to send. This is the one place that
  * says so: the address field, the settings to paste and the sentence above them are all made from it.
  */
 const outside = {
   address: () => state.service?.fields.tools ?? "",
-  settings: (key) => ({ mcpServers: { molten: { type: "http", url: outside.address(), headers: { Authorization: `Bearer ${key}` } } } }),
+  settings: (key) => ({ mcpServers: { quicksilver: { type: "http", url: outside.address(), headers: { Authorization: `Bearer ${key}` } } } }),
 };
 
 /** What a key for the whole forge lets its agent do, said of whoever the agent is for. */
@@ -1225,7 +1226,7 @@ const wideWords = (whose, they) => `use and change every app here as ${whose}, t
 /** Give an agent that runs somewhere else a key to this forge's apps, with the role its person has. */
 function connect(forge) {
   const given = state.shown.key?.forge === forge.id && state.shown.key;
-  // The gateway takes 16 names. One is Molten's own automaton, where the agent finds the guide and reads feedback.
+  // The gateway takes 16 names. One is Quicksilver's own automaton, where the agent finds the guide and reads feedback.
   const apps = forge.fields.apps.filter((app) => !shows(forge, app)?.coming).slice(0, 15);
   // A key that an admin ended is out of its person's sight, which no socket tells. The forge's own list does.
   const keys = state.keys.filter((k) => k.fields.forge === forge.id && k.fields.status === "Live" && (!k.fields.wide || forge.fields.keys?.[k.id]));
@@ -1263,7 +1264,7 @@ function connect(forge) {
       h("span", { class: "quiet" }, `For the whole forge: this agent can ${wideWords("you", "you are")}. An admin of ${forge.fields.title} approves it first.`))),
     given && [
       h("h4", { class: "label", "data-key-shown": given.id }, `The key of ${given.name}`),
-      h("p", null, given.wide ? "The agent sends the key as its Bearer token with each POST to the address. It reaches every app of this forge, and builds a new one with one call. It is told how to begin when it connects, and where Molten's guide to building apps is." : "This is shown once. The agent sends the key as its Bearer token with each POST to the address."),
+      h("p", null, given.wide ? "The agent sends the key as its Bearer token with each POST to the address. It reaches every app of this forge, and builds a new one with one call. It is told how to begin when it connects, and where Quicksilver's guide to building apps is." : "This is shown once. The agent sends the key as its Bearer token with each POST to the address."),
       h("label", null, "Address", linkField(address)),
       h("label", { "data-secret": "" }, "Key", linkField(given.key)),
       h("label", null, "For an MCP client's settings", h("textarea", { class: "snippet", readonly: true, rows: 10, "aria-label": "MCP settings", onfocus: (e) => e.target.select() }, config)),
@@ -1293,7 +1294,7 @@ function reachOf(forge) {
   return h("section", { "data-reaches": true }, h("h2", null, "What apps can reach"), h("div", { class: "manage-body" }, h("section", { class: "wide" },
     h("p", null, all.length ? "Apps and model connections on this server reach the public internet, and these private addresses:" : "Apps and model connections on this server reach the public internet, and nothing on your own network or on the server itself."),
     all.length > 0 && h("ul", null, all.map(([address, id]) => h("li", null, h("code", null, address), h("span", { class: "quiet" }, `for ${whose(id)}`)))),
-    h("p", { class: "quiet" }, "To let them reach something on your network, run ", h("code", null, "molten outbound add 192.168.1.20:8123"), " on the server, with that thing's address."))));
+    h("p", { class: "quiet" }, "To let them reach something on your network, run ", h("code", null, "quicksilver outbound add 192.168.1.20:8123"), " on the server, with that thing's address."))));
 }
 
 function settingsScreen(forge) {
@@ -1387,7 +1388,7 @@ function catalogOf(forge) {
   const unlisted = Object.keys(wanted).filter((id) => !templates.some((t) => t.id === id));
   return h("section", { class: "wide", "data-manage": "catalog" }, h("h3", null, "Templates"),
     h("p", { class: "quiet" }, "Each is a start and not a finished product: what you install becomes this forge's own app, and you or your agent can change anything about it."),
-    templates.length + unlisted.length === 0 && h("p", { class: "quiet" }, "This Molten has no templates yet."),
+    templates.length + unlisted.length === 0 && h("p", { class: "quiet" }, "This Quicksilver has no templates yet."),
     trouble && h("p", { class: "error", role: "alert", "data-trouble": true }, trouble),
     h("ul", null,
       templates.map((t) => {
@@ -1420,7 +1421,7 @@ function slotsOf(forge) {
     ].filter(Boolean);
   });
   return h("section", { "data-manage": "slots", "data-keep": "slots" }, h("h3", null, "What fills the shell"),
-    h("p", { class: "quiet" }, "Molten draws the bar, these settings and what waits for a yes. The rest of a screen is a page of one of this forge's apps."),
+    h("p", { class: "quiet" }, "Quicksilver draws the bar, these settings and what waits for a yes. The rest of a screen is a page of one of this forge's apps."),
     Object.entries(SLOTS).map(([slot, { title, where }]) => {
       const now = forge.fields.slots?.[slot] ?? "";
       return h("div", { class: "field" }, h("label", null, title,
@@ -1577,7 +1578,7 @@ function placesIn(forge) {
   if (isAdmin(forge)) for (const [part, title] of Object.entries(MANAGING)) places.push({ title: `Manage: ${title}`, kind: "For admins", to: at(forge, `${MANAGE}/${part}`) });
   for (const other of state.forges) if (other.id !== forge.id) places.push({ title: other.fields.title, kind: "Forge", to: at(other) });
   // Those on other servers are in the app's own list.
-  if (window.moltenApp) places.push({ title: "All forges", kind: "On every server you use", does: "forges", act: openSwitch });
+  if (window.quicksilverApp) places.push({ title: "All forges", kind: "On every server you use", does: "forges", act: openSwitch });
   places.push({ title: "Add a forge", kind: "Make one, or open an invite", to: "#/new" });
   return places;
 }
@@ -1821,7 +1822,7 @@ addEventListener("keydown", (event) => {
   if (launcher.el) shutLauncher(); else openLauncher();
 });
 // The same keys pressed inside an app's page, which its bridge passes on.
-addEventListener("molten-go-to", () => {
+addEventListener("quicksilver-go-to", () => {
   if (!state.loaded || !currentForge(route())) return;
   if (launcher.el) shutLauncher(); else openLauncher();
 });
@@ -1832,7 +1833,7 @@ addEventListener("keydown", (event) => {
   event.preventDefault();
   openSwitch();
 });
-addEventListener("molten-switch", () => { if (state.loaded) openSwitch(); });
+addEventListener("quicksilver-switch", () => { if (state.loaded) openSwitch(); });
 
 // ---- What an agent was not allowed, put to the people who are
 
@@ -1927,7 +1928,7 @@ let lookingAt = { app: null, page: null, screen: "", section: "" };
 
 /**
  * The chat slot: on every screen of a forge, whatever the forge's admins put there to chat with an agent. Nothing
- * of an agent is the shell's own: what is written and what is answered are that page's, through `molten.agent`.
+ * of an agent is the shell's own: what is written and what is answered are that page's, through `quicksilver.agent`.
  */
 function chatSlot(forge) {
   const filled = slotOf(forge, "chat");
@@ -1954,7 +1955,7 @@ function chatSlot(forge) {
 
 /**
  * The inbox slot: a page of one of the forge's apps that lists what waits for the person, behind a button on the
- * bar. The page runs while it is closed, so that the count it says (`molten.badge`) is on the button.
+ * bar. The page runs while it is closed, so that the count it says (`quicksilver.badge`) is on the button.
  */
 function inboxSlot(forge) {
   const filled = slotOf(forge, "inbox");
@@ -1990,7 +1991,7 @@ function inboxButton(forge) {
 // ---- Drawing
 
 /** What the browser's tab and its history call this screen. */
-const entitle = (...parts) => { document.title = [...parts.filter(Boolean), "Molten"].join(" · "); };
+const entitle = (...parts) => { document.title = [...parts.filter(Boolean), "Quicksilver"].join(" · "); };
 /** How many things the apps of a forge say wait for this person, for a tab that is not being looked at. */
 const waitsIn = (forge) => {
   const n = forge.fields.apps.reduce((sum, app) => sum + (state.badges.get(`${forge.id}/${app}`) ?? 0), 0);
@@ -2027,12 +2028,12 @@ function render() {
   if (r.screen === "join") return go(`#/f/${r.forge}`);
   const forge = currentForge(r);
   // The app lists the forges of every server, and hears of this one's here. An older app does not ask.
-  window.moltenApp?.forges?.(state.forges.map((f) => ({ id: f.id, title: f.fields.title })), forge?.id);
+  window.quicksilverApp?.forges?.(state.forges.map((f) => ({ id: f.id, title: f.fields.title })), forge?.id);
   if (r.screen === "app-in") return entitle("The app"), wear(lookOf(null)), show(null, appInScreen(r));
   if (r.screen === "new") return entitle("Add a forge"), wear(lookOf(null)), show(null, newScreen());
   if (!forge) return entitle(), wear(lookOf(null)), show(null, nowhereScreen());
   strayed(r);
-  localStorage.setItem("molten.forge", forge.id);
+  localStorage.setItem("quicksilver.forge", forge.id);
   noteForge(forge);
   showLook(forge);
   attend(forge.id);
@@ -2099,7 +2100,7 @@ const isOwn = (forge) => !forge.fields?.members || !!forge.fields.members[me()];
 /** Say that the server does not answer, and come back after `wait` ms, or once there is a reason to try again. */
 function cannotReach(wait) {
   show(null, [
-    h("header", { class: "bar" }, mark(), h("span", { class: "grow" }), window.moltenApp && switchButton("Forges")),
+    h("header", { class: "bar" }, mark(), h("span", { class: "grow" }), window.quicksilverApp && switchButton("Forges")),
     h("main", { class: "card-screen panel", "data-unreached": true }, h("h2", null, `Can't reach ${location.host}`),
       h("p", { class: "quiet", role: "status" }, navigator.onLine ? "It opens here by itself as soon as it answers. If it is on a private network, connect to that first." : "This device is offline. It opens here by itself once you are back."),
       h("button", { type: "button", "data-now": true }, "Try now")),
@@ -2122,7 +2123,7 @@ function cannotReach(wait) {
 /** The server has a newer shell than this one, which somebody was in the middle of using. */
 function sayOld() {
   if (document.querySelector("[data-old]")) return;
-  document.body.append(h("aside", { class: "offer", "data-old": true, role: "status" }, h("span", { class: "grow" }, "Molten was updated."), h("button", { type: "button", onclick: () => location.reload() }, "Reload")));
+  document.body.append(h("aside", { class: "offer", "data-old": true, role: "status" }, h("span", { class: "grow" }, "Quicksilver was updated."), h("button", { type: "button", onclick: () => location.reload() }, "Reload")));
 }
 
 async function boot() {
@@ -2146,16 +2147,16 @@ async function boot() {
     const failed = go_on ? await session.useDeviceLink(first.id, first.code).then(() => null, words) : null;
     history.replaceState(null, "", location.pathname);
     // This browser is then a second device of whoever made the link, which the first things to do in a forge ask for.
-    if (go_on && !failed) localStorage.setItem("molten.linked", session.subject);
+    if (go_on && !failed) localStorage.setItem("quicksilver.linked", session.subject);
     if (failed) state.notice = "This link does not sign anyone in. It may have been used, or have run out.";
   }
-  sys = MoltenBridge.create(host.serve({ app: SYSTEM, hello: async () => ({ app: SYSTEM, viewer: { id: me() } }) }));
+  sys = QuicksilverBridge.create(host.serve({ app: SYSTEM, hello: async () => ({ app: SYSTEM, viewer: { id: me() } }) }));
   // Whether this person owns the server, which is what lets them make forges. It is asked again when their
   // forges change, since claiming the server is what makes the first one.
   const askOwner = () => sys.can([{ record: "Forge", move: "found", input: { title: "x", name: "x" } }]).then(([found_]) => {
     if (state.mayFound === found_.allowed) return;
     state.mayFound = found_.allowed;
-    // An owner reads more of Molten's own records than was read for them before they were one.
+    // An owner reads more of Quicksilver's own records than was read for them before they were one.
     host.refresh("");
     render();
   }).catch(() => {});
@@ -2236,12 +2237,12 @@ async function boot() {
     });
   });
   // Each step in the browser's history is marked with where it was made from, so that a page which says the place
-  // before it (`molten.setAt`) is taken back there and makes no step.
-  history.replaceState({ molten: true, from: history.state?.from ?? null }, "");
+  // before it (`quicksilver.setAt`) is taken back there and makes no step.
+  history.replaceState({ quicksilver: true, from: history.state?.from ?? null }, "");
   addEventListener("hashchange", (event) => {
     // A link that signs this browser in, opened in a tab that is already here, is used as it is on arriving.
     if (route().screen === "device") return location.reload();
-    if (!history.state?.molten) history.replaceState({ molten: true, from: new URL(event.oldURL).hash }, "");
+    if (!history.state?.quicksilver) history.replaceState({ quicksilver: true, from: new URL(event.oldURL).hash }, "");
     state.notice = null;
     // Going somewhere closes the menu that led there, and the inbox.
     document.querySelector(".menu")?.removeAttribute("open");
@@ -2262,7 +2263,7 @@ async function boot() {
     early.look();
   });
   if (early.isOld) sayOld();
-  addEventListener("molten-old", sayOld);
+  addEventListener("quicksilver-old", sayOld);
   if (route().screen !== "app-in") offerApp();
   const shutMenu = () => document.querySelector(".menu[open]")?.removeAttribute("open");
   addEventListener("keydown", (event) => {
@@ -2281,5 +2282,5 @@ async function boot() {
 }
 
 boot().catch((error) => {
-  $app.replaceChildren(h("p", { class: "center error" }, `Molten could not start: ${words(error)}`));
+  $app.replaceChildren(h("p", { class: "center error" }, `Quicksilver could not start: ${words(error)}`));
 });

@@ -1,0 +1,35 @@
+# A systemd user unit that keeps one Quicksilver running: gateway, node, MCP connector and agent runner, with
+# `quicksilver serve`.
+#
+#   quicksilver service                     # writes this unit, and puts `quicksilver` into ~/.local/bin if it is not there
+#   systemctl --user daemon-reload && systemctl --user enable --now quicksilver
+#   quicksilver owner-link                  # who owns it. `quicksilver status`, `quicksilver doctor` and `quicksilver logs` say how it is
+#
+# Put what differs on your machine in ~/.config/systemd/user/quicksilver.service.d/local.conf rather than here. In a
+# checkout of the repository `node bin/quicksilver service` writes one that runs the checkout.
+[Unit]
+Description=Quicksilver
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/quicksilver serve
+# Where the `claude` or `codex` is that a connection of yours may use.
+Environment=PATH=%h/.local/bin:%h/.local/share/mise/shims:/usr/local/bin:/usr/bin:/bin
+# Where the gateway listens, and two ports after it the MCP connector, which agents from outside use. The node (one
+# port after) and the runner (three after) are always on 127.0.0.1.
+Environment=QUICKSILVER_LISTEN=127.0.0.1
+Environment=QUICKSILVER_PORT=18030
+# The address people open, as their browser has it. Links that Quicksilver prints start with it.
+Environment=QUICKSILVER_URL=http://127.0.0.1:18030
+# The records, the gateway's signing key and the runner's tokens.
+Environment=QUICKSILVER_DATA=%h/.local/share/quicksilver
+# To the journal, not to files under the data.
+Environment=QUICKSILVER_LOGS=inherit
+Restart=on-failure
+RestartSec=5
+UMask=0077
+
+[Install]
+WantedBy=default.target

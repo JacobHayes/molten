@@ -1,11 +1,11 @@
 // The Agent app on a stack of its own, with a stand-in model, for working on its pages and for its checks.
 //
 //   node apps/agent/dev.mjs       run until stopped, and say the links to open
-//   MOLTEN_AGENT_REAL=1 node apps/agent/dev.mjs
+//   QUICKSILVER_AGENT_REAL=1 node apps/agent/dev.mjs
 //                                 the same with the real harness and no connection: be Ada, and connect a model
 //                                 under Settings (Claude Code uses this machine's sign-in)
 //
-// It starts a fresh install on ports 18060 to 18063 (MOLTEN_PORT says another first one), makes Ada its owner
+// It starts a fresh install on ports 18060 to 18063 (QUICKSILVER_PORT says another first one), makes Ada its owner
 // with a forge called Home, and gives Ada a provider connection that the stand-in harness answers. The forge has the
 // Agent app that the steward gives every forge, in the shell's chat slot. A browser becomes Ada by a device link, and
 // anybody else by an invite link. The data is in a temporary directory that goes when it stops.
@@ -48,14 +48,13 @@ const free = (port) => new Promise((done) => {
  * A stack with a forge `home`, which has the Agent app from the steward. Answers with the stack, ways to act as a
  * person over the node's API, links for a browser, and `stop`, which also takes the data away.
  *
- * `harness` is the module that stands in for a model, or "none" for no runner. `chores` adds the Chores app, for
- * an agent to act in, `palette` the Palette app, which has a page and no widget, and `files`
- * the Files app. `reaches` are addresses that this stack lists as ones its connections may reach. `connected` gives Ada a
- * provider connection.
+ * `harness` is the module that stands in for a model, or "none" for no runner. `chores` adds the Chores app, for an
+ * agent to act in, `palette` the Palette app, which has a page and no widget, and `files` the Files app. `reaches` are
+ * addresses that this stack lists as ones its connections may reach. `connected` gives Ada a provider connection.
  */
-export async function raise({ port = Number(process.env.MOLTEN_PORT ?? 18060), harness = join(here, "dev-harness.mjs"), chores = false, palette = false, files = false, reaches = [], connected = true } = {}) {
+export async function raise({ port = Number(process.env.QUICKSILVER_PORT ?? 18060), harness = join(here, "dev-harness.mjs"), chores = false, palette = false, files = false, reaches = [], connected = true } = {}) {
   for (let p = port; p < port + 4; p++) if (!(await free(p))) throw new Error(`port ${p} is in use`);
-  const dir = mkdtempSync(join(tmpdir(), "molten-agent-"));
+  const dir = mkdtempSync(join(tmpdir(), "quicksilver-agent-"));
   writeFileSync(join(dir, OUTBOUND), reaches.map((address) => `${address}\n`).join(""));
   const stack = await startStack({ dataDir: dir, port, harness });
   const stop = async () => {
@@ -64,7 +63,7 @@ export async function raise({ port = Number(process.env.MOLTEN_PORT ?? 18060), h
   };
   try {
     // Somebody, or an agent of theirs, is what their token says of them. A token is good in one tenant, so each
-    // request has one for the app it is for. Molten's own programs bring a role and reach every forge.
+    // request has one for the app it is for. Quicksilver's own programs bring a role and reach every forge.
     const person = (subject) => ({ subject });
     const token = (who, app = SYSTEM) => stack.token({ ...who, tenant: who.roles ? SYSTEM_TENANT : tenantOf(app === SYSTEM ? "" : "home") });
     async function ask(who, method, path, body, app = SYSTEM) {
@@ -101,7 +100,7 @@ export async function raise({ port = Number(process.env.MOLTEN_PORT ?? 18060), h
     }
     if (connected && harness !== "none") await connect(ada);
 
-    const ui = `${stack.url.gateway}/apps/molten/ui/`;
+    const ui = `${stack.url.gateway}/apps/quicksilver/ui/`;
     return {
       stack, stop, ada, person, token, ask, move, read, connect,
       /** A link that signs a browser in as somebody who is known already. It works once. */
@@ -131,9 +130,9 @@ export async function raise({ port = Number(process.env.MOLTEN_PORT ?? 18060), h
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const real = !!process.env.MOLTEN_AGENT_REAL;
+  const real = !!process.env.QUICKSILVER_AGENT_REAL;
   const up = await raise({ chores: true, ...(real ? { harness: join(root, "runner/harness/index.mjs"), connected: false } : {}) });
-  console.log(`The Agent app is up at ${up.stack.url.gateway}/apps/molten/ui/`);
+  console.log(`The Agent app is up at ${up.stack.url.gateway}/apps/quicksilver/ui/`);
   console.log(`  Be Ada, the owner (works once):  ${await up.deviceLink(up.ada)}`);
   console.log(`  Join as somebody else:           ${await up.inviteLink()}`);
   let stopping = null;

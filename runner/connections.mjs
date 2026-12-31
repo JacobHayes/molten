@@ -20,13 +20,13 @@ export function choices(connections, forge, user) {
 /** The one of those that a run goes to: the one that its user asked for with this run (`asked`), or the first. Null if there is none. */
 export const pick = (connections, forge, user, asked = "") => choices(connections, forge, user).find((c) => !asked || c.id === asked) ?? null;
 
-/** Where the providers that Molten knows by name answer. Whoever has an account there has no say in what is answered. */
+/** Where the providers that Quicksilver knows by name answer. Whoever has an account there has no say in what is answered. */
 const KNOWN = new Set(["api.anthropic.com", "api.openai.com", "chatgpt.com", "openrouter.ai"]);
 
 /**
- * Why a run of `user` may not go to this connection, or "". Whoever is at a provider's address reads what the
- * run reads and says what its agent does, with the user's rights. So for anybody but its owner a connection has to be
- * of somebody who is in the forge still, and go to a provider Molten knows, or be an admin's, who has every right there.
+ * Why a run of `user` may not go to this connection, or "". Whoever is at a provider's address reads what the run reads
+ * and says what its agent does, with the user's rights. So for anybody but its owner a connection has to be of somebody
+ * who is in the forge still, and go to a provider Quicksilver knows, or be an admin's, who has every right there.
  */
 export function unfit(connection, forge, user) {
   const { owner, title, kind, settings } = connection.fields;
@@ -49,7 +49,7 @@ export function unfit(connection, forge, user) {
  * with `fetch` of `keys.mjs`, and `secret` only names the key there. A key that is still on its way is handed on first.
  * `reaches` is `machines.mjs`'s, and `run` what it is opened for, as `{ person, id }`.
  */
-export async function open(row, { keys, molten, allowed, reaches, run }) {
+export async function open(row, { keys, quicksilver, allowed, reaches, run }) {
   const { kind, settings, sealed, keyed } = row.fields;
   if (!allowed.has(kind)) throw new Error(`there are no connections of the kind ${kind} here`);
   let said;
@@ -64,7 +64,7 @@ export async function open(row, { keys, molten, allowed, reaches, run }) {
     if (auth === "openai-chatgpt") return { kind, api: "openai-responses", auth, model, maxTurns, decideModel, takes };
     if (sealed && !keyed) {
       await keys.take(row.id, sealed, baseUrl);
-      await molten("POST", `Connection('${encodeURIComponent(row.id)}')/App.keyed`, {});
+      await quicksilver("POST", `Connection('${encodeURIComponent(row.id)}')/App.keyed`, {});
     }
     return { kind, fetch: keys.within(row.fields.forge), api, baseUrl, model, maxTokens, maxTurns, decide, decideModel, takes, secret: sealed || keyed ? named(keyOf(row.id)) : undefined };
   }

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>Lunch</title>
-<link rel="stylesheet" href="/apps/molten/ui/page.css">
+<link rel="stylesheet" href="/apps/quicksilver/ui/page.css">
 <style>
   body { background: var(--color-ground); }
   main { width: min(620px, 100%); margin: 0 auto; padding: var(--space-5) var(--gap) var(--space-7); display: grid; gap: var(--space-5); }
@@ -47,14 +47,14 @@ Pizza</textarea></label>
   </form>
   <section class="panel" id="polls-section" hidden><h3 class="label">Polls</h3><ul class="rows" id="polls"></ul></section>
 </main>
-<script src="/apps/molten/ui/bridge.js"></script>
+<script src="/apps/quicksilver/ui/bridge.js"></script>
 <script>
 (async () => {
   const $ = (id) => document.getElementById(id);
   const h = (tag, props = {}, ...children) => { const node = Object.assign(document.createElement(tag), props); node.append(...children.flat().filter(Boolean)); return node; };
-  const me = await molten.ready;
+  const me = await quicksilver.ready;
   const form = $("start");
-  const [start] = await molten.can([{ record: "Poll", id: molten.newId(), move: "start", input: { question: "x", places: ["a", "b"], voters: [me.viewer.id], within: 0 } }]);
+  const [start] = await quicksilver.can([{ record: "Poll", id: quicksilver.newId(), move: "start", input: { question: "x", places: ["a", "b"], voters: [me.viewer.id], within: 0 } }]);
   form.hidden = !(start.allowed || start.code !== "not_allowed");
 
   // What went wrong is said beside the button that was pressed, and goes with the next thing the person changes.
@@ -76,21 +76,21 @@ Pizza</textarea></label>
     if (long) return wrong(`“${long.slice(0, 24)}…” is ${long.length} characters. A place has 60 at most.`);
     // Everyone who is here now and may answer.
     starting = true;
-    const voters = await molten.who().then((now) => Object.entries(now.people).filter(([, p]) => p.role !== "viewer").map(([id]) => id), () => null);
+    const voters = await quicksilver.who().then((now) => Object.entries(now.people).filter(([, p]) => p.role !== "viewer").map(([id]) => id), () => null);
     if (!voters) { starting = false; return wrong("That did not work."); }
-    molten.move("Poll", molten.newId(), "start", { question, places, voters, within: Number(form.within.value) },
+    quicksilver.move("Poll", quicksilver.newId(), "start", { question, places, voters, within: Number(form.within.value) },
       { optimistic: { status: "Asking", question, places, by: me.viewer.id, voters, place: "", ended: "", why: "", created: Date.now() } }).catch(fail).finally(() => { starting = false; });
   });
 
   // A poll's request in Requests has the poll's own id, and that is the place in Requests to open.
-  const toRequests = (id) => () => molten.navigate({ app: "requests", at: id }).catch(fail);
+  const toRequests = (id) => () => quicksilver.navigate({ app: "requests", at: id }).catch(fail);
   const mine = me.viewer.id;
   const STATES = {
     Asking: () => h("span", { className: "badge ring", textContent: "Asking" }),
     // Whoever started it, or an admin, calls it off: its request is taken back in Requests.
     Open: (f, id) => [h("button", { type: "button", className: waitsForMe(id) ? "primary" : "", textContent: waitsForMe(id) ? "Answer in Requests" : "Open in Requests", onclick: toRequests(id) }),
       (f.by === mine || me.viewer.role === "admin") && h("button", { type: "button", className: "plain", textContent: "Call off", ariaLabel: `Call off ${f.question}`, disabled: calling.has(id),
-        onclick: () => { calling.add(id); draw(); molten.move("Poll", id, "cancel", {}).catch((error) => { calling.delete(id); draw(); fail(error); }); } })],
+        onclick: () => { calling.add(id); draw(); quicksilver.move("Poll", id, "cancel", {}).catch((error) => { calling.delete(id); draw(); fail(error); }); } })],
     Decided: (f, id) => [h("span", { className: "place", textContent: f.place }), h("button", { type: "button", className: "plain", textContent: "Who said what", onclick: toRequests(id) })],
     Undecided: (f, id) => [h("span", { className: f.ended === "Withdrawn" ? "badge ring" : "badge warn", textContent: f.ended === "Withdrawn" ? "Called off" : f.why === "time" ? "Time ran out" : "They could not agree" }),
       h("button", { type: "button", className: "plain", textContent: "Who said what", onclick: toRequests(id) })],
@@ -103,13 +103,13 @@ Pizza</textarea></label>
   const calling = new Set(); // polls that are being called off
 
   // How far a poll's request has come, where the shell says: the request is a record of Requests, which this page does not
-  // read. `molten.requests.watch(id, fn)` tells of each answer, and without it `state(id)` is asked now and then.
+  // read. `quicksilver.requests.watch(id, fn)` tells of each answer, and without it `state(id)` is asked now and then.
   const progress = new Map(); // poll id -> { answered, asked, waiting: [person ids] }
   const watched = new Map(); // poll id -> how to stop hearing of it
   const size = (n) => (Array.isArray(n) ? n.length : Number(n) || 0);
   const took = (id) => (state) => { if (!state || typeof state !== "object") return; progress.set(id, state); draw(); };
   function follow() {
-    const api = molten.requests;
+    const api = quicksilver.requests;
     if (!api?.watch && !api?.state) return;
     const open = new Set(polls.filter((row) => row.fields.status === "Open" && !row.pending).map((row) => row.id));
     for (const [id, stop] of watched) if (!open.has(id)) { watched.delete(id); progress.delete(id); if (typeof stop === "function") stop(); }
@@ -160,9 +160,9 @@ Pizza</textarea></label>
     const at = named && named !== pointed && $("polls").querySelector("[data-at]");
     if (at) { pointed = named; at.scrollIntoView({ block: "center" }); }
   }
-  molten.onAt((at) => { named = at; pointed = ""; draw(); });
-  molten.onPeople((now) => { people = now.people; draw(); });
-  molten.watch("Poll", (rows) => { polls = rows.sort((a, b) => b.fields.created - a.fields.created); follow(); draw(); });
+  quicksilver.onAt((at) => { named = at; pointed = ""; draw(); });
+  quicksilver.onPeople((now) => { people = now.people; draw(); });
+  quicksilver.watch("Poll", (rows) => { polls = rows.sort((a, b) => b.fields.created - a.fields.created); follow(); draw(); });
 })();
 </script>
 </body>

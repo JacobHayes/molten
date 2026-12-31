@@ -1,6 +1,6 @@
 # The harness
 
-One way to have a model answer a prompt with Molten's tools, whichever model or agent it is.
+One way to have a model answer a prompt with Quicksilver's tools, whichever model or agent it is.
 
 ```js
 import { checkConnection, createBackend, describeKinds } from "./harness/index.mjs";
@@ -91,28 +91,29 @@ names none.
 A custom provider is a `native` connection with its own `baseUrl`. A custom wire API is one function, added with
 `registerWire(name, { stream, defaults })`; `native.mjs` says what it takes and gives.
 
-## How a wrapped agent is held to Molten's tools
+## How a wrapped agent is held to Quicksilver's tools
 
 The ACP client (`acp.mjs`) offers no file system and no terminal, starts each run in an empty folder of its own, and
-answers a permission request with yes only for Molten's tools. Each agent's own tools are switched off in
+answers a permission request with yes only for Quicksilver's tools. Each agent's own tools are switched off in
 `agents.mjs`:
 
 - **Claude Code**: `tools: []`, `settingSources: []`, `strictMcpConfig`, `persistSession: false`, auto memory off, and
-  the system prompt replaced. Its only tools are Molten's.
+  the system prompt replaced. Its only tools are Quicksilver's.
 - **Codex**: shell, web search, image, plan, sub-agent, app, plugin and hook features off, the user's own MCP servers
   disabled, a read-only sandbox, no transcript, and the base instructions replaced. Codex still gives the model a
   bare JavaScript `exec` (no files, network or processes), a clock, MCP resource listing, and `apply_patch`. A patch
   cannot write: it asks leave, which is refused. But a patch that does not match fails before it asks, so the model
-  can find out whether a file on the host holds a given line. Molten runs it on machines only, where that is a file of the machine of whoever connected it.
+  can find out whether a file on the host holds a given line. Quicksilver runs it on machines only, where that is a file of the machine of whoever connected it.
 - **Any ACP agent**: nothing can be switched off from here.
 
-`programsHere()` (`programs.mjs`) says which of the programs that Molten knows by name are on this machine and, where a
-file tells, whether they are signed in. It starts none of them. To have Molten offer another, add a line to its list.
+`programsHere()` (`programs.mjs`) says which of the programs that Quicksilver knows by name are on this machine and,
+where a file tells, whether they are signed in. It starts none of them. To have Quicksilver offer another, add a line to
+its list.
 
 The adapters are pinned in `package.json`. Each brings its agent's own binary, which `executable` overrides. A
-released `molten` has neither agent in it: it uses the `claude` or `codex` that is on its PATH. The adapter of
+released `quicksilver` has neither agent in it: it uses the `claude` or `codex` that is on its PATH. The adapter of
 Claude Code may not be passed on by others, so it is fetched from npm the first time it is wanted, by the checksums in
-`package-lock.json` (`fetched-adapter.mjs`), and kept in Molten's cache.
+`package-lock.json` (`fetched-adapter.mjs`), and kept in Quicksilver's cache.
 
 ## Sign in with ChatGPT
 

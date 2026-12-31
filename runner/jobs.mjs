@@ -1,11 +1,11 @@
 // What an agent asked of a machine goes on after its answer: the job waits for a person's yes, or runs for a while.
 // This has the agent pick its work up again once such a job has ended.
 //
-// A run's call of `Job.exec`, `read`, `write` or `again` in a forge's Machines app gets the run's id as `turn`
-// (`ask`), which the job keeps. The runner follows the jobs of Machines in each forge that has it, and when one with a
-// `turn` has ended and its run is over, it starts a run in the same chat, for the same person, held to the same apps and
-// moves: `Run.start_for`. What it says is short and has no output in it, since a chat may be shared with people
-// who may not read the job. The agent reads the job itself, as the run's user.
+// A run's call of `Job.exec`, `read`, `write` or `again` in a forge's Machines app gets the run's id as `turn` (`ask`),
+// which the job keeps. The runner follows the jobs of Machines in each forge that has it, and when one with a `turn`
+// has ended and its run is over, it starts a run in the same chat, for the same person, held to the same apps and
+// moves: `Run.start_for`. What it says is short and has no output in it, since a chat may be shared with people who may
+// not read the job. The agent reads the job itself, as the run's user.
 //
 // Once for each ending of a job: the new run's id is made of what ended (`job-<hash>`), and the node makes a record
 // once. Pages can tell by that id that nobody typed the run's text. Nothing is asked where the agent has seen the
@@ -36,16 +36,16 @@ export function tells(id, f) {
     : `failed${f.note ? `: ${f.note}` : ""}`;
   return {
     text: `On the machine, ${what} ${came}.`,
-    brief: `Nobody typed the last message. Molten wrote it because the job \`${id}\` in \`${MACHINES}\`, which you asked for in this chat, has ended. Read that job (inspect_app with app "${MACHINES}", thing "Job" and that id) for its \`output\` if you need it, go on with what it was for, and tell the person in a few words what came of it. If it was turned down or stopped, do not ask for the same again.`,
+    brief: `Nobody typed the last message. Quicksilver wrote it because the job \`${id}\` in \`${MACHINES}\`, which you asked for in this chat, has ended. Read that job (inspect_app with app "${MACHINES}", thing "Job" and that id) for its \`output\` if you need it, go on with what it was for, and tell the person in a few words what came of it. If it was turned down or stopped, do not ask for the same again.`,
   };
 }
 
 /**
- * `molten(method, path, body, where)` asks the node as the runner, about Molten's own records or those of the app that
- * is at `where`, and `every(record, where)` reads all records of a type.
- * `runs(id)` is what the runner knows of a run, and `inThread(row)` the runs of its thread.
+ * `quicksilver(method, path, body, where)` asks the node as the runner, about Quicksilver's own records or those of the
+ * app that is at `where`, and `every(record, where)` reads all records of a type. `runs(id)` is what the runner knows
+ * of a run, and `inThread(row)` the runs of its thread.
  */
-export function followJobs({ molten, every, runs, inThread, signal, log }) {
+export function followJobs({ quicksilver, every, runs, inThread, signal, log }) {
   const seen = new Map(); // run id -> the endings of jobs that its agent has read, each as `keyOf` says it
   const pending = new Map(); // run id -> Map<key, { forge, row }>: jobs that ended before their run did
   const done = new Set(); // the endings that were dealt with
@@ -97,11 +97,11 @@ export function followJobs({ molten, every, runs, inThread, signal, log }) {
     if (r.status === "Failed" && r.reply === "Stopped.") return;
     // The job says which run asked. It is believed where it is that run's own agent, in this forge, requested by the same person.
     if (r.forge !== forge || r.user !== f.requester || f.agent !== agentOf(r.app)) return;
-    const { members, apps } = (await molten("GET", `Forge('${encodeURIComponent(forge)}')`)).fields;
+    const { members, apps } = (await quicksilver("GET", `Forge('${encodeURIComponent(forge)}')`)).fields;
     if (!members[r.user] || !apps.includes(MACHINES)) return;
     // A thread that is a Chat has to be open to them still. One that is none is the app's own, and so is a run in the
     // name of somebody else's that was not meant for it.
-    const chat = await molten("GET", `Chat('${encodeURIComponent(r.thread)}')`).catch((error) => { if (error.status === 404) return null; throw error; });
+    const chat = await quicksilver("GET", `Chat('${encodeURIComponent(r.thread)}')`).catch((error) => { if (error.status === 404) return null; throw error; });
     if (chat && (r.shared || chat.fields.owner === r.user) && (chat.fields.status !== "Open" || chat.fields.forge !== forge || chat.fields.app !== r.app || (chat.fields.owner !== r.user && !chat.fields.users.includes(r.user)))) return;
     const before = inThread(run).filter((one) => one.fields.user === r.user).sort((a, b) => a.fields.created - b.fields.created);
     if (before.length >= MOST && before.slice(-MOST).every((one) => one.id.startsWith(WOKEN))) return log(`job ${row.id} of ${forge} ended, and its agent went on ${MOST} times in a row already: a person says how it goes on`);
@@ -109,7 +109,7 @@ export function followJobs({ molten, every, runs, inThread, signal, log }) {
     // What the app told the model about its task holds for this turn as well, without what was said of a job before.
     const task = r.brief.split("Nobody typed the last message.")[0].trim();
     const id = `${WOKEN}${createHash("sha256").update(key).digest("hex").slice(0, 32)}`;
-    await molten("POST", `Run('${id}')/App.start_for`, { user: r.user, forge, app: r.app, thread: r.thread, shared: r.shared === true, wide: r.wide, text, brief: [task.slice(0, 3900 - brief.length), brief].filter(Boolean).join("\n\n"), only: r.only ?? [], moves: r.moves ?? [] })
+    await quicksilver("POST", `Run('${id}')/App.start_for`, { user: r.user, forge, app: r.app, thread: r.thread, shared: r.shared === true, wide: r.wide, text, brief: [task.slice(0, 3900 - brief.length), brief].filter(Boolean).join("\n\n"), only: r.only ?? [], moves: r.moves ?? [] })
       .then(() => log(`job ${row.id} of ${forge} ended (${f.status}): its agent goes on in ${r.thread}`), (error) => { if (error.status !== 409) throw error; });
   }
 
@@ -122,7 +122,7 @@ export function followJobs({ molten, every, runs, inThread, signal, log }) {
     for (const row of rows) {
       const f = row.fields;
       if (!f?.turn || f.past_of || !OVER.has(f.status) || done.has(keyOf(forge, row.id, f))) continue;
-      const run = runs(f.turn) ?? await molten("GET", `Run('${encodeURIComponent(f.turn)}')`).catch(() => null);
+      const run = runs(f.turn) ?? await quicksilver("GET", `Run('${encodeURIComponent(f.turn)}')`).catch(() => null);
       if (!run?.fields) continue;
       if (late) {
         // What ended while no runner looked. One that ended before its run did was there for its agent to read.
@@ -152,12 +152,12 @@ export function followJobs({ molten, every, runs, inThread, signal, log }) {
     while (!ending.aborted) {
       try {
         if (after === null) {
-          const start = await molten("GET", "$events?set=Job&timeout_ms=0", undefined, where, ending);
+          const start = await quicksilver("GET", "$events?set=Job&timeout_ms=0", undefined, where, ending);
           await ended(forge, await every("Job", where), true);
           after = start.after;
         }
         const asked = Date.now();
-        const said = await molten("GET", `$events?set=Job&after=${after}`, undefined, where, ending);
+        const said = await quicksilver("GET", `$events?set=Job&after=${after}`, undefined, where, ending);
         after = said.after;
         await ended(forge, said.rows);
         if (said.rows.length === 0 && Date.now() - asked < 1000) await sleep(1000);

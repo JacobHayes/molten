@@ -40,7 +40,7 @@ function check(what, pattern, value) {
 
 /** The parts of Manage that a page may send an admin to. */
 const SECTIONS = ["people", "apps", "look", "secrets"];
-/** The most characters of JSON that a page keeps for a tab (`molten.keep`). */
+/** The most characters of JSON that a page keeps for a tab (`quicksilver.keep`). */
 const KEEP_MOST = 64 * 1024;
 
 /** What a move takes for one input, from the node's description of it: `{ name, type, ... }`. */
@@ -92,9 +92,9 @@ function recordsOf(described) {
 const ROLES = ["viewer", "participant", "editor", "admin"];
 
 /**
- * How far a request of the Requests app is, from its record and the forge's list of people: what `molten.requests.state`
- * answers. It is asked of those it names, or else of everyone in the forge who holds the role it asks for (any role
- * but viewer if it asks for none), its own requester left out unless they answered.
+ * How far a request of the Requests app is, from its record and the forge's list of people: what
+ * `quicksilver.requests.state` answers. It is asked of those it names, or else of everyone in the forge who holds the
+ * role it asks for (any role but viewer if it asks for none), its own requester left out unless they answered.
  */
 export function requestState(request, forge) {
   const answers = request.answers && typeof request.answers === "object" ? Object.keys(request.answers) : [];
@@ -146,7 +146,7 @@ export class Host {
   }
 
   /**
-   * One request about an app of a forge, or about Molten's own automaton (`"", SYSTEM`), with the viewer's token for it.
+   * One request about an app of a forge, or about Quicksilver's own automaton (`"", SYSTEM`), with the viewer's token for it.
    * With no app it is about all of the forge's (`search?…`), with a token that only reads. A token that has ended (401) is asked for again,
    * once. Whatever else the node refuses is the caller's to hear, as `{ status, code, why }`.
    */
@@ -187,7 +187,7 @@ export class Host {
 
   /**
    * What a page of `ctx.app` talks to: `{ call, onEvent, close }`. `ctx.forge()` is the record of the forge the app is
-   * in, which Molten's own automaton has none of. `ctx.hello()` says who is looking, `ctx.guest` that it is
+   * in, which Quicksilver's own automaton has none of. `ctx.hello()` says who is looking, `ctx.guest` that it is
    * nobody who is signed in, for whom there is no more than the app's own records, and
    * `ctx.extra` takes the calls that are about the frame itself.
    */
@@ -227,10 +227,10 @@ export class Host {
       return {};
     };
     ops.save = (file) => save(file ?? {});
-    // A page in the Molten app follows a link out of it. In a browser the page does that itself.
+    // A page in the Quicksilver app follows a link out of it. In a browser the page does that itself.
     ops.leave = ({ url }) => {
       if (!/^(https?|mailto|tel):/i.test(url)) throw { status: 400, code: "bad_input", why: "that is no address to go to" };
-      if (window.moltenApp?.open) window.moltenApp.open(url); else window.open(url, "_blank", "noopener");
+      if (window.quicksilverApp?.open) window.quicksilverApp.open(url); else window.open(url, "_blank", "noopener");
     };
     // A record's file: a page in a frame reaches no server, so the shell sends and fetches the bytes for it, for
     // this app alone and as the viewer. `sub` hears how far it is: `{ sent, of }`.
@@ -252,10 +252,10 @@ export class Host {
     ops.keep = ({ what }) => {
       const text = JSON.stringify(what ?? null);
       if (text.length > KEEP_MOST) throw { status: 400, code: "bad_input", why: "What a page keeps is 64 KB at most." };
-      try { sessionStorage.setItem(`molten.kept.${forge}/${app}/${ctx.page ?? ""}`, text); } catch { /* a tab that keeps nothing */ }
+      try { sessionStorage.setItem(`quicksilver.kept.${forge}/${app}/${ctx.page ?? ""}`, text); } catch { /* a tab that keeps nothing */ }
     };
     ops.kept = () => {
-      try { return JSON.parse(sessionStorage.getItem(`molten.kept.${forge}/${app}/${ctx.page ?? ""}`)); } catch { return null; }
+      try { return JSON.parse(sessionStorage.getItem(`quicksilver.kept.${forge}/${app}/${ctx.page ?? ""}`)); } catch { return null; }
     };
     // Model runs and going elsewhere are for a page that is shown in a forge, to somebody of it.
     if (ctx.forge && !ctx.guest) {
@@ -336,14 +336,14 @@ export class Host {
           // Which app and which forge is the shell's to say, and whose run it is is whoever is signed in.
           input: { forge, app, thread: String(thread ?? "main"), shared: shared === true, wide: wide === true, text: String(text ?? ""), brief: String(brief ?? ""), files: filesOf(files, app), ...(connection ? { connection: String(connection) } : {}) },
         }),
-        // A file that goes with a question: Molten's own automaton keeps it for this app and this person, and shows
-        // it to nobody else until it was sent.
+        // A file that goes with a question: Quicksilver's own automaton keeps it for this app and this person, and
+        // shows it to nobody else until it was sent.
         "agent.attach": async ({ id, name, kind, data, sub }) => {
           const called = String(name || "file").replace(/[\u0000-\u001f\u007f]+/g, " ").slice(-120);
           const made = await this.#upload("", SYSTEM, { record: "Attachment", id, data, input: { forge, app, name: called, kind: String(kind ?? "").slice(0, 120) } }, far(sub));
           return { id: made.id, name: called, kind: String(kind ?? "").slice(0, 120), size: made.fields?.bytes?.size ?? 0 };
         },
-        "agent.detach": ({ id }) => this.#move("", SYSTEM, { record: "Attachment", id: check("the id", ID, id), name: "drop", input: {}, key: MoltenBridge.randomId() }),
+        "agent.detach": ({ id }) => this.#move("", SYSTEM, { record: "Attachment", id: check("the id", ID, id), name: "drop", input: {}, key: QuicksilverBridge.randomId() }),
         "agent.file": async ({ id, sub }) => {
           const found = row(await this.request("", SYSTEM, "GET", at("Attachment", check("the id", ID, id))));
           if (!mine(found) || found.fields.status === "Gone") throw { status: 404, code: "no_such_file", why: "This file is not there any more." };
@@ -360,15 +360,15 @@ export class Host {
         "agent.invite": async ({ id, readers, users }) => {
           await chat(id);
           const ids = (list) => (Array.isArray(list) ? list.map(String) : []);
-          return this.#move("", SYSTEM, { record: "Chat", id, name: "share", input: { readers: ids(readers), users: ids(users) }, key: MoltenBridge.randomId() });
+          return this.#move("", SYSTEM, { record: "Chat", id, name: "share", input: { readers: ids(readers), users: ids(users) }, key: QuicksilverBridge.randomId() });
         },
         "agent.close": async ({ id }) => {
           await chat(id);
-          return this.#move("", SYSTEM, { record: "Chat", id, name: "close", input: {}, key: MoltenBridge.randomId() });
+          return this.#move("", SYSTEM, { record: "Chat", id, name: "close", input: {}, key: QuicksilverBridge.randomId() });
         },
         "agent.reopen": async ({ id }) => {
           await chat(id);
-          return this.#move("", SYSTEM, { record: "Chat", id, name: "reopen", input: {}, key: MoltenBridge.randomId() });
+          return this.#move("", SYSTEM, { record: "Chat", id, name: "reopen", input: {}, key: QuicksilverBridge.randomId() });
         },
         "agent.status": ({ chat: id }) => status(id),
         // A run of this app in this forge is stopped. Whether this person may stop it is the node's to say.
@@ -376,7 +376,7 @@ export class Host {
           // A run that is not this person's to read is not said to be there.
           const found = await this.request("", SYSTEM, "GET", at("Run", check("the id", ID, id))).then(row, () => null);
           if (!found || !mine(found)) throw { status: 404, code: "no_such_run", why: "This app has no such run." };
-          return this.#move("", SYSTEM, { record: "Run", id, name: "stop", input: {}, key: MoltenBridge.randomId() });
+          return this.#move("", SYSTEM, { record: "Run", id, name: "stop", input: {}, key: QuicksilverBridge.randomId() });
         },
         // What another app of the forge keeps and takes, as the node describes it to this viewer.
         describe: async ({ app: named }) => {
@@ -428,17 +428,17 @@ export class Host {
           if (!label || held.length === 0 || held.length > 32) throw { status: 400, code: "bad_input", why: "a key has a name and 1 to 32 moves it is for" };
           const asked = `Give "${label}" a key?\n\nA program that holds it acts as you in this app of ${ctx.forge().fields.title}, from anywhere, until you take the key back or for 30 days. It makes these moves and no others:\n${held.map((m) => m.slice(app.length + 1)).join(", ")}`;
           if (!confirm(asked)) throw { status: 403, code: "not_given", why: "You did not give the key." };
-          const id = MoltenBridge.randomId();
+          const id = QuicksilverBridge.randomId();
           await this.#move("", SYSTEM, { record: "AgentKey", id, name: "make", key: id, input: { name: label, forge } });
           try {
             const slug = label.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "worker";
             const given = await this.#session.workerKey(id, forge, app, slug, held, { code: code === true });
-            // Where Molten is, for the program to come to. A page in a frame cannot see that by itself. With a
+            // Where Quicksilver is, for the program to come to. A page in a frame cannot see that by itself. With a
             // code, the gateway keeps the key until the program fetches it with the code, once.
             if (code === true) return { id, code: given.code, expiresAt: given.expiresAt, origin: location.origin };
             return { id, key: given.key, expiresAt: given.expiresAt, origin: location.origin };
           } catch (error) {
-            await this.#move("", SYSTEM, { record: "AgentKey", id, name: "revoke", key: MoltenBridge.randomId(), input: {} }).catch(() => {});
+            await this.#move("", SYSTEM, { record: "AgentKey", id, name: "revoke", key: QuicksilverBridge.randomId(), input: {} }).catch(() => {});
             throw { status: error.status ?? 502, code: "no_key", why: error.message ?? "the key was not given" };
           }
         },
@@ -446,7 +446,7 @@ export class Host {
           const found = row(await this.request("", SYSTEM, "GET", at("AgentKey", check("the id", ID, id))));
           if (found.fields?.forge !== forge) throw { status: 404, code: "no_such_key", why: "there is no such key here" };
           if (found.fields.status !== "Live") return { id };
-          await this.#move("", SYSTEM, { record: "AgentKey", id, name: "revoke", key: MoltenBridge.randomId(), input: {} });
+          await this.#move("", SYSTEM, { record: "AgentKey", id, name: "revoke", key: QuicksilverBridge.randomId(), input: {} });
           return { id };
         },
         navigate: (to) => {
@@ -558,7 +558,7 @@ export class Host {
     const count = (n) => n.toLocaleString("en-US");
     const tooLarge = (most) => ({ status: 413, code: "too_large", why: `A file has ${count(most)} bytes at most${most === FILE_MOST ? " (8 MiB)" : ""}, and this one has ${count(body.size)}.` });
     if (body.size > FILE_MOST) throw tooLarge(FILE_MOST);
-    const pass = await this.request(forge, app, "POST", path, { body: { input: input ?? {} }, key: MoltenBridge.randomId() }).catch((error) => {
+    const pass = await this.request(forge, app, "POST", path, { body: { input: input ?? {} }, key: QuicksilverBridge.randomId() }).catch((error) => {
       throw error instanceof TypeError ? { status: 0, code: "offline", why: "the file could not be sent" } : error;
     });
     // The record's own limit, where its app set one below the node's.

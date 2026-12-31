@@ -1,9 +1,9 @@
-// What a browser keeps of Molten, what it says without a network, how the app is offered, and what a page of an app
-// may do as any page of the web does. The app itself is checked on real devices by `e2e/client.mjs`.
+// What a browser keeps of Quicksilver, what it says without a network, how the app is offered, and what a page of an
+// app may do as any page of the web does. The app itself is checked on real devices by `e2e/client.mjs`.
 //
-//   Molten opens from what the browser kept, has the newer one by itself, and asks somebody who is in the middle of
+//   Quicksilver opens from what the browser kept, has the newer one by itself, and asks somebody who is in the middle of
 //   something. A server that does not answer is said by name, and opens by itself once it does.
-//   A page that knows nothing of Molten saves files and follows links, in a browser and where there are no tabs.
+//   A page that knows nothing of Quicksilver saves files and follows links, in a browser and where there are no tabs.
 //   A phone is offered the app if the server names one, and a signed-in browser signs the app in.
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
@@ -14,11 +14,11 @@ import { open as unseal, publicOf } from "../system/sealing.mjs";
 import { cases } from "./cases.mjs";
 import { file, forgeIn, menu, open, start } from "./lib.mjs";
 
-process.env.MOLTEN_APPLE_APPS = "ABCDE12345.dev.example.molten";
-process.env.MOLTEN_ANDROID_APPS = `dev.example.molten=${Array(32).fill("AB").join(":")}`;
-process.env.MOLTEN_APP_URL = "https://example.com/get";
-const its = await start(Number(process.env.MOLTEN_E2E_PORT ?? 18050));
-const home = `${its.stack.url.gateway}/apps/molten/ui/`;
+process.env.QUICKSILVER_APPLE_APPS = "ABCDE12345.dev.example.quicksilver";
+process.env.QUICKSILVER_ANDROID_APPS = `dev.example.quicksilver=${Array(32).fill("AB").join(":")}`;
+process.env.QUICKSILVER_APP_URL = "https://example.com/get";
+const its = await start(Number(process.env.QUICKSILVER_E2E_PORT ?? 18050));
+const home = `${its.stack.url.gateway}/apps/quicksilver/ui/`;
 const read = async (stream) => { const parts = []; for await (const part of stream) parts.push(part); return Buffer.concat(parts).toString(); };
 
 const { base, part, then, run } = cases();
@@ -59,7 +59,7 @@ try {
   part("somebody who is using it is told, and has the newer one when they say so", async () => {
     await next.mouse.click(5, 5);
     update("bbbb");
-    await next.evaluate(() => { window.moltenEarly?.look(); });
+    await next.evaluate(() => { window.quicksilverEarly?.look(); });
     await next.locator("[data-old]").waitFor();
     assert.equal(await build(next), "aaaa", "a page that somebody uses is not taken from them");
     await next.locator("[data-old]").getByRole("button").click();
@@ -67,7 +67,7 @@ try {
   });
 
   // ---- No server
-  part("without the server Molten opens and says which server cannot be reached, and goes on by itself when it is back", async () => {
+  part("without the server Quicksilver opens and says which server cannot be reached, and goes on by itself when it is back", async () => {
     let page;
     await its.restart(async () => {
       page = await context.newPage();
@@ -94,7 +94,7 @@ try {
     await other.close();
   });
 
-  // ---- A page of an app that knows nothing of Molten
+  // ---- A page of an app that knows nothing of Quicksilver
   const saves = async (where, frame, name) => {
     const [download] = await Promise.all([where.waitForEvent("download"), frame.getByRole("link", { name, exact: true }).or(frame.getByRole("button", { name, exact: true })).click()]);
     return { name: download.suggestedFilename(), text: await read(await download.createReadStream()) };
@@ -111,7 +111,7 @@ try {
     await one.goto(at);
     const plain = one.frameLocator('iframe[src], iframe').first();
     await plain.getByRole("button", { name: "Made and pressed" }).waitFor();
-    assert.deepEqual(await saves(one, plain, "Made and pressed"), { name: "molten-made.csv", text: "a,b\n1,2\n" });
+    assert.deepEqual(await saves(one, plain, "Made and pressed"), { name: "quicksilver-made.csv", text: "a,b\n1,2\n" });
     assert.deepEqual(await saves(one, plain, "Sent an event"), { name: "sent.txt", text: "sent" });
     assert.deepEqual(await saves(one, plain, "A data address"), { name: "data.txt", text: "caf\u00e9 & 100%" });
     for (const name of ["A plain link", "A link beside", "Opened"]) await opens(one, plain, name);
@@ -121,7 +121,7 @@ try {
 
   then("where there are no tabs, what would be shown in one is saved, and links are handed to the app", async () => {
     const inApp = await its.browser.newContext({ storageState: await context.storageState(), acceptDownloads: true });
-    await inApp.addInitScript(() => { if (window === top) window.moltenApp = { placed() {}, forges() {}, servers() {}, open(url) { window.went = url; } }; });
+    await inApp.addInitScript(() => { if (window === top) window.quicksilverApp = { placed() {}, forges() {}, servers() {}, open(url) { window.went = url; } }; });
     const two = await inApp.newPage();
     await two.goto(at);
     const without = two.frameLocator("iframe").first();
@@ -139,17 +139,17 @@ try {
   // ---- The app
   part("a phone is offered the app that the server names, and a signed-in browser signs the app in with what only the app can read", async () => {
     const { origin } = new URL(home);
-    const said = await (await fetch(`${origin}/.well-known/molten`)).json();
+    const said = await (await fetch(`${origin}/.well-known/quicksilver`)).json();
     assert.deepEqual(said.apps, { apple: true, android: true, get: "https://example.com/get" });
     const apple = await fetch(`${origin}/.well-known/apple-app-site-association`);
     assert.match(apple.headers.get("content-type"), /^application\/json/);
-    assert.deepEqual((await apple.json()).applinks.details[0].appIDs, [process.env.MOLTEN_APPLE_APPS]);
-    assert.equal((await (await fetch(`${origin}/.well-known/assetlinks.json`)).json())[0].target.package_name, "dev.example.molten");
+    assert.deepEqual((await apple.json()).applinks.details[0].appIDs, [process.env.QUICKSILVER_APPLE_APPS]);
+    assert.equal((await (await fetch(`${origin}/.well-known/assetlinks.json`)).json())[0].target.package_name, "dev.example.quicksilver");
 
     iphone = { userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1", viewport: { width: 390, height: 844 } };
     phone = await its.person({ ...iphone, storageState: await context.storageState() });
     await phone.goto(home);
-    const offer = phone.getByRole("complementary", { name: "The Molten app" });
+    const offer = phone.getByRole("complementary", { name: "The Quicksilver app" });
     await offer.getByRole("button", { name: "Open in the app" }).click();
     await offer.getByRole("link", { name: "Get it" }).waitFor();
     await offer.getByRole("button", { name: "Not now" }).click();
@@ -164,7 +164,7 @@ try {
     await phone.getByRole("button", { name: "Sign it in" }).click();
     const back = new URL(await phone.getByRole("link", { name: "Open the app" }).getAttribute("href"));
     assert.equal(back.searchParams.get("k"), key.slice(0, 16));
-    const link = unseal(seed, back.searchParams.get("s"), "molten app sign-in");
+    const link = unseal(seed, back.searchParams.get("s"), "quicksilver app sign-in");
     // A phone's browser asks first which of the two a link that works once is for.
     fresh = await its.person(iphone);
     await fresh.goto(`${home}#device=${link}`);
@@ -184,7 +184,7 @@ try {
   for (const one of [ada, phone, fresh, stranger].filter(Boolean)) assert.deepEqual(one.failures, []);
   console.log("\nAll of it works.");
 } catch (error) {
-  console.error(`what was on the screens: ${await its.record(process.env.MOLTEN_E2E_SHOTS ?? its.data, error)}`);
+  console.error(`what was on the screens: ${await its.record(process.env.QUICKSILVER_E2E_SHOTS ?? its.data, error)}`);
   throw error;
 } finally {
   await its.stop();

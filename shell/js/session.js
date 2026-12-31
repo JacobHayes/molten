@@ -1,7 +1,7 @@
 // Who this browser is signed in as, and the short-lived tokens it asks the node with.
 //
 // The gateway keeps the sign-in itself in a cookie that no script reads. What is here lasts minutes and stays in
-// memory: a token that says who the person is, for Molten's own automaton, and for each app of a forge
+// memory: a token that says who the person is, for Quicksilver's own automaton, and for each app of a forge
 // one that counts for that app there alone, and one that reads all of them, to search with. None of them says a role. The node reads a person's role in an app from the list of the app's forge
 // at every request, so a role that changes needs no new token, and one that is lost is refused by the node.
 
@@ -27,7 +27,7 @@ export class Session {
 
   /** Sign in as whoever this browser was, or as somebody new. */
   async start() {
-    // Who this is may be asked of the node, which is not there for a moment while Molten starts.
+    // Who this is may be asked of the node, which is not there for a moment while Quicksilver starts.
     const ask = (tries) => post("/auth/session").catch((error) => {
       if (!(error.status >= 500) || tries === 0) throw error;
       return new Promise((done) => setTimeout(done, 1000)).then(() => ask(tries - 1));
@@ -102,7 +102,7 @@ export class Session {
 
   /**
    * The token to ask about an app of a forge with. The gateway gives one for an app to whoever is in its forge (403 if not),
-   * and Molten's own automaton, in the forge `""`, takes the token that says who the person is. With no app it is for all of the forge's, and
+   * and Quicksilver's own automaton, in the forge `""`, takes the token that says who the person is. With no app it is for all of the forge's, and
    * reads only.
    */
   async tokenFor(forge, app) {

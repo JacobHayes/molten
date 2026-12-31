@@ -1,13 +1,13 @@
-// Builds the `molten` binary: Node, `release/launch.cjs`, and an archive of everything Molten is at run time.
+// Builds the `quicksilver` binary: Node, `release/launch.cjs`, and an archive of everything Quicksilver is at run time.
 //
-//   node release/build.mjs [--out .molten/bin/molten]      one for this machine, with the kernel that is built here
+//   node release/build.mjs [--out .quicksilver/bin/quicksilver]      one for this machine, with the kernel that is built here
 //
 // `mise run release` (release/release.mjs) calls `buildBinary` for each system that there are releases for.
 //
-// It is one of Node's single executables. Bun and Deno make them as well, and both run all of Molten's parts; Node's
-// is what the tests run on, and packed it is small enough for the gateway to hand out, which Bun's is not. Everything is
-// unpacked to files on the first run, because the kernel's programs can only be started from there, and because every
-// part finds its neighbours by where its own file is.
+// It is one of Node's single executables. Bun and Deno make them as well, and both run all of Quicksilver's parts;
+// Node's is what the tests run on, and packed it is small enough for the gateway to hand out, which Bun's is not.
+// Everything is unpacked to files on the first run, because the kernel's programs can only be started from there, and
+// because every part finds its neighbours by where its own file is.
 //
 // What is put in is the Node that `NODE` names, from nodejs.org, and not the one that runs this: the builds of Node 26
 // for Linux need a libatomic that a plain Debian, Ubuntu or Red Hat does not have.
@@ -19,11 +19,11 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { constants, zstdCompressSync } from "node:zlib";
-import { kernelOf, moltenCommit, root } from "../cli/install.mjs";
+import { kernelOf, quicksilverCommit, root } from "../cli/install.mjs";
 import { buildShell } from "../scripts/shell.mjs";
 
 /** What a run needs of the repository. What only tests, checks and builds need stays out. */
-const PARTS = ["bin", "cli", "apps", "runner", "steward", "machine", "system/molten.blood", "system/webhooks/webhooks.blood", "system/address.mjs", "system/channel.mjs", "system/keys.mjs", "system/sealing.mjs", "shell/js", "scripts/dev.mjs", "scripts/shell.mjs", "scripts/kernel.commit", "release/start.cjs", "release/install.sh", "deploy", "package.json", "LICENSE"];
+const PARTS = ["bin", "cli", "apps", "runner", "steward", "machine", "system/quicksilver.blood", "system/webhooks/webhooks.blood", "system/address.mjs", "system/channel.mjs", "system/keys.mjs", "system/sealing.mjs", "shell/js", "scripts/dev.mjs", "scripts/shell.mjs", "scripts/kernel.commit", "release/start.cjs", "release/install.sh", "deploy", "package.json", "LICENSE"];
 const LEFT_OUT = /\.test\.mjs$|(^|\/)(e2e|dev|dev-harness|fake-agent|scripted-harness|testing)\.mjs$|\.png$/;
 const KEPT = "scripts/dev.mjs";
 
@@ -40,7 +40,7 @@ export const NODE = "v24.24.0";
 const FUSE = "NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2"; // Node's own, the same for every version
 
 /** The folder where what a build fetches and what it makes on the way is kept for the next one. */
-export const kept = join(root, ".molten/release");
+export const kept = join(root, ".quicksilver/release");
 
 /** Make something in a folder beside its place, and put it there once it is whole. What is there already is kept. */
 export async function once(to, make) {
@@ -114,10 +114,10 @@ async function lay(to, { release, kernel, webhooks, nodeLicense }) {
   // The kernel has it linked in.
   cpSync(join(root, "release/licenses/mlkem-native.txt"), join(to, "licenses/mlkem-native.txt"));
   if (kernel) {
-    mkdirSync(join(to, ".molten/kernel", release.kernel, "bin"), { recursive: true });
-    for (const path of files(kernel)) cpSync(path, join(to, ".molten/kernel", release.kernel, "bin", basename(path)));
-    writeFileSync(join(to, ".molten/kernel/current"), `${release.kernel}\n`);
-    cpSync(realpathSync(webhooks), join(to, ".molten/webhooks"), { recursive: true });
+    mkdirSync(join(to, ".quicksilver/kernel", release.kernel, "bin"), { recursive: true });
+    for (const path of files(kernel)) cpSync(path, join(to, ".quicksilver/kernel", release.kernel, "bin", basename(path)));
+    writeFileSync(join(to, ".quicksilver/kernel/current"), `${release.kernel}\n`);
+    cpSync(realpathSync(webhooks), join(to, ".quicksilver/webhooks"), { recursive: true });
   }
   writeFileSync(join(to, "release.json"), `${JSON.stringify(release, null, 2)}\n`);
 }
@@ -135,13 +135,13 @@ function archive(from) {
 
 /**
  * Build one binary into `out`. `kernel` is the folder with that system's
- * kernel programs, `webhooks` the one with what was built of `system/webhooks`, and `platform` is `<os>-<arch>` as Node says them. Answers with what `molten version` will say.
+ * kernel programs, `webhooks` the one with what was built of `system/webhooks`, and `platform` is `<os>-<arch>` as Node says them. Answers with what `quicksilver version` will say.
  */
-export async function buildBinary({ out, version = versionHere(), platform = HERE, kernel = kernelOf().bin, webhooks = join(root, ".molten/webhooks"), strip = "strip", level = 19 }) {
-  if (kernel && !existsSync(kernel)) throw new Error("no kernel is built: run `node bin/molten setup`");
-  const work = mkdtempSync(join(tmpdir(), "molten-build-"));
+export async function buildBinary({ out, version = versionHere(), platform = HERE, kernel = kernelOf().bin, webhooks = join(root, ".quicksilver/webhooks"), strip = "strip", level = 19 }) {
+  if (kernel && !existsSync(kernel)) throw new Error("no kernel is built: run `node bin/quicksilver setup`");
+  const work = mkdtempSync(join(tmpdir(), "quicksilver-build-"));
   try {
-    const release = { version, molten: moltenCommit(), kernel: kernelOf().pinned, node: NODE.slice(1), platform, server: Boolean(kernel) };
+    const release = { version, quicksilver: quicksilverCommit(), kernel: kernelOf().pinned, node: NODE.slice(1), platform, server: Boolean(kernel) };
     const node = await nodeFor(platform);
     await lay(join(work, "files"), { release, kernel, webhooks, nodeLicense: join(dirname(node), "../LICENSE") });
     const bytes = archive(join(work, "files"));
@@ -174,7 +174,7 @@ export async function buildBinary({ out, version = versionHere(), platform = HER
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const at = process.argv.indexOf("--out");
-  const out = at > 0 ? process.argv[at + 1] : join(root, ".molten/bin/molten");
+  const out = at > 0 ? process.argv[at + 1] : join(root, ".quicksilver/bin/quicksilver");
   const made = await buildBinary({ out, level: 6 });
-  console.log(`${out}: molten ${made.version} for ${made.platform}, ${Math.round(statSync(out).size / 1e6)} MB`);
+  console.log(`${out}: quicksilver ${made.version} for ${made.platform}, ${Math.round(statSync(out).size / 1e6)} MB`);
 }

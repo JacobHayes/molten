@@ -1,19 +1,20 @@
 // How long a search takes, through a real node and gateway, by how many records there are and how long their texts are.
 //
 //   node e2e/search-speed.mjs            # 1,000, 20,000 and 100,000 records of each kind: about half an hour, 3 GB
-//   MOLTEN_SPEED_SIZES=1000 node e2e/search-speed.mjs
+//   QUICKSILVER_SPEED_SIZES=1000 node e2e/search-speed.mjs
 //
-// It is a measurement and no check: it prints a table and fails only if something is not answered. MOLTEN_E2E_PORT is
-// the first of four ports. `cold` is the first search after everything was started again with the files out of memory.
+// It is a measurement and no check: it prints a table and fails only if something is not answered. QUICKSILVER_E2E_PORT
+// is the first of four ports. `cold` is the first search after everything was started again with the files out of
+// memory.
 import { execFileSync } from "node:child_process";
 import { readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { atForge } from "../system/address.mjs";
 import { file, forgeIn, open, root, start } from "./lib.mjs";
 
-const port = Number(process.env.MOLTEN_E2E_PORT ?? 18050);
-const sizes = (process.env.MOLTEN_SPEED_SIZES ?? "1000,20000,100000").split(",").map(Number);
-const colds = Number(process.env.MOLTEN_SPEED_COLD ?? 5);
+const port = Number(process.env.QUICKSILVER_E2E_PORT ?? 18050);
+const sizes = (process.env.QUICKSILVER_SPEED_SIZES ?? "1000,20000,100000").split(",").map(Number);
+const colds = Number(process.env.QUICKSILVER_SPEED_COLD ?? 5);
 
 // ---- Texts with the words of real ones, as often as they are there, from the same seed each time
 

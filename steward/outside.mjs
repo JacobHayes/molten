@@ -1,5 +1,5 @@
-// What an agent that runs somewhere else is told about Molten, all of it made from `outside.md` and
-// `runner/building.md`, which Molten's own agent is given too. It is handed over in four places:
+// What an agent that runs somewhere else is told about Quicksilver, all of it made from `outside.md` and
+// `runner/building.md`, which Quicksilver's own agent is given too. It is handed over in four places:
 //
 // - The connector says `INSTRUCTIONS` to every MCP client at the start, and has the whole guide as a resource and as
 //   a topic of `construction_manual` (`aboutFor`, the file that `--about` names).
@@ -12,15 +12,15 @@ import { join } from "node:path";
 
 const read = (name) => readFileSync(join(import.meta.dirname, name), "utf8");
 
-export const GUIDE_URI = "molten://guide";
-const TOPIC = "molten";
+export const GUIDE_URI = "qs://guide";
+const TOPIC = "quicksilver";
 
 /** Short: some clients cut this off, and every one gives it to its agent whole at the start. */
-const INSTRUCTIONS = `Molten is a home for small apps that a group of people build, change and use together. You act as the person whose key you have, with their role, in their one forge (a group and its apps).
+const INSTRUCTIONS = `Quicksilver is a home for small apps that a group of people build, change and use together. You act as the person whose key you have, with their role, in their one forge (a group and its apps).
 
 Start with find_app, which lists the forge's apps. inspect_app says what an app keeps and which moves it takes, use_app makes a move, and search finds a record by its words.
 
-Before you build or change an app, read Molten's guide whole: the resource ${GUIDE_URI}, or construction_manual with the topic "${TOPIC}". It says how apps and their pages are written here. construction_manual without a topic is about the language they are written in.
+Before you build or change an app, read Quicksilver's guide whole: the resource ${GUIDE_URI}, or construction_manual with the topic "${TOPIC}". It says how apps and their pages are written here. construction_manual without a topic is about the language they are written in.
 
 If a call is refused, that person may not do it. Say so, and do not look for a way around it.`;
 
@@ -29,46 +29,46 @@ export const outsideGuide = () => `${read("outside.md")}\n${read("../runner/buil
 
 /** What the connector says of itself, as its `--about` takes it. */
 export const aboutFor = () => ({
-  name: "molten",
-  title: "Molten",
+  name: "quicksilver",
+  title: "Quicksilver",
   instructions: INSTRUCTIONS,
-  guides: [{ uri: GUIDE_URI, topic: TOPIC, about: "How apps and their pages are written in Molten, for an agent that came with a key. Read it before you build or change one.", text: outsideGuide() }],
+  guides: [{ uri: GUIDE_URI, topic: TOPIC, about: "How apps and their pages are written in Quicksilver, for an agent that came with a key. Read it before you build or change one.", text: outsideGuide() }],
 });
 
 const SKILL = {
-  name: "molten",
-  description: "Use, build and change the small apps of a Molten forge over its MCP server. Use when someone asks for an app, a list, a poll or a tracker for their household or group in Molten, asks to change one, or wants something read or written in one, and when the tools find_app, construct_app and set_app_interface are at hand.",
+  name: "quicksilver",
+  description: "Use, build and change the small apps of a Quicksilver forge over its MCP server. Use when someone asks for an app, a list, a poll or a tracker for their household or group in Quicksilver, asks to change one, or wants something read or written in one, and when the tools find_app, construct_app and set_app_interface are at hand.",
 };
 
-/** The skill: how to reach this Molten, and then the same guide. `address` is where its connector is. */
+/** The skill: how to reach this Quicksilver, and then the same guide. `address` is where its connector is. */
 export const skillFor = (address) => `---
 name: ${SKILL.name}
 description: ${SKILL.description}
 ---
 
-# Molten
+# Quicksilver
 
-This Molten's tools are those of the MCP server at ${address}. If you have none of them, ask your person to make you a key in Molten, under Settings, An agent of your own, which also shows the settings for an MCP client. The key is sent as a Bearer token. Never write it into a file that others read.
+This Quicksilver's tools are those of the MCP server at ${address}. If you have none of them, ask your person to make you a key in Quicksilver, under Settings, An agent of your own, which also shows the settings for an MCP client. The key is sent as a Bearer token. Never write it into a file that others read.
 
 The server has the newest copy of what follows, as the resource \`${GUIDE_URI}\`.
 
 ${outsideGuide()}`;
 
 /**
- * The Molten apps that this server lets open its links, from the environment (scripts/dev.mjs says what of it). A phone
- * asks the server itself whether an app may, before it hands the app a link that somebody pressed. Answers with
- * `said`, which is what a browser is told (`apps` of `/.well-known/molten`), and `files`, what a phone reads.
+ * The Quicksilver apps that this server lets open its links, from the environment (scripts/dev.mjs says what of it). A
+ * phone asks the server itself whether an app may, before it hands the app a link that somebody pressed. Answers with
+ * `said`, which is what a browser is told (`apps` of `/.well-known/quicksilver`), and `files`, what a phone reads.
  */
 export function clientApps(env = process.env) {
   const listed = (name, form, like) => (env[name] ?? "").split(",").map((one) => one.trim()).filter(Boolean).map((one) => {
     if (!form.test(one)) throw new Error(`${name} has "${one}" in it, and takes ${like}`);
     return one;
   });
-  const apple = listed("MOLTEN_APPLE_APPS", /^[A-Z0-9]{10}\.[\w.-]+$/, "<team id>.<bundle id>, as in ABCDE12345.dev.example.molten");
-  const android = listed("MOLTEN_ANDROID_APPS", /^[\w.]+=([\dA-F]{2}:){31}[\dA-F]{2}$/i, "<package>=<SHA-256 of the certificate it is signed with>, as keytool writes it");
-  const [get] = listed("MOLTEN_APP_URL", /^https:\/\/\S+$/, "an https address");
+  const apple = listed("QUICKSILVER_APPLE_APPS", /^[A-Z0-9]{10}\.[\w.-]+$/, "<team id>.<bundle id>, as in ABCDE12345.dev.example.quicksilver");
+  const android = listed("QUICKSILVER_ANDROID_APPS", /^[\w.]+=([\dA-F]{2}:){31}[\dA-F]{2}$/i, "<package>=<SHA-256 of the certificate it is signed with>, as keytool writes it");
+  const [get] = listed("QUICKSILVER_APP_URL", /^https:\/\/\S+$/, "an https address");
   if (apple.length + android.length === 0) return { said: null, files: {} };
-  const shell = "/apps/molten/ui/";
+  const shell = "/apps/quicksilver/ui/";
   return {
     said: { ...(apple.length > 0 && { apple: true }), ...(android.length > 0 && { android: true }), ...(get && { get }) },
     files: {

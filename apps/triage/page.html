@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>Triage</title>
-<link rel="stylesheet" href="/apps/molten/ui/page.css">
+<link rel="stylesheet" href="/apps/quicksilver/ui/page.css">
 <style>
   body { background: var(--color-ground); }
   main { width: min(680px, 100%); margin: 0 auto; padding: var(--space-5) var(--gap) var(--space-7); display: grid; gap: var(--space-5); }
@@ -128,7 +128,7 @@
     <p id="undo" aria-live="polite" hidden><span id="undo-what"></span><button type="button" class="plain" id="undo-it">Put it back</button></p>
   </div>
 </main>
-<script src="/apps/molten/ui/bridge.js"></script>
+<script src="/apps/quicksilver/ui/bridge.js"></script>
 <script>
 (async () => {
   const $ = (id) => document.getElementById(id);
@@ -139,8 +139,8 @@
     node.append(...kids.filter((k) => k !== null && k !== false && k !== undefined));
     return node;
   };
-  const me = await molten.ready;
-  const point = molten.pointAt((id) => document.querySelector(`li[data-note="${CSS.escape(id)}"]`));
+  const me = await quicksilver.ready;
+  const point = quicksilver.pointAt((id) => document.querySelector(`li[data-note="${CSS.escape(id)}"]`));
   let notes = [];
 
   // ---- What is asked about every message. The whole of the app's use of decide is these and `ask` below.
@@ -202,7 +202,7 @@
       else said = { urgent: "", sure: -1, kind: "", kind_sure: -1, effort: -1, model: "", why_not: whyNot(error, named) };
     }
     try {
-      if (said) await molten.move("Note", row.id, "judge", said);
+      if (said) await quicksilver.move("Note", row.id, "judge", said);
     } catch (error) {
       fail(error);
     } finally {
@@ -224,21 +224,21 @@
     // The model is read off the box as it stands: somebody who types a name and presses Ask again at once means that name.
     const named = $("cut-model").value.trim();
     const today = new Date().toLocaleDateString("en", { weekday: "long", year: "numeric", month: "long", day: "numeric" });
-    return settle(row, molten.decide({ state: `Today is ${today}.${stateOf(row.fields.text)}`, questions: QUESTIONS, model: named || undefined }), named);
+    return settle(row, quicksilver.decide({ state: `Today is ${today}.${stateOf(row.fields.text)}`, questions: QUESTIONS, model: named || undefined }), named);
   }
 
   // ---- A reload while a model is asked. The question is still under way: a decide call is a run of this
   // person's, and it goes on without the page. So the page that comes back looks for that run and waits for it,
   // and asks again only if there is none.
-  const held = {};             // message id -> { since }: what this tab is asking, as `molten.keep` has it
+  const held = {};             // message id -> { since }: what this tab is asking, as `quicksilver.keep` has it
   const resuming = new Set();  // the ids that were being asked when the page was last left, until each is found or not
-  const left = await molten.kept().catch(() => null);
+  const left = await quicksilver.kept().catch(() => null);
   for (const [id, was] of Object.entries(left?.asking ?? {})) {
     if (typeof was?.since !== "number" || Date.now() - was.since > 5 * 60_000) continue;
     held[id] = { since: was.since };
     resuming.add(id);
   }
-  const hold = () => molten.keep({ asking: held }).catch(() => {});
+  const hold = () => quicksilver.keep({ asking: held }).catch(() => {});
   let runs = null;             // this person's decide runs, once they are read
   let read = false;            // whether the messages are read
   const waits = new Map();     // run id -> { resolve, reject }: the questions that were picked up again
@@ -266,7 +266,7 @@
     draw();
     askNew();
   }
-  if (resuming.size > 0) molten.agent.watch("molten.decide", (rows, error) => { runs = error ? [] : rows; pickUp(); });
+  if (resuming.size > 0) quicksilver.agent.watch("quicksilver.decide", (rows, error) => { runs = error ? [] : rows; pickUp(); });
 
   // A message that nothing was asked about yet is asked about, once: one just added, or one from before this page
   // was closed or a model was connected. One that was added on this page at once. Any other after a moment, and
@@ -288,7 +288,7 @@
   }
 
   // ---- What this viewer may do
-  const asked = await molten.can([{ record: "Note", move: "add", input: { text: "x" } }]);
+  const asked = await quicksilver.can([{ record: "Note", move: "add", input: { text: "x" } }]);
   const mayAct = asked[0].allowed || asked[0].code !== "not_allowed";
   $("add").hidden = !mayAct;
   $("whose").textContent = `This is one list for everyone in ${me.forge.title}.`;
@@ -311,10 +311,10 @@
   let latest = null;
   let flash = null;
   const add = (text, typed = false) => act(() => {
-    const id = molten.newId();
+    const id = quicksilver.newId();
     addedHere.add(id);
     if (typed) { clearTimeout(latest?.timer); latest = { id, timer: null }; }
-    return molten.move("Note", id, "add", { text }, { optimistic: { status: "Open", text, by: me.viewer.id, judged: false, urgent: "", sure: -1, kind: "", kind_sure: -1, effort: -1, model: "", why_not: "", called: "", called_by: null, over: "", over_by: null, created: Date.now() } });
+    return quicksilver.move("Note", id, "add", { text }, { optimistic: { status: "Open", text, by: me.viewer.id, judged: false, urgent: "", sure: -1, kind: "", kind_sure: -1, effort: -1, model: "", why_not: "", called: "", called_by: null, over: "", over_by: null, created: Date.now() } });
   });
 
   $("add").addEventListener("submit", (event) => {
@@ -379,14 +379,14 @@
     for (const { id, status } of rows) act(async () => {
       // The page already asked about it, or will when it is told to: coming back is not a reason to ask again.
       tried.add(id);
-      await molten.move("Note", id, "restore", status === "Done" ? { done: true } : {}, { optimistic: (was) => ({ ...was, status }) });
+      await quicksilver.move("Note", id, "restore", status === "Done" ? { done: true } : {}, { optimistic: (was) => ({ ...was, status }) });
     });
   };
 
   // The examples that are not on the list already.
   const missing = () => EXAMPLES.filter((text) => !notes.some((r) => r.fields.status !== "Dropped" && r.fields.text === text));
   $("examples").onclick = () => missing().forEach((text) => add(text));
-  $("to-settings").onclick = () => molten.navigate({ settings: true });
+  $("to-settings").onclick = () => quicksilver.navigate({ settings: true });
   // Whether a question would find a provider. It is asked again when the person comes back to the page.
   let connected = true;
   // The models the page can offer for the box: the connection's own, any list of them the shell hands over
@@ -400,7 +400,7 @@
     $("models-known").hidden = now.length === 0;
   }
   const look = async () => {
-    const status = await molten.agent.status().catch(() => null);
+    const status = await quicksilver.agent.status().catch(() => null);
     const listed = Array.isArray(status?.checked?.models) ? status.checked.models.map((m) => (typeof m === "string" ? m : m?.id)) : [];
     offered = [status?.checked?.model, ...listed];
     knownModels();
@@ -423,11 +423,11 @@
     $("cut-shown").textContent = `${at}%`;
     $("cut-words").textContent = `A message is sorted by itself when the model is at least ${at}% sure, either way. Under that it is your call.`;
   };
-  const keep = () => act(() => molten.move("Cut", me.viewer.id, "set", { at: shown(), model: $("cut-model").value.trim() }));
+  const keep = () => act(() => quicksilver.move("Cut", me.viewer.id, "set", { at: shown(), model: $("cut-model").value.trim() }));
   $("cut-at").addEventListener("input", () => { sliding = true; words(); draw(); });
   $("cut-at").addEventListener("change", () => keep().finally(() => { sliding = false; }));
   $("cut-model").addEventListener("change", keep);
-  molten.watch("Cut", (rows) => {
+  quicksilver.watch("Cut", (rows) => {
     const row = rows.find((r) => r.id === me.viewer.id);
     if (!row) return;
     mine = { at: row.fields.at, model: row.fields.model };
@@ -481,7 +481,7 @@
     const full = expanded.has(row.id);
     const more = h("button", { className: "plain more", hidden: true, onclick: () => { if (full) expanded.delete(row.id); else expanded.add(row.id); draw(); } }, full ? "Show less" : "Show all of it");
     more.setAttribute("aria-expanded", String(full));
-    const remove = () => h("button", { className: "plain", label: `Remove: ${f.text.slice(0, 40)}`, onclick: () => act(() => molten.move("Note", row.id, "drop", {}, { optimistic: (was) => ({ ...was, status: "Dropped" }) }).then(() => removed(row))) }, "Remove");
+    const remove = () => h("button", { className: "plain", label: `Remove: ${f.text.slice(0, 40)}`, onclick: () => act(() => quicksilver.move("Note", row.id, "drop", {}, { optimistic: (was) => ({ ...was, status: "Dropped" }) }).then(() => removed(row))) }, "Remove");
     // A message that is done has its way out beside its text, and an open one below everything said about it.
     const body = h("div", { className: "body" }, h("div", { className: "text" }, f.text), !open && mayAct ? remove() : null, more, said);
     // The meter is how the cut-off sorted it, so a message that a person sorted themselves has none. Where the
@@ -498,7 +498,7 @@
     if (open && f.why_not) body.append(h("p", { className: "quiet" }, f.why_not));
     if (open && notAgain.has(row.id)) body.append(h("p", { className: "quiet", data: { notAgain: "" } }, `Asking again did not work, so the answer from before stands. ${notAgain.get(row.id)}`));
     if (open && mayAct) {
-      const call = (urgent) => () => act(() => molten.move("Note", row.id, "call", { urgent }, { optimistic: (was) => {
+      const call = (urgent) => () => act(() => quicksilver.move("Note", row.id, "call", { urgent }, { optimistic: (was) => {
         const over = urgent && was.called && was.called !== urgent && was.called_by !== me.viewer.id;
         return { ...was, called: urgent, called_by: urgent ? me.viewer.id : null, over: over ? was.called : "", over_by: over ? was.called_by : null };
       } }));
@@ -517,8 +517,8 @@
     }
     const tick = h("button", { className: "tick", label: open ? `Done with: ${f.text.slice(0, 40)}` : `Reopen: ${f.text.slice(0, 40)}`, disabled: !mayAct }, open ? "" : "✓");
     tick.onclick = () => act(() => (open
-      ? molten.move("Note", row.id, "finish", {}, { optimistic: (was) => ({ ...was, status: "Done" }) })
-      : molten.move("Note", row.id, "reopen", {}, { optimistic: (was) => ({ ...was, status: "Open" }) })));
+      ? quicksilver.move("Note", row.id, "finish", {}, { optimistic: (was) => ({ ...was, status: "Done" }) })
+      : quicksilver.move("Note", row.id, "reopen", {}, { optimistic: (was) => ({ ...was, status: "Open" }) })));
     return h("li", { data: { status: f.status, place: open ? where : "done", note: row.id, judged: String(f.judged), ...(full ? { full: "" } : {}), ...(row.pending ? { pending: "" } : {}), ...(flash === row.id ? { flash: "" } : {}) } }, tick, body);
   }
 
@@ -552,7 +552,7 @@
     point();
   }
 
-  molten.watch("Note", (rows) => {
+  quicksilver.watch("Note", (rows) => {
     notes = rows;
     read = true;
     knownModels();

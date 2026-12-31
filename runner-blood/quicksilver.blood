@@ -1,15 +1,15 @@
-/// Molten's own records, read and moved through the gateway as the runner, as `runner/runner.mjs` does it.
-namespace molten_runner
+/// Quicksilver's own records, read and moved through the gateway as the runner, as `runner/runner.mjs` does it.
+namespace quicksilver_runner
 
 /// What a part of this needs to reach the gateway: its tokens are files, and each move has a key of its own.
 bundle Reach = { http.Client, std.sys.Fs, std.sys.Random }
 
-/// Molten's own automaton at the node.
-const AT_NODE: str = "/tenants/system/automatons/molten_system"
-const OWN: str = "/api/tenants/system/automatons/molten_system/tdata/"
+/// Quicksilver's own automaton at the node.
+const AT_NODE: str = "/tenants/system/automatons/quicksilver_system"
+const OWN: str = "/api/tenants/system/automatons/quicksilver_system/tdata/"
 
-/// Where Molten is, and what is switched on here.
-struct Molten {
+/// Where Quicksilver is, and what is switched on here.
+struct Quicksilver {
     gateway: str,
     /// The node, which has the keys of connections and sends what goes to their providers.
     node: str,
@@ -19,7 +19,7 @@ struct Molten {
 }
 
 /// A token as its file has it now.
-fn Molten.token(m: Molten, name: str) -> str needs { std.sys.Fs } fails { Failed } {
+fn Quicksilver.token(m: Quicksilver, name: str) -> str needs { std.sys.Fs } fails { Failed } {
     (std.sys.Fs.read_text(std.path.join(m.tokens, name)) catch { _ => fail failed("there is no $name to read") }).trim()
 }
 
@@ -32,17 +32,17 @@ fn send(move request: http.ClientRequest, token: str, ms: u64) -> std.json.Value
     if answer.status >= 300 {
         let why = text_at(said, "why")
         if why == "" { why = text_at(said, "error") }
-        fail failed(if why == "" { "Molten answered ${answer.status}" } else { why })
+        fail failed(if why == "" { "Quicksilver answered ${answer.status}" } else { why })
     }
     said
 }
 
-fn Molten.get(m: Molten, path: str, ms: u64 = 30_000) -> std.json.Value needs { Reach } fails { Failed } {
+fn Quicksilver.get(m: Quicksilver, path: str, ms: u64 = 30_000) -> std.json.Value needs { Reach } fails { Failed } {
     send(http.ClientRequest.get("${m.gateway}$OWN$path"), m.token("own.token")?, ms)?
 }
 
-/// Make a move of one of Molten's records: `at` is `Run('<id>')`, say.
-fn Molten.move_(m: Molten, at: str, name: str, move input: Vec<(str, std.json.Value)>) needs { Reach } fails { Failed } {
+/// Make a move of one of Quicksilver's records: `at` is `Run('<id>')`, say.
+fn Quicksilver.move_(m: Quicksilver, at: str, name: str, move input: Vec<(str, std.json.Value)>) needs { Reach } fails { Failed } {
     let key = std.enc.hex_str(std.sys.Random.bytes(12) catch { _ => fail failed("there is no randomness") })
     let request = http.ClientRequest.post("${m.gateway}$OWN$at/App.$name").with_json_body(object(move input).encode())
         .with_header("Idempotency-Key", key) catch { _ => fail failed("a header was refused") }
@@ -50,7 +50,7 @@ fn Molten.move_(m: Molten, at: str, name: str, move input: Vec<(str, std.json.Va
 }
 
 /// Every record of a kind, a page at a time.
-fn Molten.every(m: Molten, record: str) -> Vec<std.json.Value> needs { Reach } fails { Failed } {
+fn Quicksilver.every(m: Quicksilver, record: str) -> Vec<std.json.Value> needs { Reach } fails { Failed } {
     let all: Vec<std.json.Value> = []
     let page: str = "$record?$$top=500"
     while page != "" {
@@ -64,7 +64,7 @@ fn Molten.every(m: Molten, record: str) -> Vec<std.json.Value> needs { Reach } f
 
 /// The token of the user's agent: good for these apps of the forge alone and for two minutes. The gateway refuses it
 /// when the user has left the forge.
-fn Molten.agent_token(m: Molten, job: Job) -> str needs { Reach } fails { Failed } {
+fn Quicksilver.agent_token(m: Quicksilver, job: Job) -> str needs { Reach } fails { Failed } {
     let ask: Vec<(str, std.json.Value)> = [("person", js(job.user)), ("tenant", js(job.forge)), ("agent", js(short("${job.app}-agent", 64))), ("agent_kind", js("assistant"))]
     if job.wide { ask.push(("wide", yes(true))) } else { ask.push(("apps", list([js(job.app)]))) }
     let said = send(http.ClientRequest.post("${m.gateway}/auth/agent").with_json_body(object(move ask).encode()), m.token("agents.token")?, 10_000)?

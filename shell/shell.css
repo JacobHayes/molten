@@ -1,4 +1,4 @@
-/* Molten's shell. Every colour, family, size and radius here is a name of the theme contract in page.css, which
+/* Quicksilver's shell. Every colour, family, size and radius here is a name of the theme contract in page.css, which
    app pages use too. What is fixed here, whatever the theme: where things are, what they say, and their order. */
 @import "page.css";
 html, body { height: 100%; }
@@ -271,7 +271,7 @@ main.home > section.first > header > h2 { margin: 0; flex: 1; color: var(--color
 .forge-list section > header { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-1) var(--space-2) var(--space-1) var(--space-4); background: var(--color-band); border-bottom: var(--border-width) solid var(--color-border); }
 .forge-list section > header h3 { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 
-/* The Molten app's own screen: the forges of every server (client/src/list.js). */
+/* The Quicksilver app's own screen: the forges of every server (client/src/list.js). */
 .all-forges { width: min(560px, 100%); margin: 0 auto; padding: var(--space-5) max(var(--gap), env(safe-area-inset-right)) calc(var(--space-5) + env(safe-area-inset-bottom)) max(var(--gap), env(safe-area-inset-left)); display: grid; gap: var(--space-4); }
 .all-forges > .button, .all-forges > button { justify-self: start; }
 .all-forges > .card-screen { width: auto; margin: 0; padding: var(--space-4); box-shadow: var(--shadow-sm); }
@@ -295,7 +295,7 @@ main.home > section.first > header > h2 { margin: 0; flex: 1; color: var(--color
 
 [data-way="browser"] button { margin-top: var(--space-2); }
 
-/* What is said beside the screen and not of it: that there is an app, or a newer Molten. */
+/* What is said beside the screen and not of it: that there is an app, or a newer Quicksilver. */
 .offer {
   position: fixed; z-index: 7; top: calc(env(safe-area-inset-top) + var(--space-2)); left: 50%; transform: translateX(-50%);
   width: min(560px, calc(100vw - 2 * var(--gap))); display: flex; align-items: center; gap: var(--space-2);
@@ -412,7 +412,7 @@ main.home.filled > [data-chat-hint] { margin-bottom: var(--space-4); }
   .first li .grow { flex: 1 1 60%; }
 }
 
-/* The ways in, for a browser that Molten does not know. */
+/* The ways in, for a browser that Quicksilver does not know. */
 .ways-in { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-3); }
 .ways-in li { display: grid; gap: var(--space-1); padding-top: var(--space-3); border-top: var(--border-width) solid var(--color-border); }
 .ways-in code { overflow-wrap: anywhere; color: var(--color-text); }

@@ -6,7 +6,7 @@ import { delimiter, join } from "node:path";
 import { after, test } from "node:test";
 import { programsHere } from "./programs.mjs";
 
-const dir = mkdtempSync(join(tmpdir(), "molten-programs-"));
+const dir = mkdtempSync(join(tmpdir(), "quicksilver-programs-"));
 after(() => rmSync(dir, { recursive: true, force: true }));
 const [bin, other, home] = ["bin", "other", "home"].map((name) => { const at = join(dir, name); mkdirSync(at); return at; });
 const PATH = [other, bin].join(delimiter);

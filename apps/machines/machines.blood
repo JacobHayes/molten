@@ -1,19 +1,19 @@
 // Machines: the machines that people of a forge have attached, who may use each, and every command that was asked of them.
 //
-// A machine is a small program (`machine/molten-machine.mjs`) that somebody starts there with a key from
-// this app's page. It dials out to Molten and never listens. Whoever attached it (its `keeper`) admits it once it has
+// A machine is a small program (`machine/quicksilver-machine.mjs`) that somebody starts there with a key from this
+// app's page. It dials out to Quicksilver and never listens. Whoever attached it (its `keeper`) admits it once it has
 // said what it runs on, and then it takes up jobs.
 //
 // A machine is its keeper's alone until they share it, with people by name or with the whole forge. No role changes that:
 // an admin sees that a machine is there and can remove it, and cannot use it. The list is on the machine's record and the
 // keeper's to change. This app looks at it when something is asked and again when it is taken up, and so does the program.
 //
-// A job is one command, one file read or one file written, on a machine. This automaton is the queue: a job is
-// a record, and the moves on it are all that happens. A person who may use the machine is answered at once. Whatever
-// an agent asks waits until its person, or the machine's keeper, says yes to exactly that, unless the keeper has put the
-// machine on full auto (`auto`): then agents wait for nobody either, whoever's of those that may use it. The output comes
-// back onto the record, bounded, with how the command ended. `folder` is where a command starts and what a path is
-// read from, and limits nothing: a job reaches all that the program's user can.
+// A job is one command, one file read or one file written, on a machine. This automaton is the queue: a job is a
+// record, and the moves on it are all that happens. A person who may use the machine is answered at once. Whatever an
+// agent asks waits until its person, or the machine's keeper, says yes to exactly that, unless the keeper has put the
+// machine on full auto (`auto`): then agents wait for nobody either, whoever's of those that may use it. The output
+// comes back onto the record, bounded, with how the command ended. `folder` is where a command starts and what a path
+// is read from, and limits nothing: a job reaches all that the program's user can.
 //
 // The machine's program is an agent of the kind `worker` with a key of the keeper, held to its own moves
 // here. It stops when the key is taken back. Each machine works with the key that it joined with and no other:
@@ -22,10 +22,10 @@
 // A machine that the server itself runs on (`on_server`, by the word of its program) takes one yes more, from an owner of the
 // server (`allow`), before it is admitted: whoever runs commands there may be able to make themselves an owner.
 //
-// A session is the use of an agent program of a machine, such as Claude Code, by one run of a model connection that names
-// the machine and the program. The record only says who may: what is asked and answered goes over a live channel between
-// Molten's runner and the machine's program, which both have it open, and is kept nowhere. The machine drives the
-// program with the sign-in that it has there.
+// A session is the use of an agent program of a machine, such as Claude Code, by one run of a model connection that
+// names the machine and the program. The record only says who may: what is asked and answered goes over a live channel
+// between Quicksilver's runner and the machine's program, which both have it open, and is kept nowhere. The machine
+// drives the program with the sign-in that it has there.
 //
 // What a timer or another record of this app moves here is let to this app alone (`permit itself`), so an app of the
 // forge that imports this one lets no job through and ends none.
@@ -83,7 +83,7 @@
 pub enum HostStatus { Live, Away, Offered, Joined, Gone }
 
 // One attached machine. `keeper` is whoever attached it, whose key its program holds. `key` names that key in
-// Molten's own records, so that it can be taken back. What the program says of itself is not checked by anyone.
+// Quicksilver's own records, so that it can be taken back. What the program says of itself is not checked by anyone.
 // `patience` is for how many seconds the machine is still called live after its program last said it is there: the
 // program says so about twice in that time. `program` is where the program's file is there, by its own
 // word, so that the page can say how to start it again. `program_key` is the agent whose key the machine joined

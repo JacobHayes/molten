@@ -1,6 +1,6 @@
 // The box that a message to an agent is written in, for any page that has one:
 //
-//   <script src="/apps/molten/ui/chat-box.js"></script>
+//   <script src="/apps/quicksilver/ui/chat-box.js"></script>
 //   chatBox(document.querySelector("form textarea"));
 //
 // The textarea stays what it is: its `value`, its events and its place in the form are as before, and what is sent is

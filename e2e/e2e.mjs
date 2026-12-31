@@ -1,4 +1,4 @@
-// The whole of Molten, from a fresh install, in real browsers without a head. The model is stood in for by
+// The whole of Quicksilver, from a fresh install, in real browsers without a head. The model is stood in for by
 // `stub-harness.mjs`, which uses the agent's real tools, so each run does the same. Everything else is what runs
 // for real: the steward installs the Agent app into each new forge, and that app's page is what is written to.
 //
@@ -19,7 +19,7 @@
 // What the Agent app does inside its own page (chats, sharing, rich replies) is `apps/agent/e2e.mjs`'s.
 // `fixtures/helper` is a second, small app that can fill the slots, offered by the catalog of this stack alone.
 //
-// Pictures of a failure go to MOLTEN_SHOTS, or `.molten/e2e/`. Nothing is written elsewhere.
+// Pictures of a failure go to QUICKSILVER_SHOTS, or `.quicksilver/e2e/`. Nothing is written elsewhere.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -31,9 +31,9 @@ import { atGateway, atNode, atPages, OWN_AT_GATEWAY, OWN_AT_NODE } from "../syst
 import { cases } from "./cases.mjs";
 import { chat, chatBox, sent, chatBar, askForgeKey, connectModel, file, forgeAgent, forgeIn, forgeOf, frameOf, inView, invite, menu, noForge, noProvider, open, openApp, outsideAgent, own, pageOf, root, shade, stage, start, steps, until, wears } from "./lib.mjs";
 
-const shots = process.env.MOLTEN_SHOTS ?? join(root, ".molten/e2e");
+const shots = process.env.QUICKSILVER_SHOTS ?? join(root, ".quicksilver/e2e");
 mkdirSync(shots, { recursive: true });
-const { stack, stop, node, deploy, person, record, data } = await start(Number(process.env.MOLTEN_E2E_PORT ?? 18050), { templates: [join(root, "e2e/fixtures/helper")] });
+const { stack, stop, node, deploy, person, record, data } = await start(Number(process.env.QUICKSILVER_E2E_PORT ?? 18050), { templates: [join(root, "e2e/fixtures/helper")] });
 
 const widget = (page) => page.frameLocator('[data-widget="chores/glance"] iframe');
 const hereNow = (page) => page.locator(".person[data-here]");
@@ -290,7 +290,7 @@ try {
     await ada.getByRole("button", { name: "Let go of Faint" }).click();
     await look.locator("[data-theme-hard]").waitFor({ state: "detached" });
     const stranger = await person();
-    await stranger.goto(`${stack.url.gateway}/apps/molten/ui/`);
+    await stranger.goto(`${stack.url.gateway}/apps/quicksilver/ui/`);
     await noForge(stranger, "new");
     const outside = { forge: (await own(stranger, `Forge('${forge}')`)).status, themes: (await own(stranger, "Theme")).status };
     await stranger.context().close();
@@ -315,11 +315,11 @@ try {
     await openApp(bo);
     await pageOf(bo).locator('li[data-chore="Take out the bins"]').waitFor();
     assert.equal(await pageOf(bo).getByLabel("A new chore").isVisible(), false, "a viewer is offered no way to add");
-    const tried = await (await stage(bo)).evaluate(() => molten.move("Chore", molten.newId(), "add", { title: "Sneaked in" }).then(() => "made", (error) => error.status));
+    const tried = await (await stage(bo)).evaluate(() => quicksilver.move("Chore", quicksilver.newId(), "add", { title: "Sneaked in" }).then(() => "made", (error) => error.status));
     assert.equal(tried, 403, "the node refuses a viewer the move that an admin just made");
     const denied = await chat(bo, 'Add "Feed the cat"');
     await steps(denied, "refused").waitFor();
-    const strayed = await chat(bo, "Look into system/molten_system");
+    const strayed = await chat(bo, "Look into system/quicksilver_system");
     await steps(strayed, "refused").waitFor();
     const reached = await (await stage(bo)).evaluate(async () => {
       const outcome = async (work) => { try { return await work(); } catch { return "blocked"; } };
@@ -378,53 +378,53 @@ try {
     await openApp(ada);
     await pageOf(ada).locator('li[data-chore="Take out the bins"]').waitFor();
     let inAda = await stage(ada);
-    const hello = await inAda.evaluate(() => molten.who());
+    const hello = await inAda.evaluate(() => quicksilver.who());
     assert.equal(hello.at, "", "a page that is opened at no place is told so");
     assert.deepEqual(hello.apps.find((a) => a.name === "chores").pages.map((p) => [p.name, p.kind]), [[null, "page"], ["glance", "widget"]], "and is told the forge's apps with their pages");
     const hash = (page) => new URL(page.url()).hash;
     const heard = (frame) => frame.evaluate(() => JSON.stringify(window.heard));
-    await inAda.evaluate(() => { window.heard = []; window.same = true; molten.onAt((at) => window.heard.push(at)); });
+    await inAda.evaluate(() => { window.heard = []; window.same = true; quicksilver.onAt((at) => window.heard.push(at)); });
     const stepsBefore = await ada.evaluate(() => history.length);
-    await inAda.evaluate(() => molten.setAt("bins"));
+    await inAda.evaluate(() => quicksilver.setAt("bins"));
     await until("the address holding the place", () => hash(ada).endsWith("/chores?at=bins"));
     await ada.goBack();
     await until("the page hearing that the person went back", async () => (await heard(inAda)) === '[""]');
     await ada.goForward();
     await until("and forward again", async () => (await heard(inAda)) === '["","bins"]');
     assert.equal(await inAda.evaluate(() => window.same), true, "a new place is told to the page that is open, which is not loaded again");
-    await inAda.evaluate(() => molten.setAt(""));
+    await inAda.evaluate(() => quicksilver.setAt(""));
     await until("the address holding no place", () => hash(ada).endsWith("/chores"));
     assert.equal(await ada.evaluate(() => history.length), stepsBefore + 1, "saying the place before is the step back, and no new step");
     assert.equal(await heard(inAda), '["","bins"]', "a page is not told the place it said itself");
-    assert.equal(await inAda.evaluate(() => molten.setAt("x".repeat(201)).then(() => "set", (error) => error.code)), "bad_name", "a place is a short text");
-    assert.equal(await inAda.evaluate(() => molten.navigate({ app: "chores", at: "a\nb" }).then(() => "gone", (error) => error.code)), "bad_name");
+    assert.equal(await inAda.evaluate(() => quicksilver.setAt("x".repeat(201)).then(() => "set", (error) => error.code)), "bad_name", "a place is a short text");
+    assert.equal(await inAda.evaluate(() => quicksilver.navigate({ app: "chores", at: "a\nb" }).then(() => "gone", (error) => error.code)), "bad_name");
     // A reload finds the place, and what the page kept for this tab.
-    await inAda.evaluate(async () => { await molten.keep({ tab: "done" }); await molten.setAt("cat"); });
+    await inAda.evaluate(async () => { await quicksilver.keep({ tab: "done" }); await quicksilver.setAt("cat"); });
     await until("the address holding the place", () => hash(ada).endsWith("/chores?at=cat"));
     await ada.reload();
     await pageOf(ada).locator("li[data-chore]").first().waitFor();
     inAda = await stage(ada);
-    assert.equal((await inAda.evaluate(() => molten.ready)).at, "cat", "a reload opens the page at the place in the address");
-    assert.deepEqual(await inAda.evaluate(() => molten.kept()), { tab: "done" }, "with what it kept");
+    assert.equal((await inAda.evaluate(() => quicksilver.ready)).at, "cat", "a reload opens the page at the place in the address");
+    assert.deepEqual(await inAda.evaluate(() => quicksilver.kept()), { tab: "done" }, "with what it kept");
     // A step that a page makes in the browser's history by itself loads its frame again on the way back. The shell
     // puts the page up afresh, where it was, and does not say that it left.
     const afresh = async (page, was) => {
       const now = await stage(page).catch(() => null);
-      return now && now !== was && (await now.evaluate(() => (typeof molten === "undefined" ? null : molten.ready)).catch(() => null));
+      return now && now !== was && (await now.evaluate(() => (typeof quicksilver === "undefined" ? null : quicksilver.ready)).catch(() => null));
     };
     await inAda.evaluate(() => history.pushState({}, ""));
     await ada.evaluate(() => history.back());
     assert.equal((await until("the page being put up afresh", () => afresh(ada, inAda))).at, "cat", "a page whose frame Back loaded again is put up afresh at its place");
     assert.equal(await ada.locator(".frame-gone").count(), 0, "and nobody is told that it left");
     inAda = await stage(ada);
-    assert.deepEqual(await inAda.evaluate(() => molten.kept()), { tab: "done" });
+    assert.deepEqual(await inAda.evaluate(() => quicksilver.kept()), { tab: "done" });
 
     // A widget sends nobody anywhere by itself: one that did as it is drawn would keep everybody from the home screen.
     // It says so on the console, since asking the page from here would count as a press in it.
     const home = await bo.context().newPage();
     await home.addInitScript(() => { if (self !== parent) addEventListener("DOMContentLoaded", async () => {
-      const { page } = await molten.ready;
-      molten.navigate({ app: "chores" }).then(() => "gone", (error) => error.code).then((went) => console.log(`${page} went: ${went}`));
+      const { page } = await quicksilver.ready;
+      quicksilver.navigate({ app: "chores" }).then(() => "gone", (error) => error.code).then((went) => console.log(`${page} went: ${went}`));
     }); });
     await open(bo);
     const drawn = home.waitForEvent("console", (said) => said.text().startsWith("glance went:"));
@@ -436,21 +436,21 @@ try {
     await open(bo);
     await widget(bo).locator("body").waitFor();
     const inWidget = await frameOf(bo, '[data-widget="chores/glance"] iframe');
-    assert.equal(await inWidget.evaluate(() => molten.setAt("x").then(() => "set", (error) => error.code)), "no_place");
-    await inWidget.evaluate(() => { molten.navigate({ app: "chores", at: "from the widget" }); });
+    assert.equal(await inWidget.evaluate(() => quicksilver.setAt("x").then(() => "set", (error) => error.code)), "no_place");
+    await inWidget.evaluate(() => { quicksilver.navigate({ app: "chores", at: "from the widget" }); });
     await pageOf(bo).locator("li[data-chore]").first().waitFor();
     let inBo = await stage(bo);
-    assert.equal((await inBo.evaluate(() => molten.ready)).at, "from the widget", "a page that another page sent somebody to is told the place");
+    assert.equal((await inBo.evaluate(() => quicksilver.ready)).at, "from the widget", "a page that another page sent somebody to is told the place");
     // A role that changes loads the page again, for what it may do now: at the same place, with what it kept.
-    await inBo.evaluate(() => molten.keep({ order: "new" }));
-    await inAda.evaluate(() => { window.people = []; molten.onPeople((me) => window.people.push(Object.values(me.people).map((p) => `${p.name} ${p.role}`).sort().join())); });
+    await inBo.evaluate(() => quicksilver.keep({ order: "new" }));
+    await inAda.evaluate(() => { window.people = []; quicksilver.onPeople((me) => window.people.push(Object.values(me.people).map((p) => `${p.name} ${p.role}`).sort().join())); });
     const boId = Object.entries(hello.people).find(([, p]) => p.name === "Bo")[0];
     const roleOf = async (role) => (await own(ada, `Forge('${forge}')/App.set_role`, { who: boId, role })).status;
     assert.equal(await roleOf("participant"), 200);
     const again = await until("the page being loaded for the new role", async () => { const me = await afresh(bo, inBo); return me?.viewer?.role === "participant" && me; });
     assert.equal(again.at, "from the widget", "a page that is loaded again for a new role is at the same place");
     inBo = await stage(bo);
-    assert.deepEqual(await inBo.evaluate(() => molten.kept()), { order: "new" }, "and has what it kept");
+    assert.deepEqual(await inBo.evaluate(() => quicksilver.kept()), { order: "new" }, "and has what it kept");
     assert.equal(await bo.locator(".frame-gone").count(), 0);
     await until("the other page hearing of the new role", async () => (await inAda.evaluate(() => window.people.at(-1))) === "Ada admin,Bo participant");
     assert.equal(await inAda.evaluate(() => window.same === undefined && window.people.length), 1, "people who change are told to an open page, which stays");
@@ -460,13 +460,13 @@ try {
     // The clipboard and a download, which a page in a frame cannot reach itself.
     await ada.context().grantPermissions(["clipboard-read"]);
     await inAda.evaluate(() => {
-      const press = Object.assign(document.createElement("button"), { id: "copy-probe", textContent: "Copy", onclick: () => { window.copied = molten.copy("from a page's press").then(() => "copied", (error) => error.code); } });
+      const press = Object.assign(document.createElement("button"), { id: "copy-probe", textContent: "Copy", onclick: () => { window.copied = quicksilver.copy("from a page's press").then(() => "copied", (error) => error.code); } });
       document.body.prepend(press);
     });
     await pageOf(ada).locator("#copy-probe").click();
     assert.equal(await inAda.evaluate(() => window.copied), "copied");
     assert.equal(await ada.evaluate(() => navigator.clipboard.readText()), "from a page's press", "a press in a page copies what the page says");
-    const [download] = await Promise.all([ada.waitForEvent("download"), inAda.evaluate(() => { molten.save({ name: "chores.csv", data: "bins,cat\n" }); })]);
+    const [download] = await Promise.all([ada.waitForEvent("download"), inAda.evaluate(() => { quicksilver.save({ name: "chores.csv", data: "bins,cat\n" }); })]);
     assert.equal(download.suggestedFilename(), "chores.csv");
     assert.equal(readFileSync(await download.path(), "utf8"), "bins,cat\n", "a page hands the person a download");
     // What the stylesheet gives every page: a line that is too long scrolls or wraps in its own box, and a row
@@ -485,7 +485,7 @@ try {
     assert.deepEqual(laid, { fits: true, row: 0 }, "one long line does not make a page wider than the screen");
 
     // A count: on the app's tile, and on the bar once a page of the app fills the inbox slot.
-    await inAda.evaluate(() => molten.badge(3));
+    await inAda.evaluate(() => quicksilver.badge(3));
     await open(ada);
     await ada.locator('[data-app="chores"] [data-badge="3"]').waitFor();
     await open(ada, "manage", "apps");
@@ -493,8 +493,8 @@ try {
     await ada.locator('[data-slot-pick="inbox"]').selectOption("chores/glance");
     await ada.locator('[data-slot-inbox="chores"]').waitFor({ state: "attached" });
     const inInbox = await frameOf(ada, "[data-slot-inbox] iframe");
-    assert.equal((await inInbox.evaluate(() => molten.ready)).kind, "inbox");
-    await inInbox.evaluate(() => { window.same = true; return molten.badge(2.9); });
+    assert.equal((await inInbox.evaluate(() => quicksilver.ready)).kind, "inbox");
+    await inInbox.evaluate(() => { window.same = true; return quicksilver.badge(2.9); });
     await ada.locator('[data-inbox="2"]').waitFor();
     assert.ok(!(await ada.locator("[data-slot-inbox]").isVisible()), "what fills the inbox runs behind its button");
     await open(ada);
@@ -504,7 +504,7 @@ try {
     assert.equal(await inInbox.evaluate(() => window.same), true, "the same page that counted is the one that opens");
     await ada.keyboard.press("Escape");
     await ada.locator("[data-slot-inbox]").waitFor({ state: "hidden" });
-    await inInbox.evaluate(() => molten.badge(0));
+    await inInbox.evaluate(() => quicksilver.badge(0));
     await ada.locator('[data-inbox="0"]').waitFor();
     // The whole tile of an app opens it, not only its button.
     await ada.locator('[data-app="chores"]').click({ position: { x: 6, y: 6 } });
@@ -544,8 +544,8 @@ try {
     await widget(ada).locator('li[data-chore="Buy stamps"]').waitFor();
     const repaged = await cys("set_app_interface", { app: "chores", files: { "index.html": "<p>Mine now</p>" }, why: "Trying." });
     assert.equal(repaged.ok, false, "an editor's agent changes no more of the app than an editor may");
-    assert.ok((await cys("inspect_app", { app: "system/molten_system", thing: "Guide", id: "building" })).ok, "it finds how things are done here");
-    assert.equal((await cys("use_app", { app: "system/molten_system", thing: "Forge", id: forge, move: "invite", input: { code: "0123456789abcdef", role: "viewer" } })).ok, false, "and does nothing else in Molten's own records");
+    assert.ok((await cys("inspect_app", { app: "system/quicksilver_system", thing: "Guide", id: "building" })).ok, "it finds how things are done here");
+    assert.equal((await cys("use_app", { app: "system/quicksilver_system", thing: "Forge", id: forge, move: "invite", input: { code: "0123456789abcdef", role: "viewer" } })).ok, false, "and does nothing else in Quicksilver's own records");
 
     adas = await outsideAgent(ada, "Ada's desktop");
     const surface = async () => (await node(checkAdmin(), "GET", `${atNode(forge, "chores")}/surfaces`)).body.surface_version;
@@ -577,14 +577,14 @@ try {
     const [skill] = index.skills;
     const text = await (await fetch(new URL(skill.url, stack.url.gateway))).text();
     assert.equal(skill.digest, `sha256:${createHash("sha256").update(text).digest("hex")}`);
-    assert.ok(text.startsWith(`---\nname: ${skill.name}\ndescription: ${skill.description}\n---\n`) && text.includes(guide) && text.includes(builder.address), "and it says where this Molten's tools are");
+    assert.ok(text.startsWith(`---\nname: ${skill.name}\ndescription: ${skill.description}\n---\n`) && text.includes(guide) && text.includes(builder.address), "and it says where this Quicksilver's tools are");
     const trips = file("e2e/fixtures/trips/trips.blood");
     const made = await builder("construct_app", { temper: trips });
     assert.ok(made.ok, `and builds an app in one call: ${made.text}`);
     // The forge's people become the app's people a moment after it is built.
     await until("the agent gives the app its page", async () => (await builder("set_app_interface", { app: "trips", files: { "index.html": file("e2e/fixtures/trips/page.html") } })).ok);
     assert.ok((await builder("use_app", { app: "trips", thing: "Trip", move: "add", input: { title: "Book the ferry" } })).ok, "and uses what it built, as its person");
-    assert.equal((await builder("use_app", { app: "system/molten_system", thing: "Forge", id: forge, move: "invite", input: { code: "0123456789abcdef", role: "admin" } })).ok, false, "such an agent does nothing else in Molten's own records");
+    assert.equal((await builder("use_app", { app: "system/quicksilver_system", thing: "Forge", id: forge, move: "invite", input: { code: "0123456789abcdef", role: "admin" } })).ok, false, "such an agent does nothing else in Quicksilver's own records");
     await open(ada);
     await ada.locator('[data-app="trips"]').getByRole("link", { name: "Open" }).click();
     await pageOf(ada).getByText("Book the ferry").waitFor();
@@ -720,11 +720,11 @@ try {
     const inBar = await frameOf(ada, "[data-slot-chat] iframe");
     const tall = (await bar.boundingBox()).height;
     assert.ok(tall >= 60);
-    await inBar.evaluate(() => molten.resize(0));
+    await inBar.evaluate(() => quicksilver.resize(0));
     await until("the bar taking no room", async () => (await bar.boundingBox()).height === 0);
-    await inBar.evaluate(() => molten.resize(5000));
+    await inBar.evaluate(() => quicksilver.resize(5000));
     await until("the bar being back, and no taller than it may be", async () => (await bar.locator("iframe").evaluate((frame) => frame.style.height)) === "640px" && (await bar.boundingBox()).height > tall);
-    await inBar.evaluate((height) => molten.resize(height), tall);
+    await inBar.evaluate((height) => quicksilver.resize(height), tall);
 
     await open(ada, "manage", "apps");
     await ada.locator('[data-slot-pick="home"]').selectOption(`helper/front`);
@@ -775,7 +775,7 @@ try {
     await ada.locator('main[data-screen="settings"]').waitFor();
   });
 
-  then("a browser that Molten does not know is told how to get in, and takes an invite or a device link that is pasted; a device link signs a phone in as the same person, once, with her connection and her chat with the agent; the owner gets one from the machine, which works in a tab that is open already", async () => {
+  then("a browser that Quicksilver does not know is told how to get in, and takes an invite or a device link that is pasted; a device link signs a phone in as the same person, once, with her connection and her chat with the agent; the owner gets one from the machine, which works in a tab that is open already", async () => {
     await open(ada);
     await widget(ada).locator('li[data-chore="Fold the laundry"]').waitFor();
 
@@ -798,17 +798,17 @@ try {
     const other = await person();
     await other.goto(link);
     await noForge(other);
-    // An owner with no signed-in browser left gets a link from the machine itself. Opened in a tab that has Molten
+    // An owner with no signed-in browser left gets a link from the machine itself. Opened in a tab that has Quicksilver
     // loaded already, it signs that browser in.
-    const printed = execFileSync(process.execPath, [join(root, "scripts/dev.mjs"), "owner-link"], { env: { ...process.env, MOLTEN_DATA: data, MOLTEN_PORT: new URL(stack.url.gateway).port, MOLTEN_URL: stack.url.gateway }, encoding: "utf8" });
+    const printed = execFileSync(process.execPath, [join(root, "scripts/dev.mjs"), "owner-link"], { env: { ...process.env, QUICKSILVER_DATA: data, QUICKSILVER_PORT: new URL(stack.url.gateway).port, QUICKSILVER_URL: stack.url.gateway }, encoding: "utf8" });
     const ownerLink = printed.match(/\S+#device=\S+/)[0];
     await other.evaluate((hash) => { location.hash = hash; }, new URL(ownerLink).hash);
     await other.locator(".person", { hasText: "Ada (you)" }).waitFor();
     const used = await person();
     await used.goto(ownerLink);
     await noForge(used);
-    // A browser that Molten does not know is told each way in, and takes a link that is pasted, as somebody has to who
-    // opened Molten from a phone's home screen.
+    // A browser that Quicksilver does not know is told each way in, and takes a link that is pasted, as somebody has to
+    // who opened Quicksilver from a phone's home screen.
     await used.reload();
     await noForge(used, "new");
     assert.deepEqual(await used.locator("[data-way]").evaluateAll((all) => all.map((way) => way.dataset.way)), ["device", "invite", "lost", "owner"]);
@@ -818,7 +818,7 @@ try {
     await noForge(used, "new");
     await paste(await invite(ada, "viewer"));
     await used.getByRole("button", { name: "Join" }).waitFor();
-    await used.goto(`${stack.url.gateway}/apps/molten/ui/`);
+    await used.goto(`${stack.url.gateway}/apps/quicksilver/ui/`);
     await noForge(used, "new");
     await menu(phone);
     await phone.getByRole("button", { name: "Sign in another device" }).click();
@@ -838,9 +838,9 @@ try {
     await ada.getByRole("button", { name: "Make it" }).click();
     await ada.locator("h1 [data-switch]", { hasText: "Trip to Lisbon" }).waitFor();
     second = forgeIn(ada);
-    // The Molten app has a list of its own, which the shell fills and leads to: docs/client.md.
+    // The Quicksilver app has a list of its own, which the shell fills and leads to: docs/client.md.
     const framed = await ada.context().newPage();
-    await framed.addInitScript(() => { if (window === top) { window.toApp = {}; window.moltenApp = { placed() {}, servers() { toApp.asked = true; }, forges(list, at) { toApp.forges = list.map((f) => f.id); toApp.at = at; } }; } });
+    await framed.addInitScript(() => { if (window === top) { window.toApp = {}; window.quicksilverApp = { placed() {}, servers() { toApp.asked = true; }, forges(list, at) { toApp.forges = list.map((f) => f.id); toApp.at = at; } }; } });
     await framed.goto(ada.url());
     await framed.locator("h1 [data-switch]", { hasText: "Trip to Lisbon" }).click();
     const toApp = await framed.evaluate(() => toApp);
@@ -857,7 +857,7 @@ try {
     // The page that writes to the agent is told the same, so that it does not offer a box that would fail.
     await until("the agent's page being told that what would pay does not work", async () => {
       const bar = await (await ada.locator("[data-slot-chat] iframe").elementHandle())?.contentFrame();
-      return (await bar?.evaluate(() => molten.agent.status().then((s) => s.connected === true && s.checked?.ok === false)).catch(() => false)) === true;
+      return (await bar?.evaluate(() => quicksilver.agent.status().then((s) => s.connected === true && s.checked?.ok === false)).catch(() => false)) === true;
     });
     await ada.getByRole("button", { name: "Remove Mistyped" }).click();
     await broken.waitFor({ state: "detached" });
@@ -922,9 +922,9 @@ try {
     assert.ok((await theirAgent("use_app", { app: "chores", thing: "Chore", move: "add", input: { title: "Buy a map" }, why: "Ada asked for it." })).ok);
     for (const app of [`${forge}/chores`, `${forge}/helper`, "helper"]) assert.equal((await theirAgent("inspect_app", { app })).ok, false, `a key for one whole forge does not reach ${app} of another`);
     // Its person may read the other forge's record, and it may not.
-    const elsewhere = await theirAgent("inspect_app", { app: "system/molten_system", thing: "Forge", id: forge });
+    const elsewhere = await theirAgent("inspect_app", { app: "system/quicksilver_system", thing: "Forge", id: forge });
     assert.ok(!elsewhere.ok && !elsewhere.text.includes("Hayes house"));
-    const listed = await theirAgent("inspect_app", { app: "system/molten_system", thing: "Forge", full: true });
+    const listed = await theirAgent("inspect_app", { app: "system/quicksilver_system", thing: "Forge", full: true });
     assert.ok(listed.ok && listed.text.includes(second) && !listed.text.includes(forge) && !listed.text.includes("Hayes house"), listed.text);
     await openApp(ada);
     await pageOf(ada).locator('li[data-chore="Buy a map"]').waitFor();
@@ -932,10 +932,10 @@ try {
     assert.ok(chored.includes("Buy stamps") && !chored.includes("Buy a map") && !chored.includes("Pack the bags"));
   });
 
-  // ---- An app with the name of Molten's own automaton is an app like any other
-  part("an app that has the name of Molten's own automaton comes into the forge and opens", async () => {
-    await deploy({ forge: second, source: file("apps/chores/chores.blood"), name: "molten_system", main: file("apps/chores/page.html") });
-    await openApp(ada, "molten_system");
+  // ---- An app with the name of Quicksilver's own automaton is an app like any other
+  part("an app that has the name of Quicksilver's own automaton comes into the forge and opens", async () => {
+    await deploy({ forge: second, source: file("apps/chores/chores.blood"), name: "quicksilver_system", main: file("apps/chores/page.html") });
+    await openApp(ada, "quicksilver_system");
     await pageOf(ada).getByLabel("A new chore").fill("Air the tent");
     await pageOf(ada).getByRole("button", { name: "Add" }).click();
     await pageOf(ada).locator('li[data-chore="Air the tent"]:not([data-pending])').waitFor();

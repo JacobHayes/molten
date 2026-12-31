@@ -1,8 +1,8 @@
 // Machines, end to end: a fresh install in a real browser without a head, and the real program
-// (`machine/molten-machine.mjs`) started as a person would start it, on a folder of its own.
+// (`machine/quicksilver-machine.mjs`) started as a person would start it, on a folder of its own.
 //
 //   An admin installs Machines from the catalog and attaches a machine: the shell asks, and the page shows a
-//   command once. The program is fetched from Molten itself and started with that command. It says what it runs
+//   command once. The program is fetched from Quicksilver itself and started with that command. It says what it runs
 //   on and waits; whoever attached it admits it, runs a command in a folder and sees what it
 //   wrote and how it ended, writes a file that is then on the disk, reads it back, and stops a command that runs. An agent from outside asks for a command over MCP: nothing runs until a
 //   person says yes to exactly that command, and what is denied, here from the home screen, never runs. The agent
@@ -18,9 +18,9 @@
 //   and what ran on it fails. A machine that is removed takes
 //   its program's key with it.
 //
-//   node apps/machines/e2e.mjs      ports 18050 to 18053, or MOLTEN_E2E_PORT and the three after
+//   node apps/machines/e2e.mjs      ports 18050 to 18053, or QUICKSILVER_E2E_PORT and the three after
 //
-// Pictures at desktop and phone width, light and dark, go to MOLTEN_SHOTS or `.molten/e2e/`.
+// Pictures at desktop and phone width, light and dark, go to QUICKSILVER_SHOTS or `.quicksilver/e2e/`.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -30,9 +30,9 @@ import { cases } from "../../e2e/cases.mjs";
 import { chat, connectModel, invite, open, outsideAgent, root, start } from "../../e2e/lib.mjs";
 import { atGateway, atNode } from "../../system/address.mjs";
 
-const shots = process.env.MOLTEN_SHOTS ?? join(root, ".molten/e2e");
+const shots = process.env.QUICKSILVER_SHOTS ?? join(root, ".quicksilver/e2e");
 mkdirSync(shots, { recursive: true });
-const { stack, stop, person, record, browser } = await start(Number(process.env.MOLTEN_E2E_PORT ?? 18050));
+const { stack, stop, person, record, browser } = await start(Number(process.env.QUICKSILVER_E2E_PORT ?? 18050));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function until(what, look, ms = 20_000) {
   for (const end = Date.now() + ms; ;) {
@@ -43,14 +43,14 @@ async function until(what, look, ms = 20_000) {
   }
 }
 
-const scratch = mkdtempSync(join(tmpdir(), "molten-machine-"));
+const scratch = mkdtempSync(join(tmpdir(), "quicksilver-machine-"));
 const folder = join(scratch, "project");
 mkdirSync(folder);
 writeFileSync(join(scratch, "beside.txt"), "beside the folder\n");
 const programs = [];
 /** The machine's program, as a person starts it. Answers with the process and what it has said so far. */
 function program(args, cwd = scratch) {
-  const child = spawn(process.execPath, args, { cwd, env: { ...process.env, MOLTEN_MACHINE_HOME: join(scratch, "kept") }, stdio: ["ignore", "pipe", "pipe"] });
+  const child = spawn(process.execPath, args, { cwd, env: { ...process.env, QUICKSILVER_MACHINE_HOME: join(scratch, "kept") }, stdio: ["ignore", "pipe", "pipe"] });
   const said = { text: "" };
   child.stdout.on("data", (d) => { said.text += d; });
   child.stderr.on("data", (d) => { said.text += d; });
@@ -128,7 +128,7 @@ try {
     const lost = await shown(ada);
     assert.equal(asks.length, 1, "the shell asked before it gave a key");
     assert.ok(asks[0].includes("Job.take") && !asks[0].includes("Job.approve"), "and said which moves the key is for");
-    assert.equal(parts(lost).address, stack.url.gateway, "the command names the address Molten is at");
+    assert.equal(parts(lost).address, stack.url.gateway, "the command names the address Quicksilver is at");
     await app(ada).locator('#hosts li[data-host="Build box"][data-status="Offered"]').waitFor();
     assert.equal(await app(ada).locator("#attach").isVisible(), false, "the command takes the form's place while it is shown");
     await app(ada).getByRole("button", { name: "Copy", exact: true }).click();
@@ -153,11 +153,11 @@ try {
     await until("the old key taken back", async () => (await takes(lostKey)) === 401);
     assert.ok(!command.includes(lostKey.split(".")[0]) && command.length < 400, `a command with a code holds no key and is short (${command.length} characters)`);
 
-    // The command fetches `install.sh` from Molten, which e2e/binary.mjs runs. Here it is the program with Node, from there too.
-    assert.equal((await fetch(command.match(/(https?:\S+)/)[1])).status, 200, "Molten serves what the command fetches");
-    const fetched = await fetch(`${address}/apps/molten/ui/molten-machine.mjs`);
-    assert.equal(fetched.status, 200, "Molten serves the machine's program");
-    programFile = join(scratch, "molten-machine.mjs");
+    // The command fetches `install.sh` from Quicksilver, which e2e/binary.mjs runs. Here it is the program with Node, from there too.
+    assert.equal((await fetch(command.match(/(https?:\S+)/)[1])).status, 200, "Quicksilver serves what the command fetches");
+    const fetched = await fetch(`${address}/apps/quicksilver/ui/quicksilver-machine.mjs`);
+    assert.equal(fetched.status, 200, "Quicksilver serves the machine's program");
+    programFile = join(scratch, "quicksilver-machine.mjs");
     writeFileSync(programFile, await fetched.text());
   });
 
@@ -170,7 +170,7 @@ try {
     assert.equal(await app(ada).getByLabel("Command to run on the machine").inputValue(), "", "a command whose program has started is not left on the screen with its key");
     await host.getByText("buildbox-1").waitFor();
     await until("the program's own word", () => box.said.text.includes("Build box: joined"));
-    assert.ok(existsSync(join(scratch, "kept")), "the program keeps what it joined with once Molten has taken it");
+    assert.ok(existsSync(join(scratch, "kept")), "the program keeps what it joined with once Quicksilver has taken it");
     assert.equal(await takes(kept(code)), 200, "and its key is taken");
     assert.equal((await redeem(code)).status, 404, "a code gives its key once");
     assert.deepEqual((await read(`Host('${hostOf(code)}')`)).fields.people, [], "it is shared with nobody");
@@ -183,11 +183,11 @@ try {
 
   // ---- A person runs things directly
   part("an admin runs a command and sees what it wrote and how it ended", async () => {
-    await ask(ada, "Command", "echo molten-$((6 * 7)) && pwd");
-    first = job(ada, "echo molten-$((6 * 7)) && pwd", "Done");
+    await ask(ada, "Command", "echo quicksilver-$((6 * 7)) && pwd");
+    first = job(ada, "echo quicksilver-$((6 * 7)) && pwd", "Done");
     await first.waitFor();
     const out = await first.getByLabel("Output").textContent();
-    assert.ok(out.includes("molten-42"), `the output came back: ${out}`);
+    assert.ok(out.includes("quicksilver-42"), `the output came back: ${out}`);
     assert.ok(out.includes(folder), "and the command started in the folder");
     assert.ok((await first.locator(".badge").textContent()).includes("Done"));
 
@@ -240,9 +240,9 @@ try {
     await app(ada).getByRole("button", { name: "Read a file" }).click();
     await first.locator("summary").click();
     await first.getByRole("button", { name: "Run again" }).click();
-    assert.equal(await app(ada).locator('#run [name="what"]').inputValue(), "echo molten-$((6 * 7)) && pwd", "a job's command is put back in the form");
+    assert.equal(await app(ada).locator('#run [name="what"]').inputValue(), "echo quicksilver-$((6 * 7)) && pwd", "a job's command is put back in the form");
     await app(ada).locator("#run button.primary").click();
-    await until("the second run", async () => (await job(ada, "echo molten-$((6 * 7)) && pwd", "Done").count()) === 2);
+    await until("the second run", async () => (await job(ada, "echo quicksilver-$((6 * 7)) && pwd", "Done").count()) === 2);
   });
 
   // ---- An agent asks, and waits for a person
@@ -376,7 +376,7 @@ try {
 
   // ---- What a page is wide
   then("a no can carry the person's words back to the agent; the page fits a desktop and a phone", async () => {
-    await app(ada).locator('#jobs li[data-what="echo molten-$((6 * 7)) && pwd"] summary').first().click();
+    await app(ada).locator('#jobs li[data-what="echo quicksilver-$((6 * 7)) && pwd"] summary').first().click();
     // Long commands, with and without a place to break, in the log and in what waits: they must not widen the page.
     const longCommand = `echo ${"a-long-argument ".repeat(9)}&& echo ${"x".repeat(150)}`;
     await ask(ada, "Command", longCommand);
@@ -391,10 +391,10 @@ try {
       {
         const context = await browser.newContext({ viewport: { width, height }, storageState: await ada.context().storageState(), hasTouch: label === "phone", isMobile: label === "phone" });
         const view = await context.newPage();
-        await view.goto(`${stack.url.gateway}/apps/molten/ui/#/f/${forge}/${name}`);
+        await view.goto(`${stack.url.gateway}/apps/quicksilver/ui/#/f/${forge}/${name}`);
         await app(view).locator('#waiting li[data-request="agent-shot"]').waitFor();
         await app(view).locator('#jobs li[data-status="Done"]').first().waitFor();
-        await app(view).locator('#jobs li[data-what="echo molten-$((6 * 7)) && pwd"] summary').first().click();
+        await app(view).locator('#jobs li[data-what="echo quicksilver-$((6 * 7)) && pwd"] summary').first().click();
         // Nothing is wider than the screen.
         await app(view).locator("details.more summary").click();
         const wide = await app(view).locator("html").evaluate((el) => el.scrollWidth - el.clientWidth);
@@ -418,7 +418,7 @@ try {
   });
 
   // ---- Sharing: a machine is Ada's alone until she says otherwise
-  const tries = (page) => evaluate(page, (input) => molten.move("Job", molten.newId(), "exec", { ...input, command: "id" }).then(() => "made", (e) => e.code), at);
+  const tries = (page) => evaluate(page, (input) => quicksilver.move("Job", quicksilver.newId(), "exec", { ...input, command: "id" }).then(() => "made", (e) => e.code), at);
   then("a machine is its owner's alone until they share it with people or the whole forge, and again once they stop", async () => {
     const sharing = async (pick) => {
       await app(ada).getByRole("button", { name: "Share Build box" }).click();
@@ -518,8 +518,8 @@ try {
     assert.equal(await beside.ended, 0, "a second `run` leaves the machine to the one that is at it");
     // A new command, used while the program still runs, gives that program the new key and leaves nothing beside it.
     const swapped = await (await (await ada.locator("main.stage iframe").elementHandle()).contentFrame()).evaluate(async ({ id, moves }) => {
-      const given = await molten.key.make({ name: "Machine: Build box", moves, code: true });
-      await molten.move("Host", id, "renew", { key: given.id });
+      const given = await quicksilver.key.make({ name: "Machine: Build box", moves, code: true });
+      await quicksilver.move("Host", id, "renew", { key: given.id });
       return given;
     }, { id: hostOf(code), moves: ["Host.join", "Host.beat", "Host.leave", "Job.take", "Job.tail", "Job.finish", "Job.fault", "Job.vouch", "Job.rekey"] });
     const before = kept(code);
@@ -552,7 +552,7 @@ try {
     // A program that is there after all, when somebody's page took its machine for gone, says so in the next moment.
     const frameOf = async (page) => (await page.locator("main.stage iframe").elementHandle()).contentFrame();
     const hostId = hostOf(code);
-    await (await frameOf(ada)).evaluate((id) => molten.move("Host", id, "doubt"), hostId);
+    await (await frameOf(ada)).evaluate((id) => quicksilver.move("Host", id, "doubt"), hostId);
     const statusOf = async (id) => (await read(`Host('${id}')`)).fields.status;
     await until("the program's answer to being doubted", async () => (await statusOf(hostId)) === "Live", 5000);
   });

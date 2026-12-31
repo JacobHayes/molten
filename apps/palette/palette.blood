@@ -1,4 +1,4 @@
-// A demo app that offers themes: looks that a forge wrote for itself. Molten's shell offers an admin of the forge
+// A demo app that offers themes: looks that a forge wrote for itself. Quicksilver's shell offers an admin of the forge
 // every record called Theme that an app of the forge keeps, with a `title` and the theme's values as JSON in
 // `tokens` (docs/themes.md), while its status is Kept. The shell reads every value before it shows any.
 @temper.automaton(name: "palette", visibility: "private", summary: "The themes a forge wrote for itself.", roles: ["viewer", "participant", "editor", "admin"])

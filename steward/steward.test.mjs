@@ -10,15 +10,15 @@ import { atNode, SYSTEM } from "../system/address.mjs";
 import { outsideGuide } from "./outside.mjs";
 
 const apps = resolve(import.meta.dirname, "../apps");
-const port = Number(process.env.MOLTEN_TEST_PORT ?? 18034);
+const port = Number(process.env.QUICKSILVER_TEST_PORT ?? 18034);
 let stack, dir, templates;
 const code = () => randomBytes(12).toString("hex");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const start = async (more = {}) => { stack = await startStack({ dataDir: join(dir, "data"), port, harness: "none", templates, ...more }); };
 
 before(async () => {
-  dir = mkdtempSync(join(tmpdir(), "molten-steward-"));
-  // The templates of this test: two that come with Molten, and one that wants what those do not.
+  dir = mkdtempSync(join(tmpdir(), "quicksilver-steward-"));
+  // The templates of this test: two that come with Quicksilver, and one that wants what those do not.
   templates = join(dir, "templates");
   for (const name of ["chores", "palette"]) cpSync(join(apps, name), join(templates, name), { recursive: true });
   mkdirSync(join(templates, "helper"));
@@ -41,11 +41,11 @@ after(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-/** Somebody, by a token for Molten's own records and one for the apps of each of the two forges. */
+/** Somebody, by a token for Quicksilver's own records and one for the apps of each of the two forges. */
 const person = (subject) => ({ "": stack.token({ subject }), a1: stack.token({ subject, tenant: "a1" }), b2: stack.token({ subject, tenant: "b2" }) });
-/** An agent that builds in each forge, as `molten token` makes one. */
+/** An agent that builds in each forge, as `quicksilver token` makes one. */
 const deployer = () => ({ a1: stack.builderToken("a1"), b2: stack.builderToken("b2") });
-/** Ask an app as somebody. An app is said as `<forge>/<app>`, and Molten's own automaton by its name. */
+/** Ask an app as somebody. An app is said as `<forge>/<app>`, and Quicksilver's own automaton by its name. */
 async function ask(who, method, path, body, app = SYSTEM, type) {
   const [forge, name] = app === SYSTEM ? ["", app] : app.split("/");
   const headers = { Authorization: `Bearer ${who[forge]}` };
@@ -210,13 +210,14 @@ test("what an agent builds in a forge is the forge's app by itself, with the for
   assert.equal((await ask(ada, "POST", "Chore('e1')/App.add", { title: "Post office" }, "a1/errands")).http, 200, "once the forge says that it has the app, its people are in it");
   assert.equal((await ask(bob, "GET", "Chore('e1')", undefined, "a1/errands")).fields.title, "Post office", "a viewer of the forge reads it");
   assert.ok(!(await forge("b2")).apps.includes("errands"));
-  // As the node sees an agent that came with a key for the whole forge: its person, and that it is an agent that builds.
+  // As the node sees an agent that came with a key for the whole forge: its person, and that it is an agent that
+  // builds.
   const agent = { "": stack.token({ subject: "p-ada", tenant: "a1", agent: "outside", agentKind: "builder" }) };
   assert.equal((await ask(agent, "GET", "Guide('building')")).fields.text, outsideGuide(), "and such an agent reads how apps are built here");
 });
 
-test("an app may have any name that the node takes, that of Molten's own automaton too, and gives its people nothing of Molten's", async () => {
-  for (const name of [SYSTEM, "molten", "system", "constructor"]) {
+test("an app may have any name that the node takes, that of Quicksilver's own automaton too, and gives its people nothing of Quicksilver's", async () => {
+  for (const name of [SYSTEM, "quicksilver", "system", "constructor"]) {
     assert.equal(await build("a1", file("chores/chores.blood"), name), 200, name);
     await until(`${name} arriving`, async () => (await forge("a1")).apps.includes(name));
     assert.equal((await ask(ada, "POST", "Chore('n1')/App.add", { title: name }, `a1/${name}`)).http, 200);
@@ -224,7 +225,7 @@ test("an app may have any name that the node takes, that of Molten's own automat
   }
   const grants = await ask({ "": stack.token({ subject: "test", roles: ["system", "admin"] }) }, "GET", "grants");
   assert.equal(grants.http, 200);
-  assert.ok(!grants.text.includes("Forge/a1"), "the forge's list was given to nothing of Molten's own");
+  assert.ok(!grants.text.includes("Forge/a1"), "the forge's list was given to nothing of Quicksilver's own");
   for (const name of ["Lunch", "_lunch", "2lunch", "lunch-club", "l".repeat(65)]) assert.notEqual(await build("a1", file("chores/chores.blood"), name), 200, `${name} is no name, and whoever builds it hears so`);
 });
 

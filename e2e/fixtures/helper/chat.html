@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>Chat</title>
-<link rel="stylesheet" href="/apps/molten/ui/page.css">
+<link rel="stylesheet" href="/apps/quicksilver/ui/page.css">
 <style>
   body { background: transparent; padding: var(--space-2) var(--gap); }
   #runs { max-width: 1120px; margin: 0 auto; max-height: 220px; overflow-y: auto; }
@@ -26,22 +26,22 @@
   <label>Message the agent <input id="text" required maxlength="8000" autocomplete="off"></label>
   <button class="primary">Send</button>
 </form>
-<script src="/apps/molten/ui/bridge.js"></script>
+<script src="/apps/quicksilver/ui/bridge.js"></script>
 <script>
 (async () => {
   const $ = (id) => document.getElementById(id);
   const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
-  await molten.ready;
-  let status = await molten.agent.status();
+  await quicksilver.ready;
+  let status = await quicksilver.agent.status();
   const say = () => {
     document.body.dataset.connected = String(status.connected);
     document.body.dataset.wide = String(status.wide);
     $("none").hidden = status.connected;
-    molten.resize(document.body.offsetHeight);
+    quicksilver.resize(document.body.offsetHeight);
   };
   say();
-  $("settings").onclick = () => molten.navigate({ settings: true });
-  molten.agent.watch("main", (runs) => {
+  $("settings").onclick = () => quicksilver.navigate({ settings: true });
+  quicksilver.agent.watch("main", (runs) => {
     $("runs").replaceChildren(...runs.slice(-3).map((run) => {
       const { status: state, text, reply, steps } = run.fields;
       const li = el("li", {}, el("p", { className: "wrote", textContent: text }));
@@ -57,17 +57,17 @@
       return li;
     }));
     $("runs").scrollTop = $("runs").scrollHeight;
-    molten.resize(document.body.offsetHeight);
+    quicksilver.resize(document.body.offsetHeight);
   });
   $("chat").onsubmit = async (e) => {
     e.preventDefault();
     const text = $("text").value;
     $("text").value = "";
     // The agent may work in the forge's other apps only if an admin let this app's agent. The shell says whether.
-    status = await molten.agent.status();
+    status = await quicksilver.agent.status();
     say();
-    document.body.dataset.looking = JSON.stringify(await molten.looking());
-    await molten.agent.run({ text, thread: "main", wide: status.wide }).catch((error) => { document.body.dataset.refused = error.why ?? "refused"; });
+    document.body.dataset.looking = JSON.stringify(await quicksilver.looking());
+    await quicksilver.agent.run({ text, thread: "main", wide: status.wide }).catch((error) => { document.body.dataset.refused = error.why ?? "refused"; });
   };
 })();
 </script>

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>Recent notes</title>
-<link rel="stylesheet" href="/apps/molten/ui/page.css">
+<link rel="stylesheet" href="/apps/quicksilver/ui/page.css">
 <style>
   body { background: transparent; padding: var(--space-2) var(--space-3) var(--space-3); }
   .row-button { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; padding: var(--space-1) var(--space-2); margin: 0 calc(-1 * var(--space-2)); width: auto; }
@@ -18,11 +18,11 @@
 <ul class="rows" id="recent"></ul>
 <p class="quiet" id="none" hidden>No notes yet.</p>
 <p class="quiet" id="more" hidden></p>
-<script src="/apps/molten/ui/bridge.js"></script>
+<script src="/apps/quicksilver/ui/bridge.js"></script>
 <script>
 (async () => {
   const $ = (id) => document.getElementById(id);
-  let me = await molten.ready;
+  let me = await quicksilver.ready;
   const nameOf = (id) => (id === me.viewer.id ? "you" : me.people[id]?.name ?? "somebody");
 
   /** How long ago a time was, in a few words. */
@@ -41,7 +41,7 @@
     $("recent").replaceChildren(...kept.slice(0, 3).map((note) => {
       const li = document.createElement("li");
       li.dataset.note = note.fields.title;
-      const open = Object.assign(document.createElement("button"), { type: "button", className: "row-button", onclick: () => molten.navigate({ app: me.app, at: note.id }).catch(() => {}) });
+      const open = Object.assign(document.createElement("button"), { type: "button", className: "row-button", onclick: () => quicksilver.navigate({ app: me.app, at: note.id }).catch(() => {}) });
       open.append(
         Object.assign(document.createElement("span"), { className: "title", textContent: note.fields.title }),
         Object.assign(document.createElement("small"), { textContent: `${nameOf(note.fields.edited_by)} · ${ago(note.fields.updated)}` }));
@@ -51,12 +51,12 @@
     $("none").hidden = kept.length > 0;
     $("more").hidden = kept.length <= 3;
     $("more").textContent = `and ${kept.length - 3} more`;
-    molten.resize(document.body.offsetHeight);
+    quicksilver.resize(document.body.offsetHeight);
   }
 
-  molten.watch("Note", (now) => { rows = now; draw(); });
+  quicksilver.watch("Note", (now) => { rows = now; draw(); });
   // Somebody who joined since is called by their name.
-  molten.onPeople((now) => { me = now; draw(); });
+  quicksilver.onPeople((now) => { me = now; draw(); });
   setInterval(draw, 60_000);
 })();
 </script>

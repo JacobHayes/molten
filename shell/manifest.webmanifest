@@ -1,9 +1,9 @@
 {
-  "name": "Molten",
-  "short_name": "Molten",
+  "name": "Quicksilver",
+  "short_name": "Quicksilver",
   "description": "Small apps that people and agents build, change and use together.",
-  "start_url": "/apps/molten/ui/",
-  "scope": "/apps/molten/ui/",
+  "start_url": "/apps/quicksilver/ui/",
+  "scope": "/apps/quicksilver/ui/",
   "display": "standalone",
   "background_color": "#14110e",
   "theme_color": "#14110e",

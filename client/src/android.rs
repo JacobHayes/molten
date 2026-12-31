@@ -1,4 +1,4 @@
-//! What Android needs beside Tauri: `android/Molten.kt`, called by name on the activity that a webview is in.
+//! What Android needs beside Tauri: `android/Quicksilver.kt`, called by name on the activity that a webview is in.
 use jni::{
     JNIEnv,
     objects::{JObject, JString, JValue},
@@ -85,8 +85,8 @@ pub fn stores(list: &WebviewWindow) -> String {
     said.recv_timeout(Duration::from_secs(5)).unwrap_or_default()
 }
 
-/// Write a file that the page `window` shows has ready (`moltenApp.file` in `page.js`) into the phone's downloads. A
-/// webview hands nobody the bytes of what a page made, so they are asked for piece by piece.
+/// Write a file that the page `window` shows has ready (`quicksilverApp.file` in `page.js`) into the phone's downloads.
+/// A webview hands nobody the bytes of what a page made, so they are asked for piece by piece.
 pub fn save(window: &WebviewWindow, id: &str) {
     let ask = |js: String| -> Option<serde_json::Value> {
         let (say, said) = channel();
@@ -94,7 +94,7 @@ pub fn save(window: &WebviewWindow, id: &str) {
         serde_json::from_str(&said.recv_timeout(Duration::from_secs(20)).ok()?).ok()
     };
     let id = serde_json::to_string(id).unwrap_or_default();
-    let Some(about) = ask(format!("moltenApp.file({id})")) else { return };
+    let Some(about) = ask(format!("quicksilverApp.file({id})")) else { return };
     let (Some(name), Some(size)) = (about["name"].as_str().map(str::to_string), about["size"].as_u64()) else { return };
     let (say, said) = channel();
     on(window, move |env, activity| {
@@ -106,11 +106,11 @@ pub fn save(window: &WebviewWindow, id: &str) {
         return;
     }
     let is_whole = (0..size).step_by(PART).all(|from| {
-        let part = ask(format!("moltenApp.file({id}, {from}, {PART})"));
+        let part = ask(format!("quicksilverApp.file({id}, {from}, {PART})"));
         let Some(part) = part.as_ref().and_then(serde_json::Value::as_str) else { return false };
         call(window, "saveMore", vec![part.to_string()]);
         true
     });
     on(window, move |env, activity| env.call_method(activity, "saveEnd", "(Z)V", &[is_whole.into()]).map(|_| ()));
-    let _ = ask(format!("moltenApp.file({id}, null)"));
+    let _ = ask(format!("quicksilverApp.file({id}, null)"));
 }

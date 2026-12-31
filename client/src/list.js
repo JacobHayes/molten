@@ -147,7 +147,7 @@ function ways(where, typed) {
     button("On another server", () => { adding = "there"; draw(); document.querySelector('input[name="link"]').focus(); }), back);
   if (where === "here") return card("section", "On which server?", null, null, now.servers.map((server) => button(server.title, () => make(server))), back);
   if (where === "there") return card("section", "Add a forge", "Give the address of its server, or an invite or sign-in link you were given.", null,
-    linkForm(isNew ? "Where is your forge?" : "Where is it?", "Add", add, { value: typed ?? "", placeholder: "molten.example.com" }),
+    linkForm(isNew ? "Where is your forge?" : "Where is it?", "Add", add, { value: typed ?? "", placeholder: "quicksilver.example.com" }),
     isTouch && canScan() && button("Scan a code", () => { wrong = null; readCode(); }), back);
   return button("Add a forge", change(() => { adding = "where"; }));
 }
@@ -158,7 +158,7 @@ addEventListener("keydown", (event) => {
   if (adding || opened) change(() => { adding = opened = null; })(); else if (now.is_over) call("leave");
 });
 // What is open elsewhere may have changed the list, or have something to say.
-for (const name of ["focus", "molten-changed"]) addEventListener(name, () => { if (doing === null) look(); });
+for (const name of ["focus", "quicksilver-changed"]) addEventListener(name, () => { if (doing === null) look(); });
 
 await look();
 const again = now.servers.find((server) => server.id === now.last);

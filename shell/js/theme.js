@@ -1,4 +1,4 @@
-// Themes: what Molten looks like, as data.
+// Themes: what Quicksilver looks like, as data.
 //
 // A theme is a title and a set of named values (docs/themes.md has the list). It says nothing else: no CSS, no
 // addresses, no pictures. Whatever a theme says is read here, each value by its kind, and a value that is not
@@ -11,7 +11,7 @@ import { FONT_FILES } from "./built.js";
 /** The version of the list of names below. A theme says which one it was written for. */
 export const CONTRACT = 1;
 
-/** The families a theme may name. The first three come with Molten, the rest are whatever the device has. */
+/** The families a theme may name. The first three come with Quicksilver, the rest are whatever the device has. */
 export const BUNDLED_FONTS = {
   "Space Grotesk": [500, 700],
   "IBM Plex Sans": [400, 500, 600, 700],
@@ -130,7 +130,7 @@ export function contrast(a, b) {
   return (hi + 0.05) / (lo + 0.05);
 }
 
-// ---- The themes that come with Molten
+// ---- The themes that come with Quicksilver
 
 /** Graticule, from Cairn: a measurement workspace. Cool paper, square panels, mono labels. */
 export const GRATICULE = {
@@ -246,7 +246,7 @@ export function variables(compiled) {
   return vars;
 }
 
-/** The families of Molten's own that a compiled theme uses. */
+/** The families of Quicksilver's own that a compiled theme uses. */
 export function bundledIn(compiled) {
   const used = ["font-heading", "font-body", "font-label", "font-mono"].map((name) => compiled.light[name]).join(",");
   return Object.keys(BUNDLED_FONTS).filter((family) => used.includes(`"${family}"`));
@@ -272,7 +272,7 @@ export function apply(doc, said) {
 const fontBytes = new Map(); // family -> Promise<[{ family, weight, data }]>
 
 /**
- * The files of one of Molten's own families, to hand to a frame. A frame has an origin of its own and may not
+ * The files of one of Quicksilver's own families, to hand to a frame. A frame has an origin of its own and may not
  * fetch a font from here, so it is given the bytes.
  */
 export function bundledFont(family) {

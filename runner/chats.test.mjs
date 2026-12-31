@@ -14,7 +14,7 @@ import { sealedFor } from "../system/keys.mjs";
 import { seal } from "../system/sealing.mjs";
 import { startRunner } from "./runner.mjs";
 
-const PORT = Number(process.env.MOLTEN_TEST_PORT ?? 18034);
+const PORT = Number(process.env.QUICKSILVER_TEST_PORT ?? 18034);
 const code = () => randomBytes(12).toString("hex");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let stack, dir, front, runner, ada, bob, asRunner;
@@ -61,7 +61,7 @@ async function run(who, thread) {
 }
 
 before(async () => {
-  dir = mkdtempSync(join(tmpdir(), "molten-chats-"));
+  dir = mkdtempSync(join(tmpdir(), "quicksilver-chats-"));
   stack = await startStack({ dataDir: dir, port: PORT, harness: "none", templates: dir, tender: false });
   front = createServer(async (request, response) => {
     let body = "";
@@ -75,7 +75,7 @@ before(async () => {
   });
   await new Promise((done) => front.listen(PORT + 4, "127.0.0.1", done));
   [ada, bob] = ["p-ada", "p-bob"].map((subject) => stack.token({ subject, ttl: 3600 }));
-  asRunner = stack.token({ subject: "molten-runner", roles: ["runner"], ttl: 3600 });
+  asRunner = stack.token({ subject: "quicksilver-runner", roles: ["runner"], ttl: 3600 });
   await move(ada, "Install", "main", "claim", { setup_code: new URL(stack.ownerLink).hash.split("=")[1] });
   await move(ada, "Forge", "home", "found", { title: "Home", name: "Ada" });
   const invite = code();

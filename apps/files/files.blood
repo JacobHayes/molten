@@ -1,12 +1,12 @@
 // Files: what a forge keeps, in folders. Everyone in the forge reads every file. Participants add files and look
 // after their own. Editors organise: they rename, move and delete anything, bring any deleted file back, and keep the
-// folders. The roles are the four a Molten forge gives.
+// folders. The roles are the four a Quicksilver forge gives.
 //
 // A File says what a file is: its name, its folder (the id of a Folder, or "" for the top), its type and its size.
 // Its bytes are a file that the node keeps (`bytes`, at most 8 MiB, which is 8,388,608 bytes). They are sent with
 // the move that makes the File, `add`: `POST .../tdata/File('<id>')/$value` with `{ "input": { name, folder, kind,
 // size } }` gives an address and its headers, and a `PUT` of the bytes to it makes the file. `GET` on the same
-// path gives the bytes back. A page has the shell do both (`molten.upload`, `molten.file`).
+// path gives the bytes back. A page has the shell do both (`quicksilver.upload`, `quicksilver.file`).
 //
 // For an agent: a small text file (a note, Markdown, CSV, JSON, up to 32,000 characters) has no `bytes`. Its whole text
 // is in `text`, so listing File records is reading them. `write` makes such a file, and `rewrite` changes what
@@ -20,7 +20,7 @@
 // node has freed them, and nothing brings them back. Its record stays, as a name that was.
 //
 // To another app, a file is `{ app, file }`: the name of this app and the File's id, which never change. A page
-// shows one to the person with `molten.navigate({ app, with: { file } })`.
+// shows one to the person with `quicksilver.navigate({ app, with: { file } })`.
 @temper.automaton(name: "files", visibility: "private", summary: "The files of a forge, in folders. Small text files are read and written as records.", roles: ["viewer", "participant", "editor", "admin"])
 @temper.statement("permit role(admin) on automaton propose")
 @temper.statement("permit role(admin) on automaton deploy")

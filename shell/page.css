@@ -1,5 +1,5 @@
-/* What Molten looks like, for the shell and for every app's page and widget:
-     <link rel="stylesheet" href="/apps/molten/ui/page.css">
+/* What Quicksilver looks like, for the shell and for every app's page and widget:
+     <link rel="stylesheet" href="/apps/quicksilver/ui/page.css">
    The names under "theme" are the theme contract (docs/themes.md). A forge picks a theme and a person may pick
    their own; the shell puts its values over these, here and in each frame through bridge.js. So write with the
    names and never with a colour, a size or a family of your own, and a page looks right under any theme. */
@@ -226,7 +226,7 @@ label > input[readonly], label > textarea[readonly] { font-family: var(--font-mo
 .row-button > .grow { flex: 1; min-width: 0; }
 .row-button:focus-visible { outline-offset: -2px; }
 .rows > li:has(> .row-button) { padding: 0; }
-/* The record that somebody was sent to (`molten.pointAt`). */
+/* The record that somebody was sent to (`quicksilver.pointAt`). */
 [data-pointed] { outline: var(--focus-width) solid var(--color-accent); outline-offset: var(--focus-offset); }
 .rows > li[aria-selected="true"] { background: var(--color-tint); box-shadow: inset 2px 0 0 var(--color-accent); }
 table.data { border-collapse: separate; border-spacing: 0; width: 100%; background: var(--color-surface); }

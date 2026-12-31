@@ -1,5 +1,5 @@
 /// The runner, tried in Blood. See README.md for what it does and how to run it.
-namespace molten_runner
+namespace quicksilver_runner
 
 /// What everything here runs on: the machine, and tasks on threads of their own. It is `std.sys.Host` but for the
 /// environment, which threads may read only as it was at the start.
@@ -8,7 +8,7 @@ bundle Machine = {
     std.sys.Env.Snapshot, std.sys.SystemStdio, std.sys.Random.Live, std.sys.TlsRoots.Live, std.tasks.PoolTasks, http.DnsLookup, http.tls.Live,
 }
 
-/// Molten's own parts are on this machine, over plain HTTP.
+/// Quicksilver's own parts are on this machine, over plain HTTP.
 fn near() -> http.ClientReactorConfig { http.ClientReactorConfig { allow_http: true, allow_private_ips: true, ..http.ClientReactorConfig.default() } }
 
 pub fn main() -> u8 {
@@ -17,7 +17,7 @@ pub fn main() -> u8 {
         try {
             match args.get(0) ?? "" {
                 "ask" => ask_once(args)?,
-                "serve" => serve(Molten { gateway: need("MOLTEN_GATEWAY")?, node: need("MOLTEN_NODE")?, mcp: need("MOLTEN_MCP")?, tokens: need("MOLTEN_RUNNER_TOKENS")? })?,
+                "serve" => serve(Quicksilver { gateway: need("QUICKSILVER_GATEWAY")?, node: need("QUICKSILVER_NODE")?, mcp: need("QUICKSILVER_MCP")?, tokens: need("QUICKSILVER_RUNNER_TOKENS")? })?,
                 "get" => get_once(args.get(1) ?? "")?,
                 "mcp-shim" => mcp_shim(args.get(1) ?? "")?,
                 _ => fail failed("usage: serve | ask <connection as JSON> <turn as JSON> | get <url> | mcp-shim <url>"),

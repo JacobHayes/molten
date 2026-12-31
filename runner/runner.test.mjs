@@ -19,20 +19,20 @@ const code = () => randomBytes(12).toString("hex");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 before(async () => {
-  dir = mkdtempSync(join(tmpdir(), "molten-runs-"));
+  dir = mkdtempSync(join(tmpdir(), "quicksilver-runs-"));
   // A provider of decide calls that asks nobody, for the runner that the stack starts.
-  process.env.MOLTEN_DECIDE_PROVIDERS = resolve(import.meta.dirname, "../e2e/decide-provider.mjs");
-  stack = await startStack({ dataDir: dir, port: Number(process.env.MOLTEN_TEST_PORT ?? 18034), harness: resolve(import.meta.dirname, "../e2e/stub-harness.mjs") });
+  process.env.QUICKSILVER_DECIDE_PROVIDERS = resolve(import.meta.dirname, "../e2e/decide-provider.mjs");
+  stack = await startStack({ dataDir: dir, port: Number(process.env.QUICKSILVER_TEST_PORT ?? 18034), harness: resolve(import.meta.dirname, "../e2e/stub-harness.mjs") });
 });
 after(async () => {
   await stack?.stop();
   rmSync(dir, { recursive: true, force: true });
 });
 
-/** Somebody, by a token for Molten's own records and one for the apps of the forge that all of this is in. */
+/** Somebody, by a token for Quicksilver's own records and one for the apps of the forge that all of this is in. */
 const person = (subject) => ({ own: stack.token({ subject, ttl: 3600 }), home: stack.token({ subject, tenant: "home", ttl: 3600 }) });
 /** The runner, as the tender starts runs with its role. */
-const asRunner = () => ({ own: stack.token({ subject: "molten-runner", roles: ["runner"] }) });
+const asRunner = () => ({ own: stack.token({ subject: "quicksilver-runner", roles: ["runner"] }) });
 async function ask(who, method, path, body, app = SYSTEM) {
   const headers = { Authorization: `Bearer ${app === SYSTEM ? who.own : who.home}` };
   if (method === "POST") headers["Idempotency-Key"] = code();
@@ -131,7 +131,7 @@ test("nobody but its owner has a run go to an address of a viewer's choosing, or
   await move(cat, "Forge", "home", "join", { code: invite, name: "Cat" });
   const refused = await run(cat, { text: "Who pays?", wide: false });
   assert.deepEqual([refused.status, refused.payer], ["Failed", ""]);
-  assert.equal((await run(cat, { text: JSON.stringify({ "molten.decide": 1, state: "s", questions: { q: { type: "yes_no", ask: "?" } }, provider: "fixed" }), wide: false })).status, "Failed", "nor a decide call");
+  assert.equal((await run(cat, { text: JSON.stringify({ "quicksilver.decide": 1, state: "s", questions: { q: { type: "yes_no", ask: "?" } }, provider: "fixed" }), wide: false })).status, "Failed", "nor a decide call");
   assert.match((await run(bob, { text: "Who pays?", wide: false })).reply, new RegExp(keyOf("kb")), "its owner's own go there");
   await move(ada, "Forge", "home", "set_role", { who: "p-bob", role: "admin" });
   assert.match((await run(cat, { text: "Who pays?", wide: false })).reply, new RegExp(keyOf("kb")), "an admin's address is as good as the forge");
@@ -244,14 +244,14 @@ test("a chat that somebody keeps is paid for by its owner, whoever writes, and e
 });
 
 test("a decide call is answered apart from the runs: by no agent, and while runs wait their turn", async () => {
-  const call = (over = {}) => JSON.stringify({ "molten.decide": 1, state: "The bins are full", questions: { heads: { type: "yes_no", ask: "Heads?" } }, provider: "fixed", ...over });
+  const call = (over = {}) => JSON.stringify({ "quicksilver.decide": 1, state: "The bins are full", questions: { heads: { type: "yes_no", ask: "Heads?" } }, provider: "fixed", ...over });
   // More slow runs than a forge has going at once, so that some wait.
   const slow = [];
   for (let i = 0; i < 4; i++) {
     slow.push(code());
     assert.equal((await move(ada, "Run", slow[i], "start", { forge: "home", app: "chores", thread: `slow-${i}`, wide: false, text: "Slowly show me markdown", brief: "" })).http, 200);
   }
-  const decided = await run(ada, { text: call(), thread: "molten.decide", wide: false });
+  const decided = await run(ada, { text: call(), thread: "quicksilver.decide", wide: false });
   const waiting = (await Promise.all(slow.map((id) => read(ada, "Run", id)))).filter((r) => r.fields.status === "Queued").length;
   assert.equal(decided.status, "Done", decided.reply);
   assert.ok(waiting > 0, "it was answered while runs that were started before it still waited");
@@ -263,9 +263,9 @@ test("a decide call is answered apart from the runs: by no agent, and while runs
   assert.equal(decided.payer, "p-ada");
   assert.equal(decided.tokens_in, 7, "and what it used is counted");
 
-  const none = await run(person("p-eve"), { text: call(), thread: "molten.decide", wide: false });
+  const none = await run(person("p-eve"), { text: call(), thread: "quicksilver.decide", wide: false });
   assert.equal(none.status, "Failed", "somebody outside the forge decides nothing in it");
-  const wrong = await run(ada, { text: call({ questions: {} }), thread: "molten.decide", wide: false });
+  const wrong = await run(ada, { text: call({ questions: {} }), thread: "quicksilver.decide", wide: false });
   assert.equal(wrong.status, "Failed", "a call that is not well formed fails and says why");
   assert.ok(wrong.reply.length > 0);
   await until("the slow runs ending", async () => (await Promise.all(slow.map((id) => read(ada, "Run", id)))).every((r) => r.fields.status === "Done"), 40_000);
@@ -485,7 +485,7 @@ test("a job that has ended on a machine wakes the run that asked for it, in its 
   // The third forge's job names a run of the first.
   const jobs = { home: job("r1"), cabin: job("r2"), barn: job("r1") };
   const woken = [], stop = new AbortController();
-  const molten = async (method, path, body, where) => {
+  const quicksilver = async (method, path, body, where) => {
     if (method === "POST") return void woken.push([body.forge, path]);
     if (path.startsWith("Forge(")) return { fields: { members: { "p-ada": "admin" }, apps: ["machines"] } };
     if (path.startsWith("$events") && path.endsWith("timeout_ms=0")) return { after: 1, rows: [] };
@@ -493,7 +493,7 @@ test("a job that has ended on a machine wakes the run that asked for it, in its 
     throw Object.assign(new Error(`nothing at ${where} ${path}`), { status: 404 });
   };
   const every = async (record, where) => Object.keys(jobs).filter((forge) => where.includes(`/${forge}/`)).map((forge) => jobs[forge]);
-  const following = followJobs({ molten, every, runs: (id) => runs[id], inThread: () => [], signal: stop.signal, log: () => {} });
+  const following = followJobs({ quicksilver, every, runs: (id) => runs[id], inThread: () => [], signal: stop.signal, log: () => {} });
   following.forges([...Object.keys(jobs), "shed"].map((id) => ({ id, fields: { apps: id === "shed" ? ["chores"] : ["machines"] } })));
   await until("both runs being woken", () => woken.length === 2);
   await sleep(100);

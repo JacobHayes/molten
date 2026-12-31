@@ -1,7 +1,7 @@
-// The Agent app: the chats people of a forge have with an agent. A chat is its maker's, and private to them until
-// they share it with people of the forge by name. Those people read it, and the ones the owner also makes its users
-// write in it as themselves, on the owner's provider. What is written and answered is not kept here: each exchange is
-// a model run (docs/model-runs.md) in a chat of Molten's own that has the same id, which the page shares with the same
+// The Agent app: the chats people of a forge have with an agent. A chat is its maker's, and private to them until they
+// share it with people of the forge by name. Those people read it, and the ones the owner also makes its users write in
+// it as themselves, on the owner's provider. What is written and answered is not kept here: each exchange is a model
+// run (docs/model-runs.md) in a chat of Quicksilver's own that has the same id, which the page shares with the same
 // people. That one is what the runner goes by; this record is what the page lists and what says to each person whether
 // they may write.
 @temper.automaton(name: "agent", visibility: "private", summary: "Chats with the forge's agent, private or shared by name.", roles: ["viewer", "participant", "editor", "admin"])

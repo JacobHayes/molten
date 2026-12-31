@@ -1,4 +1,4 @@
-// The tender of the Automations app: does what came due, whether anybody has Molten open or not.
+// The tender of the Automations app: does what came due, whether anybody has Quicksilver open or not.
 //
 // An automation's own timer says that a firing is due (`apps/automations/automations.blood`). Something has to
 // take it up and do it as the automation's owner. This does, in every forge that has the app `automations` in use:
@@ -19,9 +19,9 @@
 //
 // It is the runner's: it holds the runner's two tokens and nothing else.
 //
-//   MOLTEN_GATEWAY         where the gateway is, e.g. http://127.0.0.1:18030
-//   MOLTEN_RUNNER_TOKENS   the folder with the runner's `own.token` and `agents.token`
-//   MOLTEN_TENDER_EVERY    how often it looks at everything besides, in milliseconds: a minute if not given
+//   QUICKSILVER_GATEWAY         where the gateway is, e.g. http://127.0.0.1:18030
+//   QUICKSILVER_RUNNER_TOKENS   the folder with the runner's `own.token` and `agents.token`
+//   QUICKSILVER_TENDER_EVERY    how often it looks at everything besides, in milliseconds: a minute if not given
 import { createHash, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -141,7 +141,7 @@ export function startTender({ gateway, tokens, every = 60_000, log = () => {} })
     if (method === "POST") Object.assign(headers, { "Content-Type": "application/json", "Idempotency-Key": randomBytes(12).toString("hex") });
     const answer = await fetch(`${gateway}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal });
     const said = await answer.json().catch(() => null);
-    return { status: answer.status, ok: answer.ok, body: said, code: said?.code ?? "", why: said?.why ?? said?.error ?? `Molten answered ${answer.status}` };
+    return { status: answer.status, ok: answer.ok, body: said, code: said?.code ?? "", why: said?.why ?? said?.error ?? `Quicksilver answered ${answer.status}` };
   }
   /** Ask an app something as the runner: `app` is where that app is (system/address.mjs). */
   const own = (method, app, path, body) => call(tokens.own(), method, `${app}/tdata/${path}`, body);
@@ -346,9 +346,9 @@ export function startTender({ gateway, tokens, every = 60_000, log = () => {} })
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const dir = process.env.MOLTEN_RUNNER_TOKENS;
-  if (!process.env.MOLTEN_GATEWAY || !dir) throw new Error("set MOLTEN_GATEWAY and MOLTEN_RUNNER_TOKENS");
+  const dir = process.env.QUICKSILVER_RUNNER_TOKENS;
+  if (!process.env.QUICKSILVER_GATEWAY || !dir) throw new Error("set QUICKSILVER_GATEWAY and QUICKSILVER_RUNNER_TOKENS");
   const read = (file) => () => readFileSync(join(dir, file), "utf8").trim();
-  const tender = startTender({ gateway: process.env.MOLTEN_GATEWAY, tokens: { own: read("own.token"), agents: read("agents.token") }, every: Number(process.env.MOLTEN_TENDER_EVERY) || undefined, log: (line) => console.error(`tender: ${line}`) });
+  const tender = startTender({ gateway: process.env.QUICKSILVER_GATEWAY, tokens: { own: read("own.token"), agents: read("agents.token") }, every: Number(process.env.QUICKSILVER_TENDER_EVERY) || undefined, log: (line) => console.error(`tender: ${line}`) });
   for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => tender.stop().then(() => process.exit(0)));
 }

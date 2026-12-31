@@ -4,7 +4,7 @@ Decide is one small call beside [model runs](model-runs.md): some state and a fe
 answer to each comes back, with how likely the provider holds it to be if it says.
 
 ```js
-const { answers, provider, model, asked } = await molten.decide({
+const { answers, provider, model, asked } = await quicksilver.decide({
   state: "From the landlord: the water is off tomorrow 9 to 11. Rent is due on the 1st as usual.",
   questions: {
     urgent: { type: "yes_no", ask: "Does the reader have to do something about this today or tomorrow?" },
@@ -78,7 +78,7 @@ and dates.
 
 A decide call is asked with a provider connection, the same ones model runs use, picked the same way and paid for
 by the same person. A provider of decide calls is what turns the call into requests with that connection. Two come
-with Molten:
+with Quicksilver:
 
 - **`openrouter`**: [OpenRouter's Decisions API](https://openrouter.ai/docs/guides/features/decisions), which has
   some fifty decision models behind one shape and gives a probability with each answer. It answers for a
@@ -94,11 +94,11 @@ connection afterwards:
 
 So a person who wants Jev, or Luna, or a chat model with no probabilities, says so once on their connection. A
 call may still name a `provider` or a `model` of its own, as Triage does for whoever types one in. Its box
-offers the models the page can know of: the connection's own (`molten.agent.status()` gives `checked.model`) and
+offers the models the page can know of: the connection's own (`quicksilver.agent.status()` gives `checked.model`) and
 the ones that have answered messages there. The shell does not hand a page the list of models a connection found,
 so any other name is typed.
 
-Measured for Molten in December 2026, on about a hundred made-up items and thirteen set-ups of models: on plain
+Measured for Quicksilver in December 2026, on about a hundred made-up items and thirteen set-ups of models: on plain
 sorting and gating every one of them, chat models included, was right 97 to 100 times in a hundred, and on the
 hard items 77 to 98. What a decision model adds is a probability that can be used (its mistakes sit where it says
 it is not sure), the same answer each time, about half the wait, and many questions for the price of one. A chat
@@ -130,36 +130,34 @@ export default {
 };
 ```
 
-Start Molten with `MOLTEN_DECIDE_PROVIDERS=/path/to/my-decider.mjs` (several with commas between). The provider
-is then offered on every connection under "Questions from apps are answered by", by its bare name (`mine`) beside
-the two that come with Molten, and a call can pick it for itself with `provider: "mine"`. Throw when the whole call
-fails. Whatever comes back is held to
-the questions: an answer that is not one of those asked for becomes `not_answered`, and a probability outside 0
-to 1 is dropped.
+Start Quicksilver with `QUICKSILVER_DECIDE_PROVIDERS=/path/to/my-decider.mjs` (several with commas between). The
+provider is then offered on every connection under "Questions from apps are answered by", by its bare name (`mine`)
+beside the two that come with Quicksilver, and a call can pick it for itself with `provider: "mine"`. Throw when the
+whole call fails. Whatever comes back is held to the questions: an answer that is not one of those asked for becomes
+`not_answered`, and a probability outside 0 to 1 is dropped.
 
 Anything that speaks OpenRouter's shape at `<base address>/decisions` needs no code: connect it as a model by API
 and pick `openrouter` as who answers.
 
-`runner/decide/` has the two that come with Molten, each about fifty lines.
+`runner/decide/` has the two that come with Quicksilver, each about fifty lines.
 
 ## How it travels
 
-A decide call travels as a model run. `molten.decide` asks for a run in the thread `molten.decide` whose text is
-`{"molten.decide":1,"state":…,"questions":…}`. The runner knows it by that text and answers it itself, apart from
-the runs that are chats: it checks that its user is in the forge, picks their connection as for any run,
-asks the provider and writes `{"molten.decide":1,"answers":…,"provider":…,"model":…}` as the run's reply. There is
-no agent in it: no guide, no tools, no history and no thread. Decide calls have a turn of their own, four at a
-time, so one never waits behind a run and no run behind one. So a decide call is refused, paid for, counted on
-the forge and readable by its user exactly as a run is, and there is nothing new in Molten's own automaton or in
-the shell.
+A decide call travels as a model run. `quicksilver.decide` asks for a run in the thread `quicksilver.decide` whose text
+is `{"quicksilver.decide":1,"state":…,"questions":…}`. The runner knows it by that text and answers it itself, apart
+from the runs that are chats: it checks that its user is in the forge, picks their connection as for any run, asks the
+provider and writes `{"quicksilver.decide":1,"answers":…,"provider":…,"model":…}` as the run's reply. There is no agent
+in it: no guide, no tools, no history and no thread. Decide calls have a turn of their own, four at a time, so one never
+waits behind a run and no run behind one. So a decide call is refused, paid for, counted on the forge and readable by
+its user exactly as a run is, and there is nothing new in Quicksilver's own automaton or in the shell.
 
 A provider that says it is asked too often is asked once more after a moment: a provider throws an error with
 `status: 429` for that (and `retryAfter` in seconds, if it knows), as `openrouter` does. Any other failure fails
 the call at once.
 
 Because the call is a run, it goes on when the page that asked is reloaded, and the page that comes back can
-find it: Triage keeps which message it is asking about for the browser tab (`molten.keep`), and after a reload
-looks among its person's runs in the thread `molten.decide` (`molten.agent.watch`) for the one about that
+find it: Triage keeps which message it is asking about for the browser tab (`quicksilver.keep`), and after a reload
+looks among its person's runs in the thread `quicksilver.decide` (`quicksilver.agent.watch`) for the one about that
 message, waits for it and writes its answer down. It asks again only if there is no such run.
 
 Without a page it is the same run: `Run.start` with that text, then read `reply`
@@ -175,7 +173,7 @@ changes is still what the person's role lets them change.
 ## Checks
 
 `node --test runner/decide/` asks a stand-in provider. `node e2e/decide.mjs` runs Triage in a browser against the
-same stand-in, and with `MOLTEN_DECIDE_LIVE=1` against OpenRouter itself. `node apps/triage/e2e.mjs` is Triage
+same stand-in, and with `QUICKSILVER_DECIDE_LIVE=1` against OpenRouter itself. `node apps/triage/e2e.mjs` is Triage
 with two people and a slow stand-in: a reload while a message is asked about, and two who call at once. The live run reads the key file in its
 own process and spends a fraction of a cent, so it is for a person to run: an agent session that may not read key
 files cannot, and the stand-in run is all it has checked.

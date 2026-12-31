@@ -135,3 +135,10 @@ test("a key that the runner puts in itself goes over the one before it, and is w
   await keys.forget("c9");
   assert.deepEqual(await vault(), []);
 });
+
+test("a key that something else put in for a connection goes with the connection too", async () => {
+  assert.equal((await ask("POST", "Connection('c10')/App.add", { forge: "home", title: "c10", settings: JSON.stringify({ api: "openai-completions", baseUrl: `${at}/v1`, model: "m-1" }), sealed: "" })).http, 200);
+  await keys.put(keyOf("c10"), KEY, at);
+  await ask("POST", "Connection('c10')/App.remove");
+  await until("the key going too", async () => (await vault()).length === 0);
+});

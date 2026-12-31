@@ -49,9 +49,9 @@ export function keeper({ node, token }) {
     versions?.set(keyOf(id), versions.get(keyOf(id)) ?? 1);
   }
 
-  /** Take the keys of a connection that was removed out of the vault. */
+  /** Take the keys of a connection that was removed out of the vault, whoever put them there. */
   async function forget(id) {
-    if (!versions) await list();
+    await list();
     for (const handle of [keyOf(id), renewalOf(id)].filter((one) => versions.has(one))) {
       await change(handle, (version) => ask("DELETE", `vault/${handle}`, { "x-temper-vault-version": String(version) }));
       versions.delete(handle);

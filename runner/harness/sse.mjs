@@ -5,7 +5,7 @@ export { failure };
 
 /** POST `body` as JSON and give each event of the stream that comes back as `{ event, data }`, `data` parsed. No
  *  provider sends its callers on, and an address that does would take the question past the check of where it goes.
- *  `fetch` is what sends it, which for an address that a person chose is the one of `outbound.mjs`. */
+ *  `fetch` is what sends it, which for a provider is the one of `../keys.mjs`. */
 export async function* postForEvents(url, { headers, body, signal, fetch = globalThis.fetch }) {
   const response = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", Accept: "text/event-stream", ...headers }, body: JSON.stringify(body), redirect: "error", signal });
   if (!response.ok) throw await failure(response, url);

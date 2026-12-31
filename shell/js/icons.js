@@ -17,7 +17,7 @@ export function icon(name) {
   const svg = document.createElementNS(NS, "svg");
   for (const [key, value] of Object.entries({ viewBox: "0 0 16 16", width: 16, height: 16, "aria-hidden": "true", class: "icon", "data-icon": name })) svg.setAttribute(key, value);
   const path = document.createElementNS(NS, "path");
-  for (const [key, value] of Object.entries({ d: DRAWN[name], fill: "none", stroke: "currentColor", "stroke-width": 1.6, "stroke-linecap": "round", "stroke-linejoin": "round" })) path.setAttribute(key, value);
+  path.setAttribute("d", DRAWN[name]);
   svg.append(path);
   return svg;
 }

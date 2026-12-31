@@ -133,10 +133,12 @@
   .answer .row { gap: var(--space-4); }
   @media (pointer: coarse) { .answer .meta button, .answer .again { min-height: var(--touch-target); } }
   .answer .waiting { color: var(--color-muted); }
-  .answer[data-status="Running"] .md > :last-child::after, .answer .waiting::after { content: "▍"; color: var(--color-accent); animation: blink 1s steps(2) infinite; margin-left: 2px; }
+  .answer[data-status="Running"] .md > :last-child::after, .answer .waiting::after { content: "▍"; color: var(--color-working); animation: blink 1s steps(2) infinite; margin-left: 2px; }
   @keyframes blink { 50% { opacity: 0; } }
   .turn[data-behind] .answer .waiting::after { content: none; }
-  .steps { list-style: none; margin: 0; padding: 0 0 0 var(--space-3); display: grid; gap: 2px; border-left: var(--border-width) solid var(--color-edge); font: 400 var(--type-label-size) / 1.5 var(--font-label); letter-spacing: 0; color: var(--color-muted); overflow-wrap: anywhere; }
+  /* What it did is a ruled list: a hairline over each row but the first that shows. */
+  .steps { list-style: none; margin: 0; padding: 0; overflow: clip; border: var(--border-width) solid var(--color-border); border-radius: var(--radius-sm); font: 400 var(--type-label-size) / 1.5 var(--font-label); letter-spacing: 0; color: var(--color-muted); overflow-wrap: anywhere; }
+  .steps li { padding: var(--space-1) var(--space-3); box-shadow: 0 calc(-1 * var(--border-width)) 0 var(--color-border); }
   .steps li[data-outcome="refused"], .steps li[data-outcome="failed"] { color: var(--color-error); }
   .answer .error[data-stopped] { color: var(--color-muted); }
   .answer .meta button[data-stop] { color: var(--color-text); font-weight: 600; }
@@ -178,7 +180,8 @@
   /* Another app's page, live: the room is left here, and the shell shows the page over it. */
   .live { display: grid; min-width: 0; max-width: 460px; border: var(--border-width) solid var(--color-edge); border-radius: var(--radius-sm); background: var(--color-surface); overflow: hidden; }
   .live[data-live="page"] { max-width: none; }
-  .live-head { display: flex; align-items: center; gap: var(--space-2); min-width: 0; padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3); background: var(--color-band); border-bottom: var(--border-width) solid var(--color-border); }
+  .live-head { display: flex; align-items: center; gap: var(--space-2); min-width: 0; padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3); background: var(--color-head); border-bottom: var(--border-width) solid var(--color-border); }
+  .live-head, .live-head :is(.quiet, button.plain) { color: var(--color-head-text); }
   .live-head .name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .live-head .quiet { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: var(--type-label-size); }
   .live-head button { min-height: 28px; flex: none; }
@@ -218,8 +221,9 @@
   .shown-head .peek:hover { background: none; color: var(--color-text); }
   .shown-head .peek::before { content: "▸"; flex: none; }
   .shown[data-open] .peek::before { content: "▾"; }
+  .shown[data-open] #shown-clock { display: none; }
   .peek > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .peek .label { flex: 0 1 auto; max-width: 45%; }
+  .peek .label { flex: 0 1 auto; max-width: 45%; color: var(--color-text); font-weight: 600; }
   .peek .said { flex: 1; font-size: var(--type-label-size); }
   .shown[data-open] .peek .label { max-width: none; flex: 1; }
   .shown[data-open] .peek .said { display: none; }
@@ -272,9 +276,9 @@
       <p class="reading" id="read-only" role="status" hidden><span id="read-only-words"></span><button type="button" id="reopen" data-reopen hidden>Reopen</button></p>
       <ul class="files" id="files" aria-label="Files that go with this" hidden></ul>
       <form class="compose" id="compose">
-        <button type="button" class="plain attach" id="attach" aria-label="Attach files" title="Attach files" hidden><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 11.5-8.6 8.6a5.6 5.6 0 0 1-8-8L13 3.6a3.8 3.8 0 0 1 5.3 5.3l-8.6 8.6a1.9 1.9 0 0 1-2.7-2.7l7.9-7.8"/></svg></button>
+        <button type="button" class="plain attach" id="attach" aria-label="Attach files" title="Attach files" hidden><svg class="icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="m21 11.5-8.6 8.6a5.6 5.6 0 0 1-8-8L13 3.6a3.8 3.8 0 0 1 5.3 5.3l-8.6 8.6a1.9 1.9 0 0 1-2.7-2.7l7.9-7.8"/></svg></button>
         <input type="file" id="picker" multiple hidden>
-        <button type="button" class="plain attach" id="choose" aria-label="Choose from Files" title="Choose from Files" hidden><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 18.500V6a1.500 1.500 0 0 1 1.500-1.500h4.700l2.300 3h8A1.500 1.500 0 0 1 21 9v9.500a1.500 1.500 0 0 1-1.500 1.500h-15A1.500 1.500 0 0 1 3 18.500z"/></svg></button>
+        <button type="button" class="plain attach" id="choose" aria-label="Choose from Files" title="Choose from Files" hidden><svg class="icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M3 18.500V6a1.500 1.500 0 0 1 1.500-1.500h4.700l2.300 3h8A1.500 1.500 0 0 1 21 9v9.500a1.500 1.500 0 0 1-1.500 1.500h-15A1.500 1.500 0 0 1 3 18.500z"/></svg></button>
         <textarea name="text" rows="1" maxlength="8000" placeholder="Message the agent" aria-label="Message the agent"></textarea>
         <button class="primary" title="Send: Ctrl or ⌘ with Enter">Send</button>
       </form>
@@ -295,6 +299,7 @@
   <section class="shown" id="shown" hidden>
     <div class="shown-head">
       <button type="button" class="peek" id="shown-toggle" aria-expanded="false" aria-controls="shown-body"><span class="label" id="shown-title"></span><span class="said" id="shown-line"></span></button>
+      <span class="num quiet" id="shown-clock" hidden></span>
       <button type="button" class="plain" id="shown-new">New chat</button>
       <button type="button" class="plain" id="shown-open">Open</button>
     </div>
@@ -304,9 +309,9 @@
   <div class="bar-row">
     <div class="quiet-line" id="bar-no-provider" role="status" hidden><span class="grow" id="bar-no-provider-words">No model connected.</span><button class="plain" id="bar-connect" data-connect>Connect one</button><button class="plain" id="bar-hush" data-hush aria-label="Hide this line">Hide</button></div>
     <form id="bar-form" style="display:contents">
-      <button type="button" class="plain attach" id="bar-attach" aria-label="Attach files" title="Attach files" hidden><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 11.5-8.6 8.6a5.6 5.6 0 0 1-8-8L13 3.6a3.8 3.8 0 0 1 5.3 5.3l-8.6 8.6a1.9 1.9 0 0 1-2.7-2.7l7.9-7.8"/></svg></button>
+      <button type="button" class="plain attach" id="bar-attach" aria-label="Attach files" title="Attach files" hidden><svg class="icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="m21 11.5-8.6 8.6a5.6 5.6 0 0 1-8-8L13 3.6a3.8 3.8 0 0 1 5.3 5.3l-8.6 8.6a1.9 1.9 0 0 1-2.7-2.7l7.9-7.8"/></svg></button>
       <input type="file" id="bar-picker" multiple hidden>
-      <button type="button" class="plain attach" id="bar-choose" aria-label="Choose from Files" title="Choose from Files" hidden><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 18.500V6a1.500 1.500 0 0 1 1.500-1.500h4.700l2.300 3h8A1.500 1.500 0 0 1 21 9v9.500a1.500 1.500 0 0 1-1.500 1.500h-15A1.500 1.500 0 0 1 3 18.500z"/></svg></button>
+      <button type="button" class="plain attach" id="bar-choose" aria-label="Choose from Files" title="Choose from Files" hidden><svg class="icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M3 18.500V6a1.500 1.500 0 0 1 1.500-1.500h4.700l2.300 3h8A1.500 1.500 0 0 1 21 9v9.500a1.500 1.500 0 0 1-1.500 1.500h-15A1.500 1.500 0 0 1 3 18.500z"/></svg></button>
       <textarea name="text" rows="1" maxlength="8000" placeholder="Message the agent" aria-label="Message the agent"></textarea>
       <button class="primary" title="Send: Ctrl or ⌘ with Enter">Send</button>
       <button type="button" class="plain" id="bar-open">Open</button>
@@ -1339,6 +1344,13 @@ const Rich = (() => {
     };
     $("shown-toggle").onclick = () => { open = !open; following = false; draw(); if (open) body.scrollTop = body.scrollHeight; };
     for (const moved of ["wheel", "touchmove", "keydown"]) body.addEventListener(moved, () => { following = false; }, { passive: true });
+    /** How long the run that is going has been, for the bar at rest: an open answer says it by itself. */
+    const tick = () => {
+      const run = held() ? runsOf(held()).at(-1) : null;
+      $("shown-clock").hidden = !(run && going(run) && run.fields.created);
+      if (!$("shown-clock").hidden) $("shown-clock").textContent = lasted(Date.now() - run.fields.created);
+    };
+    setInterval(() => { if (!document.hidden) tick(); }, 1000);
     /** One line of an answer, for the bar at rest. */
     const lineOf = (run) => {
       const f = run.fields;
@@ -1364,6 +1376,10 @@ const Rich = (() => {
       $("shown").hidden = !run;
       // The chat's own Open takes this one's place.
       $("bar-open").hidden = !!run;
+      const works = !!run && going(run);
+      // The line of something at work runs along the top of the bar, with how long it has been beside the chat's name.
+      document.body.classList.toggle("working", works && !away);
+      tick();
       if (!run) return;
       const others = chat.fields.shared_with?.length ?? 0;
       $("shown").toggleAttribute("data-open", open);
@@ -1563,6 +1579,7 @@ const Rich = (() => {
       ? [el("strong", null, `${status.title || "Your model connection"} does not work.`), " Put it right in Settings, or connect another model."]
       : [el("strong", null, "No model connected."), " The agent needs a model of yours, or one lent to this forge."]));
     $("connect").textContent = broken() ? "Model settings" : "Connect a model";
+    document.querySelector(".foot").classList.toggle("working", !!now && goingIn(now.id));
     $("compose").hidden = !writes;
     $("under").hidden = !writes;
     $("read-only").hidden = writes;

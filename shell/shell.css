@@ -18,12 +18,14 @@ body { background: var(--color-ground); }
 }
 .mark {
   display: flex; align-items: center; gap: var(--space-2); color: var(--color-brand); text-decoration: none;
-  font: var(--type-heading-weight) var(--type-text-size) / 1 var(--font-heading); text-transform: var(--type-heading-case); letter-spacing: 0.08em;
+  font: var(--type-heading-weight) var(--type-text-size) / 1 var(--font-heading); text-transform: var(--type-heading-case); letter-spacing: var(--type-heading-spacing);
 }
 .mark svg { width: 20px; height: 20px; flex: none; }
 .bar .grow { flex: 1; min-width: 0; }
 .bar h1 { font-size: var(--type-text-size); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bar select, .bar button, .bar .button { background-color: transparent; }
+/* How much of a box a control of the bar has before it is pointed at is for the theme to say. */
+.bar > :is(select, .icon-button):not(:hover, :focus-visible), .bar .where > :is(select, .button):not(:hover, :focus-visible) { border-color: color-mix(in srgb, var(--color-frame) calc(100% * var(--bar-line)), transparent); }
 /* A button that is a sign alone, with a count beside it at most. */
 :is(button, .button).icon-button { flex: none; gap: var(--space-1); min-width: var(--control-h); padding: 0 var(--space-1); text-decoration: none; color: var(--color-muted); }
 :is(button, .button).icon-button:hover { color: var(--color-text); }
@@ -41,7 +43,7 @@ body { background: var(--color-ground); }
   border-bottom: 2px solid transparent;
 }
 .tabs a:hover { color: var(--color-text); }
-.tabs a[aria-current] { color: var(--color-text); border-bottom-color: var(--color-brand); background: var(--color-hover); }
+.tabs a[aria-current] { color: var(--color-text); border-bottom-color: var(--color-text); }
 .tabs a:focus-visible { outline-offset: -3px; }
 
 /* Screens for one thing: set up, join, nowhere yet */
@@ -51,44 +53,61 @@ body { background: var(--color-ground); }
 
 /* Home */
 main.home { width: min(1120px, 100%); margin: 0 auto; padding: var(--space-5) var(--gap); padding-bottom: calc(var(--space-5) + env(safe-area-inset-bottom)); display: grid; gap: var(--space-6); }
-main.home > section > h2, details.manage > summary {
-  font: 500 var(--type-label-size) / 1.4 var(--font-label); text-transform: var(--type-label-case); letter-spacing: var(--type-label-spacing); color: var(--color-muted);
-}
+/* What a part of the screen is called: words in ink, and not a faint label. */
+main.home > section > h2, .section-head h2 { font: var(--type-heading-weight) var(--type-text-size) / 1.4 var(--font-heading); }
 main.home > section > h2 { margin-bottom: var(--space-2); }
-.people { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-.person { display: flex; align-items: center; gap: var(--space-2); padding: 3px var(--space-3) 3px 3px; border: var(--border-width) solid var(--color-edge); border-radius: var(--radius-sm); background: var(--color-surface); }
+details.manage > summary { font: 500 var(--type-label-size) / 1.4 var(--font-label); text-transform: var(--type-label-case); letter-spacing: var(--type-label-spacing); color: var(--color-muted); }
+.people { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-5); }
+.person { display: flex; align-items: center; gap: var(--space-2); }
 .person small { font-size: var(--type-label-size); }
 /* Somebody's initials, on the band. Who is here has a filled mark and who is not a hollow one. */
 .face {
   width: 26px; height: 26px; display: grid; place-items: center; position: relative; flex: none;
   font: 500 var(--type-label-size) / 1 var(--font-mono); letter-spacing: 0; color: var(--color-text);
-  background: var(--color-band); border-radius: max(0px, calc(var(--radius-sm) - 3px));
+  background: var(--color-band); border-radius: max(0px, calc(var(--radius-sm) - 3px)); box-shadow: inset 0 0 0 var(--border-width) var(--color-edge);
 }
-.person .face::after { content: ""; position: absolute; right: -3px; bottom: -3px; width: 9px; height: 9px; border-radius: var(--radius-full); background: var(--color-surface); border: 2px solid var(--color-muted); }
+.person .face::after { content: ""; position: absolute; right: -3px; bottom: -3px; width: 8px; height: 8px; border-radius: var(--radius-full); background: var(--color-surface); border: 1.5px solid var(--color-muted); }
 .person[data-here] .face::after { background: var(--color-success); border-color: var(--color-surface); }
 .person:not([data-here]) > span:not(.face) { color: var(--color-muted); }
 
 .grid { display: grid; gap: var(--space-4); grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); align-items: start; }
 .tile { display: grid; min-width: 0; }
+/* The tiles of a row end on one line, however much each has to say. */
+.grid > .tile { align-self: stretch; grid-template-rows: auto 1fr; }
 .tile > header {
-  display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2); padding: var(--space-1) var(--space-3);
-  background: var(--color-band); border-bottom: var(--border-width) solid var(--color-border);
+  display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2); padding: var(--space-2) var(--space-3);
+  background: var(--color-head); border-bottom: var(--border-width) solid var(--color-border);
   border-radius: calc(var(--radius-sm) - var(--border-width)) calc(var(--radius-sm) - var(--border-width)) 0 0;
 }
-.tile > header a { font-size: var(--type-label-size); color: var(--color-muted); white-space: nowrap; }
-.tile > header a:hover { color: var(--color-text); }
+.tile > header :is(h3, .label) { color: var(--color-head-text); font-weight: 600; }
+.tile > header a { font-size: var(--type-label-size); color: var(--color-head-text); white-space: nowrap; }
 .tile iframe { width: 100%; border: 0; display: block; height: 180px; background: transparent; border-radius: 0 0 var(--radius-sm) var(--radius-sm); }
 .app { padding: var(--space-3) var(--space-4) var(--space-4); gap: var(--space-3); }
 .app h3 { font: 600 var(--type-base-size) / 1.3 var(--font-heading); text-transform: none; letter-spacing: 0; color: var(--color-text); overflow-wrap: anywhere; }
-.app .pages { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.app .pages { display: flex; flex-wrap: wrap; gap: 0 var(--space-4); margin-top: auto; }
+.app .pages .button { min-height: 0; padding: 0; border: 0; background: none; color: var(--color-muted); font-size: var(--type-label-size); }
+.app .pages .button:hover, .app:has(.whole:hover) .whole { color: var(--color-text); text-decoration: underline; text-underline-offset: 3px; }
+@media (pointer: coarse) { .app .pages .button { min-height: var(--touch-target); } }
 .app h3 { display: flex; align-items: center; gap: var(--space-2); }
 /* The whole tile opens the app: its Open link reaches over it, and the links to its other pages lie on top. */
 .app .pages .whole::after { content: ""; position: absolute; inset: 0; }
 .app .pages a:not(.whole) { position: relative; z-index: 1; }
-.app:has(.whole:hover) { border-color: var(--color-text); }
+/* The apps are cards with `--app-gap` between them, or with none, one sheet that is ruled into cells. `--sheet` is the
+   width of the sheet's lines: with a gap it is nothing, and the lines are the cards' own. */
+.grid.apps {
+  --sheet: max(0px, var(--border-width) - var(--app-gap));
+  gap: calc(var(--app-gap) + var(--sheet)); border: var(--sheet) solid var(--color-edge); border-radius: var(--radius-sm);
+  background: linear-gradient(var(--color-surface), var(--color-surface)) 0 0 / 100% calc(var(--sheet) * 9999) no-repeat;
+  overflow: clip; overflow-clip-margin: calc(var(--app-gap) * 9);
+}
+.grid.apps > .app {
+  display: flex; flex-direction: column; border-width: min(var(--border-width), var(--app-gap)); border-radius: min(var(--radius-sm), var(--app-gap));
+  box-shadow: var(--sheet) var(--sheet) 0 var(--color-border), var(--shadow-card);
+}
+.grid.apps > .app:has(.whole:hover) { border-color: var(--color-text); background: linear-gradient(var(--color-hover), var(--color-hover)) var(--color-surface); }
 /* How many things wait: on the inbox button and on an app's tile. */
 .count {
-  display: inline-grid; place-items: center; flex: none; min-width: 1.6em; height: 1.6em; padding: 0 0.4em; border-radius: var(--radius-full);
+  display: inline-grid; place-items: center; flex: none; min-width: 1.6em; height: 1.6em; padding: 0 0.4em; border-radius: var(--radius-count);
   background: var(--color-primary); color: var(--color-on-primary); font: 600 var(--type-label-size) / 1 var(--font-mono); letter-spacing: 0;
 }
 
@@ -101,8 +120,8 @@ details.manage > summary:hover, details.more > summary:hover { color: var(--colo
   border: var(--border-width) solid var(--color-edge); border-radius: var(--radius-sm); background: var(--color-surface);
 }
 .manage-body > section > h3 {
-  margin: calc(-1 * var(--space-3)) calc(-1 * var(--space-4)) 0; padding: var(--space-1) var(--space-4);
-  background: var(--color-band); border-bottom: var(--border-width) solid var(--color-border);
+  margin: calc(-1 * var(--space-3)) calc(-1 * var(--space-4)) 0; padding: var(--space-2) var(--space-4); color: var(--color-head-text); font-weight: 600;
+  background: var(--color-head); border-bottom: var(--border-width) solid var(--color-border);
   border-radius: calc(var(--radius-sm) - var(--border-width)) calc(var(--radius-sm) - var(--border-width)) 0 0;
 }
 .manage-body ul { list-style: none; margin: 0; padding: 0; display: grid; }
@@ -170,7 +189,7 @@ label > .link { text-transform: none; }
   border-bottom: 2px solid transparent; margin-bottom: calc(-1 * var(--border-width));
 }
 .parts a:hover { color: var(--color-text); }
-.parts a[aria-current] { color: var(--color-text); border-bottom-color: var(--color-brand); background: var(--color-hover); }
+.parts a[aria-current] { color: var(--color-text); border-bottom-color: var(--color-text); }
 .parts a:focus-visible { outline-offset: -3px; }
 section.part { display: grid; gap: var(--space-4); min-width: 0; }
 main.home > section.part > h2 { margin-bottom: calc(-1 * var(--space-2)); }
@@ -183,8 +202,9 @@ main.home > section.part > h2 { margin-bottom: calc(-1 * var(--space-2)); }
 
 /* The first things to do in a forge, for whoever runs it. What is done is ticked and quiet. */
 .first { border: var(--border-width) solid var(--color-edge); border-radius: var(--radius-sm); background: var(--color-surface); min-width: 0; }
-.first > header { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-1) var(--space-2) var(--space-1) var(--space-4); background: var(--color-band); border-bottom: var(--border-width) solid var(--color-border); border-radius: calc(var(--radius-sm) - var(--border-width)) calc(var(--radius-sm) - var(--border-width)) 0 0; }
-main.home > section.first > header > h2 { margin: 0; flex: 1; color: var(--color-text); font: 500 var(--type-label-size) / 1.4 var(--font-label); text-transform: var(--type-label-case); letter-spacing: var(--type-label-spacing); }
+.first > header { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-1) var(--space-2) var(--space-1) var(--space-4); background: var(--color-head); border-bottom: var(--border-width) solid var(--color-border); border-radius: calc(var(--radius-sm) - var(--border-width)) calc(var(--radius-sm) - var(--border-width)) 0 0; }
+main.home > section.first > header > h2 { margin: 0; flex: 1; color: var(--color-head-text); }
+.first > header :is(.quiet, button) { color: var(--color-head-text); }
 .first > header .quiet { font-size: var(--type-label-size); white-space: nowrap; }
 .first > header button { min-height: 0; height: 28px; width: 28px; padding: 0; text-decoration: none; font-size: 1.2em; line-height: 1; flex: none; }
 .first ol { list-style: none; margin: 0; padding: 0 var(--space-4); display: grid; }
@@ -199,7 +219,6 @@ main.home > section.first > header > h2 { margin: 0; flex: 1; color: var(--color
 
 /* A part of the home screen with something to do beside what it is called. */
 .section-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); margin-bottom: var(--space-2); }
-.section-head h2 { font: 500 var(--type-label-size) / 1.4 var(--font-label); text-transform: var(--type-label-case); letter-spacing: var(--type-label-spacing); color: var(--color-muted); }
 .section-head a { font-size: var(--type-label-size); color: var(--color-muted); white-space: nowrap; }
 .section-head a:hover { color: var(--color-text); }
 .more-apps { font-size: var(--type-label-size); color: var(--color-muted); white-space: nowrap; }
@@ -274,7 +293,7 @@ main.home > section.first > header > h2 { margin: 0; flex: 1; color: var(--color
 /* The Quicksilver app's own screen: the forges of every server (client/src/list.js). */
 .all-forges { width: min(560px, 100%); margin: 0 auto; padding: var(--space-5) max(var(--gap), env(safe-area-inset-right)) calc(var(--space-5) + env(safe-area-inset-bottom)) max(var(--gap), env(safe-area-inset-left)); display: grid; gap: var(--space-4); }
 .all-forges > .button, .all-forges > button { justify-self: start; }
-.all-forges > .card-screen { width: auto; margin: 0; padding: var(--space-4); box-shadow: var(--shadow-sm); }
+.all-forges > .card-screen { width: auto; margin: 0; padding: var(--space-4); box-shadow: var(--shadow-card); }
 .all-forges .forge-list, .all-forges .forge-list > div { display: grid; gap: var(--space-4); }
 .all-forges .forge-list .panel { padding: 0; }
 .all-forges .under { display: grid; gap: var(--space-3); padding: var(--space-3) var(--space-4); background: var(--color-sunken); border-bottom: var(--border-width) solid var(--color-border); overflow-wrap: anywhere; }
@@ -369,8 +388,9 @@ main.stage iframe { flex: 1; width: 100%; border: 0; background: transparent; }
   background: var(--color-surface); border: var(--border-width) solid var(--color-frame); border-radius: var(--radius-lg); box-shadow: var(--shadow-md);
 }
 .inbox[data-open] { visibility: visible; pointer-events: auto; }
-.inbox > header { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2); padding: var(--space-1) var(--space-3); background: var(--color-band); border-bottom: var(--border-width) solid var(--color-border); }
-.inbox > header a { font-size: var(--type-label-size); color: var(--color-muted); white-space: nowrap; }
+.inbox > header { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2); padding: var(--space-2) var(--space-3); background: var(--color-head); border-bottom: var(--border-width) solid var(--color-border); }
+.inbox > header .label { color: var(--color-head-text); font-weight: 600; }
+.inbox > header a { font-size: var(--type-label-size); color: var(--color-head-text); white-space: nowrap; }
 .inbox iframe { display: block; width: 100%; height: 120px; border: 0; background: transparent; }
 .inbox-away { position: fixed; inset: 0; z-index: 3; }
 @media (pointer: coarse) { .inbox { top: calc(var(--touch-target) + var(--space-4) + env(safe-area-inset-top) + var(--space-1)); } }
@@ -401,11 +421,10 @@ main.home.filled > [data-chat-hint] { margin-bottom: var(--space-4); }
   .person small { display: none; }
   main.home { padding-top: var(--space-4); gap: var(--space-5); }
   /* The apps are a list here: what each is called and its way in, on one line. */
-  .grid.apps { gap: 0; border: var(--border-width) solid var(--color-edge); border-radius: var(--radius-sm); background: var(--color-surface); }
-  .grid.apps > .app { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2) var(--space-3); padding: var(--space-2) var(--space-3); border: 0; border-radius: 0; box-shadow: none; background: transparent; }
-  .grid.apps > .app + .app { border-top: var(--border-width) solid var(--color-border); }
+  .grid.apps { --app-gap: 0px; }
+  .grid.apps > .app { flex-direction: row; align-items: center; flex-wrap: wrap; gap: var(--space-2) var(--space-3); padding: var(--space-2) var(--space-3); }
   .grid.apps > .app > h3 { flex: 1 1 8em; font-size: var(--type-text-size); }
-  .grid.apps > .app > .pages { flex: 0 1 auto; justify-content: flex-end; }
+  .grid.apps > .app > .pages { flex: 0 1 auto; margin-top: 0; justify-content: flex-end; }
   .grid.apps > .app > p { flex: 1 1 100%; order: 3; }
   .first ol { padding: 0 var(--space-3); }
   .first li { flex-wrap: wrap; }

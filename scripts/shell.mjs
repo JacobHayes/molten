@@ -29,7 +29,7 @@ const TARGET = ["chrome123", "firefox120", "safari17.5"]; // the first with ligh
 /** Where `assets/shell-<hash>.css` stops being what an app's page has too. `js/frames.js` cuts it there. */
 const CUT = "/*!page*/";
 /** What the frame of the screen is written in, asked for before anything says it is needed. */
-const FIRST_FONTS = ["ibm-plex-sans-latin-400", "space-grotesk-latin-700"];
+const FIRST_FONTS = ["funnel-sans-latin-400", "funnel-display-latin-600"];
 
 export async function buildShell(to) {
   let esbuild;
@@ -51,6 +51,8 @@ export async function buildShell(to) {
 
   const fonts = Object.fromEntries(readdirSync(join(from, "fonts")).filter((f) => f.endsWith(".woff2")).map((f) => [f.slice(0, -".woff2".length), asset(f, readFileSync(join(from, "fonts", f)))]));
   const faces = (dir) => read("fonts/fonts.css").replace(/url\("([^"]+)\.woff2"\)/g, (_, name) => `url("${dir}${fonts[name]}")`);
+  // The mark as it is in a page: what only the icons are drawn with stays in its file.
+  const mark = read("mark.svg").trim().replace(/ (?:xmlns|data-\w+)="[^"]*"/g, "").replace("<svg", '<svg aria-hidden="true"');
   const page = await small(read("page.css"), "css");
   const bridge = await small(read("bridge.js"), "js");
   const chatBox = await small(read("chat-box.js"), "js");
@@ -65,14 +67,17 @@ export async function buildShell(to) {
     // What `js/sealing.js` asks for when it is needed, in place of its source.
     plugins: [{ name: "sealing", setup: (build) => build.onResolve({ filter: /\/system\/sealing\.mjs$/ }, () => ({ path: `./${sealing}`, external: true })) }],
     bundle: true, format: "esm", minify: true, target: TARGET, legalComments: "none",
-    define: { __BRIDGE__: JSON.stringify(bridge), __CHAT_BOX__: JSON.stringify(chatBox), __FONTS__: JSON.stringify(fonts), __CUT__: JSON.stringify(CUT) },
+    define: { __BRIDGE__: JSON.stringify(bridge), __CHAT_BOX__: JSON.stringify(chatBox), __FONTS__: JSON.stringify(fonts), __CUT__: JSON.stringify(CUT), __MARK__: JSON.stringify(mark) },
   })).outputFiles[0].contents;
   const { outputFiles: [early] } = await esbuild.build({ entryPoints: [join(from, "js/early.js")], write: false, bundle: true, format: "iife", minify: true, target: TARGET, legalComments: "none" });
   const js = asset("shell.js", Buffer.from(await bundled("main")));
 
-  const theme = Object.entries(variables(compile(BUILT_IN[DEFAULT]))).map(([name, value]) => `${name}:${value}`).join(";");
+  const look = compile(BUILT_IN[DEFAULT]);
+  const theme = Object.entries(variables(look)).map(([name, value]) => `${name}:${value}`).join(";");
   const first = faces("assets/").match(/@font-face[^}]+}/g).filter((rule) => FIRST_FONTS.some((name) => rule.includes(fonts[name]))).join("");
   const fill = {
+    mark,
+    chromeLight: look.light["color-chrome"], chromeDark: look.dark["color-chrome"],
     css: `assets/${css}`, js: `assets/${js}`,
     preload: FIRST_FONTS.map((name) => `<link rel="preload" href="assets/${fonts[name]}" as="font" type="font/woff2" crossorigin>`).join("\n"),
     style: `:root{${theme}}${await small(first + read("early.css"), "css")}`,

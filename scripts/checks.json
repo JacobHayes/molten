@@ -6,7 +6,7 @@
   "files": {
     "e2e/e2e.mjs": {"seconds": 69, "covers": ["shell/**", "system/quicksilver.blood", "apps/agent/**", "apps/chores/**", "apps/palette/**", "runner/runner.mjs", "scripts/dev.mjs", "scripts/shell.mjs", "steward/**", "e2e/lib.mjs", "e2e/stub-harness.mjs", "e2e/fixtures/helper/**", "scripts/kernel.commit"]},
     "e2e/boot.mjs": {"seconds": 20, "covers": ["shell/js/main.js", "shell/js/early.js", "shell/js/session.js", "shell/js/frames.js", "shell/index.html", "shell/*.css", "scripts/shell.mjs", "scripts/kernel.commit"]},
-    "e2e/bridge.mjs": {"seconds": 15, "covers": ["shell/bridge.js", "shell/js/frames.js", "shell/js/host.js"]},
+    "e2e/bridge.mjs": {"seconds": 15, "covers": ["shell/bridge.js", "shell/js/frames.js", "shell/js/host.js", "shell/js/theme.js", "shell/page.css"]},
     "e2e/kept.mjs": {"seconds": 20, "covers": ["shell/js/early.js", "shell/js/host.js", "shell/js/frames.js", "shell/bridge.js", "shell/index.html", "e2e/fixtures/plain.html"]},
     "e2e/sign-in.mjs": {"seconds": 25, "covers": ["shell/js/ways.js", "shell/js/owners.js", "shell/js/session.js", "cli/sign-in.mjs", "system/quicksilver.blood"]},
     "e2e/public.mjs": {"seconds": 16, "covers": ["shell/public.html", "shell/js/public.js", "shell/js/parts.js", "steward/steward.mjs", "docs/public-apps.md"]},
@@ -58,7 +58,7 @@
     "system/quicksilver.test.mjs": {"seconds": 14, "covers": ["system/quicksilver.blood", "scripts/dev.mjs", "scripts/kernel.commit"]},
     "system/outside.test.mjs": {"seconds": 11, "covers": ["system/quicksilver.blood", "scripts/dev.mjs", "scripts/kernel.commit"]},
     "system/senders.test.mjs": {"seconds": 9, "covers": ["system/quicksilver.blood", "apps/*/*.blood"]},
-    "system/theme.test.mjs": {"seconds": 5, "covers": ["shell/js/theme.js", "scripts/theme-css.mjs"]},
+    "system/theme.test.mjs": {"seconds": 5, "covers": ["shell/js/theme.js", "scripts/theme-css.mjs", "scripts/icons.mjs", "shell/*.svg", "client/*.svg"]},
     "system/webhooks.test.mjs": {"seconds": 40, "covers": ["system/webhooks/**", "scripts/kernel.commit"]}
   }
 }

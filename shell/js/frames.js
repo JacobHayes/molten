@@ -12,22 +12,32 @@
 // browser's history. The page finds where the person was in `me.at` and `quicksilver.kept()`.
 //
 // What the forge looks like goes down to every frame the same way: the names and values of the theme, which the
-// bridge puts on the page, and the bytes of Quicksilver's own fonts, which a frame may not fetch from here itself.
+// bridge puts on the page, and the bytes of its fonts, Quicksilver's or the theme's own, which a frame may not fetch
+// from here itself.
 import { BRIDGE, CHAT_BOX, CUT, early } from "./built.js";
 import { bundledFont } from "./theme.js";
 
 const frames = new Set(); // { iframe, transport, pass, entered }
 const leaving = new Map(); // the pass of a frame that was just taken away, to its transport
-let look = null; // what `theme.js` calls a message: { contract, title, mode, vars, fonts }
+let look = null; // what `theme.js` calls a message: { contract, title, mode, vars, fonts, files }
+let ownFont = null; // what reads one of its `files`
 
 function dress(frame) {
   const to = frame.iframe.contentWindow;
   if (!look || !to) return;
-  to.postMessage({ quicksilver: 1, theme: look }, "*");
+  const { files, ...theme } = look;
+  to.postMessage({ quicksilver: 1, theme }, "*");
+  const give = (fonts) => { if (fonts.length > 0) frame.iframe.contentWindow?.postMessage({ quicksilver: 1, fonts }, "*"); };
   const sent = (frame.fonts ??= new Set());
   for (const family of look.fonts.filter((f) => !sent.has(f))) {
     sent.add(family);
-    bundledFont(family).then((fonts) => { if (fonts.length > 0) frame.iframe.contentWindow?.postMessage({ quicksilver: 1, fonts }, "*"); });
+    bundledFont(family).then(give);
+  }
+  for (const font of ownFont ? files : []) {
+    const name = `${font.family} ${font.weight}`;
+    if (sent.has(name)) continue;
+    sent.add(name);
+    ownFont(font).then((read) => give([read]), () => sent.delete(name));
   }
 }
 
@@ -38,9 +48,13 @@ const visibleHeight = () => Math.round(seen ? seen.height * seen.scale : globalT
 const measure = (frame) => frame.iframe.contentWindow?.postMessage({ quicksilver: 1, visible: visibleHeight() }, "*");
 seen?.addEventListener("resize", () => { for (const frame of frames) if (frame.entered) measure(frame); });
 
-/** Say what every frame looks like from now on, those that are open included. */
-export function setLook(said) {
+/**
+ * Say what every frame looks like from now on, those that are open included. `reads` is asked for each font file that
+ * the theme brings, and answers with `{ family, weight, data }`.
+ */
+export function setLook(said, reads = null) {
   look = said;
+  ownFont = reads;
   for (const frame of frames) if (frame.entered) dress(frame);
 }
 

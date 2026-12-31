@@ -3,7 +3,7 @@
   "private": true,
   "license": "Apache-2.0",
   "scripts": {
-    "icons": "tauri icon ../shell/icon.svg -o icons && tauri icon icon-ios.svg -o icons/iphone",
+    "icons": "tauri icon ../shell/icon.svg -o icons --ios-color '#0b0c0d' && tauri icon icon-ios.svg -o icons/iphone && tauri icon icon-macos.svg -o icons/mac",
     "ui": "node ui.mjs",
     "tauri": "tauri"
   },

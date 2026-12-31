@@ -95,7 +95,7 @@ program of its app's own that works from somewhere else with `quicksilver.key` (
 ## Themes
 
 What Quicksilver looks like is data: a named set of values for colour, type, spacing, shape, motion and focus that the
-shell and every page are drawn from. The default is Graticule, from [Cairn](https://github.com/JacobHayes/cairn).
+shell and every page are drawn from. The default is called Quicksilver, and is light or dark as the device is.
 An admin picks the forge's theme and may write up to eight that the forge keeps, each person may pick their own and
 light or dark, and an app offers themes by keeping records called `Theme`. A theme holds plain values only, and the shell reads each one before it shows
 any; one whose colours are hard to tell apart is used, with a note where it is picked that says which.

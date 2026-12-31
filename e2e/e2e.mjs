@@ -26,7 +26,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { OUTBOUND } from "../cli/install.mjs";
-import { BUILT_IN, compile } from "../shell/js/theme.js";
+import { BUILT_IN, compile, DEFAULT } from "../shell/js/theme.js";
 import { atGateway, atNode, atPages, OWN_AT_GATEWAY, OWN_AT_NODE } from "../system/address.mjs";
 import { cases } from "./cases.mjs";
 import { chat, chatBox, sent, chatBar, askForgeKey, connectModel, file, forgeAgent, forgeIn, forgeOf, frameOf, inView, invite, menu, noForge, noProvider, open, openApp, outsideAgent, own, pageOf, root, shade, stage, start, steps, until, wears } from "./lib.mjs";
@@ -56,7 +56,7 @@ const { base, part, then, run } = cases();
 
 try {
   // What later cases have from earlier ones.
-  let ada, strays, forge, agentRow, connection, bo, graticule, bos, log, cat, cy, cys, adas, cyKey, builder, phone;
+  let ada, strays, forge, agentRow, connection, bo, usual, graticule, bos, log, cat, cy, cys, adas, cyKey, builder, phone;
   let second, ember;
 
   // ---- The owner
@@ -220,8 +220,13 @@ try {
   // ---- What the forge looks like
   then("an admin picks a theme for the forge and every open frame changes with the shell; one person picks their own", async () => {
     ({ graticule, ember } = BUILT_IN);
+    usual = BUILT_IN[DEFAULT];
     await open(bo);
-    await wears("a forge starts in the default theme", widget(bo), graticule, "light");
+    await wears("a forge starts in the default theme", widget(bo), usual, "light");
+    await bo.emulateMedia({ colorScheme: "dark" });
+    await wears("which is dark as soon as the device is, with nothing picked", widget(bo), usual, "dark");
+    await wears("in the shell too", bo, usual, "dark");
+    await bo.emulateMedia({ colorScheme: "light" });
     await open(ada, "manage", "look");
     await ada.getByLabel("Theme of this forge").selectOption({ label: ember.title });
     await wears("somebody else who is there sees the forge's new theme in a widget, without a reload", widget(bo), ember, "light");
@@ -234,6 +239,9 @@ try {
     await wears("somebody who wants it dark has it dark", widget(bo), ember, "dark");
     await bo.getByLabel("Theme for you").selectOption({ label: graticule.title });
     await wears("and in a theme of their own", widget(bo), graticule, "dark");
+    await bo.reload();
+    await wears("which is still on after a reload", widget(bo), graticule, "dark");
+    await menu(bo);
     await open(ada);
     await wears("which is theirs alone", widget(ada), ember, "light");
   });
@@ -251,13 +259,13 @@ try {
     await ada.locator('[data-theme-pick] option', { hasText: "Moss (Palette)" }).first().waitFor({ state: "attached" });
     await ada.getByLabel("Theme of this forge").selectOption({ label: "Moss (Palette)" });
     await wears("a theme that an app keeps is the forge's once an admin picks it", chatBar(ada), moss, "light");
-    assert.equal(await ada.evaluate(() => getComputedStyle(document.body).backgroundColor), shade(graticule, "light", "color-ground"), "what is not a plain value never reaches the screen");
+    assert.equal(await ada.evaluate(() => getComputedStyle(document.body).backgroundColor), shade(moss, "light", "color-ground"), "what is not a plain value never reaches the screen");
     await ada.locator('[data-manage="look"] [data-theme-left-out]').waitFor();
     await open(ada, "manage", "apps");
     await ada.getByRole("button", { name: "Put away Palette" }).click();
     await ada.locator('[data-away="palette"]').waitFor();
     await open(ada, "manage", "look");
-    await wears("and when the app is put away, so is its theme", chatBar(ada), graticule, "light");
+    await wears("and when the app is put away, so is its theme", chatBar(ada), usual, "light");
 
     // A theme that the forge keeps for itself, in its own record.
     const dusk = { tokens: { "color-text": "#2a1d3c", "font-body": "Georgia, serif" } };
@@ -296,7 +304,7 @@ try {
     await stranger.context().close();
     assert.ok(outside.forge !== 200 && outside.themes !== 200, `nobody outside the forge reads the themes it keeps: ${JSON.stringify(outside)}`);
     await ada.getByRole("button", { name: "Let go of Dusk" }).click();
-    await wears("until it is let go, and the default is back", widget(bo), graticule, "light");
+    await wears("until it is let go, and the default is back", widget(bo), usual, "light");
     await menu(bo);
     await bo.getByLabel("You", { exact: true }).click();
     assert.deepEqual(strays, [], "no app was asked for themes that it does not keep");

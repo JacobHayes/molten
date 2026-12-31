@@ -10,7 +10,7 @@
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { BUILT_IN, compile } from "../shell/js/theme.js";
+import { BUILT_IN, compile, DEFAULT } from "../shell/js/theme.js";
 import { cases } from "./cases.mjs";
 import { invite, open, root, start } from "./lib.mjs";
 
@@ -50,7 +50,7 @@ const tried = (page, record, move, input, id) => stage(page).locator("body").eva
 const refused = async (...move) => (await tried(...move)) === 403;
 /** The colour a theme has for something, as a browser says a colour. */
 const shade = (scheme, name) => {
-  const hex = compile(BUILT_IN.graticule)[scheme][name];
+  const hex = compile(BUILT_IN[DEFAULT])[scheme][name];
   return `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(", ")})`;
 };
 

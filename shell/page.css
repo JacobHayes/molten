@@ -4,49 +4,62 @@
    their own; the shell puts its values over these, here and in each frame through bridge.js. So write with the
    names and never with a colour, a size or a family of your own, and a page looks right under any theme. */
 
-/* theme:begin (the default theme, Graticule. Written by `node scripts/theme-css.mjs` from shell/js/theme.js) */
+/* theme:begin (the default theme. Written by `node scripts/theme-css.mjs` from shell/js/theme.js) */
 :root {
   --theme-contract: 1;
-  --color-ground: light-dark(#e6ecf2, #181c21);
-  --color-surface: light-dark(#f8fafd, #22272d);
-  --color-sunken: light-dark(#f0f4f8, #1b2025);
-  --color-band: light-dark(#dbe2e9, #2d3238);
-  --color-chrome: light-dark(#ced5dd, #12171b);
-  --color-text: light-dark(#060a0e, #f0f4f8);
-  --color-muted: light-dark(#4b5a6a, #b5bfc9);
-  --color-border: light-dark(#ced5dd, #3a4047);
-  --color-edge: light-dark(#94a0ad, #4b5a6a);
-  --color-frame: #6d7c8c;
-  --color-accent: #2f6fff;
-  --color-primary: light-dark(#1b2025, #f0f4f8);
-  --color-on-primary: light-dark(#f8fafd, #22272d);
-  --color-brand: light-dark(#214f7c, #90bce9);
-  --color-success: light-dark(#1b7050, #45c08c);
-  --color-warning: light-dark(#8a5608, #e0a23c);
-  --color-error: light-dark(#a82d26, #f07a70);
-  --font-heading: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
-  --font-body: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
-  --font-label: "IBM Plex Mono", ui-monospace, monospace;
+  --color-ground: light-dark(#f2f4f5, #090a0b);
+  --color-surface: light-dark(#ffffff, #111314);
+  --color-sunken: light-dark(#f7f8f9, #0d0e0f);
+  --color-band: light-dark(#edf0f1, #1b1e20);
+  --color-head: light-dark(#ffffff, #111314);
+  --color-head-text: light-dark(#0a0b0c, #eef1f3);
+  --color-chrome: light-dark(#fafbfb, #0d0e0f);
+  --color-text: light-dark(#0a0b0c, #eef1f3);
+  --color-muted: light-dark(#545b60, #9ea6ac);
+  --color-border: light-dark(#e4e8ea, #212528);
+  --color-edge: light-dark(#ccd2d6, #30353a);
+  --color-frame: light-dark(#7c848a, #6f777e);
+  --color-accent: light-dark(#0b7088, #6cc9dd);
+  --color-primary: light-dark(#0f1112, #e6eaed);
+  --color-on-primary: light-dark(#ffffff, #0a0b0c);
+  --color-brand: light-dark(#0f1112, #e6eaed);
+  --color-working: light-dark(#0a0b0c, #eef1f3);
+  --color-success: light-dark(#17694a, #5cc795);
+  --color-warning: light-dark(#80500a, #e2ab52);
+  --color-error: light-dark(#a92b2b, #f58a80);
+  --font-heading: "Funnel Display", ui-sans-serif, system-ui, sans-serif;
+  --font-body: "Funnel Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-label: "Funnel Sans", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, monospace;
-  --type-base-size: 17px;
-  --type-text-size: 15px;
+  --font-figure: "Funnel Display", ui-sans-serif, system-ui, sans-serif;
+  --type-base-size: 16px;
+  --type-text-size: 14px;
   --type-label-size: 12px;
   --type-line-height: 1.5;
-  --type-letter-spacing: 0.01em;
-  --type-heading-weight: 700;
-  --type-heading-case: uppercase;
-  --type-heading-spacing: 0.02em;
-  --type-label-case: uppercase;
-  --type-label-spacing: 0.08em;
+  --type-letter-spacing: 0em;
+  --type-heading-weight: 600;
+  --type-heading-case: none;
+  --type-heading-spacing: 0em;
+  --type-label-case: none;
+  --type-label-spacing: 0em;
   --space-unit: 4px;
   --control-h: 32px;
-  --radius-sm: 0;
-  --radius-md: 2px;
-  --radius-lg: 4px;
+  --radius-sm: 4px;
+  --radius-md: 4px;
+  --radius-lg: 6px;
+  --radius-count: 4px;
   --border-width: 1px;
-  --shadow-strength: 1;
-  --motion-duration: 180ms;
+  --bar-line: 0;
+  --app-gap: 0px;
+  --card-shadow: 0;
+  --shadow-strength: 0.6;
+  --icon-stroke: 1.25px;
+  --icon-ends: square;
+  --motion-duration: 120ms;
   --motion-easing: cubic-bezier(0.2, 0.7, 0, 1);
+  --working-style: working-run;
+  --working-line: 1px;
+  --working-duration: 1600ms;
   --focus-width: 2px;
   --focus-offset: 1px;
 }
@@ -67,6 +80,7 @@
   --color-hover: color-mix(in srgb, var(--color-text) 7%, transparent);
   --color-tint: color-mix(in srgb, var(--color-accent) 14%, transparent);
   --shadow-sm: 0 1px 0 rgb(20 24 30 / calc(0.06 * var(--shadow-strength)));
+  --shadow-card: 0 1px 0 rgb(20 24 30 / calc(0.06 * var(--card-shadow))), 0 calc(3px * var(--card-shadow)) calc(8px * var(--card-shadow)) rgb(20 24 30 / calc(0.05 * max(0, var(--card-shadow) - 1)));
   --shadow-md: 0 12px 30px rgb(20 24 30 / calc(0.1 * var(--shadow-strength)));
   --shadow-lg: 0 24px 60px rgb(20 24 30 / calc(0.14 * var(--shadow-strength)));
   --gap: clamp(var(--space-3), 2.4vw, var(--space-5));
@@ -199,18 +213,20 @@ label > input[readonly], label > textarea[readonly] { font-family: var(--font-mo
 /* ---- Paper: a panel is an opaque surface with a border */
 .panel, .card {
   position: relative; color: var(--color-text); background: var(--color-surface);
-  border: var(--border-width) solid var(--color-edge); border-radius: var(--radius-sm); box-shadow: var(--shadow-sm);
+  border: var(--border-width) solid var(--color-edge); border-radius: var(--radius-sm); box-shadow: var(--shadow-card);
 }
 .panel { padding: var(--space-3) var(--space-4); }
-/* A panel's first label is its header band. */
+/* A panel's first label is its header, with a line under it. (The corners are for a header of another colour.) */
 .panel > .label:first-child, .panel-head {
   display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2);
-  margin: calc(-1 * var(--space-3)) calc(-1 * var(--space-4)) var(--space-3); padding: var(--space-1) var(--space-4);
-  background: var(--color-band); border-bottom: var(--border-width) solid var(--color-border);
+  margin: calc(-1 * var(--space-3)) calc(-1 * var(--space-4)) var(--space-3); padding: var(--space-2) var(--space-4);
+  color: var(--color-head-text); background: var(--color-head); border-bottom: var(--border-width) solid var(--color-border);
   border-radius: calc(var(--radius-sm) - var(--border-width)) calc(var(--radius-sm) - var(--border-width)) 0 0;
 }
+.panel > .label:first-child { font-weight: 600; }
+.panel-head :is(h3, .label, .quiet, .muted) { color: inherit; }
 /* A number worth a glance. */
-.stat { font: 600 1.6rem / 1.2 var(--font-mono); font-variant-numeric: tabular-nums; letter-spacing: 0; }
+.stat { font: 500 1.75rem / 1.1 var(--font-figure); font-variant-numeric: tabular-nums; letter-spacing: 0; }
 /* Rows: one list of things, a hairline under each. */
 .rows { list-style: none; margin: 0; padding: 0; }
 .rows > li { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) 0; min-width: 0; }
@@ -231,7 +247,9 @@ label > input[readonly], label > textarea[readonly] { font-family: var(--font-mo
 .rows > li[aria-selected="true"] { background: var(--color-tint); box-shadow: inset 2px 0 0 var(--color-accent); }
 table.data { border-collapse: separate; border-spacing: 0; width: 100%; background: var(--color-surface); }
 table.data th, table.data td { padding: var(--space-1) var(--space-2); border-bottom: var(--border-width) solid var(--color-border); text-align: left; vertical-align: top; }
-table.data th { font: 500 var(--type-label-size) / 1.4 var(--font-label); text-transform: var(--type-label-case); letter-spacing: var(--type-label-spacing); color: var(--color-muted); background: var(--color-band); }
+table.data th { font: 500 var(--type-label-size) / 1.4 var(--font-label); text-transform: var(--type-label-case); letter-spacing: var(--type-label-spacing); color: var(--color-head-text); background: var(--color-head); }
+/* A sign: an `<svg class="icon">` of lines. One that is not drawn at a unit to the pixel says how many as `--units`. */
+.icon { flex: none; fill: none; stroke: currentColor; stroke-width: calc(var(--icon-stroke) * var(--units, 1)); stroke-linecap: var(--icon-ends); }
 /* A state: always its word, with a mark whose shape differs too. */
 .badge {
   display: inline-flex; align-items: center; gap: 5px; padding: 0 6px; white-space: nowrap;
@@ -246,6 +264,16 @@ table.data th { font: 500 var(--type-label-size) / 1.4 var(--font-label); text-t
 .badge.warn::before { border-radius: 0; transform: rotate(45deg); }
 .badge.ring::before { background: transparent; border: 1.5px solid var(--color-muted); }
 .empty { border: var(--border-width) dashed var(--color-edge); border-radius: var(--radius-sm); padding: var(--space-5); color: var(--color-muted); }
+
+/* Something at work: a line along the top of it, that runs, or swells and fades, or lies still, as the theme has it. */
+.working { position: relative; }
+.working::before {
+  content: ""; position: absolute; inset: 0 0 auto; height: var(--working-line); pointer-events: none;
+  background: linear-gradient(90deg, transparent, var(--color-working) 30% 70%, transparent) 0 0 / 100% 100% no-repeat; animation: var(--working-style) var(--working-duration) linear infinite;
+}
+@keyframes working-run { from { background-size: 28% 100%; background-position: -40% 0; } to { background-size: 28% 100%; background-position: 140% 0; } }
+@keyframes working-pulse { 50% { opacity: 0.25; } }
+@media (prefers-reduced-motion: reduce) { .working::before { animation: none; background: var(--color-working); } }
 
 /* A finger gets a target of 44px, and a field 16px of text so the browser does not zoom into it. */
 @media (pointer: coarse) {

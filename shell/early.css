@@ -11,7 +11,7 @@ body { margin: 0; background: var(--color-ground); color: var(--color-text); fon
 }
 .bar .mark {
   display: flex; align-items: center; gap: calc(var(--space-unit) * 2); color: var(--color-brand);
-  font: var(--type-heading-weight) var(--type-text-size) / 1 var(--font-heading); text-transform: var(--type-heading-case); letter-spacing: 0.08em;
+  font: var(--type-heading-weight) var(--type-text-size) / 1 var(--font-heading); text-transform: var(--type-heading-case); letter-spacing: var(--type-heading-spacing);
 }
 .bar .mark svg { width: 20px; height: 20px; flex: none; }
 .bar h1 {

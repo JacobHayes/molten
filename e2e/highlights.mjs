@@ -18,6 +18,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright";
+import { markOf } from "../scripts/icons.mjs";
 import { forgeIn, invite, open, root, start, wayToConnect } from "./lib.mjs";
 
 const ffmpeg = process.env.FFMPEG ?? "ffmpeg";
@@ -312,12 +313,11 @@ async function film(dir) {
 async function strips(dir, all) {
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: SIZE });
-  const font = readFileSync(join(root, "shell/fonts/ibm-plex-sans-latin-500.woff2")).toString("base64");
-  const drop = '<svg viewBox="140 80 232 320"><path d="M256 92c58 74 104 124 104 190a104 104 0 0 1-208 0c0-66 46-116 104-190z" fill="#ff7a45"/></svg>';
+  const font = readFileSync(join(root, "shell/fonts/funnel-sans-latin-500.woff2")).toString("base64");
   const style = `<style>@font-face{font-family:P;src:url(data:font/woff2;base64,${font})}
     body{margin:0;background:#12171b;color:#f0f4f8;font:500 40px P}header{height:${STRIP}px;display:flex;align-items:center;gap:20px;padding:0 36px}header svg{height:44px}small{margin-left:auto;font-size:28px;color:#9aa7b4}</style>`;
   for (const { name, caption, note } of all) {
-    await page.setContent(`${style}<header>${drop}<span>${caption}</span>${note ? `<small>${note}</small>` : ""}</header>`);
+    await page.setContent(`${style}<header>${markOf()}<span>${caption}</span>${note ? `<small>${note}</small>` : ""}</header>`);
     await page.evaluate(() => document.fonts.ready);
     await page.screenshot({ path: join(dir, `strip-${name}.png`) });
   }

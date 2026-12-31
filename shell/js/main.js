@@ -7,7 +7,7 @@
 // host behind it, with moves on the `quicksilver_system` automaton. Nothing here is asked of a server of Quicksilver's
 // own.
 import { SYSTEM, SYSTEM_TENANT } from "../../system/address.mjs";
-import { BRIDGE, early } from "./built.js";
+import { BRIDGE, early, MARK } from "./built.js";
 import { feedback } from "./feedback.js";
 import { mountFrame, setLook } from "./frames.js";
 import { connectionFor, Host } from "./host.js";
@@ -89,9 +89,8 @@ const initials = (name) => name.trim().split(/\s+/).slice(0, 2).map((w) => w[0]?
 const words = (error) => error?.why ?? error?.message ?? "That did not work.";
 
 function mark() {
-  const svg = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2c4.6 5.9 8 9.700 8 14a8 8 0 0 1-16 0c0-4.300 3.400-8.100 8-14z" fill="currentColor"/></svg>';
   const a = h("a", { class: "mark", href: "#/", "aria-label": "Quicksilver, home" });
-  a.innerHTML = svg;
+  a.innerHTML = MARK;
   a.append(h("span", null, "Quicksilver"));
   return a;
 }
@@ -774,7 +773,7 @@ function dropFrames(keep) {
 // else. One whose colours are hard to tell apart is shown all the same, and whoever picks it is told which. The
 // screens that are not of a forge (setting up, an invite, a device link) are always in the default theme.
 
-const look = { said: "", on: null };
+const look = { said: "", on: null, lost: new Set() }; // `lost`: the font files of the theme that is on that did not come
 
 /** The themes there are to pick from in a forge: `[{ ref, title }]`. */
 function themeChoices(forge) {
@@ -804,18 +803,45 @@ function themeNamed(ref, forge) {
 function lookOf(forge) {
   const mine = forge?.fields.looks?.[me()];
   const chosen = (forge && (themeNamed(mine?.theme, forge) ?? themeNamed(forge.fields.theme, forge))) || { ref: DEFAULT, title: BUILT_IN[DEFAULT].title, source: BUILT_IN[DEFAULT] };
-  return { ref: chosen.ref, mode: mine?.mode ?? "system", compiled: compile(chosen.source, chosen.title) };
+  return { ref: chosen.ref, mode: mine?.mode ?? "system", compiled: compile(chosen.source, chosen.title), forge };
+}
+
+/** The most of one font file of a theme's own: every frame is given a copy. */
+const FONT_MOST = 1024 * 1024;
+const ownFonts = new Map(); // `<forge>/<app>/<Record>/<id>` -> Promise<ArrayBuffer>
+
+/** One font file that a theme brings, which an app of the forge keeps, read as whoever looks: `{ family, weight, data }`. */
+async function ownFont(forge, { family, weight, file }) {
+  const name = `${forge.id}/${file}`;
+  const [app, record, id] = file.split("/");
+  if (!ownFonts.has(name)) {
+    ownFonts.set(name, door(forge, app).call("file", { record, id }).then((blob) => {
+      if (blob.size > FONT_MOST) throw { code: "too_large", why: "A font file is at most 1 MiB." };
+      return blob.arrayBuffer();
+    }));
+    ownFonts.get(name).catch(() => ownFonts.delete(name));
+  }
+  return { family, weight, data: await ownFonts.get(name) };
 }
 
 /** Put a look on the shell and on every frame, if it is not the one that is on already. */
-function wear({ mode, compiled }) {
+function wear({ mode, compiled, forge = null }) {
   const said = message(compiled, mode);
-  const key = JSON.stringify(said);
+  const own = said.files.length > 0 && forge ? (font) => ownFont(forge, font) : null;
+  const key = JSON.stringify([said, own && forge.id]);
   if (key === look.said) return;
   look.said = key;
   look.on = { mode, compiled };
   apply(document, said);
-  setLook(said);
+  setLook(said, own);
+  look.lost.clear();
+  for (const font of own ? said.files : []) {
+    own(font).then(({ family, weight, data }) => new FontFace(family, data, { weight, display: "swap" }).load()).then((face) => document.fonts.add(face)).catch(() => {
+      if (look.said !== key) return;
+      look.lost.add(font.file);
+      render();
+    });
+  }
   for (const meta of document.querySelectorAll('meta[name="theme-color"]')) {
     const dark = mode === "system" ? meta.media.includes("dark") : mode === "dark";
     meta.content = (dark ? compiled.dark : compiled.light)["color-chrome"];
@@ -857,14 +883,14 @@ function showLook(forge) {
   wear(now);
   followWorn(forge);
   // What this browser wore last is what it starts in next time, before it has read anything.
-  if (forge) localStorage.setItem("quicksilver.look", JSON.stringify({ mode: now.mode, light: now.compiled.light, dark: now.compiled.dark }));
+  if (forge) localStorage.setItem("quicksilver.look", JSON.stringify({ mode: now.mode, light: now.compiled.light, dark: now.compiled.dark, fonts: now.compiled.fonts }));
 }
 
 /** Start as this browser last looked. What was kept is read like any theme. */
 function wearKept() {
   try {
     const kept = JSON.parse(localStorage.getItem("quicksilver.look"));
-    wear({ mode: MODES.includes(kept.mode) ? kept.mode : "system", compiled: compile({ tokens: kept.light, dark: kept.dark }) });
+    wear({ mode: MODES.includes(kept.mode) ? kept.mode : "system", compiled: compile({ tokens: kept.light, dark: kept.dark, fonts: kept.fonts }) });
   } catch {
     wear(lookOf(null));
   }
@@ -952,6 +978,7 @@ function forgeLook(forge) {
     !shown.ok && h("p", { class: "error", "data-theme-refused": true }, `${shown.title || "This theme"} is not shown. ${shown.problems[0]}`),
     hardToRead(shown),
     shown.ok && shown.problems.length > 0 && h("p", { class: "quiet", "data-theme-left-out": true }, `Left out of ${shown.title}: ${shown.problems[0]}`),
+    shown.files.some(({ file }) => look.lost.has(file)) && h("p", { class: "quiet", "data-theme-font-lost": true }, `A font file of ${shown.title} could not be read, so the next family in its list is used.`),
     h("p", { class: "quiet" }, "Everyone here sees it, unless they picked one for themselves. An app that keeps records called Theme offers them here too, and the forge keeps up to eight of its own."),
     kept.length > 0 && h("ul", null, kept.map((c) => h("li", { "data-theme": c.kept.id }, h("span", null, c.title, forge.fields.names[c.kept.by] && [" ", h("span", { class: "quiet" }, `by ${forge.fields.names[c.kept.by]}`)]),
       h("button", { class: "plain", "aria-label": `Let go of ${c.title}`, onclick: (e) => attempt(() => sys.move("Forge", forge.id, "drop_theme", { id: c.kept.id }), e.target) }, "Let go")))),
@@ -975,7 +1002,7 @@ function forgeLook(forge) {
           let values = from;
           if (typeof from === "string") try { values = JSON.parse(from); } catch { values = BUILT_IN[DEFAULT]; }
           const field = e.target.form.elements.tokens;
-          field.value = JSON.stringify({ tokens: values.tokens, dark: values.dark }, null, 1);
+          field.value = JSON.stringify({ tokens: values.tokens, dark: values.dark, fonts: values.fonts }, null, 1);
           field.focus();
         } }, `Start from ${on?.title ?? BUILT_IN[DEFAULT].title}`)))));
 }

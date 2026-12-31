@@ -169,8 +169,9 @@ mise run client                          # the app for this machine, into client
 cd client && npm run tauri -- dev        # run it from source, after `npm ci`, `npm run icons` and `npm run ui`
 ```
 
-The icons are made from `shell/icon.svg`, and an iPhone's from `client/icon-ios.svg`, which fills its square since the system rounds the corners.
-The pictures are not in the repository, and neither are the Xcode and Android projects.
+The icons are drawn from one file, `shell/mark.svg`: `node scripts/icons.mjs` puts the mark on its tile in `shell/icon.svg`, in
+`client/icon-ios.svg`, which fills its square since the system rounds the corners, and in `client/icon-macos.svg`, which has the room around it
+that a Mac's icons have. The pictures that `npm run icons` makes from those are not in the repository, and neither are the Xcode and Android projects.
 
 ### For an iPhone
 

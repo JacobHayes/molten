@@ -2,10 +2,10 @@
 // an app would make it, by an admin and by somebody who is none: reading and asking about another app, keeping a draft,
 // showing another app's page, Manage by its parts, requests, a code for a key, stopping a run, drops, and themes.
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BUILT_IN } from "../shell/js/theme.js";
+import { BUILT_IN, DEFAULT } from "../shell/js/theme.js";
 import { atGateway, atNode, OWN_AT_NODE } from "../system/address.mjs";
 import { cases } from "./cases.mjs";
 import { chatBar, connectModel, forgeIn, forgeOf, frameOf, installs, invite, open, openApp, own, pageOf, root, stage, start, until, wears } from "./lib.mjs";
@@ -41,7 +41,7 @@ try {
     await connectModel(ada, { title: "Ada's key", model: "stub-1", key: "adas-secret" });
     await open(ada, "manage", "apps");
     await ada.locator('[data-template="helper"]').getByRole("checkbox").check();
-    await installs(ada, ["chores", "palette", "helper"]);
+    await installs(ada, ["chores", "files", "palette", "helper"]);
     await openApp(ada, "chores");
     await pageOf(ada).getByLabel("A new chore").waitFor();
     inChores = await stage(ada);
@@ -234,7 +234,7 @@ try {
     await ada.evaluate((to) => { location.hash = to; }, `#/f/${forge}/palette`);
     await ada.locator("main.stage iframe").waitFor();
     const inPalette = await until("the palette's page is up", async () => { const f = await stage(ada); return (await f?.evaluate(() => typeof window.quicksilver?.look?.wear === "function").catch(() => false)) && f; });
-    await wears("before anything is put on, the default", ada, BUILT_IN.graticule, "light");
+    await wears("before anything is put on, the default", ada, BUILT_IN[DEFAULT], "light");
     assert.deepEqual((await called(inPalette, 'return quicksilver.look.wear("tide");')).value, { theme: `palette/tide`, forge: false });
     await wears("a page puts one of its app's own themes on for whoever is looking", ada, tide("#5a1e6b"), "light");
     await wears("in every frame", chatBar(ada), tide("#5a1e6b"), "light");
@@ -260,6 +260,51 @@ try {
     await ada.locator('[data-launcher-open] [data-theme-place=""]').click();
     await wears("and the forge's own is one of them", ada, tide("#5a1e6b"), "light");
     await open(ada, "manage", "look");
+    await ada.getByLabel("Theme of this forge").selectOption({ index: 0 });
+  });
+
+  then("a theme that a forge writes changes the shape of things and brings a font of its own, in the shell and in every page", async () => {
+    // The font is a file that an app of the forge keeps, under a name that no device and nothing of Quicksilver's has.
+    await openApp(ada, "files");
+    const inFiles = await until("the page of Files is up", async () => { const f = await stage(ada); return (await f?.evaluate(() => typeof window.quicksilver?.upload === "function").catch(() => false)) && f; });
+    const bytes = [...readFileSync(join(root, "shell/fonts/funnel-display-latin-700.woff2"))];
+    const kept = (await called(inFiles, 'const data = new Blob([new Uint8Array(arg)]); return quicksilver.upload("File", quicksilver.newId(), data, { input: { name: "fern.woff2", folder: "", kind: "font/woff2", size: data.size } });', bytes)).value;
+    const fern = {
+      fonts: [{ family: "Fern", weight: "400 700", file: `files/File/${kept.id}` }],
+      tokens: { "font-body": "Fern, serif", "radius-sm": "14px", "radius-md": "11px", "border-width": "2px", "app-gap": "22px", "bar-line": "1", "working-style": "pulse", "working-line": "4px" },
+    };
+    /** What the home and the chat bar are drawn with. */
+    const drawn = async () => {
+      const cards = await Promise.all((await ada.locator("[data-app]").all()).slice(0, 2).map((card) => card.boundingBox()));
+      const of = (where, on, names) => where.locator(on).first().evaluate((el, names) => names.map((name) => getComputedStyle(el)[name]), names);
+      return {
+        between: Math.round(cards[1].x - cards[0].x - cards[0].width), card: await of(ada, "[data-app]", ["borderTopLeftRadius", "borderTopWidth"]),
+        button: await of(chatBar(ada), "button.primary", ["borderTopLeftRadius", "borderTopWidth"]), select: await of(ada, ".bar select", ["borderTopLeftRadius"]),
+      };
+    };
+    /** Whether what is written is in the first family that its style names, which came as a file. */
+    const isIn = (where) => where.locator("body").evaluate((body) => {
+      const family = getComputedStyle(body).fontFamily.split(",")[0].replaceAll('"', "");
+      return family.startsWith("Fern") && [...document.fonts].some((font) => font.family.replaceAll('"', "") === family && font.status === "loaded");
+    });
+    await open(ada);
+    await ada.locator("[data-app]").nth(1).waitFor();
+    const before = await drawn();
+    assert.equal((await own(ada, `Forge('${forge}')/App.keep_theme`, { id: "fern", title: "Fern", tokens: JSON.stringify(fern) })).status, 200);
+    assert.equal((await own(ada, `Forge('${forge}')/App.set_theme`, { theme: "/fern" })).status, 200);
+    await until("the shell being written in the theme's own font", () => isIn(ada));
+    await until("and a page in its frame", () => isIn(chatBar(ada)));
+    const after = await drawn();
+    assert.deepEqual(after, { between: 22, card: ["14px", "2px"], button: ["11px", "2px"], select: ["11px"] });
+    for (const what of Object.keys(after)) assert.notDeepEqual(after[what], before[what], `${what} was something else in the default`);
+    await ada.reload();
+    await until("it being on after a reload", async () => (await isIn(ada)) && (await isIn(chatBar(ada))));
+    // A file that is not there leaves the next family, and whoever picks the theme is told.
+    fern.fonts[0].file = "files/File/gone";
+    assert.equal((await own(ada, `Forge('${forge}')/App.keep_theme`, { id: "fern", title: "Fern", tokens: JSON.stringify(fern) })).status, 200);
+    await open(ada, "manage", "look");
+    await ada.locator("[data-theme-font-lost]").waitFor();
+    assert.equal(await isIn(ada), false);
     await ada.getByLabel("Theme of this forge").selectOption({ index: 0 });
   });
 

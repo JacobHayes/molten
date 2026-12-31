@@ -107,7 +107,7 @@
     try { said = JSON.parse(form.tokens.value); } catch { return null; }
     if (!said || typeof said !== "object" || Array.isArray(said)) return null;
     // The values alone, without `tokens` around them, are a theme all the same.
-    if (said.tokens === undefined && said.dark === undefined && Object.keys(said).some((name) => /^(color|font|type|radius|space|control|border|shadow|motion|focus)-/.test(name))) return { tokens: said };
+    if (said.tokens === undefined && said.dark === undefined && Object.keys(said).some((name) => /^(color|font|type|radius|space|control|border|bar|app|card|shadow|icon|motion|working|focus)-/.test(name))) return { tokens: said };
     return said;
   }
 

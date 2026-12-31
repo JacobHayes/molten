@@ -15,7 +15,7 @@ export const describeKinds = () => [{
   note: "The stand-in for the checks.",
 }, { kind: "machine", title: "Agent program on a machine", secret: "none", models: "fetched", fields: [], note: "The stand-in for the checks." }];
 
-export const checkConnection = async (connection) => (connection.secret === "a key that is wrong" ? { ok: false, reason: "the provider did not take the key" } : { ok: true, models: [{ id: "stub-1", name: "Stub One" }, { id: "stub-2", name: "Stub Two" }], model: connection.model ?? null });
+export const checkConnection = async (connection) => (connection.model === "stub-wrong" ? { ok: false, reason: "the provider did not take the key" } : { ok: true, models: [{ id: "stub-1", name: "Stub One" }, { id: "stub-2", name: "Stub Two" }], model: connection.model ?? null });
 
 export function createBackend(connection) {
   return {

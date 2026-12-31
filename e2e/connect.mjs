@@ -32,7 +32,7 @@ Object.assign(process.env, {
   CLAUDE_CONFIG_DIR: join(machine, "claude"), CODEX_HOME: join(machine, "codex"),
   MOLTEN_OPENAI_AT: openai.url, MOLTEN_SIGN_IN_PORT: String(back),
 });
-const molten = await start(port, { harness: join(root, "runner/harness/index.mjs") });
+const molten = await start(port, { harness: join(root, "runner/harness/index.mjs"), reaches: [new URL(openai.url).host] });
 const { stack, person, stop } = molten;
 let den = null; // the program that makes this a machine of the forge
 

@@ -46,7 +46,9 @@ export function beginSignIn({ hostId, appName, redirectUri = "http://127.0.0.1:1
 }
 
 async function tokens(form, { fetch: get = fetch, endpoints }) {
-  const response = await get(endpoints.token, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(form) });
+  // A token that is only named (`{{name}}`) is written in on the way, by the `fetch` that knows it.
+  const body = String(new URLSearchParams(form)).replace(/%7B%7B(\w+)%7D%7D/g, "{{$1}}");
+  const response = await get(endpoints.token, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body, fill: true });
   const said = await response.json().catch(() => ({}));
   if (!response.ok) throw Object.assign(new Error(said.error_description ?? said.error ?? `OpenAI answered ${response.status}`), { code: said.error });
   return said;

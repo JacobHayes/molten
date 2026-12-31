@@ -87,7 +87,7 @@ try {
   if ((await inBar.evaluate(() => molten.looking())).screen === "settings") await ada.locator("[data-slot-chat][data-empty]").waitFor({ state: "attached" });
   step("without a provider the page and the bar say so, and their button goes to the forge's settings");
 
-  await up.connect(up.ada, { secret: "adas-key" });
+  await up.connect(up.ada, { id: "kada" });
   await ada.goto(HOME);
   await bar(ada).locator("#bar-form textarea").waitFor();
   const slot = ada.locator("[data-slot-chat] > iframe");
@@ -425,7 +425,7 @@ try {
   const forge = await up.read(up.person(up.ada), "Forge", "home");
   const boId = Object.keys(forge.fields.names).find((id) => forge.fields.names[id] === "Bo");
   // Bo has a provider of his own, with another key. It pays for what he writes in his own chats only.
-  await up.connect(boId, { secret: "bos-key", title: "Bo's" });
+  await up.connect(boId, { id: "kbo", title: "Bo's" });
   await openAgent(bo);
   assert.equal(await stage(bo).locator("[data-chat]").count(), 0, "somebody new to the forge sees nobody's chats");
   assert.equal((await runsOf(boId)).length, 0, "nor a run of them");
@@ -462,7 +462,7 @@ try {
   const paid = await write(bo, "Who pays?");
   assert.equal(await paid.getAttribute("data-status"), "Done");
   const answer = await paid.locator(".md").textContent();
-  assert.ok(answer.includes("adas-key") && !answer.includes("bos-key"), `the owner's provider pays, though the user has one of their own: ${answer}`);
+  assert.ok(answer.includes("connection_kada") && !answer.includes("connection_kbo"), `the owner's provider pays, though the user has one of their own: ${answer}`);
   assert.equal(await paid.locator(".who").textContent(), "You");
   const seenByAda = exchange(stage(ada), "Who pays?").and(stage(ada).locator('[data-status="Done"]')).last();
   await seenByAda.waitFor();
@@ -512,7 +512,7 @@ try {
   await bar(bo).getByRole("button", { name: "Send", exact: true }).click();
   const own = bar(bo).locator('.turn[data-status="Done"]');
   await own.waitFor();
-  assert.ok((await own.locator(".md").textContent()).includes("bos-key"), "what he writes from the bar is his own to pay for");
+  assert.ok((await own.locator(".md").textContent()).includes("connection_kbo"), "what he writes from the bar is his own to pay for");
   const fromBo = (await runsOf(boId)).filter((row) => row.fields.user === boId && row.fields.payer === boId);
   assert.equal(fromBo.length, 1);
   assert.notEqual(fromBo[0].fields.thread, chatId, "the bar never writes in somebody else's chat");

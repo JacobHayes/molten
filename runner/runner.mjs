@@ -7,7 +7,7 @@
 // and read provider connections.
 //
 // Each run is paid for by a connection of its user, or one lent to their forge, and never by anyone else's.
-// What is secret about a connection is sealed to a key that only this process holds (`sealing.mjs`).
+// What is secret about a connection is in the node's vault, and no part of the runner ever has it (`keys.mjs`).
 //
 // The runner holds no signing key. It has two tokens that whoever starts it keeps fresh in files: one for that
 // role, and one that the gateway takes at `/auth/agent`. There it asks for the agent's token for each call: the
@@ -26,6 +26,7 @@ import { choices, open, pick, unfit } from "./connections.mjs";
 import { fileReader, mention, READ_FILE } from "./files.mjs";
 import { machineRunner, RUN_ON_MACHINE } from "./commands.mjs";
 import { followJobs, WOKEN } from "./jobs.mjs";
+import { keeper } from "./keys.mjs";
 import { machines } from "./machines.mjs";
 import { followSignIns, signsIn } from "./signins.mjs";
 import { MARK, decide, decideFields, readCall } from "./decide/index.mjs";
@@ -161,11 +162,10 @@ const nameIn = (source) => {
 
 /**
  * `tokens.own()` is the runner's token for Molten's own records, and `tokens.agents()` the one it asks the gateway
- * for agents' tokens with. `harness` is `runner/harness/index.mjs` or something that stands in for it, `sealing`
- * the runner's key, `refused` a folder
- * that every source the node refuses is written to, `outbound` what `outbound.mjs` makes, and `reachable` gives the list it goes by. `openai` and `signInPort` are for `signins.mjs`.
+ * for agents' tokens with. `harness` is `runner/harness/index.mjs` or something that stands in for it, `refused` a folder
+ * that every source the node refuses is written to, and `reachable` gives the list of what may be reached besides the public internet. `openai` and `signInPort` are for `signins.mjs`.
  */
-export async function startRunner({ gateway, mcp, port, tokens, harness, sealing, tools = mcp, outbound, openai, signInPort, refused = "", reachable = () => "", log = () => {} }) {
+export async function startRunner({ gateway, node, mcp, port, tokens, harness, tools = mcp, openai, signInPort, refused = "", reachable = () => "", log = () => {} }) {
   const stopping = new AbortController();
   const gates = new Map(); // secret -> run context
   const threads = new Map(); // "forge/app/thread" -> Map<run id, row>
@@ -187,6 +187,7 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
     return said;
   }
   const move = (run, name, input = {}) => molten("POST", `Run('${run}')/App.${name}`, input);
+  const keys = keeper({ node, token: tokens.own });
   const reaches = machines({ gateway, molten, token: tokens.own });
 
   // ---- The gate between a model and the node's tools
@@ -420,7 +421,7 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
   const threadOf = (row) => `${row.fields.forge}/${row.fields.app}/${row.fields.thread}`;
   const byId = new Map(); // run id -> its row, as last heard of
   // What a run asked of a machine and that ended after it (`jobs.mjs`).
-  const signIns = followSignIns({ molten, sealing, openai, port: signInPort, signal: stopping.signal, log });
+  const signIns = followSignIns({ molten, keys, openai, port: signInPort, signal: stopping.signal, log });
   const jobs = followJobs({ molten, every, runs: (id) => byId.get(id), inThread: (row) => [...(threads.get(threadOf(row))?.values() ?? [])], signal: stopping.signal, log });
   const NO_MODEL = "No model connected. Connect one in Settings, or ask an admin to share one with this forge.";
 
@@ -865,7 +866,7 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
 
   /** What the harness takes for a connection, signed in where it is one of those. */
   async function ready(row, run) {
-    const opened = await open(row, { sealing, allowed, outbound, reaches, run });
+    const opened = await open(row, { keys, molten, allowed, reaches, run });
     return signsIn(row) ? signIns.ready(row, opened) : opened;
   }
   /** The same for one that is about to answer: it needs a model, its own or the one that was found when it was tried. */
@@ -884,6 +885,7 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
     for (const row of rows) {
       connections.set(row.id, row);
       signIns.heard(row);
+      if (row.fields.status !== "Live") keys.forget(row.id).catch((error) => log(`connection ${row.id}: its keys were not deleted: ${error.message}`));
       if (row.fields.status !== "Live" || row.fields.checked !== "" || (row.fields.signing ?? "settled") !== "settled" || checking.has(row.id)) continue;
       checking.add(row.id);
       (async () => {
@@ -950,7 +952,7 @@ export async function startRunner({ gateway, mcp, port, tokens, harness, sealing
   // What a browser seals secrets to, and the kinds of connection there are here.
   (async () => {
     for (let wait = 500; !stopping.signal.aborted; wait = Math.min(wait * 2, 15_000)) {
-      const said = await molten("POST", "Service('runner')/App.announce", { sealing_key: sealing.publicKey, kinds: JSON.stringify(kinds), tools }).then(() => true, (error) => { log(`the runner could not say what it offers: ${error.message}`); return false; });
+      const said = await keys.sealTo().then((sealing_key) => molten("POST", "Service('runner')/App.announce", { sealing_key, kinds: JSON.stringify(kinds), tools })).then(() => true, (error) => { log(`the runner could not say what it offers: ${error.message}`); return false; });
       if (said) return;
       await sleep(wait);
     }

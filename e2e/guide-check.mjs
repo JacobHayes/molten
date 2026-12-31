@@ -41,6 +41,7 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { mint, OUTBOUND } from "../cli/install.mjs";
+import { sealedFor } from "../system/keys.mjs";
 import { seal } from "../system/sealing.mjs";
 import { SYSTEM, startStack } from "../scripts/dev.mjs";
 import { atNode, tenantOf } from "../system/address.mjs";
@@ -171,7 +172,7 @@ async function connected(forge, model) {
   const service = await until("the runner saying what it offers", async () => (await read("Service", "runner")).fields?.sealing_key && (await read("Service", "runner")).fields);
   const key = given ?? readFileSync(process.env.MOLTEN_OPENROUTER_ENV ?? join(homedir(), ".config/codemap/openrouter.env"), "utf8").match(/^\s*(?:export\s+)?[A-Z_]*KEY[A-Z_]*\s*=\s*["']?([^"'\s]+)/m)?.[1];
   if (!key) throw new Error("there is no OpenRouter key in that file");
-  fine(await move("Connection", id, "add", { forge, title, settings: JSON.stringify(native), sealed: seal(service.sealing_key, key, id) }), `the connection ${title}`);
+  fine(await move("Connection", id, "add", { forge, title, settings: JSON.stringify(native), sealed: seal(service.sealing_key, key, sealedFor(id, native.baseUrl)) }), `the connection ${title}`);
   const checked = await until(`the runner trying ${title}`, async () => (await read("Connection", id)).fields?.checked, 120_000);
   if (!JSON.parse(checked).ok) throw new Error(`${title} does not work: ${JSON.parse(checked).reason}`);
   return id;

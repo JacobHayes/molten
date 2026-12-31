@@ -37,13 +37,14 @@ function sealed(data) {
     try {
       const tables = new Set(db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((t) => t.name));
       for (const table of ["__webhooks", "__notices"]) if (tables.has(table)) db.exec(`DELETE FROM "${table}"`);
+      // What model connections are paid with, which no copy spends.
+      if (tables.has("__vault")) db.exec("DELETE FROM \"__vault\" WHERE \"handle\" LIKE 'connection\\_%' ESCAPE '\\'");
       if (tables.has("__versions")) for (const { source } of db.prepare('SELECT source FROM "__versions"').all()) named(source);
     } finally { db.close(); }
   }
   for (const dir of readdirSync(join(root, "apps"), { withFileTypes: true }).filter((d) => d.isDirectory())) {
     for (const file of readdirSync(join(root, "apps", dir.name)).filter((f) => f.endsWith(".blood"))) named(readFileSync(join(root, "apps", dir.name, file), "utf8"));
   }
-  rmSync(join(data, "runner/sealing.seed"), { force: true });
   return [...egresses];
 }
 

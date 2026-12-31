@@ -23,7 +23,7 @@ import { kernelOf, moltenCommit, root } from "../cli/install.mjs";
 import { buildShell } from "../scripts/shell.mjs";
 
 /** What a run needs of the repository. What only tests, checks and builds need stays out. */
-const PARTS = ["bin", "cli", "apps", "runner", "steward", "machine", "system/molten.blood", "system/webhooks/webhooks.blood", "system/address.mjs", "system/channel.mjs", "system/sealing.mjs", "shell/js", "scripts/dev.mjs", "scripts/shell.mjs", "scripts/kernel.commit", "release/start.cjs", "release/install.sh", "deploy", "package.json", "LICENSE"];
+const PARTS = ["bin", "cli", "apps", "runner", "steward", "machine", "system/molten.blood", "system/webhooks/webhooks.blood", "system/address.mjs", "system/channel.mjs", "system/keys.mjs", "system/sealing.mjs", "shell/js", "scripts/dev.mjs", "scripts/shell.mjs", "scripts/kernel.commit", "release/start.cjs", "release/install.sh", "deploy", "package.json", "LICENSE"];
 const LEFT_OUT = /\.test\.mjs$|(^|\/)(e2e|dev|dev-harness|fake-agent|scripted-harness|testing)\.mjs$|\.png$/;
 const KEPT = "scripts/dev.mjs";
 
@@ -112,7 +112,7 @@ async function lay(to, { release, kernel, webhooks, nodeLicense }) {
   cpSync(join(root, "node_modules/mermaid/LICENSE"), join(to, "licenses/mermaid.txt"));
   cpSync(nodeLicense, join(to, "licenses/node.txt"));
   // The kernel has it linked in.
-  cpSync(join(root, "runner-blood/mlkem/LICENSE"), join(to, "licenses/mlkem-native.txt"));
+  cpSync(join(root, "release/licenses/mlkem-native.txt"), join(to, "licenses/mlkem-native.txt"));
   if (kernel) {
     mkdirSync(join(to, ".molten/kernel", release.kernel, "bin"), { recursive: true });
     for (const path of files(kernel)) cpSync(path, join(to, ".molten/kernel", release.kernel, "bin", basename(path)));

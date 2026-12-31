@@ -1,14 +1,13 @@
 // Signing in at OpenAI over a connection's record, on a real node and runner, with an OpenAI of our own.
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { SYSTEM, startStack } from "../scripts/dev.mjs";
 import { atNode } from "../system/address.mjs";
 import { fakeOpenAI } from "./harness/fake-openai.mjs";
-import { seal } from "../system/sealing.mjs";
 import { callbackOf } from "./signins.mjs";
 
 let stack, dir, provider;
@@ -22,6 +21,7 @@ before(async () => {
   provider = await fakeOpenAI({ lasts: 300 });
   process.env.MOLTEN_OPENAI_AT = provider.url;
   process.env.MOLTEN_SIGN_IN_PORT = String(back);
+  writeFileSync(join(dir, "outbound-allow"), `${new URL(provider.url).host}\n`);
   stack = await startStack({ dataDir: dir, port });
   await ask(owner(), "POST", "Forge('home')/App.found", { title: "Home", name: "Ada" });
 });
@@ -67,8 +67,7 @@ async function offered(id) {
 /** What the person's browser is sent back to once they said yes. */
 const sentBack = async (url) => (await fetch(url, { redirect: "manual" })).headers.get("location");
 async function handOn(id, text) {
-  const { sealing_key } = (await ask(owner(), "GET", "Service('runner')")).fields;
-  await move(id, "came_back", { answer: seal(sealing_key, text, id) });
+  await move(id, "came_back", { answer: text });
 }
 const ended = (id) => until("the sign-in's end", async () => { const now = await read(id); return (now.signing === "failed" || (now.signing === "settled" && now.checked)) && now; });
 

@@ -158,17 +158,17 @@ try {
   await chatBox(ada).waitFor();
   await chat(ada, "Remember for later that the heron stands in the reeds by the old mill pond until the evening comes, and that the boat is moored on the far side");
   const paid = await chat(ada, "Who pays?");
-  assert.match(await paid.innerText(), /stub-1[\s\S]*adas-secret/, "the runner opened what the browser sealed");
+  assert.match(await paid.innerText(), new RegExp(`stub-1[\\s\\S]*${connection}`), "her key pays, which the runner only names");
 
   await ada.getByLabel("Model of Ada's key").selectOption("stub-2");
   await adasKey.locator('option[value="stub-2"][selected]').waitFor({ state: "attached" });
   await adasKey.and(ada.locator('[data-checked="ok"]')).waitFor();
   assert.match(await (await chat(ada, "Who pays?")).innerText(), /stub-2/, "the model that is picked from those the provider lists is the one that answers");
-  const wrong = await connectModel(ada, { title: "Mistyped", model: "stub-1", key: "a key that is wrong" });
+  const wrong = await connectModel(ada, { title: "Mistyped", model: "stub-wrong", key: "a key that is wrong" });
   assert.equal(await wrong.getAttribute("data-checked"), "no", "a connection that does not work says so");
   await ada.getByRole("button", { name: "Remove Mistyped" }).click();
   await wrong.waitFor({ state: "detached" });
-  step("a model is connected in the shell's settings: the key is sealed in the browser, the runner opens it, and its models are picked from");
+  step("a model is connected in the shell's settings: the key is sealed in the browser for the node, and its models are picked from");
 
   const told = await sent(ada, "Slowly now: what did I ask before?");
   const lengths = [];
@@ -234,7 +234,7 @@ try {
   // The page in the slot is told the moment the forge's connection is picked: sooner than anything could ask again.
   await chatBox(bo).waitFor({ timeout: 3000 });
   await bo.locator(`[data-pays="${connection}"]:not([data-pays-own])`).waitFor();
-  assert.match(await (await chat(bo, "Who pays?")).innerText(), /adas-secret/, "once an admin picks a lent connection, it pays for whoever has none");
+  assert.match(await (await chat(bo, "Who pays?")).innerText(), new RegExp(connection), "once an admin picks a lent connection, it pays for whoever has none");
   assert.equal(await bo.locator("[data-connection]").count(), 0, "which does not make it theirs to change");
   step("somebody without a provider is told so and sends nothing, until the owner of a connection lends it and an admin picks it for the forge");
 
@@ -854,7 +854,7 @@ try {
   await noProvider(ada).waitFor();
   await open(ada, "settings");
   assert.equal(await ada.locator("[data-pays]").getAttribute("data-pays"), "", "and no connection: one is set up for one forge");
-  const broken = await connectModel(ada, { title: "Mistyped", model: "stub-1", key: "a key that is wrong" });
+  const broken = await connectModel(ada, { title: "Mistyped", model: "stub-wrong", key: "a key that is wrong" });
   await ada.locator(`[data-pays-broken][data-pays="${await broken.getAttribute("data-connection")}"]`).waitFor();
   // The page that writes to the agent is told the same, so that it does not offer a box that would fail.
   await until("the agent's page being told that what would pay does not work", async () => {

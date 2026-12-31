@@ -1,7 +1,7 @@
 // Provider connections: the ways to reach a model that a person set up for a forge, and pays for.
 //
 // These are drawn by the shell and by no app's page, because a key is typed here. It is sealed in this browser to
-// the runner's public key (`sealing.js`) and only the sealed text is sent. The key is in no record's settings, in
+// the node's public key (`sealing.js`) and only the sealed text is sent. The key is in no record's settings, in
 // nothing the shell keeps, and the field is emptied as it is read.
 //
 // What there is to connect, the runner says about itself: `Service('runner')` has the key that secrets are sealed
@@ -9,6 +9,7 @@
 // shown as text.
 import { connectionFor } from "./host.js";
 import { PROVIDERS } from "./providers.js";
+import { sealedFor } from "../../system/keys.mjs";
 import { seal } from "./sealing.js";
 
 const LABELS = { api: "It speaks", baseUrl: "Address", model: "Model", maxTokens: "Most tokens of an answer", maxTurns: "Most requests in a run", decide: "Questions from apps are answered by", decideModel: "Model for questions from apps" };
@@ -116,8 +117,10 @@ function byKey(ui, forge, kind, service) {
     if (el.elements.secret) el.elements.secret.value = "";
     const settings = {};
     for (const f of kind.fields) if ((said[f.name] ?? "").trim() !== "") settings[f.name] = valueOf(f.name, said[f.name]);
+    // The key is good for this address alone.
+    if (picked) settings.baseUrl ??= picked.baseUrl;
     const id = ui.sys.newId();
-    const sealed = key === "" ? "" : await seal(service.fields.sealing_key, key, id);
+    const sealed = key === "" ? "" : await seal(service.fields.sealing_key, key, sealedFor(id, settings.baseUrl));
     await ui.sys.move("Connection", id, "add", { forge: forge.id, title: said.title.trim(), settings: JSON.stringify(settings), sealed });
     // The next one starts as this form does for anybody.
     delete state.shown.provider;
@@ -156,7 +159,7 @@ function signInSteps(ui, c) {
   const paste = form(async ({ address }) => {
     // Any page's address can be pasted. This one has a code and the mark of this sign-in in it.
     if (!/[?&](code|error)=/.test(address) || !/[?&]state=/.test(address)) throw { why: "That is not the whole address. It begins with 127.0.0.1 and has “code=” in it." };
-    await sys.move("Connection", c.id, "came_back", { answer: await seal(state.service.fields.sealing_key, address.trim(), c.id) });
+    await sys.move("Connection", c.id, "came_back", { answer: address.trim() });
   }, h("label", null, "The address it ended at", h("input", { name: "address", required: true, maxlength: 6000, autocapitalize: "none", autocomplete: "off", spellcheck: "false", inputmode: "url", placeholder: "127.0.0.1:…/auth/callback?code=…" })),
   h("button", { class: "primary" }, "Finish"));
   return shell(h("ol", { class: "steps" },

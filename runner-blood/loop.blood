@@ -14,7 +14,7 @@ const STREAM_NS: u64 = 800_000_000
 const STILL_NS: u64 = 45_000_000_000
 
 /// What the program of a turn needs, and the loop around it.
-bundle Works = { Reach, MlKem, http.Tls, http.HostLookup, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Process, std.sys.Env, std.sys.Stdio, std.tasks.Tasks }
+bundle Works = { Reach, http.Tls, http.HostLookup, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Process, std.sys.Env, std.sys.Stdio, std.tasks.Tasks }
 
 struct Board {
     /// Every run as it was last heard of, by its id.
@@ -173,18 +173,15 @@ fn pick(all: Vec<std.json.Value>, forge: std.json.Value, user: str) -> Option<st
 }
 
 /// A connection record as `run_turn` takes it.
-fn opened(m: Molten, row: std.json.Value) -> std.json.Value needs { MlKem } fails { Failed } {
+fn opened(m: Molten, row: std.json.Value) -> std.json.Value needs { std.sys.Fs } fails { Failed } {
     let kind = field(row, "kind")
     let all: Vec<(str, std.json.Value)> = [(key.clone(), value.clone()) for (key, value) in members(parsed(field(row, "settings"))) if key != "kind"]
     all.push(("kind", js(kind)))
     match kind {
         "native" => {
-            let sealed = field(row, "sealed")
-            if sealed != "" {
-                let secret = open(m.seed, sealed, text_at(row, "id")) catch { _ => fail failed("its key was sealed for another server or in another way, and has to be entered again") }
-                all.push(("secret", js(std.Vec.to_str(secret) ?? "")))
-            }
-            all.push(("local", yes(m.local)))
+            // The node has its key and writes it in where the request names it (`runner/keys.mjs`, which also puts it there).
+            if bool_at(value_at(row, "fields"), "keyed") { all.push(("secret", js("{{connection_${text_at(row, "id")}}}"))) }
+            all.push(("via", object([("url", js("${m.node}$AT_NODE/send")), ("token", js(m.token("own.token")?)), ("tenant", js(field(row, "forge")))])))
         },
         _ => fail failed("this runner has no connections of the kind $kind"),
     }

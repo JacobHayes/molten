@@ -11,8 +11,8 @@ import { pick } from "./connections.mjs";
 import { aPdf, aPng } from "./harness/testing.mjs";
 import { followJobs } from "./jobs.mjs";
 import { aboutApp, aboutApps, plainly, titleOf } from "./runner.mjs";
-import { seal } from "../system/sealing.mjs";
-import { sealingKey } from "./sealing.mjs";
+import { publicOf, seal } from "../system/sealing.mjs";
+import { keyOf, sealedFor } from "../system/keys.mjs";
 
 let stack, dir;
 const code = () => randomBytes(12).toString("hex");
@@ -65,7 +65,7 @@ async function run(who, input) {
 /** A connection of somebody's own, with its secret sealed as a browser seals it. */
 async function connect(who, id, secret, model = "stub-1") {
   const service = await until("the runner saying what it offers", async () => (await read(who, "Service", "runner")).fields?.sealing_key && (await read(who, "Service", "runner")).fields);
-  const sealed = seal(service.sealing_key, secret, id);
+  const sealed = seal(service.sealing_key, secret, sealedFor(id, "https://example.com"));
   assert.ok(!sealed.includes(secret));
   const made = await move(who, "Connection", id, "add", { forge: "home", title: `${id}`, settings: JSON.stringify({ api: "openai-completions", baseUrl: "https://example.com/v1", model }), sealed });
   assert.equal(made.http, 200, JSON.stringify(made));
@@ -104,7 +104,7 @@ test("a run is refused without a provider, uses its user's own connection, and a
   await connect(ada, "ka", "adas-secret", "stub-1");
   const mine = await run(ada, { text: "Who pays?", wide: false });
   assert.equal(mine.status, "Done");
-  assert.match(mine.reply, /stub-1, key adas-secret/, "the runner unsealed what the browser sealed");
+  assert.match(mine.reply, new RegExp(`stub-1, key .*${keyOf("ka")}`), "the runner names the key and does not have it");
   assert.equal(mine.connection, "ka");
   assert.ok(mine.tokens_in > 0 && mine.tokens_out > 0);
   await until("what the run used being counted for its app in the forge", async () => (await read(ada, "Forge", "home")).fields.used.chores > 0);
@@ -113,11 +113,11 @@ test("a run is refused without a provider, uses its user's own connection, and a
   await move(ada, "Connection", "ka", "lend", { lent: true });
   assert.equal((await run(bob, { text: "Who pays?", wide: false })).status, "Failed", "lending alone shares nothing: an admin picks it for the forge");
   await move(ada, "Forge", "home", "use_connection", { connection: "ka" });
-  assert.match((await run(bob, { text: "Who pays?", wide: false })).reply, /key adas-secret/);
+  assert.match((await run(bob, { text: "Who pays?", wide: false })).reply, new RegExp(keyOf("ka")));
 
   await connect(bob, "kb", "bobs-secret", "stub-2");
-  assert.match((await run(bob, { text: "Who pays?", wide: false })).reply, /stub-2, key bobs-secret/, "their own comes before the forge's");
-  assert.match((await run(ada, { text: "Who pays?", wide: false })).reply, /key adas-secret/);
+  assert.match((await run(bob, { text: "Who pays?", wide: false })).reply, new RegExp(`stub-2, key .*${keyOf("kb")}`), "their own comes before the forge's");
+  assert.match((await run(ada, { text: "Who pays?", wide: false })).reply, new RegExp(keyOf("ka")));
   const checked = await until("the runner trying the connection", async () => (await read(bob, "Connection", "kb")).fields.checked);
   assert.deepEqual(JSON.parse(checked).models.map((m) => m.id), ["stub-1", "stub-2"]);
 });
@@ -132,9 +132,9 @@ test("nobody but its owner has a run go to an address of a viewer's choosing, or
   const refused = await run(cat, { text: "Who pays?", wide: false });
   assert.deepEqual([refused.status, refused.payer], ["Failed", ""]);
   assert.equal((await run(cat, { text: JSON.stringify({ "molten.decide": 1, state: "s", questions: { q: { type: "yes_no", ask: "?" } }, provider: "fixed" }), wide: false })).status, "Failed", "nor a decide call");
-  assert.match((await run(bob, { text: "Who pays?", wide: false })).reply, /key bobs-secret/, "its owner's own go there");
+  assert.match((await run(bob, { text: "Who pays?", wide: false })).reply, new RegExp(keyOf("kb")), "its owner's own go there");
   await move(ada, "Forge", "home", "set_role", { who: "p-bob", role: "admin" });
-  assert.match((await run(cat, { text: "Who pays?", wide: false })).reply, /key bobs-secret/, "an admin's address is as good as the forge");
+  assert.match((await run(cat, { text: "Who pays?", wide: false })).reply, new RegExp(keyOf("kb")), "an admin's address is as good as the forge");
   await move(ada, "Forge", "home", "set_role", { who: "p-bob", role: "viewer" });
   await move(bob, "Connection", "kb", "lend", { lent: false });
   await move(ada, "Forge", "home", "use_connection", { connection: "ka" });
@@ -190,7 +190,7 @@ test("a chat that somebody keeps is paid for by its owner, whoever writes, and e
 
   await move(ada, "Chat", "t9", "share", { readers: [], users: ["p-bob"] });
   const paid = await run(bob, { text: "Who pays?", thread: "t9", shared: true, wide: false });
-  assert.match(paid.reply, /key adas-secret/, "the owner's connection pays, though the user has one of their own");
+  assert.match(paid.reply, new RegExp(keyOf("ka")), "the owner's connection pays, though the user has one of their own");
   assert.equal(paid.payer, "p-ada");
   assert.equal(paid.user, "p-bob", "and the run says whose it is");
   assert.ok((await read(ada, "Run", (await ask(ada, "GET", "Run")).rows.find((r) => r.fields.user === "p-bob" && r.fields.thread === "t9" && r.fields.status === "Done").id)).fields.reply, "the owner reads what was written in their chat");
@@ -203,7 +203,7 @@ test("a chat that somebody keeps is paid for by its owner, whoever writes, and e
   await move(bob, "Chat", "their-own", "open", { forge: "home", app: "chores" });
   await move(bob, "Chat", "their-own", "share", { readers: [], users: ["p-ada"] });
   const own = await run(ada, { text: "Who pays?", thread: "their-own", wide: false });
-  assert.match(own.reply, /key adas-secret/, "whose it is pays for it");
+  assert.match(own.reply, new RegExp(keyOf("ka")), "whose it is pays for it");
   assert.deepEqual([own.payer, own.readers], ["p-ada", []], "and nobody else reads it");
 
   // Whoever leaves the forge reads the chat's runs no more, and does again once they are back.
@@ -497,15 +497,6 @@ test("whatever a provider says, people get one line without its addresses and id
   assert.equal(new Set(lines.slice(0, 5)).size, 5, "each kind of trouble has its own line");
 });
 
-test("what is sealed opens only with the runner's key and for the connection it was sealed for", async () => {
-  const key = sealingKey(join(dir, "test-sealing.key"));
-  const sealed = seal(key.publicKey, "sk-something", "conn-1");
-  assert.equal(key.open(sealed, "conn-1"), "sk-something");
-  assert.throws(() => key.open(sealed, "conn-2"));
-  assert.throws(() => sealingKey(join(dir, "another.key")).open(sealed, "conn-1"));
-  assert.equal(key.open("", "conn-1"), "");
-});
-
 /** Put a file in as a page does, and answer with its id: the node gives an address for it, and the bytes go there. */
 async function put(who, record, input, bytes, app = SYSTEM) {
   const id = code();
@@ -581,8 +572,7 @@ test("an agent reads the files that an app's records keep, where its run reaches
 });
 
 test("a connection whose key was sealed to another key is found not to work, with why", async () => {
-  const other = sealingKey(join(dir, "of-another-server.key"));
-  const made = await move(ada, "Connection", "k-elsewhere", "add", { forge: "home", title: "Moved here", settings: JSON.stringify({ api: "openai-completions", baseUrl: "https://example.com/v1", model: "stub-1" }), sealed: other.seal("sk-something", "k-elsewhere") });
+  const made = await move(ada, "Connection", "k-elsewhere", "add", { forge: "home", title: "Moved here", settings: JSON.stringify({ api: "openai-completions", baseUrl: "https://example.com/v1", model: "stub-1" }), sealed: seal(publicOf(randomBytes(32)), "sk-something", sealedFor("k-elsewhere", "https://example.com")) });
   assert.equal(made.http, 200, JSON.stringify(made));
   const checked = await until("the check of it", async () => (await read(ada, "Connection", "k-elsewhere")).fields.checked);
   assert.equal(JSON.parse(checked).ok, false);

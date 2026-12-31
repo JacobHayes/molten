@@ -164,8 +164,8 @@ There are three ways, and any of them will do:
 
 - **API key.** The provider bills you for what is used. Pick the provider and paste a key. One that is not in the list
   goes by its address ("Another, by its address"), if it speaks as OpenAI or Anthropic does. Without a model's name you
-  pick one from the provider's list once it says "Works". The key is sealed in your browser for the runner and never
-  shown again.
+  pick one from the provider's list once it says "Works". The key is sealed in your browser for the node's vault and
+  never shown again.
 - **ChatGPT subscription.** Your ChatGPT plan pays, within its limits. Press "Continue with ChatGPT", then "Open
   OpenAI", and allow it there. OpenAI always sends you back to `127.0.0.1`, which is the machine your browser is on.
   On the machine that Molten runs on, that finishes by itself. On a phone or another machine you end on a page that

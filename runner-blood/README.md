@@ -28,8 +28,7 @@ other users of the machine can read them, so give it no real key.
   run on machines (`runner/harness/remote.mjs`), which this runner does not reach: only `ask` uses this.
 - **`gate.blood`**: a small local server for each run that stands between the model and the kernel's tools. It adds
   the token, which the model never sees, and keeps the run to its apps.
-- **`sealing.blood`**: opens the keys that people sealed in their browsers, as `runner/sealing.mjs` does. Blood has no
-  ML-KEM, so that part is the C of mlkem-native (`mlkem/`), which is built with the rest.
+- **Keys** stay in the node's vault: it sends the requests to providers, as for `runner/keys.mjs`. This runner puts none there.
 - **`loop.blood`**: follows the kernel, takes up runs, writes the answer into the run while it grows, and ends the run.
   Up to four runs go on at once, two for one forge and one for one chat.
 

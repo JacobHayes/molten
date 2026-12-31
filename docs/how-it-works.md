@@ -22,7 +22,7 @@ lends every app the ways of signing that come with Molten.
 | Gateway | `temper-blood-gateway`, from the same branch. The one address browsers and agents reach. Signs people in, mints their short-lived tokens from Molten's own records, serves the shell's files and passes everything else to the node |
 | System automaton | `system/molten.blood`. The server's owners, forges, who is in each with which role, invites, which of its apps each one uses and what fills the shell's slots there, device links, provider connections, model runs and the apps that can be installed. Its rules are checked by the node like any app's |
 | Shell | `shell/`. Static files: sign-in, the bar, settings, what waits for a yes, and the frames that pages are shown in. The rest of a screen is a page of an app. It reads and changes the system automaton through the same bridge that app pages use. [docs/shell.md](shell.md) |
-| Runner | `runner/`. Takes up model runs, has a model work on each with the node's own tools as the run's user, and writes each step and the answer back as moves. It alone opens the provider keys that browsers seal to it. [docs/model-runs.md](model-runs.md) |
+| Runner | `runner/`. Takes up model runs, has a model work on each with the node's own tools as the run's user, and writes each step and the answer back as moves. Providers' keys stay in the node's vault, which writes them into the requests that the runner sends through it. [docs/model-runs.md](model-runs.md) |
 | Steward | `steward/`. Makes a forge's people the people of each of its apps, which are whatever the node runs in the forge's tenant: an app that somebody's agent deploys there arrives by itself. Keeps the catalog: each folder of `apps/` with an `app.json` is a template, and a forge that wants one gets a copy of its own under the same name. A new forge wants the Agent app, so it has one moments after it is made. Keeps what agents from outside are told (`Guide`). Beside it runs the courier, with a token of its own, which tells an app how what it asked of Requests ended |
 | Tender | `apps/automations/tender.mjs`. Does what comes due in a forge's automations as each one's owner, with nobody there: makes the move, or asks for the model run. [docs/automations.md](automations.md) |
 | Apps | `apps/`. The templates that come with Molten: `agent` (the default agent, in the chat slot); `requests` (requests that wait for people and settle by a rule, [docs/requests.md](requests.md)), `files` ([docs/files.md](files.md)), `automations` ([docs/automations.md](automations.md)) and `machines` ([docs/machines.md](machines.md)); the starters `tasks` (a board), `notes` and `polls`, where editors put back a task that was taken off or a note that was deleted, and whoever asked opens a closed poll again; and the small demos `chores` (which editors reword and put back), `palette`, `lunch` (a poll that asks through Requests), `notify` (which calls an outside service with a key) and `triage` (a demo of decide). [docs/building-apps.md](building-apps.md) says how one is put together |
@@ -143,8 +143,9 @@ deletes an app only after it asked about that app and the person's next
 message said yes, and a deleted app leaves the forge.
 
 **Who pays.** Each person connects a model under Settings: a provider and a
-key, which the browser seals to the runner's public key before it is sent ("Sealing", [docs/shell.md](shell.md)), so
-that neither the page afterwards nor the node ever holds it in the clear. A
+key, which the browser seals to the node's public key before it is sent ("Sealing", [docs/shell.md](shell.md)). The
+node keeps it in its vault and sends each request to the provider with the key in it, to that provider's address
+alone. The runner, the harness and its plug-ins only name the key, and nothing gives it back. A
 run is paid for by its user's own connection, or in a chat that somebody
 keeps by that owner's, whoever writes: one connection, one model, one cache.
 What the agent may do is still what the user may. Somebody may lend a connection

@@ -13,17 +13,24 @@ struct ToolCalled { id: str = "", name: str = "", args: str = "" }
 struct Answer { text: str = "", calls: Vec<ToolCalled> = [], finish: str = "", input: u64 = 0, output: u64 = 0 }
 
 /// One request to the model: `on_event` hears each piece of the answer when it comes. Only a `local` one may go to this
-/// machine or its network, or without TLS.
-fn stream_completion(url: str, key: str, body: str, ms: u64, local: bool, stop: std.tasks.CancelSource, on_event: |Event| -> ()) -> Answer
+/// machine or its network, or without TLS. With `via` the node sends it, and holds it to that itself.
+fn stream_completion(url: str, key: str, body: str, ms: u64, local: bool, via: std.json.Value, stop: std.tasks.CancelSource, on_event: |Event| -> ()) -> Answer
     needs { http.Tls, http.HostLookup, std.sys.Net, std.sys.Poll, std.sys.Clock, std.tasks.Tasks }
     fails { Failed } {
-    let request = http.ClientRequest.post(url).with_json_body(body)
+    let by_node = via.is_object()
+    let request = http.ClientRequest.post(if by_node { text_at(via, "url") } else { url }).with_json_body(body)
         .with_timeout(http.ClientTimeout { connect_ms: 15_000, headers_ms: ms, total_ms: ms, idle_ms: LOOK_MS })
     let signed = try {
-        let typed = request.with_header("Accept", "text/event-stream")?
-        if key == "" { typed } else { typed.with_bearer(key)? }
+        if by_node {
+            let headers: Vec<(str, std.json.Value)> = [("Content-Type", js("application/json")), ("Accept", js("text/event-stream"))]
+            if key != "" { headers.push(("Authorization", js("Bearer $key"))) }
+            request.with_header("x-temper-send", object([("url", js(url)), ("tenant", value_at(via, "tenant")), ("headers", object(move headers))]).encode())?.with_bearer(text_at(via, "token"))?
+        } else {
+            let typed = request.with_header("Accept", "text/event-stream")?
+            if key == "" { typed } else { typed.with_bearer(key)? }
+        }
     } catch { _ => fail failed("the key has a character in it that no header takes") }
-    let config = http.StreamConfig { allow_http: local, allow_private_ips: local }
+    let config = http.StreamConfig { allow_http: local || by_node, allow_private_ips: local || by_node }
     let answer = Answer {}
     try {
         let coming = http.HttpStream.open_with_cancel(signed, config, stop.token())?
@@ -124,7 +131,7 @@ fn run_native(connection: std.json.Value, turn: Turn, stop: std.tasks.CancelSour
                 ("stream_options", object([("include_usage", yes(true))])),
             ]
             if tools.len() > 0 { body.push(("tools", list(tools.clone()))) }
-            let said = stream_completion(url, text_at(connection, "secret"), object(move body).encode(), (until - now) / 1_000_000, bool_at(connection, "local"), stop, on_event)?
+            let said = stream_completion(url, text_at(connection, "secret"), object(move body).encode(), (until - now) / 1_000_000, bool_at(connection, "local"), value_at(connection, "via"), stop, on_event)?
             ended.input += said.input
             ended.output += said.output
             on_event(.Usage { input: ended.input, output: ended.output })

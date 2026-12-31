@@ -340,6 +340,8 @@ test("a connection is its owner's, its secret is nobody's to read but the runner
   assert.equal(made.fields.owner, "p-bob");
   assert.equal(made.fields.sealed, undefined, "not even its owner reads the sealed secret back");
   assert.equal((await read(runner(), "Connection", "k1")).fields.sealed, "v1.a.b.c");
+  await refused(move(bob, "Connection", "k1", "keyed"), bob, "Connection", "k1");
+  assert.equal((await move(runner(), "Connection", "k1", "keyed")).fields.sealed, "", "what the vault has is nowhere else");
   assert.equal((await read(ada, "Connection", "k1")).http, 403, "an admin of the forge reads nothing of a connection that is not lent");
   assert.equal((await ask(ada, "GET", "Connection")).rows.length, 0);
 
@@ -516,16 +518,16 @@ test("a run for somebody who is not there may be held to some moves, and only th
 test("a sign-in is its owner's to begin and answer, and the runner's to end", async () => {
   await move(ada, "Connection", "s1", "add_signing_in", { forge: "home", title: "Plan", settings: "{}" });
   await refused(move(ada, "Connection", "s1", "came_back", { answer: "v1.a" }), ada, "Connection", "s1");
-  await refused(move(ada, "Connection", "s1", "signed_in", { sealed: "v1.mine" }), ada, "Connection", "s1");
+  await refused(move(ada, "Connection", "s1", "signed_in", { account: "{}" }), ada, "Connection", "s1");
   assert.equal((await move(runner(), "Connection", "s1", "sign_in_at", { url: "https://example.com/in" })).http, 200);
   assert.equal((await read(ada, "Connection", "s1")).fields.signing_says, "https://example.com/in");
   assert.notEqual((await move(person("p-other"), "Connection", "s1", "came_back", { answer: "v1.a" })).http, 200);
   const answered = await move(ada, "Connection", "s1", "came_back", { answer: "v1.a" });
   assert.equal(answered.fields.signing, "answered");
   assert.equal(answered.fields.answer, undefined, "what was handed on is the runner's alone to read");
-  assert.equal((await move(runner(), "Connection", "s1", "signed_in", { sealed: "v1.credentials" })).fields.signing, "settled");
-  assert.notEqual((await move(runner(), "Connection", "s1", "signed_in", { sealed: "v1.others" })).http, 200, "nobody signs in where nobody asked to");
-  assert.equal((await move(runner(), "Connection", "s1", "keep", { sealed: "v1.renewed" })).fields.sealed, "v1.renewed");
+  assert.equal((await move(runner(), "Connection", "s1", "signed_in", { account: "{\"a\":1}" })).fields.signing, "settled");
+  assert.notEqual((await move(runner(), "Connection", "s1", "signed_in", { account: "{\"a\":2}" })).http, 200, "nobody signs in where nobody asked to");
+  assert.equal((await move(runner(), "Connection", "s1", "keep", { account: "{\"a\":3}" })).fields.account, "{\"a\":3}");
 });
 
 test("feedback is read by its author, the install's owner and the forge's admins, and nobody else", async () => {

@@ -294,8 +294,8 @@ export async function wayToConnect(page, way) {
 
 /**
  * Connect a model with a key under Settings, as a person does, and wait until the runner tried it. `url` is a
- * provider that the form does not know, which speaks as OpenAI does. Without one it is a known provider whose address
- * is taken out, for the stand-in for the harness, which calls none. `provider` is a known one as it is.
+ * provider that the form does not know, which speaks as OpenAI does. Without one it is a known
+ * provider, which the stand-in for the harness calls none of. `provider` is a known one as it is.
  */
 export async function connectModel(page, { title, model, key, url, provider, decide }) {
   const add = await wayToConnect(page, "key");
@@ -303,8 +303,7 @@ export async function connectModel(page, { title, model, key, url, provider, dec
   if (url) {
     await add.getByLabel("Address").fill(url);
     await add.getByLabel("It speaks").selectOption("openai-completions");
-  } else if (!provider || decide) await add.locator("details.more summary").click();
-  if (!url && !provider) await add.getByLabel("Address").fill("");
+  } else if (decide) await add.locator("details.more summary").click();
   await add.getByLabel("What to call it").fill(title);
   await add.getByLabel("Model", { exact: true }).fill(model);
   await add.getByLabel("Key", { exact: true }).fill(key);

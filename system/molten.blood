@@ -90,7 +90,9 @@
 @temper.statement("permit person on Connection read [status, owner, forge, kind, title, settings, lent, checked, signing, signing_says] when is_owner")
 @temper.statement("permit person on Connection read [status, owner, forge, kind, title, lent, checked] when is_lent")
 @temper.statement("permit role(runner) on Connection read *")
-@temper.statement("permit role(runner) on Connection moves [checked, sign_in_at, signed_in, not_signed_in, keep]")
+@temper.statement("permit role(runner) on Connection moves [checked, keyed, sign_in_at, signed_in, not_signed_in, keep]")
+@temper.statement("permit role(runner) on automaton write_vault_key")
+@temper.statement("permit role(runner) on automaton use_vault_key")
 @temper.statement("permit role(runner) on Service moves [announce, say_reach]")
 @temper.statement("permit person on Service read [status, sealing_key, kinds, tools]")
 @temper.statement("permit role(owner) on Service read *")
@@ -1560,8 +1562,8 @@ pub enum ConnectionStatus { Live, Removed }
 // for, at an address that they open, come back from, or not done. `settled` is every connection that waits for none.
 pub enum Signing { settled, asked, open, answered, failed }
 
-// A way to reach a model that one person set up for one forge, and pays for. What is secret about it is sealed to
-// the runner's key in the browser before it comes here, and nobody but the runner is let read even that.
+// A way to reach a model that one person set up for one forge, and pays for. What is secret about it is in the node's vault
+// (`system/keys.mjs`), which gives it back to nobody. A new key comes there by way of `sealed`, which only the node can open.
 @derive(temper.Entity)
 pub struct Connection {
     pub status: ConnectionStatus,
@@ -1571,7 +1573,14 @@ pub struct Connection {
     pub title: String,
     // What the kind needs to know and is no secret, as JSON: an address, a wire format, a model.
     pub settings: String,
+    // Its key on the way to the vault, sealed in the browser. The runner hands it on, and then it is empty.
     pub sealed: String,
+    // The vault has a key for it.
+    @temper.initial(false)
+    pub keyed: bool,
+    // Who is signed in and how long that lasts, as JSON, for one that its owner signs in to.
+    @temper.initial("")
+    pub account: String,
     // The owner lets the forge's admins make this the connection of everyone in the forge who has none.
     pub lent: bool,
     // What the runner found when it tried the connection, as JSON: whether it works, why not, and its models.
@@ -1581,7 +1590,7 @@ pub struct Connection {
     // The address to sign in at while that is open, and why it was not done when it was not.
     @temper.initial("")
     pub signing_says: String,
-    // The address that the person's browser was sent back to, sealed as a key is. It is good once.
+    // The address that the person's browser was sent back to. It is good once, and only for the runner that asked.
     @temper.initial("")
     pub answer: String,
 }
@@ -1613,7 +1622,7 @@ impl Connection {
         if !self.fits(forge, "native", title, settings, sealed) {
             fail "A connection says which forge it is for and what it is called, in short."
         }
-        Connection { status: ConnectionStatus.Live, owner: ctx.user(), forge: forge, kind: "native", title: title, settings: settings, sealed: sealed, lent: false, checked: "", signing: Signing.settled, signing_says: "", answer: "" }
+        Connection { status: ConnectionStatus.Live, owner: ctx.user(), forge: forge, kind: "native", title: title, settings: settings, sealed: sealed, keyed: false, account: "", lent: false, checked: "", signing: Signing.settled, signing_says: "", answer: "" }
     }
 
     // One that is paid for with a subscription of the person's own, which they sign in to next.
@@ -1622,7 +1631,7 @@ impl Connection {
         if !self.fits(forge, "native", title, settings, "") {
             fail "A connection says which forge it is for and what it is called, in short."
         }
-        Connection { status: ConnectionStatus.Live, owner: ctx.user(), forge: forge, kind: "native", title: title, settings: settings, sealed: "", lent: false, checked: "", signing: Signing.asked, signing_says: "", answer: "" }
+        Connection { status: ConnectionStatus.Live, owner: ctx.user(), forge: forge, kind: "native", title: title, settings: settings, sealed: "", keyed: false, account: "", lent: false, checked: "", signing: Signing.asked, signing_says: "", answer: "" }
     }
 
     // One that has an agent program answer on a machine of the forge (Machines), with the sign-in that it has there. `settings`
@@ -1632,7 +1641,7 @@ impl Connection {
         if !self.fits(forge, "machine", title, settings, "") {
             fail "A connection says which forge it is for and what it is called, in short."
         }
-        Connection { status: ConnectionStatus.Live, owner: ctx.user(), forge: forge, kind: "machine", title: title, settings: settings, sealed: "", lent: false, checked: "", signing: Signing.settled, signing_says: "", answer: "" }
+        Connection { status: ConnectionStatus.Live, owner: ctx.user(), forge: forge, kind: "machine", title: title, settings: settings, sealed: "", keyed: false, account: "", lent: false, checked: "", signing: Signing.settled, signing_says: "", answer: "" }
     }
 
     @temper.action
@@ -1651,6 +1660,17 @@ impl Connection {
             fail "This connection is gone, or that is too long."
         }
         self.checked = result
+    }
+
+    // The vault has its key now.
+    @temper.action
+    pub fn keyed(mut self) {
+        if self.status != ConnectionStatus.Live || self.kind != "native" {
+            fail "This connection is gone, or has no key."
+        }
+        self.sealed = ""
+        self.keyed = true
+        self.checked = ""
     }
 
     @temper.action
@@ -1692,11 +1712,13 @@ impl Connection {
     }
 
     @temper.action
-    pub fn signed_in(mut self, sealed: String) {
-        if self.status != ConnectionStatus.Live || self.signing == Signing.settled || sealed == "" || len(sealed) > 12000 {
+    pub fn signed_in(mut self, account: String) {
+        if self.status != ConnectionStatus.Live || self.signing == Signing.settled || account == "" || len(account) > 4000 {
             fail "Nobody waits to sign in here."
         }
-        self.sealed = sealed
+        self.sealed = ""
+        self.keyed = true
+        self.account = account
         self.signing = Signing.settled
         self.signing_says = ""
         self.answer = ""
@@ -1713,13 +1735,13 @@ impl Connection {
         self.answer = ""
     }
 
-    // The runner renewed the sign-in, which spends what was kept before.
+    // The runner renewed the sign-in, and the vault has what came of it.
     @temper.action
-    pub fn keep(mut self, sealed: String) {
-        if self.status != ConnectionStatus.Live || self.sealed == "" || sealed == "" || len(sealed) > 12000 {
+    pub fn keep(mut self, account: String) {
+        if self.status != ConnectionStatus.Live || self.kind != "native" || account == "" || len(account) > 4000 {
             fail "There is nothing to keep here."
         }
-        self.sealed = sealed
+        self.account = account
     }
 
     @temper.action
@@ -1731,6 +1753,8 @@ impl Connection {
         self.signing_says = ""
         self.answer = ""
         self.sealed = ""
+        self.keyed = false
+        self.account = ""
         self.lent = false
         self.status = ConnectionStatus.Removed
     }
@@ -1741,7 +1765,7 @@ impl Connection {
     }
 }
 
-// What the runner says about itself: the key that secrets are sealed to, and the kinds of connection it knows.
+// What the runner says about itself: the node's key that secrets are sealed to, and the kinds of connection it knows.
 pub enum ServiceStatus { Free }
 
 @derive(temper.Entity)

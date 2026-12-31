@@ -4,18 +4,18 @@ namespace molten_runner
 /// What a part of this needs to reach the gateway: its tokens are files, and each move has a key of its own.
 bundle Reach = { http.Client, std.sys.Fs, std.sys.Random }
 
+/// Molten's own automaton at the node.
+const AT_NODE: str = "/tenants/system/automatons/molten_system"
 const OWN: str = "/api/tenants/system/automatons/molten_system/tdata/"
 
 /// Where Molten is, and what is switched on here.
 struct Molten {
     gateway: str,
+    /// The node, which has the keys of connections and sends what goes to their providers.
+    node: str,
     mcp: str,
     /// The folder with `own.token` and `agents.token`, which whoever starts the runner keeps fresh.
     tokens: str,
-    /// Whether a connection may name a provider on this machine or its network.
-    local: bool,
-    /// What the runner's own key is made from, which people's secrets are sealed to.
-    seed: Vec<u8>,
 }
 
 /// A token as its file has it now.

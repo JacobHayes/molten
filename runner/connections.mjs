@@ -1,5 +1,8 @@
 // Which provider connection pays for a run, and what a connection may be.
 
+import { keyOf } from "../system/keys.mjs";
+import { named } from "./keys.mjs";
+
 /**
  * The connections that a run of `user` in a forge may be paid for with, the one it goes to first: the one they prefer here,
  * else one of their own for this forge, else the one that its owner lends the forge. Never somebody else's that was not lent.
@@ -42,12 +45,12 @@ export function unfit(connection, forge, user) {
 }
 
 /**
- * What the harness takes for a connection record, with its secret opened. Throws with why it cannot be used. What goes
- * to an address that its owner chose is sent with `fetch` of `outbound.mjs`, which holds it to where a request may go.
+ * What the harness takes for a connection record. Throws with why it cannot be used. What goes to its provider is sent
+ * with `fetch` of `keys.mjs`, and `secret` only names the key there. A key that is still on its way is handed on first.
  * `reaches` is `machines.mjs`'s, and `run` what it is opened for, as `{ person, id }`.
  */
-export async function open(row, { sealing, allowed, outbound, reaches, run }) {
-  const { kind, settings, sealed } = row.fields;
+export async function open(row, { keys, molten, allowed, reaches, run }) {
+  const { kind, settings, sealed, keyed } = row.fields;
   if (!allowed.has(kind)) throw new Error(`there are no connections of the kind ${kind} here`);
   let said;
   try { said = JSON.parse(settings || "{}"); } catch { throw new Error("the connection's settings are not JSON"); }
@@ -59,10 +62,11 @@ export async function open(row, { sealing, allowed, outbound, reaches, run }) {
     // What somebody signed in with goes to the provider they signed in at and to no address of their choosing.
     // `signins.mjs` puts the token in.
     if (auth === "openai-chatgpt") return { kind, api: "openai-responses", auth, model, maxTurns, decideModel, takes };
-    const { judge, fetch } = outbound.within(row.fields.forge);
-    // Each request is judged when it is made. This says it before one is, in words of its own.
-    if (baseUrl) await judge(baseUrl);
-    return { kind, fetch, api, baseUrl, model, maxTokens, maxTurns, decide, decideModel, takes, secret: sealing.open(sealed, row.id) || undefined };
+    if (sealed && !keyed) {
+      await keys.take(row.id, sealed, baseUrl);
+      await molten("POST", `Connection('${encodeURIComponent(row.id)}')/App.keyed`, {});
+    }
+    return { kind, fetch: keys.within(row.fields.forge), api, baseUrl, model, maxTokens, maxTurns, decide, decideModel, takes, secret: sealed || keyed ? named(keyOf(row.id)) : undefined };
   }
   // What a program on a machine is started with is for that machine to look at (`harness/remote.mjs`).
   return { ...said, kind, ...reaches(row.fields, said, run?.person ?? row.fields.owner, run?.id) };

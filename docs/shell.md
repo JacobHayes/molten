@@ -53,7 +53,7 @@ So the shell keeps only what a page could not be trusted with, and what has to b
 - **Settings** (`#/f/<forge>/-/settings`, for everyone): your provider connections, how you sign in, which connection pays for your next
   run here, lending one to the forge, and keys for agents of your own from outside: for the apps that are here, or
   for the whole forge, which an admin approves first. A provider key is typed here
-  and nowhere else. It is sealed in the browser to the runner's public key, and only the sealed text is sent (Sealing, below).
+  and nowhere else. It is sealed in the browser to the node's public key, and only the sealed text is sent (Sealing, below).
 - **Manage** (`#/f/<forge>/-/manage`, for admins), in four parts with a tab and an address each. People
   (`/-/manage/people`, which the bare address is too): invites, people and roles, and the keys for the whole forge
   that people asked for (approve, decline, take back). Apps (`/apps`): the apps that can be installed, and why
@@ -103,21 +103,25 @@ front of it and the records have only the sealed text. There is one scheme, in
 
 | What | Who opens it | With the key in |
 | --- | --- | --- |
-| A provider's key, and what a ChatGPT sign-in gave | the runner | `runner/sealing.seed` of the data |
-| An app's key, set under Manage, Secrets | the node | made from `vault.key` of the data |
+| A model provider's key, and an app's key that is set under Manage, Secrets | the node | made from `vault.key` of the data |
 | What signs the app on a phone or computer in | that app | its memory, for ten minutes |
 
 - **How.** ML-KEM-768 and X25519 together (X-Wing) agree on a secret, and the text is under AES-256-GCM with it. Somebody
-  who keeps a sealed text for a later quantum computer has to break both. What a text is for is bound in: a connection's
-  id, or an app, the key's name and version and where it may be sent. It opens for nothing else.
-- **With what.** In the browser and the runner, `@noble/post-quantum` and `@noble/ciphers` (MIT): a file of 24 kB packed
-  that is fetched when something is first sealed. It needs nothing that a browser keeps for `https`. In the node and the Blood
-  runner, Blood's own X25519 and AES with the C of [mlkem-native](https://github.com/pq-code-package/mlkem-native)
+  who keeps a sealed text for a later quantum computer has to break both. What a text is for is bound in: the
+  app, the key's name and version and where it may be sent. It opens for nothing else.
+- **With what.** In the browser, `@noble/post-quantum` and `@noble/ciphers` (MIT): a file of 24 kB packed
+  that is fetched when something is first sealed. It needs nothing that a browser keeps for `https`. In the node,
+  Blood's own X25519 and AES with the C of [mlkem-native](https://github.com/pq-code-package/mlkem-native)
   (Apache-2.0, ISC or MIT) for ML-KEM, which `blood build` compiles in from source. In the app, the `x-wing` crate (Apache-2.0 or MIT).
-- **At rest** the node keeps apps' keys under AES-256-GCM with a key of its own. There is nobody to agree on a key with
+- **At rest** the node keeps keys under AES-256-GCM with a key of its own. There is nobody to agree on a key with
   there, so there is nothing for a quantum computer to break either.
 - **A page of an app seals nothing** and is given no key. A person sets an app's keys in the shell, and an agent of
   theirs through the connector, which is on the server already.
+- **A provider's key** goes over the connection's record, sealed, and the runner hands it to the vault without being
+  able to open it. From then on a request names the key (`{{connection_<id>}}`) and goes through the node, which
+  writes the key in and passes the answer on as it comes ([`runner/keys.mjs`](../runner/keys.mjs)). It does so only for
+  the address that the key was given for. What a ChatGPT sign-in gives is kept and used the same way: the runner has it
+  for as long as it takes to hand it on.
 - **A lost key file** means that the secrets are entered again. A connection then says that its key does not open.
 
 ## Secrets

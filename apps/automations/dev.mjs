@@ -15,6 +15,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { sealedFor } from "../../system/keys.mjs";
 import { seal } from "../../system/sealing.mjs";
 import { startStack } from "../../scripts/dev.mjs";
 import { atNode, SYSTEM } from "../../system/address.mjs";
@@ -100,7 +101,7 @@ export async function raise({ port = Number(process.env.MOLTEN_PORT ?? 18072), h
     async function connect(subject, { id = `k-${code()}`, secret = "a-secret", title = "Stub One" } = {}) {
       const who = person(subject);
       const service = await until("the runner saying what it offers", async () => (await read(who, "Service", "runner")).fields?.sealing_key && (await read(who, "Service", "runner")).fields);
-      const sealed = seal(service.sealing_key, secret, id);
+      const sealed = seal(service.sealing_key, secret, sealedFor(id, "https://example.com"));
       fine(await move(who, "Connection", id, "add", { forge: "home", title, settings: JSON.stringify({ api: "openai-completions", baseUrl: "https://example.com/v1", model: "stub-1" }), sealed }), "the connection");
       return id;
     }

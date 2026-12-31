@@ -112,7 +112,7 @@ test("what a command writes is seen as it writes it by whoever looks on", async 
   let text = "";
   const texts = [];
   const page = joinRecord({
-    address: () => `${up.stack.url.gateway.replace(/^http/, "ws")}${atPages("home", "machines")}/ws/Job/j1?token=${up.stack.token({ subject: "p-ada", tenant: "home", audience: AUDIENCE })}`,
+    address: `${up.stack.url.gateway.replace(/^http/, "ws")}${atPages("home", "machines")}/ws/Job/j1`, token: () => up.stack.token({ subject: "p-ada", tenant: "home", audience: AUDIENCE }),
     onShown: () => page.signal("output"),
     onStream: (channel, data) => {
       if (data.ready) return page.signal("output");
@@ -130,9 +130,9 @@ test("what a command writes is seen as it writes it by whoever looks on", async 
 test("two programs that talk over a record hear each other whole and in order, whatever the size and though the connection breaks", async () => {
   const sockets = [];
   const plain = globalThis.WebSocket;
-  globalThis.WebSocket = class extends plain { constructor(at) { super(at); sockets.push(this); } };
+  globalThis.WebSocket = class extends plain { constructor(...said) { super(...said); sockets.push(this); } };
   const talk = (as, from, heard) => openTalk({
-    address: () => `${up.stack.url.gateway.replace(/^http/, "ws")}${atPages("home", "machines")}/ws/Host/box?token=${up.stack.token({ subject: as, tenant: "home", audience: AUDIENCE })}`,
+    address: `${up.stack.url.gateway.replace(/^http/, "ws")}${atPages("home", "machines")}/ws/Host/box`, token: () => up.stack.token({ subject: as, tenant: "home", audience: AUDIENCE }),
     from, onMessage: (message) => heard.push(message),
   });
   const [hers, his] = [[], []];

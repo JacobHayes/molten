@@ -30,7 +30,7 @@ export function machines({ gateway, molten, token, first = FIRST_MS, silent = SI
       const id = randomBytes(12).toString("hex");
       await molten("POST", `Session('${id}')/App.open`, { machine, program, requester: owner, person, run }, where).catch((error) => { throw /away/.test(error.message) ? away(`The machine ${called} is away.`) : Object.assign(error, { plain: error.message }); });
       const talk = openTalk({
-        address: async () => `${gateway.replace(/^http/, "ws")}${atPages(forge, APP)}/ws/Session/${id}?token=${token()}`,
+        address: `${gateway.replace(/^http/, "ws")}${atPages(forge, APP)}/ws/Session/${id}`, token,
         from: host.fields.keeper, lostAfter: silent, onMessage, onLost: () => { shut(); onLost(away(`The machine ${called} stopped answering.`)); },
       });
       const shut = () => { talk.close(); molten("POST", `Session('${id}')/App.close`, {}, where).catch(() => {}); };

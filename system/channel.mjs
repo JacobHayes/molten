@@ -2,13 +2,14 @@
 // other has at once and in order, and nothing of it is kept anywhere. The record says what the channel is for and who
 // may read along, and both follow it on the same socket.
 //
-//   const socket = joinRecord({ address, onShown, onRecord, onStream })
+//   const socket = joinRecord({ address, token, onShown, onRecord, onStream })
 //   socket.send("output", { text })                                       to whoever has the record open just now
 //
-//   const talk = openTalk({ address, from, onMessage, onLost })           with one other program, and nothing is missed
+//   const talk = openTalk({ address, token, from, onMessage, onLost })    with one other program, and nothing is missed
 //   talk.send({ any: "JSON" })
 //
-// `address()` gives the socket's address with a token of now, `ws://…/ws/<Record>/<id>?token=…`.
+// `address` is the socket's, `ws://…/ws/<Record>/<id>`, and `token()` gives a token of now. It goes in a header, since
+// whatever passes a request on may write its address into a log.
 //
 // A talk goes on over connections that break: each side numbers what it sends, says how far it has heard the other, and
 // sends again what the other has not. It is lost once the other has said nothing for `lostAfter`, or is another program
@@ -29,17 +30,16 @@ const wait = (ms) => new Promise((done) => setTimeout(done, ms));
  * the gateway has shown it, from which on frames go both ways, `onRecord` its row now and with each change, and
  * `onStream` and `onSignal` what others with it open send: `(channel, data, from)`.
  */
-export function joinRecord({ address, onShown = () => {}, onRecord = () => {}, onStream = () => {}, onSignal = () => {} }) {
+export function joinRecord({ address, token, onShown = () => {}, onRecord = () => {}, onStream = () => {}, onSignal = () => {} }) {
   let socket = null;
   let open = false;
   let over = false;
   let failures = 0;
-  async function connect() {
+  function connect() {
     if (over) return;
-    let at;
-    try { at = await address(); } catch { return again(); }
-    if (over) return;
-    const mine = (socket = new WebSocket(at));
+    let sent;
+    try { sent = token(); } catch { return again(); }
+    const mine = (socket = new WebSocket(address, { headers: { Authorization: `Bearer ${sent}` } }));
     mine.onmessage = ({ data }) => {
       const said = JSON.parse(data);
       if (said.type === "STREAM") return onStream(said.channel, said.data, said.from);
@@ -81,7 +81,7 @@ export function joinRecord({ address, onShown = () => {}, onRecord = () => {}, o
  * message once and in order. `onLost(why)` hears once that nothing more will come. `met` resolves when the other was
  * first heard, to true, or to false when the talk ended before that.
  */
-export function openTalk({ address, from, onMessage, onRecord, onLost = () => {}, lostAfter = 60_000, beat = 10_000 }) {
+export function openTalk({ address, token, from, onMessage, onRecord, onLost = () => {}, lostAfter = 60_000, beat = 10_000 }) {
   const me = crypto.randomUUID();
   let them = null;
   let heardAt = Date.now();
@@ -96,7 +96,7 @@ export function openTalk({ address, from, onMessage, onRecord, onLost = () => {}
   const met = new Promise((done) => { meet = done; });
 
   const socket = joinRecord({
-    address, onRecord,
+    address, token, onRecord,
     onShown: () => { sent = Number.MAX_SAFE_INTEGER; socket.send(CHANNEL, { hello: true, me, have }); },
     onStream: (channel, said, who) => { if (channel === CHANNEL && who === from && said?.me !== me && !over) hear(said); },
   });

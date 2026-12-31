@@ -160,8 +160,8 @@ class Ended extends Error {}
 export function startMachine(config, { log = (line) => console.log(`${stamp()} ${line}`), joined = () => {}, refused = () => {}, removed = () => {}, renewed = () => {} } = {}) {
   config.title ??= "This machine"; // until Molten has said what it is called there
   const base = `${config.url.replace(/\/+$/, "")}/api/tenants/${config.forge}/automatons/${config.app}`;
-  /** Where the live channel of a record is, with the key of now. */
-  const channel = (record, id) => async () => `${config.url.replace(/\/+$/, "").replace(/^http/, "ws")}/tenants/${config.forge}/apps/${config.app}/ws/${record}/${encodeURIComponent(id)}?token=${config.key}`;
+  /** The live channel of a record, for `joinRecord` and `openTalk`, with the key of now. */
+  const channel = (record, id) => ({ token: () => config.key, address: `${config.url.replace(/\/+$/, "").replace(/^http/, "ws")}/tenants/${config.forge}/apps/${config.app}/ws/${record}/${encodeURIComponent(id)}` });
   const stopping = new AbortController();
   const running = new Map(); // job id -> { child, stopped }
   let status = null;
@@ -319,7 +319,7 @@ export function startMachine(config, { log = (line) => console.log(`${stamp()} $
     let before = null; // what whoever listens has, null before anybody asked and "" for somebody who has nothing yet
     let anew = false;
     const line = joinRecord({
-      address: channel("Job", id),
+      ...channel("Job", id),
       onShown: () => line.send("output", { ready: true }),
       onSignal: (name) => { if (name === "output") [before, anew] = ["", true]; },
     });
@@ -494,7 +494,7 @@ export function startMachine(config, { log = (line) => console.log(`${stamp()} $
       log(`${config.title}: ${f.program} answers in Molten${f.run ? "" : ", to see that it works"}.`);
       const talk = openTalk({
         // Only Molten's own runner is answered, which is who opened the session.
-        address: channel("Session", id), from: f.runner, onMessage: (said) => program.hear(said),
+        ...channel("Session", id), from: f.runner, onMessage: (said) => program.hear(said),
         onRecord: (row) => { if (row.fields.status !== "Open") over(); }, onLost: (why) => { log(`${config.title}: ${f.program} was stopped: ${why}.`); over(); },
       });
       const program = at.drive(f.program, (said) => talk.send(said));

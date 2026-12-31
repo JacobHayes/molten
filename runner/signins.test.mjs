@@ -99,8 +99,7 @@ test("a browser on this machine ends it by itself, and signing in again keeps th
   assert.equal(answer.status, 200, await answer.text());
   const now = await ended("c1");
   assert.equal(JSON.parse(now.checked).ok, true, now.checked);
-  // Whoever is listened for is gone, and nothing listens any more.
-  await assert.rejects(fetch(`http://127.0.0.1:${back}/auth/callback`));
+  await until("the end of listening for a browser", () => fetch(`http://127.0.0.1:${back}/auth/callback`).then(() => false, () => true));
 });
 
 test("what is no answer to the sign-in ends it with why, and it can be begun again", async () => {

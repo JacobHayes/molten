@@ -34,9 +34,10 @@ mise run release # what a release has for the systems this machine builds for, i
 - **Never everything, on your machine.** GitHub Actions runs it all on every push to main, and is the gate. Whoever
   lands a change does not run again what it runs.
 - **One review, and never more than two.** The reviewer mends small faults instead of sending them back.
-- **Every check has a time.** `scripts/checks.json` names each file, the seconds it may take (half as much
-  again on GitHub) and what it covers. One that takes longer is stopped and has failed. Times only go down: to raise one, say why under `raised` in the same
-  change. A new check has to earn its seconds, so first look for one that proves the same.
+- **Every check has a time.** `scripts/checks.json` names each file, the seconds it may take (half as much again on
+  GitHub) and what it covers. One that takes longer is stopped and has failed. Times only go down: to raise one, say
+  why under `raised` in the same change. A new check has to earn its seconds, so first look for one that proves the
+  same.
 
 Packages and kernels are kept in `~/.cache/molten-dev` and linked into each checkout, so they are read-only: a changed
 `package-lock.json` or `scripts/kernel.commit` gets a copy of its own from `molten setup`.

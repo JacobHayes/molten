@@ -4,7 +4,8 @@
 server serves its own shell, and the app shows that shell in the system's webview. So a server and its screens are
 always of one version, and what the app has to know about Quicksilver is how to find the shell.
 
-It is early. It is built from source, it is in no release, and it is not in any store.
+It is early. It is built from source, it is in no release, and it is not in any store. For iPhones and iPads it goes to people through
+TestFlight.
 
 A **server** is one running Quicksilver, at one address. A **forge** is a place on a server with its own apps and
 people. A person goes from forge to forge; servers matter to them when they add one, remove one, or something is wrong
@@ -168,7 +169,8 @@ mise run client                          # the app for this machine, into client
 cd client && npm run tauri -- dev        # run it from source, after `npm ci`, `npm run icons` and `npm run ui`
 ```
 
-The icons are made from `shell/icon.svg` and are not in the repository, and neither are the Xcode and Android projects.
+The icons are made from `shell/icon.svg`, and an iPhone's from `client/icon-ios.svg`, which fills its square since the system rounds the corners.
+The pictures are not in the repository, and neither are the Xcode and Android projects.
 
 ### For an iPhone
 
@@ -176,6 +178,25 @@ The icons are made from `shell/icon.svg` and are not in the repository, and neit
 <address>` sends it to a Hangar, from which the devices that the profile names install it. Who signs is said from
 outside, and nothing of it is in this repository: `client/ios.mjs` has the names. `QUICKSILVER_MAC=<host>` does it on a
 Mac that ssh reaches.
+
+`QUICKSILVER_APP_SERVER=https://quicksilver.example.com` makes the app offer that server to whoever has none yet, in a build for any system.
+
+### TestFlight
+
+`mise run client-testflight -- --notes "What to test"` makes the same app for the App Store, sends it to App Store Connect, waits until Apple has
+looked it through, and says the build's number and state. It takes a profile for the App Store, and a key of App Store Connect's API that stays on
+the Mac: `client/ios.mjs` has the names. The app's record at App Store Connect is made there by hand, once.
+
+- People of the account who are in the group "Team" have each build at once.
+- Others come by the public link of the group in `client/testflight.json`, which has its name, how many people it takes, and what testers and Apple
+  read about the app. The link takes nobody in until Apple's review has passed a build.
+- `--review` hands a build to that review: with `client-testflight` the one it makes, and `mise run client-ios -- --review` the last one that is there.
+  The server in `QUICKSILVER_APP_SERVER` has to answer, since the reviewer opens it. `QUICKSILVER_REVIEW_SIGN_IN` tells them how to get in, unless anybody may
+  sign up. Whom Apple may call is written at App Store Connect, under TestFlight, Test Information.
+- A new version in `Cargo.toml` is reviewed anew, so keep it unless there is a reason.
+- `client/PrivacyInfo.xcprivacy` says what the app does with people's data and why it calls what Apple asks a reason for. Keep it true.
+- The app has encryption that is standard and not Apple's, for which Apple asks for no papers unless the App Store sells the app in France
+  (`client/Info.ios.plist`).
 
 ### For Android
 

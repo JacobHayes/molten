@@ -1,0 +1,5 @@
+{
+  "group": { "name": "Friends", "places": 10 },
+  "description": "Quicksilver lets a group of people build small shared apps by asking an agent for them. This app opens the forges you belong to, on every Quicksilver server you use.",
+  "review": "Quicksilver is an open source server (https://github.com/JacobHayes/quicksilver) where people build small web apps together by chatting with an agent. This app lists the forges (workspaces) that a person belongs to and shows each one in a web view. People choose which servers they use, and a server may run on their own network, which is why the app asks for the local network and allows web content over plain http there. The camera reads a sign-in code from another screen."
+}

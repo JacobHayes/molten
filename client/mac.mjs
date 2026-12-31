@@ -29,11 +29,17 @@ export function client() {
     copy(join(root, "shell/"), `${there}/shell/`);
     dir = `${there}/client`;
   }
-  mac(`cd ${quoted(dir)}; npm ci --silent; npm run icons --silent >/dev/null; npm run ui --silent`);
+  mac(`cd ${quoted(dir)}; npm ci --silent; npm run icons --silent >/dev/null; QUICKSILVER_APP_SERVER=${quoted(process.env.QUICKSILVER_APP_SERVER ?? "")} npm run ui --silent`);
   return dir;
 }
 
-/** The Xcode project of the app, which is made anew each time, so it is what the configuration says. */
+/**
+ * The Xcode project of the app, which is made anew each time, so it is what the configuration says. Its icon is `icon-ios.svg`, without the
+ * transparency that Tauri's pictures always have room for: Apple takes none, and `sips` drops it only by way of a JPEG.
+ */
 export const xcode = (dir, config) => `cd ${quoted(dir)}; rm -rf gen/apple
 npm run tauri --silent -- ios init --ci --config ${quoted(JSON.stringify(config))} >/dev/null
-cp icons/ios/*.png gen/apple/Assets.xcassets/AppIcon.appiconset/`;
+for icon in icons/iphone/ios/*.png; do
+  sips -s format jpeg -s formatOptions 100 "$icon" --out icons/iphone/flat.jpg >/dev/null
+  sips -s format png icons/iphone/flat.jpg --out "gen/apple/Assets.xcassets/AppIcon.appiconset/$(basename "$icon")" >/dev/null
+done`;

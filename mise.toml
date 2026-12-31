@@ -80,3 +80,7 @@ run = "node e2e/client.mjs"
 [tasks.client-ios]
 description = "The app for an iPhone, signed with what the environment names, into client/target/ios/, and with `-- --hangar URL` sent there to install it from: client/ios.mjs"
 run = "node client/ios.mjs"
+
+[tasks.client-testflight]
+description = "The app for an iPhone, signed for the App Store and sent to TestFlight, and with `-- --review` to Apple's review for people outside the account: client/ios.mjs"
+run = "node client/ios.mjs --testflight"

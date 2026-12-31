@@ -7,6 +7,7 @@ import { bar, card, forgeList, h, linkForm } from "../../shell/js/parts.js";
 
 if (window !== window.top) throw new Error("this page is not for a frame");
 const call = (name, input) => window.__TAURI_INTERNALS__.invoke(name, input);
+/* global OFFERED_SERVER -- the server for whoever has none yet, or null (`ui.mjs`) */
 const hostOf = (origin) => origin.replace(/^https:\/\//, "");
 const isMac = /Mac/.test(navigator.platform);
 const isTouch = matchMedia("(pointer: coarse)").matches;
@@ -146,9 +147,10 @@ function ways(where, typed) {
     button("On a server I already use", () => { if (now.servers.length === 1) return make(now.servers[0]); adding = "here"; draw(); }),
     button("On another server", () => { adding = "there"; draw(); document.querySelector('input[name="link"]').focus(); }), back);
   if (where === "here") return card("section", "On which server?", null, null, now.servers.map((server) => button(server.title, () => make(server))), back);
-  if (where === "there") return card("section", "Add a forge", "Give the address of its server, or an invite or sign-in link you were given.", null,
+  if (where === "there") return [isNew && OFFERED_SERVER && card("section", "New to Quicksilver?", `Start on ${hostOf(OFFERED_SERVER)}.`, null,
+    button("Open", () => add(OFFERED_SERVER), { class: "primary" })), card("section", "Add a forge", "Give the address of its server, or an invite or sign-in link you were given.", null,
     linkForm(isNew ? "Where is your forge?" : "Where is it?", "Add", add, { value: typed ?? "", placeholder: "quicksilver.example.com" }),
-    isTouch && canScan() && button("Scan a code", () => { wrong = null; readCode(); }), back);
+    isTouch && canScan() && button("Scan a code", () => { wrong = null; readCode(); }), back)];
   return button("Add a forge", change(() => { adding = "where"; }));
 }
 

@@ -58,6 +58,9 @@ const sysroot = (arch) => once(join(kept, "sysroot", `${arch}-${sha256(readFileS
   }
 });
 
+// The program itself. `mise exec` in the kernel's source would also fetch what only the kernel's own tests need.
+const bloodProgram = () => sh("mise", ["which", "blood", "--tool", `blood@${blood}`]).trim();
+
 const kernelSource = () => once(join(kept, "kernel", kernelCommit, "src"), (dir) => {
   sh("git", ["-C", dir, "init", "-q"]);
   sh("git", ["-C", dir, "fetch", "-q", "--depth", "1", kernelRepo, kernelCommit]);
@@ -80,7 +83,7 @@ const linuxKernel = (platform) => once(join(kept, "kernel", kernelCommit, `${pla
     const clang = `${sh("sh", ["-c", "command -v clang"]).trim()} --target=${triple} --sysroot='${system}' -B'${gcc}' -L'${gcc}'`;
     script("ld.lld", `exec "$(${clang} -print-prog-name="$(basename "$0")")" "$@" ${LINK}`);
     script("clang", `case "$*" in *-print-prog-name=ld.lld*) for one in "$@"; do case "$one" in -print-prog-name=*) name=\${one#*=}; ln -sf ld.lld "${work}/$name" 2>/dev/null; echo "${work}/$name"; exit ;; esac; done ;; esac\nexec ${clang} "$@"`);
-    for (const name of KERNEL_PROGRAMS) sh("mise", ["exec", `blood@${blood}`, "--", "blood", "build", PACKAGES[name], "--release", "--target", triple, "-o", join(dir, name)], { cwd: source, env: { ...process.env, BLOOD_CC: join(work, "clang") } });
+    for (const name of KERNEL_PROGRAMS) sh(bloodProgram(), ["build", PACKAGES[name], "--release", "--target", triple, "-o", join(dir, name)], { cwd: source, env: { ...process.env, BLOOD_CC: join(work, "clang") } });
     // What a system has to have is said in the release's notes, so nothing newer may have crept in.
     for (const name of KERNEL_PROGRAMS) if (/GLIBC_(ABI|2\.(29|[3-9]\d))/.test(readFileSync(join(dir, name), "latin1"))) throw new Error(`${name} for ${platform} needs a newer glibc than 2.28`);
     cpSync(join(source, "tools/wasm_runner.mjs"), join(dir, "wasm_runner.mjs"));
@@ -90,7 +93,7 @@ const linuxKernel = (platform) => once(join(kept, "kernel", kernelCommit, `${pla
 /** The kernel's programs for the Mac this is. */
 const macKernel = () => once(join(kept, "kernel", kernelCommit, "darwin-arm64"), async (dir) => {
   const source = await kernelSource();
-  for (const name of KERNEL_PROGRAMS) sh("mise", ["exec", `blood@${blood}`, "--", "blood", "build", PACKAGES[name], "--release", "-o", join(dir, name)], { cwd: source });
+  for (const name of KERNEL_PROGRAMS) sh(bloodProgram(), ["build", PACKAGES[name], "--release", "-o", join(dir, name)], { cwd: source });
   cpSync(join(source, "tools/wasm_runner.mjs"), join(dir, "wasm_runner.mjs"));
 });
 
@@ -104,7 +107,7 @@ const webhooks = () => {
     // Apple's own clang builds no WebAssembly.
     const brew = (name, program) => join(sh("brew", ["--prefix", name]).trim(), "bin", program);
     const tools = mac ? { BLOOD_CC: brew("llvm", "clang"), BLOOD_WASM_LD: brew("lld", "wasm-ld") } : {};
-    sh(join(kernel, "temper-blood"), ["build-modules", join(from, "webhooks.blood"), "--out", dir], { env: { ...process.env, ...tools, BLOOD_BIN: sh("mise", ["which", "blood", "--tool", `blood@${blood}`]).trim() } });
+    sh(join(kernel, "temper-blood"), ["build-modules", join(from, "webhooks.blood"), "--out", dir], { env: { ...process.env, ...tools, BLOOD_BIN: bloodProgram() } });
   });
 };
 

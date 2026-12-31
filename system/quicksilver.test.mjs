@@ -63,6 +63,33 @@ test("the setup code makes one person the owner, once", async () => {
   assert.notEqual((await move(ada, "Forge", "system", "found", { title: "All of it", name: "Ada" })).http, 200);
 });
 
+test("with places, somebody makes one forge of their own, and it is theirs alone", async () => {
+  const signUp = (token, forge) => move(token, "Install", "main", "sign_up", { forge, title: "Own", name: "Dee" });
+  const dee = person("p-dee");
+  const install = async () => (await read(system(), "Install", "main")).fields;
+  await refused(signUp(dee, "dees"), system(), "Install", "main");
+  await refused(move(dee, "Install", "main", "set_places", { places: 5 }), system(), "Install", "main");
+  await refused(move(stack.token({ subject: "p-ada", agent: "a1", agentKind: "helper" }), "Install", "main", "set_places", { places: 5 }), system(), "Install", "main");
+  assert.equal((await move(ada, "Install", "main", "set_places", { places: 2 })).http, 200);
+  assert.notEqual((await move(ada, "Forge", "dees", "found", { title: "Own", name: "Dee", who: "p-dee" })).http, 200, "only signing up makes it");
+  await refused(signUp(dee, "system"), system(), "Install", "main");
+
+  assert.equal((await signUp(dee, "dees")).http, 200);
+  let made;
+  for (let i = 0; i < 100 && made?.http !== 200; i++) { made = await read(dee, "Forge", "dees"); await new Promise((r) => setTimeout(r, 20)); }
+  assert.deepEqual(made.fields.members, { "p-dee": "admin" });
+  assert.notEqual((await read(dee, "Forge", "home")).http, 200, "she sees no other forge");
+  assert.notEqual((await read(bob, "Forge", "dees")).http, 200);
+  await refused(signUp(dee, "dees2"), system(), "Install", "main");
+  assert.equal((await install()).places, 1);
+
+  // An id that is taken makes no forge and changes none.
+  assert.equal((await signUp(person("p-eve"), "home")).http, 200);
+  await new Promise((r) => setTimeout(r, 300));
+  assert.deepEqual((await read(ada, "Forge", "home")).fields.members, { "p-ada": "admin" });
+  await refused(signUp(person("p-fay"), "fays"), system(), "Install", "main");
+});
+
 test("an invite lets one person in, with its role, and only an admin makes one", async () => {
   assert.equal((await read(bob, "Forge", "home")).http, 403, "a forge is closed to those outside it");
   const invite = code();

@@ -16,6 +16,17 @@ that is signed in stays so until "Sign out" there, or until it has not been back
 A login or a passkey is tied to a person only by that person adding it while they are signed in (or by
 `--owner` below). Quicksilver never takes two for one person because a name or an address is the same.
 
+## Signing up
+
+On a new server only owners make forges, and everybody else comes by an invite. An owner can let people sign up:
+**Settings → Signing up** says how many more may, and so does `quicksilver sign-up 20` on the machine. Somebody new who
+opens the server's address then makes one forge of their own, is its admin, and is asked to add a passkey. Each of them
+takes one place, and with none left only owners make forges again. Nobody who signed up loses anything by that.
+
+They see nothing of the other forges, and no model connection of anybody else's answers them: they connect their own.
+What they do share is the machine. There is no limit on how much one forge stores or how busy its apps are, so give out
+as many places as the machine has room for, and put a limit on requests in front of a server that the internet reaches.
+
 ## Owners, and somebody who is locked out
 
 A server has one owner or several, and all of them can do the same: make forges, say how people sign in, read all feedback, and
@@ -87,6 +98,7 @@ another. Tailscale's app for macOS from the App Store has none, so use `tailscal
 | Command | What it does |
 |---|---|
 | `quicksilver sign-in` | says what is on, and how each owner signs in |
+| `quicksilver sign-up [<number>]` | says or sets how many more people may sign up |
 | `quicksilver sign-in passkeys on\|off` | lets people use passkeys, or not |
 | `quicksilver sign-in tailscale on` | with `--proxy <address>` (an IPv4 address or a range, more than once if you like), `--direct` or both, and `--owner <login>` |
 | `quicksilver sign-in tailscale off` | trusts no proxy and asks Tailscale nothing. The logins that people added are kept |

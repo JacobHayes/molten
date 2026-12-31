@@ -48,6 +48,14 @@ export function owners({ h, attempt, state, me, render, getSys, linkTo, linkFiel
   }
 
   return {
+    /** How many more people may sign up. */
+    signUp() {
+      if (!state.mayFound || !state.install) return null;
+      return h("section", { "data-settings": "sign-up", "data-keep": "sign-up" }, h("h2", null, "Signing up"), h("div", { class: "manage-body" }, h("section", { class: "wide" },
+        h("label", null, "How many more people may sign up", h("input", { type: "number", min: 0, max: 10000, step: 1, value: state.install.places ?? 0,
+          onchange: (e) => attempt(() => getSys().move("Install", "main", "set_places", { places: Math.trunc(Number(e.target.value)) })) })),
+        h("p", { class: "hint" }, "Anybody who can reach this server may then make one forge of their own on it, until so many have. They see nothing of the other forges, and connect a model of their own. With 0 only owners make forges."))));
+    },
     /** Whether any app here may be open to people who are not signed in. */
     open() {
       if (!state.mayFound || !state.install) return null;

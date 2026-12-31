@@ -74,7 +74,7 @@ const { base, part, then, run } = cases();
 
 try {
   // What later cases have from earlier ones.
-  let ada, device, adaIs, phone, other, desk, fresh, forger, bo, boIs, later, lost, second, gone;
+  let ada, device, adaIs, phone, other, desk, fresh, forger, bo, boIs, later, lost, second, signer, gone;
 
   // ---- A passkey
   base("the owner adds a passkey, signs out, and is herself again with it", async () => {
@@ -251,6 +251,33 @@ try {
     await people(later).waitFor({ state: "detached" });
   });
 
+  then("the owner lets one person sign up, who makes a forge, adds a passkey and comes back with it", async () => {
+    // Before there are places, somebody new is offered no forge.
+    signer = await person();
+    await withKeys(signer);
+    await signer.goto(`${straight}${ui}`);
+    await noForge(signer, "new");
+    assert.equal(await signer.getByRole("button", { name: "Make it" }).count(), 0);
+    const places = desk.locator('[data-settings="sign-up"] input');
+    await places.fill("1");
+    await Promise.all([desk.waitForResponse((answer) => answer.url().endsWith("App.set_places") && answer.ok()), places.blur()]);
+    await signer.reload();
+    await signer.getByLabel("Your name").fill("Cy");
+    await signer.getByLabel("What to call your forge").fill("Cy's place");
+    await shot(signer, "sign-up");
+    await signer.getByRole("button", { name: "Make it" }).click();
+    await signer.getByRole("button", { name: "Add a passkey" }).click();
+    await home(signer);
+    const is = await subject(signer);
+    await shot(signer, "signed-up");
+    await signOut(signer);
+    await noForge(signer, "new");
+    await signer.locator('[data-sign-in="passkey"]').click();
+    await home(signer);
+    assert.equal(await subject(signer), is);
+    await desk.waitForFunction(() => document.querySelector('[data-settings="sign-up"] input').value === "0");
+  });
+
   // ---- Taking away, and turning off
   then("a way in that was taken away is gone, the last one stays, and what the owner turns off nobody is offered", async () => {
     await way(desk, "passkey").getByRole("button").click();
@@ -271,7 +298,7 @@ try {
 
   await run();
 
-  assert.deepEqual([ada, phone, other, desk, fresh, forger, bo, later, lost, second, gone].filter(Boolean).flatMap((page) => page.failures.map(String)), []);
+  assert.deepEqual([ada, phone, other, desk, fresh, forger, bo, later, lost, second, signer, gone].filter(Boolean).flatMap((page) => page.failures.map(String)), []);
   console.log("\nAll of it works.");
 } catch (error) {
   console.error(`what was on the screens: ${await quicksilver.record(process.env.QUICKSILVER_E2E_SHOTS ?? quicksilver.data, error)}`);

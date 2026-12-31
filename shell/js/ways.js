@@ -90,7 +90,13 @@ export function waysIn({ h, form, attempt, state, me, render, session, getSys, r
     return `Signed in as ${name} ${via.provider === "tailscale" ? `through Tailscale (${via.title})` : `with the passkey “${via.title}”`}.`;
   }
 
+  const passkeyForm = (done) => form(({ title }) => makePasskey(title.trim()).then(done), h("div", { class: "row" },
+    h("label", { class: "grow" }, "What to call this device", h("input", { name: "title", required: true, maxlength: 60, value: thisDevice() })), h("button", { "data-add": "passkey" }, "Add a passkey")));
+
   return {
+    passkeyForm,
+    /** Whether this person could add a passkey here, as far as the gateway has said. */
+    canAdd() { wanted(); return !!offers?.passkeys && canPasskey(); },
     /** Follow this person's ways in. */
     follow() {
       getSys().watch("WayIn", (rows) => {
@@ -139,7 +145,7 @@ export function waysIn({ h, form, attempt, state, me, render, session, getSys, r
           you?.linked === "nobody" && h("button", { type: "button", "data-add": "tailscale", onclick: (e) => attempt(async () => { await session.tailscale({ add: true }); await look(); }, e.target) }, `Add Tailscale: ${called(you)}`),
           you?.linked === "other" && h("p", { class: "quiet" }, `Tailscale says you are ${called(you)}, and that login signs somebody else in here.`),
           offers?.passkeys && (canPasskey()
-            ? form(({ title }) => makePasskey(title.trim()), h("div", { class: "row" }, h("label", { class: "grow" }, "What to call this device", h("input", { name: "title", required: true, maxlength: 60, value: thisDevice() })), h("button", { "data-add": "passkey" }, "Add a passkey")))
+            ? passkeyForm()
             : h("p", { class: "quiet" }, window.quicksilverApp ? "Passkeys are added in a browser, and not in this app." : "A passkey needs an https address with a name. This one has none.")))));
     },
 

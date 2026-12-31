@@ -53,6 +53,7 @@ const HELP = () => [
   line("", "`sign-in tailscale on|off` to change it. --proxy <address> trusts what a proxy says of"),
   line("", "somebody, --direct asks Tailscale itself, --owner <login> says whose this server is,"),
   line("", "or makes whoever signs in with that login an owner of it too"),
+  line("sign-up [<number>]", "how many more people may sign up, each with one forge of their own. 0 closes it"),
   line("logs [name]", "what the processes said. -f follows, -n <lines> says how many"),
   line("backup <folder>", "copy the records and keys into a new folder, while Quicksilver runs or not"),
   line("rehearse", "start this code on a copy of the records, on spare ports, and say what is refused."),
@@ -72,7 +73,7 @@ const HELP = () => [
   line("--data <folder>", "where its records are (or QUICKSILVER_DATA)"),
   line("--port <port>", "its first port (or QUICKSILVER_PORT)"),
   line("--json", "for status, doctor, rehearse, outbound and version: the same as JSON"),
-  line("--yes", "for owner-link, sign-in, token, outbound, backup and rehearse --keep: do it to the one that was found, without asking"),
+  line("--yes", "for owner-link, sign-in, sign-up, token, outbound, backup and rehearse --keep: do it to the one that was found, without asking"),
   "", "What `quicksilver serve` reads from the environment:",
   line("QUICKSILVER_URL", "the address people open, which every link starts with"),
   line("QUICKSILVER_LISTEN", "the address to listen on: 127.0.0.1, or 0.0.0.0 for other machines to reach it"),
@@ -151,6 +152,18 @@ const COMMANDS = {
   async "sign-in"(options, words) {
     const { signIn } = await import("./sign-in.mjs");
     await signIn(words, options, { find: (what) => agreed(options, what), say });
+  },
+
+  async "sign-up"(options, [places]) {
+    if (places !== undefined && !/^\d{1,5}$/.test(places)) throw new Trouble("say how many more people may sign up: `quicksilver sign-up 20`, or 0 for nobody");
+    const install = await agreed(options, places === undefined ? null : Number(places) ? `lets ${places} more people sign up` : "lets nobody sign up any more");
+    const own = await ownership(install);
+    if (places !== undefined) {
+      const said = await call(install.at.node, own.system, "POST", `${OWN_AT_NODE}/Install('main')/App.set_places`, { places: Number(places) });
+      if (said.status !== 200) throw new Trouble(`nothing was changed: ${said.body?.why ?? said.status}`);
+    }
+    const left = places === undefined ? own.places ?? 0 : Number(places);
+    say(left ? `${left} more ${left === 1 ? "person" : "people"} may sign up at ${install.url}` : "Nobody may sign up. Owners make forges, and people come by an invite.");
   },
 
   async logs(options, [name]) {

@@ -11,6 +11,7 @@ quicksilver status       # what runs, where, from which version and kernel, who 
 quicksilver doctor       # look for what is wrong, and what to do about it
 quicksilver owner-link   # a link that signs one browser in as an owner, once and within ten minutes; the others stay signed in
 quicksilver sign-in      # how people sign in besides with a link: passkeys, and Tailscale (docs/signing-in.md)
+quicksilver sign-up <n>  # let so many more people sign up, each with a forge of their own (docs/signing-in.md)
 quicksilver logs [name]  # what the processes said, from files or the journal; -f follows
 quicksilver backup <dir> # a copy of the records and keys that belongs together, taken while Quicksilver runs
 quicksilver rehearse     # start this version on a copy of the records and say what the node or the steward refuses

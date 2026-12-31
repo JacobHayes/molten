@@ -41,6 +41,10 @@ const state = {
   forges: [],
   /** Whether this person is an owner of the server, who makes forges on it. */
   mayFound: false,
+  /** Whether this person may sign up: make one forge of their own on a server that lets people. */
+  maySignUp: false,
+  /** They just did, and have yet to say how they come back. */
+  signedUp: false,
   /** What this person reads of every forge there is: for an owner of the server, the others' titles and people too. */
   everyForge: [],
   /** The server's own record: who owns it and how people sign in, for its owners. */
@@ -259,6 +263,7 @@ function newScreen() {
       h("label", null, "Its name", h("input", { name: "title", required: true, maxlength: 60, placeholder: "Trip to Lisbon" })),
       h("label", null, "Your name there", h("input", { name: "name", required: true, maxlength: 40, autocomplete: "name", value: now?.fields.names[me()] ?? "" })),
       h("button", { class: "primary" }, "Make it"))
+      : state.maySignUp ? signUpForm(now?.fields.names[me()])
       : h("p", null, "Only an owner of this server makes forges on it. Ask one for it, or ask for an invite to a forge there is."),
     pasteLink("Or paste an invite you were given"),
     now && h("a", { class: "button plain", href: at(now) }, `Back to ${now.fields.title}`));
@@ -280,6 +285,23 @@ const nameField = () => h("label", null, "Your name", h("input", { name: "name",
 async function found(title, name) {
   const forge = await sys.move("Forge", sys.newId().slice(0, 12), "found", { title, name });
   go(`#/f/${forge.id}`);
+}
+
+/** Make the one forge that somebody who is no owner may have here. */
+const signUpForm = (name = "") => form(async (said) => {
+  const id = sys.newId().slice(0, 12);
+  await sys.move("Install", "main", "sign_up", { forge: id, title: said.title, name: said.name });
+  state.signedUp = true;
+  go(`#/f/${id}`);
+}, h("label", null, "Your name", h("input", { name: "name", required: true, maxlength: 40, autocomplete: "name", autofocus: true, value: name })),
+h("label", null, "What to call your forge", h("input", { name: "title", required: true, maxlength: 60, value: "Home" })),
+h("button", { class: "primary" }, "Make it"));
+
+/** Nothing but this browser knows somebody who just signed up, so they are asked for a passkey before anything else. */
+function signedUpScreen() {
+  const done = () => { state.signedUp = false; render(); };
+  return single("Add a passkey", "There is no password. A passkey signs you in again when this browser forgets you, and on your other devices. Without one, clearing this browser's data loses your forge.",
+    ways.passkeyForm(done), h("button", { type: "button", class: "plain", onclick: done }, "Later, in Settings"));
 }
 
 function claimScreen(r) {
@@ -423,6 +445,8 @@ function nowhereScreen() {
       : ["This browser is new here", "Quicksilver does not know who you are on it yet. There is no password."];
   const screen = state.mayFound
     ? single(why === "new" ? "Make a forge" : title, why === "new" ? "A forge holds apps and the people who use them." : `${lead} Or make a forge of your own: it holds apps and the people who use them.`, form(({ name, title: called }) => found(called, name), nameField(), h("label", null, "Its name", h("input", { name: "title", required: true, maxlength: 60, value: "Home" })), h("button", { class: "primary" }, "Make it")))
+    : state.maySignUp ? single(why === "new" ? "Sign up" : title, why === "new" ? "Make a forge of your own on this server. A forge holds apps and the people who use them." : `${lead} Or make a forge of your own on this server.`, signUpForm(),
+      why === "new" && [h("h3", null, "Or sign in"), waysIn()])
     : single(title, lead, why === "new" && waysIn());
   screen[1].dataset.nowhere = why;
   return screen;
@@ -1306,6 +1330,7 @@ function settingsScreen(forge) {
       h("section", null, h("h2", null, "Agents from outside"), h("div", { class: "manage-body" }, connect(forge))),
       reachOf(forge),
       ways.server(),
+      owning.signUp(),
       owning.open(),
       owning.section()),
     chatSlot(forge),
@@ -2032,6 +2057,7 @@ function render() {
   if (r.screen === "app-in") return entitle("The app"), wear(lookOf(null)), show(null, appInScreen(r));
   if (r.screen === "new") return entitle("Add a forge"), wear(lookOf(null)), show(null, newScreen());
   if (!forge) return entitle(), wear(lookOf(null)), show(null, nowhereScreen());
+  if (state.signedUp && ways.canAdd()) return entitle("Add a passkey"), wear(lookOf(forge)), show(null, signedUpScreen());
   strayed(r);
   localStorage.setItem("quicksilver.forge", forge.id);
   noteForge(forge);
@@ -2153,8 +2179,12 @@ async function boot() {
   sys = QuicksilverBridge.create(host.serve({ app: SYSTEM, hello: async () => ({ app: SYSTEM, viewer: { id: me() } }) }));
   // Whether this person owns the server, which is what lets them make forges. It is asked again when their
   // forges change, since claiming the server is what makes the first one.
-  const askOwner = () => sys.can([{ record: "Forge", move: "found", input: { title: "x", name: "x" } }]).then(([found_]) => {
-    if (state.mayFound === found_.allowed) return;
+  const askOwner = () => sys.can([
+    { record: "Forge", move: "found", input: { title: "x", name: "x" } },
+    { record: "Install", id: "main", move: "sign_up", input: { forge: "x", title: "x", name: "x" } },
+  ]).then(([found_, signUp]) => {
+    if (state.mayFound === found_.allowed && state.maySignUp === signUp.allowed) return;
+    state.maySignUp = signUp.allowed;
     state.mayFound = found_.allowed;
     // An owner reads more of Quicksilver's own records than was read for them before they were one.
     host.refresh("");

@@ -10,13 +10,16 @@
 @temper.role(name: "owner", held_by: "Install/main.owners")
 @temper.statement("permit role(system) on automaton propose")
 @temper.statement("permit role(system) on automaton deploy")
-@temper.statement("permit role(system) on Install moves [prepare, claim_for, add_owner, set_sign_in]")
+@temper.statement("permit role(system) on Install moves [prepare, claim_for, add_owner, set_sign_in, set_places]")
 @temper.statement("permit role(system) on Install read *")
 @temper.statement("permit person on Install moves [claim]")
+@temper.statement("permit person on Install moves [sign_up] when may_sign_up")
+@temper.statement("forbid agent on Install moves [sign_up]")
+@temper.statement("permit itself on Forge moves [found]")
 @temper.statement("permit person on Install read [status, public_apps]")
-@temper.statement("permit role(owner) on Install moves [add_owner, remove_owner, set_sign_in, set_public]")
-@temper.statement("permit role(owner) on Install read [status, owners, passkeys, proxies, direct, public_apps]")
-@temper.statement("forbid agent on Install moves [add_owner, remove_owner, set_sign_in, set_public]")
+@temper.statement("permit role(owner) on Install moves [add_owner, remove_owner, set_sign_in, set_public, set_places]")
+@temper.statement("permit role(owner) on Install read [status, owners, passkeys, proxies, direct, public_apps, places]")
+@temper.statement("forbid agent on Install moves [add_owner, remove_owner, set_sign_in, set_public, set_places]")
 @temper.statement("permit role(owner) on Forge moves [found]")
 @temper.statement("permit person on Forge moves [join]")
 @temper.statement("permit person on Forge moves [rename, leave, look] when is_member")
@@ -138,6 +141,13 @@ pub struct Install {
     // each forge says which of its apps are (`Forge.public_apps`).
     @temper.initial(false)
     pub public_apps: bool,
+    // How many more people may sign up here, each with one forge of their own (docs/signing-in.md). With 0 only owners
+    // make forges.
+    @temper.initial(0)
+    pub places: i64,
+    // Who did.
+    @temper.initial([])
+    pub founders: Set<User>,
 }
 
 @derive(temper.Transitions)
@@ -147,7 +157,7 @@ impl Install {
         if len(setup_code) < 16 {
             fail "A setup code has 16 characters or more."
         }
-        Install { status: InstallStatus.Unclaimed, setup_code: setup_code, owners: Set(), passkeys: true, proxies: Set(), direct: false, public_apps: false }
+        Install { status: InstallStatus.Unclaimed, setup_code: setup_code, owners: Set(), passkeys: true, proxies: Set(), direct: false, public_apps: false, places: 0, founders: Set() }
     }
 
     @temper.action
@@ -213,6 +223,40 @@ impl Install {
     @temper.action
     pub fn set_public(mut self, on: bool) {
         self.public_apps = on
+    }
+
+    // Let this many more people sign up. 0 lets nobody, and changes nothing for those who did.
+    @temper.action
+    pub fn set_places(mut self, places: i64) {
+        if places < 0 || places > 10000 {
+            fail "Say how many more people may sign up: 0 to 10,000."
+        }
+        self.places = places
+    }
+
+    @temper.predicate
+    pub fn may_sign_up(self, ctx: temper.Context) -> bool {
+        match ctx.acting_for() {
+            Some(u) => self.places > 0 && !self.founders.contains(u),
+            None => false,
+        }
+    }
+
+    // Somebody makes a forge of their own, once. It is made here and not by them, so that the places are counted.
+    @temper.action
+    pub fn sign_up(mut self, forge: temper.Id<Forge>, title: String, name: String, ctx: temper.Context) {
+        if as_text(forge) == "system" || len(as_text(forge)) > 64 {
+            fail "A forge's id is the name of its tenant at the node, and this one cannot be."
+        }
+        if title == "" || len(title) > 60 {
+            fail "A forge has a title of up to 60 characters."
+        }
+        if name == "" || len(name) > 40 {
+            fail "A name has 1 to 40 characters."
+        }
+        self.places = self.places - 1
+        self.founders = self.founders.add(ctx.user())
+        temper.send(Forge, forge, "found", { title: title, name: name, who: Some(ctx.user()) })
     }
 
     @temper.invariant("The setup code of a server that was claimed is gone.")
@@ -385,7 +429,12 @@ impl Forge {
     }
 
     @temper.action
-    pub fn found(title: String, name: String, ctx: temper.Context) -> Forge {
+    pub fn found(title: String, name: String, who: Option<User>, ctx: temper.Context) -> Forge {
+        // Whom it is for is only said by the server's own record, for somebody who signed up (`Install.sign_up`).
+        if who != None && (!ctx.by_message() || as_text(ctx.sender()) != "main") {
+            fail "A forge is made for somebody else only when they sign up."
+        }
+        let founder = who ?? ctx.user()
         if as_text(ctx.own_id()) == "system" || len(as_text(ctx.own_id())) > 64 {
             fail "A forge's id is the name of its tenant at the node, and this one cannot be."
         }
@@ -398,8 +447,8 @@ impl Forge {
         Forge {
             status: ForgeStatus.Open,
             title: title,
-            members: Map(ctx.user() -> Role.admin),
-            names: Map(ctx.user() -> name),
+            members: Map(founder -> Role.admin),
+            names: Map(founder -> name),
             invites: Map(),
             apps: Set(),
             away: Set(),

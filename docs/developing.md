@@ -20,6 +20,7 @@ mise run dev     # `molten setup` and `molten serve`
 mise run affected # the checks that cover what changed since main@origin
 mise run test    # what each part does and refuses, against a real node
 mise run e2e     # everything in headless browsers, with a stand-in for the model; pictures of a failure land in .molten/e2e
+mise run gate    # `test` and `e2e` in one, once, before a push to main
 mise run film    # the highlights clip of the README, into .molten/film
 mise run binary  # the `molten` binary for this machine, .molten/bin/molten
 mise run release # what a release has for the systems this machine builds for, into .molten/release/
@@ -31,9 +32,12 @@ mise run release # what a release has for the systems this machine builds for, i
   these words in their name and what they stand on. It works for a `*.test.mjs` too. A server starts in under two
   seconds, so each run has its own.
 - **What the change can affect, once, before you hand it over**: `mise run affected`.
-- **Never everything, on your machine.** GitHub Actions runs it all on every push to main, and is the gate. Whoever
-  lands a change does not run again what it runs.
-- **One review, and never more than two.** The reviewer mends small faults instead of sending them back.
+- **Everything, once, before it lands**: whoever lands the change runs `mise run gate` on the final commits, right before
+  the push. Nobody else does. It is `mise run test` and `mise run e2e` in one and takes two to three minutes. A pass is noted in
+  `~/.cache/molten-dev/gate` with the commit and the time, so on the same files, in any checkout, the next run says
+  "already passed" and ends. After the push GitHub Actions runs it all once more on main.
+- **Two rounds of review at most, ever.** Whether the reviewer mends faults or sends them back is being measured. Until
+  then the reviewer sends findings back to the builder once, and mends only trivial ones itself.
 - **Every check has a time.** `scripts/checks.json` names each file, the seconds it may take (half as much again on
   GitHub) and what it covers. One that takes longer is stopped and has failed. Times only go down: to raise one, say
   why under `raised` in the same change. A new check has to earn its seconds, so first look for one that proves the

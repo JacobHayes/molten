@@ -46,6 +46,11 @@ description = "The tests and end-to-end scripts that cover what changed since ma
 depends = ["setup"]
 run = "node scripts/check.mjs --affected"
 
+[tasks.gate]
+description = "`test` and `e2e` in one, for whoever lands a change. Says `already passed` at once if it did on the same files"
+depends = ["setup"]
+run = "node scripts/check.mjs gate"
+
 [tasks.film]
 description = "The highlights clip of the README, filmed with a real agent, into .molten/film/. Takes an agent program that is signed in, which MOLTEN_FILM_PROGRAM names, and about ten minutes"
 depends = ["setup"]

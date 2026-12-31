@@ -1,7 +1,8 @@
 // Runs the checks: the tests of each part (`*.test.mjs`) and the end-to-end scripts, three files at a time at most, each on
 // ports of its own and each held to its time. `scripts/checks.json` has the times, and what each script covers.
 //
-//   node scripts/check.mjs                      all of them, which is for CI
+//   node scripts/check.mjs gate                 all of them, once for the same code: a pass is noted for every checkout,
+//                                               and the next run of the same files says so and ends
 //   node scripts/check.mjs test | e2e           one kind
 //   node scripts/check.mjs e2e/search.mjs …     these files. One alone says what it does as it goes
 //   node scripts/check.mjs apps/files/e2e.mjs --only "zip"
@@ -14,12 +15,13 @@
 // A file that takes longer than its `seconds` is stopped and has failed, and so has a run longer than `run`, with half
 // as much again on GitHub. Times go down: whoever raises one says why under `raised`, in the same change.
 import { execFileSync, spawn } from "node:child_process";
-import { closeSync, mkdirSync, openSync, readFileSync, rmSync, writeSync } from "node:fs";
+import { closeSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync, writeSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir, userInfo } from "node:os";
 import { join, matchesGlob, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { globSync } from "node:fs";
+import { SHARED, json } from "../cli/install.mjs";
 
 const root = resolve(fileURLToPath(import.meta.url), "../..");
 const AT_ONCE = 3; // the machines this runs on have other work
@@ -51,6 +53,30 @@ function changed(since) {
   try { return execFileSync("jj", ["-R", root, "diff", "--from", `fork_point(@ | ${since})`, "--name-only"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).split("\n").filter(Boolean); } catch { /* a plain clone */ }
   const at = since.replace(/^(.*)@(.*)$/, "$2/$1");
   return [...new Set([...git("diff", "--name-only", git("merge-base", "HEAD", at).trim()).split("\n"), ...git("ls-files", "--others", "--exclude-standard").split("\n")])].filter(Boolean);
+}
+
+/** The files as they are now: the git tree they make, and the commit that has them. Null in a plain clone with changes. */
+function codeNow() {
+  const jj = (...args) => execFileSync("jj", ["-R", root, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+  try {
+    const commit = jj("log", "--no-graph", "-r", "@", "-T", "commit_id"); // jj commits the working copy first
+    return { commit, tree: execFileSync("git", ["--git-dir", jj("git", "root"), "rev-parse", `${commit}^{tree}`], { encoding: "utf8" }).trim() };
+  } catch { /* a plain clone */ }
+  return git("status", "--porcelain") ? null : { commit: git("rev-parse", "HEAD").trim(), tree: git("rev-parse", "HEAD^{tree}").trim() };
+}
+
+/** Run everything, unless it passed on these very files before, in whichever checkout. */
+async function gate() {
+  const code = codeNow();
+  const stamp = code && join(SHARED, "gate", `${code.tree}.json`);
+  const before = stamp && json(stamp);
+  if (before?.result === "passed") { console.log(`already passed, on ${before.commit} at ${before.at}`); return 0; }
+  const failed = await main([]);
+  // Files that changed while it ran were not all checked.
+  if (!stamp || codeNow()?.tree !== code.tree) { console.log("not noted: the files changed, or are not committed"); return failed; }
+  mkdirSync(join(SHARED, "gate"), { recursive: true });
+  writeFileSync(stamp, JSON.stringify({ ...code, result: failed ? "failed" : "passed", at: new Date().toISOString() }));
+  return failed;
 }
 
 // Ports. Several checkouts run checks on one machine, so a file takes five ports in a row that nobody has, and says so
@@ -104,6 +130,7 @@ async function runOne(file, seconds, { only, loud }) {
 async function main(args) {
   const all = JSON.parse(readFileSync(join(root, "scripts/checks.json"), "utf8"));
   const { files } = all;
+  if (args[0] === "gate") return gate();
   const time = (seconds) => Math.round(seconds * SLACK);
   if (args[0] === "budgets") {
     let was;

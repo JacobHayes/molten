@@ -27,7 +27,8 @@ So the shell keeps only what a page could not be trusted with, and what has to b
     record's texts. The node finds them by what the viewer may read, field by field, and in no other forge. The shell
     names the forge's apps that have a page, so one that was put away is not searched.
   - Each app is asked by itself, four at a time and the open one first, so a big app holds up no other. The answers of
-    the first 40 ms are shown together: the open app, then those with the words in a title, then the last changed. An app
+    the first 40 ms are shown together: the open app, then those with the words in a title, then the last changed. The
+    open app is waited for up to 300 ms, so that its records come first also when another answers sooner. An app
     that answers later goes below, and what is there does not move. The last line says which apps are still looking, or
     could not be searched. The next key drops what is still being asked. An app has five records, and more on asking.
   - `e2e/search-speed.mjs` measures how long a search takes, by how many records there are and how long they are.

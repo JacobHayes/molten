@@ -158,6 +158,21 @@ try {
     assert.equal(await list(ada).locator('[data-more="chores"]').count(), 0);
   });
 
+  /** Hold back what the apps that `held` says answer to a search, or fail it. Answers with what lets them go. */
+  const holding = async (page, held, how = "continue") => {
+    let release;
+    const free = new Promise((done) => { release = done; });
+    const asked = [];
+    const slow = async (route) => {
+      const query = new URL(route.request().url()).searchParams;
+      if (held && !held(query.get("apps"))) return route.continue();
+      asked.push(query);
+      if (how === "continue") await free;
+      await route[how]().catch(() => {});
+    };
+    await page.route(/\/search\?/, slow);
+    return { asked, release: () => { release(); return page.unroute(/\/search\?/, slow); } };
+  };
   part("the arrows and Enter open a record in its app", async () => {
     await finds(ada, "budg harb");
     assert.deepEqual(await idsIn(found(ada)), ["trip"], "each word is the start of one in the record");
@@ -167,9 +182,15 @@ try {
     await ada.keyboard.press("Enter");
     await ada.waitForURL((url) => url.hash === `#/f/${forge}/notes?at=trip`);
     await stage(ada).getByText("The budget for the harbour is small.").first().waitFor();
-    // From an app's own page the same keys open the list, with that app's records first.
+    // From an app's own page the same keys open the list, with that app's records first. The other apps answer after it here:
+    // one that takes longer than the list waits for goes below what is there already.
+    const others = await holding(ada, (app) => app !== "notes");
     await stage(ada).locator("body").press("Control+k");
-    await finds(ada, "harbour");
+    await list(ada).waitFor();
+    await box(ada).fill("harbour");
+    await found(ada, "notes").first().waitFor();
+    await others.release();
+    await list(ada).locator('ul[aria-busy="false"]').waitFor();
     assert.equal((await found(ada).first().getAttribute("data-found")).split("/")[0], "notes");
     // The theme of that name is a place to go to, and places are before records.
     await ada.keyboard.press("ArrowDown");
@@ -180,21 +201,6 @@ try {
   });
 
   // ---- What the shell knows by itself is there at once, and each app's records come when that app has answered
-  /** Hold back what these apps answer to a search, or fail it. Answers with what lets them go. */
-  const holding = async (page, held, how = "continue") => {
-    let release;
-    const free = new Promise((done) => { release = done; });
-    const asked = [];
-    const slow = async (route) => {
-      const query = new URL(route.request().url()).searchParams;
-      if (held && !held.includes(query.get("apps"))) return route.continue();
-      asked.push(query);
-      if (how === "continue") await free;
-      await route[how]().catch(() => {});
-    };
-    await page.route(/\/search\?/, slow);
-    return { asked, release: () => { release(); return page.unroute(/\/search\?/, slow); } };
-  };
   then("places, things to do and types of record are there at once, and a slow app moves nothing when it answers", async () => {
     const lines = () => list(ada).locator("[role=option]").evaluateAll((all) => all.map((li) => li.dataset.found ?? li.dataset.type ?? li.dataset.place ?? li.dataset.does ?? li.dataset.themePlace));
     const none = await holding(ada, null);
@@ -221,7 +227,7 @@ try {
     await ada.locator(".menu .qr").waitFor();
     await ada.keyboard.press("Escape");
 
-    const slow = await holding(ada, ["tasks", "polls"]);
+    const slow = await holding(ada, (app) => ["tasks", "polls"].includes(app));
     await ada.keyboard.press("Control+k");
     await box(ada).fill("harbour");
     await found(ada, "notes").first().waitFor();
@@ -246,7 +252,7 @@ try {
 
   part("words typed since are the ones looked for, and an app that fails is said to", async () => {
     // Other words while an app is still looking: nobody waits for the first ones, and their records are not shown.
-    const stuck = await holding(ada, ["tasks"]);
+    const stuck = await holding(ada, (app) => app === "tasks");
     const dropped = ada.waitForEvent("requestfailed", (request) => request.url().includes("q=berth"));
     await box(ada).fill("berth");
     await until("the slow app being asked", async () => stuck.asked.length > 0);
@@ -256,7 +262,7 @@ try {
     await stuck.release();
     await list(ada).locator('ul[aria-busy="false"]').waitFor();
     assert.deepEqual(await idsIn(found(ada)), ["trip"]);
-    const broken = await holding(ada, ["tasks"], "abort");
+    const broken = await holding(ada, (app) => app === "tasks", "abort");
     await finds(ada, "harbour");
     assert.equal(await found(ada, "tasks").count(), 0);
     assert.ok((await found(ada, "notes").count()) > 0, "an app that cannot be searched takes nothing from the others");

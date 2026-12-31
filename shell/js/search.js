@@ -14,6 +14,8 @@ export const startsIn = (text, word) => text.toLowerCase().split(/[^\p{L}\p{N}]+
 const AT_ONCE = 4;
 /** How long the answers are waited for before the first of them are shown, so that the best of the quick ones is on top. */
 const SETTLE_MS = 40;
+/** And how long at most for the app that is open, whose records go on top. */
+const OPEN_MS = 300;
 
 /** Which of two apps' hits go first: those of the app that is open, then those with the words in a title, then the last changed. */
 const better = (first) => (a, b) => Number(b.app === first) - Number(a.app === first) || Number(b.hits[0].in_title) - Number(a.hits[0].in_title) || b.hits[0].updated - a.hits[0].updated;
@@ -57,7 +59,12 @@ export class Finder {
       if (this.left.size === 0 || (this.settled && came.length > 0)) show();
       this.#changed();
     };
-    this.#settling = setTimeout(() => { this.settled = true; news(); }, SETTLE_MS);
+    const began = Date.now();
+    const settle = () => {
+      if (this.left.has(first) && Date.now() - began < OPEN_MS) this.#settling = setTimeout(settle, 10);
+      else { this.settled = true; news(); }
+    };
+    this.#settling = setTimeout(settle, SETTLE_MS);
     if (apps.length === 0) return news();
     const waiting = [...apps].sort((a, b) => Number(b === first) - Number(a === first));
     await Promise.all(Array.from({ length: AT_ONCE }, async () => {

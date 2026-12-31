@@ -75,7 +75,8 @@ jobs:
           mkdir -p ".molten/release/v$VERSION"
           find built -name 'molten-*.gz' -exec mv {} ".molten/release/v$VERSION/" ';'
           rm -r built
-          mise run release -- --version "$VERSION" ${{ github.ref_type == 'tag' && '--publish' || '--together' }}
+          npm ci --silent # and no kernel, which `mise run release` would build
+          node release/release.mjs --version "$VERSION" ${{ github.ref_type == 'tag' && '--publish' || '--together' }}
           cat ".molten/release/v$VERSION.md" >> "$GITHUB_STEP_SUMMARY"
       - if: github.ref_type != 'tag'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

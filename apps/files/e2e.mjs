@@ -835,9 +835,10 @@ try {
     await stage(dee).locator("#ask-also").check();
     await stage(dee).locator("#ask-ok").click();
     await stage(cy).locator("#trash-link").click();
-    assert.equal(await row(cy, "tools.txt").getAttribute("data-back"), "top", "a participant's file comes back to the top");
+    // The word of the file may come a moment before the word of its folder.
+    await until("a participant's file comes back to the top", async () => (await row(cy, "tools.txt").getAttribute("data-back")) === "top");
     await stage(dee).locator("#trash-link").click();
-    assert.equal(await row(dee, "tools.txt").getAttribute("data-back"), "folder", "an editor's bringing it back brings the folder");
+    await until("an editor's bringing it back brings the folder", async () => (await row(dee, "tools.txt").getAttribute("data-back")) === "folder");
     await menu(cy, row(cy, "tools.txt"));
     await pick(cy, "Bring back");
     await stage(cy).locator("#crumbs button", { hasText: "Files" }).click();

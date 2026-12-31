@@ -10,7 +10,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { atForge, atGateway } from "../system/address.mjs";
 import { cases } from "./cases.mjs";
-import { forgeIn, inView, invite, open, outsideAgent, start } from "./lib.mjs";
+import { forgeIn, installs, inView, invite, open, outsideAgent, start } from "./lib.mjs";
 
 const port = Number(process.env.MOLTEN_E2E_PORT ?? 18050);
 const shots = process.env.MOLTEN_SHOTS;
@@ -104,8 +104,7 @@ try {
     forge = forgeIn(ada);
     await open(ada, "manage", "apps");
     const apps = ["chores", "files", "machines", "notes", "notify", "palette", "polls", "tasks", "triage"];
-    for (const app of apps) await ada.locator(`[data-template="${app}"]`).getByRole("button", { name: /^Install / }).click();
-    for (const app of apps) await ada.locator(`[data-template="${app}"][data-state="installed"]`).waitFor();
+    await installs(ada, apps);
     await up.deploy({ forge, source: DIARY, main: DIARY_PAGE });
     await open(ada);
     await ada.locator('[data-app="diary"]').waitFor();

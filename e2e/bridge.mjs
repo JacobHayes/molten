@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { BUILT_IN } from "../shell/js/theme.js";
 import { atGateway, atNode, OWN_AT_NODE } from "../system/address.mjs";
 import { cases } from "./cases.mjs";
-import { chatBar, connectModel, forgeIn, forgeOf, frameOf, invite, open, openApp, own, pageOf, root, stage, start, until, wears } from "./lib.mjs";
+import { chatBar, connectModel, forgeIn, forgeOf, frameOf, installs, invite, open, openApp, own, pageOf, root, stage, start, until, wears } from "./lib.mjs";
 
 const { stack, stop, node, person, record, data } = await start(Number(process.env.MOLTEN_E2E_PORT ?? 18050), { templates: [join(root, "e2e/fixtures/helper")] });
 async function joins(link, name) {
@@ -41,8 +41,7 @@ try {
     await connectModel(ada, { title: "Ada's key", model: "stub-1", key: "adas-secret" });
     await open(ada, "manage", "apps");
     await ada.locator('[data-template="helper"]').getByRole("checkbox").check();
-    for (const name of ["chores", "palette", "helper"]) await ada.locator(`[data-template="${name}"]`).getByRole("button", { name: /^Install/ }).click();
-    for (const name of ["chores", "palette", "helper"]) await ada.locator(`[data-template="${name}"][data-state="installed"]`).waitFor({ timeout: 30_000 });
+    await installs(ada, ["chores", "palette", "helper"]);
     await openApp(ada, "chores");
     await pageOf(ada).getByLabel("A new chore").waitFor();
     inChores = await stage(ada);

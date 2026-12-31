@@ -357,6 +357,62 @@ try {
   assert.equal(new Set([fromBar.thread, ...anew]).size, 3, "building one's own and New chat each start a chat");
   step("the bar starts a chat, goes on in the one it names, begins another to build something and on New chat, says where and when they are, has a second question wait, rests as one line on another screen and after a reload, and opens the whole of it");
 
+  // On the shell's own screens the model is told which one it is, and a screen that scrolls stays where it is while
+  // somebody writes in the bar below it.
+  await ada.evaluate(() => { location.hash = "#/f/home/-/manage/all"; });
+  await ada.locator('main[data-screen="manage"]').waitFor();
+  await bar(ada).locator("#shown-new").click();
+  await until("Manage being longer than the window", () => ada.evaluate(() => document.documentElement.scrollHeight > innerHeight + 400));
+  await ada.evaluate(() => scrollTo({ top: 150, behavior: "instant" }));
+  await words.click();
+  const from = await ada.evaluate(() => scrollY);
+  await words.pressSequentially("Where am I now?");
+  assert.equal(await ada.evaluate(() => scrollY), from, "writing in the bar scrolls nothing");
+  // What the keyboard goes to on that screen comes out from under the bar above and the box below.
+  const covered = await ada.evaluate(async () => {
+    const under = [];
+    document.documentElement.style.scrollBehavior = "auto";
+    for (const one of [...document.querySelectorAll("main :is(a, button, input, select)")].filter((el) => el.checkVisibility() && !el.disabled)) {
+      for (const top of [0, document.documentElement.scrollHeight]) {
+        one.blur();
+        scrollTo({ top, behavior: "instant" });
+        one.focus();
+        const at = one.getBoundingClientRect(), above = document.querySelector("header.bar").getBoundingClientRect(), below = document.querySelector(".agent").getBoundingClientRect();
+        if (at.top < above.bottom || at.bottom > below.top) under.push(`${one.tagName} ${one.textContent || one.name} ${at.top}-${at.bottom} of ${above.bottom}-${below.top}`);
+      }
+    }
+    document.documentElement.style.scrollBehavior = "";
+    return under;
+  });
+  assert.deepEqual(covered, []);
+  await words.press("Control+Enter");
+  await exchange(bar(ada), "Where am I now?").and(bar(ada).locator('[data-status="Done"]')).waitFor();
+  await ada.evaluate(() => { location.hash = "#/f/home/-/settings"; });
+  await ada.locator('main[data-screen="settings"]').waitFor();
+  await words.fill("And where now?");
+  await words.press("Control+Enter");
+  await exchange(bar(ada), "And where now?").and(bar(ada).locator('[data-status="Done"]')).waitFor();
+  await ada.goto(HOME);
+  await words.fill("And here?");
+  await words.press("Control+Enter");
+  await exchange(bar(ada), "And here?").and(bar(ada).locator('[data-status="Done"]')).waitFor();
+  const asked = await runsOf(up.ada);
+  const whereabouts = ["Where am I now?", "And where now?", "And here?"].map((text) => asked.find((row) => row.fields.text === text).fields.brief.trim().split("\n").at(-1));
+  assert.equal(new Set(whereabouts).size, 3, `the model is told which screen the person is on: ${whereabouts.join(" | ")}`);
+  assert.ok(/manage/i.test(whereabouts[0]) && /settings/i.test(whereabouts[1]) && /home/i.test(whereabouts[2]));
+  step("on Manage and Settings the model is told that, writing in the bar scrolls nothing, and what the keyboard goes to is not covered");
+
+  // The lower edge of a phone's screen, where its own bar is, has nothing of a page on it, whether or not the bar shows.
+  const edged = await ada.context().newCDPSession(ada);
+  await edged.send("Emulation.setSafeAreaInsetsOverride", { insets: { bottom: 34 } });
+  const below = (selector) => ada.evaluate((which) => innerHeight - document.querySelector(which).getBoundingClientRect().bottom, selector);
+  await openAgent(ada);
+  await until("the Agent app's page keeping clear of the edge", async () => (await below("main.stage iframe")) === 34);
+  await ada.goto(HOME);
+  await until("the bar keeping clear of it", async () => (await below("[data-slot-chat] > iframe")) === 34);
+  await edged.send("Emulation.setSafeAreaInsetsOverride", { insets: {} });
+  step("a page and the bar keep clear of the lower edge of a phone's screen");
+
   // ---- A chat shared with a second person: its owner pays, and says who reads and who writes
   const chatId = threadOf("Show me mermaid");
   await openAgent(ada);

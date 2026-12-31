@@ -1923,7 +1923,7 @@ function slotOf(forge, slot) {
 }
 
 /** Where the person is, for the page in the chat slot to tell its agent. */
-let lookingAt = { app: null, page: null, screen: "" };
+let lookingAt = { app: null, page: null, screen: "", section: "" };
 
 /**
  * The chat slot: on every screen of a forge, whatever the forge's admins put there to chat with an agent. Nothing
@@ -2034,7 +2034,7 @@ function render() {
   noteForge(forge);
   showLook(forge);
   attend(forge.id);
-  lookingAt = { app: r.screen === "app" ? r.app : null, page: r.page ?? null, screen: r.screen === "app" ? "" : r.screen === "manage" && !isAdmin(forge) ? "home" : r.screen };
+  lookingAt = { app: r.screen === "app" ? r.app : null, page: r.page ?? null, screen: r.screen === "app" ? "" : r.screen === "manage" && !isAdmin(forge) ? "home" : r.screen, section: (r.screen === "manage" && isAdmin(forge) && r.section) || "" };
   // Managing is an admin's. Anyone else who comes by its address is at home, and the address says so.
   if (r.screen === "manage" && !isAdmin(forge)) history.replaceState(history.state, "", at(forge));
   if (r.screen === "app") entitle(`${waitsIn(forge)} ${titled(forge, r.app)}`.trim(), forge.fields.title), show(`app:${forge.id}`, appScreen(forge, r));

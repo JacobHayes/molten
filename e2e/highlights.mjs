@@ -262,7 +262,7 @@ async function film(dir) {
 
   /** Fold the last answer away, so that the screen above it is seen. */
   it.fold = async (page) => {
-    const away = bar(page).getByRole("button", { name: "Put this answer away" }).filter({ visible: true });
+    const away = bar(page).getByRole("button", { name: "New chat" }).filter({ visible: true });
     if (!(await away.count())) return;
     await away.click();
     await sleep(300);

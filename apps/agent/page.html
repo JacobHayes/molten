@@ -1277,6 +1277,12 @@ const Rich = (() => {
     const held = () => chats.find((s) => s.id === chatId && mine(s)) ?? null;
     let open = false;
     const size = () => molten.resize(away || nothing ? 0 : Math.ceil(document.documentElement.getBoundingClientRect().height));
+    /** Which of the forge's own screens the person has open, for the model. */
+    const ownScreen = (at) => ({
+      settings: "The person is on the forge's Settings screen, which has their model connections and how agents from outside connect, and is not about any one app.",
+      manage: `The person is on the forge's Manage screen, where an admin sees to its people, apps, look and secrets${at?.section ? `; they have its part "${at.section}" open` : ""}.`,
+      feedback: "The person is on the forge's Feedback screen, which has the feedback that they gave on this forge.",
+    })[at?.screen] ?? "The person is on the forge's home screen, which lists its apps and their widgets.";
     const placeOf = (at) => (at ? `${at.screen ?? ""}|${at.app ?? ""}|${at.page ?? ""}` : null);
     async function look() {
       const at = await molten.looking().catch(() => null);
@@ -1404,7 +1410,7 @@ const Rich = (() => {
         const at = await molten.looking().catch(() => null);
         // Sending is not going elsewhere: the answer stays open where it was sent from.
         if (at) place = placeOf(at);
-        const where = at?.app ? `The person is looking at the app \`${at.app}\`${at.page ? `, its page \`${at.page}\`` : ""}${at.at ? `, at \`${at.at.replace(/[`\s]+/g, " ")}\`${/^file:/.test(at.at) ? `, which is a file: read_file has it as \`${at.app}/File/${at.at.slice(5).replace(/[^A-Za-z0-9_.~-]/g, "")}\`` : ", which is most often a record's id"}` : ""}. "This" and "here" mean that app unless they say otherwise.` : "The person is on the forge's home screen, which lists its apps and their widgets.";
+        const where = at?.app ? `The person is looking at the app \`${at.app}\`${at.page ? `, its page \`${at.page}\`` : ""}${at.at ? `, at \`${at.at.replace(/[`\s]+/g, " ")}\`${/^file:/.test(at.at) ? `, which is a file: read_file has it as \`${at.app}/File/${at.at.slice(5).replace(/[^A-Za-z0-9_.~-]/g, "")}\`` : ", which is most often a record's id"}` : ""}. "This" and "here" mean that app unless they say otherwise.` : ownScreen(at);
         open = true;
         following = true;
         // It goes on in the chat that is named over the box, and starts one where none is. It is never one that somebody
@@ -1545,10 +1551,8 @@ const Rich = (() => {
     if (!wideSet) $("wide").checked = !!status.wide;
     $("wide").disabled = !status.wide;
     $("wide-label").title = status.wide ? "" : "An admin of this forge has not let this app act in its other apps.";
-    const lets = now && mine(now) ? sharingOf(now).users.length : 0;
-    $("via").textContent = guest
-      ? (pay?.payer ? `Runs here are paid for by ${me.people[pay.payer]?.name ?? "whoever keeps this chat"}` : "")
-      : usable() && status.title ? `Paid with ${status.title}${status.mine ? "" : ", lent to this forge"}${lets ? `, also for what ${lets === 1 ? nameOf(sharingOf(now).users[0]) : `${lets} others`} write${lets === 1 ? "s" : ""}` : ""}` : "";
+    // What pays is in the settings. Only what a guest cannot see there is said here: that it is somebody else's.
+    $("via").textContent = guest && pay?.payer ? `Runs here are paid for by ${me.people[pay.payer]?.name ?? "whoever keeps this chat"}` : "";
     if (guest && pay?.payer) $("via").dataset.payer = pay.payer;
     else delete $("via").dataset.payer;
   }

@@ -716,10 +716,10 @@ try {
   await ada.locator('[data-slot-pick="chat"]').selectOption(`helper/chat`);
   await ada.locator(`[data-slot-chat="helper"]`).waitFor();
   assert.match(await (await chat(ada, "Who pays?")).innerText(), /stub-2/, "whatever fills the slot starts runs the same way");
-  assert.deepEqual(JSON.parse(await chatBar(ada).locator("body").getAttribute("data-looking")), { app: null, page: null, at: "", screen: "manage" });
+  assert.deepEqual(JSON.parse(await chatBar(ada).locator("body").getAttribute("data-looking")), { app: null, page: null, at: "", screen: "manage", section: "apps" });
   await openApp(ada);
   await chat(ada, "Who pays?");
-  assert.deepEqual(JSON.parse(await chatBar(ada).locator("body").getAttribute("data-looking")), { app: "chores", page: null, at: "", screen: "" }, "the page in the slot is told what the person has open");
+  assert.deepEqual(JSON.parse(await chatBar(ada).locator("body").getAttribute("data-looking")), { app: "chores", page: null, at: "", screen: "", section: "" }, "the page in the slot is told what the person has open");
   // A page in the chat slot that asks for no height takes no room at all, and is back when it asks for some.
   const bar = ada.locator("[data-slot-chat]");
   const inBar = await frameOf(ada, "[data-slot-chat] iframe");
@@ -788,7 +788,11 @@ try {
   await phone.goto(link);
   await phone.locator(".person", { hasText: "Ada (you)" }).waitFor();
   await widget(phone).locator('li[data-chore="Fold the laundry"]').waitFor();
-  assert.match(await (await chat(phone, "Slowly now: what did I ask before?")).innerText(), /heron stands in the reeds/, "the chat is the person's, on whichever device");
+  // The bar on a device that wrote nothing yet names no chat. Her chats are all in the Agent app.
+  await openApp(phone, "agent");
+  await pageOf(phone).getByRole("button", { name: "Chats", exact: true }).click();
+  await pageOf(phone).locator("[data-chat]", { hasText: "the heron stands in the reeds" }).click();
+  await pageOf(phone).locator("[data-run]", { hasText: "moored on the far side" }).first().waitFor();
   await openApp(phone);
   await pageOf(phone).locator('li[data-chore="Fold the laundry"]').waitFor();
   await open(phone, "settings");
@@ -979,7 +983,7 @@ try {
   await called(inChores, "return molten.keep(null);");
 
   const bar = await frameOf(ada, "[data-slot-chat] iframe");
-  assert.deepEqual((await called(bar, "return molten.looking();")).value, { app: "chores", page: null, at: "", screen: "" });
+  assert.deepEqual((await called(bar, "return molten.looking();")).value, { app: "chores", page: null, at: "", screen: "", section: "" });
   await open(ada, "settings");
   assert.equal((await called(await frameOf(ada, "[data-slot-chat] iframe"), "return molten.looking();")).value.screen, "settings", "what fills the chat slot hears which of the shell's own screens is open");
   await open(ada);

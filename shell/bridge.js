@@ -761,9 +761,10 @@
       kept: () => transport.call("kept", {}),
 
       /**
-       * Which app and page of the forge the person has open, as `{ app, page, at, screen }`: for what fills the chat
-       * slot. `at` is the place in the app that the address has, such as a record's id, or "". `screen` is "" with an app open, and else which of the shell's own screens it is: "home", "settings"
-       * or "manage".
+       * Which app and page of the forge the person has open, as `{ app, page, at, screen, section }`: for what
+       * fills the chat slot. `at` is the place in the app that the address has, such as a record's id, or "". `screen`
+       * is "" with an app open, and else which of the shell's own screens it is: "home", "settings", "feedback" or
+       * "manage", whose part that is open is `section`: "people", "apps", "look" or "secrets", or "" for all of them.
        */
       looking: () => transport.call("looking", {}),
 

@@ -71,6 +71,13 @@ try {
     assert.deepEqual([many.length, many.every((a) => a.allowed === its.allowed)], [150, true], "a page asks about a long list at once and is answered for each");
   });
 
+  part("an element is made with its `dataset` in one go, as agents write it", async () => {
+    const made = await called(inChores, `const row = Object.assign(document.createElement("li"), { textContent: "Milk", dataset: { id: "c-1", madeBy: "ada" } });
+      const line = Object.assign(document.createElementNS("http://www.w3.org/2000/svg", "line"), { dataset: { id: "c-2" } });
+      return [row.outerHTML, line.getAttribute("data-id")];`);
+    assert.deepEqual(made.value, ['<li data-id="c-1" data-made-by="ada">Milk</li>', "c-2"]);
+  });
+
   part("a page keeps up to 64 KB for the tab, and the chat slot's page is told which screen it is under", async () => {
     const long = "k".repeat(40_000);
     assert.equal((await called(inChores, "await quicksilver.keep({ draft: arg }); return (await quicksilver.kept()).draft.length;", long)).value, long.length, "a page keeps a long draft for the tab");

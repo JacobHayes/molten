@@ -1018,7 +1018,19 @@
     };
   }
 
+  /**
+   * `dataset` takes an object, as in `Object.assign(document.createElement("li"), { dataset: { id } })`: that is how agents write
+   * an element with its texts and its `data-id` at once, and browsers throw there, since it can only be read.
+   */
+  function datasetTakesObjects() {
+    for (const { prototype } of [HTMLElement, SVGElement]) {
+      const { get } = Object.getOwnPropertyDescriptor(prototype, "dataset");
+      Object.defineProperty(prototype, "dataset", { configurable: true, enumerable: true, get, set(values) { Object.assign(get.call(this), values); } });
+    }
+  }
+
   if (window.parent !== window) {
+    datasetTakesObjects();
     const looks = followTheme();
     const transport = frameTransport();
     window.quicksilver = Object.defineProperties(create(transport), {

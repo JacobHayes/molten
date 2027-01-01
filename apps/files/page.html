@@ -179,7 +179,7 @@
   </div>
   <p class="error" id="error" role="alert" hidden></p>
   <section class="panel" id="sending" hidden><h3 class="label"><span id="sending-title">Uploading</span><span class="acts"><button class="plain" id="sending-again" hidden>Try all again</button><button class="plain" id="sending-clear" hidden>Dismiss all</button></span></h3><ul class="rows" id="queue"></ul></section>
-  <div class="bar" id="bar">
+  <div class="bar" id="bar" style="visibility: hidden">
     <input type="search" id="find" placeholder="Find a file" aria-label="Find a file by its name or by what a note says">
     <div class="segments" id="order" role="group" aria-label="Order">
       <button id="by-name" aria-pressed="true">Name</button><button id="by-new" aria-pressed="false">Newest</button>
@@ -1885,6 +1885,8 @@
   });
   // Somebody who joined since is called by their name.
   quicksilver.onPeople((now) => { me = now; draw(); });
+  // Only now does anything here hear a press, a key or a file.
+  $("bar").style.visibility = "";
 })();
 </script>
 </body>

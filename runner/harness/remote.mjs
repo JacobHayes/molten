@@ -7,7 +7,7 @@
 //                    { cancel: true }   { answer: { id, status, body } }
 //   from it          { event }   { ask: { id, message } }   { result }
 //
-// Everything that a connection has besides the machine and the program's name is `settings`. A turn that is answered
+// `settings` say how the program is started, and nothing of how it signs in: that is its own, on the machine. A turn that is answered
 // from here says how it went in the same words whatever it was that answered (`index.mjs`).
 import { randomBytes } from "node:crypto";
 import { createServer } from "node:http";
@@ -22,8 +22,8 @@ const unpack = (file) => each(file, (text) => Buffer.from(text, "base64"));
 
 // ---- In the runner
 
-/** What the machine is told of a connection: not which machine it is, nor how it is reached. */
-const settingsOf = ({ kind: _kind, reach: _reach, at: _at, program: _program, machine: _machine, model: _model, ...settings }) => settings;
+/** What the machine is told of a connection: how its owner has the program started, and which files its model takes. */
+const settingsOf = ({ command, args, mcp, home, executable, takes }) => ({ command, args, mcp, home, executable, takes });
 
 /**
  * Ask a machine for something and hear it through. `connection.reach` opens the channel, or throws with `plain`, a sentence for

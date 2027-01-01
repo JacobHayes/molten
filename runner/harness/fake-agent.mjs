@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// A small ACP agent for the tests. What it does on a prompt is set by FAKE_AGENT, a JSON object:
+// A small ACP agent for the tests. What it does on a prompt is set by its argument, or else by FAKE_AGENT, a JSON object:
 //   http: say that it takes MCP servers over HTTP      signedOut: refuse sessions as not signed in
 //   systemPrompt: "override" | "append" | absent       hang: never answer a prompt until cancelled
 //   sees: the kinds of content besides text that it says it takes, as ACP's `promptCapabilities`
@@ -12,7 +12,7 @@ import { spawn } from "node:child_process";
 import { readdirSync } from "node:fs";
 import { createInterface } from "node:readline";
 
-const how = JSON.parse(process.env.FAKE_AGENT ?? "{}");
+const how = JSON.parse(process.argv.slice(2).find((one) => one.startsWith("{")) ?? process.env.FAKE_AGENT ?? "{}");
 const waiting = new Map();
 let next = 1000;
 let session = null;

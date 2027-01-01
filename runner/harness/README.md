@@ -21,10 +21,13 @@ const { stopReason, text, usage, error } = await backend.run({ system, prompt, f
 | `machine` | One of the programs below, or a command, on a machine of the forge (`remote.mjs`, [docs/machines.md](../../docs/machines.md)). It is what a person connects, and the three below are what a machine makes of it | the sign-in that the program has there |
 | `claude-code` | Claude Code behind `claude-agent-acp` | the Claude sign-in of the OS user, or of `home` (`CLAUDE_CONFIG_DIR`) |
 | `codex` | Codex behind `codex-acp` | the Codex sign-in of the OS user, or of `home` (`CODEX_HOME`) |
-| `acp` | Any command that speaks ACP: `{ command, args, env }` | whatever that command uses |
+| `acp` | Any command that speaks ACP: `{ command, args }` | the sign-in that the command has there |
 
-An `acp` connection was tried with OpenCode (`{ "command": "opencode", "args": ["acp"] }`, its model and key in
-`env`), and `openai-responses` and `anthropic-messages` with OpenRouter as well as their own providers.
+A program signs in by itself, on the machine that it runs on. Quicksilver keeps no key for one and hands it none, and no
+variables either: what it needs is set on the machine, where whoever starts the machine's program sets it.
+
+An `acp` connection was tried with OpenCode (`{ "command": "opencode", "args": ["acp"] }`, its model and key set on the
+machine), and `openai-responses` and `anthropic-messages` with OpenRouter as well as their own providers.
 
 `describeKinds()` says what each needs. `checkConnection(connection)` says whether one works and lists its models.
 A wrapped agent is started and asked for a session. A `native` connection is asked for its models and then, with a

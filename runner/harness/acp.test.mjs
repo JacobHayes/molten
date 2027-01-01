@@ -8,7 +8,7 @@ import { checkConnection, createBackend } from "./index.mjs";
 import { fakeMcp } from "./testing.mjs";
 
 const agent = join(dirname(fileURLToPath(import.meta.url)), "fake-agent.mjs");
-const connection = (how = {}) => ({ kind: "acp", command: process.execPath, args: [agent], env: { FAKE_AGENT: JSON.stringify(how) } });
+const connection = (how = {}) => ({ kind: "acp", command: process.execPath, args: [agent, JSON.stringify(how)] });
 
 async function run(how, turn = {}) {
   const mcp = await fakeMcp({ receipt: "receipt-1" });

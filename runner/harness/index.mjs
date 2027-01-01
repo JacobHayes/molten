@@ -36,9 +36,8 @@ export function describeKinds() {
     {
       kind: "machine", systemPrompt: "replace", title: "Agent program on a machine",
       fields: [
-        { name: "command", required: false, description: "For a program that is not in the list: the command that starts it, speaking ACP (the Agent Client Protocol)." },
-        { name: "args", required: false, description: "Its arguments, as a list." },
-        { name: "env", required: false, description: "Environment variables for it, as an object. Put no key here: it is kept as you type it. A key belongs on the machine itself, where the program signs in." },
+        { name: "command", required: false, description: "For a program that is not in the list: the command that starts it, speaking ACP (the Agent Client Protocol). It signs in by itself: set up its key or its sign-in on that machine." },
+        { name: "args", required: false, description: "Its arguments, as a list. Never a key: the program signs in by itself, on the machine." },
         { name: "mcp", required: false, values: ["auto", "stdio"], description: "How such a program is handed the tools: over HTTP where it takes that, or always as a command." },
         { name: "home", required: false, description: "A config folder of its own for Claude Code or Codex on that machine, with its own sign-in. Without it the program uses the sign-in of the user that the machine's program runs as." },
         { name: "executable", required: false, description: "Where Claude Code or Codex is on that machine, if not where it is usually found." },

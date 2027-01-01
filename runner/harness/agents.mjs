@@ -117,12 +117,12 @@ function codex({ home, executable }) {
   };
 }
 
-/** Any command that speaks ACP. What tools of its own it has is up to that command. */
-function anyAcp({ command, args = [], env = {}, mcp }) {
+/** Any command that speaks ACP. What tools of its own it has is up to that command, and so is how it signs in. */
+function anyAcp({ command, args = [], mcp }) {
   if (!command) throw new Error("an acp connection needs a command");
   // Agents name an MCP tool as `mcp__<server>__<tool>`, `<server>: <tool>` or `<server>/<tool>`.
   const named = new RegExp(`^(mcp__${MCP_NAME}__|${MCP_NAME}(: |[./]))`);
-  return { command, args, env, mcp, opensFiles: true, signIn: "sign in to the agent on that machine", allowTool: (call) => named.test(String(call.title ?? "")) };
+  return { command, args, mcp, opensFiles: true, signIn: "sign in to the agent on that machine", allowTool: (call) => named.test(String(call.title ?? "")) };
 }
 
 const made = (kind, profile) => (connection) => ({ kind, takes: connection.takes, ...profile(connection) });

@@ -147,6 +147,10 @@ A machine says which agent programs it has (`Host.programs`: Claude Code, Codex 
 [`runner/harness/programs.mjs`](../runner/harness/programs.mjs) knows by name, found on its PATH). Whoever may use the machine can connect one
 under Settings, "Agent program on a machine". That connection names the machine and the program and holds no key.
 
+**A program signs in by itself, on its machine**, with its own command or with a key that is set there. Quicksilver keeps no key for one, passes
+none on and has no field for its environment. A program is started with the environment of the machine's own program (`quicksilver machine`), so
+what it needs there is set for that.
+
 Each time it is to answer, the runner opens a `Session` on the machine and talks with its program over that record's live channel.
 The machine starts the agent program with the sign-in that it has there and its own tools switched off as far as Quicksilver
 knows how ([`runner/harness/README.md`](../runner/harness/README.md)). What the agent program asks of Quicksilver's tools goes back over the

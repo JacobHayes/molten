@@ -235,7 +235,7 @@ function byProgram(ui, forge, kind) {
     kind.fields.filter((f) => picked.id === "other" && ["command", "args"].includes(f.name)).map((f) => field(ui, f, { required: f.name === "command" })),
     h("label", null, "What to call it", h("input", { name: "title", required: true, maxlength: 60, value: `${picked.title || "Agent"} on ${at.fields.title}`.slice(0, 60) })),
     (() => {
-      const more = kind.fields.filter((f) => (picked.id === "other" ? ["env", "mcp"] : ["claude-code", "codex"].includes(picked.id) ? ["home", "executable"] : []).includes(f.name));
+      const more = kind.fields.filter((f) => (picked.id === "other" ? ["mcp"] : ["claude-code", "codex"].includes(picked.id) ? ["home", "executable"] : []).includes(f.name));
       return more.length > 0 && h("details", { class: "more" }, h("summary", null, "More settings"), h("div", { class: "fields" }, more.map((f) => field(ui, f, { required: false }))));
     })(),
     h("button", { class: "primary" }, "Connect")),

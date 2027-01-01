@@ -97,8 +97,8 @@ test("an ACP agent gets a picture where it says it takes one, and otherwise word
   const agent = join(dirname(fileURLToPath(import.meta.url)), "fake-agent.mjs");
   const mcp = await fakeMcp();
   const ask = async (sees) => {
-    const env = { FAKE_AGENT: JSON.stringify({ http: true, ...(sees ? { sees } : {}) }) };
-    const result = await createBackend({ kind: "acp", command: process.execPath, args: [agent], env }).run({ system: "Be brief.", prompt: "What are these?", files: await given(), mcpUrl: mcp.url });
+    const how = JSON.stringify({ http: true, ...(sees ? { sees } : {}) });
+    const result = await createBackend({ kind: "acp", command: process.execPath, args: [agent, how] }).run({ system: "Be brief.", prompt: "What are these?", files: await given(), mcpUrl: mcp.url });
     return JSON.parse(result.text).blocks;
   };
   try {

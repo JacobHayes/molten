@@ -82,6 +82,34 @@
     return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
   }
 
+  // A browser makes a click of a press only if what it began on is still there when it ends, and most screens make their
+  // lists anew with each change, whoever's it is. So what changes in the moment of a press is drawn right after it.
+  const held = new Set(); // what is to be drawn then
+  let press = null; // { x, y, timer } while something is pressed
+  function pressing(at, ms) {
+    clearTimeout(press?.timer);
+    press = { ...at, timer: setTimeout(letGo, ms) };
+  }
+  function letGo() {
+    if (!press) return;
+    clearTimeout(press.timer);
+    press = null;
+    // After whatever hears the click.
+    for (const draw of held) setTimeout(draw);
+    held.clear();
+  }
+  // Nothing waits long for somebody who keeps a button down, or for one who drags or scrolls.
+  addEventListener("pointerdown", ({ clientX: x, clientY: y }) => pressing({ x, y }, 2000), { capture: true, passive: true });
+  addEventListener("pointermove", ({ clientX, clientY }) => { if (press && Math.hypot(clientX - press.x, clientY - press.y) > 10) letGo(); }, { capture: true, passive: true });
+  // The click of a finger comes a moment after it is lifted.
+  addEventListener("pointerup", () => { if (press) pressing(press, 100); }, { capture: true, passive: true });
+  for (const end of ["click", "pointercancel"]) addEventListener(end, letGo, { capture: true, passive: true });
+  /** Draw now, or if something is pressed once it is let go: `draw` once, however often it was asked for. */
+  function calmly(draw) {
+    if (press) held.add(draw);
+    else draw();
+  }
+
   /** `transport` is `{ call(op, args) -> Promise, onEvent(fn) }`. */
   function create(transport) {
     let count = 0;
@@ -104,8 +132,8 @@
       return [...rows.values()];
     }
 
-    function redraw(record) {
-      for (const w of watchers.get(record) ?? []) if (w.loaded) w.draw(view(record, w));
+    function redraw(record, by = (draw) => draw()) {
+      for (const w of watchers.get(record) ?? []) if (w.loaded) by(w.drawn);
     }
 
     function take(record, rows) {
@@ -281,7 +309,7 @@
       /** Every record of a type as `[{ id, position, fields, pending? }]`, now and after each change. */
       watch(record, draw) {
         const sub = `w${++count}`;
-        const watcher = { rows: new Map(), draw, loaded: false };
+        const watcher = { rows: new Map(), loaded: false, drawn: () => { if (handlers.has(sub)) draw(view(record, watcher)); } };
         of(watchers, record, () => new Set()).add(watcher);
         handlers.set(sub, (event) => {
           // Records that are gone, or that the viewer may no longer read.
@@ -291,7 +319,7 @@
             if (!had || row.position >= had.position) watcher.rows.set(row.id, row);
           }
           watcher.loaded = true;
-          draw(view(record, watcher));
+          calmly(watcher.drawn);
         });
         transport.call("watch", { record, sub }).catch((error) => draw([], error));
         return () => {
@@ -320,7 +348,7 @@
           return row;
         } finally {
           layer.delete(key);
-          redraw(record);
+          redraw(record, calmly);
         }
       },
 
@@ -399,10 +427,11 @@
         watch(thread, draw) {
           const sub = `a${++count}`;
           const rows = new Map();
+          const drawn = () => { if (handlers.has(sub)) draw([...rows.values()].sort((x, y) => x.fields.created - y.fields.created)); };
           handlers.set(sub, (event) => {
             for (const id of event.gone ?? []) rows.delete(id);
             for (const row of event.rows) rows.set(row.id, row);
-            draw([...rows.values()].sort((x, y) => x.fields.created - y.fields.created));
+            calmly(drawn);
           });
           transport.call("agent.watch", { thread, sub }).catch((error) => draw([], error));
           return () => {
@@ -426,10 +455,11 @@
           watch(draw) {
             const sub = `t${++count}`;
             const rows = new Map();
+            const drawn = () => { if (handlers.has(sub)) draw([...rows.values()].sort((x, y) => x.fields.created - y.fields.created)); };
             handlers.set(sub, (event) => {
               for (const id of event.gone ?? []) rows.delete(id);
               for (const row of event.rows) rows.set(row.id, row);
-              draw([...rows.values()].sort((x, y) => x.fields.created - y.fields.created));
+              calmly(drawn);
             });
             transport.call("agent.chats", { sub }).catch((error) => draw([], error));
             return () => {
@@ -930,7 +960,7 @@
     }
   }
 
-  window.QuicksilverBridge = { create, randomId, pointed, pointedAgain };
+  window.QuicksilverBridge = { create, randomId, calmly, pointed, pointedAgain };
   /**
    * What a page does as any page of the web does, and a sandboxed frame is not let do: save a file with
    * `<a download>`, and follow a link. A file goes to the shell, which saves it. A link opens beside Quicksilver and never

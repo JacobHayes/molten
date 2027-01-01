@@ -1078,6 +1078,20 @@ const SLOTS = {
   home: { title: "Home", where: "In place of the people, widgets and apps of the home screen." },
 };
 
+/**
+ * The room of a widget's page on its tile. The tile has it before the page is there, as tall as the page was the last
+ * time, so that what is below it does not move from under somebody who is about to press it.
+ */
+const rooms = new Map();
+function room(el, widget) {
+  const is = (height) => {
+    rooms.set(widget, height);
+    el.style.setProperty("--room", `${height}px`);
+  };
+  if (rooms.has(widget)) is(rooms.get(widget));
+  return is;
+}
+
 function widgetTiles(forge) {
   const wanted = [];
   const elsewhere = inSlots(forge);
@@ -1089,8 +1103,7 @@ function widgetTiles(forge) {
         make: () => h("article", { class: "tile card", "data-widget": `${app}/${page.name}` },
           h("header", null, h("h3", null, page.title || worded(page.name)), h("a", { href: at(forge, `/${app}`) }, titled(forge, app), " →"))),
         mount: (el) => mountFrame(el, host, frameContext(forge, app, "widget", page.name), {
-          page: page.name, title: page.title || page.name,
-          onResize: (height) => { el.querySelector("iframe").style.height = `${height}px`; },
+          page: page.name, title: page.title || page.name, onResize: room(el, `${forge.id}/${app}/${page.name}`),
         }),
       });
     }
@@ -1142,8 +1155,7 @@ function waitingTile(forge) {
     make: () => h("article", { class: "tile card", "data-home-inbox": `${filled.app}/${page.name}` },
       h("header", null, h("h3", null, page.title || "Waiting for you"), h("a", { href: at(forge, `/${filled.app}`) }, titled(forge, filled.app), " →"))),
     mount: (el) => mountFrame(el, host, frameContext(forge, filled.app, "widget", page.name), {
-      page: page.name, title: page.title || "Waiting for you",
-      onResize: (height) => { el.querySelector("iframe").style.height = `${height}px`; },
+      page: page.name, title: page.title || "Waiting for you", onResize: room(el, `${forge.id}/${filled.app}/${page.name}`),
     }),
   }];
 }
@@ -2070,7 +2082,12 @@ function strayed(r) {
   }, 2500);
 }
 
+/** Draw the screen as things are now, and not under a press, which would be lost with what it began on. */
 function render() {
+  QuicksilverBridge.calmly(drawScreen);
+}
+
+function drawScreen() {
   const r = route();
   // Whoever has a forge already is past setting up, and the link they came by leads home.
   if (r.screen === "claim" && state.loaded && state.forges.length > 0 && !state.arriving) return go("#/");

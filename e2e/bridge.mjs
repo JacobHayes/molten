@@ -78,6 +78,55 @@ try {
     assert.deepEqual(made.value, ['<li data-id="c-1" data-made-by="ada">Milk</li>', "c-2"]);
   });
 
+  part("a press counts though the screen changes while it is held, in a page and in the shell", async () => {
+    const hold = async (button) => {
+      await button.hover();
+      await ada.mouse.down();
+    };
+    await openApp(ada, "chores");
+    const add = (title) => inChores.evaluate((title) => quicksilver.move("Chore", quicksilver.newId(), "add", { title }), title);
+    inChores = await stage(ada);
+    await add("Sweep the stairs");
+    await hold(pageOf(ada).getByRole("button", { name: "Finish Sweep the stairs" }));
+    await add("Water the plants");
+    await ada.mouse.up();
+    await pageOf(ada).getByRole("button", { name: "Reopen Sweep the stairs" }).waitFor();
+    await pageOf(ada).getByText("Water the plants").waitFor();
+
+    // All of the home screen is in view, so that nothing scrolls from under the press.
+    await ada.setViewportSize({ width: 1180, height: 1600 });
+    await open(ada);
+    await hold(ada.locator('[data-app="files"]').getByRole("link", { name: "Open" }));
+    // The shell draws its screen whenever anything it follows changes, and when the address does.
+    await ada.evaluate(() => { dispatchEvent(new HashChangeEvent("hashchange", { oldURL: location.href })); });
+    await ada.mouse.up();
+    await pageOf(ada).locator("#find").waitFor();
+    await ada.setViewportSize({ width: 1180, height: 820 });
+    await openApp(ada, "chores");
+    inChores = await stage(ada);
+  });
+
+  part("what is below a widget stays where it is when the widget comes again", async () => {
+    await open(ada);
+    const widget = ada.locator('[data-widget="chores/glance"]');
+    const below = async () => (await ada.locator('[data-app="chores"]').boundingBox()).y;
+    await until("the widget having the height that it asks for", () => widget.evaluate((tile) => tile.style.getPropertyValue("--room")));
+    await openApp(ada, "chores");
+    await stage(ada);
+    let come;
+    const held = new Promise((done) => { come = done; });
+    await ada.route("**/pages/*", async (route) => { await held; await route.continue(); });
+    await open(ada);
+    const before = await below();
+    assert.equal(await ada.locator("[data-widget] iframe").count(), 0, "no widget is there yet");
+    come();
+    await widget.locator("iframe").waitFor();
+    assert.equal(await below(), before);
+    await ada.unroute("**/pages/*");
+    await openApp(ada, "chores");
+    inChores = await stage(ada);
+  });
+
   part("a page keeps up to 64 KB for the tab, and the chat slot's page is told which screen it is under", async () => {
     const long = "k".repeat(40_000);
     assert.equal((await called(inChores, "await quicksilver.keep({ draft: arg }); return (await quicksilver.kept()).draft.length;", long)).value, long.length, "a page keeps a long draft for the tab");

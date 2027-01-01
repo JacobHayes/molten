@@ -97,7 +97,6 @@
     }
     $("foot").textContent = !row ? "No poll yet." : open.length === 0 ? "Closed. No poll is open." : waiting.length > (waiting.includes(row) ? 1 : 0) ? `and ${waiting.length - (waiting.includes(row) ? 1 : 0)} more ${waiting.length - (waiting.includes(row) ? 1 : 0) === 1 ? "waits" : "wait"} for your pick` : open.length > 1 ? `and ${open.length - 1} more open` : "";
     $("foot").hidden = $("foot").textContent === "";
-    quicksilver.resize(document.body.offsetHeight);
   });
 })();
 </script>

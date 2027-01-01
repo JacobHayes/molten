@@ -129,7 +129,7 @@ a forge's own theme can. `e2e/bridge.mjs` has a forge write one that changes the
 ## What a page has besides
 
 A page also has what follows from these and is not a theme's to say: `--space-1` to `--space-7` (1, 2, 3, 4, 6, 8
-and 12 units), `--gap`, `--radius-full`, `--touch-target`, `--color-hover`, `--color-tint`, `--shadow-card`, `--shadow-sm`,
+and 12 units), `--gap`, `--radius-full`, `--touch-target`, `--widget-height`, `--color-hover`, `--color-tint`, `--shadow-card`, `--shadow-sm`,
 `--shadow-md`, `--shadow-lg`. `shell/js/theme.js` is the list itself; `shell/page.css` has the default values and
 the classes built on them (`.panel`, `.label`, `.rows`, `.badge`, `.stat`, the controls).
 

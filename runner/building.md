@@ -134,7 +134,7 @@ Writing a page:
   </script>
   ```
 
-  A move shows at once with a fifth argument, `{ optimistic: { status: "Open", title } }` or `{ optimistic: (fields) => ({ ...fields, status: "Done" }) }`. A widget says its height after each draw: `quicksilver.resize(document.body.offsetHeight)`.
+  A move shows at once with a fifth argument, `{ optimistic: { status: "Open", title } }` or `{ optimistic: (fields) => ({ ...fields, status: "Done" }) }`. A widget always has 168px of height: show three rows at most and how many more there are.
 
   Where people write a message (to an agent, or in a chat), add `<script src="/apps/quicksilver/ui/chat-box.js"></script>` and call `chatBox(textarea)` once: the box grows with the text, draws Markdown as it is typed, and sends its form on Ctrl or Command with Enter. `value` stays the plain Markdown.
 

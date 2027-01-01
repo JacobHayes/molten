@@ -349,7 +349,8 @@ A widget is a page made to be glanced at: what is yours, what is newest, the one
 kind of file with a few differences, all in `apps/tasks/widget.html`:
 
 - `body { background: transparent }` and little padding: the shell draws the tile and its title around it.
-- It says how tall it is after each draw: `quicksilver.resize(document.body.offsetHeight)`.
+- Every widget has the same room on the home screen, `--widget-height` (168 CSS pixels), whatever it shows, so nothing there moves
+  under a finger as widgets come or change. Three rows and "and 4 more" fit in it. What takes more scrolls.
 - It shows a few records and says how many more there are. One move at most, the obvious one: tick a task off, pick an
   answer. Everything else is in the app, which the tile's header links to; from inside, `quicksilver.navigate({ app:
   me.app })` goes there. That works from a press in the widget, and not by itself as it is drawn.

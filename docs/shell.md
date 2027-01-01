@@ -177,7 +177,8 @@ followed while it is worn: when somebody revises the record, the shell and every
    `Forge.fill { slot, with: "<app>/<page>" }`. An empty `with` empties the slot. A template may name the slot
    that its copy fills when it is installed.
 3. The page is shown in the slot, in the same sandboxed frame as anywhere else, and `quicksilver.ready` tells it its
-   `kind` (`chat`, `inbox` or `home`). It is no longer a tile or a tab as well.
+   `kind` (`chat`, `inbox` or `home`). It is no longer a tile or a tab as well, but for a widget in the inbox,
+   which is the first tile of the home screen.
 
 A new forge asks for a copy of the Agent app ([`apps/agent`](../apps/agent)), which the steward installs
 with its page `chat` in the chat slot. An admin may put another page there, or none. Requests
@@ -185,8 +186,12 @@ with its page `chat` in the chat slot. An admin may put another page there, or n
 so a forge that installs it while the inbox is empty has what waits for each person there. A forge that had
 Requests before has the inbox filled by an admin in Manage.
 
-A widget, and the page in the chat slot, say how tall they want to be with `quicksilver.resize(height)`: between 60 and
-640 CSS pixels (from 28 in a slot, for a single line), and in the chat slot never most of the screen. There, `quicksilver.resize(0)` takes the page off the screen altogether: the strip
+A widget on the home screen is as tall as every other (`--widget-height` in `shell/page.css`) and scrolls if it has more. So the
+shell has room for it before its page is there, in any browser and on a first visit, and nothing below it moves. For the same
+reason the home screen is drawn once it is known which parts it has, and not part by part.
+
+A page in the chat or the inbox slot says how tall it wants to be with `quicksilver.resize(height)`: up to 640 CSS pixels, from 28
+for a single line, and in the chat slot never most of the screen. There, `quicksilver.resize(0)` takes the page off the screen altogether: the strip
 has no height, no edge, and nothing to tab into, while the page goes on running and is back as soon as it asks
 for a height again. The Agent app does that while its own screen is open.
 
@@ -215,8 +220,8 @@ const stop = quicksilver.embed({ app: "chores", page: "glance" }, element, { onO
 - The shell shows the other app's page over that room, in a sandboxed frame of its own, with that app's own
   context and pass, fetched with the viewer's own token for it: exactly as it shows a widget on the home screen.
   The embedding page passes on none of its calls and learns nothing of its records. All it hears is what was found
-  (`onOpen({ page, kind })`), how tall the page wants to be (`onHeight`, as a widget says it with `quicksilver.resize`;
-  without `onHeight` the bridge makes `element` that tall), and that it is gone (`onGone({ code, why })`).
+  (`onOpen({ page, kind })`), how tall a page wants to be (`onHeight`, as it says it with `quicksilver.resize`;
+  without `onHeight` the bridge makes `element` that tall, and `--widget-height` for a widget), and that it is gone (`onGone({ code, why })`).
 - `{ app }` with no page is the app's widget, or its main page if it has none. `{ app, main: true }` is the main
   page even of an app that has a widget, and so is the page called `index`, which is how a model tends to write
   it (unless the app has a page of that very name). The page shown is told its `kind` is `embed`, and can have

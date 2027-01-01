@@ -66,7 +66,7 @@
     $("look").onclick = () => go(look.length === 1 ? look[0].id : null);
     // One whose owner only looks on now, or left, is refused when it comes due: it is not coming up.
     const coming = live.filter((r) => r.fields.status === "Active" && !r.fields.unplanned && takesPart(r.fields.owner)).sort((a, b) => a.fields.next - b.fields.next);
-    $("next").replaceChildren(...coming.slice(0, 4).map((row) => {
+    $("next").replaceChildren(...coming.slice(0, 3).map((row) => {
       const f = row.fields, li = document.createElement("li");
       li.dataset.automation = f.title;
       const b = Object.assign(document.createElement("button"), { type: "button", className: "plain" });
@@ -81,9 +81,8 @@
     }));
     $("none").hidden = coming.length > 0;
     $("none").textContent = live.length ? "Nothing is coming up." : "Nothing runs by itself here yet.";
-    $("all").parentNode.hidden = coming.length <= 4 && live.length > 0;
-    $("all").textContent = live.length ? `and ${coming.length - 4} more` : "Set one up";
-    quicksilver.resize(document.body.offsetHeight);
+    $("all").parentNode.hidden = coming.length <= 3 && live.length > 0;
+    $("all").textContent = live.length ? `and ${coming.length - 3} more` : "Set one up";
   }
 
   quicksilver.watch("Automation", (now) => { rows = now; draw(); });

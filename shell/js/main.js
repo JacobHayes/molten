@@ -66,12 +66,15 @@ const state = {
   here: new Map(),
   /** Which of the requests that wait in the forge on screen this person may answer with a yes: request id -> whether. */
   mayDo: new Map(),
+  /** What was read at least once of all that the home screen is made of besides its apps, and the forges it was drawn for since. */
+  heard: new Set(),
+  homes: new Set(),
   /** How many things each app says wait for this person: "forge/app" -> count (`quicksilver.badge`). */
   badges: new Map(),
   /** The runs this person may read, for whether they have sent the agent anything yet. */
   runs: [],
-  /** The links this person made to sign another device in, where the node lets them be read. */
-  devices: [],
+  /** Whether this person has a second device, as it was known when the shell came up or is seen to come of a link made here. */
+  isLinked: undefined,
   notice: null,
   /** Whether this person was ever seen in a forge, of which they may be in none now. */
   wasIn: false,
@@ -540,8 +543,9 @@ async function lookAtApps() {
     // Asked with the viewer's token for the app: a private app is there for the people of its forge alone, and one
     // that was just brought back is given them again a moment after.
     const said = await host.request(forge.id, app, "GET", "surfaces").catch((error) => (error.status === 404 || error.status === 403 ? { coming: true } : null));
-    if (!said) return;
-    const now = { coming: !!said.coming, main: said.surface_version ?? 0, pages: said.pages ?? [], records: (said.records ?? []).map((type) => type.name) };
+    // One that did not answer is as one on its way, until it does.
+    if (!said && shows(forge, app)) return;
+    const now = { coming: !said || !!said.coming, main: said?.surface_version ?? 0, pages: said?.pages ?? [], records: (said?.records ?? []).map((type) => type.name) };
     if (JSON.stringify(shows(forge, app)) === JSON.stringify(now)) return;
     state.catalog.set(`${forge.id}/${app}`, now);
     changed = true;
@@ -575,7 +579,11 @@ function attend(forge) {
     // Hearing oneself from another browser is how this one learns that its person has a second device.
     if (from === me() && typeof data?.browser === "string" && data.browser !== thisBrowser() && localStorage.getItem("quicksilver.linked") !== me()) {
       localStorage.setItem("quicksilver.linked", me());
-      render();
+      // Somebody who waits for it sees it. Anybody else has it on their next visit, and nothing moves under them now.
+      if (state.shown.device) {
+        state.isLinked = true;
+        render();
+      }
     }
     // Whoever just came has heard of nobody yet, so they ask and everyone answers.
     if (channel === "$open") return say("who");
@@ -1191,34 +1199,22 @@ const SLOTS = {
 };
 
 /**
- * The room of a widget's page on its tile. The tile has it before the page is there, as tall as the page was the last
- * time in this browser, so that what is below it does not move from under somebody who is about to press it.
+ * The widgets of the home screen. Each has the same room (`--widget-height`), whatever it shows and before it is there, so
+ * nothing on the screen moves as they come or change. What fills the inbox is first if it is one: it is what waits for the person.
  */
-const rooms = (() => { try { return new Map(Object.entries(JSON.parse(localStorage.getItem("quicksilver.rooms")) ?? {})); } catch { return new Map(); } })();
-function room(el, widget) {
-  const is = (height) => {
-    if (rooms.get(widget) !== height) {
-      rooms.set(widget, height);
-      localStorage.setItem("quicksilver.rooms", JSON.stringify(Object.fromEntries(rooms)));
-    }
-    el.style.setProperty("--room", `${height}px`);
-  };
-  if (rooms.has(widget)) is(rooms.get(widget));
-  return is;
-}
-
 function widgetTiles(forge) {
   const wanted = [];
-  const elsewhere = inSlots(forge);
+  const { inbox, ...others } = forge.fields.slots ?? {};
+  const elsewhere = new Set(Object.values(others));
   for (const app of forge.fields.apps) {
-    // A page that fills a slot is on the screen already, and is no tile as well.
+    // A page that fills another slot is on the screen already, and is no tile as well.
     for (const page of shows(forge, app)?.pages.filter((p) => p.kind === "widget" && !elsewhere.has(`${app}/${p.name}`)) ?? []) {
-      wanted.push({
+      wanted[inbox === `${app}/${page.name}` ? "unshift" : "push"]({
         key: `${app}|${page.name}|${page.version}|${forge.fields.members[me()]}`,
         make: () => h("article", { class: "tile card", "data-widget": `${app}/${page.name}` },
           h("header", null, h("h3", null, page.title || worded(page.name)), h("a", { href: at(forge, `/${app}`) }, titled(forge, app), " →"))),
         mount: (el) => mountFrame(el, host, frameContext(forge, app, "widget", page.name), {
-          page: page.name, title: page.title || page.name, onResize: room(el, `${forge.id}/${app}/${page.name}`),
+          page: page.name, title: page.title || page.name,
         }),
       });
     }
@@ -1256,25 +1252,6 @@ function appTiles(forge) {
   }).filter(Boolean);
 }
 
-/**
- * What the page in the inbox slot has waiting, at the top of the home screen as well as behind its button: only
- * while its app says that something waits, and only a page that is made to be small.
- */
-function waitingTile(forge) {
-  const filled = slotOf(forge, "inbox");
-  if (!filled?.page || (state.badges.get(`${forge.id}/${filled.app}`) ?? 0) === 0) return [];
-  const page = shows(forge, filled.app).pages.find((p) => p.name === filled.page);
-  if (page.kind !== "widget") return [];
-  return [{
-    key: `waiting|${filled.app}|${page.name}|${page.version}|${forge.fields.members[me()]}`,
-    make: () => h("article", { class: "tile card", "data-home-inbox": `${filled.app}/${page.name}` },
-      h("header", null, h("h3", null, page.title || "Waiting for you"), h("a", { href: at(forge, `/${filled.app}`) }, titled(forge, filled.app), " →"))),
-    mount: (el) => mountFrame(el, host, frameContext(forge, filled.app, "widget", page.name), {
-      page: page.name, title: page.title || "Waiting for you", onResize: room(el, `${forge.id}/${filled.app}/${page.name}`),
-    }),
-  }];
-}
-
 /** Building an app takes an editor or an admin, and something that answers them. */
 const mayBuild = (forge) => ["editor", "admin"].includes(forge.fields.members[me()]) && !!slotOf(forge, "chat");
 const STARTER = "Let's build an app that ";
@@ -1296,13 +1273,14 @@ const beginning = new Set(); // what each page in a chat slot that can be handed
 // ---- The first things to do in a forge, for whoever runs it
 
 const putAway = (forge) => `quicksilver.started.${forge.id}.${me()}`;
+const hasSteps = (forge) => isAdmin(forge) && !localStorage.getItem(putAway(forge));
 
 /**
  * What an admin does first in a forge, each said to be done when the forge's own records show that it is. Nothing
  * is kept about the steps themselves. The list goes when all are done, or when it is put away in this browser.
  */
 function firstSteps(forge) {
-  if (!isAdmin(forge) || localStorage.getItem(putAway(forge))) return null;
+  if (!hasSteps(forge)) return null;
   const { apps, members, invites = {}, wanted = {} } = forge.fields;
   const chats = slotOf(forge, "chat");
   const pays = connectionFor(state.connections, forge, me());
@@ -1318,7 +1296,7 @@ function firstSteps(forge) {
     { id: "invite", title: "Invite somebody", done: Object.keys(members).length > 1,
       say: Object.keys(members).length > 1 ? `${Object.keys(members).length} people are here.` : Object.keys(invites).length > 0 ? "A link is made. It is done when they have opened it." : "A link lets one person in. No account is needed.",
       act: h("a", { class: "button", href: at(forge, `${MANAGE}/people`) }, "Make a link") },
-    { id: "device", title: "Add a second device", done: localStorage.getItem("quicksilver.linked") === me() || state.devices.some((d) => d.fields?.status === "Used"),
+    { id: "device", title: "Add a second device", done: (state.isLinked ??= localStorage.getItem("quicksilver.linked") === me()),
       say: "Your phone, say. Make a code here and open it there.",
       act: h("button", { type: "button", "data-step-device": true, onclick: (e) => attempt(showDevice, e.target) }, "Link a device") },
     chats && { id: "chat", title: "Message the agent", done: state.runs.some((r) => r.fields?.user === me() && r.fields.forge === forge.id),
@@ -1338,7 +1316,32 @@ function firstSteps(forge) {
 /** What stands where a part of a screen is when that part is not there. */
 const away = () => h("div", { hidden: true });
 
+const homeDrawn = Promise.withResolvers(); // once the home screen was, or is not waited for any longer
+
+/**
+ * Whether all is known that says which parts the home screen has. Until then it is not drawn: what came later would
+ * push the rest from under a finger. Once it was drawn it stays, and what is new comes to it as it happens.
+ */
+function homeKnown(forge) {
+  const isKept = ways.known(); // asked first, so that it is on its way with the rest
+  const steps = !hasSteps(forge) || (state.heard.has("Connection") && state.heard.has("Run"));
+  const known = state.homes.has(forge.id) || state.heard.has("late")
+    || (isKept && steps && forge.fields.apps.every((app) => shows(forge, app)) && waiting(forge).every(([id]) => state.mayDo.has(id)));
+  if (known) {
+    state.homes.add(forge.id);
+    homeDrawn.resolve();
+  }
+  return known;
+}
+
 function homeScreen(forge) {
+  // As the page is before the shell's script is there (index.html, early.js).
+  if (!homeKnown(forge)) return [
+    h("header", { class: "bar" }, mark(), h("div", { class: "grow where" }, forgeSwitch(forge)), launcherButton(), saying.button(), meMenu(forge)),
+    h("main", { class: "opening", "aria-busy": "true" }, h("p", { class: "quiet", role: "status" }, "Opening…"), forge.fields.apps.map(() => h("i", null))),
+    chatSlot(forge),
+    toast(),
+  ];
   const filled = slotOf(forge, "home");
   const chats = forge.fields.slots?.chat;
   let body;
@@ -1350,12 +1353,9 @@ function homeScreen(forge) {
       mount: (el) => mountFrame(el, host, frameContext(forge, filled.app, "home", filled.page), { page: filled.page, title: forge.fields.title }),
     }]);
   } else {
-    const waits = waitingTile(forge);
-    const frames = syncFrames(`home:${forge.id}`, [...waits, ...widgetTiles(forge)]);
-    const widgets = frames.slice(waits.length);
+    const widgets = syncFrames(`home:${forge.id}`, widgetTiles(forge));
     const apps = appTiles(forge);
     body = [
-      waits.length > 0 ? h("section", { "data-waiting": true, "aria-label": "Waiting for you" }, h("div", { class: "grid one" }, frames.slice(0, waits.length))) : away(),
       h("section", null, h("h2", null, "People"), h("div", { class: "people", "data-people": true }, people(forge))),
       widgets.length > 0 && h("section", null, h("h2", null, "At a glance"), h("div", { class: "grid", "data-widgets": true }, widgets)),
       h("section", null,
@@ -2142,6 +2142,7 @@ function chatSlot(forge) {
       // goes on running, and is back as soon as it asks for some.
       onResize: (height) => {
         el.querySelector("iframe").style.height = `${height}px`;
+        el.dataset.sized = "";
         el.toggleAttribute("data-empty", height === 0);
         el.inert = height === 0;
         // What a key goes to on the screen comes to rest above it, however tall it is (shell.css).
@@ -2384,6 +2385,8 @@ async function boot() {
       return Promise.all((forge?.fields.apps ?? []).map((app) => session.tokenFor(forge.id, app).catch(() => null))).then(() => done());
     };
     setTimeout(done, 5000);
+    // Something that does not answer does not keep the home screen away.
+    setTimeout(() => { state.heard.add("late"); homeDrawn.resolve(); render(); }, 8000);
   });
   // Who owns the server is for its owners' Settings, so nothing on the first screen waits for it.
   let follows = false;
@@ -2417,7 +2420,8 @@ async function boot() {
     render();
     // What is followed from here on waits until the first screen is drawn with its apps, and what was asked for ahead of time
     // is good for that screen alone.
-    lookAtApps().finally(() => { setTimeout(host.settle, 100); early.gets.clear(); early.tokens.clear(); saying.follow(); followOwners(); });
+    const isHome = route().screen === "home" && currentForge(route());
+    Promise.allSettled([lookAtApps(), isHome && homeDrawn.promise]).then(() => { setTimeout(host.settle, 100); early.gets.clear(); early.tokens.clear(); saying.follow(); followOwners(); });
     lookAtRequests();
     lookAtManage();
     andThen();
@@ -2427,6 +2431,7 @@ async function boot() {
   appsAsked.then(() => {
     sys.watch("Connection", (rows) => {
       state.connections = rows.filter((c) => !c.pending);
+      state.heard.add("Connection");
       render();
     });
     sys.watch("Service", (rows) => {
@@ -2450,7 +2455,10 @@ async function boot() {
       started = true;
       // Whether this person has sent the agent anything yet is one of the first things to do in a forge.
       const own = rows.filter((run) => !run.pending && run.fields?.user === me());
-      if (own.length !== state.runs.length) { state.runs = own; render(); }
+      if (own.length === state.runs.length && state.heard.has("Run")) return;
+      state.heard.add("Run");
+      state.runs = own;
+      render();
     });
   });
   // Each step in the browser's history is marked with where it was made from, so that a page which says the place

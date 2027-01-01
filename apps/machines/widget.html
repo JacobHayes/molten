@@ -73,7 +73,6 @@
       if (jobs.find((j) => j.id === id)?.fields.status !== "Waiting") return;
       $("error").textContent = error?.why ?? error?.message ?? "That did not work.";
       $("error").hidden = false;
-      quicksilver.resize(document.body.offsetHeight);
     });
   };
   function draw() {
@@ -126,7 +125,6 @@
     if (rows.length !== $("waiting").children.length || rows.some((li, i) => $("waiting").children[i] !== li)) $("waiting").replaceChildren(...rows);
     $("more").hidden = waiting.length <= 3;
     $("more").textContent = `and ${waiting.length - 3} more`;
-    quicksilver.resize(document.body.offsetHeight);
   }
   quicksilver.watch("Host", (rows) => { hosts = rows; read = true; draw(); });
   setInterval(draw, 30_000);

@@ -57,10 +57,11 @@ export function waysIn({ h, form, attempt, state, me, render, session, getSys, r
   let offers = null;
   /** This person's ways in, as records, once they are asked for. */
   let mine = null;
-  let asked = false;
+  let asked = false, answered = false;
 
   const look = async () => {
     offers = await session.offers().catch(() => null);
+    answered = true;
     render();
   };
   /** Ask once, for whichever screen needs it first. */
@@ -141,6 +142,8 @@ export function waysIn({ h, form, attempt, state, me, render, session, getSys, r
   return {
     /** Whether this person has nothing to sign in with again and could make it here, once both are known. */
     needed() { wanted(); return offers !== null && mine !== null && !mine.some(isOn) && offers.passkeys && (canPasskey() || inBrowser()); },
+    /** Whether both were asked for and answered. */
+    known() { wanted(); return answered && mine !== null; },
     /** What makes it, and `done` once it is made here. */
     add: (done = () => {}) => [canPasskey() && h("button", { type: "button", class: "primary", "data-add": "passkey", onclick: (e) => attempt(() => orInBrowser(() => makePasskey(thisDevice()).then(done), toBrowser), e.target) }, "Add a passkey"), inBrowser() && browserButton({ class: !canPasskey() && "primary" })],
 

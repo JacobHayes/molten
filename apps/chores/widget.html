@@ -46,7 +46,7 @@
     const open = rows.filter((r) => r.fields.status === "Open").sort((a, b) => (a.fields.due ?? Infinity) - (b.fields.due ?? Infinity) || a.fields.created - b.fields.created);
     $("count").textContent = open.length;
     $("unit").textContent = open.length === 1 ? "chore to do" : "chores to do";
-    $("open").replaceChildren(...open.slice(0, 4).map((row) => {
+    $("open").replaceChildren(...open.slice(0, 3).map((row) => {
       const li = document.createElement("li");
       li.dataset.chore = row.fields.title;
       if (row.pending) li.dataset.pending = "";
@@ -66,9 +66,8 @@
       }
       return li;
     }));
-    $("more").hidden = open.length <= 4;
-    $("more").textContent = `and ${open.length - 4} more`;
-    quicksilver.resize(document.body.offsetHeight);
+    $("more").hidden = open.length <= 3;
+    $("more").textContent = `and ${open.length - 3} more`;
   };
   quicksilver.watch("Chore", (now) => { rows = now; draw(); });
   // "Tomorrow" becomes "Today" without anything being changed.

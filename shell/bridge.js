@@ -110,30 +110,6 @@
     else draw();
   }
 
-  // Somebody whose mouse is on a button is about to press it, and it is not to move away first.
-  const CONTROL = "a, button, input, select, textarea, summary, label";
-  const waiting = new Set();
-  let aimed = false, patience;
-  function settle() {
-    clearTimeout(patience);
-    patience = undefined;
-    for (const draw of waiting) calmly(draw);
-    waiting.clear();
-  }
-  addEventListener("pointerover", ({ target, pointerType }) => {
-    aimed = pointerType !== "touch" && !!target.closest?.(CONTROL);
-    if (!aimed) settle();
-  }, { capture: true, passive: true });
-  addEventListener("pointerout", ({ relatedTarget }) => { if (!relatedTarget) { aimed = false; settle(); } }, { capture: true, passive: true });
-  // A press holds them from here on, and after it the mouse only rests there.
-  addEventListener("pointerdown", () => { aimed = false; settle(); }, { capture: true, passive: true });
-  /** As `calmly`, for what moves other things: it waits for a mouse to leave a button too, for a second at most. */
-  function steadily(draw) {
-    if (!aimed) return calmly(draw);
-    waiting.add(draw);
-    patience ??= setTimeout(settle, 1000);
-  }
-
   /** `transport` is `{ call(op, args) -> Promise, onEvent(fn) }`. */
   function create(transport) {
     let count = 0;
@@ -522,8 +498,9 @@
        * and it is out of sight while something of this page lies over the room. It ends when `element` leaves the
        * document, or with the function this answers with.
        *
-       * `onOpen({ page, kind })` says what was found (`kind` is "widget" or "page"). `onHeight(px)` says how tall
-       * the other page wants to be, as a widget says it; without it `element` is made that tall. `onGone({ code,
+       * `onOpen({ page, kind })` says what was found (`kind` is "widget" or "page"). A widget is `--widget-height` tall
+       * here as everywhere, and a page as tall as it asks for: `element` is made so, unless there is an `onHeight`,
+       * which hears what a page asks for and leaves `element` to this page. `onGone({ code,
        * why })` says that it is not shown, or no longer: the app or page is not in this forge or not the viewer's
        * to open, or this page shows too many (8 at most, `too_many_embeds`).
        */
@@ -553,6 +530,7 @@
         transport.call("embed.open", { id, app, page: page ?? null, main: main === true }).then((found) => {
           if (!embeds.has(id)) return transport.call("embed.close", { id }).catch(() => {});
           one.open = true;
+          if (found.kind === "widget" && !onHeight) element.style.height = "var(--widget-height)";
           onOpen?.(found);
         }, gone);
         if (!placing) placing = requestAnimationFrame(place);
@@ -823,7 +801,8 @@
       looking: () => transport.call("looking", {}),
 
       /**
-       * A widget, or the page in the chat slot, says how tall it wants to be, in CSS pixels. In the chat slot, 0
+       * The page in a slot, or one shown inside another page, says how tall it wants to be, in CSS pixels. A widget on the
+       * home screen does not: every one has the same room there (`--widget-height`). In the chat slot, 0
        * takes the page off the screen until it asks for a height again.
        */
       resize: (height) => transport.call("resize", { height }).catch(() => {}),
@@ -984,7 +963,7 @@
     }
   }
 
-  window.QuicksilverBridge = { create, randomId, calmly, steadily, pointed, pointedAgain };
+  window.QuicksilverBridge = { create, randomId, calmly, pointed, pointedAgain };
   /**
    * What a page does as any page of the web does, and a sandboxed frame is not let do: save a file with
    * `<a download>`, and follow a link. A file goes to the shell, which saves it. A link opens beside Quicksilver and never

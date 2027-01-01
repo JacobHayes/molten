@@ -185,7 +185,7 @@
   .live-head .name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .live-head .quiet { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: var(--type-label-size); }
   .live-head button { min-height: 28px; flex: none; }
-  .room { height: 120px; }
+  .room { height: var(--widget-height); }
   /* An app's own page is given room to be used in, and more when asked. */
   .live[data-live="page"] .room { height: min(440px, 62vh); }
   .live[data-live="page"][data-tall] .room { height: min(860px, 88vh); }
@@ -605,9 +605,9 @@ const Rich = (() => {
       if (stop || !near || !holder.isConnected) return;
       // A shell that does not know `main` yet shows the app's widget where it has one, as it always did.
       stop = quicksilver.embed(named === undefined && whole ? { app, main: true } : { app, page: named }, room, {
-        onOpen: ({ kind }) => { holder.dataset.live = kind === "page" ? "page" : "widget"; if (kind === "page") room.style.height = ""; },
-        // A widget says how tall it is. A page is given its room here, and scrolls in it.
-        onHeight: (height) => { if (holder.dataset.live !== "page") room.style.height = `${height}px`; },
+        onOpen: ({ kind }) => { holder.dataset.live = kind === "page" ? "page" : "widget"; },
+        // A page is given its room here, whatever it asks for, and scrolls in it.
+        onHeight: () => {},
         onGone: ({ code }) => {
           stop = null;
           if (code === "too_many_embeds") { again = setTimeout(start, 1500); return; }
@@ -1291,7 +1291,8 @@ const Rich = (() => {
     const held = (of = talk) => chats.find((s) => s.id === of.id && mine(s)) ?? null;
     let sending = null; // the one whose message waits for its files, with its words still in the box
     let open = false;
-    const size = () => quicksilver.resize(away || nothing ? 0 : Math.ceil(document.documentElement.getBoundingClientRect().height));
+    // Nothing is said before there is something: until then the shell keeps the room of the box.
+    const size = () => document.body.hidden || quicksilver.resize(away || nothing ? 0 : Math.ceil(document.documentElement.getBoundingClientRect().height));
     /** Which of the forge's own screens the person has open, for the model. */
     const ownScreen = (at) => ({
       settings: "The person is on the forge's Settings screen, which has their model connections and how agents from outside connect, and is not about any one app.",

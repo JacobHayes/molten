@@ -104,7 +104,7 @@ try {
     await glance(bo).locator('[data-title="Shall we get the big tent?"]').waitFor();
     assert.equal(await glance(bo).locator("#count").textContent(), "1", "the inbox counts what waits for him");
     await bo.locator('[data-inbox="1"]').waitFor();
-    assert.equal(await bo.locator('[data-widget="requests/waiting"]').count(), 0, "what fills the inbox is no tile on the home screen as well");
+    assert.equal(await bo.locator("[data-widget]").first().getAttribute("data-widget"), "requests/waiting", "what fills the inbox is the first tile on the home screen as well");
     // The count is on the bar of every screen, with the inbox closed.
     await bo.goto(`${HOME}/lunch`);
     await bo.locator('[data-inbox="1"]').waitFor();

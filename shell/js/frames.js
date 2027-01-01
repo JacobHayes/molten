@@ -293,7 +293,7 @@ function embedsOf(iframe, container, host, find) {
       const scrolled = ({ dy }) => { if (Number.isFinite(Number(dy))) tell(id, { scroll: Math.max(-4000, Math.min(Number(dy), 4000)) }); };
       const unmount = mountFrame(inner, host, { ...found.ctx, embed: null, extra: { ...found.ctx.extra, scrolled } }, {
         page: found.page, title: found.title,
-        onResize: (height) => tell(id, { height }),
+        onResize: found.kind === "widget" ? null : (height) => tell(id, { height }),
         onGone: (why) => { drop(id); tell(id, { gone: why }); },
       });
       open.set(id, { box, inner, unmount });
@@ -369,10 +369,10 @@ function mountOnce(container, host, ctx, { page, title, onResize, onGone, onLeft
     };
   };
   const near = () => { if ([...drops].some((one) => one.iframe === iframe)) cover(); };
-  // What is below a page moves with its height, and not from under a press or a mouse that is about to.
+  // What is beside a page moves with its height, and not from under a press.
   let asked;
   const sized = () => onResize?.(heightOf(asked, mayVanish));
-  const transport = host.serve({ ...ctx, page, follow: { ...ctx.follow, drop }, extra: { ...ctx.extra, ...embeds?.calls, "drop.near": near, "drop.done": () => uncover(), "go-to": () => { dispatchEvent(new CustomEvent("quicksilver-go-to")); }, switch: () => { dispatchEvent(new CustomEvent("quicksilver-switch")); }, resize: ({ height }) => { asked = height; QuicksilverBridge.steadily(sized); } } });
+  const transport = host.serve({ ...ctx, page, follow: { ...ctx.follow, drop }, extra: { ...ctx.extra, ...embeds?.calls, "drop.near": near, "drop.done": () => uncover(), "go-to": () => { dispatchEvent(new CustomEvent("quicksilver-go-to")); }, switch: () => { dispatchEvent(new CustomEvent("quicksilver-switch")); }, resize: ({ height }) => { asked = height; QuicksilverBridge.calmly(sized); } } });
   transport.onEvent((event) => iframe.contentWindow?.postMessage({ quicksilver: 1, event }, "*"));
 
   const frame = { iframe, transport, pass: QuicksilverBridge.randomId(), entered: false };
@@ -399,12 +399,11 @@ function mountOnce(container, host, ctx, { page, title, onResize, onGone, onLeft
   // the frame now gets none of the app's records: the app's own page is put up again in a frame of its own.
   iframe.addEventListener("load", () => { if (++loads > 1 && !gone && !onLeft?.()) say("This page left Quicksilver. Open it again to carry on."); });
 
-  // It takes room that what is below it had, so it is not put up under a press either.
-  const then = (put) => QuicksilverBridge.calmly(() => { if (!gone) put(); });
-  Promise.all([host.page(ctx.forge().id, ctx.app, page), pageCss]).then(([html, css]) => then(() => {
+  Promise.all([host.page(ctx.forge().id, ctx.app, page), pageCss]).then(([html, css]) => {
+    if (gone) return;
     iframe.srcdoc = dressed(whole(html, css));
     frames.add(frame);
     container.append(iframe);
-  }), () => then(() => say("This page could not be opened.")));
+  }, () => { if (!gone) say("This page could not be opened."); });
   return unmount;
 }

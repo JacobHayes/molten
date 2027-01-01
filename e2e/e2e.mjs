@@ -503,7 +503,7 @@ try {
     await ada.locator('[data-inbox="2"]').waitFor();
     assert.ok(!(await ada.locator("[data-slot-inbox]").isVisible()), "what fills the inbox runs behind its button");
     await open(ada);
-    assert.equal(await ada.locator('[data-widget="chores/glance"]').count(), 0, "and is no tile on the home screen as well");
+    assert.equal(await ada.locator("[data-widget]").first().getAttribute("data-widget"), "chores/glance", "and a widget there is the first tile on the home screen");
     await ada.locator("[data-inbox]").click();
     await ada.frameLocator("[data-slot-inbox] iframe").locator("body").waitFor();
     assert.equal(await inInbox.evaluate(() => window.same), true, "the same page that counted is the one that opens");

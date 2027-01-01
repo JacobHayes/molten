@@ -36,8 +36,7 @@ Another app asks by sending it a move, and hears the outcome as a move of its ow
 - **The inbox.** Installing Requests fills the forge's inbox slot ([shell.md](shell.md)) if nothing else has it:
   an Inbox button on the bar of every screen, with the count of what waits for you, that opens the same widget
   over the page.
-- **The widget** `waiting` is what the inbox shows, and while it fills the inbox it is not a tile on the home
-  screen as well: how many requests wait for you, and the first three, each with how it is decided and how long it
+- **The widget** `waiting` is what the inbox shows, and it is the first tile on the home screen: how many requests wait for you, and the first three, each with how it is decided and how long it
   waits. One of two choices is answered there: the tap is held for four seconds,
   in which "Undo" takes it back, and then sent. An approval, or anything longer, opens the page.
 - Everyone in the forge reads every request of the forge. Participants, editors and admins ask and answer; a viewer

@@ -47,7 +47,7 @@
       .sort((a, b) => (a.fields.due ?? Infinity) - (b.fields.due ?? Infinity) || (a.fields.status === "Doing" ? 0 : 1) - (b.fields.status === "Doing" ? 0 : 1) || a.fields.created - b.fields.created);
     $("count").textContent = mine.length;
     $("unit").textContent = `${mine.length === 1 ? "task is" : "tasks are"} yours`;
-    $("mine").replaceChildren(...mine.slice(0, 4).map((row) => {
+    $("mine").replaceChildren(...mine.slice(0, 3).map((row) => {
       const li = document.createElement("li");
       li.dataset.task = row.fields.title;
       if (row.pending) li.dataset.pending = "";
@@ -65,10 +65,9 @@
       return li;
     }));
     const others = open.length - mine.length;
-    const rest = [mine.length > 4 && `and ${mine.length - 4} more of yours`, others > 0 && `${others} more on the board`].filter(Boolean);
+    const rest = [mine.length > 3 && `and ${mine.length - 3} more of yours`, others > 0 && `${others} more on the board`].filter(Boolean);
     $("more").hidden = rest.length === 0;
     $("more").textContent = rest.join(" · ");
-    quicksilver.resize(document.body.offsetHeight);
   };
   quicksilver.watch("Task", (now) => { rows = now; draw(); });
   // "Tomorrow" becomes "Today" without anything being changed.

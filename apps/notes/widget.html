@@ -51,7 +51,6 @@
     $("none").hidden = kept.length > 0;
     $("more").hidden = kept.length <= 3;
     $("more").textContent = `and ${kept.length - 3} more`;
-    quicksilver.resize(document.body.offsetHeight);
   }
 
   quicksilver.watch("Note", (now) => { rows = now; draw(); });

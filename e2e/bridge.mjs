@@ -106,50 +106,35 @@ try {
     inChores = await stage(ada);
   });
 
-  part("what is below a widget stays where it is when the widget comes again", async () => {
-    await open(ada);
-    const widget = ada.locator('[data-widget="chores/glance"]');
-    const below = async () => (await ada.locator('[data-app="chores"]').boundingBox()).y;
-    await until("the widget having the height that it asks for", () => widget.evaluate((tile) => tile.style.getPropertyValue("--room")));
-    await openApp(ada, "chores");
-    await stage(ada);
-    let come;
-    const held = new Promise((done) => { come = done; });
-    await ada.route("**/pages/*", async (route) => { await held; await route.continue(); });
-    await open(ada);
-    const before = await below();
-    assert.equal(await ada.locator("[data-widget] iframe").count(), 0, "no widget is there yet");
-    come();
-    await widget.locator("iframe").waitFor();
-    assert.equal(await below(), before);
-    await ada.unroute("**/pages/*");
-    await openApp(ada, "chores");
-    inChores = await stage(ada);
-  });
-
-  part("a press counts though a widget takes another height than it was given room for just before", async () => {
-    await open(ada);
-    await ada.evaluate(() => localStorage.removeItem("quicksilver.rooms"));
+  part("on a first visit with a phone, nothing of the home screen moves once it is there, however late and tall a widget is", async () => {
+    const { cookies } = await ada.context().storageState();
+    const phone = await person({ viewport: { width: 393, height: 852 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, storageState: { cookies, origins: [] } });
     const come = Promise.withResolvers();
-    // One widget comes, taller than anybody could know before.
-    await ada.route("**/apps/chores/**/pages/*", async (route) => {
+    await phone.route("**/apps/chores/**/pages/*", async (route) => {
       await come.promise;
-      return route.fulfill({ contentType: "text/html", body: '<!doctype html><script src="/apps/quicksilver/ui/bridge.js"></script><script>quicksilver.resize(400);</script><p>Tall</p>' });
+      return route.fulfill({ contentType: "text/html", body: '<!doctype html><script src="/apps/quicksilver/ui/bridge.js"></script><script>quicksilver.resize(600);</script><p style="height:600px">Tall</p>' });
     });
-    await ada.reload();
-    const files = ada.locator('[data-app="files"]').getByRole("link", { name: "Open" });
-    // The others are there, so that nothing else moves.
-    for (const widget of ["files", "helper"]) await until(`the height of ${widget}`, () => ada.locator(`[data-widget^="${widget}/"]`).evaluate((tile) => tile.style.getPropertyValue("--room")));
-    await files.hover();
-    const asked = ada.evaluate(() => new Promise((done) => addEventListener("message", ({ data }) => { if (data?.op === "resize" && data.args.height === 400) setTimeout(done); })));
+    await phone.goto(stack.url.gateway + "/apps/quicksilver/ui/");
+    // The last app, at the foot of the screen, where the chat bar comes as well.
+    await phone.locator('[data-app]:last-child a.whole').waitFor();
+    // Looked up anew each time, since a redraw makes the link again.
+    const middle = (scroll) => phone.evaluate((scroll) => {
+      const link = document.querySelector('[data-app]:last-child a.whole');
+      if (scroll) link.scrollIntoView({ block: "center" });
+      const { left, top, width, height } = link.getBoundingClientRect();
+      return { x: left + width / 2, y: top + height / 2 };
+    }, scroll);
+    const before = await middle(true);
     come.resolve();
-    await asked;
-    await ada.mouse.down();
-    await ada.mouse.up();
-    await pageOf(ada).locator("#find").waitFor();
-    await ada.unroute("**/apps/chores/**/pages/*");
-    await openApp(ada, "chores");
-    inChores = await stage(ada);
+    await phone.frameLocator('[data-widget="chores/glance"] iframe').getByText("Tall").waitFor();
+    await phone.locator("[data-slot-chat][data-sized]").waitFor();
+    const last = await phone.locator("[data-app]").last().getAttribute("data-app");
+    const after = await middle(false);
+    // A font that is still on its way may change a line by a little.
+    assert.ok(Math.abs(after.y - before.y) < 8, `it moved from ${before.y} to ${after.y}`);
+    await phone.touchscreen.tap(before.x, before.y);
+    await until("the tap opening the app", () => phone.url().endsWith(`/${last}`));
+    await phone.context().close();
   });
 
   part("a page keeps up to 64 KB for the tab, and the chat slot's page is told which screen it is under", async () => {

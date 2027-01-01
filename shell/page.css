@@ -77,6 +77,8 @@
   --space-7: calc(var(--space-unit) * 12);
   --radius-full: 9999px;
   --touch-target: 44px;
+  /* Every widget is as tall as this, so the shell has room for one before it is there. What takes more scrolls in it. */
+  --widget-height: 168px;
   --color-hover: color-mix(in srgb, var(--color-text) 7%, transparent);
   --color-tint: color-mix(in srgb, var(--color-accent) 14%, transparent);
   --shadow-sm: 0 1px 0 rgb(20 24 30 / calc(0.06 * var(--shadow-strength)));

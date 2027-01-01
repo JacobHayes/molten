@@ -86,8 +86,8 @@ details.manage > summary { font: 500 var(--type-label-size) / 1.4 var(--font-lab
 }
 .tile > header :is(h3, .label) { color: var(--color-head-text); font-weight: 600; }
 .tile > header a { font-size: var(--type-label-size); color: var(--color-head-text); white-space: nowrap; }
-.tile:is([data-widget], [data-home-inbox]):not(:has(> :is(iframe, .frame-gone)))::after { content: ""; display: block; height: var(--room, 180px); }
-.tile iframe { width: 100%; border: 0; display: block; height: var(--room, 180px); background: transparent; border-radius: 0 0 var(--radius-sm) var(--radius-sm); }
+.grid > .tile[data-widget] { grid-template-rows: auto var(--widget-height); }
+.tile iframe { width: 100%; border: 0; display: block; height: 100%; background: transparent; border-radius: 0 0 var(--radius-sm) var(--radius-sm); }
 .app { padding: var(--space-3) var(--space-4) var(--space-4); gap: var(--space-3); }
 .app h3 { font: 600 var(--type-base-size) / 1.3 var(--font-heading); text-transform: none; letter-spacing: 0; color: var(--color-text); overflow-wrap: anywhere; }
 .app .pages { display: flex; flex-wrap: wrap; gap: 0 var(--space-4); margin-top: auto; }
@@ -234,7 +234,6 @@ main.home > section.first > header > h2 { margin: 0; flex: 1; color: var(--color
 /* Two ways in one sentence: the button is a link among words, with room around it for a finger. */
 .more-apps :is(a, button) { display: inline-block; padding: var(--space-2) var(--space-1); margin: calc(-1 * var(--space-2)) 0; min-height: 0; height: auto; border: 0; background: none; font: inherit; letter-spacing: inherit; text-transform: none; color: var(--color-muted); text-decoration: underline; text-underline-offset: 3px; }
 .more-apps button:hover { color: var(--color-text); }
-.grid.one { grid-template-columns: minmax(0, 640px); }
 
 /* The list of where to go, over any screen. */
 .launcher .keys { font: 400 var(--type-label-size) / 1 var(--font-mono); letter-spacing: 0; }
@@ -384,8 +383,11 @@ main.stage iframe { flex: 1; width: 100%; border: 0; background: transparent; }
   position: sticky; bottom: 0; z-index: 2; margin-top: auto; background: var(--color-chrome); border-top: var(--border-width) solid var(--color-edge);
   padding: 0 max(0px, env(safe-area-inset-right)) env(safe-area-inset-bottom) max(0px, env(safe-area-inset-left));
 }
+/* Until the page has said so it has the room of a box to write in, so that it does not come to lie over what is at the foot. */
+.agent:not([data-sized]) { --rest: calc(var(--control-h) + 2 * var(--space-3)); min-height: calc(var(--rest) + var(--border-width) + env(safe-area-inset-bottom)); }
+@media (pointer: coarse) { .agent:not([data-sized]) { --rest: calc(var(--touch-target) + 2 * var(--space-3)); } }
 .agent[data-empty] { border: 0; padding: 0; }
-.agent iframe { display: block; width: 100%; height: 44px; max-height: 70vh; border: 0; background: transparent; }
+.agent iframe { display: block; width: 100%; height: var(--rest); max-height: 70vh; border: 0; background: transparent; }
 
 /* The inbox slot: a page of one of the forge's apps, behind a button on the bar. It runs while it is closed. */
 .inbox-button[aria-expanded="true"] { background: var(--color-band); }

@@ -44,10 +44,10 @@ tests and the end-to-end checks take when nothing says otherwise.
 ## How many can have it open
 
 A page has one connection to the gateway for each app that it shows, and one for Quicksilver itself, for everything it follows
-there. For each type of record that it follows, some ten in all, the gateway keeps a request waiting at the node, which answers when something
-changes. It keeps up to 4,000 of them, and up to 1,000 for one person over all their devices. `QUICKSILVER_HELD_MAX` and
-`QUICKSILVER_HELD_PER_PERSON` say other numbers. What finds no room is asked for every two seconds or more, so a number below what
-people have open makes changes show late.
+there. For each of them the gateway has one stream from the node, which tells of a change as it happens: nothing is asked for again
+and again, so what is open costs next to nothing while nothing changes. The number of open tabs is limited by the files that the
+machine lets a program open (`LimitNOFILE` of the service, `ulimit -n`): two for each at the gateway and one at the node. One person
+may have up to 1,000 over all their devices. A page that finds no room is told to try again and does so by itself.
 
 ## As a service, behind a proxy
 

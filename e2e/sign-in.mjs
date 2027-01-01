@@ -241,14 +241,15 @@ try {
     await people(desk).waitFor();
     // The same for a screen that is told it may no more before it hears who the owners are, and hears that when she is back.
     const open = [];
-    await desk.routeWebSocket(/\/ws\/Install\/-/, (socket) => {
+    await desk.routeWebSocket(/\/quicksilver_system\/ws\?/, (socket) => {
       const its = { isDeaf: false };
       open.push(its);
-      socket.connectToServer().onMessage((said) => { if (!its.isDeaf) socket.send(said); });
+      socket.connectToServer().onMessage((said) => { if (!its.isDeaf || JSON.parse(said).set !== "Install") socket.send(said); });
     });
     await desk.reload();
     await people(desk).waitFor();
     await until("who the owners are being followed", () => open.length > 0);
+    assert.equal(open.length, 1, "one connection has everything that the page follows of Quicksilver's own");
     for (const its of open) its.isDeaf = true;
     const back = Promise.withResolvers();
     await desk.route("**/tdata/Install?*", async (route) => { await back.promise; await route.continue(); });

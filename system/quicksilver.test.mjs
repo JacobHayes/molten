@@ -129,15 +129,15 @@ test("an invite lets one person in, with its role, and only an admin makes one",
 });
 
 test("a person with many pages open, some of them opened again, sees a change on each at once, and so does somebody else", async () => {
-  const address = `${stack.url.gateway.replace("http", "ws")}${atPages("", SYSTEM)}/ws/Forge/home`;
-  // A page has about a dozen of these. `places` are what it was told of where the type's changes stand.
+  const address = `${stack.url.gateway.replace("http", "ws")}${atPages("", SYSTEM)}/ws`;
+  // A page has one of these for each app that it shows. `places` are what it was told of where the type's changes stand.
   const open = (token) => new Promise((ready, failed) => {
     const socket = new WebSocket(`${address}?token=${token}`);
     const page = { socket, places: 0, told: null };
+    socket.onopen = () => { for (const set of ["Install", "Chat", "Forge"]) socket.send(JSON.stringify({ type: "SUBSCRIBE", set })); };
     socket.onmessage = ({ data }) => {
       const said = JSON.parse(data);
-      if (said.type === "SNAPSHOT" && !page.places) socket.send(JSON.stringify({ type: "SUBSCRIBE", set: "Forge" }));
-      if (said.type !== "CHANGES") return;
+      if (said.type !== "CHANGES" || said.set !== "Forge") return;
       if (!page.places++) ready(page);
       if (JSON.stringify(said.rows).includes("Many pages")) page.told ??= performance.now();
     };

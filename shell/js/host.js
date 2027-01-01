@@ -131,6 +131,7 @@ export class Host {
   #session;
   #feeds = new Map(); // "forge/app/Record" -> Feed
   #rooms = new Map(); // "forge/app/Record/id" -> Room
+  #lines = []; // every Line that is open
   #arrivals = new Map(); // "forge/app" -> Set<fn(what)>: the pages of an app that are open and hear what comes
   #arriving = new Map(); // "forge/app" -> { what, at }: what was brought to an app that no page of it has heard yet
   #moving = new Map(); // "forge/app/Record/id" -> the last move on a record that has no answer yet
@@ -675,18 +676,135 @@ export class Host {
   /** What the viewer may read in the apps of a forge may have changed, so everything that is followed there is read again. */
   refresh(forge) {
     for (const [name, feed] of this.#feeds) if (name.startsWith(`${forge}/`)) feed.again();
+    for (const line of this.#lines) if (line.forge === forge) line.again();
   }
 
   #feed(forge, app, record) {
     const name = `${forge}/${app}/${record}`;
-    if (!this.#feeds.has(name)) this.#feeds.set(name, new Feed(this, this.#session, forge, app, record, () => this.#feeds.delete(name)));
+    if (!this.#feeds.has(name)) this.#feeds.set(name, new Feed(this, forge, app, record, () => this.#feeds.delete(name)));
     return this.#feeds.get(name);
   }
 
   #room(forge, app, record, id) {
     const name = `${forge}/${app}/${record}/${id}`;
-    if (!this.#rooms.has(name)) this.#rooms.set(name, new Room(this.settled, this.#session, forge, app, record, id, () => this.#rooms.delete(name)));
+    if (!this.#rooms.has(name)) this.#rooms.set(name, new Room(this, forge, app, record, id, () => this.#rooms.delete(name)));
     return this.#rooms.get(name);
+  }
+
+  /** The connection that what is followed of an app goes over: one for all of it, and another only once that is full. */
+  line(forge, app) {
+    let line = this.#lines.find((one) => one.forge === forge && one.app === app && one.hasRoom);
+    if (!line) this.#lines.push(line = new Line(this.#session, forge, app, () => this.#lines.splice(this.#lines.indexOf(line), 1)));
+    return line;
+  }
+}
+
+/** How much one connection follows, which is the most the gateway lets it. */
+const LINE_MOST = 32;
+const isNo = (status) => status === 401 || status === 403 || status === 404;
+
+/**
+ * One connection to the gateway about one app, for everything that is followed of it here: types of record and single ones.
+ * It is open for as long as anything is. Each `part` hears what is about it: `begin()` when it is to ask, on each connection
+ * anew, `hears(message)`, `refused()` when the viewer has no token for the app, and `lost()` when the connection ended.
+ */
+class Line {
+  #session; #done;
+  #parts = new Map(); // "Record" or "Record/id" -> part
+  #socket = null;
+  #over = false;
+  #poked = false;
+  #wake = null;
+
+  constructor(session, forge, app, done) {
+    this.#session = session; this.forge = forge; this.app = app; this.#done = done;
+    this.#run();
+  }
+
+  get hasRoom() { return !this.#over && this.#parts.size < LINE_MOST; }
+
+  join(name, part) {
+    this.#parts.set(name, part);
+    if (this.#socket?.readyState === WebSocket.OPEN) part.begin();
+  }
+
+  /** `asked` is what the part asked to follow. */
+  leave(name, asked) {
+    if (!this.#parts.delete(name)) return;
+    if (this.#parts.size > 0) return this.send({ type: "UNSUBSCRIBE", ...asked });
+    this.#over = true;
+    this.#socket?.close();
+    this.#wake?.();
+    this.#done();
+  }
+
+  send(message) {
+    if (this.#socket?.readyState === WebSocket.OPEN) this.#socket.send(JSON.stringify(message));
+  }
+
+  /** Connect again now, and do not wait if that was just refused. */
+  again() {
+    this.#poked = true;
+    if (this.#wake) this.#wake();
+    else this.#socket?.close();
+  }
+
+  #tell(what, ...said) { for (const part of [...this.#parts.values()]) part[what](...said); }
+
+  #pause(ms) {
+    return new Promise((done) => {
+      const timer = setTimeout(done, ms);
+      this.#wake = () => { clearTimeout(timer); done(); };
+    }).then(() => { this.#wake = null; });
+  }
+
+  /** One socket, from when it opens to when it closes. Answers with its code, and whether it was told nothing but no. */
+  #follow(token) {
+    return new Promise((closed) => {
+      const socket = (this.#socket = new WebSocket(`${location.origin.replace(/^http/, "ws")}${atPages(this.forge, this.app)}/ws?token=${token}`));
+      let refused = false;
+      let shown = false;
+      socket.onopen = () => this.#tell("begin");
+      socket.onmessage = ({ data }) => {
+        const m = JSON.parse(data);
+        if (m.type === "ERROR") refused ||= isNo(m.status);
+        if (m.type === "CHANGES" || m.type === "SNAPSHOT") shown = true;
+        this.#parts.get(m.set ?? `${m.record}/${m.id}`)?.hears(m);
+      };
+      socket.onclose = ({ code }) => {
+        this.#tell("lost");
+        closed({ code, refused: refused && !shown });
+      };
+    });
+  }
+
+  async #run() {
+    let wait = 500;
+    while (!this.#over) {
+      this.#poked = false;
+      let ended;
+      let lived = false;
+      try {
+        const token = await this.#session.tokenFor(this.forge, this.app);
+        if (this.#over) return;
+        const began = Date.now();
+        ended = await this.#follow(token);
+        lived = Date.now() - began > 5000;
+      } catch (error) {
+        // The gateway gives no token for an app to somebody who is not in its forge.
+        ended = { code: 0, refused: error.status === 401 || error.status === 403 };
+        if (ended.refused) this.#tell("refused");
+      }
+      if (this.#over) return;
+      // 1008 is the gateway's word for a token that has ended, and a socket that it does not open at all may be
+      // one whose token it no longer takes. Being let read nothing says nothing against the token.
+      if (ended.code === 1008 || (!lived && !ended.refused)) this.#session.forget(this.forge, this.app);
+      if (lived) wait = 500;
+      if (this.#poked || (ended.code === 1008 && lived)) continue;
+      // Somebody who may read nothing here is not asked about in a tight loop. `again` ends the wait.
+      await this.#pause(ended.refused ? Math.max(wait, 4000) : wait);
+      wait = Math.min(wait * 2, ended.refused ? 60_000 : 15_000);
+    }
   }
 }
 
@@ -695,18 +813,21 @@ const FIRST_MOST = 1000;
 
 /** Every record of one type that the viewer may read, kept up to date for as long as somebody watches. */
 class Feed {
-  #host; #session; #forge; #app; #record; #done;
+  #host; #forge; #app; #record; #done;
   #rows = new Map();
   #subs = new Set();
   #loaded = false;
   #stop = new AbortController();
-  #socket = null;
-  #poked = false;
-  #wake = null;
+  #line = null;
+  #after = null; // where the type's changes stand, once that was said
+  #whole = true; // whether to read every record again once the type is followed anew
+  #reading = Promise.resolve();
+  #wait = 500;
+  #timer = null;
 
-  constructor(host, session, forge, app, record, done) {
-    this.#host = host; this.#session = session; this.#forge = forge; this.#app = app; this.#record = record; this.#done = done;
-    this.#run();
+  constructor(host, forge, app, record, done) {
+    this.#host = host; this.#forge = forge; this.#app = app; this.#record = record; this.#done = done;
+    this.#start();
   }
 
   subscribe(fn) {
@@ -716,8 +837,8 @@ class Feed {
       this.#subs.delete(fn);
       if (this.#subs.size === 0) {
         this.#stop.abort();
-        this.#socket?.close();
-        this.#wake?.();
+        clearTimeout(this.#timer);
+        this.#line?.leave(this.#record, { set: this.#record });
         this.#done();
       }
     };
@@ -741,19 +862,25 @@ class Feed {
   }
 
   /**
-   * Every record of the type, in one request and before any socket is open. The node says with them where the type's
-   * changes stand (`after`), which is where the first socket goes on from. A type with more records than one answer
-   * holds is read as it is when a socket opens.
+   * Every record of the type, in one request and before it is followed. The node says with them where the type's
+   * changes stand, which is where following goes on from. A type with more records than one answer holds is read as it is
+   * once it is followed.
    */
-  async #first(after) {
+  async #start() {
     try {
       const said = await this.#host.request(this.#forge, this.#app, "GET", `tdata/$events?set=${this.#record}&$top=${FIRST_MOST}`, { signal: this.#stop.signal });
-      if (said.rows.length >= FIRST_MOST) return;
-      after.at = said.after;
-      this.#load(said.rows.map(row));
+      if (said.rows.length < FIRST_MOST) {
+        this.#after = said.after;
+        this.#whole = false;
+        this.#load(said.rows.map(row));
+      }
     } catch (error) {
-      if (error?.status === 401 || error?.status === 403 || error?.status === 404) this.#out();
+      if (isNo(error?.status)) this.#out();
     }
+    await this.#host.settled;
+    if (this.#stop.signal.aborted) return;
+    this.#line = this.#host.line(this.#forge, this.#app);
+    this.#line.join(this.#record, this);
   }
 
   /** Take what there is, and tell everyone who watches that this is all of it, if they were told nothing yet. */
@@ -787,124 +914,73 @@ class Feed {
     this.#load([]);
   }
 
-  /** Read again now, and do not wait if a socket was just refused: the viewer's role may have changed. */
+  /** Read everything again once the type is asked for again: the viewer's role may have changed. */
   again() {
-    this.#poked = true;
-    if (this.#wake) this.#wake();
-    else this.#socket?.close();
-  }
-
-  #pause(ms) {
-    return new Promise((done) => {
-      const timer = setTimeout(done, ms);
-      this.#wake = () => { clearTimeout(timer); done(); };
-    }).then(() => { this.#wake = null; });
+    this.#after = null;
+    this.#whole = true;
   }
 
   /**
-   * One socket, from when it opens to when it closes. The gateway first shows a socket the record its path
-   * names, of which there is none here, and the type is asked for once that is answered: a refusal that comes
-   * after is then about the type. The gateway says where the type's changes stand, and then every change that
-   * this viewer may read. With `whole`, all the records are read once that first word has come, so nothing that
-   * changes in between is missed. Answers `{ code, refused }`: the code the socket closed with, and whether the node let the
-   * viewer read nothing here.
+   * Ask for the type. The gateway says where its changes stand, and then every change that this viewer may read. All but
+   * the first time, all the records are read once that first word has come, so nothing that changes in between is missed, and
+   * one that the viewer may read no more is found, which says nothing of it here.
    */
-  #follow(token, after, whole) {
-    return new Promise((closed) => {
-      const base = location.origin.replace(/^http/, "ws");
-      const socket = new WebSocket(`${base}${atPages(this.#forge, this.#app)}/ws/${this.#record}/-?token=${token}`);
-      this.#socket = socket;
-      let asked = false;
-      let first = whole;
-      let refused = false;
-      let reading = Promise.resolve();
-      const ask = () => {
-        if (asked || socket.readyState !== WebSocket.OPEN) return;
-        asked = true;
-        socket.send(JSON.stringify({ type: "SUBSCRIBE", set: this.#record, ...(after.at === null ? {} : { after: after.at }) }));
-      };
-      const failed = (error) => {
-        refused ||= error?.status === 401 || error?.status === 403 || error?.status === 404;
-        socket.close();
-      };
-      const late = setTimeout(ask, 3000);
-      socket.onmessage = ({ data }) => {
-        const m = JSON.parse(data);
-        const no = m.type === "ERROR" && (m.commandId ?? null) === null && m.status >= 400 && m.status < 500;
-        if (!asked) {
-          if (m.type === "SNAPSHOT" || no) ask();
-          return;
-        }
-        // The node lists this viewer nothing of the type, or no longer: they left the forge, or their role reads
-        // none of it. The gateway has stopped following it for this socket.
-        if (no) return failed({ status: 403 });
-        if (m.type !== "CHANGES" || m.set !== this.#record) return;
-        after.at = m.after;
-        const rows = m.rows.map(row);
-        // A record that the viewer may read no more says nothing of it here. Reading them all each time a socket
-        // opens finds those: a socket ends with its token, every few minutes, and when `again` is asked.
-        if (first) reading = this.#all().then(() => this.take(rows)).catch(failed);
-        else reading = reading.then(() => this.take(rows));
-        first = false;
-      };
-      socket.onclose = ({ code }) => {
-        clearTimeout(late);
-        closed({ code, refused });
-      };
-    });
+  begin() {
+    clearTimeout(this.#timer);
+    this.#line.send({ type: "SUBSCRIBE", set: this.#record, ...(this.#after === null ? {} : { after: this.#after }) });
   }
 
-  async #run() {
-    const signal = this.#stop.signal;
-    const after = { at: null };
-    let wait = 500;
-    await this.#first(after);
-    await this.#host.settled;
-    // The first socket goes on from what was just read. Any later one reads it all again.
-    let whole = after.at === null;
-    while (!signal.aborted) {
-      // Without a place to go on from, the first word comes at once, and what may be read now is read then.
-      if (this.#poked) after.at = null, whole = true;
-      this.#poked = false;
-      let ended;
-      let lived = false;
-      try {
-        const token = await this.#session.tokenFor(this.#forge, this.#app);
-        if (signal.aborted) return;
-        const began = Date.now();
-        ended = await this.#follow(token, after, whole);
-        whole = true;
-        lived = Date.now() - began > 5000;
-      } catch (error) {
-        // The gateway gives no token for an app to somebody who is not in its forge.
-        ended = { code: 0, refused: error.status === 401 || error.status === 403 };
-      }
-      if (signal.aborted) return;
-      if (ended.refused) this.#out();
-      // 1008 is the gateway's word for a token that has ended, and a socket that it does not open at all may be
-      // one whose token it no longer takes. Being let read nothing says nothing against the token.
-      if (ended.code === 1008 || (!lived && !ended.refused)) this.#session.forget(this.#forge, this.#app);
-      if (lived) wait = 500;
-      if (this.#poked || (ended.code === 1008 && lived)) continue;
-      // Somebody who may read nothing here is not asked about in a tight loop. `again` ends the wait.
-      await this.#pause(ended.refused ? Math.max(wait, 4000) : wait);
-      wait = Math.min(wait * 2, ended.refused ? 60_000 : 15_000);
-    }
+  hears(m) {
+    // The node lists this viewer nothing of the type, or no longer: they left the forge, or their role reads none of it.
+    // The gateway has stopped following it.
+    if (m.type === "ERROR") return m.status < 500 && this.refused();
+    if (m.type !== "CHANGES") return;
+    this.#after = m.after;
+    const rows = m.rows.map(row);
+    if (this.#whole) this.#reading = this.#all().then(() => { this.#wait = 500; this.take(rows); }).catch((error) => this.#failed(error));
+    else this.#reading = this.#reading.then(() => this.take(rows));
+    this.#whole = false;
+  }
+
+  lost() { this.#whole = true; }
+
+  refused() {
+    this.#out();
+    this.#later(4000, 60_000);
+  }
+
+  #failed(error) {
+    if (this.#stop.signal.aborted) return;
+    this.#line.send({ type: "UNSUBSCRIBE", set: this.#record });
+    if (isNo(error?.status)) this.refused();
+    else this.#later(0, 15_000);
+  }
+
+  /** Ask for the type again after a while, each time a longer one, if no new connection does before. */
+  #later(least, most) {
+    this.again();
+    clearTimeout(this.#timer);
+    this.#timer = setTimeout(() => this.begin(), Math.max(this.#wait, least));
+    this.#wait = Math.min(Math.max(this.#wait, least) * 2, most);
   }
 }
 
 /** Who has one record open, people and programs, to pass signals between and to hear what a program streams. Nothing said here is kept. */
 class Room {
-  #session; #forge; #app; #record; #id; #done;
+  #record; #id; #done;
   #subs = new Set();
-  #socket = null;
+  #line = null;
   #open = false;
-  #closed = false;
   #wait = 500;
+  #timer = null;
 
-  constructor(settled, session, forge, app, record, id, done) {
-    this.#session = session; this.#forge = forge; this.#app = app; this.#record = record; this.#id = id; this.#done = done;
-    settled.then(() => this.#connect());
+  constructor(host, forge, app, record, id, done) {
+    this.#record = record; this.#id = id; this.#done = done;
+    host.settled.then(() => {
+      if (this.#done === null) return;
+      this.#line = host.line(forge, app);
+      this.#line.join(`${record}/${id}`, this);
+    });
   }
 
   subscribe(fn) {
@@ -917,46 +993,41 @@ class Room {
   }
 
   send(channel, data) {
-    if (this.#open) this.#socket.send(JSON.stringify({ type: "EPHEMERAL", channel, data }));
+    if (this.#open) this.#line.send({ type: "EPHEMERAL", ...this.#own, channel, data });
   }
+
+  get #own() { return { record: this.#record, id: this.#id }; }
 
   #close() {
-    this.#closed = true;
-    this.#socket?.close();
-    this.#done();
+    clearTimeout(this.#timer);
+    this.#line?.leave(`${this.#record}/${this.#id}`, this.#own);
+    this.#done?.();
+    this.#done = null;
   }
 
-  async #connect() {
-    if (this.#closed) return;
-    const again = () => {
-      this.#open = false;
-      if (!this.#closed) setTimeout(() => this.#connect(), (this.#wait = Math.min(this.#wait * 2, 15_000)));
-    };
-    let token;
-    try {
-      token = await this.#session.tokenFor(this.#forge, this.#app);
-    } catch {
-      return again();
+  begin() {
+    clearTimeout(this.#timer);
+    this.#line.send({ type: "SUBSCRIBE", ...this.#own });
+  }
+
+  hears(m) {
+    // The gateway passes signals on once it has shown this connection the record, as the viewer may read it.
+    if (m.type === "SNAPSHOT" && !this.#open) {
+      this.#open = true;
+      this.#wait = 500;
+      for (const fn of this.#subs) fn({ channel: "$open", from: null, data: {} });
     }
-    const base = location.origin.replace(/^http/, "ws");
-    const socket = new WebSocket(`${base}${atPages(this.#forge, this.#app)}/ws/${this.#record}/${encodeURIComponent(this.#id)}?token=${token}`);
-    this.#socket = socket;
-    socket.onmessage = ({ data }) => {
-      const m = JSON.parse(data);
-      // The gateway passes signals on once it has shown this socket the record, as the viewer may read it.
-      if (m.type === "SNAPSHOT" && !this.#open) {
-        this.#open = true;
-        this.#wait = 500;
-        for (const fn of this.#subs) fn({ channel: "$open", from: null, data: {} });
-      }
-      if (m.type === "EPHEMERAL" || m.type === "STREAM") for (const fn of this.#subs) fn({ channel: m.channel, from: m.from, data: m.data });
-      // The record is not the viewer's to read, or no longer, and the gateway passes this socket nothing more.
-      // It is asked for again, each time after a longer while.
-      if (m.type === "ERROR" && (m.commandId ?? null) === null && (m.status === 401 || m.status === 403 || m.status === 404)) socket.close();
-    };
-    socket.onclose = ({ code }) => {
-      if (code === 1008 || !this.#open) this.#session.forget(this.#forge, this.#app);
-      again();
-    };
+    if (m.type === "EPHEMERAL" || m.type === "STREAM") for (const fn of this.#subs) fn({ channel: m.channel, from: m.from, data: m.data });
+    // The record is not the viewer's to read, or no longer, and nothing more of it comes.
+    if (m.type === "ERROR" && m.status < 500) this.refused();
+  }
+
+  lost() { this.#open = false; }
+
+  /** Ask for the record again, each time after a longer while, if no new connection does before. */
+  refused() {
+    this.#open = false;
+    clearTimeout(this.#timer);
+    this.#timer = setTimeout(() => this.begin(), (this.#wait = Math.min(this.#wait * 2, 15_000)));
   }
 }

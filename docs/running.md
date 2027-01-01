@@ -43,11 +43,11 @@ tests and the end-to-end checks take when nothing says otherwise.
 
 ## How many can have it open
 
-For each open page the gateway keeps 12 to 14 requests waiting at the node, which answer when something changes. It keeps up to
-2,000 of them, and up to 500 for one person over all their devices. `QUICKSILVER_HELD_MAX` and `QUICKSILVER_HELD_PER_PERSON` say
-other numbers. What finds no room is asked for every two seconds, which costs the node more than waiting does, so a number far
-below what people have open makes the server slower for everybody. With 2,000 waiting, a change took 0.2 seconds to show on a fast
-machine and 0.9 on Google's e2-small.
+A page has one connection to the gateway for each app that it shows, and one for Quicksilver itself, for everything it follows
+there. For each type of record that it follows, some ten in all, the gateway keeps a request waiting at the node, which answers when something
+changes. It keeps up to 4,000 of them, and up to 1,000 for one person over all their devices. `QUICKSILVER_HELD_MAX` and
+`QUICKSILVER_HELD_PER_PERSON` say other numbers. What finds no room is asked for every two seconds or more, so a number below what
+people have open makes changes show late.
 
 ## As a service, behind a proxy
 

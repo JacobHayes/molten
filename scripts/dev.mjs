@@ -23,8 +23,8 @@
 //   QUICKSILVER_BLOOD    the `blood` that builds a module which an app sends as its source, the one on the PATH if not given
 //   QUICKSILVER_NODE_FLAGS  more flags for the node, with spaces between
 //   QUICKSILVER_HELD_MAX  how many requests for changes the gateway may keep waiting at the node, of everybody together. An
-//                        open page takes 12 to 14. 2000 if not given: docs/running.md
-//   QUICKSILVER_HELD_PER_PERSON  how many of those may be one person's, on all their devices. 500 if not given
+//                        open page takes some ten. 4000 if not given: docs/running.md
+//   QUICKSILVER_HELD_PER_PERSON  how many of those may be one person's, on all their devices. 1000 if not given
 //   QUICKSILVER_APPLE_APPS    the Quicksilver apps for Apple's systems that may open this server's links, as `<team id>.<bundle
 //                             id>`, with commas between: docs/client.md
 //   QUICKSILVER_ANDROID_APPS  those for Android, as `<package>=<SHA-256 of its certificate>`

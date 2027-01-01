@@ -60,9 +60,8 @@ gh release upload media .quicksilver/film/quicksilver-highlights.gif --clobber
 ## Releases and the kernel
 
 A release is made on GitHub when a tag `v<version>` is pushed: `.github/workflows/release.yml` builds each system on a
-runner of its own, tries the binary there with `e2e/binary.mjs`, builds the app for a Mac ([docs/client.md](client.md#for-a-mac)
-says how it is signed) and, as a check, those for Linux and Android, and publishes. `gh workflow run release.yml` does all
-of that but the publishing. The parts are the same `mise run release`, which on Linux needs clang and lld, and on a Mac
+runner of its own, tries the binary there with `e2e/binary.mjs`, and publishes. `gh workflow run release.yml` does all of that but the
+publishing. The apps in `client/` are in no release ([docs/client.md](client.md#building-it)). The parts are the same `mise run release`, which on Linux needs clang and lld, and on a Mac
 the same two from Homebrew (`brew install llvm lld`). [`release/`](../release) has the whole of it: the binary is Node
 with Quicksilver's own files and the kernel for that system packed into it, which it unpacks once into
 `~/.cache/quicksilver`.

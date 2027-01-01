@@ -11,8 +11,6 @@
 // `.github/workflows/release.yml` does it for a tag that is pushed: each system on a runner of its own, where
 // `e2e/binary.mjs` tries the binary, and then `--publish`.
 //
-// The app for a Mac (`client/`) comes from that workflow too, which puts its .dmg into the folder before `--together`.
-//
 // A Linux builds for both kinds of it, linked against an old C library (release/sysroot.txt), and needs clang and lld.
 // A Mac builds for itself, and needs Xcode's command line tools, and Homebrew's llvm and lld for WebAssembly.
 import { execFileSync, spawnSync } from "node:child_process";
@@ -116,11 +114,6 @@ const webhooks = () => {
 
 // ---- What changed
 
-/** The app for a Mac, which a release has one of. Its name says it if nobody signed it, so that no link to the signed one gives it. */
-const macApp = () => (existsSync(out) ? readdirSync(out) : []).filter((name) => /^Quicksilver-macos-[\w-]+\.dmg$/.test(name));
-const aboutMacApp = (name) => `The app for a Mac, which shows the servers you use, is \`${name}\`, for macOS 14 or newer on Apple silicon.${name.includes("unsigned")
-  ? " It is not signed with Apple, so macOS refuses it at first: open it once, then press Open Anyway in System Settings under Privacy & Security." : ""}`;
-
 /** What the release says of itself: for the first what there is, and after that what each change since the last one says. */
 function notes() {
   const before = git("tag", "--list", "v*", "--merged", "HEAD", "--sort=-v:refname").split("\n").filter((one) => one && one !== tag)[0];
@@ -134,7 +127,6 @@ function notes() {
     `# Quicksilver ${version}`, "", ...lines, "", "## Install", "",
     "```sh", `curl -fsSL ${REPOSITORY}/releases/download/${tag}/install.sh | sh`, "quicksilver serve", "```", "",
     "One file is the server, its commands and a machine: `quicksilver help`. Linux (x64 and arm64, glibc 2.28 or newer) and macOS 15 or newer on Apple silicon.",
-    ...macApp().flatMap((name) => ["", aboutMacApp(name), ""]),
     before ? "To upgrade, run that line again, `quicksilver rehearse` to try the new version on a copy of your records, and start Quicksilver again." : "", "",
     `Quicksilver ${quicksilverCommit().slice(0, 12)}, kernel ${kernelCommit.slice(0, 12)}, Node ${NODE.slice(1)}.`, "",
   ].join("\n");
@@ -176,7 +168,6 @@ if (said.only) process.exit(0);
 const packed = Object.keys(PLATFORMS).map(packedName).filter((name) => existsSync(join(out, name)));
 if (said.publish || said.together) {
   const missing = Object.keys(PLATFORMS).map(packedName).filter((name) => !packed.includes(name));
-  if (macApp().length !== 1) missing.push("the app for a Mac (Quicksilver-macos-*.dmg)");
   if (missing.length) stop(`a release has every system in it, and ${missing.join(", ")} is not in ${out}`);
 }
 if (said.publish) {
@@ -187,7 +178,7 @@ if (said.publish) {
   if (tagged && tagged !== git("rev-parse", "HEAD")) stop(`${tag} is on another commit already`);
 }
 writeFileSync(join(out, "install.sh"), installer({ version }), { mode: 0o755 });
-const assets = [...packed, ...macApp(), "install.sh"].sort();
+const assets = [...packed, "install.sh"].sort();
 writeFileSync(join(out, "SHA256SUMS"), assets.map((name) => `${sha256(readFileSync(join(out, name)))}  ${name}\n`).join(""));
 writeFileSync(join(kept, `${tag}.md`), notes());
 say(`${tag} is in ${out}: ${[...assets, "SHA256SUMS"].join(", ")}`);

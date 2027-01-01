@@ -57,5 +57,5 @@ mv ./*.ipa Quicksilver.ipa.new; mv Quicksilver.ipa.new Quicksilver.ipa`);
 console.log(`${out}/Quicksilver.ipa  ${sign.BUNDLE_ID} ${version}, build ${build}`);
 // An iPhone that installs the app before that refuses it the server's passkeys until the next update.
 for (const { host, until } of await outdated(`${sign.TEAM_ID}.${sign.BUNDLE_ID}`).catch((error) => (console.warn(`Apple's copies of the servers' files were not read: ${error.message}`), []))) {
-  console.warn(`${process.env.GITHUB_ACTIONS ? "::warning::" : ""}Apple still hands out a file of ${host} that does not name this app for passkeys and links. Install this build after ${until.toISOString()}, or the app has the browser make passkeys until its next update.`);
+  console.warn(`Apple still hands out a file of ${host} that does not name this app for passkeys and links. Install this build after ${until.toISOString()}, or the app has the browser make passkeys until its next update.`);
 }

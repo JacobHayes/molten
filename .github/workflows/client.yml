@@ -1,6 +1,6 @@
 # The app that Quicksilver's screens are shown in (docs/client.md): its lint and its tests, and that its Rust compiles. By itself, since only what
-# is named here changes it. The apps themselves are built by release.yml, of which a dry run is the check before a release, as is
-# `mise run client-try` on a Mac of one's own.
+# is named here changes it. No workflow builds the apps themselves: `mise run client-try` tries them, on a Mac of
+# one's own.
 name: Client
 on:
   push:

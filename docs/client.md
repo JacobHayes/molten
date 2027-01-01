@@ -4,8 +4,8 @@
 server serves its own shell, and the app shows that shell in the system's webview. So a server and its screens are
 always of one version, and what the app has to know about Quicksilver is how to find the shell.
 
-It is early. For a Mac, [releases](https://github.com/JacobHayes/quicksilver/releases) after 0.8.0 have it. For everything else it is built
-from source: an iPhone installs only what somebody with an account at Apple signed for it ([below](#for-an-iphone)).
+It is early, and not in releases: you build it from source, for your own server if you like ([below](#building-it)). An iPhone
+installs only what somebody with an account at Apple signed for it.
 
 A **server** is one running Quicksilver, at one address. A **forge** is a place on a server with its own apps and
 people. A person goes from forge to forge; servers matter to them when they add one, remove one, or something is wrong
@@ -186,43 +186,27 @@ The icons are drawn from one file, `shell/mark.svg`: `node scripts/icons.mjs` pu
 `client/icon-ios.svg`, which fills its square since the system rounds the corners, and in `client/icon-macos.svg`, which has the room around it
 that a Mac's icons have. The pictures that `npm run icons` makes from those are not in the repository, and neither are the Xcode and Android projects.
 
+`QUICKSILVER_APP_SERVER=https://quicksilver.example.com`, in a build for any system, is the server that the app offers to whoever has none yet.
+
+A push that changes `client/` has its Rust linted, compiled and tested on Linux (`.github/workflows/client.yml`), which sees nothing of what is for a
+Mac, an iPhone or Android alone. `mise run client-try` on a Mac of your own does ([below](#using-it-as-a-person-does)).
+
 ### For a Mac
 
-`.github/workflows/release.yml` builds the app for Apple silicon on a Mac of GitHub's (`client/macos-release.sh`) and puts it in the release:
+`mise run client -- --bundles app,dmg` on a Mac makes `Quicksilver.app` and a `.dmg` with it, for that Mac. For another one, set
+`APPLE_SIGNING_IDENTITY=-`, which seals the app without saying who did: it is refused there until somebody presses Open Anyway in System Settings,
+under Privacy & Security.
 
-- `Quicksilver-macos-arm64.dmg` is signed with a Developer ID and notarized by Apple, so it opens like any other app. It is at
-  `https://github.com/JacobHayes/quicksilver/releases/latest/download/Quicksilver-macos-arm64.dmg`.
-- `Quicksilver-macos-arm64-unsigned.dmg` is what a release has while the repository has none of the secrets below. macOS refuses it until somebody
-  presses Open Anyway in System Settings, under Privacy & Security.
+For one that opens like any other app, sign it with your own Developer ID and have Apple notarize it, which takes an account in Apple's developer
+program. [Tauri](https://v2.tauri.app/distribute/sign/macos/) does both in the same build if the environment says with what:
 
-Signing takes five secrets of the repository, all or none, so a fork signs its own releases with its own. They are made once, on the Mac of
-somebody who is in Apple's developer program:
-
-1. The certificate. In Xcode, Settings, Accounts, the team, Manage Certificates, `+`, "Developer ID Application": only the account's holder can make one,
-   and "Apple Development" and "Apple Distribution" do not do. In Keychain Access, under My Certificates, export that one as `~/developer-id.p12`, with
-   a password.
-2. The key that asks Apple to notarize. In App Store Connect, Users and Access, Integrations, App Store
-   Connect API, Team Keys: make one with the role App Manager, and download its `.p8`, which Apple gives out
-   once. The page shows its key ID and the issuer ID.
-
-| Secret | What it is | How it gets there |
-| --- | --- | --- |
-| `MACOS_CERTIFICATE` | the `.p12`, as base64 | `base64 -i ~/developer-id.p12 \| gh secret set MACOS_CERTIFICATE -R <owner>/<repository>` |
-| `MACOS_CERTIFICATE_PASSWORD` | its password | `gh secret set MACOS_CERTIFICATE_PASSWORD -R <owner>/<repository>`, which asks for it |
-| `APP_STORE_CONNECT_KEY` | the text of the `.p8` | `gh secret set APP_STORE_CONNECT_KEY -R <owner>/<repository> < ~/Downloads/AuthKey_<key ID>.p8` |
-| `APP_STORE_CONNECT_KEY_ID` | its key ID | `gh secret set APP_STORE_CONNECT_KEY_ID -R <owner>/<repository> --body <key ID>` |
-| `APP_STORE_CONNECT_ISSUER_ID` | the issuer ID | `gh secret set APP_STORE_CONNECT_ISSUER_ID -R <owner>/<repository> --body <issuer ID>` |
-
-Delete the `.p12` afterwards. `gh workflow run release.yml` then shows whether it works: it signs, has the app notarized, and publishes nothing.
-
-The apps for Linux and Android are built there too, to see that they still are: no release has them. A push that changes `client/` only has its Rust
-linted, compiled and tested, on Linux (`.github/workflows/client.yml`), which sees nothing of what is for a Mac, an iPhone or Android alone. So before a
-release, start that dry run and use the app with `mise run client-try` on a Mac of your own ([below](#using-it-as-a-person-does)).
+- `APPLE_SIGNING_IDENTITY` is the name of a "Developer ID Application" certificate in a keychain that is open.
+- `APPLE_API_KEY`, `APPLE_API_ISSUER` and `APPLE_API_KEY_PATH` are the ID, the issuer and the `.p8` file of a key for App Store Connect's API.
 
 ### For an iPhone
 
 `mise run client-ios` makes a signed `client/target/ios/Quicksilver.ipa` on a Mac with Xcode, `xcodegen` and CocoaPods. An app for an iPhone belongs to
-whoever signs it, so this repository has none of what that takes, and releases have no such app. It is all said from outside:
+whoever signs it, so this repository has none of what that takes. It is all said from outside:
 
 ```
 QUICKSILVER_IOS_TEAM_ID=<your team> QUICKSILVER_IOS_BUNDLE_ID=com.example.quicksilver QUICKSILVER_IOS_PROFILE="<the profile's name>" \
@@ -231,8 +215,7 @@ QUICKSILVER_IOS_TEAM_ID=<your team> QUICKSILVER_IOS_BUNDLE_ID=com.example.quicks
 
 - **Team, identifier and profile** are made at developer.apple.com. The identifier is registered to your team, and the profile covers it and names the
   devices that may install the app. `QUICKSILVER_APP_DOMAINS` needs "Associated Domains" in both.
-- **`QUICKSILVER_APP_SERVER`** is the server that the app offers to whoever has none yet, in a build for any system. `QUICKSILVER_APP_DOMAINS` are those
-  whose links open in it ([above](#links-from-outside)). Both can be left out.
+- **`QUICKSILVER_APP_SERVER`** is the server that it offers ([above](#building-it)). `QUICKSILVER_APP_DOMAINS` are those whose links open in it ([above](#links-from-outside)). Both can be left out.
 - **`QUICKSILVER_MAC=<host>`** does it on a Mac that ssh reaches. `QUICKSILVER_IOS_BEFORE` is a line of bash that opens the keychain there.
 
 `client/ios.mjs` has the rest of the names.
@@ -261,7 +244,7 @@ it is made at each build.
 adding servers, setting up, switching, making a forge, a page that saves and links, a dialog, a server that moved, one
 that is somebody else now, one that is slow or away, links from outside, a sign-in in front of one, and removing one.
 `QUICKSILVER_MAC` works here too, `QUICKSILVER_CLIENT_PICTURES=<folder>` leaves a picture of each step, and `-- mac`,
-`-- iphone` or `-- android` does one of them. Android is whatever phone or emulator `adb` has. It is not in CI, so it is run by hand before a release. An
+`-- iphone` or `-- android` does one of them. Android is whatever phone or emulator `adb` has. It is not in CI, so run it by hand after a change. An
 emulator started with `-camera-back imagefile:<picture.png>` and `QUICKSILVER_CLIENT_CAMERA=<the same picture>` reads a
 sign-in code with its camera too.
 

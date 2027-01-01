@@ -367,9 +367,9 @@ pub fn label_of(server: &Server) -> String {
 }
 
 /// The script that a server's page has beside its own: `src/page.js`.
-fn page_script(key: &str, server: &Server, is_early: bool) -> String {
+fn page_script(key: &str, server: &Server, version: &str, is_early: bool) -> String {
     include_str!("page.js")
-        .replace("{{version}}", env!("CARGO_PKG_VERSION"))
+        .replace("{{version}}", version)
         .replace("{{key}}", key)
         .replace("{{origin}}", &server.origin)
         .replace("\"{{early}}\"", if is_early { "true" } else { "false" })
@@ -441,7 +441,7 @@ pub fn build(app: &AppHandle, label: &str, url: WebviewUrl, server: Option<&Serv
         });
     if let Some(server) = server {
         let is_early = client.shown(label).is_some_and(|shown| !shown.is_proven);
-        builder = builder.initialization_script(page_script(&client.key, server, is_early));
+        builder = builder.initialization_script(page_script(&client.key, server, &app.package_info().version.to_string(), is_early));
     }
     // The first window is in the activity that the app starts with, which is that of the list.
     #[cfg(target_os = "android")]

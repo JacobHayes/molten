@@ -1,5 +1,5 @@
-# A tag v<version> becomes a release: each system is built and tried on a runner of its own, and all of them together
-# are published. Started by hand it does the same up to the publishing, and what would be published is an artifact.
+# A tag v<version> becomes a release: each system is built and tried on a runner of its own, and the app for a Mac is built.
+# All of them together are published. Started by hand it does the same up to the publishing, and what would be published is an artifact.
 name: Release
 on:
   push:
@@ -49,8 +49,42 @@ jobs:
           path: .quicksilver/release/v*/quicksilver-*.gz
           compression-level: 0
           retention-days: 3
+  # The app for a Mac (docs/client.md, "For a Mac"), on a machine of GitHub's and on no other. Tauri signs it, has Apple notarize it and
+  # staples what Apple said, if the repository has all five secrets. With none of them it is unsigned, and its name says so.
+  client:
+    name: macOS app
+    runs-on: macos-15
+    timeout-minutes: 60
+    defaults:
+      run: { working-directory: client }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            client/target
+          key: client-macos-15-${{ hashFiles('client/Cargo.lock') }}
+      - uses: jdx/mise-action@52c224d3fd1306f28093070a2459b5ad26d3fcf7 # v5.8.0
+        with: { install_args: node }
+      - run: npm ci --silent && npm run icons --silent && npm run ui --silent
+      - name: Build, and sign if there is what it takes
+        env:
+          VERSION: ${{ github.ref_type == 'tag' && github.ref_name || inputs.version }}
+          MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          APP_STORE_CONNECT_KEY: ${{ secrets.APP_STORE_CONNECT_KEY }}
+          APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+        run: bash macos-release.sh "${VERSION#v}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: quicksilver-macos-app
+          path: client/target/release/bundle/Quicksilver-macos-*.dmg
+          compression-level: 0
+          retention-days: 3
   publish:
-    needs: build
+    needs: [build, client]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -73,7 +107,7 @@ jobs:
           VERSION=${VERSION#v}
           VERSION=${VERSION:-0.0.0-$(git rev-parse --short=10 HEAD)}
           mkdir -p ".quicksilver/release/v$VERSION"
-          find built -name 'quicksilver-*.gz' -exec mv {} ".quicksilver/release/v$VERSION/" ';'
+          find built '(' -name 'quicksilver-*.gz' -o -name 'Quicksilver-macos-*.dmg' ')' -exec mv {} ".quicksilver/release/v$VERSION/" ';'
           rm -r built
           npm ci --silent # and no kernel, which `mise run release` would build
           node release/release.mjs --version "$VERSION" ${{ github.ref_type == 'tag' && '--publish' || '--together' }}

@@ -55,8 +55,9 @@ It is early. Everything here works in the code today, and much of it is new.
   subscription you have.
 - Quicksilver changes quickly. Take a `quicksilver backup` before an upgrade, and have `quicksilver rehearse` try the
   new version on a copy of your records first ([how](docs/running.md#upgrading)).
-- There is also an app for computers and phones, with the forges of every server you use in one list. It is in no
-  release and no store, so for now you [build it yourself](docs/client.md).
+- There is also an app for computers and phones, with the forges of every server you use in one list. Releases
+  after 0.8.0 have it for a Mac with Apple silicon. It is in no store, so for anything else you
+  [build it yourself](docs/client.md#building-it).
 
 Found a bug? Open an [issue](https://github.com/JacobHayes/quicksilver/issues).
 

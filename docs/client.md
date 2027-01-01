@@ -4,8 +4,9 @@
 server serves its own shell, and the app shows that shell in the system's webview. So a server and its screens are
 always of one version, and what the app has to know about Quicksilver is how to find the shell.
 
-It is early. It is built from source, it is in no release, and it is not in any store. For iPhones and iPads it goes to people through
-TestFlight.
+It is early. For a Mac, [releases](https://github.com/JacobHayes/quicksilver/releases) after 0.8.0 have it. For iPhones and iPads it goes to
+people through TestFlight, and is in no release, since an `.ipa` that somebody downloads installs nowhere. For everything else it is built
+from source.
 
 A **server** is one running Quicksilver, at one address. A **forge** is a place on a server with its own apps and
 people. A person goes from forge to forge; servers matter to them when they add one, remove one, or something is wrong
@@ -172,6 +173,33 @@ cd client && npm run tauri -- dev        # run it from source, after `npm ci`, `
 The icons are drawn from one file, `shell/mark.svg`: `node scripts/icons.mjs` puts the mark on its tile in `shell/icon.svg`, in
 `client/icon-ios.svg`, which fills its square since the system rounds the corners, and in `client/icon-macos.svg`, which has the room around it
 that a Mac's icons have. The pictures that `npm run icons` makes from those are not in the repository, and neither are the Xcode and Android projects.
+
+### For a Mac
+
+`.github/workflows/release.yml` builds the app for Apple silicon on a Mac of GitHub's (`client/macos-release.sh`) and puts it in the release:
+
+- `Quicksilver-macos-arm64.dmg` is signed with a Developer ID and notarized by Apple, so it opens like any other app. It is at
+  `https://github.com/JacobHayes/quicksilver/releases/latest/download/Quicksilver-macos-arm64.dmg`.
+- `Quicksilver-macos-arm64-unsigned.dmg` is what a release has while the repository has none of the secrets below. macOS refuses it until somebody
+  presses Open Anyway in System Settings, under Privacy & Security.
+
+Signing takes five secrets of the repository, all or none. They are made once, on the Mac of somebody who is in Apple's developer program:
+
+1. The certificate. In Xcode, Settings, Accounts, the team, Manage Certificates, `+`, "Developer ID Application": only the account's holder can make one,
+   and "Apple Development" and "Apple Distribution" do not do. In Keychain Access, under My Certificates, export that one as `~/developer-id.p12`, with
+   a password.
+2. The key that asks Apple to notarize. In App Store Connect, Users and Access, Integrations, App Store Connect API, Team Keys: make one with the role
+   Developer, apart from the one that TestFlight uses, and download its `.p8`, which Apple gives out once. The page shows its key ID and the issuer ID.
+
+| Secret | What it is | How it gets there |
+| --- | --- | --- |
+| `MACOS_CERTIFICATE` | the `.p12`, as base64 | `base64 -i ~/developer-id.p12 \| gh secret set MACOS_CERTIFICATE -R JacobHayes/quicksilver` |
+| `MACOS_CERTIFICATE_PASSWORD` | its password | `gh secret set MACOS_CERTIFICATE_PASSWORD -R JacobHayes/quicksilver`, which asks for it |
+| `APP_STORE_CONNECT_KEY` | the text of the `.p8` | `gh secret set APP_STORE_CONNECT_KEY -R JacobHayes/quicksilver < ~/Downloads/AuthKey_<key ID>.p8` |
+| `APP_STORE_CONNECT_KEY_ID` | its key ID | `gh secret set APP_STORE_CONNECT_KEY_ID -R JacobHayes/quicksilver --body <key ID>` |
+| `APP_STORE_CONNECT_ISSUER_ID` | the issuer ID | `gh secret set APP_STORE_CONNECT_ISSUER_ID -R JacobHayes/quicksilver --body <issuer ID>` |
+
+Delete the `.p12` afterwards. `gh workflow run release.yml` then shows whether it works: it signs, has the app notarized, and publishes nothing.
 
 ### For an iPhone
 

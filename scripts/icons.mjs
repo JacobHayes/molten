@@ -3,10 +3,10 @@
 //   node scripts/icons.mjs          write them
 //   node scripts/icons.mjs --check  say whether the drawings are what would be written, and change nothing
 //
-// The mark is an `<svg>` with a viewBox that fits it closely. Whatever it has in `currentColor` is in the theme's own
-// colour on the screens, and on an icon in what its `data-ink` says: one colour, or two that run into each other from
-// the top left to the bottom right. `data-tile` is the colour under it there. The bar of the shell takes the mark from
-// the same file (`scripts/shell.mjs`), so nothing else has a drawing of it.
+// The mark is an `<svg>` with a viewBox that fits it closely. On the screens each shape has its `fill`, which comes from the
+// theme's own colour, `currentColor`. On an icon it has the plain colour that its `data-ink` says, since what makes icons of
+// these drawings knows no others, and `data-tile` is the colour under it. The bar of the shell takes the mark from the same
+// file (`scripts/shell.mjs`), so nothing else has a drawing of it.
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -20,20 +20,18 @@ function placed(mark, part) {
   const said = (name) => new RegExp(`\\s${name}="([^"]*)"`).exec(open ?? "")?.[1];
   const [x, y, w, h] = (said("viewBox") ?? "").split(/[\s,]+/).map(Number);
   if (!(w > 0 && h > 0)) throw new Error("shell/mark.svg is an <svg> with a viewBox");
-  const [from, to = from] = (said("data-ink") ?? "#ffffff").split(" ");
   const scale = (SIDE * part) / Math.max(w, h);
   const at = (n) => Math.round(n * 1000) / 1000;
   return {
     tile: said("data-tile") ?? "#000000",
-    ink: `<linearGradient id="ink" x1="${x}" y1="${y}" x2="${x + w}" y2="${y + h}" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="${from}"/><stop offset="1" stop-color="${to}"/></linearGradient>`,
-    drawn: `<g transform="translate(${at(SIDE / 2 - scale * (x + w / 2))} ${at(SIDE / 2 - scale * (y + h / 2))}) scale(${at(scale)})">${inside.replaceAll("currentColor", "url(#ink)").trim()}</g>`,
+    drawn: `<g transform="translate(${at(SIDE / 2 - scale * (x + w / 2))} ${at(SIDE / 2 - scale * (y + h / 2))}) scale(${at(scale)})">${inside.replace(/fill="[^"]*" data-ink=/g, "fill=").trim()}</g>`,
   };
 }
 
 const svg = (...lines) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${SIDE} ${SIDE}">\n${lines.map((line) => `  ${line}\n`).join("")}</svg>\n`;
 const onTile = (mark, part, round) => {
-  const { tile, ink, drawn } = placed(mark, part);
-  return svg(`<defs>${ink}</defs>`, `<rect width="${SIDE}" height="${SIDE}"${round ? ` rx="${round}"` : ""} fill="${tile}"/>`, drawn);
+  const { tile, drawn } = placed(mark, part);
+  return svg(`<rect width="${SIDE}" height="${SIDE}"${round ? ` rx="${round}"` : ""} fill="${tile}"/>`, drawn);
 };
 
 /** The drawings by where they are kept, from the text of the mark. */
@@ -41,12 +39,12 @@ export function drawings(mark) {
   const mac = placed(mark, 0.52);
   return {
     "shell/icon.svg": onTile(mark, 0.645, 224),
-    "shell/favicon.svg": onTile(mark, 0.76, 200),
+    "shell/favicon.svg": onTile(mark, 0.84, 200),
     // An iPhone rounds the corners itself.
     "client/icon-ios.svg": onTile(mark, 0.645, 0),
     // A Mac's icon has room around it, and a shadow of its own.
     "client/icon-macos.svg": svg(
-      `<defs>${mac.ink}<filter id="lift" x="-20%" y="-20%" width="140%" height="140%" color-interpolation-filters="sRGB"><feDropShadow dx="0" dy="10" stdDeviation="10" flood-color="#000" flood-opacity=".3"/></filter></defs>`,
+      `<defs><filter id="lift" x="-20%" y="-20%" width="140%" height="140%" color-interpolation-filters="sRGB"><feDropShadow dx="0" dy="10" stdDeviation="10" flood-color="#000" flood-opacity=".3"/></filter></defs>`,
       `<rect x="100" y="100" width="824" height="824" rx="185" fill="${mac.tile}" filter="url(#lift)"/>`,
       `<rect x="101.5" y="101.5" width="821" height="821" rx="183.5" fill="none" stroke="#fff" stroke-opacity=".12" stroke-width="3"/>`,
       mac.drawn),

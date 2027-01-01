@@ -10,6 +10,8 @@ you connect a model you already have: with an API key, a subscription, or an age
 machine ([how](docs/getting-started.md#6-connect-a-model)). Tasks, polls and most other ready-made apps work without
 one.
 
+![Robin asks the agent for a trip budget, it builds the app, Sam adds an expense on a phone and Robin's screen follows, then Robin asks for a bar for what each has paid and it appears on both screens.](https://github.com/JacobHayes/quicksilver/releases/download/media/quicksilver-highlights.gif)
+
 ## What you do with it
 
 Quicksilver is for a household, a group of friends or a small team, with one person who has a machine to run it on. It

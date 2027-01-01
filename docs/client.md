@@ -116,6 +116,11 @@ once, within ten minutes. Somebody who is new to the server signs up in the brow
 the device does it: signing up and signing in as above, and for somebody who is signed in, "Add a passkey in the browser" opens it with a sign-in link that
 leads to the passkey (`toBrowser` in `shell/js/main.js`).
 
+An iPhone reads the server's file when the app is installed or updated, and reads Apple's copy of it, which Apple keeps for six hours. An app that was
+installed before Apple had the file as it is now is refused passkeys at once, with no question asked, until its next update. The shell then goes on in the
+browser, and `client/ios.mjs` says after a build from when on it is good to install. Apple keeps a copy for each way of packing it, so ask as an
+iPhone does: `curl --compressed https://app-site-association.cdn-apple.com/a/v1/<server>`.
+
 **Scanning a code.** On a phone the list and the shell's sign-in screen have a button that reads a code with the camera:
 "Sign in another device" on a computer shows one, and an owner's sign-in link can be shown as one. What the code says is
 treated like a link that was pasted in the list. The camera is opened by the app's own page (`client/src/scan.js`), and

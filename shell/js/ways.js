@@ -23,12 +23,22 @@ function thisDevice() {
   return [browser, system].filter(Boolean).join(" on ") || "This device";
 }
 
-/** What the browser says when a passkey did not come of it, for a person. `null` if they put the question away. */
-function plainly(error) {
-  if (error?.name === "InvalidStateError") return { isThere: true, why: "This device has a passkey of yours for this Quicksilver already." };
-  if (error?.name === "NotAllowedError") wasRefused = true;
-  if (error?.name === "NotAllowedError") return { why: "No passkey was used: it was cancelled, or there is none for this Quicksilver on this device." };
-  return error;
+/**
+ * Have the system make a passkey or sign in with one, and say in words for a person what it says when nothing came of that: `what` is "made"
+ * or "used". Someone who puts the question away and a system that never asks get one and the same error, and only the time tells them apart:
+ * nobody answers within a second and a half. `isAtOnce` is that the system never asked.
+ */
+async function askSystem(what, ask) {
+  const since = Date.now();
+  try { return await ask(); } catch (error) {
+    if (error?.name === "InvalidStateError") throw { isThere: true, why: "This device has a passkey of yours for this Quicksilver already." };
+    if (error?.name !== "NotAllowedError") throw { why: `No passkey was ${what}: ${error?.message || "the system did not say why"} (${error?.name ?? "error"})` };
+    wasRefused = true;
+    const isAtOnce = Date.now() - since < 1500;
+    const by = window.quicksilverApp ? "this app" : "this browser";
+    throw { isAtOnce, why: isAtOnce ? `No passkey was ${what}: this device refused ${by} one for ${location.hostname} without asking you.`
+      : what === "made" ? "No passkey was made: it was cancelled, or took too long." : `No passkey was used: it was cancelled, or there is none for ${location.hostname} on this device.` };
+  }
 }
 
 /** `Jacob Hayes (jacob@example.com)`, or the login alone where that is the name too. */
@@ -71,30 +81,38 @@ export function waysIn({ h, form, attempt, state, me, render, session, getSys, r
 
   /** Make a passkey this person's, and answer with the id of its record. `name` is what a device lists it under. */
   async function makePasskey(title, name = nameHere() ?? "Quicksilver", besides = []) {
-    try {
-      const { challenge, host } = await session.challenge();
-      const made = await navigator.credentials.create({ publicKey: {
-        challenge: bytesOf(challenge), rp: { id: host, name: "Quicksilver" },
-        user: { id: new TextEncoder().encode(me()), name, displayName: name },
-        pubKeyCredParams: [{ type: "public-key", alg: -7 }],
-        excludeCredentials: (mine ?? []).filter((way) => way.fields.provider === "passkey" && way.fields.host === host).map((way) => way.fields.subject).concat(besides).map((id) => ({ type: "public-key", id: bytesOf(id) })),
-        authenticatorSelection: { residentKey: "required", userVerification: "required" }, attestation: "none",
-      } });
-      const said = await session.passkey({ add: true, title, client_data: textOf(made.response.clientDataJSON), auth_data: textOf(made.response.getAuthenticatorData()) });
-      use(made.id);
-      return said.way;
-    } catch (error) { throw plainly(error); }
+    const { challenge, host } = await session.challenge();
+    const made = await askSystem("made", () => navigator.credentials.create({ publicKey: {
+      challenge: bytesOf(challenge), rp: { id: host, name: "Quicksilver" },
+      user: { id: new TextEncoder().encode(me()), name, displayName: name },
+      pubKeyCredParams: [{ type: "public-key", alg: -7 }],
+      excludeCredentials: (mine ?? []).filter((way) => way.fields.provider === "passkey" && way.fields.host === host).map((way) => way.fields.subject).concat(besides).map((id) => ({ type: "public-key", id: bytesOf(id) })),
+      authenticatorSelection: { residentKey: "required", userVerification: "required" }, attestation: "none",
+    } }));
+    const said = await session.passkey({ add: true, title, client_data: textOf(made.response.clientDataJSON), auth_data: textOf(made.response.getAuthenticatorData()) });
+    use(made.id);
+    // Theirs from now on, and not only once the list is read again: a forge that comes next asks for no passkey.
+    mine = [...(mine ?? []).filter((way) => way.id !== said.way), { id: said.way, fields: { who: me(), provider: "passkey", host, title, subject: made.id, added: Date.now() } }];
+    return said.way;
   }
 
   async function usePasskey() {
-    try {
-      const { challenge, host } = await session.challenge();
-      const said = await navigator.credentials.get({ publicKey: { challenge: bytesOf(challenge), rpId: host, userVerification: "required" } });
-      await session.passkey({ id: said.id, client_data: textOf(said.response.clientDataJSON), auth_data: textOf(said.response.authenticatorData), signature: textOf(said.response.signature) });
-      use(said.id);
-    } catch (error) { throw plainly(error); }
+    const { challenge, host } = await session.challenge();
+    const said = await askSystem("used", () => navigator.credentials.get({ publicKey: { challenge: bytesOf(challenge), rpId: host, userVerification: "required" } }));
+    await session.passkey({ id: said.id, client_data: textOf(said.response.clientDataJSON), auth_data: textOf(said.response.authenticatorData), signature: textOf(said.response.signature) });
+    use(said.id);
     again();
   }
+
+  /**
+   * Do `work` with a passkey, or `elsewhere` in this device's browser if it is the app that was refused before anybody was asked. An iPhone
+   * does that to an app until it has read in the server's file that the two belong together, which can be hours after either of them changed.
+   */
+  const orInBrowser = (work, elsewhere) => work().catch((error) => {
+    if (!error.isAtOnce || !window.quicksilverApp) throw error;
+    return elsewhere();
+  });
+  const signInElsewhere = () => window.quicksilverApp.signIn();
 
   /** Start over as whoever this browser is now. What the app asked of it, and a link that is for who they are, are still to be done then. */
   const again = () => {
@@ -113,7 +131,7 @@ export function waysIn({ h, form, attempt, state, me, render, session, getSys, r
     return `Signed in as ${name} ${via.provider === "tailscale" ? `through Tailscale (${via.title})` : `with the passkey “${via.title}”`}.`;
   }
 
-  const passkeyForm = () => form(({ title }) => makePasskey(title.trim()), h("div", { class: "row" },
+  const passkeyForm = () => form(({ title }) => orInBrowser(() => makePasskey(title.trim()), toBrowser), h("div", { class: "row" },
     h("label", { class: "grow" }, "What to call this device", h("input", { name: "title", required: true, maxlength: 60, value: thisDevice() })), h("button", { "data-add": "passkey" }, "Add a passkey")));
 
   const passkeysOn = () => { wanted(); return offers?.passkeys !== false; };
@@ -124,7 +142,7 @@ export function waysIn({ h, form, attempt, state, me, render, session, getSys, r
     /** Whether this person has nothing to sign in with again and could make it here, once both are known. */
     needed() { wanted(); return offers !== null && mine !== null && !mine.some(isOn) && offers.passkeys && (canPasskey() || inBrowser()); },
     /** What makes it, and `done` once it is made here. */
-    add: (done = () => {}) => [canPasskey() && h("button", { type: "button", class: "primary", "data-add": "passkey", onclick: (e) => attempt(() => makePasskey(thisDevice()).then(done), e.target) }, "Add a passkey"), inBrowser() && browserButton({ class: !canPasskey() && "primary" })],
+    add: (done = () => {}) => [canPasskey() && h("button", { type: "button", class: "primary", "data-add": "passkey", onclick: (e) => attempt(() => orInBrowser(() => makePasskey(thisDevice()).then(done), toBrowser), e.target) }, "Add a passkey"), inBrowser() && browserButton({ class: !canPasskey() && "primary" })],
 
     /**
      * The ways that somebody new can sign up with here, each as `{ id, words, keep }`, the one to offer first at the head.
@@ -137,7 +155,10 @@ export function waysIn({ h, form, attempt, state, me, render, session, getSys, r
       const on = passkeysOn();
       const you = offers?.you;
       return [
-        on && canPasskey() && { id: "passkey", words: "Sign up with a passkey", keep: firstPasskey },
+        on && canPasskey() && { id: "passkey", words: "Sign up with a passkey", keep: (name) => orInBrowser(() => firstPasskey(name), () => {
+          signInElsewhere();
+          throw { why: "This device's browser makes the passkey, and brings you back here signed in." };
+        }) },
         you?.linked === "nobody" && { id: "tailscale", words: `Sign up through Tailscale, as ${called(you)}`, keep: async () => (await session.tailscale({ add: true })).way },
       ].filter(Boolean);
     },
@@ -161,7 +182,7 @@ export function waysIn({ h, form, attempt, state, me, render, session, getSys, r
       return [
         you?.linked === "other" && h("button", { type: "button", class: isFirst && "primary", "data-sign-in": "tailscale", onclick: (e) => attempt(async () => { await session.tailscale(); again(); }, e.target) }, `Sign in as ${called(you)} through Tailscale`),
         you?.linked === "nobody" && h("p", { class: "quiet", "data-sign-in": "unlinked" }, `Tailscale says you are ${called(you)}. Nobody on this Quicksilver has added that login yet, so it does not sign you in. Once you are in, add it under Settings.`),
-        offers?.passkeys && canPasskey() && h("button", { type: "button", class: isFirst && you?.linked !== "other" && "primary", "data-sign-in": "passkey", onclick: (e) => attempt(usePasskey, e.target) }, "Sign in with a passkey"),
+        offers?.passkeys && canPasskey() && h("button", { type: "button", class: isFirst && you?.linked !== "other" && "primary", "data-sign-in": "passkey", onclick: (e) => attempt(() => orInBrowser(usePasskey, signInElsewhere), e.target) }, "Sign in with a passkey"),
       ];
     },
 

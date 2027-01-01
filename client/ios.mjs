@@ -16,7 +16,7 @@
 //   QUICKSILVER_MAC              the Mac to do it on, if it is not this one (client/mac.mjs)
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
-import { domains, entitlements, plugins } from "./links.mjs";
+import { domains, entitlements, outdated, plugins } from "./links.mjs";
 import { client, mac, quoted, xcode } from "./mac.mjs";
 
 const { values: asked } = parseArgs({ options: { version: { type: "string" } } });
@@ -55,3 +55,7 @@ OPTIONS
 nice xcodebuild -exportArchive -archivePath Quicksilver.xcarchive -exportPath . -exportOptionsPlist ExportOptions.plist
 mv ./*.ipa Quicksilver.ipa.new; mv Quicksilver.ipa.new Quicksilver.ipa`);
 console.log(`${out}/Quicksilver.ipa  ${sign.BUNDLE_ID} ${version}, build ${build}`);
+// An iPhone that installs the app before that refuses it the server's passkeys until the next update.
+for (const { host, until } of await outdated(`${sign.TEAM_ID}.${sign.BUNDLE_ID}`).catch((error) => (console.warn(`Apple's copies of the servers' files were not read: ${error.message}`), []))) {
+  console.warn(`${process.env.GITHUB_ACTIONS ? "::warning::" : ""}Apple still hands out a file of ${host} that does not name this app for passkeys and links. Install this build after ${until.toISOString()}, or the app has the browser make passkeys until its next update.`);
+}

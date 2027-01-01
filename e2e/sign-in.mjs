@@ -306,7 +306,7 @@ try {
     await signer.getByLabel("Your name").fill("Cy");
     await signUp.click();
     await home(signer);
-    assert.equal(await signer.locator("[data-keep-in]").count(), 0, "she has a way back in");
+    await signer.locator("[data-keep-in]").waitFor({ state: "detached" });
     const is = await subject(signer);
     await shot(signer, "signed-up");
     await signOut(signer);
@@ -371,14 +371,35 @@ try {
     await his.context().close();
     await beside.context().close();
 
-    // An app that makes passkeys offers the browser as well once the system said no.
+    // An app that makes passkeys goes on in the browser when the system refuses it before it asked anybody. Once somebody was asked, which
+    // takes longer, the browser is offered and not opened.
     const refused = await person();
-    await refused.addInitScript(() => { if (window === top) window.quicksilverApp = { passkeys: true, servers() {}, placed() {}, forges() {}, signIn() {}, open() {} }; navigator.credentials.get = async () => { throw new DOMException("no", "NotAllowedError"); }; });
+    await refused.addInitScript(() => {
+      if (window === top) {
+        window.toApp = {};
+        window.quicksilverApp = { passkeys: true, servers() {}, placed() {}, forges() {}, signIn() { toApp.signIn = true; }, open(url) { toApp.open = url; } };
+      }
+      navigator.credentials.create = navigator.credentials.get = async () => {
+        await new Promise((done) => { setTimeout(done, sessionStorage.getItem("asks") ? 1600 : 0); });
+        throw new DOMException("no", "NotAllowedError");
+      };
+    });
     await refused.goto(`${straight}${ui}`);
-    await refused.locator('[data-sign-in="passkey"]').waitFor();
-    assert.equal(await refused.locator('[data-way="browser"]').count(), 0);
+    await refused.evaluate(() => sessionStorage.setItem("asks", "1"));
     await refused.locator('[data-sign-in="passkey"]').click();
     await refused.locator('[data-way="browser"]').waitFor();
+    assert.equal(await refused.evaluate(() => toApp.signIn), undefined);
+    await refused.evaluate(() => sessionStorage.removeItem("asks"));
+    await refused.locator('[data-sign-in="passkey"]').click();
+    await refused.waitForFunction(() => toApp.signIn);
+    const shown = one(desk, boIs).locator("input");
+    const used = await shown.inputValue();
+    await one(desk, boIs).getByRole("button", { name: /sign-in link/ }).click();
+    await refused.goto(await until("a new link", async () => { const now = await shown.inputValue(); return now !== used && now; }));
+    await home(refused);
+    await toSettings(refused);
+    await settings(refused).locator('[data-add="passkey"]').click();
+    await refused.waitForFunction(() => toApp.open?.endsWith(".passkey"));
     await refused.context().close();
   });
 

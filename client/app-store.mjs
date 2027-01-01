@@ -54,8 +54,9 @@ const others = await group(name, { publicLinkEnabled: true, publicLinkLimitEnabl
 const states = async () => (await call("GET", `/v1/builds/${build.id}/buildBetaDetail`)).attributes;
 if (asked.review) {
   for (const field of ["contactFirstName", "contactLastName", "contactPhone", "contactEmail"]) if (!contact[field]) throw new Error(`Apple's review asks whom to call: ${field} is missing under TestFlight, Test Information.`);
+  // How to get in was said once and stays true, so it is written again only when it is said again.
   const notes = [asked.texts.review, asked.signIn].filter(Boolean).join("\n\n");
-  await call("PATCH", `/v1/betaAppReviewDetails/${app.id}`, { type: "betaAppReviewDetails", id: app.id, attributes: { notes, demoAccountRequired: false } });
+  if (asked.signIn || !contact.notes) await call("PATCH", `/v1/betaAppReviewDetails/${app.id}`, { type: "betaAppReviewDetails", id: app.id, attributes: { notes, demoAccountRequired: false } });
   await call("POST", `/v1/betaGroups/${others.id}/relationships/builds`, [{ type: "builds", id: build.id }]);
   // One that was handed in before, or needs no look since its version had one, is further than this.
   if ((await states()).externalBuildState === "READY_FOR_BETA_SUBMISSION") await call("POST", "/v1/betaAppReviewSubmissions", { type: "betaAppReviewSubmissions", relationships: { build: at("builds", build.id) } });

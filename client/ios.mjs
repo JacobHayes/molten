@@ -1,7 +1,6 @@
-// The app for an iPhone or an iPad, signed for those that its profile names, and sent to a Hangar to install it from:
+// The app for an iPhone or an iPad, signed for those that its profile names, or for TestFlight:
 //
 //   QUICKSILVER_IOS_TEAM_ID=… QUICKSILVER_IOS_PROFILE=… mise run client-ios                       → client/target/ios/Quicksilver.ipa
-//   … mise run client-ios -- --hangar https://hangar.example --notes "What is new"      and there as well
 //   … mise run client-testflight -- --notes "What to test"                              for the App Store, and to TestFlight
 //   … mise run client-testflight -- --notes "What to test" --review                     and to Apple's review, for people outside the account
 //   … mise run client-ios -- --review                                                   the build that TestFlight has, to that review
@@ -19,14 +18,14 @@
 //   QUICKSILVER_ASC_KEY          TestFlight only: the file on the Mac with a key of App Store Connect's API, with its
 //   QUICKSILVER_ASC_KEY_ID       id and
 //   QUICKSILVER_ASC_ISSUER_ID    issuer. It stays on the Mac.
-//   QUICKSILVER_REVIEW_SIGN_IN   how Apple's reviewer gets in at that server, if it does not let anybody sign up
+//   QUICKSILVER_REVIEW_SIGN_IN   how Apple's reviewer gets in at that server. App Store Connect keeps it for the next builds
 //   QUICKSILVER_MAC              the Mac to do it on, if it is not this one (client/mac.mjs)
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { domains } from "./links.mjs";
 import { client, mac, quoted, xcode } from "./mac.mjs";
 
-const { values: asked } = parseArgs({ options: { hangar: { type: "string" }, app: { type: "string", default: "quicksilver" }, notes: { type: "string", default: "" }, version: { type: "string" }, testflight: { type: "boolean" }, review: { type: "boolean" } } });
+const { values: asked } = parseArgs({ options: { notes: { type: "string", default: "" }, version: { type: "string" }, testflight: { type: "boolean" }, review: { type: "boolean" } } });
 const before = process.env.QUICKSILVER_IOS_BEFORE ?? ":";
 const names = ["TEAM_ID", "PROFILE", "BUNDLE_ID", "CERTIFICATE", "METHOD"];
 const given = names.filter((name) => process.env[`QUICKSILVER_IOS_${name}`]).map((name) => `export QUICKSILVER_IOS_${name}=${quoted(process.env[`QUICKSILVER_IOS_${name}`])}`).join("\n");
@@ -81,17 +80,6 @@ OPTIONS
 nice xcodebuild -exportArchive -archivePath Quicksilver.xcarchive -exportPath . -exportOptionsPlist ExportOptions.plist
 mv ./*.ipa Quicksilver.ipa.new; mv Quicksilver.ipa.new Quicksilver.ipa`);
 console.log(`${out}/Quicksilver.ipa  ${id} ${version}, build ${build}`);
-
-if (asked.hangar) {
-  const at = `--server ${quoted(asked.hangar)}`;
-  mac(`PATH="$HOME/.local/bin:$PATH"; cd ${quoted(dir)}
-if ! hangar apps get ${at} --slug ${quoted(asked.app)} >/dev/null 2>&1; then
-  hangar apps create ${at} --slug ${quoted(asked.app)} --title Quicksilver --bundle-id ${quoted(id)} --team-id ${quoted(sign.TEAM_ID)} --description "The forges you are in, on every Quicksilver server you use"
-  hangar apps set-icon ${at} --slug ${quoted(asked.app)} --file icons/iphone/ios/AppIcon-512@2x.png
-fi
-hangar publish ${at} --app ${quoted(asked.app)} --ipa ${quoted(`${out}/Quicksilver.ipa`)} --notes ${quoted(asked.notes)}`);
-  console.log(`${asked.hangar.replace(/\/$/, "")}/apps/${asked.app}`);
-}
 
 if (asked.testflight) {
   mac(`{ ${before}

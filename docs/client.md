@@ -203,10 +203,9 @@ Delete the `.p12` afterwards. `gh workflow run release.yml` then shows whether i
 
 ### For an iPhone
 
-`mise run client-ios` makes a signed `.ipa` on a Mac with Xcode, `xcodegen` and CocoaPods, and with `-- --hangar
-<address>` sends it to a Hangar, from which the devices that the profile names install it. Who signs is said from
-outside, and nothing of it is in this repository: `client/ios.mjs` has the names. `QUICKSILVER_MAC=<host>` does it on a
-Mac that ssh reaches.
+`mise run client-ios` makes a signed `.ipa` on a Mac with Xcode, `xcodegen` and CocoaPods, for the
+devices that the profile names. Who signs is said from outside, and nothing of it is in this repository: `client/ios.mjs`
+has the names. `QUICKSILVER_MAC=<host>` does it on a Mac that ssh reaches.
 
 `QUICKSILVER_APP_SERVER=https://quicksilver.example.com` makes the app offer that server to whoever has none yet, in a build for any system.
 
@@ -220,8 +219,8 @@ the Mac: `client/ios.mjs` has the names. The app's record at App Store Connect i
 - Others come by the public link of the group in `client/testflight.json`, which has its name, how many people it takes, and what testers and Apple
   read about the app. The link takes nobody in until Apple's review has passed a build.
 - `--review` hands a build to that review: with `client-testflight` the one it makes, and `mise run client-ios -- --review` the last one that is there.
-  The server in `QUICKSILVER_APP_SERVER` has to answer, since the reviewer opens it. `QUICKSILVER_REVIEW_SIGN_IN` tells them how to get in, unless anybody may
-  sign up. Whom Apple may call is written at App Store Connect, under TestFlight, Test Information.
+  The server in `QUICKSILVER_APP_SERVER` has to answer, since the reviewer opens it. `QUICKSILVER_REVIEW_SIGN_IN` tells them how to get in, and is kept
+  there for the next builds. Whom Apple may call is written at App Store Connect, under TestFlight, Test Information.
 - A new version in `Cargo.toml` is reviewed anew, so keep it unless there is a reason.
 - `client/PrivacyInfo.xcprivacy` says what the app does with people's data and why it calls what Apple asks a reason for. Keep it true.
 - The app has encryption that is standard and not Apple's, for which Apple asks for no papers unless the App Store sells the app in France

@@ -78,7 +78,7 @@ depends = ["setup"]
 run = "node e2e/client.mjs"
 
 [tasks.client-ios]
-description = "The app for an iPhone, signed with what the environment names, into client/target/ios/, and with `-- --hangar URL` sent there to install it from: client/ios.mjs"
+description = "The app for an iPhone, signed with what the environment names, into client/target/ios/: client/ios.mjs"
 run = "node client/ios.mjs"
 
 [tasks.client-testflight]

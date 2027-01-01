@@ -1,5 +1,6 @@
 # The app that Quicksilver's screens are shown in (docs/client.md). It is built to see that it does, and kept nowhere.
-# By itself, since only what is named here changes it and a Mac to build it on can be long in coming.
+# By itself, since only what is named here changes it. Nothing of Apple's is built here: GitHub has few Macs, so release.yml alone uses them,
+# and `mise run client-try` on a Mac of one's own is the check before a release.
 name: Client
 on:
   push:
@@ -13,12 +14,8 @@ concurrency:
   cancel-in-progress: true
 jobs:
   client:
-    strategy:
-      fail-fast: false
-      matrix:
-        on: [ubuntu-24.04, macos-15]
-    name: client (${{ matrix.on }})
-    runs-on: ${{ matrix.on }}
+    name: client (Linux)
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     defaults:
       run: { working-directory: client }
@@ -29,11 +26,10 @@ jobs:
           path: |
             ~/.cargo/registry
             client/target
-          key: client-${{ matrix.on }}-${{ hashFiles('client/Cargo.lock') }}
+          key: client-ubuntu-24.04-${{ hashFiles('client/Cargo.lock') }}
       - uses: jdx/mise-action@52c224d3fd1306f28093070a2459b5ad26d3fcf7 # v5.8.0
         with: { install_args: node }
-      - if: runner.os == 'Linux'
-        run: sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends libwebkit2gtk-4.1-dev librsvg2-dev libxdo-dev
+      - run: sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends libwebkit2gtk-4.1-dev librsvg2-dev libxdo-dev
       - run: npm ci --silent && npm run icons --silent && npm run ui --silent
       - run: cargo fmt --check && cargo clippy --all-targets --locked -- -D warnings && cargo test --locked
       - run: npm run tauri --silent -- build

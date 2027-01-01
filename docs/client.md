@@ -188,8 +188,9 @@ Signing takes five secrets of the repository, all or none. They are made once, o
 1. The certificate. In Xcode, Settings, Accounts, the team, Manage Certificates, `+`, "Developer ID Application": only the account's holder can make one,
    and "Apple Development" and "Apple Distribution" do not do. In Keychain Access, under My Certificates, export that one as `~/developer-id.p12`, with
    a password.
-2. The key that asks Apple to notarize. In App Store Connect, Users and Access, Integrations, App Store Connect API, Team Keys: make one with the role
-   Developer, apart from the one that TestFlight uses, and download its `.p8`, which Apple gives out once. The page shows its key ID and the issuer ID.
+2. The key that asks Apple to notarize, and that sends the iPhone's app to TestFlight. In App Store Connect, Users and Access, Integrations, App Store
+   Connect API, Team Keys: make one with the role App Manager, which does both and no more than it has to, and download its `.p8`, which Apple gives out
+   once. The page shows its key ID and the issuer ID.
 
 | Secret | What it is | How it gets there |
 | --- | --- | --- |
@@ -200,6 +201,9 @@ Signing takes five secrets of the repository, all or none. They are made once, o
 | `APP_STORE_CONNECT_ISSUER_ID` | the issuer ID | `gh secret set APP_STORE_CONNECT_ISSUER_ID -R JacobHayes/quicksilver --body <issuer ID>` |
 
 Delete the `.p12` afterwards. `gh workflow run release.yml` then shows whether it works: it signs, has the app notarized, and publishes nothing.
+
+GitHub has few Macs, so only a release and that dry run use them. What a push changes in `client/` is built for Linux and Android alone
+(`.github/workflows/client.yml`). So before a release, run `mise run client-try` on a Mac of your own ([below](#using-it-as-a-person-does)).
 
 ### For an iPhone
 
@@ -221,7 +225,18 @@ the Mac: `client/ios.mjs` has the names. The app's record at App Store Connect i
 - `--review` hands a build to that review: with `client-testflight` the one it makes, and `mise run client-ios -- --review` the last one that is there.
   The server in `QUICKSILVER_APP_SERVER` has to answer, since the reviewer opens it. `QUICKSILVER_REVIEW_SIGN_IN` tells them how to get in, and is kept
   there for the next builds. Whom Apple may call is written at App Store Connect, under TestFlight, Test Information.
-- A new version in `Cargo.toml` is reviewed anew, so keep it unless there is a reason.
+- A release does the same on a Mac of GitHub's once it is published (`client/ios-release.sh`), with the release's version, and hands the build to Apple's
+  review. The dry run builds and signs the app and sends nothing. Besides the key [above](#for-a-mac) it takes three secrets, and without `IOS_CERTIFICATE`
+  there is no such build:
+
+  | Secret | What it is | How it gets there |
+  | --- | --- | --- |
+  | `IOS_CERTIFICATE` | the "Apple Distribution" certificate, exported from Keychain Access as a `.p12`, as base64 | `base64 -i ~/distribution.p12 \| gh secret set IOS_CERTIFICATE -R JacobHayes/quicksilver` |
+  | `IOS_CERTIFICATE_PASSWORD` | its password | `gh secret set IOS_CERTIFICATE_PASSWORD -R JacobHayes/quicksilver`, which asks for it |
+  | `IOS_PROFILE` | the profile for the App Store, as base64. It is made anew when the certificate is, once a year | `base64 -i <profile>.mobileprovision \| gh secret set IOS_PROFILE -R JacobHayes/quicksilver` |
+
+  Two variables of the repository go with them: `QUICKSILVER_APP_SERVER`, and `IOS_REVIEW`, which keeps builds from Apple's review if it is `off`.
+- A new version is reviewed anew. By hand it is the one in `Cargo.toml`, unless `--version` says another.
 - `client/PrivacyInfo.xcprivacy` says what the app does with people's data and why it calls what Apple asks a reason for. Keep it true.
 - The app has encryption that is standard and not Apple's, for which Apple asks for no papers unless the App Store sells the app in France
   (`client/Info.ios.plist`).
@@ -243,7 +258,7 @@ it is made at each build.
 adding servers, setting up, switching, making a forge, a page that saves and links, a dialog, a server that moved, one
 that is somebody else now, one that is slow or away, links from outside, a sign-in in front of one, and removing one.
 `QUICKSILVER_MAC` works here too, `QUICKSILVER_CLIENT_PICTURES=<folder>` leaves a picture of each step, and `-- mac`,
-`-- iphone` or `-- android` does one of them. Android is whatever phone or emulator `adb` has. It is not in CI. An
+`-- iphone` or `-- android` does one of them. Android is whatever phone or emulator `adb` has. It is not in CI, so it is run by hand before a release. An
 emulator started with `-camera-back imagefile:<picture.png>` and `QUICKSILVER_CLIENT_CAMERA=<the same picture>` reads a
 sign-in code with its camera too.
 

@@ -10,8 +10,10 @@ const textOf = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes))).re
 
 const byName = !/^[\d.]+$|:/.test(location.hostname);
 export const canPasskey = () => !!window.PublicKeyCredential && window.isSecureContext && byName && (!window.quicksilverApp || window.quicksilverApp.passkeys === true);
-/** Whether it is the browser of this device that has the passkeys, and not the app that this is open in. */
-export const inBrowser = () => !canPasskey() && byName && window.isSecureContext && !!window.quicksilverApp;
+// The system said no to a passkey. In the app that may be its last word, as the browser's may not be, and nobody is told which it was.
+let wasRefused = false;
+/** Whether the browser of this device is to be offered for passkeys besides the app that this is open in, or in its place. */
+export const inBrowser = () => (!canPasskey() || wasRefused) && byName && window.isSecureContext && !!window.quicksilverApp;
 
 /** What this device is called, to start with. Its person may say it better. */
 function thisDevice() {
@@ -23,7 +25,8 @@ function thisDevice() {
 
 /** What the browser says when a passkey did not come of it, for a person. `null` if they put the question away. */
 function plainly(error) {
-  if (error?.name === "InvalidStateError") return { why: "This device has a passkey of yours for this Quicksilver already." };
+  if (error?.name === "InvalidStateError") return { isThere: true, why: "This device has a passkey of yours for this Quicksilver already." };
+  if (error?.name === "NotAllowedError") wasRefused = true;
   if (error?.name === "NotAllowedError") return { why: "No passkey was used: it was cancelled, or there is none for this Quicksilver on this device." };
   return error;
 }
@@ -53,18 +56,33 @@ export function waysIn({ h, form, attempt, state, me, render, session, getSys, r
   /** Ask once, for whichever screen needs it first. */
   const wanted = () => { if (!asked) { asked = true; look(); } };
 
+  // The passkeys that were made or used in this browser, by whomever.
+  const used = () => { try { return JSON.parse(localStorage.getItem("quicksilver.passkeys")) ?? []; } catch { return []; } };
+  const use = (id) => localStorage.setItem("quicksilver.passkeys", JSON.stringify([id, ...used().filter((other) => other !== id)].slice(0, 20)));
+
+  /** For somebody new. Whoever has a passkey on this device is not new, and most likely wants to be who they are. */
+  async function firstPasskey(name) {
+    try { return await makePasskey(thisDevice(), name, used()); } catch (error) {
+      if (!error.isThere) throw error;
+      if (confirm(`This device has a passkey for ${location.host} already. Sign in with it? Cancel makes somebody new.`)) return usePasskey().then(() => new Promise(() => {}));
+      return makePasskey(thisDevice(), name);
+    }
+  }
+
   /** Make a passkey this person's, and answer with the id of its record. `name` is what a device lists it under. */
-  async function makePasskey(title, name = nameHere() ?? "Quicksilver") {
+  async function makePasskey(title, name = nameHere() ?? "Quicksilver", besides = []) {
     try {
       const { challenge, host } = await session.challenge();
       const made = await navigator.credentials.create({ publicKey: {
         challenge: bytesOf(challenge), rp: { id: host, name: "Quicksilver" },
         user: { id: new TextEncoder().encode(me()), name, displayName: name },
         pubKeyCredParams: [{ type: "public-key", alg: -7 }],
-        excludeCredentials: (mine ?? []).filter((way) => way.fields.provider === "passkey" && way.fields.host === host).map((way) => ({ type: "public-key", id: bytesOf(way.fields.subject) })),
+        excludeCredentials: (mine ?? []).filter((way) => way.fields.provider === "passkey" && way.fields.host === host).map((way) => way.fields.subject).concat(besides).map((id) => ({ type: "public-key", id: bytesOf(id) })),
         authenticatorSelection: { residentKey: "required", userVerification: "required" }, attestation: "none",
       } });
-      return (await session.passkey({ add: true, title, client_data: textOf(made.response.clientDataJSON), auth_data: textOf(made.response.getAuthenticatorData()) })).way;
+      const said = await session.passkey({ add: true, title, client_data: textOf(made.response.clientDataJSON), auth_data: textOf(made.response.getAuthenticatorData()) });
+      use(made.id);
+      return said.way;
     } catch (error) { throw plainly(error); }
   }
 
@@ -73,13 +91,14 @@ export function waysIn({ h, form, attempt, state, me, render, session, getSys, r
       const { challenge, host } = await session.challenge();
       const said = await navigator.credentials.get({ publicKey: { challenge: bytesOf(challenge), rpId: host, userVerification: "required" } });
       await session.passkey({ id: said.id, client_data: textOf(said.response.clientDataJSON), auth_data: textOf(said.response.authenticatorData), signature: textOf(said.response.signature) });
+      use(said.id);
     } catch (error) { throw plainly(error); }
     again();
   }
 
-  /** Start over as whoever this browser is now. What the app asked of it is still to be done then. */
+  /** Start over as whoever this browser is now. What the app asked of it, and a link that is for who they are, are still to be done then. */
   const again = () => {
-    if (!location.hash.startsWith("#app=")) history.replaceState(null, "", location.pathname);
+    if (!/^#(app|claim|join)=/.test(location.hash)) history.replaceState(null, "", location.pathname);
     location.reload();
   };
 
@@ -105,7 +124,7 @@ export function waysIn({ h, form, attempt, state, me, render, session, getSys, r
     /** Whether this person has nothing to sign in with again and could make it here, once both are known. */
     needed() { wanted(); return offers !== null && mine !== null && !mine.some(isOn) && offers.passkeys && (canPasskey() || inBrowser()); },
     /** What makes it, and `done` once it is made here. */
-    add: (done = () => {}) => (canPasskey() ? h("button", { type: "button", class: "primary", "data-add": "passkey", onclick: (e) => attempt(() => makePasskey(thisDevice()).then(done), e.target) }, "Add a passkey") : browserButton({ class: "primary" })),
+    add: (done = () => {}) => [canPasskey() && h("button", { type: "button", class: "primary", "data-add": "passkey", onclick: (e) => attempt(() => makePasskey(thisDevice()).then(done), e.target) }, "Add a passkey"), inBrowser() && browserButton({ class: !canPasskey() && "primary" })],
 
     /**
      * The ways that somebody new can sign up with here, each as `{ id, words, keep }`, the one to offer first at the head.
@@ -118,7 +137,7 @@ export function waysIn({ h, form, attempt, state, me, render, session, getSys, r
       const on = passkeysOn();
       const you = offers?.you;
       return [
-        on && canPasskey() && { id: "passkey", words: "Sign up with a passkey", keep: (name) => makePasskey(thisDevice(), name) },
+        on && canPasskey() && { id: "passkey", words: "Sign up with a passkey", keep: firstPasskey },
         you?.linked === "nobody" && { id: "tailscale", words: `Sign up through Tailscale, as ${called(you)}`, keep: async () => (await session.tailscale({ add: true })).way },
       ].filter(Boolean);
     },
@@ -171,10 +190,8 @@ export function waysIn({ h, form, attempt, state, me, render, session, getSys, r
           on.length === 1 && mine.length === 1 && h("p", { class: "hint" }, `${titleOf(on[0])} is the only one, so it cannot be removed. Add another first.`),
           you?.linked === "nobody" && h("button", { type: "button", "data-add": "tailscale", onclick: (e) => attempt(async () => { await session.tailscale({ add: true }); await look(); }, e.target) }, `Add Tailscale: ${called(you)}`),
           you?.linked === "other" && h("p", { class: "quiet" }, `Tailscale says you are ${called(you)}, and that login signs somebody else in here.`),
-          offers?.passkeys && (canPasskey()
-            ? passkeyForm()
-            : inBrowser() ? browserButton()
-              : h("p", { class: "quiet" }, "A passkey needs an https address with a name. This one has none."))), beside));
+          offers?.passkeys && [canPasskey() && passkeyForm(), inBrowser() && browserButton(),
+            !canPasskey() && !inBrowser() && h("p", { class: "quiet" }, "A passkey needs an https address with a name. This one has none.")]), beside));
     },
 
     /** Settings: what this server lets people sign in with, for its owners. */

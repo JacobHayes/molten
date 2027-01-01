@@ -24,6 +24,16 @@ export const bar = (first, ...kids) => h("header", { class: "bar" }, first, h("s
 export const card = (tag, title, lead, wrong, ...kids) => h(tag, { class: "card-screen panel" },
   h("h2", null, title), lead && h("p", { class: "quiet" }, lead), wrong && h("p", { class: "error", role: "alert" }, wrong), kids);
 
+let passing = 0;
+/** Say that something was done, for as long as it takes to read. */
+export function sayDone(...kids) {
+  document.querySelector("[data-said]")?.remove();
+  clearTimeout(passing);
+  const said = h("p", { class: "said", role: "status", "data-said": true, onclick: (e) => { if (e.target.closest("a")) said.remove(); } }, kids);
+  document.body.append(said);
+  passing = setTimeout(() => said.remove(), 5000);
+}
+
 /** A field for an address or a link that somebody was given, for where there is no address bar. `onlink` gets what is in it. */
 export const linkForm = (label, action, onlink, props) => h("form", { "data-ways-in": true, onsubmit: (e) => {
   e.preventDefault();

@@ -24,9 +24,10 @@ import { createServer, request } from "node:http";
 import { connect } from "node:net";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { OWN_AT_NODE } from "../system/address.mjs";
 import { PATHS, client, far, mac, quoted, xcode } from "../client/mac.mjs";
 import { modules } from "../shell/js/qr.js";
-import { file, start } from "./lib.mjs";
+import { file, invite, start, withKeys } from "./lib.mjs";
 
 const first = Number(process.env.QUICKSILVER_E2E_PORT ?? 18050);
 const isBuilt = process.env.QUICKSILVER_CLIENT_BUILT === "1";
@@ -449,9 +450,22 @@ async function tryOut(one, two, moves, door) {
   await press(LIST, "Add a forge");
   await picture("add");
   await press(LIST, "On another server");
-  await fill(LIST, "Where is it?", two.stack.ownerLink);
+  // Somebody else has a forge there already, on a server that has no owner yet, and has Ada in.
+  const places = await fetch(`${two.stack.url.node}${OWN_AT_NODE}/Install('main')/App.set_places`, { method: "POST", headers: { Authorization: `Bearer ${two.stack.token({ subject: "quicksilver-setup", roles: ["system"] })}`, "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() }, body: JSON.stringify({ places: 1 }) });
+  assert.equal(places.status, 200);
+  const host = await two.person();
+  await withKeys(host);
+  await host.goto(`http://localhost:${PORT.two}/apps/quicksilver/ui/`);
+  await host.getByLabel("Your name").fill("Bo");
+  await host.getByLabel("What to call your forge").fill("Work");
+  await host.locator('[data-sign-up="passkey"]').click();
+  await host.locator("main.home").waitFor();
+  await fill(LIST, "Where is it?", (await invite(host, "admin")).replace("//localhost:", "//127.0.0.1:"));
   await press(LIST, "Add");
-  const windowTwo = await setUp("Ada", "Work");
+  const windowTwo = await until("the invite", async () => { const now = await front(); return now && now !== windowOne && (await look(now, `document.body.innerText.includes("You are invited")`)) && now; });
+  await fill(windowTwo, "Your name", "Ada");
+  await press(windowTwo, "Join");
+  await isAt("Work");
   assert.notEqual(windowOne, windowTwo);
   if (!DEVICE.isPhone) assert.deepEqual((await windows()).filter((w) => w.visible).map((w) => w.label), [windowTwo], "one server took the other's place");
   await openList();
@@ -463,6 +477,17 @@ async function tryOut(one, two, moves, door) {
   await sleep(1500);
   assert.equal(await isAt("Home"), windowOne);
   step("a second server on the same host does not sign the first one out, and one list goes to the forges of both");
+
+  // The owner's link of a server where she is signed in and nobody is the owner yet.
+  const isNow = (window) => look(window, `fetch("/auth/session", { method: "POST" }).then((answer) => answer.json()).then((said) => { window.is = said.subject; }), window.is`);
+  const wasAda = await until("who she is", () => isNow(windowTwo));
+  await DEVICE.link(`qs://open?u=${encodeURIComponent(two.stack.ownerLink)}`);
+  await until("the server is hers", async () => (await front()) === windowTwo && look(windowTwo, `!!document.querySelector('[data-claimed="made"]')`));
+  await picture("owner");
+  assert.equal(await until("who she is", () => isNow(windowTwo)), wasAda);
+  await press(windowTwo, "Go to Work");
+  await isAt("Work");
+  step("an owner's link that the app is given makes its person the owner, as who they were");
 
   // A forge on a server that is in the list.
   await openList();
@@ -574,6 +599,26 @@ async function tryOut(one, two, moves, door) {
   assert.equal(await isAt("Home"), moved);
   step("the browser of the device signs the app in");
 
+  // She has nothing to come back with yet. Here the browser makes it, since this build of the app names no server.
+  const wasHere = await until("who she is", () => isNow(moved));
+  await until("the notice that she has no way back in", () => look(moved, `!!document.querySelector("[data-keep-in]")`));
+  await picture("keep-in");
+  await press(moved, "Add a passkey in the browser");
+  const adds = new URL(await until("the browser is opened", async () => { const now = await ask({ do: "outside" }); return now?.includes("#device=") && now; }));
+  const safari = await one.person();
+  const keys = await withKeys(safari);
+  await safari.goto(`http://localhost:${PORT.one}${adds.pathname}${adds.hash}`);
+  await safari.locator('[data-add="passkey"]').click();
+  await safari.getByRole("link", { name: "Back to the app" }).waitFor();
+  await until("the notice is away", () => look(moved, `!document.querySelector("[data-keep-in]")`));
+  const computer = await one.person();
+  await withKeys(computer, await keys.all());
+  await computer.goto(`http://localhost:${PORT.one}/apps/quicksilver/ui/`);
+  await computer.locator('[data-sign-in="passkey"]').click();
+  await computer.locator("main.home").waitFor();
+  assert.equal(await computer.evaluate(() => fetch("/auth/session", { method: "POST" }).then((answer) => answer.json()).then((said) => said.subject)), wasHere);
+  step("somebody in the app with no way back in adds a passkey, and a computer's browser signs in with it as the same person");
+
   // Opened from what is kept, while the server takes its time to say who it is.
   await DEVICE.quit();
   let say;
@@ -608,18 +653,17 @@ async function tryOut(one, two, moves, door) {
   await inSight(moved);
   await outer(`http://localhost:${PORT.moves}/apps/quicksilver/ui/#/f/${forge}/plain`);
   await until("what the link leads to", () => look(moved, `location.hash.endsWith("/plain") && !!document.querySelector("main.stage iframe")`));
-  await outer(`http://localhost:${PORT.moves}/apps/quicksilver/ui/#device=nobody.asked.QWRh`);
-  await sees(LIST, " as Ada");
+  await outer(`http://localhost:${PORT.moves}/apps/quicksilver/ui/#claim=made-up-made-up`);
+  await until("what came of the owner's link", () => look(moved, `location.hash === "#claim=made-up-made-up" && !!document.querySelector('[data-claimed="already"], [data-claimed="refused"]')`));
+  assert.equal(await front(), moved, "the app asks nothing of its own first");
   await picture("link");
-  await press(LIST, "Not now");
-  await until("the question is away", () => look(LIST, `!document.querySelector(".all-forges > .card-screen")`));
-  await outer(`http://localhost:${PORT.door}/`);
+  await outer(`http://localhost:${PORT.door}/#claim=made-up-made-up`);
   await sees(LIST, "is not on your list yet");
   await press(LIST, "Not now");
   await until("the question is away", () => look(LIST, `!document.querySelector(".all-forges > .card-screen")`));
   await DEVICE.link("qs://in?k=made-up-made-up-made-up&s=made-up");
   await sees(LIST, "not one the app asked for");
-  step("a link from outside goes to its screen, and one that does more, or is made up, does nothing by itself");
+  step("a link from outside goes to a server on the list at once with all it says, and one to another server, or that is made up, does nothing by itself");
 
   // The one that stayed is signed in still, after a start as well.
   await press(LIST, "Work");

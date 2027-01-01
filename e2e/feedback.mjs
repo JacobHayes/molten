@@ -22,7 +22,7 @@ const button = (page) => page.locator(".bar [data-feedback]");
 async function write(page, words) {
   await box(page).getByRole("textbox").fill(words);
   await box(page).getByRole("button", { name: "Send", exact: true }).click();
-  await page.locator("[data-feedback-sent]").waitFor();
+  await page.locator("[data-said]").waitFor();
   await box(page).waitFor({ state: "detached" });
 }
 const list = async (page) => {
@@ -81,7 +81,7 @@ try {
     await button(bo).tap();
     assert.equal(await box(bo).getByRole("textbox").inputValue(), "The first screen has a lot on it.", "what was not sent is kept, over a reload too");
     await box(bo).getByRole("button", { name: "Send", exact: true }).tap();
-    await bo.locator("[data-feedback-sent]").waitFor();
+    await bo.locator("[data-said]").waitFor();
 
     chores = "chores";
     const tile = bo.locator(`[data-app="${chores}"]`);

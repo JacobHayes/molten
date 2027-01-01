@@ -13,7 +13,7 @@ import { connect } from "node:net";
 import { join } from "node:path";
 import { open as unseal, publicOf } from "../system/sealing.mjs";
 import { cases } from "./cases.mjs";
-import { forgeIn, invite, menu, noForge, own, start, until } from "./lib.mjs";
+import { forgeIn, invite, menu, noForge, own, start, until, withKeys } from "./lib.mjs";
 
 const port = Number(process.env.QUICKSILVER_E2E_PORT ?? 18050);
 const PROXY = "127.0.0.2";
@@ -53,14 +53,6 @@ const straight = `http://localhost:${port}`;
 const proxied = `http://localhost:${port + 4}`;
 const as = (login) => ({ extraHTTPHeaders: { "x-test-login": login } });
 
-/** Give a page a device that makes passkeys, and says yes to every question. */
-async function withKeys(page, credentials = []) {
-  const cdp = await page.context().newCDPSession(page);
-  await cdp.send("WebAuthn.enable");
-  const { authenticatorId } = await cdp.send("WebAuthn.addVirtualAuthenticator", { options: { protocol: "ctap2", transport: "internal", hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } });
-  for (const credential of credentials) await cdp.send("WebAuthn.addCredential", { authenticatorId, credential });
-  return { all: async () => (await cdp.send("WebAuthn.getCredentials", { authenticatorId })).credentials };
-}
 const settings = (page) => page.locator('[data-settings="sign-in"]');
 const server = (page) => page.locator('[data-settings="server-sign-in"]');
 const way = (page, provider) => settings(page).locator(`[data-provider="${provider}"]`);
@@ -362,6 +354,16 @@ try {
     await way(his, "passkey").waitFor();
     await his.context().close();
     await beside.context().close();
+
+    // An app that makes passkeys offers the browser as well once the system said no.
+    const refused = await person();
+    await refused.addInitScript(() => { if (window === top) window.quicksilverApp = { passkeys: true, servers() {}, placed() {}, forges() {}, signIn() {}, open() {} }; navigator.credentials.get = async () => { throw new DOMException("no", "NotAllowedError"); }; });
+    await refused.goto(`${straight}${ui}`);
+    await refused.locator('[data-sign-in="passkey"]').waitFor();
+    assert.equal(await refused.locator('[data-way="browser"]').count(), 0);
+    await refused.locator('[data-sign-in="passkey"]').click();
+    await refused.locator('[data-way="browser"]').waitFor();
+    await refused.context().close();
   });
 
   then("somebody invited who has nothing to come back with is offered a passkey at home, until they have one", async () => {

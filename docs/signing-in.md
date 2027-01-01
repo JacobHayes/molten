@@ -16,6 +16,12 @@ that is signed in stays so until "Sign out" there, or until it has not been back
 A login or a passkey is tied to a person only by that person adding it while they are signed in (or by
 `--owner` below). Quicksilver never takes two for one person because a name or an address is the same.
 
+## Owning a server
+
+The link that a new server prints (`#claim=`) makes whoever opens it its owner, once. Somebody who is signed in and has a forge becomes the
+owner as who they are, by opening it, and the page says what came of it. Anybody else gives a name and makes their first forge, or
+signs in from there first.
+
 ## Signing up
 
 On a new server only owners make forges, and everybody else comes by an invite. An owner can let people sign up:

@@ -64,8 +64,8 @@ enum Ask {
     /// A server was found, and one in the book that it has to do with. Either they have one key, so that it is the same
     /// server at another address, or somebody else answers at the address of the one in the book.
     Found { is_same: bool, known: Box<Server>, new: Box<Server>, hash: Option<String> },
-    /// A link from outside does more than to show a screen of a server that is in the book.
-    Link { to: Address, called: String, is_known: bool },
+    /// A link from outside leads to a server that is not in the book.
+    Link(Address),
 }
 
 impl Client {
@@ -261,7 +261,8 @@ fn is_ours(app: &AppHandle, url: &Url) -> bool {
 }
 
 /// Do what a link says that came from outside: from the system, another app, or a page. Anybody can make one, so
-/// whatever changes who is signed in where, or what is on the list, is asked first.
+/// one to a server that is not on the list is asked about first. To a server that is there it goes at once, and is that
+/// server's to ask about, as in a browser.
 async fn come_by(app: AppHandle, url: Url) {
     let client = app.state::<Client>();
     let done = match (url.scheme(), url.host_str()) {
@@ -275,17 +276,12 @@ async fn come_by(app: AppHandle, url: Url) {
         ("qs", Some("open")) | ("https" | "http", _) => {
             let typed = if url.scheme() == "qs" { handover::part(&url, "u").unwrap_or_default() } else { url.into() };
             match servers::address(&typed) {
+                Ok(to) if known_at(&app, &to).is_some() => follow(&app, to).await,
                 Ok(to) => {
-                    let known = known_at(&app, &to);
-                    if known.is_some() && does(to.hash.as_deref()).is_none() {
-                        follow(&app, to).await
-                    } else {
-                        let called = known.as_ref().map_or_else(|| servers::host_of(&to.origin), |s| s.title.clone());
-                        *client.ask.lock().unwrap() = Some(Ask::Link { to, called, is_known: known.is_some() });
-                        frame::show_list(&app);
-                        changed(&app);
-                        Ok(())
-                    }
+                    *client.ask.lock().unwrap() = Some(Ask::Link(to));
+                    frame::show_list(&app);
+                    changed(&app);
+                    Ok(())
                 }
                 Err(words) => Err(words),
             }
@@ -402,7 +398,6 @@ struct Asked {
     does: Option<&'static str>,
     /// As whom a link that signs in says it does.
     who: Option<String>,
-    is_known: bool,
 }
 
 #[tauri::command]
@@ -410,11 +405,11 @@ fn list(client: State<'_, Client>) -> Listing {
     let Book { servers, last } = client.book.lock().unwrap().clone();
     let ask = client.ask.lock().unwrap().clone().map(|ask| match ask {
         Ask::Found { is_same, known, new, .. } => {
-            Asked { what: if is_same { "same" } else { "other" }, title: known.title, was: known.origin, now: new.origin, does: None, who: None, is_known: true }
+            Asked { what: if is_same { "same" } else { "other" }, title: known.title, was: known.origin, now: new.origin, does: None, who: None }
         }
-        Ask::Link { to, called, is_known } => {
+        Ask::Link(to) => {
             let origin = to.origin.origin().ascii_serialization();
-            Asked { what: "link", title: called, was: origin.clone(), now: origin, does: does(to.hash.as_deref()), who: signs_in_as(to.hash.as_deref()), is_known }
+            Asked { what: "link", title: servers::host_of(&to.origin), was: origin.clone(), now: origin, does: does(to.hash.as_deref()), who: signs_in_as(to.hash.as_deref()) }
         }
     });
     let unreached = client.unreached.lock().unwrap().clone();
@@ -454,7 +449,7 @@ async fn answer(app: AppHandle, yes: bool) -> Result<(), String> {
     let asked = client.ask.lock().unwrap().take();
     let (is_same, known, new, hash) = match asked {
         Some(Ask::Found { is_same, known, new, hash }) => (is_same, *known, *new, hash),
-        Some(Ask::Link { to, .. }) if yes => return follow(&app, to).await,
+        Some(Ask::Link(to)) if yes => return follow(&app, to).await,
         _ => return Ok(()),
     };
     if !yes && !is_same {

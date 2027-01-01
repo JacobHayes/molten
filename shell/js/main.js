@@ -14,7 +14,7 @@ import { connectionFor, Host } from "./host.js";
 import { icon } from "./icons.js";
 import { models } from "./models.js";
 import { owners } from "./owners.js";
-import { bar, card, forgeList, h, linkForm, switchButton as opensSwitch } from "./parts.js";
+import { bar, card, forgeList, h, linkForm, sayDone, switchButton as opensSwitch } from "./parts.js";
 import { FILES, pickFiles } from "./pick-files.js";
 import { picture } from "./qr.js";
 import { Finder, isEnough, marked, recordsOf, since, startsIn } from "./search.js";
@@ -22,7 +22,7 @@ import { secrets } from "./secrets.js";
 import { Session } from "./session.js";
 import { seal } from "./sealing.js";
 import { apply, BUILT_IN, compile, DEFAULT, message, MODES } from "./theme.js";
-import { canPasskey, waysIn as signingIn } from "./ways.js";
+import { canPasskey, inBrowser, waysIn as signingIn } from "./ways.js";
 
 // The bridge is a plain script, the same one that pages have.
 document.head.append(Object.assign(document.createElement("script"), { textContent: BRIDGE }));
@@ -279,7 +279,7 @@ const pasteLink = (label) => linkForm(label, "Open", (link) => {
 const plainBar = () => bar(mark(), window.quicksilverApp && switchButton("Forges"), saying.button());
 const single = (title, lead, ...kids) => [plainBar(), card("main", title, lead, state.notice, kids)];
 
-const nameField = () => h("label", null, "Your name", h("input", { name: "name", required: true, maxlength: 40, autocomplete: "name", autofocus: true }));
+const nameField = () => h("label", null, "Your name", h("input", { name: "name", required: true, maxlength: 40, autocomplete: "name", autofocus: true, value: currentForge({})?.fields.names[me()] ?? "" }));
 
 /** Make a forge. */
 async function found(title, name) {
@@ -293,9 +293,9 @@ async function found(title, name) {
  */
 function signingUp(name = "") {
   const offered = ways.toSignUp();
+  const elsewhere = (props) => ways.signsUpInBrowser() && h("button", { type: "button", "data-sign-up": "browser", ...props, onclick: () => window.quicksilverApp.signIn() }, "Sign up in the browser");
   if (offered.length === 0) return ways.signsUpInBrowser()
-    ? [h("p", { class: "quiet" }, "There is no password. You make a passkey in this device's browser, which then brings you back here."),
-      h("button", { type: "button", class: "primary", "data-sign-up": "browser", onclick: () => window.quicksilverApp.signIn() }, "Sign up in the browser")]
+    ? [h("p", { class: "quiet" }, "There is no password. You make a passkey in this device's browser, which then brings you back here."), elsewhere({ class: "primary" })]
     : h("p", { "data-sign-up": "none" }, `Signing up takes a passkey, and ${location.host} can have none here: that takes an https address with a name, and a browser that makes them. Or ask somebody for an invite.`);
   let [way] = offered;
   return form(async (said) => {
@@ -306,7 +306,7 @@ function signingUp(name = "") {
   }, h("label", null, "Your name", h("input", { name: "name", required: true, maxlength: 40, autocomplete: "name", value: name })),
   h("label", null, "What to call your forge", h("input", { name: "title", required: true, maxlength: 60, value: "Home" })),
   offered[0].id === "passkey" && h("p", { class: "hint" }, "There is no password. You make a passkey, which your phone or password manager keeps and shares with your other devices."),
-  offered.map((one, i) => h("button", { class: i === 0 && "primary", "data-sign-up": one.id, onclick: () => { way = one; } }, one.words)));
+  offered.map((one, i) => h("button", { class: i === 0 && "primary", "data-sign-up": one.id, onclick: () => { way = one; } }, one.words)), elsewhere());
 }
 
 /** The app had this browser open to make a passkey (`toBrowser`). */
@@ -317,18 +317,64 @@ function forPasskeyScreen() {
       ways.add(() => { state.passkey = "made"; }));
 }
 
+/** Why an owner's link did nothing, with what to do about it. */
+const notClaimed = (error) => (error?.status < 500 ? "This link was used already, or it is not this server's. It makes one person the owner, once. An owner can make you one too, in their Settings." : words(error));
+
+// What came of the owner's link that somebody with a forge opened: `is` is "made", "already" or "refused", and null until the
+// server has answered.
+let claimed = null;
+async function claim(code) {
+  const now = claimed = { code, is: null, why: null, isOver: true };
+  await sys.move("Install", "main", "claim", { setup_code: code }).then(() => { now.is = "made"; }, async (error) => {
+    // Only an owner makes forges without a place for it, so that tells who is one.
+    const [owns] = await sys.can([{ record: "Forge", move: "found", input: { title: "x", name: "x" } }]).catch(() => [{ allowed: false }]);
+    [now.is, now.why, now.isOver] = [owns.allowed ? "already" : "refused", notClaimed(error), error?.status < 500];
+  });
+  render();
+}
+
+/** Who is signed in and has a forge owns the server by opening the link, as who they are, and reads here what came of it. */
+function claimedScreen(r) {
+  if (claimed?.code !== r.code) claim(r.code);
+  const forge = currentForge({});
+  const on = h("a", { class: "button primary", href: at(forge) }, `Go to ${forge.fields.title}`);
+  const screen = claimed.is === null ? single("One moment", `Making you the owner of ${location.host}.`)
+    : claimed.is === "refused" ? [plainBar(), card("main", "You are not the owner", null, claimed.why, claimed.isOver ? on : h("button", { type: "button", class: "primary", onclick: () => claim(r.code) }, "Try again"))]
+    : single(claimed.is === "made" ? "You own this server now" : "You own this server already", `${forge.fields.names[me()]}, you are an owner of ${location.host}. What an owner looks after is in Settings.`,
+      on, h("a", { class: "button", href: at(forge, SETTINGS) }, "Open Settings"));
+  screen[1].dataset.claimed = claimed.is ?? "";
+  return screen;
+}
+
+/**
+ * A link that makes somebody new known here, such as an invite, is also opened by people who are known here already and not signed in on this
+ * device. They sign in first, and what the link was for is done then as who they are, with no second person made of them.
+ */
+const AFTER = "quicksilver.after-sign-in";
+const signInFirst = () => {
+  sessionStorage.setItem(AFTER, location.hash);
+  return waysIn(false);
+};
+const orSignIn = () => state.forges.length === 0 && h("details", { class: "more", "data-fold": "known" }, h("summary", null, "I have a forge here already"), h("div", { class: "ways-in" }, signInFirst()));
+
 function claimScreen(r) {
-  return single("Set up Quicksilver", "This link makes you the owner of this server. It works once. You can make others owners too, later.", form(async ({ name, title, tailscale }) => {
+  const said = ["Set up Quicksilver", "This link makes you the owner of this server. It works once. You can make others owners too, later."];
+  const setUp = form(async ({ name, title, tailscale }) => {
     // A link that was used still works for whoever used it: making the forge tells the two apart.
     state.arriving = true;
     try {
       const refusal = await sys.move("Install", "main", "claim", { setup_code: r.code }).then(() => null, (error) => error);
-      await found(title, name).catch((error) => { throw refusal ?? error; });
+      await found(title, name).catch((error) => { throw refusal ? { why: notClaimed(refusal) } : error; });
       await ways.keep(tailscale);
+      sessionStorage.removeItem(AFTER);
+      if (!refusal) sayDone(`You own ${location.host} now.`);
     } finally {
       state.arriving = false;
     }
-  }, nameField(), ways.box(), h("label", null, "Your first forge", h("input", { name: "title", required: true, maxlength: 60, value: "Home" })), h("button", { class: "primary" }, "Set up")));
+  }, nameField(), ways.box(), h("label", null, "Your first forge", h("input", { name: "title", required: true, maxlength: 60, value: "Home" })), h("button", { class: "primary" }, "Set up"));
+  // Where people sign up, whoever opens this may well be one of them.
+  return state.maySignUp ? entrance(card("section", "Have a forge here already?", `Sign in first, and you own ${location.host} as who you are.`, null, signInFirst()), card("section", ...said, null, setUp))
+    : single(...said, setUp, orSignIn());
 }
 
 function joinScreen(r) {
@@ -342,11 +388,12 @@ function joinScreen(r) {
         throw { why: `${words(error)} It may have been used, taken back, or be older than a week. Ask whoever sent it for a new link.` };
       });
       await ways.keep(tailscale);
+      sessionStorage.removeItem(AFTER);
       go(`#/f/${r.forge}`);
     } finally {
       state.arriving = false;
     }
-  }, nameField(), ways.box(), h("button", { class: "primary" }, "Join")));
+  }, nameField(), ways.box(), h("button", { class: "primary" }, "Join")), orSignIn());
 }
 
 // The forge this browser last showed its person, and whether they left it from here: what the screen for somebody
@@ -371,7 +418,7 @@ function waysIn(isFirst) {
   const offered = ways.offered(isFirst).filter(Boolean);
   const atOnce = [
     offered,
-    app?.signIn && !canPasskey() && h("button", { type: "button", class: isFirst && "primary", "data-way": "browser", onclick: () => app.signIn() }, "Sign in with the browser"),
+    app?.signIn && (!canPasskey() || inBrowser()) && h("button", { type: "button", class: isFirst && !canPasskey() && "primary", "data-way": "browser", onclick: () => app.signIn() }, "Sign in with the browser"),
     app?.scan && h("button", { type: "button", "data-way": "scan", onclick: () => app.scan() }, "Scan a code from another device"),
   ].flat().filter(Boolean);
   return [
@@ -426,12 +473,12 @@ async function offerApp() {
 }
 
 /** A sign-in link works once, so on a phone that may have the app it is asked first which of the two it is for. */
-async function forTheApp() {
+async function forTheApp(title, lead, here) {
   const app = await appHere();
   if (!app) return false;
   return new Promise((done) => {
-    show(null, single("Sign in", "This link signs one place in, once: this browser, or the Quicksilver app.",
-      h("button", { type: "button", class: "primary", onclick: () => done(false) }, "Sign this browser in"),
+    show(null, single(title, lead,
+      h("button", { type: "button", class: "primary", onclick: () => done(false) }, here),
       h("button", { type: "button", onclick: () => { openInApp(location.href, app); document.body.append(offer); } }, "Open in the app")));
   });
 }
@@ -2140,9 +2187,7 @@ function render() {
 
 function drawScreen() {
   const r = route();
-  // Whoever has a forge already is past setting up, and the link they came by leads home.
-  if (r.screen === "claim" && state.loaded && state.forges.length > 0 && !state.arriving) return go("#/");
-  if (r.screen === "claim") return entitle("Set up"), wear(lookOf(null)), show(null, claimScreen(r));
+  if (r.screen === "claim" && state.loaded) return entitle("Set up"), wear(lookOf(null)), show(null, state.forges.length > 0 && !state.arriving ? claimedScreen(r) : claimScreen(r));
   if (r.screen === "join" && state.loaded && (state.arriving || !forgeOf(r.forge))) return entitle("You are invited"), wear(lookOf(null)), show(null, joinScreen(r));
   if (!state.loaded) return;
   if (r.screen === "join") return go(`#/f/${r.forge}`);
@@ -2259,19 +2304,23 @@ async function boot() {
     await cannotReach(wait);
   }
   const first = route();
+  const mine = () => host.request("", SYSTEM, "GET", "tdata/Forge?$top=500").then((said) => said.rows.filter(isOwn), () => []);
   // A link that works once is not used by a page that is about to be loaded anew.
   if (first.screen === "device") await early.looked;
-  if (first.screen === "device" && (first.forPasskey || !(await forTheApp()))) {
+  if (first.screen === "device" && (first.forPasskey || !(await forTheApp("Sign in", "This link signs one place in, once: this browser, or the Quicksilver app.", "Sign this browser in")))) {
     // A browser that somebody uses already is not made somebody else's by one click on a link.
-    const here = await host.request("", SYSTEM, "GET", "tdata/Forge?$top=500").then((said) => said.rows.filter(isOwn), () => []);
+    const here = await mine();
     const go_on = here.length === 0 || mayBecome(first.name, here.map((forge) => forge.fields.names?.[session.subject]).find(Boolean));
     const failed = go_on ? await session.useDeviceLink(first.id, first.code).then(() => null, words) : null;
-    history.replaceState(null, "", location.pathname);
+    history.replaceState(null, "", location.pathname + ((go_on && !failed && sessionStorage.getItem(AFTER)) || ""));
+    sessionStorage.removeItem(AFTER);
     // This browser is then a second device of whoever made the link, which the first things to do in a forge ask for.
     if (go_on && !failed) localStorage.setItem("quicksilver.linked", session.subject);
     if (go_on && !failed && first.forPasskey) state.passkey = "wanted";
     if (failed) state.notice = "This link does not sign anyone in. It may have been used, or have run out.";
   }
+  // Somebody who uses the app on this phone is known there, and not in its browser.
+  if (first.screen === "claim" && !(await mine()).length) await forTheApp("An owner's link", `It makes one person the owner of ${location.host}, once. If you use the Quicksilver app on this phone, open it there, where you are signed in.`, "Go on in this browser");
   sys = QuicksilverBridge.create(host.serve({ app: SYSTEM, hello: async () => ({ app: SYSTEM, viewer: { id: me() } }) }));
   // Whether this person owns the server, which is what lets them make forges. It is asked again when their
   // forges change, since claiming the server is what makes the first one. Two may be asked at once, and the one that

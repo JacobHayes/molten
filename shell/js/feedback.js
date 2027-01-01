@@ -5,6 +5,7 @@
 // nothing of what is written.
 
 import { icon } from "./icons.js";
+import { sayDone } from "./parts.js";
 
 const MOST = 8000;
 /** How many things one piece of feedback can point at. */
@@ -23,7 +24,6 @@ const text = (value, most) => String(value ?? "").replace(/[\u0000-\u001f\u007f]
 export function feedback(ui) {
   const { h, state, me } = ui;
   const box = { el: null, back: null };
-  let gone = null; // the timer of the line that says it was sent
 
   // What was written and not sent is kept in this browser, under the id it will be sent as.
   const kept = () => `quicksilver.feedback.${me()}`;
@@ -48,13 +48,7 @@ export function feedback(ui) {
   /** Where it is about, in a few words. */
   const placed = (seen) => (seen.app ? `${seen.app_title}${seen.page_title ? `: ${seen.page_title}` : ""}` : { home: "the home screen", settings: "Settings", feedback: "this list", join: "the invite", claim: "setting up", nowhere: "this screen" }[seen.screen] ?? (seen.screen.startsWith("manage") ? "Manage" : "this screen"));
 
-  function sent(forge) {
-    document.querySelector("[data-feedback-sent]")?.remove();
-    clearTimeout(gone);
-    const said = h("p", { class: "feedback-sent", role: "status", "data-feedback-sent": true }, forge ? "Sent." : "Sent to whoever runs this Quicksilver.", forge && [" ", h("a", { href: ui.at(forge, "/-/feedback"), onclick: () => said.remove() }, "See it")]);
-    document.body.append(said);
-    gone = setTimeout(() => said.remove(), 5000);
-  }
+  const sent = (forge) => (forge ? sayDone("Sent. ", h("a", { href: ui.at(forge, "/-/feedback") }, "See it")) : sayDone("Sent to whoever runs this Quicksilver."));
 
   function write(asked = {}) {
     if (box.el || !ui.sys) return;
@@ -300,7 +294,7 @@ export function feedback(ui) {
   });
   addEventListener("hashchange", () => {
     shut();
-    if (location.hash.endsWith("/-/feedback")) document.querySelector("[data-feedback-sent]")?.remove();
+    if (location.hash.endsWith("/-/feedback")) document.querySelector("[data-said]")?.remove();
   });
 
   // ---- What was said

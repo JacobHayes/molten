@@ -353,3 +353,12 @@ export async function installs(page, apps) {
     for (const app of some) await row(app, '[data-state="installed"]').waitFor();
   }
 }
+
+/** Give a page a device that makes passkeys, and says yes to every question. */
+export async function withKeys(page, credentials = []) {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("WebAuthn.enable");
+  const { authenticatorId } = await cdp.send("WebAuthn.addVirtualAuthenticator", { options: { protocol: "ctap2", transport: "internal", hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } });
+  for (const credential of credentials) await cdp.send("WebAuthn.addCredential", { authenticatorId, credential });
+  return { all: async () => (await cdp.send("WebAuthn.getCredentials", { authenticatorId })).credentials };
+}

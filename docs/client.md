@@ -84,8 +84,9 @@ A sign-out, and a cookie that the server no longer takes, make the page load ane
 
 ## Links from outside
 
-The app takes two kinds. Neither does more than to show a screen of a server that is in the list, unless somebody says
-yes to it: a link that signs in, that joins a forge or that leads to a new server is a question on the list first.
+The app takes two kinds. Either opens at once if its server is in the list, with all that it says after the `#`: an owner's link, an
+invite or a link that signs in does there what it does in a browser, and the shell asks what it asks there. A link to a server that is not in the list is
+a question on the list first.
 
 - **`qs://open?u=<address>`** is the app's own scheme, and works for every server. The shell in a phone's browser
   has "Open in the app" for it, on servers that name an app.

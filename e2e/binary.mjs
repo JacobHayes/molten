@@ -135,7 +135,7 @@ try {
     await ada.locator("[data-feedback]").first().click();
     await ada.locator("[data-feedback-open] textarea").fill("From the binary");
     await ada.locator("[data-feedback-open] textarea").press("Control+Enter");
-    await ada.locator("[data-feedback-sent]").waitFor();
+    await ada.locator("[data-said]").waitFor();
     let heard = [];
     for (const end = Date.now() + 20_000; !heard[0]?.quicksilver && Date.now() < end;) heard = JSON.parse((await quicksilver("feedback", "--json", "--data", records)).out);
     assert.deepEqual(heard.map(({ text, quicksilver: of }) => [text, of]), [["From the binary", version.quicksilver]]);

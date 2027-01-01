@@ -129,13 +129,13 @@ function asked(ask) {
 }
 
 /** What a link says that it does. Nobody has checked yet whether it does: only its server can. */
-function linked({ title, now: at, does, who, is_known }) {
+function linked({ title, now: at, does, who }) {
   const [words, said] = {
     "sign-in": ["Sign this device in", `This link signs this device in to ${hostOf(at)} as ${who || "whoever made the link"}. Go on if you made the link yourself, on another device of yours.`],
     invite: ["Open the invite", `This link is an invite to a forge on ${hostOf(at)}.`],
     own: ["Go on", `This link is for whoever runs ${hostOf(at)}, to be its first owner.`],
   }[does] ?? ["Add it", `This link leads to ${hostOf(at)}.`];
-  return card("section", `Open ${title}?`, `${said}${is_known ? "" : " That server is not on your list yet."}`, null,
+  return card("section", `Open ${title}?`, `${said} That server is not on your list yet.`, null,
     h("div", { class: "row" }, button(words, answer(true, "Opening it…"), { class: "primary" }), button("Not now", answer(false))));
 }
 

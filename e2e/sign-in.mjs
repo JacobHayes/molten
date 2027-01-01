@@ -13,7 +13,7 @@ import { connect } from "node:net";
 import { join } from "node:path";
 import { publicOf } from "../system/sealing.mjs";
 import { cases } from "./cases.mjs";
-import { invite, menu, noForge, start } from "./lib.mjs";
+import { forgeIn, invite, menu, noForge, own, start, until } from "./lib.mjs";
 
 const port = Number(process.env.QUICKSILVER_E2E_PORT ?? 18050);
 const PROXY = "127.0.0.2";
@@ -246,6 +246,29 @@ try {
     await people(desk).waitFor({ state: "detached" });
     assert.equal(await server(desk).count(), 0);
     await one(later, adaIs).getByRole("button", { name: /an owner/ }).click();
+    await people(desk).waitFor();
+    // The same for a screen that is told it may no more before it hears who the owners are, and hears that when she is back.
+    const open = [];
+    await desk.routeWebSocket(/\/ws\/Install\/-/, (socket) => {
+      const its = { isDeaf: false };
+      open.push(its);
+      socket.connectToServer().onMessage((said) => { if (!its.isDeaf) socket.send(said); });
+    });
+    await desk.reload();
+    await people(desk).waitFor();
+    await until("who the owners are being followed", () => open.length > 0);
+    for (const its of open) its.isDeaf = true;
+    const back = Promise.withResolvers();
+    await desk.route("**/tdata/Install?*", async (route) => { await back.promise; await route.continue(); });
+    const owner = async (move) => assert.equal((await own(later, `Install('main')/App.${move}`, { who: adaIs })).status, 200);
+    // By then she also read the forges anew, and asked what she may because one of them is no longer hers to see.
+    const asked = desk.waitForResponse(/\/tdata\/Forge\?/).then(() => desk.waitForResponse(/\/api\/authorize/));
+    await owner("remove_owner");
+    await own(desk, `Forge('${forgeIn(ada)}')/App.rename`, { name: "Ada" });
+    await people(desk).waitFor({ state: "detached" });
+    await asked;
+    await owner("add_owner");
+    back.resolve();
     await people(desk).waitFor();
     await one(later, boIs).getByRole("button", { name: "Stop being an owner" }).click();
     await people(later).waitFor({ state: "detached" });

@@ -2205,11 +2205,15 @@ async function boot() {
   }
   sys = QuicksilverBridge.create(host.serve({ app: SYSTEM, hello: async () => ({ app: SYSTEM, viewer: { id: me() } }) }));
   // Whether this person owns the server, which is what lets them make forges. It is asked again when their
-  // forges change, since claiming the server is what makes the first one.
-  const askOwner = () => sys.can([
+  // forges change, since claiming the server is what makes the first one. Two may be asked at once, and the one that
+  // was asked last is right, whichever is answered last.
+  let asks = 0, heard = 0;
+  const askOwner = (n = ++asks) => sys.can([
     { record: "Forge", move: "found", input: { title: "x", name: "x" } },
     { record: "Install", id: "main", move: "sign_up", input: { forge: "x", title: "x", name: "x" } },
   ]).then(([found_, signUp]) => {
+    if (n < heard) return;
+    heard = n;
     if (state.mayFound === found_.allowed && state.maySignUp === signUp.allowed) return;
     state.maySignUp = signUp.allowed;
     state.mayFound = found_.allowed;
@@ -2226,15 +2230,15 @@ async function boot() {
     setTimeout(done, 5000);
   });
   // Who owns the server is for its owners' Settings, so nothing on the first screen waits for it.
-  let owned = null;
+  let follows = false;
   const followOwners = () => {
-    if (owned !== null) return;
-    owned = "";
+    if (follows) return;
+    follows = true;
     sys.watch("Install", (rows) => {
       state.install = rows.find((row) => row.id === "main")?.fields ?? null;
-      const now = (state.install?.owners ?? []).join();
-      if (now !== owned) askOwner();
-      owned = now;
+      // Asked at every change, and not only when the owners are others than they were here: somebody who was taken off and
+      // put back between two readings is listed as before, and may have been told no in between.
+      askOwner();
       render();
     });
   };

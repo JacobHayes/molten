@@ -19,11 +19,10 @@
 // What the Agent app does inside its own page (chats, sharing, rich replies) is `apps/agent/e2e.mjs`'s.
 // `fixtures/helper` is a second, small app that can fill the slots, offered by the catalog of this stack alone.
 //
-// Pictures of a failure go to QUICKSILVER_SHOTS, or `.quicksilver/e2e/`. Nothing is written elsewhere.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { OUTBOUND } from "../cli/install.mjs";
 import { BUILT_IN, compile, DEFAULT } from "../shell/js/theme.js";
@@ -31,9 +30,7 @@ import { atGateway, atNode, atPages, OWN_AT_GATEWAY, OWN_AT_NODE } from "../syst
 import { cases } from "./cases.mjs";
 import { chat, chatBox, sent, chatBar, askForgeKey, connectModel, file, forgeAgent, forgeIn, forgeOf, frameOf, inView, invite, menu, noForge, noProvider, open, openApp, outsideAgent, own, pageOf, root, shade, stage, start, steps, until, wears } from "./lib.mjs";
 
-const shots = process.env.QUICKSILVER_SHOTS ?? join(root, ".quicksilver/e2e");
-mkdirSync(shots, { recursive: true });
-const { stack, stop, node, deploy, person, record, data } = await start(Number(process.env.QUICKSILVER_E2E_PORT ?? 18050), { templates: [join(root, "e2e/fixtures/helper")] });
+const { stack, stop, node, deploy, person, data } = await start(Number(process.env.QUICKSILVER_E2E_PORT ?? 18050), { templates: [join(root, "e2e/fixtures/helper")] });
 
 const widget = (page) => page.frameLocator('[data-widget="chores/glance"] iframe');
 const hereNow = (page) => page.locator(".person[data-here]");
@@ -953,9 +950,6 @@ try {
 
   for (const page of [ada, phone].filter(Boolean)) assert.deepEqual(page.failures.map(String), [], "no page threw anything");
   console.log("\nAll of it works.");
-} catch (error) {
-  console.error(`\nIt failed. What each page showed is in ${await record(shots, error).catch(() => "nothing: it could not be written")}`);
-  throw error;
 } finally {
   await stop();
 }

@@ -183,9 +183,6 @@ try {
 
   for (const one of [ada, phone, fresh, stranger].filter(Boolean)) assert.deepEqual(one.failures, []);
   console.log("\nAll of it works.");
-} catch (error) {
-  console.error(`what was on the screens: ${await its.record(process.env.QUICKSILVER_E2E_SHOTS ?? its.data, error)}`);
-  throw error;
 } finally {
   await its.stop();
 }

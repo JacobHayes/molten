@@ -136,9 +136,6 @@ try {
   await run();
 
   for (const page of [ada, visitor, phone].filter(Boolean)) assert.deepEqual(page.failures.map(String), []);
-} catch (error) {
-  if (process.env.QUICKSILVER_E2E_SHOTS) console.log(await quicksilver.record(process.env.QUICKSILVER_E2E_SHOTS, error));
-  throw error;
 } finally {
   await stop();
 }

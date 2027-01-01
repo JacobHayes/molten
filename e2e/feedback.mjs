@@ -306,9 +306,6 @@ try {
 
   assert.deepEqual([ada, bo, cy, stranger].filter(Boolean).flatMap((page) => page.failures.map(String)), []);
   console.log("\nAll of it works.");
-} catch (error) {
-  console.error(`what was on the screens: ${await quicksilver.record(process.env.QUICKSILVER_E2E_SHOTS ?? quicksilver.data, error)}`);
-  throw error;
 } finally {
   await stop();
 }

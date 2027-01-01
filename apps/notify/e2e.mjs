@@ -187,9 +187,6 @@ try {
   await run();
 
   assert.deepEqual(ada.failures, [], "no page threw");
-} catch (error) {
-  if (shots) console.error(`see ${await up.record(shots, error)}`);
-  throw error;
 } finally {
   await up.stop();
   await new Promise((done) => service.close(done));

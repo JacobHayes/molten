@@ -323,9 +323,6 @@ try {
 
   assert.deepEqual([ada, phone, other, desk, fresh, forger, bo, later, lost, second, signer, gone].filter(Boolean).flatMap((page) => page.failures.map(String)), []);
   console.log("\nAll of it works.");
-} catch (error) {
-  console.error(`what was on the screens: ${await quicksilver.record(process.env.QUICKSILVER_E2E_SHOTS ?? quicksilver.data, error)}`);
-  throw error;
 } finally {
   proxy.closeAllConnections();
   proxy.close();

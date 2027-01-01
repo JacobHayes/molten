@@ -7,7 +7,6 @@
 // QUICKSILVER_E2E_PORT is the first of four ports, and QUICKSILVER_E2E_SERVICE_PORT the stand-in's (the one after them
 // if not given).
 import assert from "node:assert/strict";
-import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { standIn } from "./decide-standin.mjs";
 import { cases } from "./cases.mjs";
@@ -248,11 +247,6 @@ try {
 
   assert.deepEqual(ada.failures, [], "no page threw");
   console.log("\nDecide works end to end.");
-} catch (error) {
-  const dir = join(root, ".quicksilver/e2e");
-  mkdirSync(dir, { recursive: true });
-  console.error(`Failed. What was on screen: ${await up.record(dir, error).catch(() => "nothing could be recorded")}`);
-  throw error;
 } finally {
   await up.stop();
   await provider.stop();

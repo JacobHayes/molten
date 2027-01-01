@@ -19,20 +19,16 @@
 //   its program's key with it.
 //
 //   node apps/machines/e2e.mjs      ports 18050 to 18053, or QUICKSILVER_E2E_PORT and the three after
-//
-// Pictures at desktop and phone width, light and dark, go to QUICKSILVER_SHOTS or `.quicksilver/e2e/`.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { cases } from "../../e2e/cases.mjs";
-import { chat, connectModel, invite, open, outsideAgent, root, start } from "../../e2e/lib.mjs";
+import { chat, connectModel, invite, open, outsideAgent, start } from "../../e2e/lib.mjs";
 import { atGateway, atNode } from "../../system/address.mjs";
 
-const shots = process.env.QUICKSILVER_SHOTS ?? join(root, ".quicksilver/e2e");
-mkdirSync(shots, { recursive: true });
-const { stack, stop, person, record, browser } = await start(Number(process.env.QUICKSILVER_E2E_PORT ?? 18050));
+const { stack, stop, person, browser } = await start(Number(process.env.QUICKSILVER_E2E_PORT ?? 18050));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function until(what, look, ms = 20_000) {
   for (const end = Date.now() + ms; ;) {
@@ -598,9 +594,6 @@ try {
 
   for (const page of [ada, bo, cy].filter(Boolean)) assert.deepEqual(page.failures, [], "no page threw");
   console.log("\nMachines works end to end.");
-} catch (error) {
-  console.error(`\nFAILED: ${error.message}\n  what was on the screens: ${await record(shots, error).catch(() => "no record")}`);
-  process.exitCode = 1;
 } finally {
   for (const child of programs) if (child.exitCode === null) child.kill("SIGKILL");
   await stop();

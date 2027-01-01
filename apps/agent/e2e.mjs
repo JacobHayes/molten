@@ -12,7 +12,7 @@ import { randomBytes } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { chromium } from "playwright";
-import { cases } from "../../e2e/cases.mjs";
+import { cases, seenIn } from "../../e2e/cases.mjs";
 import { raise, until } from "./dev.mjs";
 
 const APP = "agent";
@@ -61,6 +61,7 @@ async function write(page, text, { wait = true } = {}) {
   return turn;
 }
 
+seenIn(() => ({ browser, logs: up.stack.logs }));
 const { base, part, then, run } = cases();
 
 try {

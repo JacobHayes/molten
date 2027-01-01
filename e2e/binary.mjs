@@ -22,7 +22,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright";
 import { buildBinary } from "../release/build.mjs";
-import { cases } from "./cases.mjs";
+import { cases, seenIn } from "./cases.mjs";
 import { forgeIn, open } from "./lib.mjs";
 import { machineRun } from "./machine-run.mjs";
 
@@ -69,6 +69,7 @@ const end = async ({ child, ended }) => { child.kill("SIGTERM"); await ended; };
 const once = (command, args, env) => new Promise((done) => execFile(command, args, { env, cwd: env.HOME, encoding: "utf8", timeout: 240_000 }, (error, out, err) => done({ code: error ? error.code : 0, out, err })));
 
 let browser;
+seenIn(() => ({ browser, logs: join(dir, "server/.local/share/quicksilver/logs") }));
 const { base, part, run } = cases();
 
 try {

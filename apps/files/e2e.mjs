@@ -24,7 +24,7 @@ import { join } from "node:path";
 import { deflateSync } from "node:zlib";
 import { chromium } from "playwright";
 import { atGateway } from "../../system/address.mjs";
-import { cases } from "../../e2e/cases.mjs";
+import { cases, seenIn } from "../../e2e/cases.mjs";
 import { raise, until } from "./dev.mjs";
 
 const MOST = 8 * 1024 * 1024;
@@ -132,6 +132,7 @@ function unzipped(zip) {
 }
 const fits = async (page) => (await frame(page)).evaluate(() => document.documentElement.scrollWidth <= innerWidth);
 
+seenIn(() => ({ browser, logs: up.stack.logs }));
 const { base, part, then, run } = cases();
 
 try {
@@ -915,9 +916,6 @@ try {
   await run();
 
   console.log("Files: all of it holds");
-} catch (error) {
-  if (shots && browser) for (const [i, context] of browser.contexts().entries()) for (const page of context.pages()) await page.screenshot({ path: join(shots, `failure-${i}.png`) }).catch(() => {});
-  throw error;
 } finally {
   await browser?.close().catch(() => {});
   await up.stop();

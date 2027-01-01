@@ -15,7 +15,7 @@ import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { chromium } from "playwright";
-import { cases } from "../../e2e/cases.mjs";
+import { cases, seenIn } from "../../e2e/cases.mjs";
 import { raise, until } from "./dev.mjs";
 
 const shots = process.env.QUICKSILVER_SHOTS;
@@ -78,6 +78,7 @@ async function ask(page, { title, kind, choices, about, who = [], rule, need, wi
   await app.locator(`[data-title="${title}"]`).first().waitFor();
 }
 
+seenIn(() => ({ browser, logs: up.stack.logs }));
 const { base, part, then, run } = cases();
 
 try {

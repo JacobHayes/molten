@@ -39,3 +39,11 @@ jobs:
           path: *kept
           key: ${{ steps.kernel.outputs.cache-primary-key }}
       - run: mise run ${{ matrix.what }}
+      - if: failure() && matrix.what == 'e2e'
+        name: Keep what was on the screens, and the logs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-failures-${{ github.run_attempt }}
+          path: .quicksilver/e2e
+          include-hidden-files: true # the folder is one
+          retention-days: 14

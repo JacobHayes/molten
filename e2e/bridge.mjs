@@ -10,7 +10,7 @@ import { atGateway, atNode, OWN_AT_NODE } from "../system/address.mjs";
 import { cases } from "./cases.mjs";
 import { chatBar, connectModel, forgeIn, forgeOf, frameOf, installs, invite, open, openApp, own, pageOf, root, stage, start, until, wears } from "./lib.mjs";
 
-const { stack, stop, node, person, record, data } = await start(Number(process.env.QUICKSILVER_E2E_PORT ?? 18050), { templates: [join(root, "e2e/fixtures/helper")] });
+const { stack, stop, node, person } = await start(Number(process.env.QUICKSILVER_E2E_PORT ?? 18050), { templates: [join(root, "e2e/fixtures/helper")] });
 async function joins(link, name) {
   const page = await person();
   await page.goto(link);
@@ -367,9 +367,6 @@ try {
   await run();
 
   for (const page of [ada]) assert.deepEqual(page.failures.map(String), [], "no page threw anything");
-} catch (error) {
-  console.error(`What each page showed is in ${await record(process.env.QUICKSILVER_SHOTS ?? data, error).catch(() => "nothing: it could not be written")}`);
-  throw error;
 } finally {
   await stop();
 }

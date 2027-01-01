@@ -14,7 +14,7 @@ import { join, resolve } from "node:path";
 import { chromium, devices } from "playwright";
 import { raise, until } from "../apps/agent/dev.mjs";
 import { aDocx, aPdf, aPng, aWav, aZip, bodyOf } from "../runner/harness/testing.mjs";
-import { cases } from "./cases.mjs";
+import { cases, seenIn } from "./cases.mjs";
 import { atNode, OWN_AT_NODE } from "../system/address.mjs";
 
 const port = Number(process.env.QUICKSILVER_E2E_PORT ?? 18050);
@@ -77,6 +77,7 @@ const text = { name: "cat.txt", mimeType: "text/plain", buffer: Buffer.from("The
 const pdf = { name: "boiler.pdf", mimeType: "application/pdf", buffer: aPdf(["The boiler code is 7319"]) };
 const code = { name: "sum.py", mimeType: "", buffer: Buffer.from("print(40 + 2)") };
 
+seenIn(() => ({ browser, logs: up.stack.logs }));
 const { base, part, then, run } = cases();
 
 try {

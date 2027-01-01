@@ -19,6 +19,7 @@ import { OUTBOUND } from "../cli/install.mjs";
 import { startStack } from "../scripts/dev.mjs";
 import { compile } from "../shell/js/theme.js";
 import { atNode, OWN_AT_GATEWAY, OWN_AT_NODE } from "../system/address.mjs";
+import { seenIn } from "./cases.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 export const root = resolve(here, "..");
@@ -42,7 +43,7 @@ export async function start(port, { templates = [], harness = join(here, "stub-h
   for (let p = port; p < port + 4; p++) if (await listening(p)) throw new Error(`something listens on 127.0.0.1:${p} already, and this needs ${port} to ${port + 3}`);
   const dir = mkdtempSync(join(tmpdir(), "quicksilver-e2e-"));
   let stack, browser;
-  const people = []; // every page that was opened, with a name to tell them apart by
+  seenIn(() => ({ browser, logs: stack?.logs }));
   const stop = async () => {
     await browser?.close().catch(() => {});
     await stack?.stop();
@@ -88,21 +89,6 @@ export async function start(port, { templates = [], harness = join(here, "stub-h
     /** Where this stack keeps its records and keys, for a command that is run beside it. */
     data: join(dir, "data"),
     /**
-     * When something failed: a picture of every page that is open and what each threw or logged as an error, into
-     * `dir`, so that a failure that comes once in many runs can be read afterwards.
-     */
-    async record(dir, error) {
-      const lines = [String(error?.stack ?? error), ""];
-      for (const [i, page] of people.entries()) {
-        if (page.isClosed()) continue;
-        const name = `failure-${i}`;
-        lines.push(`${name}: ${page.url()}`, ...page.failures.map((f) => `  threw ${f}`), ...page.complaints.map((c) => `  ${c}`));
-        await page.screenshot({ path: join(dir, `${name}.png`), fullPage: true }).catch((why) => lines.push(`  no picture: ${why.message}`));
-      }
-      writeFileSync(join(dir, "failure.txt"), `${lines.join("\n")}\n`);
-      return join(dir, "failure.txt");
-    },
-    /**
      * Put an app in a forge as an agent of the owner's own would, from outside: its source, under `name` if another
      * than its own is given, its main page, and its named pages as `{ name, title, kind, html }`. The forge has it a
      * moment later by itself. Answers with the app's name.
@@ -127,10 +113,7 @@ export async function start(port, { templates = [], harness = join(here, "stub-h
       const context = await browser.newContext({ viewport: { width: 1180, height: 820 }, ...options });
       const page = await context.newPage();
       page.failures = [];
-      page.complaints = [];
       page.on("pageerror", (error) => page.failures.push(error));
-      page.on("console", (message) => { if (message.type() === "error") page.complaints.push(message.text()); });
-      people.push(page);
       page.on("dialog", (dialog) => dialog.accept());
       page.setDefaultTimeout(15_000);
       return page;

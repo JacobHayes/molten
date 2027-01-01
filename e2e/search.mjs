@@ -336,9 +336,6 @@ try {
 
   for (const page of [ada, bob].filter(Boolean)) assert.deepEqual(page.failures, []);
   console.log("search: all of it works");
-} catch (error) {
-  if (shots) console.error(`what the pages showed is in ${await up.record(shots, error)}`);
-  throw error;
 } finally {
   await up.stop();
 }

@@ -19,7 +19,7 @@ moves to the newest). The rest is for whoever changes Quicksilver:
 mise run dev     # `quicksilver setup` and `quicksilver serve`
 mise run affected # the checks that cover what changed since main@origin
 mise run test    # what each part does and refuses, against a real node
-mise run e2e     # everything in headless browsers, with a stand-in for the model; pictures of a failure land in .quicksilver/e2e
+mise run e2e     # everything in headless browsers, with a stand-in for the model; pictures and logs of a failure land in .quicksilver/e2e
 mise run gate    # `test` and `e2e` in one, once, before a push to main
 mise run film    # the highlights clip of the README, into .quicksilver/film
 mise run binary  # the `quicksilver` binary for this machine, .quicksilver/bin/quicksilver

@@ -13,15 +13,13 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { chromium } from "playwright";
 import { raise, until } from "../apps/automations/dev.mjs";
-import { cases } from "./cases.mjs";
-import { root } from "./lib.mjs";
+import { cases, seenIn } from "./cases.mjs";
 
 const APP = "automations";
 const shots = process.env.QUICKSILVER_SHOTS;
 if (shots) mkdirSync(shots, { recursive: true });
 const up = await raise({ port: Number(process.env.QUICKSILVER_E2E_PORT ?? 18050) });
 let browser;
-const pages = [];
 const HOME = `${up.stack.url.gateway}/apps/quicksilver/ui/#/f/home`;
 
 async function browserOf(link, options = {}) {
@@ -30,7 +28,6 @@ async function browserOf(link, options = {}) {
   page.on("pageerror", (error) => { throw error; });
   page.on("dialog", (dialog) => dialog.accept());
   page.setDefaultTimeout(15_000);
-  pages.push(page);
   await page.goto(link);
   return page;
 }
@@ -81,6 +78,7 @@ async function make(page, { title, prompt, move, kind, every, whole, apps = [], 
   await detail(page).and(app.locator(`[data-automation="${title}"]`)).waitFor();
 }
 
+seenIn(() => ({ browser, logs: up.stack.logs }));
 const { base, part, then, run } = cases();
 
 try {
@@ -276,12 +274,6 @@ try {
   await run();
 
   console.log("\nAutomations work end to end.");
-} catch (error) {
-  const dir = join(root, ".quicksilver/e2e");
-  mkdirSync(dir, { recursive: true });
-  for (const [i, page] of pages.entries()) await page.screenshot({ path: join(dir, `automations-failure-${i}.png`), fullPage: true }).catch(() => {});
-  console.error(`Pictures of the failure are in ${dir}`);
-  throw error;
 } finally {
   await browser?.close();
   await up.stop();

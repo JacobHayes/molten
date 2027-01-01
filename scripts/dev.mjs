@@ -292,7 +292,7 @@ export async function startStack({
         QUICKSILVER_GATEWAY: url.gateway, QUICKSILVER_RUNNER_TOKENS: runner.dir, ...(tender.every ? { QUICKSILVER_TENDER_EVERY: String(tender.every) } : {}),
       });
     }
-    return { url, ownerLink, token, processes, logFrom, kernel: commit, offering, stop: () => stop(), builderToken: (forge) => token({ subject: "builder", tenant: forge, agent: "builder", agentKind: "builder", roles: ["admin"], ttl: 3600 }) };
+    return { url, ownerLink, token, processes, logs: join(dataDir, "logs"), logFrom, kernel: commit, offering, stop: () => stop(), builderToken: (forge) => token({ subject: "builder", tenant: forge, agent: "builder", agentKind: "builder", roles: ["admin"], ttl: 3600 }) };
   } catch (error) {
     await stop();
     throw error;

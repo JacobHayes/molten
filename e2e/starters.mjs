@@ -12,11 +12,9 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { BUILT_IN, compile, DEFAULT } from "../shell/js/theme.js";
 import { cases } from "./cases.mjs";
-import { invite, open, root, start } from "./lib.mjs";
+import { invite, open, start } from "./lib.mjs";
 
-const failures = join(root, ".quicksilver/e2e");
-mkdirSync(failures, { recursive: true });
-const { stack, stop, person, browser, record } = await start(Number(process.env.QUICKSILVER_E2E_PORT ?? 18050));
+const { stack, stop, person, browser } = await start(Number(process.env.QUICKSILVER_E2E_PORT ?? 18050));
 
 const stage = (page) => page.frameLocator("main.stage iframe");
 const shots = process.env.QUICKSILVER_STARTERS_SHOTS;
@@ -536,9 +534,6 @@ try {
 
   for (const page of [ada, bo, cy].filter(Boolean)) assert.deepEqual(page.failures.map(String), [], "no page threw anything");
   console.log("\nThe starter apps work.");
-} catch (error) {
-  console.error(`\nIt failed. What each page showed is in ${await record(failures, error).catch(() => "nothing: it could not be written")}`);
-  throw error;
 } finally {
   await stop();
 }

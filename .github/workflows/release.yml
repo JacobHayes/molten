@@ -1,6 +1,6 @@
 # A tag v<version> becomes a release: each system is built and tried on a runner of its own, and the app for a Mac is built.
-# All of them together are published, and then the app for an iPhone goes to TestFlight. Started by hand it does the same up to the
-# publishing and the sending, and what would be published is an artifact. No other workflow uses a Mac, since GitHub has few.
+# All of them together are published. Started by hand it does the same up to the publishing, and what would be published is an artifact.
+# No other workflow uses a Mac, since GitHub has few.
 name: Release
 on:
   push:
@@ -130,8 +130,6 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: write
-    outputs:
-      ios: ${{ steps.ios.outputs.can }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { fetch-depth: 0 }
@@ -162,51 +160,3 @@ jobs:
           path: .quicksilver/release/v*
           compression-level: 0
           retention-days: 3
-      - id: ios
-        name: See whether an iPhone's app can be signed
-        env:
-          CAN: ${{ secrets.IOS_CERTIFICATE != '' }}
-        run: |
-          echo "can=$CAN" >> "$GITHUB_OUTPUT"
-          [ "$CAN" = true ] || echo "::notice::No certificate to sign an iPhone's app with (IOS_CERTIFICATE), so none is built"
-  # The app for an iPhone (docs/client.md, "TestFlight"). A tag sends it to TestFlight and, unless the repository's variable IOS_REVIEW is
-  # `off`, to Apple's review for people outside the account. Apple takes only what Xcode 26 or newer built, which macos-15 does not start with.
-  ios:
-    name: iPhone app
-    needs: publish
-    if: needs.publish.outputs.ios == 'true'
-    runs-on: macos-26
-    timeout-minutes: 90
-    defaults:
-      run: { working-directory: client }
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry
-            client/target
-            !client/target/ios
-          key: client-ios-${{ hashFiles('client/Cargo.lock') }}
-      - uses: jdx/mise-action@52c224d3fd1306f28093070a2459b5ad26d3fcf7 # v5.8.0
-        with: { install_args: node }
-      - run: rustup target add aarch64-apple-ios && brew install --quiet xcodegen
-      - name: Build and sign, and send it for a tag
-        env:
-          VERSION: ${{ github.ref_type == 'tag' && github.ref_name || inputs.version }}
-          SEND: ${{ github.ref_type == 'tag' }}
-          REVIEW: ${{ vars.IOS_REVIEW != 'off' }}
-          QUICKSILVER_APP_SERVER: ${{ vars.QUICKSILVER_APP_SERVER }}
-          IOS_CERTIFICATE: ${{ secrets.IOS_CERTIFICATE }}
-          IOS_CERTIFICATE_PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
-          IOS_PROFILE: ${{ secrets.IOS_PROFILE }}
-          APP_STORE_CONNECT_KEY: ${{ secrets.APP_STORE_CONNECT_KEY }}
-          APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
-          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
-        run: |
-          send=()
-          if [ "$SEND" = true ]; then
-            send=(--testflight --notes "What is new: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$GITHUB_REF_NAME")
-            if [ "$REVIEW" = true ]; then send+=(--review); fi
-          fi
-          bash ios-release.sh "${VERSION#v}" ${send[@]+"${send[@]}"}

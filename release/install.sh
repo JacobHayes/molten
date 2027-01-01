@@ -4,8 +4,8 @@
 #   curl -fsSL @REPOSITORY@/releases/latest/download/install.sh | sh
 #   curl -fsSL <a Quicksilver>/apps/quicksilver/ui/install.sh | sh -s -- machine join <a Quicksilver> <code>
 #
-# It goes to ~/.local/bin/quicksilver, or into $QUICKSILVER_BIN, with `qs` beside it, which is short for it. Whatever
-# follows `-s --` is then run with it. Nothing else on this machine is changed, and nothing needs root.
+# It goes to ~/.local/bin/quicksilver, or into $QUICKSILVER_BIN, and whatever follows
+# `-s --` is then run with it. Nothing else on this machine is changed, and nothing needs root.
 set -eu
 
 version='@VERSION@'

@@ -50,13 +50,6 @@ ${Object.entries(env).map(([name, value]) => `<key>${name}</key><string>${xml(va
 `;
 }
 
-/** `qs` beside the command, which is short for it. Answers whether it is there: another program of that name is left alone. */
-function linkShort(file) {
-  const link = join(dirname(file), "qs");
-  if (!lstatSync(link, { throwIfNoEntry: false })) symlinkSync("quicksilver", link);
-  return lstatSync(link).isSymbolicLink() && resolve(dirname(link), readlinkSync(link)) === file;
-}
-
 /** Link a checkout's command, answering with where. A `quicksilver` that is something else is left alone. */
 export function linkCommand(home = homedir()) {
   const link = commandAt(home);
@@ -64,13 +57,12 @@ export function linkCommand(home = homedir()) {
   const there = lstatSync(link, { throwIfNoEntry: false });
   if (there) {
     if (!there.isSymbolicLink() || !/\/bin\/quicksilver$/.test(readlinkSync(link))) throw new Trouble(`${link} is something else. Move it away, or put ${target} on your PATH yourself`);
-    if (readlinkSync(link) === target) { linkShort(link); return link; }
+    if (readlinkSync(link) === target) return link;
     unlinkSync(link);
   }
   mkdirSync(dirname(link), { recursive: true });
   symlinkSync(target, link);
   chmodSync(target, 0o755);
-  linkShort(link);
   return link;
 }
 
@@ -82,7 +74,6 @@ export const newer = (one, other) => { const [a, b] = [numbers(one), numbers(oth
 export function installSelf({ to = dirname(commandAt()), say = () => {} } = {}) {
   const file = join(resolve(to), "quicksilver");
   const done = () => {
-    if (linkShort(file)) say(`${short(join(dirname(file), "qs"))} is short for it.`);
     // Another folder was asked for, as for a version that is only tried: how to call it is all there is to say.
     if (resolve(to) !== dirname(commandAt())) say(`Call it as ${short(file)}.`);
     else if (which("quicksilver") !== file) say(`${short(resolve(to))} is not on your PATH${which("quicksilver") ? ` before ${short(dirname(which("quicksilver")))}` : ""}. Call it as ${short(file)}, or add it:  export PATH="${resolve(to).replace(homedir(), "$HOME")}:$PATH"`);

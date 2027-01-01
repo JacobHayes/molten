@@ -91,7 +91,6 @@ test("install.sh gets it from the server that is joined, runs what it is told to
     const first = await run("/bin/sh", [script, "version", "--short"], env);
     assert.deepEqual([first.code, first.out.trim().split("\n").at(-1)], [0, "1.2.3"], first.err);
     assert.ok(existsSync(join(env.HOME, ".local/bin/quicksilver")));
-    assert.equal((await run(join(env.HOME, ".local/bin/qs"), ["version", "--short"], env)).out.trim(), "1.2.3");
     assert.equal(asked.length, 1);
     assert.equal((await run("/bin/sh", [script, "version", "--short"], env)).out.trim(), "1.2.3");
     assert.equal(asked.length, 1);

@@ -14,8 +14,7 @@ curl -fsSL https://github.com/JacobHayes/quicksilver/releases/latest/download/in
 quicksilver serve
 ```
 
-The first line puts one file at `~/.local/bin/quicksilver`, with `qs` beside it, which is short for it, and says so if
-that folder is not on your PATH. When Quicksilver is up it prints:
+The first line puts one file at `~/.local/bin/quicksilver`, and says so if that folder is not on your PATH. When Quicksilver is up it prints:
 
 ```
 Quicksilver is at http://127.0.0.1:18030/   kernel 4cfa151e9d3f

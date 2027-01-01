@@ -21,8 +21,6 @@ quicksilver machine      # attach this machine to a forge
 quicksilver version      # which Quicksilver and which kernel
 ```
 
-`qs` is short for `quicksilver`: `qs status`. Another program of that name that is there already stays.
-
 Each finds the Quicksilver that runs by itself, whether it was started by hand or by the service.
 `--data <folder>` (or `QUICKSILVER_DATA`) names another. What signs somebody in or copies the keys (`owner-link`, `token`,
 `backup`) says which one it found and asks first, or takes `--yes`. None prints a key or a token but the two that are for it, and

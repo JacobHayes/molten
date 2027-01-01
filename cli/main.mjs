@@ -43,7 +43,7 @@ const own = (name) => (Object.hasOwn(OWN, name) && existsSync(join(root, "cli", 
 
 const line = (name, what) => `  ${name.padEnd(22)} ${what}`;
 const HELP = () => [
-  "quicksilver <command>, or `qs <command>` for short", "",
+  "quicksilver <command>", "",
   line("serve", "run Quicksilver until it is stopped (`start` is the same)"),
   line("status", "what runs, where, from which code, and who owns it"),
   line("doctor", "look for what is wrong, and say what to do about it"),
@@ -64,7 +64,7 @@ const HELP = () => [
   line("", "add <address> and remove <address> change it at once, --forge <id> for one forge alone"),
   line("token --forge <id>", "print a token, good for an hour, for an agent of your own that builds apps in that forge"),
   ...Object.entries(OWN).filter(([name]) => own(name)).map(([name, { what }]) => line(name, what)),
-  ...(release ? [line("install", "put this file at ~/.local/bin/quicksilver, and `qs` beside it. --to <folder> names another")] : [
+  ...(release ? [line("install", "put this file at ~/.local/bin/quicksilver. --to <folder> names another")] : [
     line("setup", "what an upgrade needs before a start: the packages and the kernel, if either is behind"),
     line("kernel [build|bump]", "which kernel this code names and has; build it; or move to the newest of its branch"),
   ]),

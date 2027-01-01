@@ -4,9 +4,8 @@
 server serves its own shell, and the app shows that shell in the system's webview. So a server and its screens are
 always of one version, and what the app has to know about Quicksilver is how to find the shell.
 
-It is early. For a Mac, [releases](https://github.com/JacobHayes/quicksilver/releases) after 0.8.0 have it. For iPhones and iPads it goes to
-people through TestFlight, and is in no release, since an `.ipa` that somebody downloads installs nowhere. For everything else it is built
-from source.
+It is early. For a Mac, [releases](https://github.com/JacobHayes/quicksilver/releases) after 0.8.0 have it. For everything else it is built
+from source: an iPhone installs only what somebody with an account at Apple signed for it ([below](#for-an-iphone)).
 
 A **server** is one running Quicksilver, at one address. A **forge** is a place on a server with its own apps and
 people. A person goes from forge to forge; servers matter to them when they add one, remove one, or something is wrong
@@ -191,22 +190,23 @@ that a Mac's icons have. The pictures that `npm run icons` makes from those are 
 - `Quicksilver-macos-arm64-unsigned.dmg` is what a release has while the repository has none of the secrets below. macOS refuses it until somebody
   presses Open Anyway in System Settings, under Privacy & Security.
 
-Signing takes five secrets of the repository, all or none. They are made once, on the Mac of somebody who is in Apple's developer program:
+Signing takes five secrets of the repository, all or none, so a fork signs its own releases with its own. They are made once, on the Mac of
+somebody who is in Apple's developer program:
 
 1. The certificate. In Xcode, Settings, Accounts, the team, Manage Certificates, `+`, "Developer ID Application": only the account's holder can make one,
    and "Apple Development" and "Apple Distribution" do not do. In Keychain Access, under My Certificates, export that one as `~/developer-id.p12`, with
    a password.
-2. The key that asks Apple to notarize, and that sends the iPhone's app to TestFlight. In App Store Connect, Users and Access, Integrations, App Store
-   Connect API, Team Keys: make one with the role App Manager, which does both and no more than it has to, and download its `.p8`, which Apple gives out
+2. The key that asks Apple to notarize. In App Store Connect, Users and Access, Integrations, App Store
+   Connect API, Team Keys: make one with the role App Manager, and download its `.p8`, which Apple gives out
    once. The page shows its key ID and the issuer ID.
 
 | Secret | What it is | How it gets there |
 | --- | --- | --- |
-| `MACOS_CERTIFICATE` | the `.p12`, as base64 | `base64 -i ~/developer-id.p12 \| gh secret set MACOS_CERTIFICATE -R JacobHayes/quicksilver` |
-| `MACOS_CERTIFICATE_PASSWORD` | its password | `gh secret set MACOS_CERTIFICATE_PASSWORD -R JacobHayes/quicksilver`, which asks for it |
-| `APP_STORE_CONNECT_KEY` | the text of the `.p8` | `gh secret set APP_STORE_CONNECT_KEY -R JacobHayes/quicksilver < ~/Downloads/AuthKey_<key ID>.p8` |
-| `APP_STORE_CONNECT_KEY_ID` | its key ID | `gh secret set APP_STORE_CONNECT_KEY_ID -R JacobHayes/quicksilver --body <key ID>` |
-| `APP_STORE_CONNECT_ISSUER_ID` | the issuer ID | `gh secret set APP_STORE_CONNECT_ISSUER_ID -R JacobHayes/quicksilver --body <issuer ID>` |
+| `MACOS_CERTIFICATE` | the `.p12`, as base64 | `base64 -i ~/developer-id.p12 \| gh secret set MACOS_CERTIFICATE -R <owner>/<repository>` |
+| `MACOS_CERTIFICATE_PASSWORD` | its password | `gh secret set MACOS_CERTIFICATE_PASSWORD -R <owner>/<repository>`, which asks for it |
+| `APP_STORE_CONNECT_KEY` | the text of the `.p8` | `gh secret set APP_STORE_CONNECT_KEY -R <owner>/<repository> < ~/Downloads/AuthKey_<key ID>.p8` |
+| `APP_STORE_CONNECT_KEY_ID` | its key ID | `gh secret set APP_STORE_CONNECT_KEY_ID -R <owner>/<repository> --body <key ID>` |
+| `APP_STORE_CONNECT_ISSUER_ID` | the issuer ID | `gh secret set APP_STORE_CONNECT_ISSUER_ID -R <owner>/<repository> --body <issuer ID>` |
 
 Delete the `.p12` afterwards. `gh workflow run release.yml` then shows whether it works: it signs, has the app notarized, and publishes nothing.
 
@@ -216,36 +216,25 @@ release, start that dry run and use the app with `mise run client-try` on a Mac 
 
 ### For an iPhone
 
-`mise run client-ios` makes a signed `.ipa` on a Mac with Xcode, `xcodegen` and CocoaPods, for the
-devices that the profile names. Who signs is said from outside, and nothing of it is in this repository: `client/ios.mjs`
-has the names. `QUICKSILVER_MAC=<host>` does it on a Mac that ssh reaches.
+`mise run client-ios` makes a signed `client/target/ios/Quicksilver.ipa` on a Mac with Xcode, `xcodegen` and CocoaPods. An app for an iPhone belongs to
+whoever signs it, so this repository has none of what that takes, and releases have no such app. It is all said from outside:
 
-`QUICKSILVER_APP_SERVER=https://quicksilver.example.com` makes the app offer that server to whoever has none yet, in a build for any system.
+```
+QUICKSILVER_IOS_TEAM_ID=<your team> QUICKSILVER_IOS_BUNDLE_ID=com.example.quicksilver QUICKSILVER_IOS_PROFILE="<the profile's name>" \
+  QUICKSILVER_APP_SERVER=https://quicksilver.example.com QUICKSILVER_APP_DOMAINS=quicksilver.example.com mise run client-ios
+```
 
-### TestFlight
+- **Team, identifier and profile** are made at developer.apple.com. The identifier is registered to your team, and the profile covers it and names the
+  devices that may install the app. `QUICKSILVER_APP_DOMAINS` needs "Associated Domains" in both.
+- **`QUICKSILVER_APP_SERVER`** is the server that the app offers to whoever has none yet, in a build for any system. `QUICKSILVER_APP_DOMAINS` are those
+  whose links open in it ([above](#links-from-outside)). Both can be left out.
+- **`QUICKSILVER_MAC=<host>`** does it on a Mac that ssh reaches. `QUICKSILVER_IOS_BEFORE` is a line of bash that opens the keychain there.
 
-`mise run client-testflight -- --notes "What to test"` makes the same app for the App Store, sends it to App Store Connect, waits until Apple has
-looked it through, and says the build's number and state. It takes a profile for the App Store, and a key of App Store Connect's API that stays on
-the Mac: `client/ios.mjs` has the names. The app's record at App Store Connect is made there by hand, once.
+`client/ios.mjs` has the rest of the names.
 
-- People of the account who are in the group "Team" have each build at once.
-- Others come by the public link of the group in `client/testflight.json`, which has its name, how many people it takes, and what testers and Apple
-  read about the app. The link takes nobody in until Apple's review has passed a build.
-- `--review` hands a build to that review: with `client-testflight` the one it makes, and `mise run client-ios -- --review` the last one that is there.
-  The server in `QUICKSILVER_APP_SERVER` has to answer, since the reviewer opens it. `QUICKSILVER_REVIEW_SIGN_IN` tells them how to get in, and is kept
-  there for the next builds. Whom Apple may call is written at App Store Connect, under TestFlight, Test Information.
-- A release does the same on a Mac of GitHub's once it is published (`client/ios-release.sh`), with the release's version, and hands the build to Apple's
-  review. The dry run builds and signs the app and sends nothing. Besides the key [above](#for-a-mac) it takes three secrets, and without `IOS_CERTIFICATE`
-  there is no such build:
+**For TestFlight or the App Store**, take a profile of the kind "App Store Connect" and add `QUICKSILVER_IOS_METHOD=app-store-connect`. Send the `.ipa` with
+Apple's Transporter or `xcrun altool --upload-package`; what follows is done at App Store Connect. What Apple asks about the app is answered in it:
 
-  | Secret | What it is | How it gets there |
-  | --- | --- | --- |
-  | `IOS_CERTIFICATE` | the "Apple Distribution" certificate, exported from Keychain Access as a `.p12`, as base64 | `base64 -i ~/distribution.p12 \| gh secret set IOS_CERTIFICATE -R JacobHayes/quicksilver` |
-  | `IOS_CERTIFICATE_PASSWORD` | its password | `gh secret set IOS_CERTIFICATE_PASSWORD -R JacobHayes/quicksilver`, which asks for it |
-  | `IOS_PROFILE` | the profile for the App Store, as base64. It is made anew when the certificate is, once a year | `base64 -i <profile>.mobileprovision \| gh secret set IOS_PROFILE -R JacobHayes/quicksilver` |
-
-  Two variables of the repository go with them: `QUICKSILVER_APP_SERVER`, and `IOS_REVIEW`, which keeps builds from Apple's review if it is `off`.
-- A new version is reviewed anew. By hand it is the one in `Cargo.toml`, unless `--version` says another.
 - `client/PrivacyInfo.xcprivacy` says what the app does with people's data and why it calls what Apple asks a reason for. Keep it true.
 - The app has encryption that is standard and not Apple's, for which Apple asks for no papers unless the App Store sells the app in France
   (`client/Info.ios.plist`).

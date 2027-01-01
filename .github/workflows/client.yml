@@ -1,6 +1,6 @@
-# The app that Quicksilver's screens are shown in (docs/client.md). It is built to see that it does, and kept nowhere.
-# By itself, since only what is named here changes it. Nothing of Apple's is built here: GitHub has few Macs, so release.yml alone uses them,
-# and `mise run client-try` on a Mac of one's own is the check before a release.
+# The app that Quicksilver's screens are shown in (docs/client.md): its lint and its tests, and that its Rust compiles. By itself, since only what
+# is named here changes it. The apps themselves are built by release.yml, of which a dry run is the check before a release, as is
+# `mise run client-try` on a Mac of one's own.
 name: Client
 on:
   push:
@@ -14,9 +14,9 @@ concurrency:
   cancel-in-progress: true
 jobs:
   client:
-    name: client (Linux)
+    name: client
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 20
     defaults:
       run: { working-directory: client }
     steps:
@@ -26,31 +26,9 @@ jobs:
           path: |
             ~/.cargo/registry
             client/target
-          key: client-ubuntu-24.04-${{ hashFiles('client/Cargo.lock') }}
+          key: client-check-${{ hashFiles('client/Cargo.lock') }}
       - uses: jdx/mise-action@52c224d3fd1306f28093070a2459b5ad26d3fcf7 # v5.8.0
         with: { install_args: node }
       - run: sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends libwebkit2gtk-4.1-dev librsvg2-dev libxdo-dev
       - run: npm ci --silent && npm run icons --silent && npm run ui --silent
       - run: cargo fmt --check && cargo clippy --all-targets --locked -- -D warnings && cargo test --locked
-      - run: npm run tauri --silent -- build
-
-  # With the Android tools and the Java that GitHub's machine has. The part of them that builds for phones is fetched.
-  android:
-    name: client (Android)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    defaults:
-      run: { working-directory: client }
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry
-            client/target
-            !client/target/android
-          key: client-android-${{ hashFiles('client/Cargo.lock') }}
-      - uses: jdx/mise-action@52c224d3fd1306f28093070a2459b5ad26d3fcf7 # v5.8.0
-        with: { install_args: node }
-      - run: npm ci --silent && npm run icons --silent && npm run ui --silent
-      - run: PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$PATH" JAVA_HOME="$JAVA_HOME_21_X64" node android.mjs

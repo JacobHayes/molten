@@ -209,8 +209,9 @@ Signing takes five secrets of the repository, all or none. They are made once, o
 
 Delete the `.p12` afterwards. `gh workflow run release.yml` then shows whether it works: it signs, has the app notarized, and publishes nothing.
 
-GitHub has few Macs, so only a release and that dry run use them. What a push changes in `client/` is built for Linux and Android alone
-(`.github/workflows/client.yml`). So before a release, run `mise run client-try` on a Mac of your own ([below](#using-it-as-a-person-does)).
+The apps for Linux and Android are built there too, to see that they still are: no release has them. A push that changes `client/` only has its Rust
+linted, compiled and tested, on Linux (`.github/workflows/client.yml`), which sees nothing of what is for a Mac, an iPhone or Android alone. So before a
+release, start that dry run and use the app with `mise run client-try` on a Mac of your own ([below](#using-it-as-a-person-does)).
 
 ### For an iPhone
 

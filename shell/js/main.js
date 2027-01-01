@@ -1177,12 +1177,15 @@ const SLOTS = {
 
 /**
  * The room of a widget's page on its tile. The tile has it before the page is there, as tall as the page was the last
- * time, so that what is below it does not move from under somebody who is about to press it.
+ * time in this browser, so that what is below it does not move from under somebody who is about to press it.
  */
-const rooms = new Map();
+const rooms = (() => { try { return new Map(Object.entries(JSON.parse(localStorage.getItem("quicksilver.rooms")) ?? {})); } catch { return new Map(); } })();
 function room(el, widget) {
   const is = (height) => {
-    rooms.set(widget, height);
+    if (rooms.get(widget) !== height) {
+      rooms.set(widget, height);
+      localStorage.setItem("quicksilver.rooms", JSON.stringify(Object.fromEntries(rooms)));
+    }
     el.style.setProperty("--room", `${height}px`);
   };
   if (rooms.has(widget)) is(rooms.get(widget));

@@ -127,6 +127,31 @@ try {
     inChores = await stage(ada);
   });
 
+  part("a press counts though a widget takes another height than it was given room for just before", async () => {
+    await open(ada);
+    await ada.evaluate(() => localStorage.removeItem("quicksilver.rooms"));
+    const come = Promise.withResolvers();
+    // One widget comes, taller than anybody could know before.
+    await ada.route("**/apps/chores/**/pages/*", async (route) => {
+      await come.promise;
+      return route.fulfill({ contentType: "text/html", body: '<!doctype html><script src="/apps/quicksilver/ui/bridge.js"></script><script>quicksilver.resize(400);</script><p>Tall</p>' });
+    });
+    await ada.reload();
+    const files = ada.locator('[data-app="files"]').getByRole("link", { name: "Open" });
+    // The others are there, so that nothing else moves.
+    for (const widget of ["files", "helper"]) await until(`the height of ${widget}`, () => ada.locator(`[data-widget^="${widget}/"]`).evaluate((tile) => tile.style.getPropertyValue("--room")));
+    await files.hover();
+    const asked = ada.evaluate(() => new Promise((done) => addEventListener("message", ({ data }) => { if (data?.op === "resize" && data.args.height === 400) setTimeout(done); })));
+    come.resolve();
+    await asked;
+    await ada.mouse.down();
+    await ada.mouse.up();
+    await pageOf(ada).locator("#find").waitFor();
+    await ada.unroute("**/apps/chores/**/pages/*");
+    await openApp(ada, "chores");
+    inChores = await stage(ada);
+  });
+
   part("a page keeps up to 64 KB for the tab, and the chat slot's page is told which screen it is under", async () => {
     const long = "k".repeat(40_000);
     assert.equal((await called(inChores, "await quicksilver.keep({ draft: arg }); return (await quicksilver.kept()).draft.length;", long)).value, long.length, "a page keeps a long draft for the tab");

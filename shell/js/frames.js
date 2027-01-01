@@ -369,10 +369,10 @@ function mountOnce(container, host, ctx, { page, title, onResize, onGone, onLeft
     };
   };
   const near = () => { if ([...drops].some((one) => one.iframe === iframe)) cover(); };
-  // What is below a page moves with its height, and not from under a press.
+  // What is below a page moves with its height, and not from under a press or a mouse that is about to.
   let asked;
   const sized = () => onResize?.(heightOf(asked, mayVanish));
-  const transport = host.serve({ ...ctx, page, follow: { ...ctx.follow, drop }, extra: { ...ctx.extra, ...embeds?.calls, "drop.near": near, "drop.done": () => uncover(), "go-to": () => { dispatchEvent(new CustomEvent("quicksilver-go-to")); }, switch: () => { dispatchEvent(new CustomEvent("quicksilver-switch")); }, resize: ({ height }) => { asked = height; QuicksilverBridge.calmly(sized); } } });
+  const transport = host.serve({ ...ctx, page, follow: { ...ctx.follow, drop }, extra: { ...ctx.extra, ...embeds?.calls, "drop.near": near, "drop.done": () => uncover(), "go-to": () => { dispatchEvent(new CustomEvent("quicksilver-go-to")); }, switch: () => { dispatchEvent(new CustomEvent("quicksilver-switch")); }, resize: ({ height }) => { asked = height; QuicksilverBridge.steadily(sized); } } });
   transport.onEvent((event) => iframe.contentWindow?.postMessage({ quicksilver: 1, event }, "*"));
 
   const frame = { iframe, transport, pass: QuicksilverBridge.randomId(), entered: false };

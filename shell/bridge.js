@@ -110,6 +110,30 @@
     else draw();
   }
 
+  // Somebody whose mouse is on a button is about to press it, and it is not to move away first.
+  const CONTROL = "a, button, input, select, textarea, summary, label";
+  const waiting = new Set();
+  let aimed = false, patience;
+  function settle() {
+    clearTimeout(patience);
+    patience = undefined;
+    for (const draw of waiting) calmly(draw);
+    waiting.clear();
+  }
+  addEventListener("pointerover", ({ target, pointerType }) => {
+    aimed = pointerType !== "touch" && !!target.closest?.(CONTROL);
+    if (!aimed) settle();
+  }, { capture: true, passive: true });
+  addEventListener("pointerout", ({ relatedTarget }) => { if (!relatedTarget) { aimed = false; settle(); } }, { capture: true, passive: true });
+  // A press holds them from here on, and after it the mouse only rests there.
+  addEventListener("pointerdown", () => { aimed = false; settle(); }, { capture: true, passive: true });
+  /** As `calmly`, for what moves other things: it waits for a mouse to leave a button too, for a second at most. */
+  function steadily(draw) {
+    if (!aimed) return calmly(draw);
+    waiting.add(draw);
+    patience ??= setTimeout(settle, 1000);
+  }
+
   /** `transport` is `{ call(op, args) -> Promise, onEvent(fn) }`. */
   function create(transport) {
     let count = 0;
@@ -960,7 +984,7 @@
     }
   }
 
-  window.QuicksilverBridge = { create, randomId, calmly, pointed, pointedAgain };
+  window.QuicksilverBridge = { create, randomId, calmly, steadily, pointed, pointedAgain };
   /**
    * What a page does as any page of the web does, and a sandboxed frame is not let do: save a file with
    * `<a download>`, and follow a link. A file goes to the shell, which saves it. A link opens beside Quicksilver and never

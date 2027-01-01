@@ -278,4 +278,4 @@ home network alone hears nothing from the internet, until a proxy or a tunnel le
 - [building-apps.md](building-apps.md): what an app is made of, for writing or reading one.
 - [shell.md](shell.md): what fills the bar, the inbox and the home screen, and how an admin changes it.
 - [themes.md](themes.md): the look, and writing your own.
-- [how-it-works.md](how-it-works.md#the-agent), "An agent of your own": a key for an agent that runs somewhere else and works here over MCP.
+- [how-it-works.md](how-it-works.md#the-agent), "An agent of your own": letting an agent that runs somewhere else work here over MCP.

@@ -6,7 +6,7 @@ the address it is reached at, a service that starts it, and upgrades.
 ## The commands
 
 ```sh
-quicksilver serve        # gateway, node, MCP connector and runner on 127.0.0.1:18030-18033, with the steward and the tender beside them; data in ~/.local/share/quicksilver
+quicksilver serve        # gateway, node, door for agents and runner on 127.0.0.1:18030-18033, with the steward and the tender beside them; data in ~/.local/share/quicksilver
 quicksilver status       # what runs, where, from which version and kernel, who owns it, and whether each process answers
 quicksilver doctor       # look for what is wrong, and what to do about it
 quicksilver owner-link   # a link that signs one browser in as an owner, once and within ten minutes; the others stay signed in
@@ -33,8 +33,9 @@ A server that stays is the same command with its own data and address: `QUICKSIL
 they only work on the machine itself. Serve it over `https` to anything but that machine: a browser offers passkeys
 only on a page that came that way, and over plain `http` whoever is on the way can change the page itself.
 `QUICKSILVER_LISTEN` is the address the gateway listens on (127.0.0.1 if not
-given), and the connector, which agents from outside use, two ports after it. The node and the runner are always
-local, one and three ports after it. Behind a proxy the connector has an address of its own, which `QUICKSILVER_MCP_URL` says. The owner link is printed at each start until
+given), and the door, which agents from outside come to, two ports after it. The node and the runner are always
+local, one and three ports after it. Behind a proxy the door needs a host name of its own, over `https` and with every
+path passed on, since programs sign in at `/authorize` and `/token` beside `/mcp`. `QUICKSILVER_MCP_URL` says it: `https://agents.quicksilver.example/mcp`. The owner link is printed at each start until
 somebody has used it. An owner who has since lost every signed-in browser gets back in with `quicksilver owner-link`,
 run on the machine while Quicksilver runs, or with a link from another owner. A start that finds one of its ports taken
 says which. `scripts/dev.mjs` lists the rest, and which ports the

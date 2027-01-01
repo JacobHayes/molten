@@ -5,7 +5,7 @@
 // forge's by themselves. This automaton is of the tenant `system`, which every tenant may name. It lets no app send to
 // it: whoever moves a record here is a person, an agent of theirs, one of Quicksilver's own programs, or this
 // automaton.
-@temper.automaton(name: "quicksilver_system", visibility: "private", summary: "Quicksilver's own records: forges, the people in them and the apps they hold. Before an agent builds or changes an app it reads Quicksilver's guide: construction_manual with the topic quicksilver.", roles: ["system", "owner", "runner", "steward"])
+@temper.automaton(name: "quicksilver_system", visibility: "private", summary: "Quicksilver's own records: forges, the people in them and the apps they hold. Before an agent builds or changes an app it reads Quicksilver's guide: construction_manual with the topic quicksilver.", roles: ["system", "owner", "runner", "steward", "door"])
 // An owner of the server is whoever its record names, and nothing else says so.
 @temper.role(name: "owner", held_by: "Install/main.owners")
 @temper.statement("permit role(system) on automaton propose")
@@ -15,7 +15,7 @@
 @temper.statement("permit person on Install moves [claim]")
 @temper.statement("permit person on Install moves [sign_up] when may_sign_up")
 @temper.statement("forbid agent on Install moves [sign_up]")
-@temper.statement("permit itself on Forge moves [found]")
+@temper.statement("permit itself on Forge moves [found, key_ended]")
 @temper.statement("permit person on Install read [status, public_apps]")
 @temper.statement("permit role(owner) on Install moves [add_owner, remove_owner, set_sign_in, set_public, set_places]")
 @temper.statement("permit role(owner) on Install read [status, owners, passkeys, proxies, direct, public_apps, places]")
@@ -43,6 +43,9 @@
 @temper.statement("permit person on AgentKey read * when is_owner")
 @temper.statement("permit role(system) on AgentKey read [who, forge, wide, approved_by]")
 @temper.statement("permit itself on AgentKey moves [approve, end]")
+// Where agents from outside come in (door/), once for each time that a program trades what it holds for the next.
+@temper.statement("permit role(door) on AgentKey moves [trade]")
+@temper.statement("permit role(door) on AgentKey read [status, turn]")
 @temper.statement("permit role(steward) on AgentKey read [status, who, forge, wide, approved_by]")
 @temper.statement("permit person on Forge moves [want_key, end_key] when is_member")
 @temper.statement("permit person on Forge moves [approve_key] when is_admin")
@@ -567,6 +570,15 @@ impl Forge {
         temper.send(AgentKey, key, "end", {})
     }
 
+    // A key that had an approval here ended by itself (`AgentKey.trade`).
+    @temper.action
+    pub fn key_ended(mut self, key: temper.Id<AgentKey>, ctx: temper.Context) {
+        if !ctx.by_message() || as_text(ctx.sender()) != as_text(key) || !self.keys.has(key) {
+            fail "Only the key itself says that it ended."
+        }
+        self.keys = self.keys.remove(key)
+    }
+
     // Let an app's agent act in every app of the forge as whoever it works for, or no longer.
     @temper.action
     pub fn trust(mut self, app: String, wide: bool) {
@@ -962,6 +974,15 @@ pub struct AgentKey {
     // only while `approved_by` names the admin of the forge who said yes.
     pub wide: bool,
     pub approved_by: Option<User>,
+    // For a program that its person let in by signing in there, and was handed no key: the host that the answer went
+    // to, as in `connector.example`.
+    @temper.initial("")
+    pub client: String,
+    // How often that program has traded what it holds for the next, and when it last did.
+    @temper.initial(0)
+    pub turn: i64,
+    @temper.initial(None)
+    pub turned: Option<Time>,
 }
 
 @derive(temper.Transitions)
@@ -972,20 +993,20 @@ impl AgentKey {
     }
 
     @temper.action
-    pub fn make(name: String, forge: String, ctx: temper.Context) -> AgentKey {
-        if name == "" || len(name) > 60 || forge == "" || forge == "system" || len(forge) > 96 {
+    pub fn make(name: String, forge: String, client: Option<String>, ctx: temper.Context) -> AgentKey {
+        if name == "" || len(name) > 60 || len(client ?? "") > 255 || forge == "" || forge == "system" || len(forge) > 96 {
             fail "Say what the agent is called, in 60 characters or fewer, and which forge it is for."
         }
-        AgentKey { status: AgentKeyStatus.Live, who: Some(ctx.user()), name: name, forge: forge, wide: false, approved_by: None }
+        AgentKey { status: AgentKeyStatus.Live, who: Some(ctx.user()), name: name, forge: forge, wide: false, approved_by: None, client: client ?? "", turn: 0, turned: None }
     }
 
     // A key for the whole forge. Its person asks the forge for it next (`Forge.want_key`), and an admin approves.
     @temper.action
-    pub fn make_wide(name: String, forge: String, ctx: temper.Context) -> AgentKey {
-        if name == "" || len(name) > 60 || forge == "" || forge == "system" || len(forge) > 96 {
+    pub fn make_wide(name: String, forge: String, client: Option<String>, ctx: temper.Context) -> AgentKey {
+        if name == "" || len(name) > 60 || len(client ?? "") > 255 || forge == "" || forge == "system" || len(forge) > 96 {
             fail "Say what the agent is called, in 60 characters or fewer, and which forge it is for."
         }
-        AgentKey { status: AgentKeyStatus.Live, who: Some(ctx.user()), name: name, forge: forge, wide: true, approved_by: None }
+        AgentKey { status: AgentKeyStatus.Live, who: Some(ctx.user()), name: name, forge: forge, wide: true, approved_by: None, client: client ?? "", turn: 0, turned: None }
     }
 
     // Only the key's own forge approves it, where an admin said so, and only for the person who asked there.
@@ -1009,6 +1030,28 @@ impl AgentKey {
         self.who = None
         self.approved_by = None
         self.status = AgentKeyStatus.Revoked
+    }
+
+    // The program that was let in trades what it holds for the next, and says which turn that is good for. Each is good
+    // once. What was traded already and comes again is in two hands, so the key ends for both. A program that lost the
+    // answer, or asked twice at once, has a minute in which the last turn counts again.
+    @temper.action
+    pub fn trade(mut self, turn: i64, ctx: temper.Context) {
+        if self.status != AgentKeyStatus.Live || self.client == "" || turn > self.turn {
+            fail "This key is not traded."
+        }
+        let again = turn > 0 && turn + 1 == self.turn && match self.turned { Some(at) => ctx.now() < at + minutes(1), None => false }
+        if turn == self.turn {
+            self.turn = self.turn + 1
+            self.turned = Some(ctx.now())
+        } else if !again {
+            if self.wide {
+                temper.send(Forge, temper.id(Forge, self.forge), "key_ended", { key: ctx.own_id() })
+            }
+            self.who = None
+            self.approved_by = None
+            self.status = AgentKeyStatus.Revoked
+        }
     }
 
     @temper.action

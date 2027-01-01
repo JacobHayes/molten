@@ -9,9 +9,11 @@ import { lastLines, logNames, troubles } from "./logs.mjs";
 const PARTS = [
   { name: "gateway", offset: 0, look: (at) => answers(`${at.gateway}/healthz`) },
   { name: "node", offset: 1, look: (at) => answers(`${at.node}/healthz`) },
-  { name: "mcp", offset: 2, look: (at) => answers(`${at.mcp}/healthz`) },
+  // It hands this on to the connector behind it, so its answer is both of theirs.
+  { name: "door", offset: 2, look: (at) => answers(`${at.mcp}/healthz`) },
   // The runner's gate knows no such page, and it is the runner that says so.
   { name: "runner", offset: 3, look: (at) => answers(`${at.runner}/`, (status) => status === 404) },
+  { name: "mcp" },
   { name: "modules" },
   { name: "steward" },
   { name: "tender" },
@@ -98,7 +100,7 @@ export async function doctor(install, { inUse }) {
     let writable = true;
     try { for (const dir of [install.data, join(install.data, "sql")]) if (existsSync(dir)) accessSync(dir, constants.R_OK | constants.W_OK | constants.X_OK); } catch { writable = false; }
     check(writable, "data", `${short(install.data)}, ${bytes(size(join(install.data, "sql")))} of records${existsSync(join(install.data, "logs")) ? `, ${bytes(size(join(install.data, "logs")))} of logs` : ""}`, `${short(install.data)} cannot be written by this user`, `run this as the user Quicksilver runs as, or give that user the folder`);
-    const open = ["gateway.key", "vault.key"].filter((name) => { const at = statSync(join(install.data, name), { throwIfNoEntry: false }); return at && at.mode & 0o077; });
+    const open = ["gateway.key", "vault.key", "door.key"].filter((name) => { const at = statSync(join(install.data, name), { throwIfNoEntry: false }); return at && at.mode & 0o077; });
     if (open.length) add("warn", "keys", `others on this machine can read ${open.join(", ")}`, `chmod 600 ${open.map((name) => join(install.data, name)).join(" ")}`);
     if (built && !missing.length) {
       const wrong = wrongIn(install.data);
@@ -134,7 +136,7 @@ export async function doctor(install, { inUse }) {
       const public_ = await answers(`${install.url}/apps/quicksilver/ui/`, (code) => code === 200, 8000);
       check(public_, "address", install.url, `${install.url} does not give Quicksilver's page from this machine`, "look at the proxy in front of it, or QUICKSILVER_URL if that is not the address", "warn");
       const agents = agentsAt(install);
-      check(install.mcp || new URL(agents).hostname === new URL(install.url).hostname, "agents", agents, `agents from outside are told ${agents}, which is not at ${new URL(install.url).hostname}`, "give the MCP connector an address of its own in the proxy, and name it in QUICKSILVER_MCP_URL", "warn");
+      check(install.mcp || new URL(agents).hostname === new URL(install.url).hostname, "agents", agents, `agents from outside are told ${agents}, which is not at ${new URL(install.url).hostname}`, "give port+2, where agents come in, an https name of its own in the proxy, and name it in QUICKSILVER_MCP_URL", "warn");
     }
   }
 

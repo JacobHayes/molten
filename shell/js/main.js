@@ -7,6 +7,7 @@
 // host behind it, with moves on the `quicksilver_system` automaton. Nothing here is asked of a server of Quicksilver's
 // own.
 import { SYSTEM, SYSTEM_TENANT } from "../../system/address.mjs";
+import { lettingIn } from "./allow.js";
 import { BRIDGE, early, MARK } from "./built.js";
 import { feedback } from "./feedback.js";
 import { mountFrame, setLook } from "./frames.js";
@@ -183,6 +184,7 @@ function route() {
   const [kind, rest] = hash.split("=");
   if (kind === "claim" && rest) return { screen: "claim", code: rest };
   if (kind === "join" && rest) return { screen: "join", forge: rest.split(".")[0], code: rest.split(".")[1] ?? "" };
+  if (kind === "allow" && rest) return { screen: "allow", asked: rest };
   if (kind === "app" && /^[\w-]{1622}$/.test(rest ?? "")) return { screen: "app-in", key: rest };
   if (kind === "device" && rest) {
     const [id, code = "", name = "", why] = rest.split(".");
@@ -284,7 +286,7 @@ const nameField = () => h("label", null, "Your name", h("input", { name: "name",
 /** Make a forge. */
 async function found(title, name) {
   const forge = await sys.move("Forge", sys.newId().slice(0, 12), "found", { title, name });
-  go(`#/f/${forge.id}`);
+  if (route().screen !== "allow") go(`#/f/${forge.id}`);
 }
 
 /**
@@ -301,8 +303,8 @@ function signingUp(name = "") {
   return form(async (said) => {
     const id = sys.newId().slice(0, 12);
     await sys.move("Install", "main", "sign_up", { forge: id, title: said.title, name: said.name, way: await way.keep(said.name) });
-    // A browser that is to sign the app in does that next.
-    if (route().screen !== "app-in") go(`#/f/${id}`);
+    // A browser that is to sign the app in, or to let a program in, does that next.
+    if (!["app-in", "allow"].includes(route().screen)) go(`#/f/${id}`);
   }, h("label", null, "Your name", h("input", { name: "name", required: true, maxlength: 40, autocomplete: "name", value: name })),
   h("label", null, "What to call your forge", h("input", { name: "title", required: true, maxlength: 60, value: "Home" })),
   offered[0].id === "passkey" && h("p", { class: "hint" }, "There is no password. You make a passkey, which your phone or password manager keeps and shares with your other devices."),
@@ -1397,41 +1399,60 @@ const outside = {
   settings: (key) => ({ mcpServers: { quicksilver: { type: "http", url: outside.address(), headers: { Authorization: `Bearer ${key}` } } } }),
 };
 
+const slugOf = (name) => name.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "agent";
+// The gateway takes 16 names. One is Quicksilver's own automaton, where the agent finds the guide and reads feedback.
+const appsForKey = (forge) => forge.fields.apps.filter((app) => !shows(forge, app)?.coming).slice(0, 15);
+
+/** Take back a key. One for the whole forge is its forge's to end, so that the forge's list of them stays true. */
+const dropKey = (forge, id, wide) => (wide ? sys.move("Forge", forge.id, "end_key", { key: id }) : sys.move("AgentKey", id, "revoke"));
+
+/**
+ * Write down a key of this person's for an agent that runs somewhere else, and answer with its id. One for the whole forge waits for an
+ * admin, which `yes` says at once for an admin. `client` is where a program that signs in comes from.
+ */
+async function askKey(forge, name, { wide, client = "", yes = () => true }) {
+  if (!wide && appsForKey(forge).length === 0) throw new Error("There is no app here yet for a key to be for. A key for the whole forge needs none.");
+  const id = sys.newId();
+  await sys.move("AgentKey", id, wide ? "make_wide" : "make", { name, forge: forge.id, client });
+  if (!wide) return id;
+  try {
+    await sys.move("Forge", forge.id, "want_key", { key: id, name });
+  } catch (error) {
+    await sys.move("AgentKey", id, "revoke").catch(() => {});
+    throw error;
+  }
+  if (isAdmin(forge) && yes()) await sys.move("Forge", forge.id, "approve_key", { key: id });
+  return id;
+}
+
+/** Have the gateway give the key with that record, or with `code` a code that it is fetched with. */
+const giveKey = (forge, id, name, { wide, code }) => (wide ? session.forgeKey(id, forge.id, slugOf(name), { code }) : session.agentKey(id, forge.id, [...appsForKey(forge), `${SYSTEM_TENANT}/${SYSTEM}`], slugOf(name), { code }));
+
+const allowScreen = lettingIn({ ...ui, sleep, single, entrance, signUpCard, nowhereScreen, appsForKey, askKey, giveKey, dropKey, currentForge, forgeOf, address: () => outside.address(),
+  signInFirst: (title, lead) => card("section", title, lead, null, signInFirst()), isHere: (asked) => route().asked === asked, wideWords: (...of) => wideWords(...of) });
+
 /** What a key for the whole forge lets its agent do, said of whoever the agent is for. */
 const wideWords = (whose, they) => `use and change every app here as ${whose}, the ones to come included, and build new ones if ${they} an editor or an admin`;
 
 /** Give an agent that runs somewhere else a key to this forge's apps, with the role its person has. */
 function connect(forge) {
   const given = state.shown.key?.forge === forge.id && state.shown.key;
-  // The gateway takes 16 names. One is Quicksilver's own automaton, where the agent finds the guide and reads feedback.
-  const apps = forge.fields.apps.filter((app) => !shows(forge, app)?.coming).slice(0, 15);
   // A key that an admin ended is out of its person's sight, which no socket tells. The forge's own list does.
   const keys = state.keys.filter((k) => k.fields.forge === forge.id && k.fields.status === "Live" && (!k.fields.wide || forge.fields.keys?.[k.id]));
   const address = outside.address();
   const config = given && JSON.stringify(outside.settings(given.key), null, 2);
-  const slugOf = (name) => name.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "agent";
-  // A key for the whole forge is its forge's to end, so that the forge's list of them stays true.
-  const takeBack = (k) => (k.fields.wide ? sys.move("Forge", forge.id, "end_key", { key: k.id }) : sys.move("AgentKey", k.id, "revoke"));
   return h("section", { class: "wide", "data-connect": true, "data-keep": "connect" }, h("h3", null, "An agent of your own"),
-    h("p", { class: "quiet" }, `An agent that runs somewhere else, with a key, uses and changes the apps of ${forge.fields.title} over MCP, as you, with the role you have at that moment. A key is for the apps that are here now, or for the whole forge once an admin approves that, and lasts 30 days unless you take it back.`),
+    h("p", { class: "quiet" }, `An agent that runs somewhere else uses and changes the apps of ${forge.fields.title} over MCP, as you, with the role you have at that moment. It is for the apps that are here now, or for the whole forge once an admin approves that, until you take it back. One that signed in stays for as long as it is used once in 30 days, and a key that you made lasts 30 days.`),
+    address && [h("h4", { class: "label" }, "One that can sign in"),
+      h("p", null, "Add this address in it, as an MCP server or connector. It sends you here to say yes, and is then in the list below."),
+      linkField(address),
+      h("h4", { class: "label" }, "One that takes a key")],
     form(async ({ agent, wide }) => {
-      const id = sys.newId();
       const name = agent.trim();
-      if (wide) {
-        await sys.move("AgentKey", id, "make_wide", { name, forge: forge.id });
-        try {
-          await sys.move("Forge", forge.id, "want_key", { key: id, name });
-        } catch (error) {
-          await sys.move("AgentKey", id, "revoke").catch(() => {});
-          throw error;
-        }
-        if (isAdmin(forge) && confirm(`You are an admin here, so you can approve this yourself. Let "${name}" ${wideWords("you", "you are")}?`)) await sys.move("Forge", forge.id, "approve_key", { key: id });
-        return;
-      }
-      if (apps.length === 0) throw new Error("There is no app here yet for a key to be for. A key for the whole forge needs none.");
-      await sys.move("AgentKey", id, "make", { name, forge: forge.id });
+      const id = await askKey(forge, name, { wide: !!wide, yes: () => confirm(`You are an admin here, so you can approve this yourself. Let "${name}" ${wideWords("you", "you are")}?`) });
+      if (wide) return;
       try {
-        state.shown.key = { forge: forge.id, id, name, key: (await session.agentKey(id, forge.id, [...apps, `${SYSTEM_TENANT}/${SYSTEM}`], slugOf(name))).key };
+        state.shown.key = { forge: forge.id, id, name, key: (await giveKey(forge, id, name, {})).key };
       } catch (error) {
         await sys.move("AgentKey", id, "revoke").catch(() => {});
         throw error;
@@ -1450,13 +1471,13 @@ function connect(forge) {
     ],
     keys.length > 0 && h("ul", null, keys.map((k) => {
       const approved = k.fields.wide && k.fields.approved_by;
-      return h("li", { "data-key": k.id, "data-key-state": !k.fields.wide ? "apps" : approved ? "approved" : "waiting" }, h("span", { class: "grow" }, k.fields.name),
+      return h("li", { "data-key": k.id, "data-key-state": !k.fields.wide ? "apps" : approved ? "approved" : "waiting" }, h("span", { class: "grow" }, k.fields.name, k.fields.client && h("span", { class: "quiet" }, ` signed in from ${k.fields.client}`)),
         k.fields.wide && h("span", { class: `badge ${approved ? "good" : "ring"}` }, approved ? "For the whole forge" : "Waits for an admin"),
-        approved && h("button", { class: "plain", onclick: (e) => attempt(async () => {
-          state.shown.key = { forge: forge.id, id: k.id, name: k.fields.name, wide: true, key: (await session.forgeKey(k.id, forge.id, slugOf(k.fields.name))).key };
+        approved && !k.fields.client && h("button", { class: "plain", onclick: (e) => attempt(async () => {
+          state.shown.key = { forge: forge.id, id: k.id, name: k.fields.name, wide: true, key: (await giveKey(forge, k.id, k.fields.name, { wide: true })).key };
         }, e.target) }, "Show the key"),
         h("button", { class: "plain", onclick: (e) => attempt(async () => {
-          await takeBack(k);
+          await dropKey(forge, k.id, k.fields.wide);
           if (state.shown.key?.id === k.id) state.shown.key = null;
         }, e.target) }, "Take back"));
     })));
@@ -2211,6 +2232,7 @@ function drawScreen() {
   // The app lists the forges of every server, and hears of this one's here. An older app does not ask.
   window.quicksilverApp?.forges?.(state.forges.map((f) => ({ id: f.id, title: f.fields.title })), forge?.id);
   if (r.screen === "app-in") return entitle("The app"), wear(lookOf(null)), show(null, appInScreen(r));
+  if (r.screen === "allow") return entitle("Let it in?"), wear(lookOf(null)), show(null, allowScreen(r));
   if (r.screen === "new") return entitle("Add a forge"), wear(lookOf(null)), show(null, newScreen());
   if (!forge) return entitle(), wear(lookOf(null)), show(null, nowhereScreen());
   if (state.passkey) return entitle("Add a passkey"), wear(lookOf(null)), show(null, forPasskeyScreen());
@@ -2459,7 +2481,7 @@ async function boot() {
   });
   if (early.isOld) sayOld();
   addEventListener("quicksilver-old", sayOld);
-  if (route().screen !== "app-in") offerApp();
+  if (!["app-in", "allow"].includes(route().screen)) offerApp();
   const shutMenu = () => document.querySelector(".menu[open]")?.removeAttribute("open");
   addEventListener("keydown", (event) => {
     if (event.key !== "Escape") return;

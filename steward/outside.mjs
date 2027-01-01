@@ -16,7 +16,7 @@ export const GUIDE_URI = "qs://guide";
 const TOPIC = "quicksilver";
 
 /** Short: some clients cut this off, and every one gives it to its agent whole at the start. */
-const INSTRUCTIONS = `Quicksilver is a home for small apps that a group of people build, change and use together. You act as the person whose key you have, with their role, in their one forge (a group and its apps).
+const INSTRUCTIONS = `Quicksilver is a home for small apps that a group of people build, change and use together. You act as the person who let you in, with their role, in their one forge (a group and its apps).
 
 Start with find_app, which lists the forge's apps. inspect_app says what an app keeps and which moves it takes, use_app makes a move, and search finds a record by its words.
 
@@ -48,7 +48,7 @@ description: ${SKILL.description}
 
 # Quicksilver
 
-This Quicksilver's tools are those of the MCP server at ${address}. If you have none of them, ask your person to make you a key in Quicksilver, under Settings, An agent of your own, which also shows the settings for an MCP client. The key is sent as a Bearer token. Never write it into a file that others read.
+This Quicksilver's tools are those of the MCP server at ${address}. If you have none of them, ask your person to add that address to you as an MCP server or connector: they are then sent to Quicksilver to let you in. If you cannot sign in that way, ask them for a key, which Quicksilver makes under Settings, An agent of your own, with the settings for an MCP client. The key is sent as a Bearer token. Never write it into a file that others read.
 
 The server has the newest copy of what follows, as the resource \`${GUIDE_URI}\`.
 

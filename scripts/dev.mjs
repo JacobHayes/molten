@@ -1,5 +1,5 @@
 // Runs Quicksilver on this machine: a Temper node, what runs the modules of apps for it, the gateway in front of it,
-// the MCP connector, the steward with its courier, the agent runner and the tender of automations.
+// the MCP connector with the door in front of it, the steward with its courier, the agent runner and the tender of automations.
 //
 // `startStack` is what `quicksilver serve` (cli/) runs, and what the tests and the end-to-end checks start on a
 // directory of their own. `node scripts/dev.mjs <command>` is the same as `quicksilver <command>`, and `quicksilver
@@ -8,11 +8,11 @@
 // What the environment says:
 //   QUICKSILVER_DATA     where the records, keys and logs are kept. If not given, `.quicksilver/data` in a checkout, and
 //                        `~/.local/share/quicksilver` for a released binary
-//   QUICKSILVER_PORT     the gateway's port, 18030 if not given. The node, the connector and the runner take the next three
-//   QUICKSILVER_LISTEN   the address the gateway and the connector listen on, 127.0.0.1 if not given. The node and the
-//                        runner are always local
+//   QUICKSILVER_PORT     the gateway's port, 18030 if not given. The node, the door and the runner take the next three
+//   QUICKSILVER_LISTEN   the address the gateway and the door listen on, 127.0.0.1 if not given. The node, the
+//                        connector and the runner are always local
 //   QUICKSILVER_URL      the address people open, if it is not http://127.0.0.1:<port>. It is what the owner link has
-//   QUICKSILVER_MCP_URL  the address agents from outside reach the MCP connector at, if it is not port+2 of the
+//   QUICKSILVER_MCP_URL  the address agents from outside come to the door at, which ends in /mcp, if it is not port+2 of the
 //                        machine that QUICKSILVER_URL names (or of <listen>, behind a proxy)
 //   QUICKSILVER_HARNESS  the module that runs models for the runner, `runner/harness/index.mjs` if not given. `none`
 //                        runs no runner
@@ -35,7 +35,7 @@
 //                        goes to files under the data's `logs`
 //
 // Ports. Everything here listens on 127.0.0.1 in 18030-18039 and 18050-18099, and a stack is four ports in a row
-// (gateway, node, connector, runner). Each line is a default, and the variable that says another first port:
+// (gateway, node, door, runner). Each line is a default, and the variable that says another first port:
 //
 //   18030-18033  `quicksilver serve`                                               QUICKSILVER_PORT
 //   18034-18038  a `*.test.mjs` started by itself, with the outside service    QUICKSILVER_TEST_PORT,
@@ -61,6 +61,7 @@ export { SYSTEM };
 const RUNNER = "quicksilver-runner";
 const STEWARD = "quicksilver-steward";
 const COURIER = "quicksilver-courier";
+const DOOR = "quicksilver-door";
 
 /** A secret kept in a file that only its owner reads, made the first time it is asked for. */
 function kept(path, make) {
@@ -97,7 +98,7 @@ const freePort = () => new Promise((done, failed) => {
 });
 
 /**
- * Start node, gateway and connector, deploy the system automaton, and make sure an install that nobody owns has a
+ * Start node, gateway, connector and door, deploy the system automaton, and make sure an install that nobody owns has a
  * setup code. Answers with where each of them is, the one-time owner link if the install is unclaimed, a way to
  * mint tokens with the gateway's key, which processes there are, and `stop`.
  */
@@ -136,6 +137,8 @@ export async function startStack({
   const allow = join(dataDir, OUTBOUND);
   if (!existsSync(allow)) writeFileSync(allow, "");
   const vaultKey = kept(join(dataDir, "vault.key"), () => randomBytes(32).toString("hex"));
+  const doorKey = join(dataDir, "door.key");
+  kept(doorKey, () => randomBytes(32).toString("hex"));
   const url = { gateway: `http://${listen === "0.0.0.0" ? "127.0.0.1" : listen}:${port}`, node: `http://127.0.0.1:${port + 1}`, mcp: `http://${listen === "0.0.0.0" ? "127.0.0.1" : listen}:${port + 2}/mcp` };
 
   const agents = agentsAt({ port, listen, url: process.env.QUICKSILVER_URL, mcp: process.env.QUICKSILVER_MCP_URL });
@@ -241,8 +244,9 @@ export async function startStack({
       TEMPER_JWT_ISSUER: ISSUER,
       TEMPER_VAULT_MASTER_KEY: vaultKey,
     });
-    // The connector listens where the gateway does: agents from outside come to it with a key of their person's.
-    run("mcp", ["unikon-mcp-blood", "serve", "--temper", url.node, "--listen", `${listen}:${port + 2}`, "--about", outside.about,
+    // Agents from outside come to the door, which listens where the gateway does, and the connector is behind it.
+    const connector = `127.0.0.1:${await freePort()}`;
+    run("mcp", ["unikon-mcp-blood", "serve", "--temper", url.node, "--listen", connector, "--about", outside.about,
       // Where a service outside reaches the hooks that an app declares.
       "--hooks-at", process.env.QUICKSILVER_URL ?? url.gateway]);
     await until("the node", async () => (await fetch(`${url.node}/healthz`)).ok);
@@ -266,6 +270,7 @@ export async function startStack({
     };
     const steward = hold("steward");
     const runner = hold("runner");
+    const door = hold("door");
     const renew = () => {
       // The steward deploys to the forges and gives each app the grant that makes the forge's people its people,
       // which an app lets its admins do.
@@ -273,6 +278,8 @@ export async function startStack({
       // The courier tells apps how what they asked of another app ended, and holds nothing but the role that
       // such apps let make that one move.
       steward.write("courier.token", token({ subject: COURIER, roles: ["courier"], ttl: 600 }));
+      // The door makes one move, which says that a program which was let in came back for its next token.
+      door.write("own.token", token({ subject: DOOR, roles: ["door"], ttl: 600 }));
       runner.write("own.token", token({ subject: RUNNER, roles: ["runner"], ttl: 600 }));
       runner.write("agents.token", token({ subject: RUNNER, audience: `${AUDIENCE}/runner`, ttl: 600 }));
     };
@@ -280,6 +287,11 @@ export async function startStack({
     const renewing = setInterval(renew, 180_000);
     const stopStack = stop;
     stop = async () => { clearInterval(renewing); await stopStack(); };
+    run("door", ["node", join(root, "door/main.mjs")], {
+      QUICKSILVER_DOOR_LISTEN: `${listen}:${port + 2}`, QUICKSILVER_MCP: `http://${connector}`, QUICKSILVER_MCP_URL: agents, QUICKSILVER_URL: process.env.QUICKSILVER_URL ?? url.gateway,
+      QUICKSILVER_GATEWAY: url.gateway, QUICKSILVER_NODE: url.node, QUICKSILVER_DOOR_KEY: doorKey, QUICKSILVER_DOOR_TOKEN: join(door.dir, "own.token"), QUICKSILVER_OUTBOUND_ALLOW: allow,
+    });
+    await until("the door", async () => (await fetch(url.mcp.replace(/mcp$/, "healthz"))).ok);
     if (withSteward) {
       run("steward", ["node", join(root, "steward/main.mjs")], {
         QUICKSILVER_NODE: url.node, QUICKSILVER_STEWARD_TOKEN: join(steward.dir, "own.token"), QUICKSILVER_COURIER_TOKEN: join(steward.dir, "courier.token"), QUICKSILVER_TEMPLATES: templates,
@@ -287,7 +299,7 @@ export async function startStack({
     }
     if (harness !== "none") {
       run("runner", ["node", join(root, "runner/main.mjs")], {
-        QUICKSILVER_NODE: url.node, QUICKSILVER_GATEWAY: url.gateway, QUICKSILVER_MCP: url.mcp, QUICKSILVER_MCP_URL: agents, QUICKSILVER_RUNNER_PORT: String(port + 3),
+        QUICKSILVER_NODE: url.node, QUICKSILVER_GATEWAY: url.gateway, QUICKSILVER_MCP: `http://${connector}/mcp`, QUICKSILVER_MCP_URL: agents, QUICKSILVER_RUNNER_PORT: String(port + 3),
         QUICKSILVER_RUNNER_TOKENS: runner.dir, QUICKSILVER_HARNESS: resolve(harness),
         QUICKSILVER_OUTBOUND_ALLOW: allow,
       });

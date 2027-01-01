@@ -227,7 +227,7 @@ export async function findInstall({ data, port, env = process.env, at = root, se
 }
 
 /**
- * The address that agents from outside come to. What QUICKSILVER_MCP_URL says, or else the connector's own port at the
+ * The address that agents from outside come to. What QUICKSILVER_MCP_URL says, or else the door's own port at the
  * name in QUICKSILVER_URL, where that name leads to this machine by itself: nothing but a proxy can be behind another
  * port.
  */

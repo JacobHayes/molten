@@ -276,6 +276,37 @@ test("a key for a whole forge counts only while an admin's approval of it stands
   for (const id of ["w3", "w4", "n1"]) await move(ada, "Forge", "home", "end_key", { key: id });
 });
 
+test("a program that was let in trades each turn once, and a turn that comes again ends its key", async () => {
+  const door = () => stack.token({ subject: "quicksilver-door", roles: ["door"] });
+  const trade = (id, turn, who = door()) => move(who, "AgentKey", id, "trade", { turn });
+  await move(bob, "AgentKey", "t1", "make", { name: "Desk", forge: "home", client: "agent.example" });
+  await refused(trade("t1", 0, bob), bob, "AgentKey", "t1");
+  await refused(trade("t1", 1), bob, "AgentKey", "t1");
+  assert.equal((await trade("t1", 0)).fields.turn, 1);
+  assert.equal((await trade("t1", 1)).fields.turn, 2);
+  // It lost the answer, and asks again at once.
+  const again = await trade("t1", 1);
+  assert.deepEqual([again.fields.status, again.fields.turn], ["Live", 2]);
+  // The first turn is the code's, which is for one use however soon it comes again.
+  assert.equal((await trade("t1", 0)).fields.status, "Revoked");
+  assert.equal((await read(system(), "AgentKey", "t1")).fields.who, null, "and the key is nobody's");
+  assert.notEqual((await trade("t1", 2)).http, 200);
+
+  // A key that its person was shown is no program's to trade.
+  await move(bob, "AgentKey", "t2", "make", { name: "Laptop", forge: "home" });
+  await refused(trade("t2", 0), bob, "AgentKey", "t2");
+
+  // One for the whole forge goes from the forge's list as well, and nobody takes one from there by this way.
+  await move(ada, "AgentKey", "t3", "make_wide", { name: "Builder", forge: "home", client: "agent.example" });
+  await move(ada, "Forge", "home", "want_key", { key: "t3", name: "Builder" });
+  await refused(move(ada, "Forge", "home", "key_ended", { key: "t3" }), ada, "Forge", "home");
+  await trade("t3", 0);
+  await trade("t3", 1);
+  await trade("t3", 0);
+  for (let i = 0; i < 100 && (await read(ada, "Forge", "home")).fields.keys.t3; i++) await new Promise((r) => setTimeout(r, 20));
+  assert.equal((await read(ada, "Forge", "home")).fields.keys.t3, undefined);
+});
+
 test("an agent with a key for a whole forge reads what the forge is called and has, and does nothing else of Quicksilver's own", async () => {
   // As the node sees an agent that came with such a key: its person, and that it is an agent that builds.
   const agentOf = (subject) => stack.token({ subject, tenant: "home", agent: "outside", agentKind: "builder" });

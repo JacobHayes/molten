@@ -102,7 +102,7 @@ looks for what is wrong.
   off for that machine.
 
 On a phone it is the same address in the browser. Another agent, such as the coding agent you already use, can
-[connect over MCP](docs/how-it-works.md#the-agent), a standard way to give agents tools, with a key from Settings.
+[connect over MCP](docs/how-it-works.md#the-agent), a standard way to give agents tools: give it the address in Settings, and it sends you to Quicksilver to say yes.
 
 ## Read more
 

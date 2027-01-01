@@ -17,7 +17,7 @@ Type=simple
 ExecStart=%h/.local/bin/quicksilver serve
 # Where the `claude` or `codex` is that a connection of yours may use.
 Environment=PATH=%h/.local/bin:%h/.local/share/mise/shims:/usr/local/bin:/usr/bin:/bin
-# Where the gateway listens, and two ports after it the MCP connector, which agents from outside use. The node (one
+# Where the gateway listens, and two ports after it the door for agents from outside (MCP). The node (one
 # port after) and the runner (three after) are always on 127.0.0.1.
 Environment=QUICKSILVER_LISTEN=127.0.0.1
 Environment=QUICKSILVER_PORT=18030

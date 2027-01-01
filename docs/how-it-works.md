@@ -20,6 +20,7 @@ lends every app the ways of signing that come with Quicksilver.
 | Node | `temper-blood serve`, from the [`quicksilver` branch](https://github.com/JacobHayes/temper-blood/tree/quicksilver) of a fork of [temper-blood](https://github.com/nerdsane/temper-blood). Keeps every app's records, checks each app before it is deployed, runs moves, timers, webhooks and messages between apps |
 | Modules | `wasm_runner.mjs`, from the same branch. Runs the WebAssembly that apps bring, for the node alone: what checks a webhook, signs a call or works something out. It has no files, no network and no clock |
 | Gateway | `temper-blood-gateway`, from the same branch. The one address browsers and agents reach. Signs people in, mints their short-lived tokens from Quicksilver's own records, serves the shell's files and passes everything else to the node |
+| Door | `door/`. Where agents from outside come in: `/mcp`, in front of the node's MCP connector, and the sign-in for a program that has no key. Keeps nothing: what it hands out is sealed, and which of it is still good is on the key's record |
 | System automaton | `system/quicksilver.blood`. The server's owners, forges, who is in each with which role, invites, which of its apps each one uses and what fills the shell's slots there, device links, provider connections, model runs and the apps that can be installed. Its rules are checked by the node like any app's |
 | Shell | `shell/`. Static files: sign-in, the bar, settings, what waits for a yes, and the frames that pages are shown in. The rest of a screen is a page of an app. It reads and changes the system automaton through the same bridge that app pages use. [docs/shell.md](shell.md) |
 | Runner | `runner/`. Takes up model runs, has a model work on each with the node's own tools as the run's user, and writes each step and the answer back as moves. Providers' keys stay in the node's vault, which writes them into the requests that the runner sends through it. [docs/model-runs.md](model-runs.md) |
@@ -154,14 +155,29 @@ who have none of their own. With nothing connected a run fails and says so.
 An agent program on a machine, such as Claude Code, is a connection too, for whoever attached the
 machine or has it shared with them ([machines.md](machines.md#agent-programs-as-models)).
 
-**An agent of your own.** Settings also gives an agent that runs somewhere
-else a key: a record of Quicksilver's that says whose it is, and a credential that
-the agent sends straight to the node's MCP connector. Each call is made as
-that person's agent, with the role they have then, for the apps the key names.
-Take the key back, or leave the forge, and its next call is refused. The
-screen shows the connector's address, the key once, and settings to paste into
-an MCP client. The connector takes POST with a Bearer token; it has no OAuth
-discovery.
+**An agent of your own.** An agent that runs somewhere else works here with a
+key: a record of Quicksilver's that says whose it is, and a credential. Each call is
+made as that person's agent, with the role they have then, for the apps the key
+names. Take the key back under Settings, or leave the forge, and its next call is
+refused. It comes by one in two ways:
+
+- **It signs in.** Give the program the address that Settings shows, as an MCP
+  server or connector. It sends you to Quicksilver, where you sign in if you have to
+  and say which forge it may use, and whether the whole of it. The program is then in
+  the same list as the keys you made, with where it signed in from.
+- **You give it a key.** Settings makes one, and shows it once, with settings to
+  paste into an MCP client.
+
+The address is that of the door (`door/`), in front of the node's MCP connector. A
+key goes through as it is. For a program with none the door is what MCP's
+[authorization spec](https://modelcontextprotocol.io/specification/latest/basic/authorization)
+asks for: OAuth 2.1 with PKCE, found from the 401. A program says who it is with a Client
+ID Metadata Document at an address of its own, or registers itself. Its name is its own
+claim, so the screen also says where the answer goes: a host over https, this
+device, or a scheme that an app on it has, such as `editor://`. It never has the key.
+Its token is the key sealed by the door, good for an hour and at this address alone. Its refresh token is
+good once: one that comes a second time was copied, and ends the key. A key that is
+not used for 30 days is good no more.
 
 A key may instead be for the whole forge: every app in it, the ones to come
 included. Anyone asks for one under Settings, and it is good for nothing until

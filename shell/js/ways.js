@@ -98,7 +98,7 @@ export function waysIn({ h, form, attempt, state, me, render, session, getSys, r
 
   /** Start over as whoever this browser is now. What the app asked of it, and a link that is for who they are, are still to be done then. */
   const again = () => {
-    if (!/^#(app|claim|join)=/.test(location.hash)) history.replaceState(null, "", location.pathname);
+    if (!/^#(app|claim|join|allow)=/.test(location.hash)) history.replaceState(null, "", location.pathname);
     location.reload();
   };
 

@@ -121,6 +121,26 @@ test("what is copied from a browser's address line is read however much of it ca
   for (const said of ["", "127.0.0.1", "https://auth.openai.com/authorize?client_id=x&state=s", "code=c state=s"]) assert.equal(callbackOf(said), null);
 });
 
+test("a browser that is back before the runner hears that the sign-in is open ends it, and nothing waits for another", async () => {
+  const openai = await fakeOpenAI();
+  const moves = [];
+  const stopping = new AbortController();
+  const { heard } = followSignIns({
+    quicksilver: async (method, path, body) => { moves.push({ name: path.split("App.")[1], body }); return {}; },
+    keys: { sealTo: async () => "a key", put: async () => {} }, openai: { endpoints: openai.endpoints, baseUrl: openai.url }, port: back, signal: stopping.signal, log: () => {},
+  });
+  const row = (position, fields) => ({ id: "c8", position, fields: { status: "Live", kind: "native", settings: JSON.stringify({ auth: "openai-chatgpt" }), account: "", ...fields } });
+  try {
+    heard(row(1, { signing: "asked", signing_says: "" }));
+    const { url } = (await until("the address to sign in at", () => moves.find(({ name }) => name === "sign_in_at"))).body;
+    assert.equal((await fetch(url)).status, 200);
+    heard(row(2, { signing: "open", signing_says: url }));
+    await new Promise((done) => setImmediate(done));
+    await assert.rejects(fetch(`http://127.0.0.1:${back}/auth/callback`), "nobody listens for a browser any more");
+    assert.deepEqual(moves.map(({ name }) => name), ["sign_in_at", "signed_in"]);
+  } finally { stopping.abort(); await openai.close(); }
+});
+
 test("a renewal that the vault does not take is not lost, and a node that is away does not end the sign-in", async () => {
   const openai = await fakeOpenAI();
   const vault = new Map([[renewalOf("c9"), "refresh-0"], [keyOf("c9"), "access-0"]]);

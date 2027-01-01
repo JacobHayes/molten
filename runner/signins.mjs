@@ -47,6 +47,7 @@ export function followSignIns({ quicksilver, keys, openai = {}, port = 1455, aga
     return `urn:uuid:${hash.slice(0, 8)}-${hash.slice(8, 12)}-8${hash.slice(13, 16)}-a${hash.slice(17, 20)}-${hash.slice(20, 32)}`;
   };
   const begun = new Map(); // connection id -> { pending, account, timer }
+  const offered = new Map(); // connection id -> the address that its owner was last given, also once that sign-in is over
   const held = new Map(); // connection id -> its account as it is now, which the record may be behind
   const turns = new Map(); // connection id -> the end of what is done with its tokens, one thing at a time
   const unkept = new Map(); // connection id -> what a renewal gave that the vault did not take yet
@@ -109,6 +110,7 @@ export function followSignIns({ quicksilver, keys, openai = {}, port = 1455, aga
     const timer = setTimeout(() => { over(row.id); move(row.id, "not_signed_in", { why: "Nobody signed in within half an hour." }).catch(() => {}); }, PATIENCE);
     timer.unref();
     begun.set(row.id, { pending, account, timer });
+    offered.set(row.id, url);
     await move(row.id, "sign_in_at", { url });
   }
 
@@ -141,9 +143,11 @@ export function followSignIns({ quicksilver, keys, openai = {}, port = 1455, aga
   /** A connection is new here or has changed. */
   function heard(row) {
     const { status, signing } = row.fields;
-    if (status !== "Live") { over(row.id); held.delete(row.id); unkept.delete(row.id); return; }
+    if (status !== "Live") { over(row.id); offered.delete(row.id); held.delete(row.id); unkept.delete(row.id); return; }
     if (!signsIn(row) || !["asked", "open", "answered"].includes(signing)) return;
-    if (signing === "open" && begun.has(row.id)) return;
+    // One that is open and not begun is of a runner before this one. What this one opened may be heard of only after the
+    // browser came back, and is not begun again then.
+    if (signing === "open" && (begun.has(row.id) || offered.get(row.id) === row.fields.signing_says)) return;
     const key = `${row.id}/${row.position}`;
     if (doing.has(key)) return;
     doing.add(key);

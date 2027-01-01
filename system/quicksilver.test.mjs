@@ -120,6 +120,35 @@ test("an invite lets one person in, with its role, and only an admin makes one",
   await refused(move(cat, "Forge", "home", "join", { code: second, name: "Cat" }), ada, "Forge", "home");
 });
 
+test("a person with many pages open, some of them opened again, sees a change on each at once, and so does somebody else", async () => {
+  const address = `${stack.url.gateway.replace("http", "ws")}${atPages("", SYSTEM)}/ws/Forge/home`;
+  // A page has about a dozen of these. `places` are what it was told of where the type's changes stand.
+  const open = (token) => new Promise((ready, failed) => {
+    const socket = new WebSocket(`${address}?token=${token}`);
+    const page = { socket, places: 0, told: null };
+    socket.onmessage = ({ data }) => {
+      const said = JSON.parse(data);
+      if (said.type === "SNAPSHOT" && !page.places) socket.send(JSON.stringify({ type: "SUBSCRIBE", set: "Forge" }));
+      if (said.type !== "CHANGES") return;
+      if (!page.places++) ready(page);
+      if (JSON.stringify(said.rows).includes("Many pages")) page.told ??= performance.now();
+    };
+    socket.onerror = failed;
+  });
+  const all = (count, token) => Promise.all(Array.from({ length: count }, () => open(token)));
+  const left = await all(120, ada);
+  for (const { socket } of left) socket.close();
+  const pages = [...await all(200, ada), ...await all(3, bob)];
+  await new Promise((r) => setTimeout(r, 1500));
+  const start = performance.now();
+  assert.equal((await move(ada, "Forge", "home", "retitle", { title: "Many pages" })).http, 200);
+  for (let i = 0; i < 600 && pages.some((page) => !page.told); i++) await new Promise((r) => setTimeout(r, 20));
+  const late = pages.map((page) => page.told - start);
+  for (const { socket } of pages) socket.close();
+  assert.ok(Math.min(...late) > 0 && Math.max(...late) < 600, `the last page heard of it after ${Math.round(Math.max(...late))} ms`);
+  await move(ada, "Forge", "home", "retitle", { title: "Home" });
+});
+
 test("a forge keeps an admin, and whoever is removed is out", async () => {
   await refused(move(ada, "Forge", "home", "set_role", { who: "p-ada", role: "viewer" }), ada, "Forge", "home");
   await refused(move(ada, "Forge", "home", "leave"), ada, "Forge", "home");

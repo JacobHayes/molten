@@ -71,6 +71,10 @@
 @temper.statement("permit role(system) on WayIn read *")
 @temper.statement("permit itself on WayIn moves [vouch]")
 @temper.statement("permit person on WayIn read [status, who, provider, subject, title, host, added] when is_owner")
+@temper.statement("permit person on Person moves [sign_out_everywhere] when is_self")
+@temper.statement("permit role(owner) on Person moves [sign_out_everywhere]")
+@temper.statement("forbid agent on Person moves [sign_out_everywhere]")
+@temper.statement("permit role(system) on Person read *")
 @temper.statement("permit person on Run moves [start]")
 @temper.statement("permit person on Run moves [stop] when may_stop")
 @temper.statement("permit person on Chat moves [open]")
@@ -1148,6 +1152,34 @@ impl WayIn {
     @temper.invariant("A way in that is linked is somebody's, and one that was ended is nobody's.")
     pub fn linked_is_owned(self) -> bool {
         (self.status == WayInStatus.Linked) == (self.who != None)
+    }
+}
+
+pub enum PersonStatus { Known }
+
+// Which of a person's sessions count: those made since they last signed out everywhere. The id is the person's own, and
+// nobody has a record before the first time. A session and what is made from it say the epoch they are of, and the gateway
+// takes none of an older one (its `--session-epoch`). The keys of a person's agents are other grants, which `AgentKey` ends.
+@derive(temper.Entity)
+pub struct Person {
+    pub status: PersonStatus,
+    @temper.initial(0)
+    pub epoch: i64,
+}
+
+@derive(temper.Transitions)
+impl Person {
+    @temper.predicate
+    pub fn is_self(self, ctx: temper.Context) -> bool {
+        match ctx.acting_for() {
+            Some(u) => as_text(u) == as_text(ctx.own_id()),
+            None => false,
+        }
+    }
+
+    @temper.action(opening: ["Known"])
+    pub fn sign_out_everywhere(mut self) {
+        self.epoch = self.epoch + 1
     }
 }
 

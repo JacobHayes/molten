@@ -266,6 +266,22 @@ try {
     await people(later).waitFor({ state: "detached" });
   });
 
+  then("signing out everywhere ends every browser of one person, by themselves or by an owner, and nobody else's", async () => {
+    await one(desk, boIs).getByRole("button", { name: /out everywhere/ }).click();
+    for (const page of [bo, later, lost]) await noForge(page, "new");
+    for (const page of [bo, later]) {
+      await page.locator('[data-sign-in="tailscale"]').click();
+      await home(page);
+      assert.equal(await subject(page), boIs);
+    }
+    await toSettings(later);
+    await shot(later, "settings-everywhere");
+    await later.locator('[data-settings="everywhere"]').getByRole("button").click();
+    for (const page of [later, bo]) await noForge(page, "new");
+    await one(desk, boIs).waitFor();
+    assert.equal(await subject(desk), adaIs);
+  });
+
   then("the owner lets one person sign up, who makes a forge, adds a passkey and comes back with it", async () => {
     // Before there are places, somebody new is offered no forge.
     signer = await person();

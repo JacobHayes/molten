@@ -193,6 +193,8 @@ export async function startStack({
       "--device-link", "quicksilver/DeviceLink=redeem,who",
       // Tailscale and passkeys, as the install's record says they are on (docs/signing-in.md).
       "--ways-in", "quicksilver/WayIn=Install/main",
+      // "Sign out everywhere": a session of an older epoch than its person's record says is over.
+      "--session-epoch", "quicksilver/Person=epoch",
       ...(process.env.QUICKSILVER_TAILSCALE_SOCKET ? ["--tailscale-socket", process.env.QUICKSILVER_TAILSCALE_SOCKET] : []),
       ...(process.env.QUICKSILVER_HELD_MAX ? ["--held-max", process.env.QUICKSILVER_HELD_MAX] : []),
       ...(process.env.QUICKSILVER_HELD_PER_PERSON ? ["--held-per-person", process.env.QUICKSILVER_HELD_PER_PERSON] : []),

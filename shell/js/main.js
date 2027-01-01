@@ -1104,7 +1104,7 @@ function meMenu(forge, inApp = false) {
         if (!confirm(`Leave ${forge.fields.title}? You will need an invite to come back.`)) return null;
         return sys.move("Forge", forge.id, "leave").then(() => noteForge(forge, true));
       }, e.target) }, `Leave ${forge.fields.title}`),
-      h("button", { type: "button", class: "plain", onclick: () => confirm(signOutWords()) && session.leave().then(() => { localStorage.removeItem("quicksilver.was"); location.reload(); }) }, "Sign out")));
+      h("button", { type: "button", class: "plain", onclick: () => confirm(signOutWords()) && session.leave() }, "Sign out")));
 }
 
 /** The same from elsewhere than the menu, which is opened at the link and its code for a camera. */
@@ -1157,6 +1157,19 @@ function signOutWords() {
   // An owner of the server has one more way, on the machine itself.
   return `Sign out of this browser? ${back}${state.mayFound ? " As an owner of this server you can also get a new link on the machine Quicksilver runs on (quicksilver owner-link), or from another owner." : ""}`;
 }
+
+/** End every session of this person's, here too. The gateway hears of it from the record, and refuses what they held. */
+async function signOutEverywhere() {
+  const left = ways.left();
+  const back = left.length > 0 ? `To come back, use ${left.join(" or ")}.` : `You have no way to sign in again: add a passkey first, or you are locked out until ${state.mayFound ? "you get a link on the machine Quicksilver runs on (quicksilver owner-link), or from another owner" : "an owner of this server sends you a link"}.`;
+  if (!confirm(`Sign out everywhere, in every browser and app and in this one too? ${back}`)) return;
+  await sys.move("Person", me(), "sign_out_everywhere");
+  await session.leave();
+}
+
+const everywhereSection = () => h("section", { "data-settings": "everywhere" }, h("h3", null, "Sign out everywhere"),
+  h("p", { class: "quiet" }, "If you lost a device, or somebody else may be signed in as you. It takes a few seconds and ends every sign-in of yours, this one too. If you do not know one of your ways to sign in, remove it here first. The keys of your agents and machines go on until you take them back."),
+  h("button", { type: "button", onclick: (e) => attempt(signOutEverywhere, e.target) }, "Sign out everywhere"));
 
 /** Which forge this is, which is also the way to another. */
 const forgeSwitch = (forge) => h("h1", null, switchButton(forge.fields.title, { "data-forge": forge.id }));
@@ -1466,7 +1479,7 @@ function settingsScreen(forge) {
     barOf(forge, "Settings"),
     h("main", { class: "home", "data-screen": "settings" },
       h("section", null, h("h2", null, `Models in ${forge.fields.title}`), models(ui, forge)),
-      ways.section(deviceSection()),
+      ways.section([deviceSection(), everywhereSection()]),
       h("section", null, h("h2", null, "Agents from outside"), h("div", { class: "manage-body" }, connect(forge))),
       reachOf(forge),
       ways.server(),

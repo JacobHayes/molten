@@ -811,3 +811,48 @@ test("owners are people who make others owners and remove them, and there is alw
   await refused(move(ada, "Install", "main", "add_owner", { who: "p-ada" }), system(), "Install", "main");
   await refused(move(dan, "Install", "main", "remove_owner", { who: "p-dan" }), system(), "Install", "main");
 });
+
+test("signing out everywhere ends every session of one person, for a gateway that was started again too, and nobody else's", async () => {
+  const browser = async (path, cookie, body) => {
+    const answer = await fetch(`${stack.url.gateway}/auth/${path}`, { method: "POST", headers: cookie ? { Cookie: cookie } : {}, body: body && JSON.stringify(body) });
+    return { http: answer.status, cookie: answer.headers.get("set-cookie")?.split(";")[0], ...(await answer.json()) };
+  };
+  const reads = async (token) => (await fetch(`${stack.url.gateway}/api/automatons/quicksilver/tdata/Install('main')`, { headers: { Authorization: `Bearer ${token}` } })).status;
+  /** Sign somebody in, in a browser of its own. */
+  const signIn = async (who) => {
+    const [id, secret] = [code(), code()];
+    assert.equal((await move(system(), "DeviceLink", id, "offer_for", { who, code: secret })).http, 200);
+    return browser("device", null, { id, code: secret });
+  };
+  const ends = async (token) => { for (let i = 0; i < 100 && await reads(token) !== 401; i++) await new Promise((r) => setTimeout(r, 20)); return reads(token); };
+  const [one, two, other] = [await signIn("p-bob"), await signIn("p-bob"), await signIn("p-cat")];
+  for (const { token } of [one, two, other]) assert.equal(await reads(token), 200);
+  const open = new WebSocket(`${stack.url.gateway.replace("http", "ws")}/apps/quicksilver/ws/Forge/-?token=${two.token}`);
+  const closed = new Promise((done) => { open.onclose = ({ code: why }) => done(why); });
+  await new Promise((done) => { open.onmessage = done; });
+
+  assert.notEqual((await move(cat, "Person", "p-bob", "sign_out_everywhere")).http, 200, "it is nobody else's to do");
+  assert.notEqual((await move(stack.token({ subject: "p-bob", agent: "a1", agentKind: "helper" }), "Person", "p-bob", "sign_out_everywhere")).http, 200, "nor their agent's");
+  assert.equal(await reads(one.token), 200);
+  assert.equal((await move(bob, "Person", "p-bob", "sign_out_everywhere")).http, 200);
+  assert.equal(await closed, 1008);
+  const whose = async ({ token, cookie }) => [await reads(token), (await browser("session", cookie)).subject];
+  for (const both of [one, two]) {
+    assert.equal(await ends(both.token), 401);
+    assert.notEqual((await whose(both))[1], "p-bob");
+  }
+  assert.deepEqual(await whose(other), [200, "p-cat"]);
+
+  // An owner does it for somebody, who can sign in again.
+  const again = await signIn("p-bob");
+  assert.deepEqual(await whose(again), [200, "p-bob"]);
+  const owner = person((await read(system(), "Install", "main")).fields.owners[0]);
+  assert.equal((await move(owner, "Person", "p-bob", "sign_out_everywhere")).http, 200);
+  assert.equal(await ends(again.token), 401);
+
+  const last = await signIn("p-bob");
+  await stack.stop();
+  stack = await startStack({ dataDir: dir, port: Number(process.env.QUICKSILVER_TEST_PORT ?? 18034), harness: "none", templates: dir, steward: false, tender: false });
+  for (const { token } of [one, two, again]) assert.equal(await reads(token), 401);
+  for (const [{ token }, who] of [[last, "p-bob"], [other, "p-cat"]]) assert.equal(await reads(token), 200, who);
+});

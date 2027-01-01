@@ -38,6 +38,8 @@ export function owners({ h, attempt, state, me, render, getSys, linkTo, linkFiel
           h("span", { class: "quiet" }, one.forges.length ? ` in ${one.forges.join(", ")}` : " in no forge")),
         one.isOwner && h("span", { class: "badge good" }, "Owner"),
         !isMe && h("button", { type: "button", "aria-label": `Make a sign-in link for ${one.name}`, onclick: (e) => attempt(() => letIn(one), e.target) }, "Sign-in link"),
+        !isMe && h("button", { type: "button", class: "plain", "aria-label": `Sign ${one.name} out everywhere`,
+          onclick: (e) => confirm(`Sign ${one.name} out of every browser and app? They come back with a way to sign in of their own, or with a sign-in link from you.`) && attempt(() => getSys().move("Person", one.id, "sign_out_everywhere"), e.target) }, "Sign out everywhere"),
         one.isOwner
           ? h("button", { type: "button", class: "plain", disabled: isLast, title: isLast ? "A server keeps an owner. Make somebody else one first." : null, "aria-label": isMe ? "Stop being an owner" : `Remove ${one.name} as an owner`,
             onclick: (e) => confirm(isMe ? "Stop being an owner of this server? Only another owner can make you one again." : `Remove ${one.name} as an owner of this server? They stay in their forges.`) && attempt(() => move("remove_owner"), e.target) }, isMe ? "Stop being an owner" : "Remove as owner")
@@ -69,7 +71,7 @@ export function owners({ h, attempt, state, me, render, getSys, linkTo, linkFiel
       const all = everyone();
       const isLast = all.filter((one) => one.isOwner).length < 2;
       return h("section", { "data-settings": "people", "data-keep": "people" }, h("h2", null, "People on this server"), h("div", { class: "manage-body" }, h("section", { class: "wide" },
-        h("p", { class: "quiet" }, "Owners run this server together: each can make forges, say how people sign in, and make or remove other owners. If somebody has lost every device, make them a sign-in link."),
+        h("p", { class: "quiet" }, "Owners run this server together: each can make forges, say how people sign in, and make or remove other owners. If somebody has lost every device, make them a sign-in link. If a device of theirs was stolen, sign them out everywhere."),
         h("ul", null, all.map((one) => row(one, isLast))))));
     },
   };

@@ -38,7 +38,19 @@ export class Session {
 
   /** Asked once, however many wait for it. */
   #refresh() {
-    return this.#asking ??= post("/auth/session").then((said) => this.#took(said)).finally(() => { this.#asking = null; });
+    return this.#asking ??= post("/auth/session").then((said) => (this.subject && said.subject !== this.subject ? this.#over() : this.#took(said))).finally(() => { this.#asking = null; });
+  }
+
+  /** This browser is not who it was: they signed out everywhere, or in another tab. Nothing that is open here is for whoever it is now. */
+  #over() {
+    this.away();
+    return new Promise(() => {}); // The page is going, and nobody is to act on an answer.
+  }
+
+  /** Open the page again as somebody that nothing is remembered of. */
+  away() {
+    localStorage.removeItem("quicksilver.was");
+    location.reload();
   }
 
   #took(said) {
@@ -90,8 +102,10 @@ export class Session {
     return post("/auth/key", { key, tenant: forge, apps: [app], agent, agent_kind: "worker", moves, ...(code ? { as_code: true } : {}) });
   }
 
+  /** Sign this browser out. */
   async leave() {
     await post("/auth/leave");
+    this.away();
   }
 
   async identity() {

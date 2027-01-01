@@ -16,6 +16,16 @@ that is signed in stays so until "Sign out" there, or until it has not been back
 A login or a passkey is tied to a person only by that person adding it while they are signed in (or by
 `--owner` below). Quicksilver never takes two for one person because a name or an address is the same.
 
+## Signing out everywhere
+
+"Sign out" is for one browser. **Settings → How you sign in → Sign out everywhere** ends every session of yours, in each browser and app and in
+the one you press it in, for when a device is lost or somebody else may be signed in as you. An owner does the same for anybody under
+**Settings → People on this server**. It takes a second or two, and nobody else is signed out.
+
+Whoever signs in again is in, so look at two things as well: a way to sign in that you do not know, which you remove, and the keys of agents and machines
+under Settings. Those are grants of their own and go on until you take them back. A link for another device that was made just before still signs one
+browser in until its ten minutes are over, and one from an owner for a day.
+
 ## Owning a server
 
 The link that a new server prints (`#claim=`) makes whoever opens it its owner, once. Somebody who is signed in and has a forge becomes the
@@ -120,6 +130,13 @@ another. Tailscale's app for macOS from the App Store has none, so use `tailscal
 | `quicksilver sign-in tailscale off` | trusts no proxy and asks Tailscale nothing. The logins that people added are kept |
 
 ## How it is made
+
+A session is signed and the server keeps no list of them. It says the *epoch* it was made in, and so do the short tokens made from it. `Person` in
+Quicksilver's own automaton has each person's epoch, 0 for who has no record, and signing out everywhere adds one. The gateway
+(`--session-epoch`) keeps the epochs in memory and follows their changes as it does any record's, so a request costs a look into a map, every gateway of a server hears
+at once, and one that was just started answers nobody with a session before it has read them. A short token that is brought straight to the connector's
+address, and not to the gateway, is good until its own end, five minutes at most.
+
 
 The gateway finds out who is there and asks nobody else to believe it. A `WayIn` record of Quicksilver's own automaton ties one outside
 identity (`provider`, `subject`) to one person, and only the gateway moves it. `Install` says what is on (`passkeys`,

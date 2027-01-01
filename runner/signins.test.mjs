@@ -129,7 +129,7 @@ test("a renewal that the vault does not take is not lost, and a node that is awa
     within: () => async (url, { body, ...rest }) => { if (!answers) throw new Error("the node is away"); return fetch(url, { ...rest, body: body.replace(/\{\{(\w+)\}\}/g, (_, name) => vault.get(name)) }); },
     put: async (handle, secret) => { if (!takes) throw new Error("the vault takes nothing"); vault.set(handle, secret); },
   };
-  const { ready } = followSignIns({ quicksilver: async () => ({}), keys, openai: { endpoints: openai.endpoints, baseUrl: openai.url }, signal: new AbortController().signal, log: () => {} });
+  const { ready } = followSignIns({ quicksilver: async () => ({}), keys, openai: { endpoints: openai.endpoints, baseUrl: openai.url }, again: 5, signal: new AbortController().signal, log: () => {} });
   const row = { id: "c9", fields: { forge: "home", account: JSON.stringify({ clientId: "oaiapp_1", email: "p@example.com", expiresAt: 0, scopes: [] }) } };
   try {
     await assert.rejects(ready(row, {}), (error) => !/ended/.test(error.message));

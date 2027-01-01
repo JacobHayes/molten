@@ -37,8 +37,9 @@ const accountOf = ({ clientId, hostId, subject, email, expiresAt, scopes }) => (
 /**
  * `quicksilver(method, path, body)` asks the node as the runner. `openai` may name a stand-in: `{ endpoints, baseUrl
  * }`, and `port` is where the browser is sent back to on its own machine, if that one is free.
+ * What the vault does not take is tried again after `again` milliseconds, then after four times as long, three times.
  */
-export function followSignIns({ quicksilver, keys, openai = {}, port = 1455, signal, log }) {
+export function followSignIns({ quicksilver, keys, openai = {}, port = 1455, again = 200, signal, log }) {
   const { endpoints = chatgpt.ENDPOINTS, baseUrl } = openai;
   // This installation's id at OpenAI, which stays as long as the node's key does.
   const hostId = async () => {
@@ -165,14 +166,14 @@ export function followSignIns({ quicksilver, keys, openai = {}, port = 1455, sig
    */
   async function keep(id, credentials) {
     unkept.set(id, credentials);
-    for (let wait = 200; ; wait *= 4) {
+    for (let wait = again; ; wait *= 4) {
       try {
         if (unkept.has(id)) await put(id, credentials);
         unkept.delete(id);
         return await move(id, "keep", { account: JSON.stringify(accountOf(credentials)) });
       } catch (error) {
         if (error.removed) unkept.delete(id);
-        if (error.removed || wait > 4000) {
+        if (error.removed || wait > again * 20) {
           log(`connection ${id}: its renewed sign-in was not kept: ${error.message}`);
           // The record only says how long it lasts. One that is behind has it renewed once more after a restart.
           if (error.removed || unkept.has(id)) throw new Error(`what its sign-in was renewed with was not kept: ${error.message}`);

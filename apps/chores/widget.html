@@ -5,14 +5,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>Chores to do</title>
+<meta name="quicksilver-widget" content="medium small large">
 <link rel="stylesheet" href="/apps/quicksilver/ui/page.css">
 <style>
   body { background: transparent; padding: var(--space-2) var(--space-3) var(--space-3); }
-  .rows { margin-top: var(--space-1); }
   .rows > li { padding: var(--space-1) 0; }
   .rows > li[data-pending] { opacity: 0.5; }
   li .title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   li small { flex: none; color: var(--color-muted); font-size: var(--type-label-size); }
+  [data-size="small"] li small { display: none; }
   li small[data-late] { color: var(--color-error); }
   li[data-mine] .title { font-weight: 600; }
   .tick { width: 22px; height: 22px; min-height: 0; padding: 0; flex: none; }
@@ -20,9 +21,10 @@
 </style>
 </head>
 <body>
-<p><span class="stat" id="count">–</span> <span class="quiet" id="unit"></span></p>
-<ul class="rows" id="open"></ul>
-<p class="quiet" id="more" hidden></p>
+<div class="glance">
+  <p><span class="stat" id="count">–</span> <span class="quiet" id="unit"></span></p>
+  <div><ul class="rows" id="open" data-fit></ul></div>
+</div>
 <script src="/apps/quicksilver/ui/bridge.js"></script>
 <script>
 (async () => {
@@ -46,7 +48,8 @@
     const open = rows.filter((r) => r.fields.status === "Open").sort((a, b) => (a.fields.due ?? Infinity) - (b.fields.due ?? Infinity) || a.fields.created - b.fields.created);
     $("count").textContent = open.length;
     $("unit").textContent = open.length === 1 ? "chore to do" : "chores to do";
-    $("open").replaceChildren(...open.slice(0, 3).map((row) => {
+    $("open").dataset.fit = open.length;
+    $("open").replaceChildren(...open.slice(0, 20).map((row) => {
       const li = document.createElement("li");
       li.dataset.chore = row.fields.title;
       if (row.pending) li.dataset.pending = "";
@@ -66,8 +69,6 @@
       }
       return li;
     }));
-    $("more").hidden = open.length <= 3;
-    $("more").textContent = `and ${open.length - 3} more`;
   };
   quicksilver.watch("Chore", (now) => { rows = now; draw(); });
   // "Tomorrow" becomes "Today" without anything being changed.

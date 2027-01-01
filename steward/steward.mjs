@@ -10,6 +10,9 @@
 // It also says which apps have something for people who are not signed in, by their own rules (`Forge.for_public`).
 // Whether any of those is open to them is the forge's to say, and the server's (docs/public-apps.md).
 //
+// And it says which sizes each app's widgets are made for (`Forge.widgets`), as their pages say it: the home screen is
+// laid out from that before any widget is there.
+//
 // And it keeps the catalog: the apps that a forge can have a copy of its own of. A template is a folder of the
 // folder the steward is given, with an `app.json`:
 //
@@ -66,6 +69,14 @@ const SENDS_TO = /@temper\.import\([^)]*?automaton:\s*"([A-Za-z0-9_-]+)"/g;
 const HTML = "text/html; charset=utf-8";
 /** Whether two pages are the same page, or both are not there. The app's own page ("") has a body and no more. */
 const same = (name, a, b) => (!a && !b) || (!!a && !!b && a.body === b.body && (name === "" || (a.title === b.title && a.kind === b.kind)));
+
+const SIZES = ["small", "medium", "large"];
+/** The sizes that the widgets among these pages say they are made for (`<meta name="quicksilver-widget">`), by page. */
+function widgetsOf(pages) {
+  const said = (body) => /\bcontent\s*=\s*["']([^"']*)/i.exec(/<meta\b[^>]*\bname\s*=\s*["']?quicksilver-widget\b[^>]*>/i.exec(body)?.[0] ?? "")?.[1] ?? "";
+  return Object.fromEntries(pages.filter((p) => p.kind === "widget").sort((a, b) => (a.name < b.name ? -1 : 1))
+    .map((p) => [p.name, [...new Set(said(p.body).toLowerCase().split(/[\s,]+/))].filter((size) => SIZES.includes(size))]).filter(([, sizes]) => sizes.length > 0));
+}
 
 /** What an app is made of, in short: a hash of its source, under "/", and one of each page by name. */
 function madeOf(source, pages) {
@@ -162,6 +173,8 @@ export async function startSteward({ node, token, templates: folder, kernel = ""
 
   let running = null; // the names of what the node runs in each tenant, as it last said
   let asking = new Set(); // `<forge>/<app>` of each whose rules let `anonymous` do something
+  let paged = new Map(); // `<forge>/<app>` -> its named pages and their versions, as the node last said
+  const sized = new Map(); // the same, as they were when the sizes of its widgets were last read
 
   /** What the node said it runs, as the names in each tenant. */
   function names({ automatons }) {
@@ -182,6 +195,7 @@ export async function startSteward({ node, token, templates: folder, kernel = ""
         after = said.at;
         running = names(said);
         asking = new Set(said.automatons.filter((a) => a.for_anonymous).map((a) => `${a.tenant}/${a.name}`));
+        paged = new Map(said.automatons.map((a) => [`${a.tenant}/${a.name}`, JSON.stringify(a.pages ?? [])]));
         if (news) tidy();
         else if (Date.now() - asked < 1000) await sleep(1000);
         wait = 500;
@@ -224,7 +238,7 @@ export async function startSteward({ node, token, templates: folder, kernel = ""
     let whole = true;
     for (const app of here) {
       if (apps.includes(app) || away.includes(app) || installing.has(`${forge}/${app}`)) continue;
-      const said = (await letIn(forge, app, true)) && (await call("POST", `${one("Forge", forge)}/App.arrived`, { app }));
+      const said = (await letIn(forge, app, true)) && (await widgets(forge, app)) && (await call("POST", `${one("Forge", forge)}/App.arrived`, { app }));
       if (said?.ok) log(`${app} was built in ${forge}`);
       else whole = false;
     }
@@ -234,11 +248,31 @@ export async function startSteward({ node, token, templates: folder, kernel = ""
     for (const app of missing) {
       if (now.has(app)) continue;
       held.delete(`${forge}/${app}`);
+      sized.delete(`${forge}/${app}`);
       const said = await call("POST", `${one("Forge", forge)}/App.gone`, { app });
       if (said.ok) log(`${app} of ${forge} was deleted at the node, and left the forge`);
       else whole = false;
     }
+    for (const app of [...apps, ...away]) if (here.has(app)) whole = (await widgets(forge, app)) && whole;
     return (await people(forge)) && (await forPublic(forge, here)) && whole;
+  }
+
+  /** Say which sizes an app's widgets are made for. Whether the forge knows it now. */
+  async function widgets(forge, app) {
+    const key = `${forge}/${app}`, now = paged.get(key);
+    if (sized.get(key) === now) return true;
+    const sizes = widgetsOf([...(await pagesOf(forge, app, "widget")).values()]);
+    if (!(await sayWidgets(forge, app, sizes))) return false;
+    sized.set(key, now);
+    return true;
+  }
+  async function sayWidgets(forge, app, sizes) {
+    const known = forges.get(forge)?.widgets?.[app] ?? {};
+    const same = (a, b) => Object.keys(a).length === Object.keys(b).length && Object.keys(a).every((page) => String(a[page]) === String(b[page]));
+    if (same(known, sizes)) return true;
+    const said = await call("POST", `${one("Forge", forge)}/App.widgets_of`, { app, widgets: sizes });
+    if (!said.ok) log(`the widgets of ${app} of ${forge} were not noted: ${said.why}`);
+    return said.ok;
   }
 
   /** Say which apps of a forge have something for people who are not signed in. Whether the forge knows it now. */
@@ -335,12 +369,13 @@ export async function startSteward({ node, token, templates: folder, kernel = ""
   // ---- Pages
 
   /** The pages an app has on the node, by name, with the app's own page under "". */
-  async function pagesOf(forge, app) {
+  async function pagesOf(forge, app, kind = null) {
     const at = atNode(forge, app);
     const said = (await must(`the pages of ${app} were not read`, "GET", `${at}/surfaces`)).body;
     const pages = new Map();
-    if (said.surface_version > 0) pages.set("", { name: "", title: "", kind: "page", body: (await must(`the page of ${app} was not read`, "GET", `${at}/surface`)).text });
+    if (said.surface_version > 0 && kind !== "widget") pages.set("", { name: "", title: "", kind: "page", body: (await must(`the page of ${app} was not read`, "GET", `${at}/surface`)).text });
     for (const page of said.pages) {
+      if (kind && page.kind !== kind) continue;
       pages.set(page.name, { name: page.name, title: page.title, kind: page.kind, body: (await must(`the page ${page.name} of ${app} was not read`, "GET", `${at}/surfaces/${page.name}`)).text });
     }
     return pages;
@@ -460,6 +495,7 @@ export async function startSteward({ node, token, templates: folder, kernel = ""
         await setPages(forge, name, t.pages, await pagesOf(forge, name));
       }
       if (!(await letIn(forge, name, true))) throw new Error("the app did not take the forge's people");
+      await sayWidgets(forge, name, widgetsOf(t.pages)); // with the app, and not a moment after it
     } catch (error) {
       if (stopping.signal.aborted) return false;
       log(`${forge} did not get ${name}: ${error.message}`);

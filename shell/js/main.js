@@ -10,7 +10,8 @@ import { SYSTEM, SYSTEM_TENANT } from "../../system/address.mjs";
 import { lettingIn } from "./allow.js";
 import { BRIDGE, early, MARK } from "./built.js";
 import { feedback } from "./feedback.js";
-import { mountFrame, setLook } from "./frames.js";
+import { mountFrame, setLook, tellSizes } from "./frames.js";
+import { sizeInside, sizesFor } from "./sizes.js";
 import { connectionFor, Host } from "./host.js";
 import { icon } from "./icons.js";
 import { models } from "./models.js";
@@ -765,7 +766,8 @@ function frameContext(forge, app, kind, page) {
       const whole = known?.main ? { kind: "page" } : null;
       const found = !known || known.coming ? null : page ? known.pages.find((p) => p.name === page) : main || asked === "index" ? whole : known.pages.find((p) => p.kind === "widget") ?? whole;
       if (!found) throw { status: 404, code: "no_such_page", why: "this forge has no such page" };
-      return { ctx: frameContext(forge, to, "embed", found.name), page: found.name, kind: found.kind, title: found.title || titled(forge, to) };
+      const size = found.kind === "widget" ? sizeInside(forgeOf(forge.id) ?? forge, to, found.name) : null;
+      return { ctx: frameContext(forge, to, "embed", found.name), page: found.name, kind: found.kind, title: found.title || titled(forge, to), size };
     },
     hello: async () => {
       const now = place.who();
@@ -794,6 +796,7 @@ function syncFrames(scope, wanted) {
       el.dataset.kept = key;
       mounted.set(key, { el, unmount: w.mount(el) });
     }
+    w.draw?.(mounted.get(key).el);
     return h("div", { "data-slot": key });
   });
 }
@@ -1199,11 +1202,13 @@ const SLOTS = {
 };
 
 /**
- * The widgets of the home screen. Each has the same room (`--widget-height`), whatever it shows and before it is there, so
+ * The widgets of the home screen. Each has the room that its size says (sizes.js), whatever it shows and before it is there, so
  * nothing on the screen moves as they come or change. What fills the inbox is first if it is one: it is what waits for the person.
  */
 function widgetTiles(forge) {
   const wanted = [];
+  const sizeNow = (app, page) => sizesFor(forgeOf(forge.id) ?? forge, me(), app, page);
+  const resizeWidget = (app, page, size) => attempt(() => sys.move("Forge", forge.id, "size_widget", { app, page, size }));
   const { inbox, ...others } = forge.fields.slots ?? {};
   const elsewhere = new Set(Object.values(others));
   for (const app of forge.fields.apps) {
@@ -1211,11 +1216,25 @@ function widgetTiles(forge) {
     for (const page of shows(forge, app)?.pages.filter((p) => p.kind === "widget" && !elsewhere.has(`${app}/${p.name}`)) ?? []) {
       wanted[inbox === `${app}/${page.name}` ? "unshift" : "push"]({
         key: `${app}|${page.name}|${page.version}|${forge.fields.members[me()]}`,
-        make: () => h("article", { class: "tile card", "data-widget": `${app}/${page.name}` },
-          h("header", null, h("h3", null, page.title || worded(page.name)), h("a", { href: at(forge, `/${app}`) }, titled(forge, app), " →"))),
+        isResizable: sizeNow(app, page.name).offered.length > 1,
+        make: () => h("article", { class: "tile card", "data-widget": `${app}/${page.name}` }, h("header")),
         mount: (el) => mountFrame(el, host, frameContext(forge, app, "widget", page.name), {
-          page: page.name, title: page.title || page.name,
+          page: page.name, title: page.title || page.name, size: () => sizeNow(app, page.name).size,
         }),
+        // The frame stays as it is, and the tile around it is as the size and the screen are now.
+        draw: (el) => {
+          const { offered, size } = sizeNow(app, page.name);
+          el.dataset.size = size;
+          const title = page.title || worded(page.name);
+          el.querySelector("header").replaceChildren(...[
+            h("h3", null, h("a", { href: at(forge, `/${app}`) }, title)),
+            state.shown.sizes && offered.length > 1
+              ? h("span", { class: "segments", role: "group", "aria-label": `Size of ${title}` }, offered.map((one) => h("button", {
+                type: "button", "aria-pressed": String(one === size), "aria-label": worded(one), "data-size-pick": one, onclick: () => resizeWidget(app, page.name, one),
+              }, one[0].toUpperCase())))
+              : h("span", { class: "from" }, titled(forge, app)),
+          ]);
+        },
       });
     }
   }
@@ -1353,11 +1372,16 @@ function homeScreen(forge) {
       mount: (el) => mountFrame(el, host, frameContext(forge, filled.app, "home", filled.page), { page: filled.page, title: forge.fields.title }),
     }]);
   } else {
-    const widgets = syncFrames(`home:${forge.id}`, widgetTiles(forge));
+    const tiles = widgetTiles(forge);
+    const isResizable = tiles.some((tile) => tile.isResizable);
+    const widgets = syncFrames(`home:${forge.id}`, tiles);
+    tellSizes();
     const apps = appTiles(forge);
     body = [
       h("section", null, h("h2", null, "People"), h("div", { class: "people", "data-people": true }, people(forge))),
-      widgets.length > 0 && h("section", null, h("h2", null, "At a glance"), h("div", { class: "grid", "data-widgets": true }, widgets)),
+      widgets.length > 0 && h("section", null,
+        h("div", { class: "section-head" }, h("h2", null, "At a glance"), isResizable && h("button", { type: "button", class: "plain", "data-sizes": true, "aria-pressed": String(!!state.shown.sizes), onclick: () => { state.shown.sizes = !state.shown.sizes; render(); } }, state.shown.sizes ? "Done" : "Sizes")),
+        h("div", { class: "grid widgets", "data-widgets": true }, widgets)),
       h("section", null,
         h("div", { class: "section-head" }, h("h2", null, "Apps"), moreApps(forge)),
         apps.length > 0 ? h("div", { class: "grid apps" }, apps)

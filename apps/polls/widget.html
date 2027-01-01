@@ -5,10 +5,18 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>Latest poll</title>
+<meta name="quicksilver-widget" content="medium large">
 <link rel="stylesheet" href="/apps/quicksilver/ui/page.css">
 <style>
   body { background: transparent; padding: var(--space-2) var(--space-3) var(--space-3); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
   #question { font-weight: 600; overflow-wrap: anywhere; }
+  /* Wider than tall, the answers are beside the question. */
+  [data-size="medium"] body:has(.option) { grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); grid-template-rows: auto 1fr; column-gap: var(--space-4); }
+  [data-size="medium"] .answers { grid-area: 1 / 2 / span 2; }
+  [data-size="medium"] #question { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
+  [data-size="medium"] #foot { font-size: var(--type-label-size); }
+  .asked { display: grid; align-content: start; gap: var(--space-1); }
+  body:not(:has(.option)) .asked { display: none; }
   .options { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1); }
   .option .what { min-width: 0; overflow-wrap: anywhere; }
   .options:empty { display: none; }
@@ -25,9 +33,11 @@
 </style>
 </head>
 <body>
-<p id="nudge" hidden><span class="badge warn">Your pick is wanted</span></p>
-<p id="question" hidden></p>
-<ul class="options" id="options"></ul>
+<div class="asked">
+  <p id="nudge" hidden><span class="badge warn">Your pick is wanted</span></p>
+  <p id="question" hidden></p>
+</div>
+<div class="answers"><ul class="options" id="options" data-fit></ul></div>
 <p class="quiet" id="foot"></p>
 <script src="/apps/quicksilver/ui/bridge.js"></script>
 <script>

@@ -85,8 +85,26 @@ details.manage > summary { font: 500 var(--type-label-size) / 1.4 var(--font-lab
   border-radius: calc(var(--radius-sm) - var(--border-width)) calc(var(--radius-sm) - var(--border-width)) 0 0;
 }
 .tile > header :is(h3, .label) { color: var(--color-head-text); font-weight: 600; }
-.tile > header a { font-size: var(--type-label-size); color: var(--color-head-text); white-space: nowrap; }
-.grid > .tile[data-widget] { grid-template-rows: auto var(--widget-height); }
+.tile > header h3 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tile > header h3 a { color: inherit; font-size: inherit; text-decoration: none; }
+.tile > header h3 a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.tile > header .from { flex: none; font-size: var(--type-label-size); color: var(--color-head-text); white-space: nowrap; }
+/* The widgets lie on a grid of cells: two across on a phone, four on a tablet and six on a desktop. A small one has one cell, a
+   medium one two beside each other and a large one two by two, so what each has is known before it is there. */
+.grid.widgets { --row: 192px; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: var(--row); grid-auto-flow: dense; }
+@media (min-width: 640px) { .grid.widgets { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (min-width: 1000px) { .grid.widgets { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+.widgets > .tile { grid-template-rows: 36px minmax(0, 1fr); overflow: hidden; }
+.widgets > .tile > header { align-items: center; padding-block: 0; }
+.widgets > .tile:not([data-size="small"]) { grid-column: span 2; }
+.widgets > .tile[data-size="large"] { grid-row: span 2; }
+.widgets > .tile[data-size="small"] .from { display: none; }
+/* While sizes are picked, a tile has the choices in its header. They are as tall as that, and it stays as it is. */
+.tile > header .segments { flex: none; width: auto; align-self: stretch; border-width: 0 0 0 var(--border-width); border-radius: 0; margin-right: calc(-1 * var(--space-3)); }
+.tile > header .segments > button { flex: none; min-height: 0; min-width: 44px; padding: 0; font-size: var(--type-label-size); }
+.widgets > .tile[data-size="small"] > header .segments { flex: 1; margin-left: calc(-1 * var(--space-3)); border-left: 0; }
+.widgets > .tile[data-size="small"] > header .segments > button { flex: 1; }
+.widgets > .tile[data-size="small"] > header:has(.segments) h3 { display: none; }
 .tile iframe { width: 100%; border: 0; display: block; height: 100%; background: transparent; border-radius: 0 0 var(--radius-sm) var(--radius-sm); }
 .app { padding: var(--space-3) var(--space-4) var(--space-4); gap: var(--space-3); }
 .app h3 { font: 600 var(--type-base-size) / 1.3 var(--font-heading); text-transform: none; letter-spacing: 0; color: var(--color-text); overflow-wrap: anywhere; }
@@ -228,8 +246,8 @@ main.home > section.first > header > h2 { margin: 0; flex: 1; color: var(--color
 
 /* A part of the home screen with something to do beside what it is called. */
 .section-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); margin-bottom: var(--space-2); }
-.section-head a { font-size: var(--type-label-size); color: var(--color-muted); white-space: nowrap; }
-.section-head a:hover { color: var(--color-text); }
+.section-head :is(a, [data-sizes]) { font-size: var(--type-label-size); color: var(--color-muted); white-space: nowrap; }
+.section-head :is(a, [data-sizes]):hover { color: var(--color-text); }
 .more-apps { font-size: var(--type-label-size); color: var(--color-muted); white-space: nowrap; }
 /* Two ways in one sentence: the button is a link among words, with room around it for a finger. */
 .more-apps :is(a, button) { display: inline-block; padding: var(--space-2) var(--space-1); margin: calc(-1 * var(--space-2)) 0; min-height: 0; height: auto; border: 0; background: none; font: inherit; letter-spacing: inherit; text-transform: none; color: var(--color-muted); text-decoration: underline; text-underline-offset: 3px; }

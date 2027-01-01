@@ -112,7 +112,7 @@ try {
     const come = Promise.withResolvers();
     await phone.route("**/apps/chores/**/pages/*", async (route) => {
       await come.promise;
-      return route.fulfill({ contentType: "text/html", body: '<!doctype html><script src="/apps/quicksilver/ui/bridge.js"></script><script>quicksilver.resize(600);</script><p style="height:600px">Tall</p>' });
+      return route.fulfill({ contentType: "text/html", body: `<!doctype html><html><script src="/apps/quicksilver/ui/bridge.js"></script><script>quicksilver.resize(600);</script><ul data-fit>${"<li>Tall</li>".repeat(30)}</ul></html>` });
     });
     await phone.goto(stack.url.gateway + "/apps/quicksilver/ui/");
     // The last app, at the foot of the screen, where the chat bar comes as well.
@@ -126,12 +126,35 @@ try {
     }, scroll);
     const before = await middle(true);
     come.resolve();
-    await phone.frameLocator('[data-widget="chores/glance"] iframe').getByText("Tall").waitFor();
+    await phone.frameLocator('[data-widget="chores/glance"] iframe').getByText("Tall").first().waitFor();
     await phone.locator("[data-slot-chat][data-sized]").waitFor();
     const last = await phone.locator("[data-app]").last().getAttribute("data-app");
     const after = await middle(false);
     // A font that is still on its way may change a line by a little.
     assert.ok(Math.abs(after.y - before.y) < 8, `it moved from ${before.y} to ${after.y}`);
+    // No widget scrolls: what has no room is counted, in each size that the person picks and whichever way the phone is held.
+    const inWidget = await frameOf(phone, '[data-widget="chores/glance"] iframe');
+    const seen = () => inWidget.evaluate(() => ({ size: quicksilver.size, rows: document.querySelectorAll("li:not([data-unfit])").length, more: parseInt(document.querySelector(".fit-more").textContent, 10), fits: document.documentElement.scrollHeight <= innerHeight }));
+    const pick = async (size) => {
+      await phone.locator(`[data-widget="chores/glance"] [data-size-pick="${size}"]`).tap();
+      await until(`the widget being told that it is ${size}`, async () => (await seen()).size === size);
+      const now = await seen();
+      assert.ok(now.fits && now.rows > 0 && now.rows + now.more === 30, `${size}: ${JSON.stringify(now)}`);
+      return now.rows;
+    };
+    await phone.locator("[data-sizes]").tap();
+    const [large, small] = [await pick("large"), await pick("small")];
+    assert.ok(large > small, "a larger one shows more");
+    await phone.locator("[data-sizes]").tap();
+    for (const viewport of [{ width: 852, height: 393 }, { width: 393, height: 852 }]) {
+      await phone.setViewportSize(viewport);
+      assert.ok(await phone.evaluate(() => {
+        const tiles = [...document.querySelectorAll("[data-widget]")].map((tile) => tile.getBoundingClientRect());
+        return tiles.every((a, i) => a.left >= 0 && a.right <= innerWidth && tiles.every((b, j) => i === j || a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top));
+      }), `no widget lies over another or off the screen at ${viewport.width}`);
+      await until("the widget filling the room it has now", async () => (await seen()).fits);
+    }
+    Object.assign(before, await middle(true));
     await phone.touchscreen.tap(before.x, before.y);
     await until("the tap opening the app", () => phone.url().endsWith(`/${last}`));
     await phone.context().close();

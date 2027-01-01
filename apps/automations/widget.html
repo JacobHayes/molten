@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>Coming up</title>
+<meta name="quicksilver-widget" content="small medium large">
 <link rel="stylesheet" href="/apps/quicksilver/ui/page.css">
 <style>
   body { background: transparent; padding: var(--space-2) var(--space-3) var(--space-3); }
@@ -15,6 +16,7 @@
   .rows > li > button { display: flex; align-items: baseline; gap: var(--space-2); flex: 1; min-width: 0; padding: 0; min-height: 0; border: 0; background: none; text-align: left; font-weight: 400; text-decoration: none; justify-content: flex-start; }
   .rows > li > button > .grow { flex: 1; min-width: 0; }
   .rows > li > button:hover .grow { text-decoration: underline; }
+  [data-size="small"] .rows small { display: none; }
   #look { padding: 0; min-height: 0; text-align: left; white-space: normal; color: var(--color-warning); }
   #look[data-tone="bad"] { color: var(--color-error); }
   #look::before { content: "◆ "; font-size: 0.7em; vertical-align: 0.15em; }
@@ -25,9 +27,9 @@
 </head>
 <body>
 <button class="plain" id="look" hidden></button>
-<ul class="rows" id="next"></ul>
+<ul class="rows" id="next" data-fit></ul>
 <p class="quiet" id="none" hidden>Nothing is coming up.</p>
-<p><button class="plain" id="all">All automations</button></p>
+<p><button class="plain" id="all">Set one up</button></p>
 <script src="/apps/quicksilver/ui/bridge.js"></script>
 <script>
 (async () => {
@@ -66,7 +68,7 @@
     $("look").onclick = () => go(look.length === 1 ? look[0].id : null);
     // One whose owner only looks on now, or left, is refused when it comes due: it is not coming up.
     const coming = live.filter((r) => r.fields.status === "Active" && !r.fields.unplanned && takesPart(r.fields.owner)).sort((a, b) => a.fields.next - b.fields.next);
-    $("next").replaceChildren(...coming.slice(0, 3).map((row) => {
+    $("next").replaceChildren(...coming.slice(0, 10).map((row) => {
       const f = row.fields, li = document.createElement("li");
       li.dataset.automation = f.title;
       const b = Object.assign(document.createElement("button"), { type: "button", className: "plain" });
@@ -81,8 +83,8 @@
     }));
     $("none").hidden = coming.length > 0;
     $("none").textContent = live.length ? "Nothing is coming up." : "Nothing runs by itself here yet.";
-    $("all").parentNode.hidden = coming.length <= 3 && live.length > 0;
-    $("all").textContent = live.length ? `and ${coming.length - 3} more` : "Set one up";
+    $("next").dataset.fit = coming.length;
+    $("all").parentNode.hidden = live.length > 0;
   }
 
   quicksilver.watch("Automation", (now) => { rows = now; draw(); });

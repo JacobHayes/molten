@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>Recent files</title>
+<meta name="quicksilver-widget" content="small medium large">
 <link rel="stylesheet" href="/apps/quicksilver/ui/page.css">
 <style>
   body { background: transparent; padding: var(--space-1) var(--space-3) var(--space-3); }
@@ -14,11 +15,12 @@
   .kind { flex: none; width: 38px; height: 26px; display: grid; place-items: center; border: var(--border-width) solid var(--color-border); background: var(--color-sunken); color: var(--color-muted); font: 500 10px / 1 var(--font-label); letter-spacing: 0.04em; text-transform: uppercase; }
   .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   small { color: var(--color-muted); white-space: nowrap; }
+  [data-size="small"] small { display: none; }
   #none { padding: var(--space-2) 0; }
 </style>
 </head>
 <body>
-<ul class="rows" id="recent" aria-label="Recent files"></ul>
+<ul class="rows" id="recent" data-fit aria-label="Recent files"></ul>
 <p class="quiet" id="none" hidden>No files yet.</p>
 <script src="/apps/quicksilver/ui/bridge.js"></script>
 <script>
@@ -36,8 +38,9 @@
   quicksilver.watch("File", (rows) => {
     // A note that was written in since is as new as that: anything else is as new as when it was added.
     const fresh = (f) => (!f.bytes ? Math.max(f.created, f.updated ?? 0) : f.created);
-    const recent = rows.filter((r) => r.fields.status === "Kept").sort((a, b) => fresh(b.fields) - fresh(a.fields)).slice(0, 5);
-    $("recent").replaceChildren(...recent.map((row) => {
+    const kept = rows.filter((r) => r.fields.status === "Kept").sort((a, b) => fresh(b.fields) - fresh(a.fields));
+    $("recent").dataset.fit = kept.length;
+    $("recent").replaceChildren(...kept.slice(0, 12).map((row) => {
       const kind = Object.assign(document.createElement("span"), { className: "kind", textContent: ending(row.fields.name).slice(0, 4) || "file" });
       // A picture shows as the small one that is kept with it.
       if (/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(row.fields.small ?? "")) { kind.style.cssText = `background: center / cover url("${row.fields.small}"); color: transparent;`; }
@@ -52,7 +55,7 @@
       li.append(button);
       return li;
     }));
-    $("none").hidden = recent.length > 0;
+    $("none").hidden = kept.length > 0;
   });
 })();
 </script>

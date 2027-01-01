@@ -502,7 +502,7 @@ try {
         await page.goto(home);
         await widget(page, "polls", "open").getByText("Which days suit?").waitFor();
         await widget(page, "tasks", "mine").locator("#count").filter({ hasText: /\d/ }).waitFor();
-        await widget(page, "notes", "recent").locator('[data-note="Trip plan"]').waitFor();
+        await widget(page, "notes", "recent").locator("[data-note]").first().waitFor();
         for (const [template, name] of [["tasks", "mine"], ["notes", "recent"], ["polls", "open"]]) {
           assert.ok(await widget(page, template, name).locator("html").evaluate((html) => html.scrollWidth <= html.clientWidth), `the ${template} widget fits its frame on a ${size}`);
         }

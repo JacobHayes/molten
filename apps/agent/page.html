@@ -185,7 +185,7 @@
   .live-head .name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .live-head .quiet { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: var(--type-label-size); }
   .live-head button { min-height: 28px; flex: none; }
-  .room { height: var(--widget-height); }
+  .room { height: var(--room, 156px); }
   /* An app's own page is given room to be used in, and more when asked. */
   .live[data-live="page"] .room { height: min(440px, 62vh); }
   .live[data-live="page"][data-tall] .room { height: min(860px, 88vh); }
@@ -605,7 +605,7 @@ const Rich = (() => {
       if (stop || !near || !holder.isConnected) return;
       // A shell that does not know `main` yet shows the app's widget where it has one, as it always did.
       stop = quicksilver.embed(named === undefined && whole ? { app, main: true } : { app, page: named }, room, {
-        onOpen: ({ kind }) => { holder.dataset.live = kind === "page" ? "page" : "widget"; },
+        onOpen: ({ kind, height }) => { holder.dataset.live = kind === "page" ? "page" : "widget"; if (height) room.style.setProperty("--room", `${height}px`); },
         // A page is given its room here, whatever it asks for, and scrolls in it.
         onHeight: () => {},
         onGone: ({ code }) => {

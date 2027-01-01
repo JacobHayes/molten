@@ -15,6 +15,7 @@
 // bridge puts on the page, and the bytes of its fonts, Quicksilver's or the theme's own, which a frame may not fetch
 // from here itself.
 import { BRIDGE, CHAT_BOX, CUT, early } from "./built.js";
+import { heightInside } from "./sizes.js";
 import { bundledFont } from "./theme.js";
 
 const frames = new Set(); // { iframe, transport, pass, entered }
@@ -45,7 +46,14 @@ function dress(frame) {
 // phone's keyboard lies over it unannounced. A page has it as `--visible-height`.
 const seen = globalThis.visualViewport;
 const visibleHeight = () => Math.round(seen ? seen.height * seen.scale : globalThis.innerHeight ?? 0);
-const measure = (frame) => frame.iframe.contentWindow?.postMessage({ quicksilver: 1, visible: visibleHeight() }, "*");
+const measure = (frame) => {
+  frame.sized = frame.size?.();
+  frame.iframe.contentWindow?.postMessage({ quicksilver: 1, visible: visibleHeight(), size: frame.sized }, "*");
+};
+/** Tell each widget that has another size than it was told. */
+export function tellSizes() {
+  for (const frame of frames) if (frame.entered && frame.size && frame.size() !== frame.sized) measure(frame);
+}
 seen?.addEventListener("resize", () => { for (const frame of frames) if (frame.entered) measure(frame); });
 
 /**
@@ -80,9 +88,11 @@ function whole(html, css) {
 
 /**
  * A page with the theme in it from its first paint, so that it does not start in the default and change. The
- * values were read by `theme.js`, so nothing but names and plain values is written here.
+ * values were read by `theme.js`, so nothing but names and plain values is written here. A widget also has its size, as
+ * `data-size` on its root.
  */
-function dressed(html) {
+function dressed(html, size) {
+  if (size) html = html.replace(/<html\b/i, (tag) => `${tag} data-size="${size}"`);
   if (!look) return html;
   const scheme = look.mode === "system" ? "light dark" : look.mode;
   const css = `:root:root{${Object.entries(look.vars).map(([name, value]) => `${name}:${value}`).join(";")};color-scheme:${scheme};--visible-height:${visibleHeight()}px}`;
@@ -245,7 +255,7 @@ function boxOf(said) {
 
 /**
  * What the page in `iframe` may have shown inside it. `find({ app, page, main })` is the shell's word on what that
- * names: `{ ctx, page, kind, title }`, or it throws. Answers with the calls of the bridge and a way to end it all.
+ * names: `{ ctx, page, kind, title, size }`, or it throws. Answers with the calls of the bridge and a way to end it all.
  */
 function embedsOf(iframe, container, host, find) {
   const open = new Map(); // id -> { box, inner, unmount }
@@ -293,11 +303,12 @@ function embedsOf(iframe, container, host, find) {
       const scrolled = ({ dy }) => { if (Number.isFinite(Number(dy))) tell(id, { scroll: Math.max(-4000, Math.min(Number(dy), 4000)) }); };
       const unmount = mountFrame(inner, host, { ...found.ctx, embed: null, extra: { ...found.ctx.extra, scrolled } }, {
         page: found.page, title: found.title,
-        onResize: found.kind === "widget" ? null : (height) => tell(id, { height }),
+        size: found.size ? () => found.size : null,
+        onResize: found.size ? null : (height) => tell(id, { height }),
         onGone: (why) => { drop(id); tell(id, { gone: why }); },
       });
       open.set(id, { box, inner, unmount });
-      return { page: found.page ?? null, kind: found.kind };
+      return { page: found.page ?? null, kind: found.kind, ...(found.size && { height: heightInside(found.size) }) };
     },
     // Where the room is: `rect` is the room, `clip` the part of the page's viewport it may be seen in (what the
     // page scrolls it under is outside that), and `shown` is false while the room is not on the page's screen.
@@ -327,7 +338,7 @@ function embedsOf(iframe, container, host, find) {
 
 /**
  * Show a page of `ctx.app` in a sandboxed frame inside `container`: its main page, or the named page `page`.
- * Answers with a way to take it away again. A frame that went somewhere else is put up afresh, a few times.
+ * `size` answers the size that a widget has now. Answers with a way to take it away again. A frame that went somewhere else is put up afresh, a few times.
  */
 export function mountFrame(container, host, ctx, options) {
   let afresh = []; // when the page was last put up again
@@ -347,7 +358,7 @@ export function mountFrame(container, host, ctx, options) {
   return () => unmount();
 }
 
-function mountOnce(container, host, ctx, { page, title, onResize, onGone, onLeft, mayVanish = false }) {
+function mountOnce(container, host, ctx, { page, title, size = null, onResize, onGone, onLeft, mayVanish = false }) {
   const iframe = document.createElement("iframe");
   // A link in a page opens in a tab of its own, which is an ordinary one: the page has no hold on it.
   iframe.setAttribute("sandbox", "allow-scripts allow-forms allow-modals allow-popups allow-popups-to-escape-sandbox");
@@ -375,7 +386,7 @@ function mountOnce(container, host, ctx, { page, title, onResize, onGone, onLeft
   const transport = host.serve({ ...ctx, page, follow: { ...ctx.follow, drop }, extra: { ...ctx.extra, ...embeds?.calls, "drop.near": near, "drop.done": () => uncover(), "go-to": () => { dispatchEvent(new CustomEvent("quicksilver-go-to")); }, switch: () => { dispatchEvent(new CustomEvent("quicksilver-switch")); }, resize: ({ height }) => { asked = height; QuicksilverBridge.calmly(sized); } } });
   transport.onEvent((event) => iframe.contentWindow?.postMessage({ quicksilver: 1, event }, "*"));
 
-  const frame = { iframe, transport, pass: QuicksilverBridge.randomId(), entered: false };
+  const frame = { iframe, transport, size, pass: QuicksilverBridge.randomId(), entered: false };
   let gone = false;
   const unmount = () => {
     gone = true;
@@ -401,7 +412,7 @@ function mountOnce(container, host, ctx, { page, title, onResize, onGone, onLeft
 
   Promise.all([host.page(ctx.forge().id, ctx.app, page), pageCss]).then(([html, css]) => {
     if (gone) return;
-    iframe.srcdoc = dressed(whole(html, css));
+    iframe.srcdoc = dressed(whole(html, css), size?.());
     frames.add(frame);
     container.append(iframe);
   }, () => { if (!gone) say("This page could not be opened."); });

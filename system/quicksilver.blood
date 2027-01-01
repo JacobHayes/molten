@@ -22,12 +22,12 @@
 @temper.statement("forbid agent on Install moves [add_owner, remove_owner, set_sign_in, set_public, set_places]")
 @temper.statement("permit role(owner) on Forge moves [found]")
 @temper.statement("permit person on Forge moves [join]")
-@temper.statement("permit person on Forge moves [rename, leave, look] when is_member")
+@temper.statement("permit person on Forge moves [rename, leave, look, size_widget] when is_member")
 @temper.statement("permit person on Forge moves [invite, revoke, set_role, remove, put_away, bring_back, set_theme, keep_theme, drop_theme, retitle, entitle, set_public, open_app, close_app] when is_admin")
 @temper.statement("permit role(runner) on Forge moves [refer, tally, entitle]")
 @temper.statement("permit person on Forge moves [answer] when is_member")
 @temper.statement("permit role(runner) on Forge read [title, members, names, apps, wide, connection, prefers, titles]")
-@temper.statement("permit person on Forge read [status, title, members, names, apps, away, trouble, titles, requests, wide, connection, prefers, slots, wanted, used, theme, themes, looks, public_rule, public_apps, for_public] when is_member")
+@temper.statement("permit person on Forge read [status, title, members, names, apps, away, trouble, titles, requests, wide, connection, prefers, slots, wanted, used, theme, themes, looks, widgets, sizes, public_rule, public_apps, for_public] when is_member")
 @temper.statement("permit person on Forge read [invites] when is_admin")
 @temper.statement("permit person on Forge read [status] when was_member")
 // Whom an owner can let back in, or make an owner too: who there is on this server, and where. Nothing else of a forge.
@@ -36,8 +36,8 @@
 @temper.statement("permit person on Forge moves [trust, use_connection, fill, install] when is_admin")
 @temper.statement("permit person on Forge moves [prefer] when is_member")
 @temper.statement("permit role(steward) on Install read [owners]")
-@temper.statement("permit role(steward) on Forge moves [arrived, gone, installed, renewed, asks_public]")
-@temper.statement("permit role(steward) on Forge read [members, apps, away, made, wanted, slots, for_public]")
+@temper.statement("permit role(steward) on Forge moves [arrived, gone, installed, renewed, asks_public, widgets_of]")
+@temper.statement("permit role(steward) on Forge read [members, apps, away, made, wanted, slots, for_public, widgets]")
 @temper.statement("permit person on AgentKey moves [make, make_wide]")
 @temper.statement("permit person on AgentKey moves [revoke] when is_owner")
 @temper.statement("permit person on AgentKey read * when is_owner")
@@ -310,6 +310,9 @@ pub struct KeptTheme {
     pub by: User,
 }
 
+// How much of the home screen's grid a widget takes: one cell, two beside each other, or two by two.
+pub enum WidgetSize { small, medium, large }
+
 // A key for the whole forge that somebody asked for, and the admin who approved it, if one did.
 pub struct WideKey {
     pub who: User,
@@ -390,6 +393,14 @@ pub struct Forge {
     // that is not waits for an admin.
     @temper.initial([])
     pub for_public: Set<String>,
+    // The sizes that each app's widgets say they are made for, by app and then page, as the steward reads them in the
+    // pages. The first is the one it has until somebody picks another. The shell lays its grid out from this before any
+    // widget is there.
+    @temper.initial(Map())
+    pub widgets: Map<String, Map<String, Vec<WidgetSize>>>,
+    // The size that each person picked for a widget of their own home screen, as "app/page".
+    @temper.initial(Map())
+    pub sizes: Map<User, Map<String, WidgetSize>>,
 }
 
 @derive(temper.Transitions)
@@ -480,6 +491,8 @@ impl Forge {
             public_rule: PublicRule.off,
             public_apps: Set(),
             for_public: Set(),
+            widgets: Map(),
+            sizes: Map(),
         }
     }
 
@@ -512,6 +525,32 @@ impl Forge {
         if asks && !before && self.public_rule == PublicRule.open && self.apps.contains(app) {
             self.public_apps = self.public_apps.add(app)
         }
+    }
+
+    // The steward says which sizes an app's widgets are made for. It may before the app is in the forge, so that the
+    // home screen has them with the app.
+    @temper.action
+    pub fn widgets_of(mut self, app: String, widgets: Map<String, Vec<WidgetSize>>) {
+        if app == "" || len(app) > 64 || widgets.size() > 64 || !widgets.keys().all({ page => widgets.get(page).unwrap().size() >= 1 && widgets.get(page).unwrap().size() <= 3 }) {
+            fail "An app has up to 64 widgets, each with one to three sizes."
+        }
+        self.widgets = if widgets.size() == 0 { self.widgets.remove(app) } else { self.widgets.put(app, widgets) }
+    }
+
+    // Anyone in the forge picks the size of a widget on their own home screen, among those that it is made for, or
+    // with none has it as its app has it.
+    @temper.action
+    pub fn size_widget(mut self, app: String, page: String, size: Option<WidgetSize>, ctx: temper.Context) {
+        let offered = (self.widgets.get(app) ?? Map()).get(page) ?? []
+        let key = format("{}/{}", [app, page])
+        let mine = self.sizes.get(ctx.user()) ?? Map()
+        if !self.members.has(ctx.user()) || size != None && !offered.contains(size.unwrap()) {
+            fail "This widget is not made for that size."
+        }
+        self.sizes = self.sizes.put(ctx.user(), match size {
+            Some(one) => mine.put(key, one),
+            None => mine.remove(key),
+        })
     }
 
     // An admin opens an app to people who are not signed in.
@@ -686,6 +725,7 @@ impl Forge {
         self.made = self.made.remove(app)
         self.public_apps = self.public_apps.exclude(Set(app))
         self.for_public = self.for_public.exclude(Set(app))
+        self.widgets = self.widgets.remove(app)
     }
 
     // An admin puts an app away. Its people have no role in it from then on, and it keeps its records.
@@ -880,6 +920,7 @@ impl Forge {
         self.members = next
         self.names = self.names.remove(who)
         self.looks = self.looks.remove(who)
+        self.sizes = self.sizes.remove(who)
         self.left = self.with_one_more(self.left, who)
     }
 
@@ -895,6 +936,7 @@ impl Forge {
         self.members = next
         self.names = self.names.remove(ctx.user())
         self.looks = self.looks.remove(ctx.user())
+        self.sizes = self.sizes.remove(ctx.user())
         self.left = self.with_one_more(self.left, ctx.user())
     }
 

@@ -71,13 +71,13 @@ Building or changing an app:
 - A viewer only reads, a participant takes part in what is there, an editor decides what is there, an admin may do everything. Give each of the four roles its own read statement for each record type, and name one role in every statement for a move, never `person`. `permit itself on <Record> moves [...]` is only for a move the app makes itself, from a timer, as the answer to something it sent, or as a message to its own record: a page's moves are made with the role of whoever is looking. A move that another app sends or sets off names that app, `permit automaton(<app>) on ...`; without a name it is every app of the forge.
 - An app is for the forge's people alone unless you are asked to make it public. Then add, beside the lines for the four roles, `permit anonymous on <Record> read [<fields>]` and `permit anonymous on <Record> moves [<moves>]`, with only what somebody who is not signed in needs. On its page their `viewer.role` is `null`. Whether it opens is the server's and the forge's to say: tell the person that an admin finds it under Manage, Apps, Public apps.
 - Pick a short lowercase name of plain words (`shopping_list`) that no app here has. It never changes.
-- Give every app a page with `set_app_interface` (`files: { "index.html": "<the page>" }` and no more). The page's `<title>` is what people call the app. Add a small widget if a glance at it is useful on the home screen: the same tool with `page: "glance"`, `kind: "widget"` and a `title`.
+- Give every app a page with `set_app_interface` (`files: { "index.html": "<the page>" }` and no more). The page's `<title>` is what people call the app. If a glance at it is useful on the home screen, add a widget: the same tool with `page: "glance"`, `kind: "widget"` and a `title`.
 - Approvals, votes and answers go through the forge's Requests app, and what happens by itself at a time through Automations: an app does not build these again.
 
 Writing a page:
 
 - A page is one HTML file with its styles and scripts in it, shown in a sandboxed frame. It has no storage and no sign-in of its own, and reaches records through the bridge alone.
-- Nothing keeps a page from the internet: it can load from any address and send there what it shows, without the person noticing. So load nothing from elsewhere (no script, font or picture) and send nothing there. A link for a person to press is fine. An outside service is called by the app, not by its page (see below).
+- Nothing keeps a page from the internet, so see to it yourself: load nothing from elsewhere (no script, font or picture) and send nothing there. A link for a person to press is fine. An outside service is called by the app, not by its page (see below).
 - Start it with these two lines in the head and body:
 
   ```html
@@ -85,9 +85,9 @@ Writing a page:
   <script src="/apps/quicksilver/ui/bridge.js"></script>
   ```
 
-  They put the viewer's theme on your page. So write no colour, font, font size, radius or shadow of your own: use the stylesheet's classes first, and its names in a style of your own:
+  They put the viewer's theme on your page. So write no colour, font, font size, radius or shadow of your own, but use the stylesheet's classes and names:
 
-  - Classes: `button` (`.primary` for the one main action, `.plain` for a quiet one), `input`, `select`, `textarea`, `label` (put the field inside it, its words above), `.row`, `.segments`, `.panel` (a card; a first child `.label` is its header), `.label`, `.rows` (a `ul` of rows, `.grow` on the part that stretches), `table.data`, `.stat` (a big number), `.badge` (`.good`, `.bad`, `.warn`, `.ring`), `.quiet`, `.error`, `.empty`, `.mono`, `.num`, `.working` (at work: a line along its top). `.row-button` is a whole row to press: a `button` as the only child of a `.rows` `li`. `.prose` is for text that people wrote, drawn from Markdown. Give a grid column `minmax(0, 1fr)`, not `1fr`, or a long word pushes the page wider than a phone.
+  - Classes: `button` (`.primary` for the one main action, `.plain` for a quiet one), `input`, `select`, `textarea`, `label` (put the field inside it, its words above), `.row`, `.segments`, `.panel` (a card; a first child `.label` is its header), `.label`, `.rows` (a `ul` of rows, `.grow` on the part that stretches), `table.data`, `.stat` (a big number), `.badge` (`.good`, `.bad`, `.warn`, `.ring`), `.quiet`, `.error`, `.empty`, `.mono`, `.num`, `.working` (at work: a line along its top). `.row-button` is a whole row to press: a `button` alone in a `.rows` `li`. `.prose` is for text that people wrote, drawn from Markdown. Give a grid column `minmax(0, 1fr)`, not `1fr`, or a long word pushes the page wider than a phone.
   - Colours: `--color-ground` (behind everything), `--color-surface` (paper), `--color-sunken`, `--color-band`, `--color-text`, `--color-muted`, `--color-border` (hairlines), `--color-edge` (a card's border), `--color-frame` (a control's border), `--color-primary` with `--color-on-primary`, `--color-success`, `--color-warning`, `--color-error`, and `--color-accent` only for what is selected or focused. `--color-hover` and `--color-tint` lie over a surface.
   - Type: `--font-heading`, `--font-body`, `--font-label`, `--font-mono`, `--type-base-size` (prose), `--type-text-size` (everything else), `--type-label-size` (the smallest there is).
   - Space and shape: `--space-1` to `--space-7`, `--gap`, `--control-h`, `--radius-sm` (cards), `--radius-md` (controls), `--radius-lg`, `--border-width`, `--shadow-sm`, `--shadow-md`, `--motion-duration`, `--motion-easing`.
@@ -134,9 +134,9 @@ Writing a page:
   </script>
   ```
 
-  A move shows at once with a fifth argument, `{ optimistic: { status: "Open", title } }` or `{ optimistic: (fields) => ({ ...fields, status: "Done" }) }`. A widget always has 168px of height: show three rows at most and how many more there are.
+  A move shows at once with a fifth argument, `{ optimistic: { status: "Open", title } }` or `{ optimistic: (fields) => ({ ...fields, status: "Done" }) }`. A widget names its sizes in its head, the usual one first: `<meta name='quicksilver-widget' content='medium large'>`, of `small` (170×150px), `medium` (350×150) and `large` (350×360). It never scrolls: `<ul data-fit>` leaves out rows without room and counts them.
 
-  Where people write a message (to an agent, or in a chat), add `<script src="/apps/quicksilver/ui/chat-box.js"></script>` and call `chatBox(textarea)` once: the box grows with the text, draws Markdown as it is typed, and sends its form on Ctrl or Command with Enter. `value` stays the plain Markdown.
+  Where people write a message (to an agent, or in a chat), add `<script src="/apps/quicksilver/ui/chat-box.js"></script>` and call `chatBox(textarea)` once: it grows with the text, draws Markdown as it is typed, and sends its form on Ctrl or Command with Enter. `value` is plain Markdown.
 
   Which thing is open (a note, an order) belongs in the forge's address, never only in a variable, nor in `location.hash` or `history`:
 
@@ -149,7 +149,7 @@ Writing a page:
 
   Where rows open nothing, a search of the forge still leads to one: give each `data-id`, its record's id, take `const point = quicksilver.pointAt()` once, and call `point()` after each draw. A record found is called by its `title` or `name`.
 
-  `quicksilver.copy(text)` copies from a press and `quicksilver.save({ name, data })` downloads a file: a page cannot do either itself. `quicksilver.badge(n)` puts how many things wait for the viewer on the app's tile; say it from the widget, and 0 when none do. `quicksilver.onPeople((now) => { me = now; draw(); })` hears when somebody joins or changes role. Anything else, such as a sort order, is `quicksilver.keep(value)` and `await quicksilver.kept()`. `quicksilver.feedback.open({ about })`, from a press, opens the feedback box of every screen with what it is about.
+  `quicksilver.copy(text)` copies from a press and `quicksilver.save({ name, data })` downloads a file: a page cannot do either itself. `quicksilver.badge(n)` puts how many things wait for the viewer on the app's tile; say it from the widget, and 0 when none do. `quicksilver.onPeople((now) => { me = now; draw(); })` hears when somebody joins or changes role. Anything else, such as a sort order, is `quicksilver.keep(value)` and `await quicksilver.kept()`.
 
   `fields` has the record's fields and `created` and `updated` in milliseconds. A field that holds a person holds their id. Hide or disable what the viewer's role does not let them do, asking `quicksilver.can`: its `code` is `not_allowed` when it is their role. For a move on a record that is there, ask with its id and a real input, `{ record: "Chore", id: row.id, move: "finish", input: {} }`, or the answer is no.
 

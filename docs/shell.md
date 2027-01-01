@@ -186,8 +186,10 @@ with its page `chat` in the chat slot. An admin may put another page there, or n
 so a forge that installs it while the inbox is empty has what waits for each person there. A forge that had
 Requests before has the inbox filled by an admin in Manage.
 
-A widget on the home screen is as tall as every other (`--widget-height` in `shell/page.css`) and scrolls if it has more. So the
-shell has room for it before its page is there, in any browser and on a first visit, and nothing below it moves. For the same
+A widget on the home screen has the room that its size says, on a grid of cells (`shell/js/sizes.js`, `.grid.widgets` in `shell/shell.css`).
+Its page says the sizes that it is made for ([building-apps.md](building-apps.md), "A widget"); the steward reads that and notes it in the
+forge's record (`Forge.widgets`), which also has what each person picked (`Forge.sizes`). That record is the first thing the shell reads, so it
+has room for a widget before its page is there, in any browser and on a first visit, and nothing below it moves. For the same
 reason the home screen is drawn once it is known which parts it has, and not part by part.
 
 A page in the chat or the inbox slot says how tall it wants to be with `quicksilver.resize(height)`: up to 640 CSS pixels, from 28
@@ -220,8 +222,8 @@ const stop = quicksilver.embed({ app: "chores", page: "glance" }, element, { onO
 - The shell shows the other app's page over that room, in a sandboxed frame of its own, with that app's own
   context and pass, fetched with the viewer's own token for it: exactly as it shows a widget on the home screen.
   The embedding page passes on none of its calls and learns nothing of its records. All it hears is what was found
-  (`onOpen({ page, kind })`), how tall a page wants to be (`onHeight`, as it says it with `quicksilver.resize`;
-  without `onHeight` the bridge makes `element` that tall, and `--widget-height` for a widget), and that it is gone (`onGone({ code, why })`).
+  (`onOpen({ page, kind })`), how tall the page wants to be (`onHeight`: as it says it with `quicksilver.resize`, and for a widget
+  what its size makes it; without `onHeight` the bridge makes `element` that tall), and that it is gone (`onGone({ code, why })`).
 - `{ app }` with no page is the app's widget, or its main page if it has none. `{ app, main: true }` is the main
   page even of an app that has a widget, and so is the page called `index`, which is how a model tends to write
   it (unless the app has a page of that very name). The page shown is told its `kind` is `embed`, and can have

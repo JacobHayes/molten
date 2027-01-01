@@ -216,6 +216,20 @@ test("what an agent builds in a forge is the forge's app by itself, with the for
   assert.equal((await ask(agent, "GET", "Guide('building')")).fields.text, outsideGuide(), "and such an agent reads how apps are built here");
 });
 
+test("a forge knows which sizes its apps' widgets are made for, as each page says it now", async () => {
+  const sizes = async (app) => (await forge("a1")).widgets[app];
+  assert.ok((await sizes("chores")).glance.length > 0, "a copy's as soon as it has the copy");
+  const glance = (content, kind = "widget") => ask(deployer(), "POST", `surfaces/glance?title=Errands&kind=${kind}`, `<!doctype html><html><head><meta content="${content}" name="quicksilver-widget"></head></html>`, "a1/errands", "text/html; charset=utf-8");
+  for (const [content, is] of [["small, large", ["small", "large"]], ["Medium huge medium", ["medium"]], ["huge", undefined]]) {
+    assert.equal((await glance(content)).http, 200);
+    await until(`the sizes "${content}"`, async () => String((await sizes("errands"))?.glance) === String(is));
+  }
+  await glance("large");
+  await until("one size", async () => (await sizes("errands"))?.glance);
+  await glance("large", "page");
+  await until("a page that is no widget having none", async () => !(await sizes("errands")));
+});
+
 test("an app may have any name that the node takes, that of Quicksilver's own automaton too, and gives its people nothing of Quicksilver's", async () => {
   for (const name of [SYSTEM, "quicksilver", "system", "constructor"]) {
     assert.equal(await build("a1", file("chores/chores.blood"), name), 200, name);

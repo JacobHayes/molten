@@ -3,6 +3,13 @@
 //   <script src="/apps/quicksilver/ui/bridge.js"></script>
 //   const me = await quicksilver.ready;                         // { viewer: { id, name, role }, app, page, at, forge, people, apps, kind }
 //                                                          // kind: "page", "widget", "chat", "inbox", "home", or "embed" inside another page
+//
+// A widget has a size, which the home screen says and may change: "small", "medium" or "large", among those that its page is made
+// for (<meta name="quicksilver-widget" content="medium large">). It never scrolls:
+//   :root[data-size="small"] .when { display: none; }           // the size is on the page's root, from its first paint
+//   <ul data-fit>                                               // rows that have no room are left out, and "3 more" says so
+//   quicksilver.size; quicksilver.onSize((size) => draw());     // only for what CSS and data-fit do not do
+//
 //   const stop = quicksilver.watch("Chore", (rows) => draw(rows)); // every record of a type, and again on each change
 //   await quicksilver.move("Chore", id, "finish", {}, { optimistic: (f) => ({ ...f, status: "Done" }) });
 //   const [add] = await quicksilver.can([{ record: "Chore", move: "add", input: { title: "x" } }]);
@@ -498,9 +505,9 @@
        * and it is out of sight while something of this page lies over the room. It ends when `element` leaves the
        * document, or with the function this answers with.
        *
-       * `onOpen({ page, kind })` says what was found (`kind` is "widget" or "page"). A widget is `--widget-height` tall
-       * here as everywhere, and a page as tall as it asks for: `element` is made so, unless there is an `onHeight`,
-       * which hears what a page asks for and leaves `element` to this page. `onGone({ code,
+       * `onOpen({ page, kind })` says what was found (`kind` is "widget" or "page"). A widget is as tall
+       * as its size makes it, and a page as tall as it asks for: `element` is made so, unless there is an `onHeight`,
+       * which hears either and leaves `element` to this page. `onGone({ code,
        * why })` says that it is not shown, or no longer: the app or page is not in this forge or not the viewer's
        * to open, or this page shows too many (8 at most, `too_many_embeds`).
        */
@@ -517,20 +524,23 @@
           handlers.delete(id);
           onGone?.({ code: error?.code ?? "gone", why: error?.why ?? (typeof error === "string" ? error : "it could not be shown") });
         };
+        const tall = (height) => {
+          if (typeof height !== "number") return;
+          if (onHeight) onHeight(height);
+          else element.style.height = `${height}px`;
+        };
         one.stop = stop;
         embeds.set(id, one);
         handlers.set(id, (event) => {
           if (event.gone !== undefined) return gone(String(event.gone));
           // A wheel or a finger over the other page: what the room scrolls in moves by as much.
           if (typeof event.scroll === "number") return one.under?.find((up) => up.scrollHeight > up.clientHeight)?.scrollBy(0, event.scroll);
-          if (typeof event.height !== "number") return;
-          if (onHeight) onHeight(event.height);
-          else element.style.height = `${event.height}px`;
+          tall(event.height);
         });
         transport.call("embed.open", { id, app, page: page ?? null, main: main === true }).then((found) => {
           if (!embeds.has(id)) return transport.call("embed.close", { id }).catch(() => {});
           one.open = true;
-          if (found.kind === "widget" && !onHeight) element.style.height = "var(--widget-height)";
+          tall(found.height);
           onOpen?.(found);
         }, gone);
         if (!placing) placing = requestAnimationFrame(place);
@@ -802,7 +812,7 @@
 
       /**
        * The page in a slot, or one shown inside another page, says how tall it wants to be, in CSS pixels. A widget on the
-       * home screen does not: every one has the same room there (`--widget-height`). In the chat slot, 0
+       * home screen does not: its size says what it has. In the chat slot, 0
        * takes the page off the screen until it asks for a height again.
        */
       resize: (height) => transport.call("resize", { height }).catch(() => {}),
@@ -882,6 +892,72 @@
   }
 
   /**
+   * The size of a widget, as the shell says it, and what follows from it. Lists with `data-fit` show as many rows as there is room
+   * for, and under them how many more there are. `data-fit="40"` says that there are 40 where the page made fewer rows than that.
+   * And a press on what is nothing to press opens the widget's app, as on any home screen.
+   */
+  function followSize(openApp) {
+    const root = document.documentElement;
+    document.head.append(Object.assign(document.createElement("style"), { textContent: ":root[data-size] { overflow: hidden; } [data-unfit] { display: none !important; }" }));
+    const listeners = [];
+    addEventListener("message", ({ source, data: m }) => {
+      if (source !== parent || m?.quicksilver !== 1 || typeof m.size !== "string" || m.size === root.dataset.size) return;
+      root.dataset.size = m.size;
+      fit();
+      listeners.forEach((fn) => fn(m.size));
+    });
+    const moreOf = (list) => {
+      if (list.nextElementSibling?.matches(".fit-more")) return list.nextElementSibling;
+      const more = Object.assign(document.createElement("button"), { type: "button", className: "plain fit-more", hidden: true, onclick: openApp });
+      list.after(more);
+      return more;
+    };
+    const changes = new MutationObserver(() => fit());
+    function fit() {
+      for (const list of document.querySelectorAll("[data-fit]")) {
+        const rows = [...list.children];
+        const more = moreOf(list);
+        const all = Math.max(rows.length, Number(list.dataset.fit) || 0);
+        const fits = (count) => {
+          rows.forEach((row, i) => row.toggleAttribute("data-unfit", i >= count));
+          more.hidden = count === all;
+          more.textContent = count > 0 ? `${all - count} more` : all === 1 ? "See it" : `See all ${all}`;
+          return !root.dataset.size || root.scrollHeight <= root.clientHeight;
+        };
+        if (fits(rows.length)) continue;
+        // The most rows that leave room for the line under them.
+        let [least, most] = [0, rows.length - 1];
+        while (least < most) {
+          const middle = Math.ceil((least + most) / 2);
+          if (fits(middle)) least = middle;
+          else most = middle - 1;
+        }
+        fits(least);
+      }
+      // What was just done here is no change to look at again.
+      changes.takeRecords();
+    }
+    changes.observe(root, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["hidden", "class", "data-fit"] });
+    new ResizeObserver(() => fit()).observe(root);
+    document.fonts?.addEventListener("loadingdone", () => fit());
+
+    addEventListener("click", (event) => {
+      if (!root.dataset.size || event.defaultPrevented || event.button > 0 || !getSelection().isCollapsed) return;
+      const isPressable = (el) => el.matches("a, button, input, select, textarea, label, summary, video, audio, [role=button], [role=checkbox], [onclick], [contenteditable]") || getComputedStyle(el).cursor === "pointer";
+      if (!event.composedPath().some((el) => el instanceof Element && isPressable(el))) openApp();
+    });
+    return {
+      get size() { return root.dataset.size ?? ""; },
+      /** Hear the size now, if there is one, and whenever it changes. Answers with a way to stop. */
+      onSize(fn) {
+        listeners.push(fn);
+        if (root.dataset.size) fn(root.dataset.size);
+        return () => listeners.splice(listeners.indexOf(fn), 1);
+      },
+    };
+  }
+
+  /**
    * In a page that is shown inside another (`embed`): a wheel or a finger that this page has nothing to scroll
    * with is said to the shell, so that the page around it scrolls as if this one were part of it.
    */
@@ -889,7 +965,7 @@
     const takes = (target, dy) => {
       for (let n = target; n && n.nodeType === 1; n = n.parentElement) {
         if (n.scrollHeight <= n.clientHeight + 1 || (dy < 0 ? n.scrollTop <= 0 : n.scrollTop + n.clientHeight >= n.scrollHeight - 1)) continue;
-        if (n === document.scrollingElement || /auto|scroll/.test(getComputedStyle(n).overflowY)) return true;
+        if (n === document.scrollingElement ? !n.dataset.size : /auto|scroll/.test(getComputedStyle(n).overflowY)) return true;
       }
       return false;
     };
@@ -1066,7 +1142,11 @@
     datasetTakesObjects();
     const looks = followTheme();
     const transport = frameTransport();
-    window.quicksilver = Object.defineProperties(create(transport), {
+    const api = create(transport);
+    const sizes = followSize(() => { api.ready.then((me) => api.navigate({ app: me.app })).catch(() => {}); });
+    window.quicksilver = Object.defineProperties(api, {
+      size: { get: () => sizes.size, enumerable: true },
+      onSize: { value: sizes.onSize, enumerable: true },
       theme: { get: () => looks.theme, enumerable: true },
       onTheme: { value: looks.onTheme, enumerable: true },
     });

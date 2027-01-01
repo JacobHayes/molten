@@ -13,7 +13,7 @@ forge installs a copy under Manage, and an agent may change that copy.
   every few minutes or hours, every day at a time, or on some days of the week at a time. An app's record types and
   moves are picked from lists (`quicksilver.describe`), and the JSON starts with the move's fields. A move that the node would refuse right now is said so when it is
   saved, with the node's reason, and a second press of Save keeps it anyway.
-- A widget for the home screen, "Coming up": the next four, each with its owner's name if it is not yours, and a
+- A widget for the home screen, "Coming up": the next ones, each with its owner's name if it is not yours, and a
   line when something needs a look (one of yours that stopped or failed, or for an admin one that waits for a
   yes).
 - An admin who pauses somebody else's automation is asked first, since only its owner can start it again.

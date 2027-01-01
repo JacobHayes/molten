@@ -349,11 +349,19 @@ A widget is a page made to be glanced at: what is yours, what is newest, the one
 kind of file with a few differences, all in `apps/tasks/widget.html`:
 
 - `body { background: transparent }` and little padding: the shell draws the tile and its title around it.
-- Every widget has the same room on the home screen, `--widget-height` (168 CSS pixels), whatever it shows, so nothing there moves
-  under a finger as widgets come or change. Three rows and "and 4 more" fit in it. What takes more scrolls.
-- It shows a few records and says how many more there are. One move at most, the obvious one: tick a task off, pick an
-  answer. Everything else is in the app, which the tile's header links to; from inside, `quicksilver.navigate({ app:
-  me.app })` goes there. That works from a press in the widget, and not by itself as it is drawn.
+- It says which sizes it is made for, in its `<head>`: `<meta name="quicksilver-widget" content="medium small large">`. The
+  home screen is a grid, two cells across on a phone, four on a tablet and six on a desktop. `small` is one cell (about
+  165 to 260 CSS pixels wide, and 156 tall under the title), `medium` two beside each other, `large` two by two (364 tall). The first
+  one is the size it starts in, and each person may pick another of them under "Sizes" on their home screen. Offer a size only if it
+  shows something worth having there: one good size is better than three. A widget that says nothing is `medium`.
+- It is laid out for its size, and never scrolls. The size is on the root from the first paint (`:root[data-size="small"] .when { display:
+  none; }`), and changes there when somebody picks another or turns the phone; `quicksilver.onSize((size) => …)` is for what CSS cannot
+  do. The class `glance` (`.stat` and a list) is one column, and two in `medium`.
+- A list with `data-fit` shows the rows that there is room for and says "3 more" under them, so make a dozen or two and leave the
+  rest to it. Where there are more than you made rows for, say how many: `list.dataset.fit = all.length`.
+- One move at most, the obvious one: tick a task off, pick an answer. Everything else is in the app, which opens with a press on the
+  title, on "3 more", or on anything in the widget that is no control. So what is to be pressed is a `<button>`. From a press of your own,
+  `quicksilver.navigate({ app: me.app, at: id })` goes to one record.
 
 ## Checking it
 

@@ -5,14 +5,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>Waiting for you</title>
+<meta name="quicksilver-widget" content="medium small large">
 <link rel="stylesheet" href="/apps/quicksilver/ui/page.css">
 <style>
   body { background: transparent; padding: var(--space-2) var(--space-3) var(--space-3); }
-  .rows { margin-top: var(--space-1); }
   .rows > li { display: grid; gap: var(--space-1); padding: var(--space-2) 0; }
   .rows > li[data-pending] { opacity: 0.5; }
   .title { overflow-wrap: anywhere; font-weight: 500; }
   .from { color: var(--color-muted); font-size: 0.9em; }
+  [data-size="medium"] :is(.title, .from) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .choices { display: flex; gap: var(--space-2); }
   .choices > button { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .choices.held { align-items: center; justify-content: space-between; min-height: var(--control-h); }
@@ -21,9 +22,10 @@
 </style>
 </head>
 <body>
-<p><span class="stat" id="count">–</span> <span class="quiet" id="unit"></span></p>
-<ul class="rows" id="waiting"></ul>
-<p id="more" hidden><button class="plain" type="button" id="all"></button></p>
+<div class="glance">
+  <p><span class="stat" id="count">–</span> <span class="quiet" id="unit"></span></p>
+  <div><ul class="rows" id="waiting" data-fit></ul></div>
+</div>
 <script src="/apps/quicksilver/ui/bridge.js"></script>
 <script>
 // What waits for whoever is looking, small: on the home screen, and wherever a shell has a place for an inbox.
@@ -51,8 +53,6 @@
     if (!own || own === "my" || own === (me.people[whose]?.name ?? "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "-")) return "";
     return ` ${own.replace(/-s(?=-|$)/g, "'s").split(/[-_]/).map((word) => word.replace(/^./, (c) => c.toUpperCase())).join(" ")}`;
   };
-  const open = () => quicksilver.navigate({ app: me.app });
-  $("all").onclick = open;
 
   // How it is decided and how long it waits, short: a tap here may be the one that decides it.
   function terms(f) {
@@ -93,7 +93,9 @@
     $("unit").textContent = waiting.length === 1 ? "request waits for you" : "requests wait for you";
     /** Somebody, or the agent of theirs that did it for them. */
     const byOf = (id, agent) => (id === mine ? (agent ? "your" : "you") : `${me.people[id]?.name ?? "somebody"}${agent ? "'s" : ""}`) + (agent ? ` agent${whichAgent(id, agent)}` : "");
-    $("waiting").replaceChildren(...mineToAnswer.slice(0, 3).map((row) => {
+    // An inbox has no size, and as much room as it asks for.
+    $("waiting").dataset.fit = mineToAnswer.length;
+    $("waiting").replaceChildren(...mineToAnswer.slice(0, quicksilver.size ? 8 : 3).map((row) => {
       const f = row.fields;
       const quick = f.kind !== "Text" && f.choices.length === 2 && !f.about;
       const said = held.get(row.id)?.choice;
@@ -111,8 +113,6 @@
       if (row.pending) li.dataset.pending = "";
       return li;
     }));
-    $("more").hidden = mineToAnswer.length <= 3;
-    $("all").textContent = `and ${mineToAnswer.length - 3} more`;
     // A shell that shows a count beside whatever fills its inbox takes it here.
     quicksilver.badge(waiting.length);
     quicksilver.resize(document.body.offsetHeight);

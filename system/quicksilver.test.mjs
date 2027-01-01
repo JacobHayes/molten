@@ -815,6 +815,24 @@ test("somebody who is not signed in gets a token for an app that its forge has o
   assert.notEqual(await lines(one.token), 200);
 });
 
+test("a widget's sizes are its app's to say, and each person picks among them for themselves", async () => {
+  const fields = async () => (await read(ada, "Forge", "home")).fields;
+  const say = (app, widgets) => move(steward(), "Forge", "home", "widgets_of", { app, widgets });
+  await refused(move(ada, "Forge", "home", "widgets_of", { app: "plan", widgets: { glance: ["small"] } }), ada, "Forge", "home");
+  await refused(say("plan", { glance: [] }), ada, "Forge", "home");
+  assert.equal((await say("plan", { glance: ["medium", "small"] })).http, 200);
+  assert.deepEqual((await fields()).widgets.plan, { glance: ["medium", "small"] });
+  const pick = (who, size) => move(who, "Forge", "home", "size_widget", { app: "plan", page: "glance", size });
+  await refused(pick(ada, "large"), ada, "Forge", "home");
+  await refused(pick(person("p-nobody"), "small"), ada, "Forge", "home");
+  assert.equal((await pick(ada, "small")).http, 200);
+  assert.deepEqual((await fields()).sizes, { "p-ada": { "plan/glance": "small" } });
+  assert.equal((await pick(ada, null)).http, 200);
+  assert.deepEqual((await fields()).sizes["p-ada"], {});
+  assert.equal((await say("plan", {})).http, 200);
+  assert.equal((await fields()).widgets.plan, undefined);
+});
+
 test("owners are people who make others owners and remove them, and there is always one", async () => {
   const agent = stack.token({ subject: "p-ada", tenant: "home", agent: "outside", agentKind: "builder" });
   const [dan, eve] = [person("p-dan"), person("p-eve")];

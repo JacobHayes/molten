@@ -5,12 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>Machines</title>
+<meta name="quicksilver-widget" content="medium small large">
 <link rel="stylesheet" href="/apps/quicksilver/ui/page.css">
 <style>
   body { background: transparent; padding: var(--space-2) var(--space-3) var(--space-3); }
-  .rows { margin-top: var(--space-1); }
   .rows > li { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
-  pre { margin: 0; padding: var(--space-1) var(--space-2); background: var(--color-sunken); border: var(--border-width) solid var(--color-border); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 120px; overflow: auto; }
+  [data-size="medium"] .rows > li { gap: var(--space-1); }
+  pre { margin: 0; padding: var(--space-1) var(--space-2); background: var(--color-sunken); border: var(--border-width) solid var(--color-border); white-space: pre-wrap; overflow-wrap: anywhere; }
   .actions { display: flex; gap: var(--space-2); }
   .actions button { flex: 1; }
   /* For a moment after the requests have moved, a press goes to none of them: it was aimed at what was there before. */
@@ -21,10 +22,13 @@
 </style>
 </head>
 <body>
-<p><span class="stat" id="count">–</span> <span class="quiet" id="unit"></span></p>
-<p class="error" id="error" role="alert" hidden></p>
-<ul class="rows" id="waiting"></ul>
-<p class="quiet" id="more" hidden></p>
+<div class="glance">
+  <p><span class="stat" id="count">–</span> <span class="quiet" id="unit"></span></p>
+  <div>
+    <p class="error" id="error" role="alert" hidden></p>
+    <ul class="rows" id="waiting" data-fit></ul>
+  </div>
+</div>
 <script src="/apps/quicksilver/ui/bridge.js"></script>
 <script>
 (async () => {
@@ -88,7 +92,7 @@
       running > 0 && `${running} running`,
       waiting.length > 0 && `${waiting.length} waiting for a yes`,
     ].filter(Boolean).join(" · ");
-    const shown = waiting.slice(0, 3);
+    const shown = waiting.slice(0, 5);
     for (const id of [...made.keys()]) if (!shown.some((j) => j.id === id)) made.delete(id);
     const rows = shown.map((job) => {
       const f = job.fields;
@@ -123,8 +127,7 @@
       setTimeout(() => { if (Date.now() - moved >= 700) $("waiting").classList.remove("moving"); }, 720);
     }
     if (rows.length !== $("waiting").children.length || rows.some((li, i) => $("waiting").children[i] !== li)) $("waiting").replaceChildren(...rows);
-    $("more").hidden = waiting.length <= 3;
-    $("more").textContent = `and ${waiting.length - 3} more`;
+    $("waiting").dataset.fit = waiting.length;
   }
   quicksilver.watch("Host", (rows) => { hosts = rows; read = true; draw(); });
   setInterval(draw, 30_000);

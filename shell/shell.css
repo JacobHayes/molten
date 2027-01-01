@@ -48,6 +48,11 @@ body { background: var(--color-ground); }
 
 /* Screens for one thing: set up, join, nowhere yet */
 .card-screen { margin: auto; width: min(440px, calc(100% - 2 * var(--gap))); padding: var(--space-5); display: grid; gap: var(--space-4); box-shadow: var(--shadow-md); }
+/* One that is taller than the screen keeps its distance from the bar and from the end, so that it is seen to end. */
+#app:has(> .card-screen, > .entrance) { gap: var(--space-5); padding-bottom: calc(var(--space-5) + env(safe-area-inset-bottom)); }
+.entrance { margin: auto; width: min(440px, calc(100% - 2 * var(--gap))); display: grid; gap: var(--space-4); }
+.entrance .card-screen form > button { justify-self: stretch; }
+.entrance > .card-screen { margin: 0; width: auto; box-shadow: var(--shadow-card); }
 .card-screen form { display: grid; gap: var(--space-3); }
 .card-screen form > button { justify-self: start; margin-top: var(--space-1); }
 
@@ -202,6 +207,9 @@ main.home > section.part > h2 { margin-bottom: calc(-1 * var(--space-2)); }
 [data-manage="catalog"] > ul > li[data-state="installed"] { background: var(--color-sunken); }
 
 /* The first things to do in a forge, for whoever runs it. What is done is ticked and quiet. */
+/* Somebody who has no way to sign in again: what that means, and the button. */
+.keep-in { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-4); }
+.keep-in > .grow { flex: 1 1 260px; }
 .first { border: var(--border-width) solid var(--color-edge); border-radius: var(--radius-sm); background: var(--color-surface); min-width: 0; }
 .first > header { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-1) var(--space-2) var(--space-1) var(--space-4); background: var(--color-head); border-bottom: var(--border-width) solid var(--color-border); border-radius: calc(var(--radius-sm) - var(--border-width)) calc(var(--radius-sm) - var(--border-width)) 0 0; }
 main.home > section.first > header > h2 { margin: 0; flex: 1; color: var(--color-head-text); }
@@ -312,8 +320,6 @@ main.home > section.first > header > h2 { margin: 0; flex: 1; color: var(--color
 .toast > .error { flex: 1; min-width: 0; align-self: center; }
 .toast > button { flex: none; min-height: 0; height: 28px; width: 28px; padding: 0; text-decoration: none; font-size: 1.2em; line-height: 1; }
 @media (pointer: coarse) { .toast { top: calc(var(--touch-target) + var(--space-4) + env(safe-area-inset-top) + var(--space-2)); } }
-
-[data-way="browser"] button { margin-top: var(--space-2); }
 
 /* What is said beside the screen and not of it: that there is an app, or a newer Quicksilver. */
 .offer {
@@ -434,7 +440,8 @@ main.home.filled > [data-chat-hint] { margin-bottom: var(--space-4); }
 
 /* The ways in, for a browser that Quicksilver does not know. */
 .ways-in { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-3); }
-.ways-in li { display: grid; gap: var(--space-1); padding-top: var(--space-3); border-top: var(--border-width) solid var(--color-border); }
+.ways-in li { display: grid; gap: var(--space-1); }
+.ways-in + form { margin-top: var(--space-4); }
 .ways-in code { overflow-wrap: anywhere; color: var(--color-text); }
 
 /* Feedback: the button on every bar, the box it opens over any screen, and the list of what was said. The box is at

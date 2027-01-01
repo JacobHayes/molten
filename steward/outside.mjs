@@ -72,8 +72,8 @@ export function clientApps(env = process.env) {
   return {
     said: { ...(apple.length > 0 && { apple: true }), ...(android.length > 0 && { android: true }), ...(get && { get }) },
     files: {
-      // `index.html` is what the app opens in the browser when the browser is to sign it in, so that one stays there.
-      ...(apple.length > 0 && { "apple-app-site-association": { applinks: { details: [{ appIDs: apple, components: [{ "/": `${shell}index.html`, exclude: true }, { "/": shell }] }] } } }),
+      // `webcredentials` lets the app's own frame make and use the passkeys of this server. `index.html` is what the app opens in the browser when the browser is to sign it in, so that one stays there.
+      ...(apple.length > 0 && { "apple-app-site-association": { webcredentials: { apps: apple }, applinks: { details: [{ appIDs: apple, components: [{ "/": `${shell}index.html`, exclude: true }, { "/": shell }] }] } } }),
       ...(android.length > 0 && { "assetlinks.json": android.map((one) => one.split("=")).map(([name, print]) => ({ relation: ["delegate_permission/common.handle_all_urls"], target: { namespace: "android_app", package_name: name, sha256_cert_fingerprints: [print.toUpperCase()] } })) }),
     },
   };

@@ -826,7 +826,7 @@ try {
     await used.goto(`${stack.url.gateway}/apps/quicksilver/ui/`);
     await noForge(used, "new");
     await menu(phone);
-    await phone.getByRole("button", { name: "Sign in another device" }).click();
+    await phone.locator(".menu").getByRole("button", { name: "Sign in another device" }).click();
     await paste(await phone.locator(".menu .link input").inputValue());
     await used.locator(".person", { hasText: "Ada (you)" }).waitFor();
     await used.reload();

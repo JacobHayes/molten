@@ -108,7 +108,13 @@ internet, so a server on a private network has only the scheme on an iPhone.
 makes a key pair of ML-KEM-768 and X25519 and opens `.../ui/index.html#app=<public key>`. Once its person says yes there, the browser makes a
 device link and hands it back as `qs://in?k=...&s=...`, sealed so that only the app that asked can read it
 (`client/src/handover.rs`; "Sealing" in [shell.md](shell.md)). Another app that took the `quicksilver` scheme has nothing of it. The app takes what it asked for,
-once, within ten minutes. This is also how a passkey is used with the app, which makes none itself.
+once, within ten minutes. Somebody who is new to the server signs up in the browser on the way, if the server lets people.
+
+**Passkeys.** An iPhone makes and uses the passkeys of a server in the app's own window if both say so: the app is built with the server in
+`QUICKSILVER_APP_DOMAINS` (`webcredentials:` in its entitlements), and the server names the app in `QUICKSILVER_APPLE_APPS`
+(`webcredentials` in `/.well-known/apple-app-site-association`). `quicksilverApp.passkeys` tells the shell. Everywhere else the browser of
+the device does it: signing up and signing in as above, and for somebody who is signed in, "Add a passkey in the browser" opens it with a sign-in link that
+leads to the passkey (`toBrowser` in `shell/js/main.js`).
 
 **Scanning a code.** On a phone the list and the shell's sign-in screen have a button that reads a code with the camera:
 "Sign in another device" on a computer shows one, and an owner's sign-in link can be shown as one. What the code says is
@@ -145,6 +151,7 @@ quicksilverApp.servers()         // to the list
 quicksilverApp.placed()          // "I show a button for that", or a phone puts one of its own at the foot of the page
 quicksilverApp.forges(list, at)  // the forges here, as [{ id, title }], and the id of the open one
 quicksilverApp.sure              // a promise, kept once the server has proven who it is
+quicksilverApp.passkeys          // whether passkeys of this server can be made and used in this window
 quicksilverApp.signIn()          // have this device's browser sign the app in
 quicksilverApp.scan()            // on a phone: read a code with the camera, in the app's own page
 quicksilverApp.open(url)         // open a link outside, or in the window of the server it leads to

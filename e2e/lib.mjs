@@ -153,7 +153,7 @@ export async function menu(page) {
  */
 export async function noForge(page, why = "") {
   await page.locator(why ? `main[data-nowhere="${why}"]` : "main[data-nowhere]").waitFor();
-  await page.waitForFunction(() => !document.querySelector("main.home, main.stage, main[data-screen], main.card-screen form:not([data-ways-in])"));
+  await page.waitForFunction(() => !document.querySelector("main.home, main.stage, main[data-screen], main:is(.card-screen, .entrance) form:not([data-ways-in])"));
 }
 
 /** Whether something is on the part of the page that shows now, all of it. */

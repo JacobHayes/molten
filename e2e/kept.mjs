@@ -143,7 +143,8 @@ try {
     assert.deepEqual(said.apps, { apple: true, android: true, get: "https://example.com/get" });
     const apple = await fetch(`${origin}/.well-known/apple-app-site-association`);
     assert.match(apple.headers.get("content-type"), /^application\/json/);
-    assert.deepEqual((await apple.json()).applinks.details[0].appIDs, [process.env.QUICKSILVER_APPLE_APPS]);
+    const { applinks, webcredentials } = await apple.json();
+    assert.deepEqual([applinks.details[0].appIDs, webcredentials.apps], [[process.env.QUICKSILVER_APPLE_APPS], [process.env.QUICKSILVER_APPLE_APPS]]);
     assert.equal((await (await fetch(`${origin}/.well-known/assetlinks.json`)).json())[0].target.package_name, "dev.example.quicksilver");
 
     iphone = { userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1", viewport: { width: 390, height: 844 } };
@@ -175,7 +176,7 @@ try {
   then("a browser that is not signed in has nothing to give the app", async () => {
     stranger = await its.person(iphone);
     await stranger.goto(`${home}index.html#app=${key}`);
-    await stranger.getByText("not signed in either").waitFor();
+    await stranger.locator(".entrance").waitFor();
     assert.equal(await stranger.getByRole("button", { name: "Sign it in" }).count(), 0);
   });
 

@@ -18,6 +18,8 @@
     version: "{{version}}",
     servers,
     get sure() { waits = true; return sure; },
+    /** Whether passkeys of this server can be made and used in this window. Where not, the browser does that (`signIn`). */
+    passkeys: "{{passkeys}}",
     /** Follow a link out of the app, or into another server that it has. */
     open: (url) => { location.href = `qs://out?{{key}}#${btoa(String.fromCharCode(...new TextEncoder().encode(url)))}`; },
     /** Have this device's own browser sign the app in here, where somebody is signed in already. */

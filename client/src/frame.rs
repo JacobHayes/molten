@@ -367,14 +367,24 @@ pub fn label_of(server: &Server) -> String {
 }
 
 /// The script that a server's page has beside its own: `src/page.js`.
-fn page_script(key: &str, server: &Server, version: &str, is_early: bool) -> String {
+/// `has_passkeys` is whether the system lets this window make and use those of this server.
+fn page_script(key: &str, server: &Server, version: &str, is_early: bool, has_passkeys: bool) -> String {
     include_str!("page.js")
         .replace("{{version}}", version)
         .replace("{{key}}", key)
         .replace("{{origin}}", &server.origin)
         .replace("\"{{early}}\"", if is_early { "true" } else { "false" })
+        .replace("\"{{passkeys}}\"", if has_passkeys { "true" } else { "false" })
         .replace("\"{{android}}\"", if cfg!(target_os = "android") { "true" } else { "false" })
         .replace("\"{{phone}}\"", if cfg!(mobile) { "true" } else { "false" })
+}
+
+/// Whether this app was built for a server (`QUICKSILVER_APP_DOMAINS`). An iPhone has WebKit make passkeys in an app's own
+/// frame for those servers alone, and nothing else that the app runs on has it make any.
+fn has_passkeys(app: &AppHandle, server: &Server) -> bool {
+    let Some(host) = Url::parse(&server.origin).ok().filter(|at| at.scheme() == "https").and_then(|at| at.host_str().map(str::to_string)) else { return false };
+    let named = app.config().plugins.0.get("quicksilver").and_then(|said| said.get("passkeys")).and_then(|said| said.as_array());
+    cfg!(target_os = "ios") && named.is_some_and(|all| all.iter().any(|one| one.as_str() == Some(&host)))
 }
 
 pub fn build(app: &AppHandle, label: &str, url: WebviewUrl, server: Option<&Server>) -> tauri::Result<WebviewWindow> {
@@ -441,7 +451,7 @@ pub fn build(app: &AppHandle, label: &str, url: WebviewUrl, server: Option<&Serv
         });
     if let Some(server) = server {
         let is_early = client.shown(label).is_some_and(|shown| !shown.is_proven);
-        builder = builder.initialization_script(page_script(&client.key, server, &app.package_info().version.to_string(), is_early));
+        builder = builder.initialization_script(page_script(&client.key, server, &app.package_info().version.to_string(), is_early, has_passkeys(app, server)));
     }
     // The first window is in the activity that the app starts with, which is that of the list.
     #[cfg(target_os = "android")]

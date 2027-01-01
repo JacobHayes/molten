@@ -11,7 +11,7 @@ import { randomBytes } from "node:crypto";
 import { createServer, request } from "node:http";
 import { connect } from "node:net";
 import { join } from "node:path";
-import { publicOf } from "../system/sealing.mjs";
+import { open as unseal, publicOf } from "../system/sealing.mjs";
 import { cases } from "./cases.mjs";
 import { forgeIn, invite, menu, noForge, own, start, until } from "./lib.mjs";
 
@@ -288,9 +288,17 @@ try {
     await signer.getByLabel("Your name").fill("Cy");
     await signer.getByLabel("What to call your forge").fill("Cy's place");
     await shot(signer, "sign-up");
-    await signer.getByRole("button", { name: "Make it" }).click();
-    await signer.getByRole("button", { name: "Add a passkey" }).click();
+    // Who makes no passkey has no forge, and their place stays free.
+    const signUp = signer.locator('[data-sign-up="passkey"]');
+    await signer.evaluate(() => { const make = navigator.credentials.create; navigator.credentials.create = async () => { navigator.credentials.create = make; throw new DOMException("no", "NotAllowedError"); }; });
+    await signUp.click();
+    await signer.locator('main[data-nowhere] [role="alert"]').waitFor();
+    assert.equal(await signUp.count(), 1);
+    assert.equal(await places.inputValue(), "1");
+    await signer.getByLabel("Your name").fill("Cy");
+    await signUp.click();
     await home(signer);
+    assert.equal(await signer.locator("[data-keep-in]").count(), 0, "she has a way back in");
     const is = await subject(signer);
     await shot(signer, "signed-up");
     await signOut(signer);
@@ -299,6 +307,75 @@ try {
     await home(signer);
     assert.equal(await subject(signer), is);
     await desk.waitForFunction(() => document.querySelector('[data-settings="sign-up"] input').value === "0");
+    // Another device that has none of her passkeys takes the code that Settings shows.
+    await toSettings(signer);
+    const device = signer.locator('[data-settings="device"]');
+    await device.getByRole("button", { name: "Sign in another device" }).click();
+    const second = await person();
+    await second.goto(await device.locator(".link input").inputValue());
+    await home(second);
+    assert.equal(await subject(second), is);
+    await second.context().close();
+  });
+
+  then("the app, where it makes no passkeys itself, has the browser sign somebody up and then itself, and adds one for who has none", async () => {
+    const places = desk.locator('[data-settings="sign-up"] input');
+    await places.fill("1");
+    await Promise.all([desk.waitForResponse((answer) => answer.url().endsWith("App.set_places") && answer.ok()), places.blur()]);
+    const app = await person();
+    await app.addInitScript(() => { if (window === top) { window.toApp = {}; window.quicksilverApp = { servers() {}, placed() {}, forges() {}, signIn() { toApp.signIn = true; }, open(url) { toApp.open = url; } }; } });
+    await app.goto(`${straight}${ui}`);
+    await app.locator('[data-sign-up="browser"]').click();
+    assert.ok(await app.evaluate(() => toApp.signIn));
+    assert.equal(await app.getByLabel("Your name").count(), 0, "the app itself signs nobody up");
+    const seed = randomBytes(32);
+    const browser = await person();
+    const made = await withKeys(browser);
+    await browser.goto(`${straight}${ui}index.html#app=${publicOf(seed)}`);
+    await browser.getByLabel("Your name").fill("Di");
+    await browser.locator('[data-sign-up="passkey"]').click();
+    await browser.getByRole("button", { name: "Sign it in" }).click();
+    const back = new URL(await browser.locator('a[href^="qs://in"]').getAttribute("href"));
+    await app.goto(`${straight}${ui}#device=${unseal(seed, back.searchParams.get("s"), "quicksilver app sign-in")}`);
+    await home(app);
+    assert.equal(await subject(app), await subject(browser));
+    assert.equal((await made.all()).length, 1);
+    await app.context().close();
+    await browser.context().close();
+
+    // Somebody who is signed in in the app adds one in the browser.
+    const his = await person();
+    await his.addInitScript(() => { if (window === top) { window.toApp = {}; window.quicksilverApp = { servers() {}, placed() {}, forges() {}, signIn() {}, open(url) { toApp.open = url; } }; } });
+    await one(desk, boIs).getByRole("button", { name: /sign-in link/ }).click();
+    await his.goto(await one(desk, boIs).locator("input").inputValue());
+    await home(his);
+    await toSettings(his);
+    await settings(his).locator('[data-add="passkey-browser"]').click();
+    await his.waitForFunction(() => toApp.open);
+    const beside = await person();
+    const kept = await withKeys(beside);
+    await beside.goto(await his.evaluate(() => toApp.open));
+    await beside.locator('[data-add="passkey"]').click();
+    await beside.locator('a[href^="qs://open"]').waitFor();
+    assert.equal((await kept.all()).length, 1);
+    assert.equal(await subject(beside), boIs);
+    await way(his, "passkey").waitFor();
+    await his.context().close();
+    await beside.context().close();
+  });
+
+  then("somebody invited who has nothing to come back with is offered a passkey at home, until they have one", async () => {
+    const guest = await person();
+    await withKeys(guest);
+    await guest.goto(await invite(signer, "participant"));
+    await guest.getByLabel("Your name").fill("Em");
+    await guest.getByRole("button", { name: "Join" }).click();
+    await guest.locator('[data-keep-in] [data-add="passkey"]').click();
+    await guest.locator("[data-keep-in]").waitFor({ state: "detached" });
+    await toSettings(guest);
+    await way(guest, "passkey").waitFor();
+    await guest.context().close();
+    await toSettings(desk);
   });
 
   // ---- Taking away, and turning off

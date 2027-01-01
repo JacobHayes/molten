@@ -5,7 +5,7 @@ to it. Several of these work side by side on one server, and one person may have
 
 | Way in | What it needs | Where it is turned on |
 |---|---|---|
-| A link: an invite, "Sign in another device", one from an owner, `quicksilver owner-link`. The app on a phone also reads one as a QR code, with "Scan a sign-in code" | nothing | always there |
+| A link: an invite, "Sign in another device", one from an owner, `quicksilver owner-link`. The app on a phone also reads one as a QR code, with "Scan a code from another device" | nothing | always there |
 | A passkey | an `https` address with a name, or `http://localhost` | on unless an owner turns it off |
 | Tailscale | a proxy that says who somebody is, or Quicksilver listening on a Tailscale address | off until an owner turns it on |
 
@@ -20,8 +20,13 @@ A login or a passkey is tied to a person only by that person adding it while the
 
 On a new server only owners make forges, and everybody else comes by an invite. An owner can let people sign up:
 **Settings → Signing up** says how many more may, and so does `quicksilver sign-up 20` on the machine. Somebody new who
-opens the server's address then makes one forge of their own, is its admin, and is asked to add a passkey. Each of them
+opens the server's address then makes one forge of their own and is its admin. Each of them
 takes one place, and with none left only owners make forges again. Nobody who signed up loses anything by that.
+
+**Nobody signs up without a way to sign in again.** "Sign up with a passkey" has the device make one first, and the forge comes
+after. Where a trusted Tailscale login says who they are, that does as well. The server holds to it, and not only the screen: the move
+that signs up names one of the person's own `WayIn` records, and that record makes the forge. At an address that can have no passkey, and with no such login,
+nobody signs up.
 
 They see nothing of the other forges, and no model connection of anybody else's answers them: they connect their own.
 What they do share is the machine. There is no limit on how much one forge stores or how busy its apps are, so give out
@@ -44,12 +49,17 @@ owner-link Ada` on a server with several.
 ## Passkeys
 
 Add one under Settings, on the device it is to be on. Your phone, laptop or password manager keeps it and shares it with your
-other devices if it does that. On a new device, press "Sign in with a passkey".
+other devices if it does that. On a new device, press "Sign in with a passkey". On one that does not share it, use the code that
+**Settings → Your other devices** makes, which is also under your name, and add a passkey there.
+
+Somebody who came by an invite or a link has no way back in of their own at first. Their home screen says so, with a button that adds a
+passkey, until they have one or press "Not now".
 
 A passkey is good at the host name it was made at and at no other, so one made at `quicksilver.example` does not work
 after the server moves to another name. The device has to check who you are (a finger, a face, a PIN). Keys are ES256,
 which phones, laptops, security keys and password managers make; one that can only do something else is not taken. In
-the Quicksilver app (`docs/client.md`) passkeys are not offered: its window makes none for the address of a server.
+the Quicksilver app on an iPhone you use them as in a browser, for the servers that the app was built for. For any other server, and in the app on other systems,
+the browser of the same device makes the passkey and signs the app in ([client.md](client.md), "Passkeys").
 
 ## Tailscale
 

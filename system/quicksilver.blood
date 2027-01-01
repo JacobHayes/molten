@@ -69,6 +69,7 @@
 @temper.statement("permit role(system) on DeviceLink read *")
 @temper.statement("permit role(system) on WayIn moves [link, link_again, end]")
 @temper.statement("permit role(system) on WayIn read *")
+@temper.statement("permit itself on WayIn moves [vouch]")
 @temper.statement("permit person on WayIn read [status, who, provider, subject, title, host, added] when is_owner")
 @temper.statement("permit person on Run moves [start]")
 @temper.statement("permit person on Run moves [stop] when may_stop")
@@ -242,9 +243,11 @@ impl Install {
         }
     }
 
-    // Somebody makes a forge of their own, once. It is made here and not by them, so that the places are counted.
+    // Somebody makes a forge of their own, once. It is made here and not by them, so that the places are counted. `way` is
+    // what they sign in with from then on: their forge is made by that record, and only if it is theirs, so nobody who
+    // signs up is known by one browser alone.
     @temper.action
-    pub fn sign_up(mut self, forge: temper.Id<Forge>, title: String, name: String, ctx: temper.Context) {
+    pub fn sign_up(mut self, forge: temper.Id<Forge>, title: String, name: String, way: temper.Id<WayIn>, ctx: temper.Context) {
         if as_text(forge) == "system" || len(as_text(forge)) > 64 {
             fail "A forge's id is the name of its tenant at the node, and this one cannot be."
         }
@@ -256,7 +259,7 @@ impl Install {
         }
         self.places = self.places - 1
         self.founders = self.founders.add(ctx.user())
-        temper.send(Forge, forge, "found", { title: title, name: name, who: Some(ctx.user()) })
+        temper.send(WayIn, way, "vouch", { who: ctx.user(), forge: forge, title: title, name: name })
     }
 
     @temper.invariant("The setup code of a server that was claimed is gone.")
@@ -430,8 +433,8 @@ impl Forge {
 
     @temper.action
     pub fn found(title: String, name: String, who: Option<User>, ctx: temper.Context) -> Forge {
-        // Whom it is for is only said by the server's own record, for somebody who signed up (`Install.sign_up`).
-        if who != None && (!ctx.by_message() || as_text(ctx.sender()) != "main") {
+        // Whom it is for is only said by their own way in, when they sign up (`WayIn.vouch`).
+        if who != None && !ctx.by_message() {
             fail "A forge is made for somebody else only when they sign up."
         }
         let founder = who ?? ctx.user()
@@ -1124,6 +1127,15 @@ impl WayIn {
         self.key = key
         self.host = host
         self.added = ctx.now()
+    }
+
+    // Somebody is signing up (`Install.sign_up`) and says that this is theirs to come back with.
+    @temper.action
+    pub fn vouch(mut self, who: User, forge: temper.Id<Forge>, title: String, name: String) {
+        if self.who != Some(who) {
+            fail "This is no way in of theirs."
+        }
+        temper.send(Forge, forge, "found", { title: title, name: name, who: self.who })
     }
 
     @temper.action

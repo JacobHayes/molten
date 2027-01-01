@@ -51,7 +51,7 @@ export function feedback(ui) {
   function sent(forge) {
     document.querySelector("[data-feedback-sent]")?.remove();
     clearTimeout(gone);
-    const said = h("p", { class: "feedback-sent", role: "status", "data-feedback-sent": true }, "Sent.", forge && [" ", h("a", { href: ui.at(forge, "/-/feedback"), onclick: () => said.remove() }, "See it")]);
+    const said = h("p", { class: "feedback-sent", role: "status", "data-feedback-sent": true }, forge ? "Sent." : "Sent to whoever runs this Quicksilver.", forge && [" ", h("a", { href: ui.at(forge, "/-/feedback"), onclick: () => said.remove() }, "See it")]);
     document.body.append(said);
     gone = setTimeout(() => said.remove(), 5000);
   }

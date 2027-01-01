@@ -74,7 +74,7 @@ from that is worth knowing on the first day:
   an `https` address or `http://localhost`.
 - **Or add a second device.** The menu behind your name has "Sign in another device": a link that
   works once, within ten minutes. Open it on your phone and it is you there too.
-- **A browser that forgets you cannot get back in by itself.** It shows "This browser is new here", with the ways in
+- **A browser that forgets you cannot get back in by itself.** It shows "Sign in", with the ways in
   and a field to paste a link into. Use a passkey or Tailscale if you added one, or a device link from a browser where you are still signed in. If none is left,
   ask an owner of the server. Under Settings → People on this server they make you a link that signs you in as who you were.
 - **Make somebody else an owner too.** The same list has "Make an owner". Owners can all do the same: make forges, say

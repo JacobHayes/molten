@@ -12,8 +12,8 @@
 //   QUICKSILVER_IOS_CERTIFICATE  what signs ("Apple Distribution"), from a keychain that is open
 //   QUICKSILVER_IOS_METHOD       how Xcode exports it ("release-testing", which is for devices the profile names)
 //   QUICKSILVER_IOS_BEFORE       a line of bash for the Mac that may say any of these there, and opens the keychain
-//   QUICKSILVER_APP_DOMAINS      the servers whose https links open in the app, as in "quicksilver.example.com,b.example.com". The
-//                                profile has to have Apple's "Associated Domains" (client/links.mjs)
+//   QUICKSILVER_APP_DOMAINS      the servers whose https links open in the app, and whose passkeys it makes and uses itself, as in
+//                                "quicksilver.example.com,b.example.com". The profile has to have Apple's "Associated Domains" (client/links.mjs)
 //   QUICKSILVER_APP_SERVER       the server that the app offers to whoever has none yet, as in "https://quicksilver.example.com" (client/ui.mjs)
 //   QUICKSILVER_ASC_KEY          TestFlight only: the file on the Mac with a key of App Store Connect's API, with its
 //   QUICKSILVER_ASC_KEY_ID       id and
@@ -22,7 +22,7 @@
 //   QUICKSILVER_MAC              the Mac to do it on, if it is not this one (client/mac.mjs)
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
-import { domains } from "./links.mjs";
+import { domains, entitlements, plugins } from "./links.mjs";
 import { client, mac, quoted, xcode } from "./mac.mjs";
 
 const { values: asked } = parseArgs({ options: { notes: { type: "string", default: "" }, version: { type: "string" }, testflight: { type: "boolean" }, review: { type: "boolean" } } });
@@ -55,7 +55,7 @@ const out = `${dir}/target/ios`;
 const version = asked.version ?? /^version = "(.*)"/m.exec(readFileSync(new URL("Cargo.toml", import.meta.url), "utf8"))[1];
 // Every build is newer than the one before it, which is how a phone knows an update.
 const build = String(Math.floor(Date.now() / 1000));
-const config = { bundle: { iOS: { bundleVersion: build } }, ...(sign.BUNDLE_ID && { identifier: sign.BUNDLE_ID }), version };
+const config = { plugins, bundle: { iOS: { bundleVersion: build } }, ...(sign.BUNDLE_ID && { identifier: sign.BUNDLE_ID }), version };
 // It is signed as it is exported, so that the project has nothing of who signs.
 mac(`${xcode(dir, config)}
 nice npm run tauri --silent -- ios build --ci --no-sign --archive-only --config ${quoted(JSON.stringify(config))}
@@ -66,7 +66,7 @@ cp PrivacyInfo.xcprivacy ${quoted(out)}/Quicksilver.xcarchive/Products/Applicati
 if (domains.length > 0) {
   mac(`cd ${quoted(out)}
 plutil -convert xml1 -o entitlements.plist - <<'ENTITLEMENTS'
-${JSON.stringify({ "com.apple.developer.associated-domains": domains.map((host) => `applinks:${host}`) })}
+${JSON.stringify(entitlements())}
 ENTITLEMENTS
 codesign --force --sign - --entitlements entitlements.plist Quicksilver.xcarchive/Products/Applications/*.app`);
 }

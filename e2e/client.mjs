@@ -139,6 +139,8 @@ async function until(said, look, ms = 30_000) {
 }
 
 const look = (window, js) => ask({ do: "eval", window, js });
+/** Whether a page is what somebody sees who is not signed in. */
+const NOBODY = `!!document.querySelector('main[data-nowhere="new"]')`;
 const windows = () => ask({ do: "windows" });
 /** The window of the server that is in front. */
 const front = async () => (await windows()).find((w) => w.front)?.label;
@@ -521,7 +523,7 @@ async function tryOut(one, two, moves, door) {
   await picture("moved");
   const before = await kept(windowOne);
   await press(LIST, "Use the new address");
-  await until("the shell at the new address", async () => { const now = await front(); return now !== windowOne && (await look(now, `location.port === "${PORT.moves}" && document.body.innerText.toLowerCase().includes("this browser is new here")`)) && now; });
+  await until("the shell at the new address", async () => { const now = await front(); return now !== windowOne && (await look(now, `location.port === "${PORT.moves}" && ${NOBODY}`)) && now; });
   assert.ok(!(await windows()).some((w) => w.label === windowOne && w.visible), "nothing is left open of the old one");
   assert.equal(before.length, 1);
   await until("what the old address kept is deleted", async () => (await kept(windowOne)).length === 0);
@@ -546,10 +548,10 @@ async function tryOut(one, two, moves, door) {
 
   // The browser of the device signs the app in, with what only the app can open.
   await press(LIST, "Open this server");
-  const moved = await until("the shell at the new address", async () => { const now = await front(); return now && (await look(now, `location.port === "${PORT.moves}" && document.body.innerText.toLowerCase().includes("this browser is new here")`)) && now; });
+  const moved = await until("the shell at the new address", async () => { const now = await front(); return now && (await look(now, `location.port === "${PORT.moves}" && ${NOBODY}`)) && now; });
   if (DEVICE.isPhone) {
     // The camera, for a code on another screen. The simulator has none, and says so in words.
-    await press(moved, "Scan a sign-in code");
+    await press(moved, "Scan a code");
     if (DEVICE.isAndroid) await DEVICE.lets();
     const scans = () => look(LIST, `document.querySelector("dialog.scan video")?.videoWidth > 0`);
     const refused = () => look(LIST, `document.querySelector('[role="alert"]')?.textContent.includes("camera")`);
@@ -630,15 +632,15 @@ async function tryOut(one, two, moves, door) {
     await look(windowTwo, `document.querySelector(".menu").open = false, true`);
   }
   await signOut(true);
-  await sees(windowTwo, "This browser is new here");
+  await until("nobody is signed in", () => look(windowTwo, NOBODY));
   step("OK in the dialog signs out");
 
   if (code) {
     await hold(await one.person(), code);
-    await press(windowTwo, "Scan a sign-in code");
+    await press(windowTwo, "Scan a code");
     await isAt("Work");
     await signOut(true);
-    await sees(windowTwo, "This browser is new here");
+    await until("nobody is signed in", () => look(windowTwo, NOBODY));
     step("a code that the camera sees signs in");
   }
 
@@ -658,9 +660,9 @@ async function tryOut(one, two, moves, door) {
   await sees(LIST, "holds the same key");
   assert.equal(door.signedIn, 1);
   await press(LIST, "Keep both");
-  await until("the shell behind the door", () => look(guardedWindow, `location.port === "${PORT.door}" && document.body.innerText.toLowerCase().includes("this browser is new here")`));
+  await until("the shell behind the door", () => look(guardedWindow, `location.port === "${PORT.door}" && ${NOBODY}`));
   await again();
-  await until("the shell behind the door, without asking again", async () => { const now = await front(); return now === guardedWindow && (await look(now, `location.port === "${PORT.door}" && document.body.innerText.toLowerCase().includes("this browser is new here")`)); });
+  await until("the shell behind the door, without asking again", async () => { const now = await front(); return now === guardedWindow && (await look(now, `location.port === "${PORT.door}" && ${NOBODY}`)); });
   assert.equal(door.signedIn, 1);
   step("a sign-in page in front of a server is shown in the app, is given nothing of the app's, lets in, and is remembered");
 

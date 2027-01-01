@@ -64,13 +64,16 @@ test("the setup code makes one person the owner, once", async () => {
 });
 
 test("with places, somebody makes one forge of their own, and it is theirs alone", async () => {
-  const signUp = (token, forge) => move(token, "Install", "main", "sign_up", { forge, title: "Own", name: "Dee" });
+  const signUp = (token, forge, way = "way-dee") => move(token, "Install", "main", "sign_up", { forge, title: "Own", name: "Dee", way });
+  const linked = async (who) => assert.equal((await move(system(), "WayIn", `way-${who}`, "link", { who: `p-${who}`, provider: "passkey", subject: who, title: "Phone", key: "04", host: "quicksilver.test" })).http, 200);
+  await linked("dee");
+  await linked("eve");
   const dee = person("p-dee");
   const install = async () => (await read(system(), "Install", "main")).fields;
   await refused(signUp(dee, "dees"), system(), "Install", "main");
   await refused(move(dee, "Install", "main", "set_places", { places: 5 }), system(), "Install", "main");
   await refused(move(stack.token({ subject: "p-ada", agent: "a1", agentKind: "helper" }), "Install", "main", "set_places", { places: 5 }), system(), "Install", "main");
-  assert.equal((await move(ada, "Install", "main", "set_places", { places: 2 })).http, 200);
+  assert.equal((await move(ada, "Install", "main", "set_places", { places: 4 })).http, 200);
   assert.notEqual((await move(ada, "Forge", "dees", "found", { title: "Own", name: "Dee", who: "p-dee" })).http, 200, "only signing up makes it");
   await refused(signUp(dee, "system"), system(), "Install", "main");
 
@@ -81,13 +84,18 @@ test("with places, somebody makes one forge of their own, and it is theirs alone
   assert.notEqual((await read(dee, "Forge", "home")).http, 200, "she sees no other forge");
   assert.notEqual((await read(bob, "Forge", "dees")).http, 200);
   await refused(signUp(dee, "dees2"), system(), "Install", "main");
-  assert.equal((await install()).places, 1);
+  assert.equal((await install()).places, 3);
 
   // An id that is taken makes no forge and changes none.
-  assert.equal((await signUp(person("p-eve"), "home")).http, 200);
+  assert.equal((await signUp(person("p-eve"), "home", "way-eve")).http, 200);
+  // Somebody with no way in of their own gets no forge, whosever they name.
+  await signUp(person("p-gil"), "gils", "way-dee");
+  await signUp(person("p-hal"), "hals", "way-hal");
+  assert.notEqual((await move(person("p-gil"), "WayIn", "way-dee", "vouch", { who: "p-dee", forge: "gils", title: "Own", name: "Gil" })).http, 200);
   await new Promise((r) => setTimeout(r, 300));
+  for (const forge of ["gils", "hals"]) assert.equal((await read(system(), "Forge", forge)).http, 404);
   assert.deepEqual((await read(ada, "Forge", "home")).fields.members, { "p-ada": "admin" });
-  await refused(signUp(person("p-fay"), "fays"), system(), "Install", "main");
+  await refused(signUp(person("p-fay"), "fays", "way-fay"), system(), "Install", "main");
 });
 
 test("an invite lets one person in, with its role, and only an admin makes one", async () => {

@@ -112,6 +112,14 @@ export const answers = async (url, right = (status) => status === 200, ms = 3000
   try { return right((await fetch(url, { signal: AbortSignal.timeout(ms), redirect: "manual" })).status); } catch { return false; }
 };
 
+/**
+ * Whether the node is at a port. It does one thing at a time, and on a slow disk that can take seconds, in which it takes
+ * connections and says nothing. So whoever is silent is there, and only who refuses, or says something else, is not.
+ */
+const nodeAt = async (port) => {
+  try { return (await fetch(`http://127.0.0.1:${port}/healthz`, { signal: AbortSignal.timeout(3000), redirect: "manual" })).status === 200; } catch (error) { return error.name === "TimeoutError"; }
+};
+
 const checkoutList = (at) => (json(join(at, "release.json")) ? join(process.env.XDG_STATE_HOME ?? join(homedir(), ".local/state"), "quicksilver/running.json") : join(at, ".quicksilver/running.json"));
 const put = (path, value) => { writeFileSync(`${path}.new`, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 }); renameSync(`${path}.new`, path); };
 /** What was started from a checkout, last first. */
@@ -135,7 +143,7 @@ export function noteRunning(record, at = root) {
 export async function runsOn(data) {
   const one = json(join(resolve(data), "running.json"));
   // Its processes may outlive the start that was killed, and it is the node that has the records open.
-  return one && alive(one.processes?.node ?? one.pid) && await answers(`http://127.0.0.1:${one.port + 1}/healthz`) ? one : null;
+  return one && alive(one.processes?.node ?? one.pid) && await nodeAt(one.port + 1) ? one : null;
 }
 
 /** What a start that was killed left running, as the line that ends it. Null while the start itself lives. */
@@ -178,7 +186,7 @@ export function serviceInstall(unit = UNIT) {
   };
 }
 
-const runs = async (one) => (one.pid ? alive(one.pid) : true) && answers(`http://127.0.0.1:${one.port + 1}/healthz`);
+const runs = async (one) => (one.pid ? alive(one.pid) : true) && nodeAt(one.port + 1);
 
 /**
  * The install a command is about, with `running` and `from`, which says how it was found. What is named goes first

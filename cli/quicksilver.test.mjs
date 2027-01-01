@@ -200,9 +200,14 @@ test("a copy taken while people write has whole moves in it, and what they write
 });
 
 test("a second start on the same ports leaves the first alone", async () => {
+  // Whether each of them answers in time is not asked: the node may still be busy with the forges that were just made.
+  const first = async () => { const { running, processes } = JSON.parse((await about("status", "--json")).out); return { running, pids: processes.map(({ pid }) => pid) }; };
+  const before = await first();
   const second = await quicksilver("start", "--data", join(dir, "second"), "--port", String(PORT));
   assert.notEqual(second.code, 0);
-  assert.equal((await about("status")).code, 0);
+  assert.deepEqual(await first(), before);
+  assert.ok(before.running);
+  for (const pid of before.pids) process.kill(pid, 0);
 });
 
 test("a second start on the same records is refused on any port, and also when the first was killed", async () => {

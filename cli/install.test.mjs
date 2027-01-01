@@ -5,16 +5,16 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, beforeEach, test } from "node:test";
-import { agentsAt, findInstall, noteRunning, unitOfThis } from "./install.mjs";
+import { agentsAt, findInstall, noteRunning, runsOn, unitOfThis } from "./install.mjs";
 import { clean } from "./logs.mjs";
 
 const PORT = Number(process.env.QUICKSILVER_TEST_PORT ?? 18034);
-let dir, at, server, n = 0;
+let dir, at, server, says = "ok", n = 0;
 
 before(async () => {
   dir = mkdtempSync(join(tmpdir(), "quicksilver-find-"));
   // Stands in for the node of whatever runs on PORT. Nothing runs on any other.
-  server = createServer((asked, answer) => answer.end("ok"));
+  server = createServer((asked, answer) => { if (says) answer.writeHead(says === "ok" ? 200 : 404).end(says); });
   await new Promise((done, failed) => server.once("error", failed).listen(PORT + 1, "127.0.0.1", done));
 });
 after(async () => {
@@ -55,6 +55,20 @@ test("two that run are not guessed between, and either can be named", async () =
 test("a process that is gone does not run, whoever has its port now", async () => {
   noteRunning({ ...up(folder("data")), pid: 2 ** 22 + 1 }, at);
   assert.equal((await find()).running, false);
+});
+
+test("one whose node is too busy to answer runs, so nobody starts another on its records, and another program at its port is none", async () => {
+  const data = folder("data");
+  noteRunning(up(data), at);
+  try {
+    says = null;
+    const [found, there] = await Promise.all([find(), runsOn(data)]);
+    assert.equal(found.running, true);
+    assert.equal(there.data, data);
+    says = "not here";
+    assert.equal((await find()).running, false);
+    assert.equal(await runsOn(data), null);
+  } finally { says = "ok"; }
 });
 
 test("the service's is found where this checkout runs none", async () => {

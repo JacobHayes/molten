@@ -22,6 +22,9 @@
 //   QUICKSILVER_OPENAI_AT  an OpenAI to sign in at and ask instead of the real one, for the checks
 //   QUICKSILVER_BLOOD    the `blood` that builds a module which an app sends as its source, the one on the PATH if not given
 //   QUICKSILVER_NODE_FLAGS  more flags for the node, with spaces between
+//   QUICKSILVER_HELD_MAX  how many requests for changes the gateway may keep waiting at the node, of everybody together. An
+//                        open page takes 12 to 14. 2000 if not given: docs/running.md
+//   QUICKSILVER_HELD_PER_PERSON  how many of those may be one person's, on all their devices. 500 if not given
 //   QUICKSILVER_APPLE_APPS    the Quicksilver apps for Apple's systems that may open this server's links, as `<team id>.<bundle
 //                             id>`, with commas between: docs/client.md
 //   QUICKSILVER_ANDROID_APPS  those for Android, as `<package>=<SHA-256 of its certificate>`
@@ -191,6 +194,8 @@ export async function startStack({
       // Tailscale and passkeys, as the install's record says they are on (docs/signing-in.md).
       "--ways-in", "quicksilver/WayIn=Install/main",
       ...(process.env.QUICKSILVER_TAILSCALE_SOCKET ? ["--tailscale-socket", process.env.QUICKSILVER_TAILSCALE_SOCKET] : []),
+      ...(process.env.QUICKSILVER_HELD_MAX ? ["--held-max", process.env.QUICKSILVER_HELD_MAX] : []),
+      ...(process.env.QUICKSILVER_HELD_PER_PERSON ? ["--held-per-person", process.env.QUICKSILVER_HELD_PER_PERSON] : []),
       "--runner", RUNNER,
       // What a client asks before anybody signs in (docs/client.md). The gateway adds the server's key and id.
       "--well-known", `quicksilver=${JSON.stringify({ product: "quicksilver", shell: "/apps/quicksilver/ui/", levels: { client: 1 }, ...(apps.said && { apps: apps.said }) })}`,

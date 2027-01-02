@@ -101,7 +101,7 @@
 @temper.statement("permit person on Connection moves [add, add_signing_in, add_on_machine]")
 @temper.statement("permit person on Connection moves [set, lend, remove, sign_in, came_back] when is_owner")
 @temper.statement("permit person on Connection read [status, owner, forge, kind, title, settings, lent, checked, signing, signing_says] when is_owner")
-@temper.statement("permit person on Connection read [status, owner, forge, kind, title, lent, checked] when is_lent")
+@temper.statement("permit person on Connection read [status, owner, forge, kind, title, lent, checked] when is_lent_here")
 @temper.statement("permit role(runner) on Connection read *")
 @temper.statement("permit role(runner) on Connection moves [checked, keyed, sign_in_at, signed_in, not_signed_in, keep]")
 @temper.statement("permit role(runner) on automaton write_vault_key")
@@ -1802,9 +1802,10 @@ impl Connection {
         Some(self.owner) == ctx.acting_for()
     }
 
+    // Lent to the forge, so its people see what it is. Nobody else has to know of it.
     @temper.predicate
-    pub fn is_lent(self) -> bool {
-        self.lent
+    pub fn is_lent_here(self) -> bool {
+        self.lent && holds(temper.id(Forge, self.forge), is_member)
     }
 
     @temper.predicate

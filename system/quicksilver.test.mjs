@@ -472,6 +472,9 @@ test("a connection is its owner's, its secret is nobody's to read but the runner
   assert.equal(seen.title, "Bob's key", "once lent, others see that it is there");
   assert.equal(seen.settings, undefined);
   assert.equal(seen.sealed, undefined);
+  const outsider = person("p-cat-outside");
+  assert.notEqual((await read(outsider, "Connection", "k1")).http, 200, "it is lent to the forge, and nobody outside it learns of it");
+  assert.equal((await ask(outsider, "GET", "Connection")).rows.length, 0);
   await refused(move(ada, "Connection", "k1", "remove"), bob, "Connection", "k1");
 
   const invite = code();

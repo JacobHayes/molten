@@ -381,6 +381,23 @@ test("the runs of one chat are answered one at a time in the order written, and 
   assert.match((await ended(ada, after)).reply, /Slowly show me markdown/);
 });
 
+test("one person's runs leave room in the forge for somebody else's", async () => {
+  const starts = async (who, thread, text) => {
+    const id = code();
+    assert.equal((await move(who, "Run", id, "start", { forge: "home", app: "chores", thread, wide: false, brief: "", text })).http, 200);
+    return id;
+  };
+  const status = async (who, id) => (await read(who, "Run", id)).fields.status;
+  const adas = [];
+  for (const thread of ["room-1", "room-2", "room-3"]) adas.push(await starts(ada, thread, "Slowly show me markdown about the heron"));
+  await until("two of them being taken up", async () => (await status(ada, adas[0])) === "Running" && (await status(ada, adas[1])) === "Running");
+  const bobs = await starts(bob, "room-4", "Slowly show me markdown");
+  await until("the other person's being taken up", async () => (await status(bob, bobs)) === "Running");
+  assert.deepEqual(await Promise.all(adas.map((id) => status(ada, id))), ["Running", "Running", "Queued"], "while the third of one person waits for a place of their own");
+  for (const id of adas) await move(ada, "Run", id, "stop");
+  await move(bob, "Run", bobs, "stop");
+});
+
 test("what a provider says in its own words never becomes a run's reply, and a run that was cut off is not done", async () => {
   const { RAW } = await import("../e2e/stub-harness.mjs");
   const broke = await run(ada, { text: "This will be out of credit", wide: false });

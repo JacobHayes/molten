@@ -38,9 +38,10 @@ const RUN_MS = 10 * 60_000;
 const STREAM_MS = 800;
 /** How many of the things a model said between its tools are kept as steps of a run. */
 const SAID_MOST = 40;
-/** How many runs go on at once, how many of them for one forge, and how many more one person may have waiting. */
+/** How many runs go on at once, how many of them for one forge, how many of those for one person, so that there is room left for the others, and how many more a person may have waiting. */
 const AT_ONCE = 4;
-const AT_ONCE_IN_FORGE = 2;
+const AT_ONCE_IN_FORGE = 3;
+const AT_ONCE_EACH = 2;
 const WAITING_EACH = 5;
 /** Decide calls (`decide/index.mjs`) are small and are not a chat: so many at once beside the runs, and each this long at most. */
 const DECIDE_AT_ONCE = 4;
@@ -726,8 +727,9 @@ export async function startRunner({ gateway, node, mcp, port, tokens, harness, t
     }
   }
 
-  /** The forges that have runs going, and how many each. */
+  /** How many runs each forge has going, and each person in it. */
   const going = new Map();
+  const shareOf = (row) => `${row.fields.forge}/${row.fields.user}`;
 
   // ---- Whose turn it is
   //
@@ -808,25 +810,25 @@ export async function startRunner({ gateway, node, mcp, port, tokens, harness, t
   stopping.signal.addEventListener("abort", () => clearInterval(telling));
 
   /**
-   * Take up what waits: the oldest first, one of a chat at a time, and no forge has more than its share
-   * going while another waits.
+   * Take up what waits: the oldest first, one of a chat at a time, and no forge and nobody in it has more
+   * than their share going.
    */
   function pump() {
     waiting.sort((a, b) => (a.fields.created ?? 0) - (b.fields.created ?? 0));
     while (running < AT_ONCE) {
-      const next = waiting.findIndex((row) => placed(row) && !busy.has(queueOf(row)) && (going.get(row.fields.forge) ?? 0) < AT_ONCE_IN_FORGE);
+      const next = waiting.findIndex((row) => placed(row) && !busy.has(queueOf(row)) && (going.get(row.fields.forge) ?? 0) < AT_ONCE_IN_FORGE && (going.get(shareOf(row)) ?? 0) < AT_ONCE_EACH);
       if (next < 0) break;
       const [row] = waiting.splice(next, 1);
-      const forge = row.fields.forge;
+      const shares = [row.fields.forge, shareOf(row)];
       const queue = queueOf(row);
       running++;
-      going.set(forge, (going.get(forge) ?? 0) + 1);
+      for (const one of shares) going.set(one, (going.get(one) ?? 0) + 1);
       busy.set(queue, row.id);
       run(row).finally(async () => {
         // How it ended is read before the next of its chat starts, which is told what went before.
         await quicksilver("GET", `Run('${encodeURIComponent(row.id)}')`).then((now) => { if (now?.fields) take([now]); }, () => {});
         running--;
-        going.set(forge, going.get(forge) - 1);
+        for (const one of shares) going.set(one, going.get(one) - 1);
         busy.delete(queue);
         pump();
       });

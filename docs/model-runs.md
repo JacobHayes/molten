@@ -119,8 +119,8 @@ The runs of one chat are answered one at a time, in the order they were sent, so
 one before it came to. A chat is a kept one, whoever writes in it, or else what one person sent under one
 thread name. A run that starts while another of its chat goes on stays `Queued`, and the runner writes the
 id of the run it waits behind to `behind`, anew as the ones ahead end. In a kept chat the people it is shared
-with see it wait. A run that waits takes up none of the room the runner has for runs that go on (four at once, two
-of one forge), so other chats are answered meanwhile. Its user takes it back with `quicksilver.agent.stop(id)`.
+with see it wait. A run that waits takes up none of the room the runner has for runs that go on (four at once, three
+of one forge, two of one person), so other chats are answered meanwhile. Its user takes it back with `quicksilver.agent.stop(id)`.
 A run that fails or is stopped lets the next go. One person has five runs waiting at most; the next fails and
 says so.
 

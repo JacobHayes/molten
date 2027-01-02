@@ -25,6 +25,8 @@
 //
 // Voters are people. A model that votes would be one more move beside `answer`, made by whoever runs models, that
 // goes through the same `closes` and `winner`: nothing else here knows who an answer is from.
+@quicksilver.provides("requests")
+@quicksilver.tells("Request")
 @temper.automaton(name: "requests", visibility: "private", summary: "Requests that wait for people, and what they said.", roles: ["viewer", "participant", "editor", "admin", "courier"])
 @temper.statement("permit role(admin) on automaton propose")
 @temper.statement("permit role(admin) on automaton deploy")

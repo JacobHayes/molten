@@ -4,7 +4,6 @@
   "summary": "Ask people something, and see what waits for you.",
   "wide": false,
   "fills": { "slot": "inbox", "page": "waiting" },
-  "tells": "Request",
   "source": "requests.blood",
   "pages": [
     { "name": null, "file": "page.html" },

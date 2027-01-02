@@ -240,9 +240,10 @@
     const api = {
       /**
        * Who is looking and where: `{ viewer: { id, name, role }, app, page, kind, at, forge: { id, title }, people:
-       * { <id>: { name, role } }, apps: [{ name, title, pages: [{ name, title, kind }] }] }`. `at` is the place in
+       * { <id>: { name, role } }, apps: [{ name, title, pages: [{ name, title, kind }], provides, fills }] }`. `at` is the place in
        * this app that the address names, or "". `apps` are the apps of the forge that the viewer can open, this
-       * one included; a main page has the name null.
+       * one included; a main page has the name null. `provides` is what the forge uses that app for (["files"]), and
+       * `fills` which slots of the shell it fills (["chat"]): look for an app by these, and not by its name.
        */
       ready: transport.call("hello", {}),
 

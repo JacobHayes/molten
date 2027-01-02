@@ -507,12 +507,11 @@ test("of the connections there are, the one that pays is the user's own or the o
 });
 
 test("an agent is told about Files and Machines where its run reaches them, and nowhere else", () => {
-  assert.equal(aboutApps(new Set(["chores", "notes", "machines_of_ours"])), "");
-  assert.ok(aboutApps(new Set(["chores", "machines"])).includes("`machines`"));
-  assert.ok(!aboutApps(new Set(["machines"])).includes("`files`"));
-  assert.equal(aboutApps(new Set(["files", "machines"])).split("\n").length, 2);
-  const building = aboutApps(new Set(["chores", "requests"]), true);
-  assert.ok(building.includes("temper.cron") && !aboutApps(new Set(["automations", "requests"]), true).includes("temper.cron"), "an agent that builds is told how an app keeps time only where the forge has no Automations");
+  const used = (providers) => (what) => providers[what] ?? "";
+  assert.equal(aboutApps(used({})), "");
+  assert.ok(aboutApps(used({ files: "drawer" })).includes("`drawer/File/<id>`"), "by the name that it has in this forge");
+  assert.equal(aboutApps(used({ files: "drawer", machines: "boxes" })).split("\n").length, 2);
+  assert.ok(aboutApps(used({ requests: "asks" }), true).includes("temper.cron") && !aboutApps(used({ automations: "clock", requests: "asks" }), true).includes("temper.cron"), "an agent that builds is told how an app keeps time only where the forge has no app for that");
 });
 
 test("an app is called what its forge says, else its name in words", () => {
@@ -531,14 +530,15 @@ test("a job that has ended on a machine wakes the run that asked for it, in its 
   const woken = [], stop = new AbortController();
   const quicksilver = async (method, path, body, where) => {
     if (method === "POST") return void woken.push([body.forge, path]);
-    if (path.startsWith("Forge(")) return { fields: { members: { "p-ada": "admin" }, apps: ["machines"] } };
+    if (path.startsWith("Forge(")) return { fields: { members: { "p-ada": "admin" }, apps: ["boxes"], providers: { machines: "boxes" } } };
+    if (where && !where.endsWith("/boxes")) throw new Error(`${where} is not the app with the machines`);
     if (path.startsWith("$events") && path.endsWith("timeout_ms=0")) return { after: 1, rows: [] };
     if (path.startsWith("$events")) { await sleep(200); return { after: 2, rows: [] }; }
     throw Object.assign(new Error(`nothing at ${where} ${path}`), { status: 404 });
   };
   const every = async (record, where) => Object.keys(jobs).filter((forge) => where.includes(`/${forge}/`)).map((forge) => jobs[forge]);
   const following = followJobs({ quicksilver, every, runs: (id) => runs[id], inThread: () => [], signal: stop.signal, log: () => {} });
-  following.forges([...Object.keys(jobs), "shed"].map((id) => ({ id, fields: { apps: id === "shed" ? ["chores"] : ["machines"] } })));
+  following.forges([...Object.keys(jobs), "shed"].map((id) => ({ id, fields: id === "shed" ? { apps: ["chores"], providers: {} } : { apps: ["chores", "boxes"], providers: { machines: "boxes" } } })));
   await until("both runs being woken", () => woken.length === 2);
   await sleep(100);
   stop.abort();

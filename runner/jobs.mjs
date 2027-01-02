@@ -1,8 +1,8 @@
 // What an agent asked of a machine goes on after its answer: the job waits for a person's yes, or runs for a while.
 // This has the agent pick its work up again once such a job has ended.
 //
-// A run's call of `Job.exec`, `read`, `write` or `again` in a forge's Machines app gets the run's id as `turn` (`ask`),
-// which the job keeps. The runner follows the jobs of Machines in each forge that has it, and when one with a `turn`
+// A run's call of `Job.exec`, `read`, `write` or `again` in the app that a forge uses for machines gets the run's id as `turn` (`ask`),
+// which the job keeps. The runner follows the jobs of that app in each forge that has one, and when one with a `turn`
 // has ended and its run is over, it starts a run in the same chat, for the same person, held to the same apps and
 // moves: `Run.start_for`. What it says is short and has no output in it, since a chat may be shared with people who may
 // not read the job. The agent reads the job itself, as the run's user.
@@ -12,7 +12,7 @@
 // ending in its own turn, where a person stopped that turn, where its chat was closed, or after ten in a row
 // with nothing said by a person in between.
 import { createHash } from "node:crypto";
-import { atGateway } from "../system/address.mjs";
+import { atGateway, providerOf } from "../system/address.mjs";
 
 const OVER = new Set(["Done", "Failed", "Denied", "Stopped"]);
 const ASKS = new Set(["exec", "read", "write", "again"]);
@@ -21,13 +21,11 @@ const MOST = 10;
 /** A job that ended while no runner was there is told of for this long. */
 const LATE = 86_400_000;
 export const WOKEN = "job-";
-/** The app that this is about, in each forge that has it. */
-const MACHINES = "machines";
 const agentOf = (app) => `${app}-agent`.slice(0, 64);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** What the woken agent is told in the chat, and what besides (`brief`). */
-export function tells(id, f) {
+export function tells(id, f, app) {
   const line = f.what.replace(/\s+/g, " ").trim();
   const what = `${f.kind === "Exec" ? "" : f.kind === "Read" ? "reading " : "writing "}\`${line.length > 160 ? `${line.slice(0, 159)}…` : line}\``;
   const came = f.status === "Done" ? (f.kind === "Exec" ? `ended with exit ${f.exit}` : "is done")
@@ -36,7 +34,7 @@ export function tells(id, f) {
     : `failed${f.note ? `: ${f.note}` : ""}`;
   return {
     text: `On the machine, ${what} ${came}.`,
-    brief: `Nobody typed the last message. Quicksilver wrote it because the job \`${id}\` in \`${MACHINES}\`, which you asked for in this chat, has ended. Read that job (inspect_app with app "${MACHINES}", thing "Job" and that id) for its \`output\` if you need it, go on with what it was for, and tell the person in a few words what came of it. If it was turned down or stopped, do not ask for the same again.`,
+    brief: `Nobody typed the last message. Quicksilver wrote it because the job \`${id}\` in \`${app}\`, which you asked for in this chat, has ended. Read that job (inspect_app with app "${app}", thing "Job" and that id) for its \`output\` if you need it, go on with what it was for, and tell the person in a few words what came of it. If it was turned down or stopped, do not ask for the same again.`,
   };
 }
 
@@ -49,14 +47,14 @@ export function followJobs({ quicksilver, every, runs, inThread, signal, log }) 
   const seen = new Map(); // run id -> the endings of jobs that its agent has read, each as `keyOf` says it
   const pending = new Map(); // run id -> Map<key, { forge, row }>: jobs that ended before their run did
   const done = new Set(); // the endings that were dealt with
-  const at = new Map(); // forge -> the end of following its Machines
+  const at = new Map(); // forge -> `{ app, ending }`: the app that has its machines, and the end of following it
 
   // ---- What a run's agent asks and reads
 
-  /** The message of a tool call with the run's id in what it asks of a machine. The message itself where it asks none. */
-  function ask(run, message) {
+  /** The message of a tool call with the run's id in what it asks of a machine. The message itself where it asks none of `app`, which has the machines. */
+  function ask(run, message, app) {
     const args = message.params?.arguments ?? {};
-    if (message.params?.name !== "use_app" || args.app !== MACHINES || args.thing !== "Job" || !ASKS.has(args.move)) return message;
+    if (message.params?.name !== "use_app" || !app || args.app !== app || args.thing !== "Job" || !ASKS.has(args.move)) return message;
     const add = (input) => {
       let own = input ?? {};
       if (typeof own === "string") try { own = JSON.parse(own); } catch { return input; }
@@ -66,9 +64,8 @@ export function followJobs({ quicksilver, every, runs, inThread, signal, log }) 
     return { ...message, params: { ...message.params, arguments: with_ } };
   }
 
-  /** The agent of a run was shown this about an app: jobs in it that have ended need not be told of. */
-  function read(run, forge, app, words) {
-    if (app !== MACHINES) return;
+  /** The agent of a run was shown this by the app that has the machines: jobs in it that have ended need not be told of. */
+  function read(run, forge, words) {
     let said;
     try { said = JSON.parse(words); } catch { return; }
     const look = (one) => {
@@ -97,15 +94,15 @@ export function followJobs({ quicksilver, every, runs, inThread, signal, log }) 
     if (r.status === "Failed" && r.reply === "Stopped.") return;
     // The job says which run asked. It is believed where it is that run's own agent, in this forge, requested by the same person.
     if (r.forge !== forge || r.user !== f.requester || f.agent !== agentOf(r.app)) return;
-    const { members, apps } = (await quicksilver("GET", `Forge('${encodeURIComponent(forge)}')`)).fields;
-    if (!members[r.user] || !apps.includes(MACHINES)) return;
+    const now = (await quicksilver("GET", `Forge('${encodeURIComponent(forge)}')`)).fields, app = providerOf(now, "machines");
+    if (!now.members[r.user] || !app) return;
     // A thread that is a Chat has to be open to them still. One that is none is the app's own, and so is a run in the
     // name of somebody else's that was not meant for it.
     const chat = await quicksilver("GET", `Chat('${encodeURIComponent(r.thread)}')`).catch((error) => { if (error.status === 404) return null; throw error; });
     if (chat && (r.shared || chat.fields.owner === r.user) && (chat.fields.status !== "Open" || chat.fields.forge !== forge || chat.fields.app !== r.app || (chat.fields.owner !== r.user && !chat.fields.users.includes(r.user)))) return;
     const before = inThread(run).filter((one) => one.fields.user === r.user).sort((a, b) => a.fields.created - b.fields.created);
     if (before.length >= MOST && before.slice(-MOST).every((one) => one.id.startsWith(WOKEN))) return log(`job ${row.id} of ${forge} ended, and its agent went on ${MOST} times in a row already: a person says how it goes on`);
-    const { text, brief } = tells(row.id, f);
+    const { text, brief } = tells(row.id, f, app);
     // What the app told the model about its task holds for this turn as well, without what was said of a job before.
     const task = r.brief.split("Nobody typed the last message.")[0].trim();
     const id = `${WOKEN}${createHash("sha256").update(key).digest("hex").slice(0, 32)}`;
@@ -143,10 +140,10 @@ export function followJobs({ quicksilver, every, runs, inThread, signal, log }) 
     }
   }
 
-  // ---- Following Machines in each forge
+  // ---- Following the machines of each forge
 
-  async function follow(forge, ending) {
-    const where = atGateway(forge, MACHINES);
+  async function follow(forge, app, ending) {
+    const where = atGateway(forge, app);
     let after = null;
     let wait = 1000;
     while (!ending.aborted) {
@@ -164,7 +161,7 @@ export function followJobs({ quicksilver, every, runs, inThread, signal, log }) 
         wait = 1000;
       } catch (error) {
         if (ending.aborted) return;
-        // A forge may have changed its Machines so that the runner may not read the jobs. It is asked again now and
+        // A forge may have changed that app so that the runner may not read the jobs. It is asked again now and
         // then, since it may be changed back.
         const barred = error.status === 403 || error.status === 404;
         if (!barred) log(`the runner could not read the jobs of ${forge}: ${error.message}`);
@@ -177,15 +174,14 @@ export function followJobs({ quicksilver, every, runs, inThread, signal, log }) 
   /** The forges, as they are or have changed. */
   function forges(rows) {
     for (const { id, fields } of rows) {
-      const here = fields.apps.includes(MACHINES);
-      if (here && !at.has(id)) {
-        const ending = new AbortController();
-        at.set(id, ending);
-        follow(id, AbortSignal.any([ending.signal, signal]));
-      } else if (!here && at.has(id)) {
-        at.get(id).abort();
-        at.delete(id);
-      }
+      const app = providerOf(fields, "machines");
+      if ((at.get(id)?.app ?? "") === app) continue;
+      at.get(id)?.ending.abort();
+      at.delete(id);
+      if (!app) continue;
+      const ending = new AbortController();
+      at.set(id, { app, ending });
+      follow(id, app, AbortSignal.any([ending.signal, signal]));
     }
   }
 

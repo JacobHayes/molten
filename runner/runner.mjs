@@ -31,7 +31,7 @@ import { limitsOf } from "./limits.mjs";
 import { machines } from "./machines.mjs";
 import { followSignIns, signsIn } from "./signins.mjs";
 import { MARK, decide, decideFields, readCall } from "./decide/index.mjs";
-import { atGateway, OWN_AT_GATEWAY } from "../system/address.mjs";
+import { atGateway, OWN_AT_GATEWAY, providerOf } from "../system/address.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const RUN_MS = 10 * 60_000;
@@ -52,21 +52,22 @@ const ABOUT = { inspect_app: "app", use_app: "app", evolve_app: "app", set_app_i
 /** The most apps that a token can name. One for a whole forge names none. */
 const NAMED_MOST = 16;
 
-/** What an agent is told about an app of the catalog, by its name, and only where the run reaches it. */
+/** What an agent is told about the app that its forge uses for something, by what that is, and only where the run reaches it. */
 const ABOUT_APPS = {
-  requests: `\`requests\` is this forge's Requests app. What an app asks of people (an approval, a vote, an answer) it asks through it, by that name, as "Asking people something from an app" shows.`,
-  automations: `\`automations\` is this forge's Automations app. What should happen at a time or on a schedule is an Automation record in it: \`use_app\` with thing \`Automation\`, move \`schedule\` and a new id. Its input is { title, text, apps, every: "day" | "week" | "once", at: "09:00" (for once also "2027-03-01T17:30"), days: ["mon", "thu"] for a week, zone }, or for every so many minutes or hours { title, text, apps, every: "minutes" | "hours", n: 30, at: "" } where \`at\` may instead be the time the beat starts, where \`text\` is what the forge's agent is told each time and \`apps\` the apps it is held to (\`[]\` is the whole forge, which waits for an admin's yes); or, to make a move each time in place of messaging the agent, { title, text: "", apps: [], every, at, zone, app, record, move_name, thing, input } with \`input\` as a JSON text and \`thing\` the record's id or "" for a new one. \`zone\` is the person's time zone as you were told it; with none known give \`offset\`, the minutes their clock is ahead of UTC.`,
-  files: `\`files\` is this forge's Files app, and \`read_file\` with the ref \`files/File/<id>\` reads any file in it: text, a picture, what is written in a PDF or an office document, and what is in a zip. A small text file is a File record with its whole text in \`text\`: File.write { name, folder, kind, text } makes one under a new id, and File.rewrite { text } changes what it says. File.trash keeps a file thirty days (File.restore brings it back); File.purge, an editor's or an admin's, deletes it for good, and a file that is \`Gone\` has nothing left to read.`,
-  machines: `\`run_on_machine\` runs one command on a machine that the person attached or that is shared with them, and gives you what it wrote. Use it for what is done on the spot: is the disk full, did the backup run, restart a service, look a file up. Hand larger work (mend a bug and run the tests, upgrade a system's packages, sort a folder of files) whole to an agent program on that machine and do not do it yourself command by command: \`command -v claude codex\` says which are there, and \`cd <project> && claude -p "<the whole task, and what to report>"\` or \`codex exec "<the same>"\` runs one. A command is ended after ten minutes, so start what takes longer in the background with what it writes in a file, and read that later. Give each a \`reason\`, one sentence, which the person reads. Unless the machine is on full auto (\`auto\` on its Host record), a command waits until the person, or whoever attached the machine, approves it. Then say that it waits and end your turn: do not ask again, and do not look again in the same turn for what waits or runs long. Once it has ended, however long that takes, you are told so in this chat and go on from there. If it was turned down, the person's words are in \`note\` of its Job. In the app \`machines\` itself a Host is a machine and a Job is one thing asked of it: Job.read { machine, path, folder, reason } and Job.write { machine, path, text, folder, reason } read and write one text file, with the id of a Host that is Live, and \`stop\` takes back what you asked for yourself. Where a job from before with exactly the same request has \`standing\` true, a person allowed it for good, and it runs without waiting.`,
+  requests: (app) => `\`${app}\` is this forge's app for requests. What an app asks of people (an approval, a vote, an answer) it asks through it, by that name, as "Asking people something from an app" shows.`,
+  automations: (app) => `\`${app}\` is this forge's app for automations. What should happen at a time or on a schedule is an Automation record in it: \`use_app\` with thing \`Automation\`, move \`schedule\` and a new id. Its input is { title, text, apps, every: "day" | "week" | "once", at: "09:00" (for once also "2027-03-01T17:30"), days: ["mon", "thu"] for a week, zone }, or for every so many minutes or hours { title, text, apps, every: "minutes" | "hours", n: 30, at: "" } where \`at\` may instead be the time the beat starts, where \`text\` is what the forge's agent is told each time and \`apps\` the apps it is held to (\`[]\` is the whole forge, which waits for an admin's yes); or, to make a move each time in place of messaging the agent, { title, text: "", apps: [], every, at, zone, app, record, move_name, thing, input } with \`input\` as a JSON text and \`thing\` the record's id or "" for a new one. \`zone\` is the person's time zone as you were told it; with none known give \`offset\`, the minutes their clock is ahead of UTC.`,
+  files: (app) => `\`${app}\` is this forge's app for files, and \`read_file\` with the ref \`${app}/File/<id>\` reads any file in it: text, a picture, what is written in a PDF or an office document, and what is in a zip. A small text file is a File record with its whole text in \`text\`: File.write { name, folder, kind, text } makes one under a new id, and File.rewrite { text } changes what it says. File.trash keeps a file thirty days (File.restore brings it back); File.purge, an editor's or an admin's, deletes it for good, and a file that is \`Gone\` has nothing left to read.`,
+  machines: (app) => `\`run_on_machine\` runs one command on a machine that the person attached or that is shared with them, and gives you what it wrote. Use it for what is done on the spot: is the disk full, did the backup run, restart a service, look a file up. Hand larger work (mend a bug and run the tests, upgrade a system's packages, sort a folder of files) whole to an agent program on that machine and do not do it yourself command by command: \`command -v claude codex\` says which are there, and \`cd <project> && claude -p "<the whole task, and what to report>"\` or \`codex exec "<the same>"\` runs one. A command is ended after ten minutes, so start what takes longer in the background with what it writes in a file, and read that later. Give each a \`reason\`, one sentence, which the person reads. Unless the machine is on full auto (\`auto\` on its Host record), a command waits until the person, or whoever attached the machine, approves it. Then say that it waits and end your turn: do not ask again, and do not look again in the same turn for what waits or runs long. Once it has ended, however long that takes, you are told so in this chat and go on from there. If it was turned down, the person's words are in \`note\` of its Job. In the app \`${app}\` itself a Host is a machine and a Job is one thing asked of it: Job.read { machine, path, folder, reason } and Job.write { machine, path, text, folder, reason } read and write one text file, with the id of a Host that is Live, and \`stop\` takes back what you asked for yourself. Where a job from before with exactly the same request has \`standing\` true, a person allowed it for good, and it runs without waiting.`,
 };
-/** What an agent that builds is told where the forge lacks an app of the catalog that the guide sends it to. */
+/** What an agent that builds is told where the forge has no app for something that the guide sends it to. */
 const WITHOUT_APPS = {
-  automations: "This forge has no Automations app. For something that happens at a time, a record of the app's own keeps the clock: `@temper.cron(name: \"morning\", schedule: \"0 8 * * *\", action: \"tick\")` above its struct (the hour is UTC), `temper.arm_timer(\"morning\")` in the move that makes it, and a move `tick` that begins `if !ctx.by_timer() { fail \"Only the clock does this.\" }` and makes a new record with `temper.send(Chore, ctx.mint(), \"add\", { title: self.title })`. The policy needs `permit itself on Routine moves [tick]` and `permit itself on Chore moves [add]`. Make that one record with `use_app` after you deploy, or nothing runs. Or tell the person that an admin can install Automations under Manage.",
-  requests: "This forge has no Requests app, so an app cannot ask its people for an approval or a vote yet: tell the person that an admin can install Requests under Manage.",
+  automations: "This forge has no app for automations. For something that happens at a time, a record of the app's own keeps the clock: `@temper.cron(name: \"morning\", schedule: \"0 8 * * *\", action: \"tick\")` above its struct (the hour is UTC), `temper.arm_timer(\"morning\")` in the move that makes it, and a move `tick` that begins `if !ctx.by_timer() { fail \"Only the clock does this.\" }` and makes a new record with `temper.send(Chore, ctx.mint(), \"add\", { title: self.title })`. The policy needs `permit itself on Routine moves [tick]` and `permit itself on Chore moves [add]`. Make that one record with `use_app` after you deploy, or nothing runs. Or tell the person that an admin can install Automations under Manage.",
+  requests: "This forge has no app for requests, so an app cannot ask its people for an approval or a vote yet: tell the person that an admin can install Requests under Manage.",
 };
-export const aboutApps = (apps, builds = false) => [
-  ...Object.keys(ABOUT_APPS).filter((app) => apps.has(app)).map((app) => ABOUT_APPS[app]),
-  ...(builds ? Object.keys(WITHOUT_APPS).filter((app) => !apps.has(app)).map((app) => WITHOUT_APPS[app]) : []),
+/** `provider(what)` is the app that is used for something, or "". */
+export const aboutApps = (provider, builds = false) => [
+  ...Object.entries(ABOUT_APPS).filter(([what]) => provider(what)).map(([what, about]) => about(provider(what))),
+  ...(builds ? Object.entries(WITHOUT_APPS).filter(([what]) => !provider(what)).map(([, without]) => without) : []),
 ].join("\n");
 
 /** What time it is, for a model that has no clock. */
@@ -229,7 +230,7 @@ export async function startRunner({ gateway, node, mcp, port, tokens, harness, t
   /** Answer one MCP message of a run's model: pass it on to the connector as the user's agent, or say why not. */
   async function toolGate(ctx, message) {
     const pass = async (token) => {
-      const answer = await fetch(mcp, { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify(jobs.ask(ctx.id, message)) });
+      const answer = await fetch(mcp, { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify(jobs.ask(ctx.id, message, ctx.provider("machines"))) });
       if (answer.status === 403) throw new Error((await answer.json().catch(() => null))?.error ?? "the gateway refused this call");
       return answer.status === 202 || answer.status === 204 ? null : answer.json();
     };
@@ -241,7 +242,7 @@ export async function startRunner({ gateway, node, mcp, port, tokens, harness, t
       // What the connector says first is for agents from outside. This one has been told who it is.
       if (message.method === "initialize" && said?.result) delete said.result.instructions;
       // The connector hands over no bytes of files, so the tool for that is the runner's own, after its last. So is the one that runs a command on a machine.
-      if (message.method === "tools/list" && said?.result?.tools && !said.result.nextCursor) said.result.tools.push(READ_FILE, ...(ctx.apps.has("machines") ? [RUN_ON_MACHINE] : []));
+      if (message.method === "tools/list" && said?.result?.tools && !said.result.nextCursor) said.result.tools.push(READ_FILE, ...(ctx.provider("machines") ? [RUN_ON_MACHINE] : []));
       return said;
     }
     if (message.params?.name === READ_FILE.name) {
@@ -252,9 +253,10 @@ export async function startRunner({ gateway, node, mcp, port, tokens, harness, t
       return { jsonrpc: "2.0", id: message.id, result };
     }
     if (message.params?.name === RUN_ON_MACHINE.name) {
-      if (!ctx.apps.has("machines")) return text(message.id, "This agent does not reach a Machines app here.", true);
-      const { result, said } = await runOnMachine(ctx, message.params.arguments ?? {});
-      ctx.note({ tool: RUN_ON_MACHINE.name, app: "machines", outcome: result.isError ? "failed" : "ok", said: short(said, 400), request: "" });
+      const on = ctx.provider("machines");
+      if (!on) return text(message.id, "This agent reaches no app with machines here.", true);
+      const { result, said } = await runOnMachine(ctx, on, message.params.arguments ?? {});
+      ctx.note({ tool: RUN_ON_MACHINE.name, app: on, outcome: result.isError ? "failed" : "ok", said: short(said, 400), request: "" });
       return { jsonrpc: "2.0", id: message.id, result };
     }
     if (message.params?.name === "construction_manual") {
@@ -339,7 +341,7 @@ export async function startRunner({ gateway, node, mcp, port, tokens, harness, t
       if (barred.length === rows.length && rows.length > 0 && rows.length === args.many.length) return said;
     }
     note("ok", String(args.why ?? (name === "use_app" ? `${args.thing} ${args.move}` : name === "inspect_app" ? String(args.thing ?? "") : "")));
-    if (name === "use_app" || name === "inspect_app") jobs.read(ctx.id, ctx.forge.id, about, words);
+    if (name === "use_app" || name === "inspect_app") jobs.read(ctx.id, ctx.forge.id, about === ctx.provider("machines") ? words : "");
     if (name === "delete_app") {
       ctx.apps.delete(about);
       ctx.unlet.delete(about);
@@ -497,6 +499,7 @@ export async function startRunner({ gateway, node, mcp, port, tokens, harness, t
       const moves = wide ? [...(row.fields.moves ?? [])] : [];
       const reach = (apps) => (wide ? apps.filter((name) => only.size === 0 || only.has(name)) : [app]);
       let titles = forge.fields.titles ?? {};
+      let now = forge.fields;
       ctx = {
         id, user, role, wide, moves,
         held: only.size > 0 || moves.length > 0,
@@ -514,6 +517,8 @@ export async function startRunner({ gateway, node, mcp, port, tokens, harness, t
         builds: wide && only.size === 0 && moves.length === 0 && (role === "admin" || role === "editor"),
         forge: { id: forgeId, title: forge.fields.title },
         apps: new Set(reach(forge.fields.apps)),
+        /** The app that the forge uses for something ("files"), where this run reaches it, and else "". */
+        provider: (what) => { const used = providerOf(now, what); return ctx.apps.has(used) ? used : ""; },
         /** The ids of the files that were attached in this chat, and the ones of any kind that were looked into. */
         attached: new Set(),
         looked: new Map(),
@@ -534,7 +539,8 @@ export async function startRunner({ gateway, node, mcp, port, tokens, harness, t
         /** Wait until an app that was just made is the forge's, and the forge's people have their roles in it. */
         arrived: async (name) => {
           for (let tries = 0; tries < 60; tries++) {
-            if ((await quicksilver("GET", at)).fields.apps.includes(name)) return;
+            now = (await quicksilver("GET", at)).fields;
+            if (now.apps.includes(name)) return;
             await sleep(100);
           }
           log(`run ${id}: ${name} was built, and its forge's people are not its people yet`);
@@ -567,7 +573,7 @@ export async function startRunner({ gateway, node, mcp, port, tokens, harness, t
         guide,
         `You are working for ${ctx.name}, who is ${role} in the forge "${forge.fields.title}".`,
         wide ? (shown.length ? `The apps in this forge, each by the name your tools take and then what people call it. Use the name in tools and the title when you talk:\n${shown.join("\n")}` : "This forge has no apps yet.") : `You work in one app and in no other:\n${shown.join("\n")}`,
-        aboutApps(ctx.apps, ctx.builds),
+        aboutApps(ctx.provider, ctx.builds),
         clock(),
         brief,
       ].filter(Boolean).join("\n\n");

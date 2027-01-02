@@ -169,13 +169,14 @@ pub fn decided(mut self, request: String, status: String, outcome: String, about
 
 An automaton sends only to automatons its source names, so Requests cannot answer an app it did not know when it
 was written. Listening (`@temper.subscribe`) would work without anything in between, and is capped by the kernel
-at 16 listeners for one record type. So a template whose records name a move to be told says which record type in
-`app.json` (`"tells": "Request"`), and the courier (`steward/courier.mjs`, which runs beside the steward) makes
+at 16 listeners for one record type. So an app whose records name a move to be told says which record type in its
+source (`@quicksilver.tells("Request")`, above `@temper.automaton`), and the courier (`steward/courier.mjs`, which runs beside the steward) makes
 those moves: once each, only to an app of the same forge, again later if the node could not be reached. For the
 same reason it is the courier that says who left the forge (above). It has a
 token of its own with the one role `courier`, so an app that lets that role make its hearing move lets in nothing
 else: not the steward, which may deploy and give grants, and nobody of the forge. Any app that keeps the fields
-that file lists can be answered the same way.
+that file lists can be answered the same way. An app is told only by one that its source sends to, or by the one that the
+forge uses for requests, so no other app can say that something was approved.
 
 ## Who answers
 

@@ -39,3 +39,9 @@ export const guestsOf = (forge, app) => `${SYSTEM_TENANT}/${SYSTEM}/Share/${shar
 export const PROGRAMS = `${SYSTEM_TENANT}/${SYSTEM}/Install/main.programs=program`;
 /** The owners of the server, as a grant to an app names them (`{ "listed": ... }`): each has the role `server_owner` there, where the app has one. */
 export const SERVER_OWNERS = `${SYSTEM_TENANT}/${SYSTEM}/Install/main.owners=server_owner`;
+
+/** What a map of a record's has for a name that somebody else chose, which may be "constructor". */
+export const entryOf = (map, name) => (map && Object.hasOwn(map, name) ? map[name] : undefined);
+
+/** The app that a forge (its record's fields) uses for what an app can provide, like "files": "" where none does. */
+export const providerOf = (fields, what) => (fields?.apps?.includes(fields.providers?.[what]) ? fields.providers[what] : "");

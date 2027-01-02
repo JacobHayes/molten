@@ -6,7 +6,7 @@
 // It reads and changes Quicksilver's own records the way any app's page does: through the bridge (`bridge.js`) and the
 // host behind it, with moves on the `quicksilver_system` automaton. Nothing here is asked of a server of Quicksilver's
 // own.
-import { SYSTEM, SYSTEM_TENANT } from "../../system/address.mjs";
+import { entryOf, providerOf, SYSTEM, SYSTEM_TENANT } from "../../system/address.mjs";
 import { lettingIn } from "./allow.js";
 import { BRIDGE, early, MARK } from "./built.js";
 import { feedback } from "./feedback.js";
@@ -17,7 +17,7 @@ import { icon } from "./icons.js";
 import { models } from "./models.js";
 import { owners } from "./owners.js";
 import { bar, card, forgeList, h, linkForm, sayDone, switchButton as opensSwitch } from "./parts.js";
-import { FILES, pickFiles } from "./pick-files.js";
+import { FILE, pickFiles } from "./pick-files.js";
 import { picture } from "./qr.js";
 import { Finder, isEnough, marked, recordsOf, since, startsIn } from "./search.js";
 import { secrets } from "./secrets.js";
@@ -641,13 +641,18 @@ function renderPeople() {
 
 const mounted = new Map(); // key -> { el, unmount }
 
-/** The apps of a forge that this person can open, with their pages, as a page is told them. */
+/** The apps of a forge that this person can open, with their pages, as a page is told them: what each is used for besides (`provides`), and the slots it fills. */
 function openApps(forge) {
+  const { providers = {}, slots = {} } = forge.fields;
   return forge.fields.apps.flatMap((app) => {
     const known = shows(forge, app);
     if (!known || known.coming) return [];
     const pages = [known.main > 0 && { name: null, title: titled(forge, app), kind: "page" }, ...known.pages.map((p) => ({ name: p.name, title: p.title || worded(p.name), kind: p.kind }))].filter(Boolean);
-    return [{ name: app, title: titled(forge, app), pages }];
+    return [{
+      name: app, title: titled(forge, app), pages,
+      provides: Object.keys(providers).filter((what) => providers[what] === app).sort(),
+      fills: Object.keys(slots).filter((slot) => slots[slot].split("/")[0] === app).sort(),
+    }];
   });
 }
 
@@ -789,10 +794,11 @@ function frameContext(forge, app, kind, page) {
     // Somebody picks files of the forge for this page, in a list that is the shell's (`quicksilver.files.pick`).
     pickFiles: (most) => {
       const now = current();
-      if (!openApps(now).some((one) => one.name === FILES.app)) throw { status: 404, code: "no_files", why: "This forge has no Files app for you to open." };
+      const from = openApps(now).find((one) => one.provides.includes("files"))?.name;
+      if (!from) throw { status: 404, code: "no_files", why: "This forge has no app with files for you to open." };
       if (!navigator.userActivation.isActive) throw { status: 403, code: "no_press", why: "a page asks for files only when somebody presses something in it" };
       if (document.querySelector("[data-pick-files]")) return [];
-      return pickFiles({ h, follow: (record, fn) => host.follow(forge.id, FILES.app, record, fn), asks: titled(now, app), most });
+      return pickFiles({ h, follow: (record, fn) => host.follow(forge.id, from, record, fn), asks: titled(now, app), most }).then((rows) => rows.map((row) => ({ ...row, app: from })));
     },
     // A page has one of its own app's themes put on (`quicksilver.look.wear`): for whoever is looking, as their own
     // pick is, or for the whole forge, which an admin is asked about here and nobody else is offered.
@@ -1359,8 +1365,8 @@ function firstSteps(forge) {
   const { apps, members, invites = {}, wanted = {} } = forge.fields;
   const chats = slotOf(forge, "chat");
   const pays = connectionFor(state.connections, forge, me());
-  // The steward gives a new forge the Agent app. Adding one is having another.
-  const own = apps.filter((app) => app !== "agent");
+  // A new forge starts with an app to chat in. Adding one is having another.
+  const own = apps.filter((app) => app !== chats?.app);
   const steps = [
     { id: "model", title: "Connect a model", done: !!pays,
       say: pays ? `${pays.fields.title} pays for your chats here.` : "The agent needs one to think with. Use an API key, a subscription, or an agent program you already have.",
@@ -1723,7 +1729,17 @@ function slotsOf(forge) {
           choices.map((c) => h("option", { value: c.value, selected: c.value === now }, c.title)),
           now !== "" && !choices.some((c) => c.value === now) && h("option", { value: now, selected: true }, `${titled(forge, now.split("/")[0])} (not there now)`))),
         h("p", { class: "hint" }, where));
-    }));
+    }), usedFor(forge));
+}
+
+/** What the forge's apps are used for where more than one of them says that it provides it. With one there is nothing to pick. */
+function usedFor(forge) {
+  const { apps, offers = {}, providers = {} } = forge.fields;
+  return Object.keys(providers).sort().map((what) => [what, apps.filter((app) => (entryOf(offers, app) ?? []).includes(what))]).filter(([, some]) => some.length > 1).map(([what, some]) =>
+    h("div", { class: "field" }, h("label", null, worded(what),
+      h("select", { "data-provider-pick": what, onchange: (e) => attempt(() => sys.move("Forge", forge.id, "provide", { what, app: e.target.value })) },
+        some.map((app) => h("option", { value: app, selected: app === providers[what] }, titled(forge, app))))),
+      h("p", { class: "hint" }, `More than one app here provides ${worded(what).toLowerCase()}. The rest of Quicksilver uses this one.`)));
 }
 
 /** The keys that people asked for, for agents of their own that are to reach the whole forge. An admin says yes or no. */
@@ -2159,8 +2175,8 @@ async function approve(forge, id, request) {
   await sys.move("Forge", forge.id, "answer", { id, approve: true });
 }
 
-/** Whether a request is for something that runs on somebody's machine: a job of the Machines app, which a person's own move starts. */
-const runs = (request) => request.app === "machines" && request.thing === "Job" && ["exec", "read", "write", "again"].includes(request.move_name);
+/** Whether a request is for something that runs on somebody's machine: a job of an app that provides machines, which a person's own move starts. */
+const runs = (forge, request) => (entryOf(forge.fields.offers, request.app) ?? []).includes("machines") && request.thing === "Job" && ["exec", "read", "write", "again"].includes(request.move_name);
 
 function requestsSection(forge) {
   const mine = waiting(forge).filter(([id]) => state.mayDo.get(id) && (isAdmin(forge) || (forge.fields.put_to?.[id] ?? []).includes(me())));
@@ -2170,8 +2186,8 @@ function requestsSection(forge) {
       h("div", { class: "grow" },
         h("p", null, `${forge.fields.names[request.by] ?? "Somebody"}'s agent was not allowed to: ${request.thing} ${request.move_name} in ${titled(forge, request.app)}`),
         h("p", { class: "quiet" }, [request.record && `on ${request.record}`, ...Object.entries(inputOf(request)).map(([k, v]) => `${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`)].filter(Boolean).join(" · ")),
-        h("p", null, runs(request) ? "If you say yes, this runs on the machine at once, as you. Nobody is asked again." : "If you say yes, it is done at once, as you.")),
-      h("button", { class: "primary", onclick: (e) => attempt(() => approve(forge, id, request), e.target) }, runs(request) ? "Run it" : "Do it"),
+        h("p", null, runs(forge, request) ? "If you say yes, this runs on the machine at once, as you. Nobody is asked again." : "If you say yes, it is done at once, as you.")),
+      h("button", { class: "primary", onclick: (e) => attempt(() => approve(forge, id, request), e.target) }, runs(forge, request) ? "Run it" : "Do it"),
       h("button", { class: "plain", onclick: (e) => attempt(() => sys.move("Forge", forge.id, "answer", { id, approve: false }), e.target) }, "No")))));
 }
 

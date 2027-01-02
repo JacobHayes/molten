@@ -21,6 +21,7 @@
 //
 // To another app, a file is `{ app, file }`: the name of this app and the File's id, which never change. A page
 // shows one to the person with `quicksilver.navigate({ app, with: { file } })`.
+@quicksilver.provides("files")
 @temper.automaton(name: "files", visibility: "private", summary: "The files of a forge, in folders. Small text files are read and written as records.", roles: ["viewer", "participant", "editor", "admin"])
 @temper.statement("permit role(admin) on automaton propose")
 @temper.statement("permit role(admin) on automaton deploy")

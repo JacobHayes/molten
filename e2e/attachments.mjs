@@ -8,7 +8,7 @@
 // Pictures go to QUICKSILVER_SHOTS if it is set.
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join, resolve } from "node:path";
 import { chromium, devices } from "playwright";
@@ -39,7 +39,14 @@ const provider = createServer(async (request, response) => {
   response.end(`data: ${JSON.stringify({ choices: [{ index: 0, delta, finish_reason: delta.content ? "stop" : "tool_calls" }] })}\n\ndata: [DONE]\n\n`);
 });
 await new Promise((done) => provider.listen(Number(process.env.QUICKSILVER_E2E_SERVICE_PORT ?? port + 4), "127.0.0.1", done));
-const up = await raise({ port, files: true, reaches: ["127.0.0.1"], connected: false, harness: resolve(import.meta.dirname, "../runner/harness/index.mjs") });
+const up = await raise({ port, reaches: ["127.0.0.1"], connected: false, harness: resolve(import.meta.dirname, "../runner/harness/index.mjs") });
+// An app of the forge's own keeps its files: what the template says, under another name. It is found by what it provides.
+const FILES = "drawer";
+{
+  const built = await fetch(`${up.stack.url.node}/tenants/home/automatons`, { method: "POST", headers: { Authorization: `Bearer ${up.stack.builderToken("home")}`, "Idempotency-Key": "the-drawer-of-home" }, body: readFileSync(resolve(import.meta.dirname, "../templates/files/files.blood"), "utf8").replace('name: "files"', `name: "${FILES}"`) });
+  assert.equal(built.status, 200, await built.text());
+  await until("the forge having it", async () => (await up.read(up.person(up.ada), "Forge", "home")).fields.providers.files === FILES);
+}
 let browser;
 const HOME = `${up.stack.url.gateway}/apps/quicksilver/ui/#/f/home`;
 const shot = async (page, name) => { if (shots) await page.screenshot({ path: join(shots, `${name}.png`) }); };
@@ -181,10 +188,10 @@ try {
   // ---- A file that the forge keeps already, read by the agent as the person it works for
   part("an agent reads a file of the Files app by its ref", async () => {
     const id = randomBytes(8).toString("hex");
-    const pass = await up.ask(up.person(up.ada), "POST", `tdata/File('${id}')/$value`, { input: { name: "plan.pdf", folder: "", kind: "application/pdf", size: 1 } }, "files");
-    const put = await fetch(`${up.stack.url.node}${atNode("home", "files")}/File('${id}')/$value`, { method: "PUT", headers: { Authorization: pass.headers.authorization, "Idempotency-Key": pass.headers["idempotency-key"], "Content-Type": "application/octet-stream" }, body: aPdf(["The plan is to paint it green"]) });
+    const pass = await up.ask(up.person(up.ada), "POST", `tdata/File('${id}')/$value`, { input: { name: "plan.pdf", folder: "", kind: "application/pdf", size: 1 } }, FILES);
+    const put = await fetch(`${up.stack.url.node}${atNode("home", FILES)}/File('${id}')/$value`, { method: "PUT", headers: { Authorization: pass.headers.authorization, "Idempotency-Key": pass.headers["idempotency-key"], "Content-Type": "application/octet-stream" }, body: aPdf(["The plan is to paint it green"]) });
     assert.equal(put.status, 200);
-    await box.fill(`Read the file files/File/${id}`);
+    await box.fill(`Read the file ${FILES}/File/${id}`);
     await stage(ada).getByRole("button", { name: "Send", exact: true }).click();
     const read = await until("the provider being told what the file says", () => bodies.find((body) => body.messages.at(-1).role === "tool" && JSON.stringify(body.messages.at(-1)).includes("paint it green")));
     assert.ok(read.tools.some((tool) => tool.function.name === "read_file"));
@@ -194,8 +201,8 @@ try {
   const filesOf = async (words) => (await up.ask(up.person(up.ada), "GET", "tdata/Run?$top=50")).rows.find((run) => run.fields.text === words).fields.files;
   then("files that the forge keeps are picked from a list, and the page reads no other", async () => {
     const [mapId, folderId] = [randomBytes(8).toString("hex"), randomBytes(8).toString("hex")];
-    await up.ask(up.person(up.ada), "POST", `tdata/Folder('${folderId}')/App.add`, { name: "House", parent: "" }, "files");
-    await up.ask(up.person(up.ada), "POST", `tdata/File('${mapId}')/App.write`, { name: "rooms.md", folder: folderId, kind: "text/markdown", text: "The study faces north." }, "files");
+    await up.ask(up.person(up.ada), "POST", `tdata/Folder('${folderId}')/App.add`, { name: "House", parent: "" }, FILES);
+    await up.ask(up.person(up.ada), "POST", `tdata/File('${mapId}')/App.write`, { name: "rooms.md", folder: folderId, kind: "text/markdown", text: "The study faces north." }, FILES);
     const picking = ada.getByRole("dialog", { name: /^Pick files/ });
     await stage(ada).getByRole("button", { name: "Choose from Files" }).click();
     await picking.getByRole("checkbox", { name: /plan\.pdf/ }).check();
@@ -209,7 +216,7 @@ try {
     await stage(ada).getByRole("button", { name: "Send", exact: true }).click();
     got = JSON.stringify((await sent("What of these, across the forge?")).messages.at(-1));
     for (const words of [aPdf(["The plan is to paint it green"]).toString("base64"), "The study faces north."]) assert.ok(got.includes(words), words.slice(0, 40));
-    assert.deepEqual((await filesOf("What of these, across the forge?")).map((file) => file.app), ["files", "files"], "an agent that reaches Files is told where they are");
+    assert.deepEqual((await filesOf("What of these, across the forge?")).map((file) => file.app), [FILES, FILES], "an agent that reaches Files is told where they are");
     await stage(ada).locator("#wide").uncheck();
     await stage(ada).getByRole("button", { name: "Choose from Files" }).click();
     await picking.getByRole("searchbox").fill("room");

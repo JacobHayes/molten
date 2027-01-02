@@ -54,7 +54,7 @@ node fires a timer as whoever armed it, with what that person holds at that mome
   again. The page shows it, and so does the widget.
 - **A firing does nothing by itself.** `fire` only says that a run is due (`state: Due`). The tender
   ([`tender/tender.mjs`](../tender/tender.mjs)), a small process that holds the runner's tokens,
-  takes it up in every forge that has the app: it says so first (`began`), does it as the owner whether they have
+  takes it up in every forge with an app that provides automations ([building-apps.md](building-apps.md)): it says so first (`began`), does it as the owner whether they have
   Quicksilver open or not, and says how it went (`settled`). One firing is open at a time.
   - For a **move** it asks the gateway for a token for the owner's agent in the one app
     the move is in, held to that one move (`"moves": ["<app>/<Record>.<move>"]`), and makes the move with it, so
@@ -89,7 +89,7 @@ node fires a timer as whoever armed it, with what that person holds at that mome
   an app that sent it itself would have to import Requests, and could then not be installed in a forge without
   it. So `sought` notes the request, and whenever the automation is changed, approved or
   declined on its own page, or removed, while that request is open, the automaton makes a `Recall` record of the
-  request's id. The courier carries it (`"tells": "Recall"` in `app.json`) as `Request.recalled`, and the request leaves
+  request's id. The courier carries it (`@quicksilver.tells("Recall")` in the source) as `Request.recalled`, and the request leaves
   the admins' inboxes: nobody sees an approval for a saying of the automation that is gone.
 - **Changing one** (`edit`, `reschedule`) leaves one that its owner paused paused, and a finished one-off
   finished unless its new time is ahead. `pause` by someone other than the owner sets `why`.

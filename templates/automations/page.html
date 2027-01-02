@@ -279,7 +279,7 @@
    */
   async function seekYes(id, f) {
     if (admin()) return move(id, "approve", { rev: f.rev }).catch(() => {});
-    if (!hasRequests()) return;
+    if (!requestsIn()) return;
     const request = {
       kind: "perform", record_title: f.title.slice(0, 120), title: `Let "${f.title}" reach the whole forge?`.slice(0, 120),
       body: `${nameOf(me.viewer.id)} wants this automation to act as them in every app of ${me.forge.title}, and to build new ones. ${saysFor(f)}, it tells the agent: ${f.text.slice(0, 600)}`,
@@ -288,9 +288,9 @@
     };
     const made = await quicksilver.requests.raise(request).catch(() => null);
     // The automation keeps which request it is, and has it taken back when it is of something else.
-    if (made?.id) await move(id, "sought", { request: made.id }).catch(() => {});
+    if (made?.id) await move(id, "sought", { request: made.id, app: made.app }).catch(() => {});
   }
-  const hasRequests = () => me.apps.some((a) => a.name === "requests");
+  const requestsIn = () => me.apps.find((a) => a.provides.includes("requests"))?.name;
 
   function drawList() {
     const shown = rows.filter((r) => r.fields.status !== "Removed").sort((a, b) => {
@@ -331,8 +331,8 @@
     if (f.status === "Waiting") {
       const said = admin() ? `${mine(f) ? "This" : `${nameOf(f.owner)}'s automation`} would reach the whole forge, as ${mine(f) ? "you" : nameOf(f.owner)}. It runs once an admin says yes.` : `This reaches the whole forge, so it runs once an admin says yes${admins().length ? `: ${admins().join(" or ")}` : ""}.`;
       // Where the yes is sought: in the admins' inbox, if the forge has Requests and the request is open there.
-      notes.push(el("p", { className: "note" }, said, f.request ? " They are asked in Requests. " : mine(f) && !admin() && hasRequests() ? " They have not been asked in Requests, or the request there ended. " : "",
-        f.request && hasRequests() ? linkTo("Open the request", { app: "requests", at: f.request }) : null));
+      notes.push(el("p", { className: "note" }, said, f.request ? " They are asked in Requests. " : mine(f) && !admin() && requestsIn() ? " They have not been asked in Requests, or the request there ended. " : "",
+        f.request && f.request_app ? linkTo("Open the request", { app: f.request_app, at: f.request }) : null));
     }
     if (f.status === "Paused" && (f.why || !mine(f))) notes.push(el("p", { className: "note", textContent: `${f.why}${mine(f) ? "" : onlyOwner}`.trim() }));
     if (f.state === "Due") notes.push(el("p", { className: "note plain", textContent: `Due since ${when(f.firing_due)}. It is about to be taken up.` }));
@@ -348,7 +348,7 @@
         actions.append(now);
       }
       if (["Paused", "Blocked"].includes(f.status)) actions.append(button("Resume", async () => { if ((await move(row.id, "resume")).fields?.status === "Waiting") await seekYes(row.id, f); }));
-      if (f.status === "Waiting" && !admin() && !f.request && hasRequests()) actions.append(button("Ask the admins", () => seekYes(row.id, f), "primary"));
+      if (f.status === "Waiting" && !admin() && !f.request && requestsIn()) actions.append(button("Ask the admins", () => seekYes(row.id, f), "primary"));
     }
     // An admin says yes to it as they see it: one that was changed meanwhile is refused, and shown again.
     if (f.status === "Waiting" && admin()) actions.append(button("Say yes", () => move(row.id, "approve", { rev: f.rev }), "primary"), button("Say no", () => move(row.id, "decline")));
@@ -516,8 +516,8 @@
     const apps = forgeApps();
     const select = fld.app, was = select.value;
     select.replaceChildren(...apps.map((a) => el("option", { value: a, textContent: appName(a) })));
-    // The agent's own app is first in most forges, and is the one nobody means here.
-    const first = apps.find((a) => a !== "agent");
+    // The app to chat in is first in most forges, and is the one nobody means here.
+    const first = apps.find((a) => !me.apps.find((one) => one.name === a)?.fills.includes("chat"));
     if (apps.includes(was)) select.value = was; else if (first) select.value = first;
     $("reach-apps").replaceChildren(...apps.map((a) => el("label", { className: "check" }, el("input", { type: "checkbox", name: "reach", value: a, checked: ticked.includes(a) }), appName(a))));
   }

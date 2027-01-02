@@ -177,7 +177,7 @@
    */
   const whichAgent = (whose, name = "") => {
     const app = (me.apps ?? []).find((a) => `${a.name}-agent`.slice(0, 64) === name);
-    if (app) return app.name === "agent" ? " in this forge" : ` in ${app.title}`;
+    if (app) return app.fills.includes("chat") ? " in this forge" : ` in ${app.title}`;
     const own = name.split("@")[0].replace(/(^|-s-|-)agent$/, "");
     if (!own || own === "my" || own === (me.people[whose]?.name ?? "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "-")) return "";
     return ` ${own.replace(/-s(?=-|$)/g, "'s").split(/[-_]/).map((word) => word.replace(/^./, (c) => c.toUpperCase())).join(" ")}`;

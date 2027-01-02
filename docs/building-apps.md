@@ -46,7 +46,7 @@ The page with the name `null` is what "Open" opens. A named page is a `page` (on
 or a `widget` (a tile under "At a glance" on the home screen, with its `title` over it). `wide` asks that the
 app's agent may act in every app of the forge, which an admin has to agree to; a plain app leaves it `false`.
 `fills` is for an app that wants a slot of the shell ([shell.md](shell.md)). `steward/steward.mjs` has the whole
-format at its top.
+format at its top. `first` is for an app that every new forge starts with, as it does with Agent.
 
 ## The automaton: records, moves and roles
 
@@ -213,6 +213,41 @@ says. A guard on a list is reached when two distinct texts get past it (Polls re
 answer twice), and not when it takes three or more. The kernel's README and its construction manual have the
 rest of the language: timers, messages between
 apps, files, calls out.
+
+## Being used by the rest of Quicksilver
+
+Some of what the shell, the agent and Quicksilver's own programs do, they do with an app of the forge: pick a file, run a
+command on a machine. They never look for that app by its name. An app says in its source what it provides, above
+`@temper.automaton`, and that is the whole of it: the same line for a template, for a copy that a forge changed and for an
+app that an agent just built.
+
+```blood
+@quicksilver.provides("files")
+```
+
+One line may name several things. These are the ones that something asks for:
+
+| Provides | What the app has | What uses it | The one in the catalog |
+| --- | --- | --- | --- |
+| `files` | The record types `File` and `Folder` ([files.md](files.md)) | The shell's list to pick files from, and what an agent is told of the forge's files | `templates/files` |
+| `requests` | `Request` with the move `ask` ([requests.md](requests.md)) | `quicksilver.requests` in any page, and the yes that an automation waits for | `templates/requests` |
+| `machines` | `Host`, `Job` and `Session` ([machines.md](machines.md)) | `run_on_machine`, model connections that are a program on a machine, and waking an agent whose job has ended | `templates/machines` |
+| `automations` | `Automation` ([automations.md](automations.md)) | The tender, which does what is due | `templates/automations` |
+
+The easiest start for one of your own is the source of the one in the catalog, under another name and with that line kept.
+
+The steward reads the line when an app arrives and with each new version (`Forge.offers`). The forge uses the first app
+that offered a thing (`Forge.providers`) for as long as it is in use and says so; where several do, an admin picks one under
+Manage, "What fills the shell" (`Forge.provide`). A page reads it in `quicksilver.ready`: each of `apps` has `provides`, what
+the forge uses it for, and `fills`, the slots of the shell that it fills. So a page looks for
+`me.apps.find((app) => app.provides.includes("requests"))` and not for a name.
+
+`@quicksilver.tells("Request")` is the other such line. An app that answers others says with it in which record type it
+keeps what they are to hear, and the courier carries it ([requests.md](requests.md), "Why the outcome comes by the
+courier").
+
+An app that *sends* to another names it in `@temper.import`, which is the kernel's and takes a name: Lunch works with
+`requests`, and a forge whose app for requests is called something else evolves that one line.
 
 ## A page
 

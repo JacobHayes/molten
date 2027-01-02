@@ -97,7 +97,7 @@ const file = (path) => readFileSync(join(templates, path), "utf8");
 
 let ada, bob;
 
-test("a forge that is founded wants a template that is not there, and the want is answered with nothing", async () => {
+test("a forge that is founded starts with the templates that say so, which here are none, and what is not in the catalog does not come", async () => {
   ada = person("p-ada");
   bob = person("p-bob");
   await move(ada, "Install", "main", "claim", { setup_code: new URL(stack.ownerLink).hash.split("=")[1] });
@@ -105,7 +105,7 @@ test("a forge that is founded wants a template that is not there, and the want i
   const invite = code();
   await move(ada, "Forge", "a1", "invite", { code: invite, role: "viewer" });
   await move(bob, "Forge", "a1", "join", { code: invite, name: "Bob" });
-  const now = await until("the answer", async () => { const f = await forge("a1"); return Object.keys(f.wanted).length === 0 ? f : null; });
+  const now = await install("a1", "nothing");
   assert.deepEqual(now.apps, []);
   assert.deepEqual(now.wide, []);
   assert.deepEqual(now.slots, {});
@@ -252,6 +252,26 @@ test("an app that an admin puts away is closed to the forge's people until it is
   assert.ok(!(await forge("a1")).apps.includes("errands"), "it does not arrive again");
   assert.equal((await move(ada, "Forge", "a1", "bring_back", { app: "errands" })).http, 200);
   await until("the app opening", async () => (await seen()) === 200);
+});
+
+test("the forge uses whichever app says in its source that it provides something, an admin picks among several, and a version that says so no more is not used", async () => {
+  const says = (...what) => file("chores/chores.blood").replace("\n@temper.automaton(", `\n// @quicksilver.provides("nothing")\n@quicksilver.provides(${what.map((one) => `"${one}"`).join(", ")})\n@temper.automaton(`);
+  const used = async () => { const { providers, offers } = await forge("a1"); return { providers, offers }; };
+  assert.equal(await build("a1", says("files", "letters"), "cabinet"), 200);
+  await until("the cabinet being used", async () => (await forge("a1")).apps.includes("cabinet"));
+  assert.deepEqual(await used(), { providers: { files: "cabinet", letters: "cabinet" }, offers: { cabinet: ["files", "letters"] } });
+  assert.equal(await build("a1", says("files"), "drawer"), 200);
+  await until("the drawer arriving", async () => (await forge("a1")).apps.includes("drawer"));
+  assert.equal((await used()).providers.files, "cabinet", "what is used stays so");
+  assert.notEqual((await move(bob, "Forge", "a1", "provide", { what: "files", app: "drawer" })).http, 200);
+  assert.notEqual((await move(ada, "Forge", "a1", "provide", { what: "letters", app: "drawer" })).http, 200, "and nothing is used for what it does not say");
+  assert.equal((await move(ada, "Forge", "a1", "provide", { what: "files", app: "drawer" })).http, 200);
+  assert.deepEqual((await used()).providers, { files: "drawer", letters: "cabinet" });
+  await move(ada, "Forge", "a1", "put_away", { app: "drawer" });
+  assert.equal((await used()).providers.files, "cabinet", "one that is put away is used for nothing");
+  const plain = file("chores/chores.blood").replace('name: "chores"', 'name: "cabinet"');
+  assert.equal((await ask(deployer(), "POST", "evolve", { base_version: 1, source: plain }, "a1/cabinet")).http, 200);
+  await until("the cabinet being used for nothing", async () => Object.keys((await used()).providers).length === 0);
 });
 
 test("an app that was deleted at the node leaves its forge", async () => {

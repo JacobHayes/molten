@@ -299,8 +299,9 @@ A page in a sandboxed frame has no clipboard, no downloads and no storage of its
 - `quicksilver.feedback.open({ about })`: the shell's feedback box, over the page, with up to 200 characters of the
   page's own on what it is about. The page does not learn what is written.
 - `quicksilver.ready` lists the forge's apps that the viewer can open: `apps: [{ name, title, pages: [{ name, title,
-  kind }] }]`, beside `people`. `quicksilver.onPeople((me) => ...)` is called with all of `ready` as it is now when
-  somebody joins, leaves or changes role, or an app comes, goes or is renamed.
+  kind }], provides, fills }]`, beside `people`. `quicksilver.onPeople((me) => ...)` is called with all of `ready` as it is now when
+  somebody joins, leaves or changes role, or an app comes, goes or is renamed. `provides` is what the forge uses the app for
+  (`["files"]`) and `fills` the slots of the shell that it fills (`["chat"]`).
 
 ## Other apps of the forge
 
@@ -318,8 +319,9 @@ much, and no page makes a move in another app:
   then about that app's move, for the viewer. Without `app` it is about the page's own.
 - `await quicksilver.requests.raise(input)` asks the people of the forge something through its Requests app
   ([requests.md](requests.md)): it makes `Request.ask` there as the viewer, with `input` passed on as given (up to
-  16 KB), and answers `{ id }`. In a forge that has no Requests app it rejects with `{ code: "no_requests" }`.
-  The Requests app is the forge's app called `requests`.
+  16 KB), and answers `{ id, app }`. In a forge that has no Requests app it rejects with `{ code: "no_requests" }`.
+  The Requests app is whichever app the forge uses for requests, and its name is `app` in the answer
+  ([building-apps.md](building-apps.md), "Being used by the rest of Quicksilver").
 - `await quicksilver.requests.state(id)` says how far such a request is, for a page that shows the progress of what it
   asked: `{ status, outcome, answered, asked, waiting }`. `status` is `Open`, `Settled`, `Lapsed` or `Withdrawn`,
   `outcome` what it came to (`""` while it is open), `answered` and `asked` are counts, and `waiting` the ids of

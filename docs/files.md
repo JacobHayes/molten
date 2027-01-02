@@ -2,7 +2,7 @@
 
 Files (`templates/files`) is what a forge keeps: pictures, documents, notes, sound and video, in folders. It is an app
 like any other, installed from the templates under Manage, and a forge may change it or put another in its
-place.
+place: the shell and the agent use whichever app says that it provides `files` ([building-apps.md](building-apps.md)).
 
 ## For people
 

@@ -3,6 +3,7 @@
   "title": "Agent",
   "summary": "Chat with the forge's agent: have it build apps, change them and use them for you, alone or in a chat you share.",
   "wide": true,
+  "first": true,
   "fills": { "slot": "chat", "page": "chat" },
   "source": "agent.blood",
   "pages": [

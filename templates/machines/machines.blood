@@ -29,6 +29,7 @@
 //
 // What a timer or another record of this app moves here is let to this app alone (`permit itself`), so an app of the
 // forge that imports this one lets no job through and ends none.
+@quicksilver.provides("machines")
 @temper.automaton(name: "machines", visibility: "private", summary: "Machines that people of the forge attached, each for its owner and whom they share it with: run a command, or read or write a file there. What an agent requests waits for a person's yes, unless the machine is on full auto.", roles: ["viewer", "participant", "editor", "admin", "runner", "server_owner"])
 @temper.statement("permit role(admin) on automaton propose")
 @temper.statement("permit role(admin) on automaton deploy")

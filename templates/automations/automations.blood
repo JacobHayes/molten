@@ -15,6 +15,8 @@
 // week or once, at a time on the wall, in a zone or at an offset, or every so many minutes or hours. Such a one is `unplanned` until the tender has
 // worked the instants out (`planned`). Its clock is armed by its owner all the same, and looks again every few
 // seconds until then.
+@quicksilver.provides("automations")
+@quicksilver.tells("Recall")
 @temper.automaton(name: "automations", visibility: "private", summary: "What a forge does by itself: prompts and moves at a time, or on a schedule.", roles: ["viewer", "participant", "editor", "admin", "runner", "courier"])
 @temper.statement("permit role(admin) on automaton propose")
 @temper.statement("permit role(admin) on automaton deploy")
@@ -122,6 +124,9 @@ pub struct Automation {
     // The request in the forge's Requests app that seeks an admin's yes, while one is open, and the one that gave it.
     @temper.was("asked")
     pub request: String,
+    // The app that the request is in.
+    @temper.initial("")
+    pub request_app: String,
     pub approved_via: String,
     // The moves a prompt's agent is held to, each as `app/Record.move`. None is whatever its owner may do.
     pub moves: Vec<String>,
@@ -202,7 +207,7 @@ impl Automation {
             next: first, cycle: cycle, step: 0, wall: wall, s1_at: s1_at, s1_by: s1_by, s2_at: s2_at, s2_by: s2_by,
             skip_until: first - seconds(1), wait: wait, why: "",
             n: 0, state: FiringState.Idle, firing_due: ctx.now(), by_hand: false, began: ctx.now(), run: "", history: [],
-            streak: 0, rev: 0, request: "", approved_via: "", moves: [], unplanned: false, every: "", at: "", days: [], offset: 0, count: 0, late: 0,
+            streak: 0, rev: 0, request: "", request_app: "", approved_via: "", moves: [], unplanned: false, every: "", at: "", days: [], offset: 0, count: 0, late: 0,
         }
     }
 
@@ -232,7 +237,7 @@ impl Automation {
             next: ctx.now(), cycle: [], step: 0, wall: false, s1_at: ctx.now(), s1_by: 0, s2_at: ctx.now(), s2_by: 0,
             skip_until: ctx.now(), wait: seconds(3), why: "",
             n: 0, state: FiringState.Idle, firing_due: ctx.now(), by_hand: false, began: ctx.now(), run: "", history: [],
-            streak: 0, rev: 0, request: "", approved_via: "", moves: list(moves), unplanned: true, every: every, at: at, days: list(days), offset: off, count: number(n), late: 0,
+            streak: 0, rev: 0, request: "", request_app: "", approved_via: "", moves: list(moves), unplanned: true, every: every, at: at, days: list(days), offset: off, count: number(n), late: 0,
         }
     }
 
@@ -254,7 +259,7 @@ impl Automation {
         }
         let paused = self.status == AutomationStatus.Paused && (self.apps.size() > 0 || agreed(self.approved_by, self.approved_via))
         if self.request != "" {
-            temper.send(Recall, temper.id(Recall, self.request), "want", {})
+            temper.send(Recall, temper.id(Recall, self.request), "want", { app: self.request_app })
         }
         self.title = title
         self.does = does
@@ -342,7 +347,7 @@ impl Automation {
         let paused = self.status == AutomationStatus.Paused && (self.apps.size() > 0 || agreed(self.approved_by, self.approved_via))
         let over = self.status == AutomationStatus.Ended && cycle.length() == 0 && first <= ctx.now()
         if self.request != "" {
-            temper.send(Recall, temper.id(Recall, self.request), "want", {})
+            temper.send(Recall, temper.id(Recall, self.request), "want", { app: self.request_app })
         }
         self.title = title
         self.does = does
@@ -403,7 +408,7 @@ impl Automation {
             fail "This automation was changed since. Look at it again."
         }
         if self.request != "" {
-            temper.send(Recall, temper.id(Recall, self.request), "want", {})
+            temper.send(Recall, temper.id(Recall, self.request), "want", { app: self.request_app })
         }
         self.approved_by = Some(ctx.user())
         self.request = ""
@@ -416,7 +421,7 @@ impl Automation {
             fail "This automation does not wait for a yes."
         }
         if self.request != "" {
-            temper.send(Recall, temper.id(Recall, self.request), "want", {})
+            temper.send(Recall, temper.id(Recall, self.request), "want", { app: self.request_app })
         }
         self.status = AutomationStatus.Paused
         self.request = ""
@@ -427,17 +432,18 @@ impl Automation {
     // Its owner notes the request in Requests that seeks an admin's yes, so that the page can lead to it and it is
     // taken back once it is of something else. A request that it replaces is taken back too.
     @temper.action
-    pub fn sought(mut self, request: String) {
+    pub fn sought(mut self, request: String, app: String) {
         if self.status != AutomationStatus.Waiting {
             fail "This automation does not wait for a yes."
         }
-        if request == "" || len(request) > 96 {
-            fail "A request's id is short."
+        if request == "" || len(request) > 96 || len(app) > 64 {
+            fail "A request's id and its app's name are short."
         }
         if self.request != "" && self.request != request {
-            temper.send(Recall, temper.id(Recall, self.request), "want", {})
+            temper.send(Recall, temper.id(Recall, self.request), "want", { app: self.request_app })
         }
         self.request = request
+        self.request_app = app
     }
 
     // What the request in Requests came to, from the courier. It counts only if it was the forge's admins who were
@@ -624,7 +630,7 @@ impl Automation {
             fail "This automation is gone."
         }
         if self.request != "" {
-            temper.send(Recall, temper.id(Recall, self.request), "want", {})
+            temper.send(Recall, temper.id(Recall, self.request), "want", { app: self.request_app })
         }
         self.request = ""
         self.status = AutomationStatus.Removed
@@ -642,7 +648,7 @@ impl Automation {
     }
 }
 
-// A request in the forge's Requests app that is to be taken back, under its own id. The courier makes
+// A request in the app that the forge uses for requests, which is to be taken back, under its own id. The courier makes
 // `Request('<id>').recalled` in `from_app` for each one that waits, and says here how that went (steward/courier.mjs).
 pub enum RecallStatus { Wanted }
 
@@ -660,8 +666,8 @@ pub struct Recall {
 @derive(temper.Transitions)
 impl Recall {
     @temper.action
-    pub fn want(ctx: temper.Context) -> Recall {
-        Recall { status: RecallStatus.Wanted, told: "Waiting", from_app: "requests", on_record: "Request", on_id: as_text(ctx.own_id()), on_move: "recalled", trouble: "" }
+    pub fn want(app: String, ctx: temper.Context) -> Recall {
+        Recall { status: RecallStatus.Wanted, told: "Waiting", from_app: app, on_record: "Request", on_id: as_text(ctx.own_id()), on_move: "recalled", trouble: "" }
     }
 
     @temper.action

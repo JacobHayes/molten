@@ -1,6 +1,8 @@
 // What an automation does by itself and who may make it do what, on a real node with the forge's people as the
 // app's people, real timers and the tender.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { raise, until } from "./dev.mjs";
 import { runId, threadOf } from "../../tender/tender.mjs";
@@ -292,7 +294,7 @@ impl Try {
     }
     @temper.action
     pub fn recall(id: String) -> Try {
-        temper.send_app(a, Recall, temper.id(Recall, id), "want", {}, applied: "yes", failed: "no")
+        temper.send_app(a, Recall, temper.id(Recall, id), "want", { app: "requests" }, applied: "yes", failed: "no")
         Try { status: TryStatus.Sent }
     }
     @temper.action
@@ -314,17 +316,17 @@ test("another app of the forge stops no automation and takes back none of its re
   assert.equal((await move(bob, "mine", "remove")).http, 200);
 });
 
-test("two forges that each have Automations have theirs done apart, each in its own forge", async () => {
+test("two forges that each have an app for automations have theirs done apart, one of them by an app of its own with another name", async () => {
   await up.found("other", "Other");
-  await up.install("automations", { wide: true, forge: "other" });
+  await up.deploy(readFileSync(join(import.meta.dirname, "automations.blood"), "utf8").replace('name: "automations"', 'name: "clock"'), "clock", "other");
   await up.install("chores", { forge: "other" });
   const there = up.person("p-ada", "other");
   // One of the same id in each, so that nothing of one is taken for the other's.
   const first = Date.now() + 500;
   assert.equal((await move(ada, "twin", "create", plan(first, { input: JSON.stringify({ title: "At home" }) }))).http, 200);
-  assert.equal((await up.move(there, "Automation", "twin", "create", plan(first, { input: JSON.stringify({ title: "Elsewhere" }) }), "other/automations")).http, 200);
+  assert.equal((await up.move(there, "Automation", "twin", "create", plan(first, { input: JSON.stringify({ title: "Elsewhere" }) }), "other/clock")).http, 200);
   await ended("twin");
-  await until("the other's run", async () => (await up.read(there, "Automation", "twin", "other/automations")).fields.history.length === 1);
+  await until("the other's run", async () => (await up.read(there, "Automation", "twin", "other/clock")).fields.history.length === 1);
   const titles = (await up.ask(there, "GET", "tdata/Chore?$top=500", undefined, "other/chores")).rows.map((row) => row.fields.title);
   assert.deepEqual(titles, ["Elsewhere"]);
   const home = await chores();

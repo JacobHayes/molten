@@ -23,13 +23,13 @@
 @temper.statement("permit role(owner) on Forge moves [found]")
 @temper.statement("permit person on Forge moves [join]")
 @temper.statement("permit person on Forge moves [rename, leave, look, size_widget] when is_member")
-@temper.statement("permit person on Forge moves [invite, revoke, set_role, remove, put_away, bring_back, set_theme, keep_theme, drop_theme, retitle, entitle, set_public, open_app, close_app, share_app] when is_admin")
+@temper.statement("permit person on Forge moves [invite, revoke, set_role, remove, put_away, bring_back, set_theme, keep_theme, drop_theme, retitle, entitle, set_public, open_app, close_app, share_app, provide] when is_admin")
 // Who outside the forge gets into an app is an admin's own to say.
 @temper.statement("forbid agent on Forge moves [share_app]")
 @temper.statement("permit role(runner) on Forge moves [refer, tally, entitle]")
 @temper.statement("permit person on Forge moves [answer] when is_member")
-@temper.statement("permit role(runner) on Forge read [status, title, members, names, apps, wide, connection, prefers, titles]")
-@temper.statement("permit person on Forge read [status, title, members, names, apps, away, trouble, titles, requests, wide, connection, prefers, slots, wanted, used, theme, themes, looks, widgets, sizes, put_to, public_rule, public_apps, for_public, for_guests] when is_member")
+@temper.statement("permit role(runner) on Forge read [status, title, members, names, apps, wide, connection, prefers, titles, providers]")
+@temper.statement("permit person on Forge read [status, title, members, names, apps, away, trouble, titles, requests, wide, connection, prefers, slots, wanted, used, theme, themes, looks, widgets, sizes, put_to, public_rule, public_apps, for_public, for_guests, offers, providers] when is_member")
 @temper.statement("permit person on Forge read [invites] when is_admin")
 @temper.statement("permit person on Forge read [status] when was_member")
 // What an owner looks after: which forges there are, who is in each and which apps it has. Nothing that is in an app. Whoever runs
@@ -45,8 +45,8 @@
 @temper.statement("permit person on Forge moves [prefer] when is_member")
 @temper.statement("permit role(steward) on Install read [owners, programs, behind, founders, founded]")
 @temper.statement("permit role(steward) on Install moves [stays_behind, caught_up, remove_owner, give_back]")
-@temper.statement("permit role(steward) on Forge moves [arrived, gone, installed, renewed, asks_public, asks_guests, widgets_of, close, forget]")
-@temper.statement("permit role(steward) on Forge read [status, title, members, names, apps, away, made, wanted, slots, for_public, for_guests, titles, widgets, prefers, sizes, left]")
+@temper.statement("permit role(steward) on Forge moves [arrived, gone, installed, renewed, asks_public, asks_guests, widgets_of, declares, begin, close, forget]")
+@temper.statement("permit role(steward) on Forge read [status, title, members, names, apps, away, made, wanted, slots, for_public, for_guests, titles, widgets, prefers, sizes, left, offers, providers, tells, begun]")
 // A forge or a person is deleted by the steward, as somebody asked and then agreed to (`Removal`): an owner of the server and whoever
 // runs it may for any, and an admin for their own forge. The steward reads whose each record is, and nothing that is in one.
 @temper.statement("permit role(system) on Removal moves [ask, agree]")
@@ -107,7 +107,7 @@
 @temper.statement("permit person on Forge moves [want_key, end_key] when is_member")
 @temper.statement("permit person on Forge moves [approve_key] when is_admin")
 @temper.statement("permit person on Forge read [keys] when is_member")
-@temper.statement("permit agent on Forge read [title, apps, titles] when is_member")
+@temper.statement("permit agent on Forge read [title, apps, titles, providers] when is_member")
 // An agent comes from one forge, and its token says which. Its person may be in more of them, or own the server, and
 // what they have there is not for this agent. No role is a way around that, since what forbids goes before what
 // permits.
@@ -533,6 +533,19 @@ pub struct Forge {
     // admin may answer any.
     @temper.initial(Map())
     pub put_to: Map<String, Set<User>>,
+    // What each app says in its source that it provides to the rest of Quicksilver ("files", "requests"), as the steward
+    // reads it there. docs/building-apps.md says what each of these asks of an app.
+    @temper.initial(Map())
+    pub offers: Map<String, Set<String>>,
+    // The app that is used for each of those: the first that offered it, until an admin picks another or it leaves.
+    @temper.initial(Map())
+    pub providers: Map<String, String>,
+    // The apps that keep answers for other apps, and in which type of record. The courier carries them.
+    @temper.initial(Map())
+    pub tells: Map<String, String>,
+    // Whether the steward has said which templates a new forge starts with.
+    @temper.initial(true)
+    pub begun: bool,
 }
 
 @derive(temper.Transitions)
@@ -614,7 +627,7 @@ impl Forge {
             connection: "",
             prefers: Map(),
             slots: Map(),
-            wanted: Map("agent" -> true),
+            wanted: Map(),
             used: Map(),
             theme: "",
             themes: Map(),
@@ -627,7 +640,48 @@ impl Forge {
             widgets: Map(),
             sizes: Map(),
             put_to: Map(),
+            offers: Map(),
+            providers: Map(),
+            tells: Map(),
+            begun: false,
         }
+    }
+
+    // The steward says which templates a new forge starts with, and whether the agent of each may act in every app.
+    @temper.action
+    pub fn begin(mut self, templates: Map<String, bool>) {
+        if self.begun || templates.size() > 8 {
+            fail "A forge starts once, with up to 8 templates."
+        }
+        self.begun = true
+        self.wanted = templates.keys().fold(self.wanted, { all, name => all.put(name, templates.get(name).unwrap()) })
+    }
+
+    // The app used for each thing that the apps in use offer. One that is used stays so for as long as it offers it.
+    pub fn used_for(was: Map<String, String>, offers: Map<String, Set<String>>, apps: Set<String>) -> Map<String, String> {
+        let kept = was.keys().fold(was, { left, what => if apps.contains(was.get(what).unwrap()) && (offers.get(was.get(what).unwrap()) ?? Set()).contains(what) { left } else { left.remove(what) } })
+        apps.fold(kept, { all, app => (offers.get(app) ?? Set()).fold(all, { so_far, what => if so_far.has(what) { so_far } else { so_far.put(what, app) } }) })
+    }
+
+    // The steward says what an app's source declares: what it provides, and the type of record in which it keeps answers
+    // for other apps. It may before the app is in the forge, so that the forge has both at once.
+    @temper.action
+    pub fn declares(mut self, app: String, provides: Set<String>, tells: String) {
+        if app == "" || len(app) > 64 || len(tells) > 64 || provides.size() > 16 || !provides.all({ what => what != "" && len(what) <= 40 }) {
+            fail "An app says in short what it provides, and up to 16 things."
+        }
+        self.offers = if provides.size() == 0 { self.offers.remove(app) } else { self.offers.put(app, provides) }
+        self.tells = if tells == "" { self.tells.remove(app) } else { self.tells.put(app, tells) }
+        self.providers = self.used_for(self.providers, self.offers, self.apps)
+    }
+
+    // An admin picks which app is used for something that more than one offers.
+    @temper.action
+    pub fn provide(mut self, what: String, app: String) {
+        if !self.apps.contains(app) || !(self.offers.get(app) ?? Set()).contains(what) {
+            fail "This app does not say that it provides that."
+        }
+        self.providers = self.providers.put(what, app)
     }
 
     // An admin says which apps here may be open to people who are not signed in. With `off` those that are, are closed.
@@ -833,6 +887,7 @@ impl Forge {
             self.away = self.away.exclude(Set(template))
             self.made = self.made.put(template, made)
             self.titles = self.titles.put(template, title)
+            self.providers = self.used_for(self.providers, self.offers, self.apps)
             if self.wanted.get(template) == Some(true) {
                 self.wide = self.wide.add(template)
             }
@@ -866,6 +921,7 @@ impl Forge {
             fail "This app is in the forge already."
         }
         self.apps = self.apps.add(app)
+        self.providers = self.used_for(self.providers, self.offers, self.apps)
     }
 
     // An app of the forge was deleted at the node, with everything in it.
@@ -883,6 +939,9 @@ impl Forge {
         self.for_public = self.for_public.exclude(Set(app))
         self.for_guests = self.for_guests.exclude(Set(app))
         self.widgets = self.widgets.remove(app)
+        self.offers = self.offers.remove(app)
+        self.tells = self.tells.remove(app)
+        self.providers = self.used_for(self.providers, self.offers, self.apps)
     }
 
     // An admin puts an app away. Its people have no role in it from then on, and it keeps its records.
@@ -895,6 +954,7 @@ impl Forge {
         self.away = self.away.add(app)
         self.wide = self.wide.exclude(Set(app))
         self.public_apps = self.public_apps.exclude(Set(app))
+        self.providers = self.used_for(self.providers, self.offers, self.apps)
     }
 
     @temper.action
@@ -904,6 +964,7 @@ impl Forge {
         }
         self.away = self.away.exclude(Set(app))
         self.apps = self.apps.add(app)
+        self.providers = self.used_for(self.providers, self.offers, self.apps)
         if self.public_rule == PublicRule.open && self.for_public.contains(app) {
             self.public_apps = self.public_apps.add(app)
         }
@@ -1138,6 +1199,10 @@ impl Forge {
         self.for_guests = Set()
         self.widgets = Map()
         self.sizes = Map()
+        self.offers = Map()
+        self.providers = Map()
+        self.tells = Map()
+        self.begun = true
     }
 
     @temper.action

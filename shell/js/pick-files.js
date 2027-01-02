@@ -3,8 +3,8 @@
 // The shell draws it over the screen, and no page does: what an app may read of the Files app is decided by which
 // files are pressed here, and the page gets those and hears nothing of the others.
 
-/** The app that keeps a forge's files, and its record. */
-export const FILES = { app: "files", record: "File" };
+/** The record that a file is, in the app that a forge uses for files (`providerOf(fields, "files")`). */
+export const FILE = "File";
 /** The most rows that are drawn at once. The words that are typed narrow it down from there. */
 const SHOWN = 200;
 

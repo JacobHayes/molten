@@ -10,9 +10,9 @@
 // by their token. The node refuses them (403, or 404 for an app that is not there for them), and a socket is told
 // ERROR when the node next lists them nothing.
 
-import { atForge, atGateway, atPages, SYSTEM } from "../../system/address.mjs";
+import { atForge, atGateway, atPages, providerOf, SYSTEM } from "../../system/address.mjs";
 import { take } from "./built.js";
-import { FILES } from "./pick-files.js";
+import { FILE } from "./pick-files.js";
 
 const RECORD = /^[A-Z][A-Za-z0-9_]{0,63}$/;
 const MOVE = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
@@ -273,10 +273,11 @@ export class Host {
         if (!found) throw { status: 404, code: "no_such_app", why: "This forge has no such app for you to open." };
         return found;
       };
-      /** The name of the forge's Requests app, if it has one. */
+      /** The app that this forge uses for requests, if it has one. */
       const requestsOf = () => {
-        if (!ctx.forge().fields.apps.includes("requests")) throw { status: 404, code: "no_requests", why: "This forge has no Requests app. An admin can install it under Manage." };
-        return "requests";
+        const used = providerOf(ctx.forge().fields, "requests");
+        if (!used) throw { status: 404, code: "no_requests", why: "No app of this forge takes requests. An admin can install Requests under Manage." };
+        return used;
       };
       const status = async (id) => {
         const now = ctx.forge();
@@ -317,20 +318,21 @@ export class Host {
           for (const stop of stops) stop();
         };
       };
-      /** The files that somebody picked for this page: it gets the bytes of these, and of no other of the Files app. */
+      /** The files that somebody picked for this page: it gets the bytes of these, and of no other of the app that has them. */
       const picked = new Map();
       Object.assign(ops, {
-        "files.pick": async ({ most }) => (await ctx.pickFiles(Math.max(1, Math.min(Math.floor(Number(most)) || 1, 100)))).map(({ id, fields }) => {
-          const file = { app: FILES.app, thing: FILES.record, id, name: String(fields.name), kind: String(fields.kind ?? ""), size: Number(fields.bytes?.size ?? fields.size) || 0 };
+        "files.pick": async ({ most }) => (await ctx.pickFiles(Math.max(1, Math.min(Math.floor(Number(most)) || 1, 100)))).map(({ app: from, id, fields }) => {
+          const file = { app: from, thing: FILE, id, name: String(fields.name), kind: String(fields.kind ?? ""), size: Number(fields.bytes?.size ?? fields.size) || 0 };
           picked.set(id, file);
           return file;
         }),
         "files.bytes": async ({ id, sub }) => {
           if (!picked.has(id)) throw { status: 403, code: "not_picked", why: "Nobody picked this file here." };
-          const { fields } = row(await this.request(forge, FILES.app, "GET", at(FILES.record, id)));
+          const { app: from } = picked.get(id);
+          const { fields } = row(await this.request(forge, from, "GET", at(FILE, id)));
           if (!fields || fields.status === "Gone") throw { status: 404, code: "no_such_file", why: "This file is not there any more." };
           // A small text file has its words in the record and no bytes.
-          return fields.bytes ? this.#file(forge, FILES.app, FILES.record, id, far(sub)) : new Blob([fields.text ?? ""]);
+          return fields.bytes ? this.#file(forge, from, FILE, id, far(sub)) : new Blob([fields.text ?? ""]);
         },
         "agent.run": ({ id, text, thread, shared, wide, brief, files, connection }) => this.#move("", SYSTEM, {
           record: "Run", id, name: "start", key: id,
@@ -389,7 +391,7 @@ export class Host {
           const requests = requestsOf();
           if (!input || typeof input !== "object" || Array.isArray(input) || JSON.stringify(input).length > 16_384) throw { status: 400, code: "bad_input", why: "A request is an object of up to 16 KB." };
           const made = await this.#move(forge, requests, { record: "Request", id, name: "ask", input, key: id });
-          return { id: made.id };
+          return { id: made.id, app: requests };
         },
         // How far a request in the forge's Requests app is, read with the viewer's own token for that app, so that
         // the node says whether it is theirs to read. Only how far it is goes to the page, and nothing anyone said.

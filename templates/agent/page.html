@@ -972,7 +972,7 @@ const Rich = (() => {
       button.hidden = false;
       button.onclick = () => picker.click();
       picker.onchange = () => { add([...picker.files]); picker.value = ""; box.focus(); };
-      const offered = (now = me) => { choose.hidden = typeof quicksilver.files?.pick !== "function" || !now.apps?.some((one) => one.name === "files"); };
+      const offered = (now = me) => { choose.hidden = typeof quicksilver.files?.pick !== "function" || !now.apps?.some((one) => one.provides.includes("files")); };
       offered();
       quicksilver.onPeople?.(offered);
       choose.onclick = async () => {

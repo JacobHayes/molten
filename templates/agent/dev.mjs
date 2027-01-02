@@ -49,10 +49,10 @@ const free = (port) => new Promise((done) => {
  * person over the node's API, links for a browser, and `stop`, which also takes the data away.
  *
  * `harness` is the module that stands in for a model, or "none" for no runner. `chores` adds the Chores app, for an
- * agent to act in, `palette` the Palette app, which has a page and no widget, and `files` the Files app. `reaches` are
+ * agent to act in, `palette` the Palette app, which has a page and no widget. `reaches` are
  * addresses that this stack lists as ones its connections may reach. `connected` gives Ada a provider connection.
  */
-export async function raise({ port = Number(process.env.QUICKSILVER_PORT ?? 18060), harness = join(here, "dev-harness.mjs"), chores = false, palette = false, files = false, reaches = [], connected = true } = {}) {
+export async function raise({ port = Number(process.env.QUICKSILVER_PORT ?? 18060), harness = join(here, "dev-harness.mjs"), chores = false, palette = false, reaches = [], connected = true } = {}) {
   for (let p = port; p < port + 4; p++) if (!(await free(p))) throw new Error(`port ${p} is in use`);
   const dir = mkdtempSync(join(tmpdir(), "quicksilver-agent-"));
   writeFileSync(join(dir, OUTBOUND), reaches.map((address) => `${address}\n`).join(""));
@@ -84,7 +84,7 @@ export async function raise({ port = Number(process.env.QUICKSILVER_PORT ?? 1806
     fine(await move(person(ada), "Forge", "home", "found", { title: "Home", name: "Ada" }), "the forge");
 
     await until("the steward giving the forge its Agent app", async () => (await read(person(ada), "Forge", "home")).fields?.slots?.[manifest.fills.slot] === `agent/${manifest.fills.page}`, 60_000);
-    for (const template of [...(palette ? ["palette"] : []), ...(chores ? ["chores"] : []), ...(files ? ["files"] : [])]) {
+    for (const template of [...(palette ? ["palette"] : []), ...(chores ? ["chores"] : [])]) {
       await until(`the catalog listing ${template}`, async () => (await read(person(ada), "Template", template)).http === 200);
       fine(await move(person(ada), "Forge", "home", "install", { template, wide: false }), `asking for ${template}`);
       await until(`${template} coming into the forge`, async () => (await read(person(ada), "Forge", "home")).fields.apps.includes(template));

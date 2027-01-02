@@ -234,7 +234,7 @@ test("a no in Requests stops it, and a request that ends unanswered leaves it wa
 
   assert.equal((await auto(bo, "a3", "schedule", wide())).http, 200);
   assert.equal((await move(bo, "gone3", "ask", seeks("a3", 0))).http, 200);
-  assert.equal((await auto(bo, "a3", "sought", { request: "gone3" })).http, 200);
+  assert.equal((await auto(bo, "a3", "sought", { request: "gone3", app: "requests" })).http, 200);
   assert.equal((await move(bo, "gone3", "withdraw")).http, 200);
   await until("the automation hearing that the request is gone", async () => (await autoNow("a3")).request === "");
   assert.equal((await autoNow("a3")).status, "Waiting");
@@ -261,7 +261,7 @@ test("a yes counts only for the automation as it was asked, and only if admins w
 test("a request for a yes to an automation is taken back when the automation changes, or is settled on its own page", async () => {
   assert.equal((await auto(bo, "a5", "schedule", wide())).http, 200);
   assert.equal((await move(bo, "old5", "ask", seeks("a5", 0))).http, 200);
-  assert.equal((await auto(bo, "a5", "sought", { request: "old5" })).http, 200);
+  assert.equal((await auto(bo, "a5", "sought", { request: "old5", app: "requests" })).http, 200);
   assert.equal((await auto(bo, "a5", "reschedule", wide({ text: "Delete everything" }))).http, 200);
   const back = await until("the request of what it was before being taken back", async () => { const now = await read(ada, "old5"); return now.status === "Withdrawn" && now; });
   assert.deepEqual([back.reason, back.told], ["changed", "Nobody"], "and nobody is told of an outcome that is none");
@@ -271,7 +271,7 @@ test("a request for a yes to an automation is taken back when the automation cha
   // Asked anew, and an admin says yes on the automation's own page: no other admin is left with the request.
   const rev = (await autoNow("a5")).rev;
   assert.equal((await move(bo, "new5", "ask", seeks("a5", rev))).http, 200);
-  assert.equal((await auto(bo, "a5", "sought", { request: "new5" })).http, 200);
+  assert.equal((await auto(bo, "a5", "sought", { request: "new5", app: "requests" })).http, 200);
   assert.equal((await auto(ada, "a5", "approve", { rev })).http, 200);
   await until("the request being taken back", async () => (await read(ada, "new5")).status === "Withdrawn");
   assert.equal((await autoNow("a5")).status, "Active");
@@ -371,6 +371,38 @@ test("an app asks, takes back and hears in its own forge, and nothing of it reac
   const deploy = async (text) => (await fetch(`${up.stack.url.node}/tenants/next/automatons`, { method: "POST", headers: { Authorization: `Bearer ${up.stack.builderToken("next")}`, "Idempotency-Key": `d${++count}` }, body: text })).status;
   assert.ok(await deploy(source.replace('automaton: "requests"', 'automaton: "home/requests"')) >= 400);
   assert.equal(await deploy(source), 200, "the same source is taken when it names its own forge's");
+});
+
+test("requests are taken and answered by whichever app the forge has for that, and no other app says what was approved", async () => {
+  assert.equal((await up.move(ada(), "Forge", "own", "found", { title: "Our own", name: "Ada" })).http, 200);
+  const there = up.person("p-ada", "own"), his = up.person("p-bo", "own");
+  await up.move(ada(), "Forge", "own", "invite", { code: "a-code-for-bo-here", role: "participant" });
+  await up.move(bo(), "Forge", "own", "join", { code: "a-code-for-bo-here", name: "Bo" });
+  const source = (template, from, to) => readFileSync(new URL(`../${template}/${template}.blood`, import.meta.url), "utf8").replace(`name: "${from}"`, `name: "${to}"`);
+  const deploy = async (text, name) => {
+    const answer = await fetch(`${up.stack.url.node}/tenants/own/automatons`, { method: "POST", headers: { Authorization: `Bearer ${up.stack.builderToken("own")}`, "Idempotency-Key": name.padEnd(12, "-") }, body: text });
+    assert.equal(answer.status, 200, await answer.text());
+    await until(`${name} arriving`, async () => (await up.read(ada(), "Forge", "own")).fields.apps.includes(name));
+  };
+  await deploy(source("requests", "requests", "asks"), "asks");
+  await deploy(source("requests", "requests", "rogue"), "rogue");
+  await deploy(source("lunch", "lunch", "supper").replace('automaton: "requests"', 'automaton: "asks"'), "supper");
+  await deploy(source("automations", "automations", "clock"), "clock");
+  assert.equal((await up.read(ada(), "Forge", "own")).fields.providers.requests, "asks");
+
+  assert.equal((await up.move(there, "Poll", "p1", "start", { question: "Where to?", places: ["Soup", "Salad"], voters: ["p-ada"], within: 0 }, "supper")).http, 200);
+  await until("the request", async () => (await up.read(there, "Request", "p1", "asks")).fields?.status === "Open");
+  assert.equal((await up.move(there, "Request", "p1", "answer", { choice: "Soup" }, "asks")).http, 200);
+  await until("the app hearing it", async () => (await up.read(there, "Poll", "p1", "supper")).fields.place === "Soup");
+
+  const status = async () => (await up.read(there, "Automation", "a1", "clock")).fields.status;
+  assert.equal((await up.move(his, "Automation", "a1", "schedule", wide(), "clock")).http, 200);
+  for (const [app, id] of [["rogue", "r1"], ["asks", "y1"]]) {
+    assert.equal((await up.move(his, "Request", id, "ask", seeks("a1", 0, { app: "clock" }), app)).http, 200);
+    assert.equal((await up.move(there, "Request", id, "answer", { choice: "Approve" }, app)).http, 200);
+    const told = await until("the courier's word", async () => { const { told } = (await up.read(there, "Request", id, app)).fields; return ["Done", "Failed"].includes(told) && told; });
+    assert.deepEqual([told, await status()], app === "asks" ? ["Done", "Active"] : ["Failed", "Waiting"]);
+  }
 });
 
 test("a request that an app raises says whose move there set it off, and by which agent, and gives them no right over it", async () => {

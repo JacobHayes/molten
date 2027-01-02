@@ -1,7 +1,8 @@
-// The tender of the Automations app: does what came due, whether anybody has Quicksilver open or not.
+// The tender of automations: does what came due, whether anybody has Quicksilver open or not.
 //
 // An automation's own timer says that a firing is due (`templates/automations/automations.blood`). Something has to
-// take it up and do it as the automation's owner. This does, in every forge that has the app `automations` in use:
+// take it up and do it as the automation's owner. This does, in every forge with an app that provides
+// automations (docs/building-apps.md), which here is the template `automations` unless the forge has one of its own:
 //
 //   - a move: it is made as the owner's agent, with a token the gateway gives for that person, that one app and
 //     that one move, so the node judges it by what the owner holds at that moment;
@@ -26,11 +27,12 @@ import { createHash, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { atGateway, OWN_AT_GATEWAY } from "../system/address.mjs";
+import { atGateway, OWN_AT_GATEWAY, providerOf } from "../system/address.mjs";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const short = (text, most = 600) => { const said = String(text ?? "").trim(); return said.length > most ? `${said.slice(0, most - 1)}…` : said; };
-const APP = "automations";
+/** The app that a forge, by its record's fields, uses for automations. */
+const appOf = (fields) => providerOf(fields, "automations");
 const at = (record, id) => `${record}('${encodeURIComponent(id)}')`;
 
 /** The thread that every model run of one automation is in, and the id of the run of one firing. Both are of the whole install, so the forge is in them. */
@@ -145,7 +147,8 @@ export function startTender({ gateway, tokens, every = 60_000, log = () => {} })
   }
   /** Ask an app something as the runner: `app` is where that app is (system/address.mjs). */
   const own = (method, app, path, body) => call(tokens.own(), method, `${app}/tdata/${path}`, body);
-  const automation = (forge, row, name, input) => own("POST", atGateway(forge, APP), `${at("Automation", row.id)}/App.${name}`, input);
+  const apps = new Map(); // forge -> the app that has its automations
+  const automation = (forge, row, name, input) => own("POST", atGateway(forge, apps.get(forge)), `${at("Automation", row.id)}/App.${name}`, input);
   async function every_(app, record) {
     const all = [];
     let page = `${record}?$top=500`;
@@ -163,7 +166,7 @@ export function startTender({ gateway, tokens, every = 60_000, log = () => {} })
     const answer = await fetch(`${gateway}/auth/agent`, {
       method: "POST", signal: stopping.signal,
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${tokens.agents()}` },
-      body: JSON.stringify({ person, tenant: forge, apps: [app], agent: "automations", agent_kind: "assistant", moves }),
+      body: JSON.stringify({ person, tenant: forge, apps: [app], agent: apps.get(forge), agent_kind: "assistant", moves }),
     });
     const said = await answer.json().catch(() => ({}));
     if (!answer.ok) throw Object.assign(new Error(said.error ?? `the gateway gave no token (${answer.status})`), { status: answer.status });
@@ -188,11 +191,11 @@ export function startTender({ gateway, tokens, every = 60_000, log = () => {} })
   }
 
   /** Make the move an automation names, as its owner's agent. The node says whether the owner may. */
-  async function makeMove(forge, apps, row) {
+  async function makeMove(forge, here, row) {
     const f = row.fields;
     const taken = await automation(forge, row, "began", { n: f.n, run: "" });
     if (!taken.ok) return; // it is taken up already, or was changed
-    if (!apps.includes(f.app)) return settle(forge, row, false, `There is no app ${f.app} in this forge.`);
+    if (!here.includes(f.app)) return settle(forge, row, false, `There is no app ${f.app} in this forge.`);
     let input;
     try { input = f.input.trim() ? JSON.parse(f.input) : {}; } catch { return settle(forge, row, false, "What the move is given is not JSON."); }
     let token;
@@ -219,7 +222,7 @@ export function startTender({ gateway, tokens, every = 60_000, log = () => {} })
     const id = runId(forge, row.id, f.n);
     const taken = await automation(forge, row, "began", { n: f.n, run: id });
     if (!taken.ok) return;
-    const started = await own("POST", OWN_AT_GATEWAY, `${at("Run", id)}/App.start_for`, { user: f.owner, forge, app: APP, thread: threadOf(forge, row.id), wide: true, text: f.text, brief: briefFor(f), only: f.apps, moves: f.moves });
+    const started = await own("POST", OWN_AT_GATEWAY, `${at("Run", id)}/App.start_for`, { user: f.owner, forge, app: apps.get(forge), thread: threadOf(forge, row.id), wide: true, text: f.text, brief: briefFor(f), only: f.apps, moves: f.moves });
     if (!started.ok && started.status !== 409) await settle(forge, row, false, `The run was not started: ${started.why}`);
   }
 
@@ -283,29 +286,32 @@ export function startTender({ gateway, tokens, every = 60_000, log = () => {} })
 
   const following = new Map(); // forge -> what ends following its automations
   function followForges(forges) {
-    for (const forge of forges) {
-      if (following.has(forge)) continue;
+    for (const { id: forge, fields } of forges) {
+      const app = appOf(fields);
+      if (apps.get(forge) === app) continue;
+      following.get(forge)?.abort();
+      apps.set(forge, app);
       const ending = new AbortController();
       following.set(forge, ending);
-      follow(atGateway(forge, APP), "Automation", (rows) => { if (rows === null || rows.length > 0) wake(forge); }, AbortSignal.any([ending.signal, stopping.signal]));
+      follow(atGateway(forge, app), "Automation", (rows) => { if (rows === null || rows.length > 0) wake(forge); }, AbortSignal.any([ending.signal, stopping.signal]));
     }
-    for (const [forge, ending] of following) if (!forges.includes(forge)) { ending.abort(); following.delete(forge); }
+    for (const [forge, ending] of following) if (!forges.some((row) => row.id === forge)) { ending.abort(); following.delete(forge); apps.delete(forge); }
   }
 
   /** Look at these forges, or at all, and do what is due there. Says whether some of it has to be tried again. */
   async function round(only) {
     let failed = false;
-    const forges = (await every_(OWN_AT_GATEWAY, "Forge")).filter((row) => row.fields.apps.includes(APP));
-    followForges(forges.map((row) => row.id));
-    for (const { id: forge, fields: { apps } } of forges.filter((row) => !only || only.has(row.id))) {
+    const forges = (await every_(OWN_AT_GATEWAY, "Forge")).filter((row) => appOf(row.fields));
+    followForges(forges);
+    for (const { id: forge, fields: { apps: here } } of forges.filter((row) => !only || only.has(row.id))) {
       try {
-        const rows = await every_(atGateway(forge, APP), "Automation");
+        const rows = await every_(atGateway(forge, apps.get(forge)), "Automation");
         for (const [run, its] of awaited) if (its === forge && !rows.some((row) => row.fields.run === run && row.fields.state === "Running")) awaited.delete(run);
         for (const row of rows) {
           const f = row.fields;
           if (f.unplanned) { await plan(forge, row, rows).catch(() => { failed = true; }); continue; }
           await retune(forge, row).catch(() => {});
-          if (f.state === "Due") await (f.does === "prompt" ? startRun(forge, row) : makeMove(forge, apps, row));
+          if (f.state === "Due") await (f.does === "prompt" ? startRun(forge, row) : makeMove(forge, here, row));
           else if (f.state === "Running" && f.run) await followRun(forge, row);
         }
       } catch (error) {
@@ -316,8 +322,8 @@ export function startTender({ gateway, tokens, every = 60_000, log = () => {} })
     return failed;
   }
 
-  // A forge's record changes with much that is nothing to this: what matters is whether it has the app.
-  follow(OWN_AT_GATEWAY, "Forge", (rows) => { if (rows === null || rows.some((row) => row.fields.apps.includes(APP) !== following.has(row.id))) wake(); });
+  // A forge's record changes with much that is nothing to this: what matters is which app has its automations.
+  follow(OWN_AT_GATEWAY, "Forge", (rows) => { if (rows === null || rows.some((row) => appOf(row.fields) !== (apps.get(row.id) ?? ""))) wake(); });
   // Every model run of the install comes by here as it is written. Only the end of one that is waited for matters.
   follow(OWN_AT_GATEWAY, "Run", (rows) => {
     if (rows === null) return wake();

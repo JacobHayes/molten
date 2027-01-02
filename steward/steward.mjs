@@ -18,6 +18,14 @@
 // And it says which sizes each app's widgets are made for (`Forge.widgets`), as their pages say it: the home screen is
 // laid out from that before any widget is there.
 //
+// And it says what each app provides to the rest of Quicksilver (`Forge.offers`, `Forge.providers`) and where it keeps
+// answers for other apps (`Forge.tells`), as the app's own source declares it, whoever wrote it:
+//
+//   @quicksilver.provides("files")      the shell's file picker uses this app. One line may name several
+//   @quicksilver.tells("Request")       `courier.mjs` carries what these records wait to say
+//
+// Nothing in Quicksilver looks for an app by its name. docs/building-apps.md has what can be provided.
+//
 // And it keeps the catalog: the apps that a forge can have a copy of its own of. A template is a folder of the
 // folder the steward is given, with an `app.json`:
 //
@@ -27,6 +35,7 @@
 //     "wide": false,                     its agent wants to act in every app of a forge, which an admin agrees to
 //     "agent": true,                     it has an agent of its own. Left out, it has one if a page of it asks for
 //                                        model runs (`quicksilver.agent`)
+//     "first": false,                    whether a new forge starts with a copy
 //     "fills": { "slot": "chat", "page": "chat" } | null,
 //                                        the slot of the shell that a copy's named page fills where a forge has
 //                                        nothing there yet
@@ -40,8 +49,7 @@
 // At each start the steward lists every template in Quicksilver's own automaton. The node runs none of them: when a
 // forge wants one (`Forge.wanted`), the steward deploys its source and pages in the forge's tenant and says that it is
 // installed, or why not. A copy has the template's own name, so a template that works with another one names it as it
-// is (`requests`), and means the forge's own. A template whose records name a move of another app that is to hear how
-// they ended says so with `"tells": "<Record>"`; `courier.mjs` makes those moves.
+// is (`requests`), and means the forge's own.
 //
 // The forge keeps what each copy was made from, as hashes (`Forge.made`). When a template changes, a copy that is
 // still what it was made as is brought along. One that its forge has changed, in source or in pages, is left as it is.
@@ -63,7 +71,7 @@ import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { quicksilverCommit } from "../cli/install.mjs";
-import { atNode, guestsOf, OWN_AT_NODE, peopleOf, PROGRAMS, SERVER_OWNERS, shareOf, SYSTEM_TENANT } from "../system/address.mjs";
+import { atNode, entryOf, guestsOf, OWN_AT_NODE, peopleOf, PROGRAMS, SERVER_OWNERS, shareOf, SYSTEM_TENANT } from "../system/address.mjs";
 import { outsideGuide } from "./outside.mjs";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -71,6 +79,14 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 /** The name an automaton has in its source, and those that a source sends to. */
 const NAMED = /@temper\.automaton\(\s*name:\s*"([A-Za-z0-9_-]+)"/;
 const SENDS_TO = /@temper\.import\([^)]*?automaton:\s*"([A-Za-z0-9_-]+)"/g;
+/** A source without its comments, in which nothing is declared. */
+const bare = (source) => source.replace(/^\s*\/\/.*$/gm, "");
+/** What a source declares to Quicksilver, and the apps that it sends to. */
+export function declared(source) {
+  const text = bare(source);
+  const said = (word) => [...text.matchAll(new RegExp(`^\\s*@quicksilver\\.${word}\\(([^)]*)\\)`, "gm"))].flatMap((m) => [...m[1].matchAll(/"([^"]+)"/g)].map((one) => one[1]));
+  return { provides: [...new Set(said("provides"))].sort(), tells: said("tells")[0] ?? "", asks: [...text.matchAll(SENDS_TO)].map((m) => m[1]) };
+}
 const HTML = "text/html; charset=utf-8";
 /** Whether two pages are the same page, or both are not there. The app's own page ("") has a body and no more. */
 const same = (name, a, b) => (!a && !b) || (!!a && !!b && a.body === b.body && (name === "" || (a.title === b.title && a.kind === b.kind)));
@@ -104,7 +120,7 @@ export function readTemplates(dir, log = () => {}) {
       if (!name) throw new Error("its source names no automaton");
       const pages = (said.pages ?? []).map((p) => ({ name: p.name ?? "", title: p.name ? p.title ?? "" : "", kind: p.name ? p.kind ?? "page" : "page", body: readFileSync(join(at, p.file), "utf8") }));
       const agent = typeof said.agent === "boolean" ? said.agent : said.wide === true || pages.some((p) => /\bquicksilver\.agent\.\w/.test(p.body));
-      found.set(name, { name, title: said.title ?? name, summary: said.summary ?? "", wide: said.wide === true, agent, slot: said.fills?.slot ?? "", page: said.fills?.page ?? "", tells: typeof said.tells === "string" ? said.tells : "", needs: [...source.replace(/^\s*\/\/.*$/gm, "").matchAll(SENDS_TO)].map((m) => m[1]), made: JSON.stringify(madeOf(source, pages)), source, pages });
+      found.set(name, { name, title: said.title ?? name, summary: said.summary ?? "", wide: said.wide === true, agent, slot: said.fills?.slot ?? "", page: said.fills?.page ?? "", first: said.first === true, needs: declared(source).asks, made: JSON.stringify(madeOf(source, pages)), source, pages });
     } catch (error) {
       log(`the template in ${entry.name} is left out: ${error.message}`);
     }
@@ -224,6 +240,7 @@ export async function startSteward({ node, token, templates: folder, kernel = ""
   let guested = new Set(); // the same of `guest`
   let paged = new Map(); // `<forge>/<app>` -> its named pages and their versions, as the node last said
   const sized = new Map(); // the same, as they were when the sizes of its widgets were last read
+  const heard = new Map(); // `<forge>/<app>` -> what its source declares, and the version that says so
 
   /** What the node said it runs, as the names in each tenant. */
   function names({ automatons }) {
@@ -293,7 +310,7 @@ export async function startSteward({ node, token, templates: folder, kernel = ""
     let whole = true;
     for (const app of here) {
       if (apps.includes(app) || away.includes(app) || installing.has(`${forge}/${app}`)) continue;
-      const said = (await letIn(forge, app, true)) && (await widgets(forge, app)) && (await call("POST", `${one("Forge", forge)}/App.arrived`, { app }));
+      const said = (await letIn(forge, app, true)) && (await widgets(forge, app)) && (await declares(forge, app)) && (await call("POST", `${one("Forge", forge)}/App.arrived`, { app }));
       if (said?.ok) log(`${app} was built in ${forge}`);
       else whole = false;
     }
@@ -304,11 +321,12 @@ export async function startSteward({ node, token, templates: folder, kernel = ""
       if (now.has(app)) continue;
       held.delete(`${forge}/${app}`);
       sized.delete(`${forge}/${app}`);
+      heard.delete(`${forge}/${app}`);
       const said = await call("POST", `${one("Forge", forge)}/App.gone`, { app });
       if (said.ok) log(`${app} of ${forge} was deleted at the node, and left the forge`);
       else whole = false;
     }
-    for (const app of [...apps, ...away]) if (here.has(app)) whole = (await widgets(forge, app)) && whole;
+    for (const app of [...apps, ...away]) if (here.has(app)) whole = (await widgets(forge, app)) && (await declares(forge, app)) && whole;
     return (await madeFor(forge, here)) && (await people(forge)) && (await sayShares(forge)) && whole;
   }
 
@@ -328,6 +346,34 @@ export async function startSteward({ node, token, templates: folder, kernel = ""
     const said = await call("POST", `${one("Forge", forge)}/App.widgets_of`, { app, widgets: sizes });
     if (!said.ok) log(`the widgets of ${app} of ${forge} were not noted: ${said.why}`);
     return said.ok;
+  }
+
+  /** Say what an app's source declares. Whether the forge knows it now. */
+  async function declares(forge, app) {
+    const key = `${forge}/${app}`, version = versions.get(key);
+    if (heard.has(key) && heard.get(key).version === version) return true;
+    const source = (await must(`the source of ${app} was not read`, "GET", `${atNode(forge, app)}/versions`)).body.versions.at(-1).source;
+    return sayDeclared(forge, app, source, version);
+  }
+  async function sayDeclared(forge, app, source, version) {
+    const { provides, tells, asks } = declared(source), known = forges.get(forge);
+    if (String([...entryOf(known?.offers, app) ?? []].sort()) !== String(provides) || (entryOf(known?.tells, app) ?? "") !== tells) {
+      const said = await call("POST", `${one("Forge", forge)}/App.declares`, { app, provides, tells });
+      if (!said.ok) {
+        log(`what ${app} of ${forge} provides was not noted: ${said.why}`);
+        // What a source says too much of is its own to mend, and comes again with its next version.
+        if (said.status >= 500 || said.status === 409) return false;
+      }
+    }
+    heard.set(`${forge}/${app}`, { version, asks });
+    return true;
+  }
+  /** Whether one app of a forge names another in its source as one it sends to. */
+  async function sendsTo(forge, app, other) {
+    if (heard.get(`${forge}/${app}`)?.asks.includes(other)) return true;
+    const said = await call("GET", `${atNode(forge, app)}/versions`);
+    if (!said.ok && said.status >= 500) throw new Error(said.why);
+    return said.ok && declared(said.body.versions.at(-1).source).asks.includes(other);
   }
 
   /** Say which apps of a forge have something for people who are not signed in, and which for guests. Whether the forge knows it now. */
@@ -553,6 +599,7 @@ export async function startSteward({ node, token, templates: folder, kernel = ""
       }
       if (!(await letIn(forge, name, true))) throw new Error("the app did not take the forge's people");
       await sayWidgets(forge, name, widgetsOf(t.pages)); // with the app, and not a moment after it
+      await sayDeclared(forge, name, there.ok ? there.body.versions.at(-1).source : t.source);
     } catch (error) {
       if (stopping.signal.aborted) return false;
       log(`${forge} did not get ${name}: ${error.message}`);
@@ -588,8 +635,16 @@ export async function startSteward({ node, token, templates: folder, kernel = ""
     }
   }
 
+  /** What a new forge starts with. */
+  const first = () => Object.fromEntries([...templates.values()].filter((t) => t.first).map((t) => [t.name, t.wide]));
+
   function wants(rows) {
     for (const row of rows) {
+      if (row.fields.begun === false && row.fields.status === "Open") {
+        // Its next change brings it here again, with what it wants.
+        call("POST", `${one("Forge", row.id)}/App.begin`, { templates: first() }).then((said) => { if (!said.ok && said.status !== 422) log(`${row.id} was not given what a forge starts with: ${said.why}`); }, () => {});
+        continue;
+      }
       if (Object.keys(row.fields.wanted ?? {}).length === 0) continue;
       if (serving.has(row.id)) serving.set(row.id, true);
       else {
@@ -629,7 +684,7 @@ export async function startSteward({ node, token, templates: folder, kernel = ""
   function letGo(forge) {
     forges.delete(forge);
     for (const [id, share] of shares) if (share.forge === forge) shares.delete(id);
-    for (const known of [held, sized]) for (const key of known.keys()) if (key.startsWith(`${forge}/`)) known.delete(key);
+    for (const known of [held, sized, heard]) for (const key of known.keys()) if (key.startsWith(`${forge}/`)) known.delete(key);
   }
   /** Whether the steward is making a forge a copy of something right now. */
   const makes = (forge) => [...installing].some((key) => key.startsWith(`${forge}/`));
@@ -642,5 +697,5 @@ export async function startSteward({ node, token, templates: folder, kernel = ""
   look();
   catalog();
 
-  return { stop: async () => stopping.abort(), stopping: stopping.signal, caller, call, every, one, makes, follow, templates, log };
+  return { stop: async () => stopping.abort(), stopping: stopping.signal, caller, call, every, one, makes, sendsTo, follow, log };
 }

@@ -2,7 +2,7 @@
 //
 // An app can send to an app it names in its source, and to no other. So an app that answers many apps, as the
 // Requests app does, cannot send its answers itself: they come hours after the request, and the requester is not in its source.
-// It keeps them instead, and its template says in which record type with `"tells": "Request"` in `app.json`. Each such record has the fields
+// It keeps them instead, and its source says in which record type with `@quicksilver.tells("Request")`. Each such record has the fields
 //
 //   told: "Nobody" | "Waiting" | "Done" | "Failed"     Waiting is what the courier looks for
 //   from_app, on_record, on_id, on_move                the move that is to hear it, on the app that asked
@@ -17,6 +17,10 @@
 // more input, for a hearing move that declares `reason: String`; a move that does not is told without it. The move is made once however often it is tried, and an
 // app lets it with `"courier"` among its roles and `permit role(courier) on <Record> moves [<move>]`.
 //
+// Not every app may tell every other, or any could say that something was approved. An app is told by one that it sends
+// to, as its source says, and by the one that the forge uses for requests, where people ask in its name. And that
+// one may be told by any: that what it was asked about has changed.
+//
 // It also says who left. A record that waits for people keeps who was asked by name (`voters`) and who of them is
 // gone (`gone`), and while its `status` is "Open" the courier keeps `gone` true to the forge's people with the move
 // `recount { gone }`: when the record is made, and whenever somebody joins or leaves the forge. The app counts its
@@ -24,16 +28,17 @@
 //
 // It has a token of its own, of the one role `courier`, so an app that hears outcomes lets in nothing that can do
 // more than tell it. What each forge has it reads as the steward (`startSteward`'s answer).
-import { atNode } from "../system/address.mjs";
+import { atNode, entryOf, providerOf } from "../system/address.mjs";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const quoted = (id) => `('${encodeURIComponent(id)}')`;
 
 export function startCourier(steward, { token }) {
-  const { follow, templates, log, stopping } = steward;
+  const { follow, sendsTo, log, stopping } = steward;
   const call = steward.caller(token);
   const peopleOf = new Map(); // forge -> the ids of its people, as last heard
-  const following = new Map(); // `<forge>/<app>` of what keeps answers -> the record type
+  const following = new Map(); // `<forge>/<app>` of what keeps answers -> `{ record }`, its record type
+  const known = new Map(); // forge -> its fields, as last heard
 
   /** Say who of those a record asked by name is no longer in the forge, where that is not what it says already. */
   async function recount(forge, app, record, row) {
@@ -57,6 +62,8 @@ export function startCourier(steward, { token }) {
 
   async function tell(forge, app, row) {
     const { from_app, on_record, on_id, on_move, status, outcome, about } = row.fields;
+    const fields = known.get(forge);
+    if (![app, from_app].includes(providerOf(fields, "requests")) && !(await sendsTo(forge, from_app, app))) return `${from_app} does not send to ${app}, so it is told nothing by it.`;
     const hear = (input, key) => call("POST", `${atNode(forge, from_app)}/${on_record}${quoted(on_id)}/App.${on_move}`, input, "application/json", key);
     const heard = { request: row.id, status, outcome, about };
     const reason = typeof row.fields.reason === "string" ? row.fields.reason : "";
@@ -70,6 +77,7 @@ export function startCourier(steward, { token }) {
 
   async function serve(forge, app, record) {
     const key = `${forge}/${app}`;
+    const mine = following.get(key);
     const waiting = new Map(); // id -> row, of what could not be told yet
     const path = (rest) => `${atNode(forge, app)}/tdata/${rest}`;
     const each = async (rows) => {
@@ -85,7 +93,7 @@ export function startCourier(steward, { token }) {
       }
     };
     let after = null;
-    for (let wait = 500; !stopping.aborted && following.has(key);) {
+    for (let wait = 500; !stopping.aborted && following.get(key) === mine;) {
       try {
         if (after === null) {
           const start = await call("GET", path(`$events?set=${record}&timeout_ms=0`));
@@ -118,18 +126,20 @@ export function startCourier(steward, { token }) {
   }
 
   follow("Forge", async (rows) => {
-    for (const { id: forge, fields: { apps, members } } of rows) {
+    for (const { id: forge, fields } of rows) {
+      const { apps, members, tells = {} } = fields;
       const people = new Set(Object.keys(members));
       const had = peopleOf.get(forge);
       peopleOf.set(forge, people);
-      for (const [app, { tells }] of templates) {
-        const key = `${forge}/${app}`;
-        if (!tells) continue;
-        if (!apps.includes(app)) following.delete(key);
-        else if (!following.has(key)) {
-          following.set(key, tells);
-          serve(forge, app, tells);
-        } else if (had.size !== people.size || ![...people].every((who) => had.has(who))) await recountAll(forge, app, tells).catch((error) => log(`${key}: who left was not said: ${error.message}`));
+      known.set(forge, fields);
+      for (const key of following.keys()) if (key.startsWith(`${forge}/`) && !(apps.includes(key.slice(forge.length + 1)) && entryOf(tells, key.slice(forge.length + 1)) === following.get(key).record)) following.delete(key);
+      for (const app of apps) {
+        const key = `${forge}/${app}`, record = entryOf(tells, app);
+        if (!record) continue;
+        if (!following.has(key)) {
+          following.set(key, { record });
+          serve(forge, app, record);
+        } else if (had.size !== people.size || ![...people].every((who) => had.has(who))) await recountAll(forge, app, record).catch((error) => log(`${key}: who left was not said: ${error.message}`));
       }
     }
   });

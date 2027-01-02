@@ -10,6 +10,7 @@
 import { connectionFor } from "./host.js";
 import { PROVIDERS } from "./providers.js";
 import { pinOf, sealedFor } from "../../system/keys.mjs";
+import { providerOf } from "../../system/address.mjs";
 import { seal } from "./sealing.js";
 
 const LABELS = { api: "It speaks", baseUrl: "Address", model: "Model", maxTokens: "Most tokens of an answer", maxTurns: "Most requests in a run", decide: "Questions from apps are answered by", decideModel: "Model for questions from apps" };
@@ -183,15 +184,14 @@ function byPlan(ui, forge) {
   ];
 }
 
-const MACHINES = "machines";
 /** What each forge's machines are, as last read: forge id -> { at, rows }. The rows are those that this person may use. */
 const machines = new Map();
 /** The machines of a forge that this person may use. They are read again now and then while the way to connect one is open. */
-function machinesIn(ui, forge) {
+function machinesIn(ui, forge, app) {
   const known = machines.get(forge.id) ?? { at: 0, rows: null };
   if (Date.now() - known.at > 5000) {
     machines.set(forge.id, { ...known, at: Date.now() });
-    ui.request(forge.id, MACHINES, "GET", "tdata/Host?$top=200").then(({ rows }) => rows.filter(({ fields: f }) => (f?.status === "Live" || f?.status === "Away") && (f.keeper === ui.me() || f.everyone || f.people.includes(ui.me()))), () => []).then((rows) => {
+    ui.request(forge.id, app, "GET", "tdata/Host?$top=200").then(({ rows }) => rows.filter(({ fields: f }) => (f?.status === "Live" || f?.status === "Away") && (f.keeper === ui.me() || f.everyone || f.people.includes(ui.me()))), () => []).then((rows) => {
       machines.set(forge.id, { at: Date.now(), rows });
       if (JSON.stringify(rows) !== JSON.stringify(known.rows)) ui.render();
     });
@@ -204,13 +204,14 @@ function machinesIn(ui, forge) {
 function byProgram(ui, forge, kind) {
   const { h, form, state } = ui;
   const go = (to, words) => h("a", { class: "button", href: to }, words);
-  if (!forge.fields.apps.includes(MACHINES)) {
-    return h("p", { class: "note", role: "status", "data-machines": "no-app" }, "A machine is attached in the Machines app, which this forge does not have. ", ui.isAdmin(forge) ? go(`#/f/${forge.id}/-/manage/apps`, "Install it under Manage") : "An admin can install it under Manage.");
+  const app = providerOf(forge.fields, "machines");
+  if (!app) {
+    return h("p", { class: "note", role: "status", "data-machines": "no-app" }, "A machine is attached in an app for that, like Machines, and this forge has none. ", ui.isAdmin(forge) ? go(`#/f/${forge.id}/-/manage/apps`, "Install Machines under Manage") : "An admin can install Machines under Manage.");
   }
-  const rows = machinesIn(ui, forge);
+  const rows = machinesIn(ui, forge, app);
   if (rows === null) return h("p", { class: "quiet", role: "status" }, "Looking for your machines…");
   if (rows.length === 0) {
-    return h("p", { class: "note", role: "status", "data-machines": "none" }, "No machine here is yours to use. Attach the one that the program is on, and come back. ", go(`#/f/${forge.id}/${MACHINES}`, "Open Machines"));
+    return h("p", { class: "note", role: "status", "data-machines": "none" }, "No machine here is yours to use. Attach the one that the program is on, and come back. ", go(`#/f/${forge.id}/${app}`, `Open ${ui.titled(forge, app)}`));
   }
   const at = rows.find((r) => r.id === state.shown.machine) ?? (rows.length === 1 ? rows[0] : null);
   const chips = (words, all, picked, pick) => h("div", { class: "programs", role: "group", "aria-label": words }, all.map((one) => h("button", { type: "button", ...one.data, "aria-pressed": String(one.id === picked), onclick: () => { pick(one.id); ui.render(); } }, one.title)));

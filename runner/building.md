@@ -68,6 +68,7 @@ Building or changing an app:
 - A timer's wait is written out, `temper.arm_timer("late", days(2))`. One that a record chooses is a field in milliseconds: `@temper.timer(name: "late", action: "lapse", wait_from_record: "self.wait")` above the struct, and `temper.arm_timer("late")`.
 - A field you add to a type that has records already needs its value for them on the line above: `@temper.initial("")`, `(0)`, `(false)`, `(None)`, `(Set())`, `(Map())`. An enum gains cases after its last, and none is moved or taken out. To rename a record type, a field, a status or a move, write its old name on the line above, `@temper.was("by")`, and keep that line. An input takes it in front, `fn give(@temper.was("who") to: User)`. Write the new name in the page in the same turn; other apps go on.
 - No `@temper.invariant` is needed.
+- An app that is to be what Quicksilver itself uses for `files`, `requests`, `machines` or `automations` says so above `@temper.automaton`, `@quicksilver.provides("files")`, and keeps the record types and moves of the app that did it before.
 - A viewer only reads, a participant takes part in what is there, an editor decides what is there, an admin may do everything. Give each of the four roles its own read statement for each record type, and name one role in every statement for a move, never `person`. `permit itself on <Record> moves [...]` is only for a move the app makes itself, from a timer, as the answer to something it sent, or as a message to its own record: a page's moves are made with the role of whoever is looking. A move that another app sends or sets off names that app, `permit automaton(<app>) on ...`; without a name it is every app of the forge.
 - Where a topic says who its posts are for, ask the topic and copy no list: with `topic: temper.Id<Topic>` on the post and a predicate `is_for_me(self, ctx: temper.Context)` on the topic, write `permit role(viewer) on Post read * when holds(self.topic, is_for_me)`, and the same `when` on its moves, the one that makes a post too. Only records of this app can be asked.
 - An app is for the forge's people alone unless you are asked to make it public. Then add, beside the lines for the four roles, `permit anonymous on <Record> read [<fields>]` and `permit anonymous on <Record> moves [<moves>]`, with only what they need. On its page their `viewer.role` is `null`. Tell the person that an admin opens it under Manage, Apps, Public apps.
@@ -110,7 +111,7 @@ Writing a page:
   <ul id="list" class="rows"></ul>
   <script>
     (async () => {
-      const me = await quicksilver.ready;   // { viewer: { id, name, role }, forge: { id, title }, people: { <id>: { name, role } }, apps: [{ name, title, pages }], at, kind }
+      const me = await quicksilver.ready;   // { viewer: { id, name, role }, forge: { id, title }, people: { <id>: { name, role } }, apps: [{ name, title, pages, provides, fills }], at, kind }
       const form = document.getElementById("new"), list = document.getElementById("list"), error = document.getElementById("error");
       const say = (refusal) => { error.textContent = refusal.why; error.hidden = false; };   // a refused move rejects with { status, code, why }
       const [add] = await quicksilver.can([{ record: "Chore", move: "add", input: { title: "x" } }]);   // { allowed, code, why }
@@ -220,7 +221,7 @@ One app building on another:
 
 Asking people something from an app:
 
-- What the forge's Requests app, `requests`, is asked waits for each person on their home screen. Import it, send it `Request.raise` from a move, and name a move of your own that hears the outcome:
+- What the forge's app for requests, `requests` unless you were told another name, is asked waits for each person on their home screen. Import it, send it `Request.raise` from a move, and name a move of your own that hears the outcome:
 
   ```blood
   // Besides what every app has: the role "courier", which is Quicksilver's own and brings the outcome, the import, and

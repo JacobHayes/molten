@@ -55,7 +55,7 @@ It is early. Everything here works in the code today, and much of it is new.
   button for a change to an app: you ask the agent to change it back.
 - How good an app is depends on the model you connect. Quicksilver is free; you pay the model's provider, or use a
   subscription you have.
-- Quicksilver changes quickly. Take a `quicksilver backup` before an upgrade, and have `quicksilver rehearse` try the
+- Quicksilver changes quickly. Take a `quicksilver server backup` before an upgrade, and have `quicksilver server rehearse` try the
   new version on a copy of your records first ([how](docs/running.md#upgrading)).
 - There is also an app for computers and phones, with the forges of every server you use in one list. It is not
   in releases or in a store: you [build it yourself](docs/client.md#building-it).
@@ -84,7 +84,7 @@ link that makes whoever opens it first the owner. Then:
    [give Quicksilver an address](docs/getting-started.md#5-phones) that others can reach: the machine's own on your home
    network, or an `https` one through Tailscale or a proxy.
 
-[Getting started](docs/getting-started.md) goes through each step, with what to do when one fails. `quicksilver doctor`
+[Getting started](docs/getting-started.md) goes through each step, with what to do when one fails. `quicksilver server doctor`
 looks for what is wrong.
 
 ## How it works

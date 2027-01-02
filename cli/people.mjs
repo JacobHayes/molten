@@ -1,6 +1,6 @@
-// What `quicksilver people` lists: everybody on an install, for whoever runs the server.
+// What `quicksilver person list` lists: everybody on an install, for whoever runs the server.
 //
-// It is read from the records on the disk as `quicksilver apps` is (`apps.mjs`). Of a way to sign in it says that there
+// It is read from the records on the disk as `quicksilver app list` is (`apps.mjs`). Of a way to sign in it says that there
 // is one and where it is good, and never the login, the key or what a device is called.
 import { ownRecords, reading } from "./apps.mjs";
 
@@ -12,10 +12,10 @@ import { ownRecords, reading } from "./apps.mjs";
 export function people(install) {
   const { server, forges, shares, ways, known } = reading(ownRecords(install), (all) => ({
     server: all('SELECT "owners", "passkeys", "proxies", "direct" FROM "Install"')[0],
-    forges: all('SELECT "id", "title", "members", "names" FROM "Forge" ORDER BY "created", "id"'),
+    forges: all('SELECT "id", "title", "members", "names" FROM "Forge" WHERE "status" = \'Open\' ORDER BY "created", "id"'),
     shares: all('SELECT "forge", "app", "people", "names" FROM "Share" ORDER BY "created", "id"'),
     ways: all(`SELECT "who", "provider", "host" FROM "WayIn" WHERE "status" = 'Linked' ORDER BY "host"`),
-    known: all('SELECT "id", "name" FROM "Person" ORDER BY "created", "id"'),
+    known: all('SELECT "id", "name" FROM "Person" WHERE "status" <> \'Gone\' ORDER BY "created", "id"'),
   }));
   const takes = { passkeys: !!server?.passkeys, tailscale: !!server && (JSON.parse(server.proxies).length > 0 || !!server.direct) };
   const found = new Map();

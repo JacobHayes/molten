@@ -48,9 +48,9 @@ forge can write there.
 On the machine that Quicksilver runs on:
 
 ```sh
-quicksilver feedback                                  # what is open, the oldest first
-quicksilver feedback --json                           # the same, with everything that is known
-quicksilver feedback --done                           # what is done (--all for both)
+quicksilver feedback list                                  # what is open, the oldest first
+quicksilver feedback list --json                           # the same, with everything that is known
+quicksilver feedback list --done                           # what is done (--all for both)
 quicksilver feedback done <id> --note "What changed" --as "Claude Code"
 quicksilver feedback note <id> --note "A question"
 quicksilver feedback reopen <id>

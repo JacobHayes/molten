@@ -307,7 +307,7 @@ An app that calls an outside service:
   ```
 
   `got(mut self, summary: String, ctx: temper.Context)` takes what `extract` names from the JSON of the answer, and `lost(mut self, http_status: Option<i64>, ctx: temper.Context)` hears a refusal. Both start with `if !ctx.by_effect_answer() { fail "..." }`, and the policy lets the app itself make them: `permit itself on <Record> moves [got, lost]`. Give the record a status for "waiting", so the page can show it.
-- The address has to be on the public internet. Else `lost` runs, with "address_not_allowed" as `code` if it takes `code: Option<String>`. Only whoever runs the server can allow such an address (`quicksilver outbound`), so tell the person that.
+- The address has to be on the public internet. Else `lost` runs, with "address_not_allowed" as `code` if it takes `code: Option<String>`. Only whoever runs the server can allow such an address (`quicksilver outbound list`), so tell the person that.
 - A call made before the key is set, or after you change `host`, fails (`lost`, with no status): tell the person to set it, and again after a change of address.
 
 An outside service that calls the app (a webhook):

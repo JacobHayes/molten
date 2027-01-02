@@ -1,7 +1,7 @@
 // The `quicksilver` binary on a machine that has nothing of ours: an empty home, and a PATH with neither Node nor mise.
 //
-//   It serves a stack. Its link makes an owner of a browser, who opens an app. `quicksilver owner-link` signs a
-//   second browser in, and `quicksilver feedback` reads what was said in the first. Another empty home gets the binary from the server with one
+//   It serves a stack. Its link makes an owner of a browser, who opens an app. `quicksilver sign-in owner-link` signs a
+//   second browser in, and `quicksilver feedback list` reads what was said in the first. Another empty home gets the binary from the server with one
 //   line, joins as a machine and passes the run that every machine passes. What there is to say about the install is
 //   said, a copy of its records is taken, and the same binary rehearses on them. Then everything is stopped, and
 //   nothing it started is left.
@@ -112,7 +112,7 @@ try {
   part("an app hears a webhook that is signed as GitHub signs, and none that is not", async () => {
     // What checks a webhook is WebAssembly, which the binary brings and runs where there is neither Blood nor Node.
     const forge = forgeIn(ada);
-    const token = (await quicksilver("token", "--forge", forge, "--data", records)).out.trim();
+    const token = (await quicksilver("forge", "token", forge, "--data", records)).out.trim();
     const node = (path, body, headers) => fetch(`http://127.0.0.1:${port + 1}/tenants/${forge}/automatons${path}`, { method: "POST", headers: { Authorization: `Bearer ${token}`, ...headers }, body });
     assert.equal((await node("", POST)).status, 200);
     assert.equal((await node("/post/vault/post_key", "a shared secret", { "x-temper-vault-version": "0" })).status, 200);
@@ -123,21 +123,21 @@ try {
   });
 
   part("owner-link signs a second browser in, status and doctor find nothing wrong, and feedback is read with the version it was given on", async () => {
-    const again = (await quicksilver("owner-link", "--data", records)).out.match(/https?:\S+#device=\S+/)[0];
+    const again = (await quicksilver("sign-in", "owner-link", "--data", records)).out.match(/https?:\S+#device=\S+/)[0];
     const other = await person();
     await other.goto(again);
     await other.locator(".person", { hasText: "Ada" }).waitFor();
-    const said = JSON.parse((await quicksilver("status", "--json", "--data", records)).out);
+    const said = JSON.parse((await quicksilver("server", "status", "--json", "--data", records)).out);
     assert.equal(said.owners[0].name, "Ada");
     assert.ok(said.processes.every((one) => one.answers), JSON.stringify(said.processes));
-    const found = JSON.parse((await quicksilver("doctor", "--json", "--data", records)).out);
+    const found = JSON.parse((await quicksilver("server", "doctor", "--json", "--data", records)).out);
     assert.deepEqual(found.filter((one) => one.state === "fail"), []);
     await ada.locator("[data-feedback]").first().click();
     await ada.locator("[data-feedback-open] textarea").fill("From the binary");
     await ada.locator("[data-feedback-open] textarea").press("Control+Enter");
     await ada.locator("[data-said]").waitFor();
     let heard = [];
-    for (const end = Date.now() + 20_000; !heard[0]?.quicksilver && Date.now() < end;) heard = JSON.parse((await quicksilver("feedback", "--json", "--data", records)).out);
+    for (const end = Date.now() + 20_000; !heard[0]?.quicksilver && Date.now() < end;) heard = JSON.parse((await quicksilver("feedback", "list", "--json", "--data", records)).out);
     assert.deepEqual(heard.map(({ text, quicksilver: of }) => [text, of]), [["From the binary", version.quicksilver]]);
   });
 
@@ -179,12 +179,12 @@ try {
     }
 
     const copy = join(server.HOME, "copy");
-    assert.equal((await quicksilver("backup", copy, "--data", records)).code, 0);
+    assert.equal((await quicksilver("server", "backup", copy, "--data", records)).code, 0);
     await end(stack);
-    const rehearsed = await quicksilver("rehearse", "--json", "--data", records, "--port", String(port));
+    const rehearsed = await quicksilver("server", "rehearse", "--json", "--data", records, "--port", String(port));
     assert.deepEqual(JSON.parse(rehearsed.out).trouble, []);
     stack = await start(binary, ["serve", "--data", copy, "--port", String(port)], server, /the node itself is at/);
-    assert.equal(JSON.parse((await quicksilver("status", "--json", "--data", copy)).out).owners[0].name, "Ada");
+    assert.equal(JSON.parse((await quicksilver("server", "status", "--json", "--data", copy)).out).owners[0].name, "Ada");
     await end(stack);
     const left = (await once("/bin/ps", ["-eo", "args"], server)).out.split("\n").filter((line) => line.includes(dir));
     assert.deepEqual(left.filter((line) => !line.startsWith("/bin/ps")), [], "nothing it started is left");

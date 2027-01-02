@@ -50,7 +50,7 @@ export const troubles = (lines) => lines.filter((line) => TROUBLE.test(line) && 
 export async function showLogs(install, name, { count, follow, say }) {
   const names = logNames(install);
   if (name && !names.includes(name)) throw new Trouble(names.length ? `there is no log called ${name}. There are: ${names.join(", ")}`
-    : inJournal(install) ? `the Quicksilver of ${install.data} did not note which process is which. \`quicksilver logs\` shows all of them` : `there are no logs of ${install.data}`);
+    : inJournal(install) ? `the Quicksilver of ${install.data} did not note which process is which. \`quicksilver server logs\` shows all of them` : `there are no logs of ${install.data}`);
   if (follow) {
     const [command, args] = inJournal(install) ? ["journalctl", [...journal(install, name), "-n", String(count), "-f"]]
       : ["tail", ["-n", String(count), "-F", ...(name ? [name] : names).map((one) => join(folder(install), `${one}.log`))]];

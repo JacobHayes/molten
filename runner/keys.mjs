@@ -1,7 +1,7 @@
 // The keys of connections, which the node keeps (`system/keys.mjs`). The runner puts them there and never has them
 // again: a request to a provider goes through the node, which writes the key in where the request names it and passes
 // the answer on as it comes. The node also holds each request to where one may go, the public internet and what whoever
-// runs this server listed (`quicksilver outbound`), and each key to the address that it is for.
+// runs this server listed (`quicksilver outbound list`), and each key to the address that it is for.
 import { request } from "node:http";
 import { Readable } from "node:stream";
 import { OWN_AT_NODE } from "../system/address.mjs";

@@ -1,4 +1,4 @@
-// `quicksilver sign-in`: how people may sign in to a server besides with a link, and which Tailscale login is an
+// `quicksilver sign-in show`: how people may sign in to a server besides with a link, and which Tailscale login is an
 // owner's. It writes the record that an owner's Settings write, which the gateway reads at each sign-in:
 // docs/signing-in.md.
 import { createHash, randomBytes } from "node:crypto";
@@ -6,7 +6,7 @@ import { isIPv4 } from "node:net";
 import { OWN_AT_NODE } from "../system/address.mjs";
 import { call, nameOf, oneOwner, ownersOf, ownership, Trouble } from "./install.mjs";
 
-const USE = `\`quicksilver sign-in\` shows how people sign in. To change it:
+const USE = `\`quicksilver sign-in show\` shows how people sign in. To change it:
   quicksilver sign-in passkeys on|off
   quicksilver sign-in tailscale on [--proxy <address>] [--direct] [--owner <login>]
   quicksilver sign-in tailscale off`;
@@ -43,7 +43,7 @@ async function show(install, own, say) {
   if (!owners.length) say("Owner      nobody yet");
   for (const { id, name } of owners) {
     const theirs = (await system(install, own).list(`WayIn?$filter=${encodeURIComponent(`who eq '${id}'`)}`)).body?.rows ?? [];
-    say(`Owner      ${name ?? "somebody who has no forge here yet"}${theirs.length ? "" : ", who signs in with a link (`quicksilver owner-link`)"}`);
+    say(`Owner      ${name ?? "somebody who has no forge here yet"}${theirs.length ? "" : ", who signs in with a link (`quicksilver sign-in owner-link`)"}`);
     for (const { fields: { provider, title } } of theirs) say(`             ${provider === "passkey" ? `the passkey “${title}”` : `${title} on Tailscale`}`);
   }
 }
@@ -60,7 +60,7 @@ async function giveTo(login, install, own, say) {
   const was = (await at.read("WayIn", id)).body?.fields;
   const isFirst = own.status === "Unclaimed";
   const who = was?.who ?? (isFirst ? `p-${randomBytes(12).toString("hex")}`
-    : (await oneOwner(install, own, undefined, `${subject} is nobody's login here yet. Whose it is, that person says: sign in with \`quicksilver owner-link <name or id>\` and add it in Settings`)).id);
+    : (await oneOwner(install, own, undefined, `${subject} is nobody's login here yet. Whose it is, that person says: sign in with \`quicksilver sign-in owner-link <name or id>\` and add it in Settings`)).id);
   const isNew = !own.owners?.includes(who);
   if (isFirst) await at.move("Install", "main", "claim_for", { who });
   else if (isNew) await at.move("Install", "main", "add_owner", { who });

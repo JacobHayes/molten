@@ -9,7 +9,7 @@
 //   QUICKSILVER_RUNNER_TOKENS  a folder with `own.token` and `agents.token`
 //   QUICKSILVER_HARNESS        the module that runs models, `harness/index.mjs` here if not given
 //   QUICKSILVER_DECIDE_PROVIDERS  modules that each add a provider of decide calls, with commas between: docs/decide.md
-//   QUICKSILVER_OUTBOUND_ALLOW the file of what may be reached besides the public internet (`quicksilver outbound`)
+//   QUICKSILVER_OUTBOUND_ALLOW the file of what may be reached besides the public internet (`quicksilver outbound list`)
 //   QUICKSILVER_SIGN_IN_PORT   the port of this machine that a sign-in at OpenAI comes back to, 1455 if not given
 //   QUICKSILVER_OPENAI_AT      a stand-in for OpenAI's sign-in and API, for the checks
 //   QUICKSILVER_RUNS, QUICKSILVER_RUNS_PER_FORGE, QUICKSILVER_RUNS_PER_PERSON, QUICKSILVER_DECIDES  how much goes on at once: `limits.mjs`

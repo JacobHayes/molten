@@ -26,7 +26,7 @@ const size = (path) => {
 };
 export const bytes = (n) => { for (const unit of ["B", "KB", "MB", "GB"]) { if (n < 1000) return `${n < 10 && unit !== "B" ? n.toFixed(1) : Math.round(n)} ${unit}`; n /= 1000; } return `${n.toFixed(1)} TB`; };
 
-/** Everything `quicksilver status` says, as data. */
+/** Everything `quicksilver server status` says, as data. */
 export async function status(install) {
   const processes = await Promise.all(PARTS.filter((part) => !install.processes || install.processes[part.name]).map(async (part) => {
     const pid = install.processes?.[part.name] ?? null;
@@ -74,13 +74,13 @@ export function statusLines(said) {
     line("code", `${short(said.checkout)}   ${against(said.quicksilver.running, said.quicksilver.checkout, "the checkout is at")}`),
     line("kernel", against(said.kernel.running ?? said.kernel.built, said.kernel.pinned, "this code names")),
     ...(said.limits ? [line("runs", `${said.limits.runs} at once, ${said.limits.forge} of them in one forge and ${said.limits.person} for one person`)] : []),
-    ...(said.running ? [line("owners", !said.owners ? `not read: ${said.why}` : said.owners.length ? said.owners.map(({ id, name }) => `${name ?? "somebody without a name"} (${id})`).join(", ") : "nobody yet: `quicksilver owner-link` prints the link")] : []),
+    ...(said.running ? [line("owners", !said.owners ? `not read: ${said.why}` : said.owners.length ? said.owners.map(({ id, name }) => `${name ?? "somebody without a name"} (${id})`).join(", ") : "nobody yet: `quicksilver sign-in owner-link` prints the link")] : []),
     ...said.behind.map((one) => line("BEHIND", stayed(one))),
     ...(said.running ? ["", ...said.processes.map((p) => `  ${p.name.padEnd(8)} ${String(p.port ?? "").padEnd(6)} ${p.pid ? `pid ${p.pid}`.padEnd(12) : "".padEnd(12)} ${p.answers === null ? "unknown" : p.answers ? p.port ? "answers" : "lives" : "DOES NOT ANSWER"}`)] : []),
   ];
 }
 
-/** Everything `quicksilver doctor` looks at: `{ state: "ok" | "warn" | "fail", what, say, fix? }`, one after another. */
+/** Everything `quicksilver server doctor` looks at: `{ state: "ok" | "warn" | "fail", what, say, fix? }`, one after another. */
 export async function doctor(install, { inUse }) {
   const found = [];
   const add = (state, what, say, fix) => found.push({ state, what, say, ...(state === "ok" || !fix ? {} : { fix }) });
@@ -133,15 +133,15 @@ export async function doctor(install, { inUse }) {
     for (const p of now.processes) {
       const where = [p.port && `port ${p.port}`, p.pid && `pid ${p.pid}`].filter(Boolean).join(", ");
       if (p.answers === null) add("warn", p.name, "was started by an older Quicksilver, which did not note its processes", "start Quicksilver again");
-      else check(p.answers, p.name, where, `does not answer (${where})`, "read `quicksilver logs`, and start Quicksilver again");
+      else check(p.answers, p.name, where, `does not answer (${where})`, "read `quicksilver server logs`, and start Quicksilver again");
     }
-    if (now.owners) check(now.owners.length, "owners", now.owners.map(({ id, name }) => name ?? id).join(", "), "nobody owns this server yet", "quicksilver owner-link", "warn");
+    if (now.owners) check(now.owners.length, "owners", now.owners.map(({ id, name }) => name ?? id).join(", "), "nobody owns this server yet", "quicksilver sign-in owner-link", "warn");
     else add("fail", "records", now.why);
     if (now.behind.length) found.push({ state: "fail", what: "apps", say: "were refused the version that came with this Quicksilver, and work on as they were", lines: now.behind.map(stayed), fix: "a release that they take brings them along. Report these lines to the Quicksilver project" });
     else if (now.owners) add("ok", "apps", "none was refused its next version");
     if (now.owners) {
       const forges = await forgesOf(install).catch(() => null);
-      check(forges, "forges", forges?.map(({ id, apps }) => `${id} with ${apps.length} app${apps.length === 1 ? "" : "s"}`).join(", ") || "none yet", "could not be read", "read `quicksilver logs node`");
+      check(forges, "forges", forges?.map(({ id, apps }) => `${id} with ${apps.length} app${apps.length === 1 ? "" : "s"}`).join(", ") || "none yet", "could not be read", "read `quicksilver server logs node`");
     }
     if (install.url !== install.at.gateway) {
       const public_ = await answers(`${install.url}/apps/quicksilver/ui/`, (code) => code === 200, 8000);
@@ -154,7 +154,7 @@ export async function doctor(install, { inUse }) {
   const names = logNames(install);
   const said = install.logs === "inherit" && !names.length ? [["", lastLines(install, null, { fresh: true })]] : names.map((name) => [name, lastLines(install, name, { fresh: true })]);
   const bad = said.flatMap(([name, lines]) => troubles(lines).slice(-3).map((line) => `${name ? `${name}: ` : ""}${line.length > 300 ? `${line.slice(0, 299)}…` : line}`));
-  if (bad.length) found.push({ state: "warn", what: "logs", say: "have trouble in them since the last start", lines: bad, fix: "`quicksilver logs <name>` has the rest" });
+  if (bad.length) found.push({ state: "warn", what: "logs", say: "have trouble in them since the last start", lines: bad, fix: "`quicksilver server logs <name>` has the rest" });
   else add("ok", "logs", "no trouble since the last start");
   return found;
 }

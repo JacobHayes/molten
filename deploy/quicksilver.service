@@ -1,12 +1,12 @@
 # A systemd user unit that keeps one Quicksilver running: gateway, node, MCP connector and agent runner, with
 # `quicksilver serve`.
 #
-#   quicksilver service                     # writes this unit, and puts `quicksilver` into ~/.local/bin if it is not there
+#   quicksilver server service                     # writes this unit, and puts `quicksilver` into ~/.local/bin if it is not there
 #   systemctl --user daemon-reload && systemctl --user enable --now quicksilver
-#   quicksilver owner-link                  # who owns it. `quicksilver status`, `quicksilver doctor` and `quicksilver logs` say how it is
+#   quicksilver sign-in owner-link                  # who owns it. `quicksilver server status`, `quicksilver server doctor` and `quicksilver server logs` say how it is
 #
 # Put what differs on your machine in ~/.config/systemd/user/quicksilver.service.d/local.conf rather than here. In a
-# checkout of the repository `node bin/quicksilver service` writes one that runs the checkout.
+# checkout of the repository `node bin/quicksilver server service` writes one that runs the checkout.
 [Unit]
 Description=Quicksilver
 After=network-online.target

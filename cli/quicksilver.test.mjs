@@ -27,7 +27,7 @@ const quicksilver = (...args) => new Promise((done) => {
 const about = (...args) => quicksilver(...args, "--data", data);
 
 async function start(folder = data) {
-  const child = spawn(process.execPath, [join(root, "bin/quicksilver"), "start", "--data", folder, "--port", String(PORT)], { env, stdio: ["ignore", "pipe", "pipe"] });
+  const child = spawn(process.execPath, [join(root, "bin/quicksilver"), "serve", "--data", folder, "--port", String(PORT)], { env, stdio: ["ignore", "pipe", "pipe"] });
   let said = "";
   await new Promise((up, failed) => {
     const hear = (chunk) => { said += chunk; if (said.includes(NODE)) up(); };
@@ -64,7 +64,7 @@ after(async () => {
 });
 
 test("status says where it runs and that every process answers, and who owns it once somebody does", async () => {
-  const first = await about("status", "--json");
+  const first = await about("server", "status", "--json");
   assert.equal(first.code, 0, first.err);
   const said = JSON.parse(first.out);
   assert.equal(said.data, data);
@@ -73,16 +73,16 @@ test("status says where it runs and that every process answers, and who owns it 
   for (const { name, pid, answers } of said.processes) { assert.ok(answers, `${name} did not answer`); process.kill(pid, 0); }
 
   // The link that is printed for an install that nobody owns makes an owner.
-  const link = new URL((await about("owner-link")).out.match(/https?:\S+/)[0]);
+  const link = new URL((await about("sign-in", "owner-link")).out.match(/https?:\S+/)[0]);
   const [, setup_code] = link.hash.split("=");
   fine(await call(NODE, as("p-ada"), "POST", `${OWN_AT_NODE}/Install('main')/App.claim`, { setup_code }));
   fine(await call(NODE, as("p-ada"), "POST", `${OWN_AT_NODE}/Forge('home')/App.found`, { title: "Home", name: "Ada" }));
   await until("the forge's first app", async () => (await forge()).apps.length > 0);
-  assert.deepEqual(JSON.parse((await about("status", "--json")).out).owners, [{ id: "p-ada", name: "Ada" }]);
+  assert.deepEqual(JSON.parse((await about("server", "status", "--json")).out).owners, [{ id: "p-ada", name: "Ada" }]);
 });
 
 test("the owner's link signs in as the owner, once", async () => {
-  const { out } = await about("owner-link");
+  const { out } = await about("sign-in", "owner-link");
   const code = new URL(out.match(/https?:\S+/)[0]).hash.split("=")[1];
   const [id, secret] = code.split(".");
   const gateway = as("temper-gateway", "system");
@@ -111,15 +111,15 @@ test("with several owners a link is for the one that is named, and a login that 
   fine(await call(NODE, as("p-bo"), "POST", `${OWN_AT_NODE}/Forge('home')/App.join`, { code, name: "Bo" }));
   const system = as("temper-gateway", "system");
   fine(await call(NODE, system, "POST", `${OWN_AT_NODE}/WayIn('${loginAt("bo@example.test")}')/App.link`, { who: "p-bo", provider: "tailscale", subject: "bo@example.test", title: "bo@example.test", key: "", host: "" }));
-  assert.notEqual((await about("owner-link", "Bo")).code, 0, "no link for somebody who is no owner");
+  assert.notEqual((await about("sign-in", "owner-link", "Bo")).code, 0, "no link for somebody who is no owner");
   const made = await about("sign-in", "tailscale", "on", "--proxy", "127.0.0.1", "--owner", "bo@example.test");
   assert.equal(made.code, 0, made.err);
-  const owners = async () => JSON.parse((await about("status", "--json")).out).owners.map((one) => one.name).sort();
+  const owners = async () => JSON.parse((await about("server", "status", "--json")).out).owners.map((one) => one.name).sort();
   assert.deepEqual(await owners(), ["Ada", "Bo"]);
   // Whose a link is, or a login that nobody has yet, is not guessed.
-  assert.notEqual((await about("owner-link")).code, 0);
+  assert.notEqual((await about("sign-in", "owner-link")).code, 0);
   assert.notEqual((await about("sign-in", "tailscale", "on", "--owner", "cy@example.test")).code, 0);
-  const [id] = new URL((await about("owner-link", "bo")).out.match(/https?:\S+/)[0]).hash.split("=")[1].split(".");
+  const [id] = new URL((await about("sign-in", "owner-link", "bo")).out.match(/https?:\S+/)[0]).hash.split("=")[1].split(".");
   assert.equal((await call(NODE, system, "GET", `${OWN_AT_NODE}/DeviceLink('${id}')`)).body.fields.who, "p-bo");
   fine(await call(NODE, as("p-ada"), "POST", `${OWN_AT_NODE}/Install('main')/App.remove_owner`, { who: "p-bo" }));
   assert.deepEqual(await owners(), ["Ada"]);
@@ -128,18 +128,18 @@ test("with several owners a link is for the one that is named, and a login that 
 });
 
 test("doctor finds nothing wrong with what works", async () => {
-  const { code, out } = await about("doctor", "--json");
+  const { code, out } = await about("server", "doctor", "--json");
   assert.deepEqual(JSON.parse(out).filter((one) => one.state === "fail"), []);
   assert.equal(code, 0);
 });
 
 test("a token of the operator's builds in the forge that is named, and in no other", async () => {
   const mine = readFileSync(join(root, "apps/chores/chores.blood"), "utf8").replace('name: "chores"', 'name: "mine"');
-  const none = await about("token");
+  const none = await about("forge", "token");
   assert.notEqual(none.code, 0);
-  assert.ok(none.err.includes("--forge home"), none.err);
-  assert.notEqual((await about("token", "--forge", "nowhere")).code, 0);
-  const token = (await about("token", "--forge", "home")).out.trim();
+  assert.ok(none.err.includes("forge token home"), none.err);
+  assert.notEqual((await about("forge", "token", "nowhere")).code, 0);
+  const token = (await about("forge", "token", "home")).out.trim();
   assert.notEqual((await call(NODE, token, "POST", "/tenants/other/automatons", mine)).status, 200);
   fine(await call(NODE, token, "POST", "/tenants/home/automatons", mine));
   await until("its arrival in the forge", async () => (await forge()).apps.includes("mine"));
@@ -148,14 +148,14 @@ test("a token of the operator's builds in the forge that is named, and in no oth
 test("apps says what each app was made from, who it is open to and whether its rules are read the newest way, running or not", async () => {
   const ada = as("p-ada"), mia = as("p-mia");
   const own = async (who, record, id, move, input) => fine(await call(NODE, who, "POST", `${OWN_AT_NODE}/${record}('${id}')/App.${move}`, input));
-  const builder = (await about("token", "--forge", "home")).out.trim();
+  const builder = (await about("forge", "token", "home")).out.trim();
   fine(await call(NODE, builder, "POST", "/tenants/home/automatons", readFileSync(join(root, "e2e/fixtures/topics/topics.blood"), "utf8")));
   await until("the app that knows guests", async () => (await forge()).for_guests.includes("topics"));
   await own(ada, "Forge", "home", "share_app", { app: "topics" });
   const code = "a link that is long enough";
   await until("the share", async () => (await call(NODE, ada, "POST", `${OWN_AT_NODE}/Share('home.topics')/App.offer`, { code, whom: "" })).status === 200);
   await own(mia, "Share", "home.topics", "accept", { code, name: "Mia" });
-  const listed = async (folder = data) => { const { code, out, err } = await quicksilver("apps", "--json", "--data", folder); assert.equal(code, 0, err); return JSON.parse(out).find((one) => one.id === "home"); };
+  const listed = async (folder = data) => { const { code, out, err } = await quicksilver("app", "list", "--json", "--data", folder); assert.equal(code, 0, err); return JSON.parse(out).find((one) => one.id === "home"); };
   const home = await listed();
   assert.deepEqual([home.name, home.people], ["Home", 1]);
   const app = (name, of = home) => { const { version, from, open, guests, rules } = of.apps.find((one) => one.name === name); return [version, from, open, guests, rules]; };
@@ -166,7 +166,7 @@ test("apps says what each app was made from, who it is open to and whether its r
   // The same from a copy that nothing runs on, where the forge changed the template's page, one app was read otherwise when it was
   // deployed, and another has a rule that only an older reading passed over.
   const copy = join(dir, "apps-copy");
-  assert.equal((await about("backup", copy)).code, 0);
+  assert.equal((await about("server", "backup", copy)).code, 0);
   const db = new DatabaseSync(join(copy, "sql/_registry.db"));
   db.exec(`UPDATE "__temper_automatons" SET "surface" = '<p>ours</p>' WHERE "name" = 'agent'`);
   db.exec(`UPDATE "__temper_automatons" SET "bundle_hash" = '${"0".repeat(32)}' WHERE "name" = 'mine'`);
@@ -192,6 +192,14 @@ test("apps says what each app was made from, who it is open to and whether its r
   assert.equal(app("board", await listed())[2], "away");
 });
 
+test("a group alone lists what it has and does nothing, and forges are listed with what is in them", async () => {
+  for (const group of ["server", "forge", "app", "person", "sign-in", "outbound", "feedback", "machine", "kernel"]) { const { code, out, err } = await quicksilver(group); assert.equal(code, 0, `${group}: ${err}`); assert.ok(out); }
+  for (const none of [["apps"], ["server", "nothing"], ["forge", "destroy", "home"]]) assert.notEqual((await quicksilver(...none)).code, 0, none.join(" "));
+  const listed = JSON.parse((await about("forge", "list", "--json")).out), { members, apps, away } = await forge();
+  assert.deepEqual(listed, [{ id: "home", name: "Home", people: Object.keys(members).length, apps: apps.length, away: away.length }]);
+  assert.equal((await about("forge", "list")).code, 0);
+});
+
 test("people says who is in which forge as what, who is a guest or an owner, and who can sign in again, running or not", async () => {
   const system = as("temper-gateway", "system");
   const own = async (who, record, id, move, input) => fine(await call(NODE, who, "POST", `${OWN_AT_NODE}/${record}('${id}')/App.${move}`, input));
@@ -203,7 +211,7 @@ test("people says who is in which forge as what, who is a guest or an owner, and
   await own(system, "WayIn", "dees-old", "link", { who: "p-dee", provider: "passkey", subject: "dees-old", title: "Lost", key, host: "quicksilver.test" });
   await own(system, "WayIn", "dees-old", "end");
   const listed = async (folder = data) => {
-    const { code, out, err } = await quicksilver("people", "--json", "--data", folder);
+    const { code, out, err } = await quicksilver("person", "list", "--json", "--data", folder);
     assert.equal(code, 0, err);
     for (const secret of [key, "ada@example.test"]) assert.ok(!out.includes(secret));
     return Object.fromEntries(JSON.parse(out).map(({ id, ...person }) => [id, person]));
@@ -224,15 +232,15 @@ test("people says who is in which forge as what, who is a guest or an owner, and
   assert.deepEqual([then["p-ada"].can_sign_in, then["p-dee"].can_sign_in, then["p-dee"].passkeys], [true, false, passkeys(2, false)]);
   // The same from a copy that nothing runs on.
   const copy = join(dir, "people-copy");
-  assert.equal((await about("backup", copy)).code, 0);
+  assert.equal((await about("server", "backup", copy)).code, 0);
   assert.deepEqual(await listed(copy), then);
-  assert.equal((await quicksilver("people", "--data", copy)).code, 0);
+  assert.equal((await quicksilver("person", "list", "--data", copy)).code, 0);
   assert.equal((await about("sign-in", "tailscale", "off")).code, 0);
   assert.equal((await about("sign-in", "passkeys", "on")).code, 0);
 });
 
 test("a private address is listed and taken off by the command, for one forge or all, and the owner reads it in Quicksilver", async () => {
-  const listed = async () => JSON.parse((await about("outbound", "--json")).out);
+  const listed = async () => JSON.parse((await about("outbound", "list", "--json")).out);
   const file = join(data, "outbound-allow");
   assert.deepEqual(await listed(), []);
   writeFileSync(file, "# the heating\n10.1.0.0/16   # all of it\n");
@@ -251,15 +259,15 @@ test("a private address is listed and taken off by the command, for one forge or
 
   // What nobody can read is found before a start trips over it.
   writeFileSync(file, "http://10.1.0.1/\n");
-  assert.equal(JSON.parse((await about("doctor", "--json")).out).find((one) => one.what === "outbound").state, "fail");
+  assert.equal(JSON.parse((await about("server", "doctor", "--json")).out).find((one) => one.what === "outbound").state, "fail");
   writeFileSync(file, "");
 });
 
 test("logs are of the process that is named, and none that is not there", async () => {
-  const { code, out } = await about("logs", "node");
+  const { code, out } = await about("server", "logs", "node");
   assert.equal(code, 0);
   assert.ok(out.includes(String(PORT + 1)));
-  assert.notEqual((await about("logs", "nobody")).code, 0);
+  assert.notEqual((await about("server", "logs", "nobody")).code, 0);
 });
 
 test("a copy taken while people write has whole moves in it, and what they write is not refused", async () => {
@@ -269,7 +277,7 @@ test("a copy taken while people write has whole moves in it, and what they write
   let writing = true;
   const writers = [1, 2, 3].map(async (w) => { for (let i = 0; writing; i++) answers.push((await call(NODE, ada, "POST", `${OWN_AT_NODE}/Forge('w${w}-${i}')/App.found`, { title: `Forge ${i}`, name: "Ada" })).status); });
   const copies = ["a", "b", "c"].map((name) => join(dir, `copy-${name}`));
-  try { for (const to of copies) { const made = await about("backup", to); assert.equal(made.code, 0, made.err); } } finally { writing = false; await Promise.all(writers); }
+  try { for (const to of copies) { const made = await about("server", "backup", to); assert.equal(made.code, 0, made.err); } } finally { writing = false; await Promise.all(writers); }
   assert.deepEqual(answers.filter((status) => status !== 200), []);
   for (const to of copies) {
     assert.equal(readFileSync(join(to, "gateway.key"), "utf8"), readFileSync(join(data, "gateway.key"), "utf8"));
@@ -281,15 +289,15 @@ test("a copy taken while people write has whole moves in it, and what they write
       db.close();
     }
   }
-  assert.notEqual((await about("backup", copies[0])).code, 0, "a copy was written over another");
-  assert.notEqual((await about("backup", join(data, "inside"))).code, 0, "a copy was put into the data itself");
+  assert.notEqual((await about("server", "backup", copies[0])).code, 0, "a copy was written over another");
+  assert.notEqual((await about("server", "backup", join(data, "inside"))).code, 0, "a copy was put into the data itself");
 });
 
 test("a second start on the same ports leaves the first alone", async () => {
   // Whether each of them answers in time is not asked: the node may still be busy with the forges that were just made.
-  const first = async () => { const { running, processes } = JSON.parse((await about("status", "--json")).out); return { running, pids: processes.map(({ pid }) => pid) }; };
+  const first = async () => { const { running, processes } = JSON.parse((await about("server", "status", "--json")).out); return { running, pids: processes.map(({ pid }) => pid) }; };
   const before = await first();
-  const second = await quicksilver("start", "--data", join(dir, "second"), "--port", String(PORT));
+  const second = await quicksilver("serve", "--data", join(dir, "second"), "--port", String(PORT));
   assert.notEqual(second.code, 0);
   assert.deepEqual(await first(), before);
   assert.ok(before.running);
@@ -297,14 +305,14 @@ test("a second start on the same ports leaves the first alone", async () => {
 });
 
 test("a second start on the same records is refused on any port, and also when the first was killed", async () => {
-  const again = () => quicksilver("start", "--data", data, "--port", String(PORT + 10));
+  const again = () => quicksilver("serve", "--data", data, "--port", String(PORT + 10));
   assert.notEqual((await again()).code, 0);
-  assert.equal(JSON.parse((await about("status", "--json")).out).processes.find((one) => one.name === "node").port, PORT + 1, "the first is still the one that is found");
+  assert.equal(JSON.parse((await about("server", "status", "--json")).out).processes.find((one) => one.name === "node").port, PORT + 1, "the first is still the one that is found");
 
   const { processes } = JSON.parse(readFileSync(join(data, "running.json"), "utf8"));
   await new Promise((done) => { started.once("exit", done); started.kill("SIGKILL"); });
   assert.notEqual((await again()).code, 0);
-  assert.equal(JSON.parse((await about("doctor", "--json")).out).find((one) => one.what === "quicksilver").state, "fail");
+  assert.equal(JSON.parse((await about("server", "doctor", "--json")).out).find((one) => one.what === "quicksilver").state, "fail");
   for (const pid of Object.values(processes)) try { process.kill(pid); } catch { /* it ended with the others */ }
   await until("the end of what was left", async () => Object.values(processes).every((pid) => { try { process.kill(pid, 0); return false; } catch { return true; } }));
   await start();
@@ -333,11 +341,11 @@ test("a rehearsal says what the node refuses, and changes nothing in the install
   fine(await call(NODE, steward, "POST", `${agent}/evolve`, { base_version: fine(await call(NODE, steward, "GET", `${agent}/versions`)).current_version, source: older.source }));
   fine(await call(NODE, steward, "POST", `${OWN_AT_NODE}/Forge('home')/App.renewed`, { app: "agent", made: older.made, left: [], slot: "", page: "" }));
   await stop();
-  assert.notEqual((await about("status")).code, 0);
+  assert.notEqual((await about("server", "status")).code, 0);
   const files = () => databases(join(data, "sql")).map((name) => [name, readFileSync(join(data, "sql", name)).toString("base64").length, lstatSync(join(data, "sql", name)).mtimeMs]);
   const were = files();
 
-  const { code, out } = await quicksilver("rehearse", "--json", "--data", data, "--port", String(PORT));
+  const { code, out } = await quicksilver("server", "rehearse", "--json", "--data", data, "--port", String(PORT));
   const said = JSON.parse(out);
   assert.equal(code, 1);
   assert.ok(said.trouble.some((line) => line.includes("chores")), said.trouble.join("\n"));
@@ -348,10 +356,10 @@ test("a rehearsal says what the node refuses, and changes nothing in the install
 test("a start goes on with an app that is refused its next version, and says so until it takes one", async () => {
   await start(); // on what the rehearsal was refused
   let said;
-  await until("the refusal", async () => (said = JSON.parse((await about("status", "--json")).out)).behind.length > 0);
+  await until("the refusal", async () => (said = JSON.parse((await about("server", "status", "--json")).out)).behind.length > 0);
   assert.deepEqual(said.behind.map((one) => one.app), ["home/chores"]);
   assert.ok(said.behind[0].why);
-  const doctor = JSON.parse((await about("doctor", "--json")).out);
+  const doctor = JSON.parse((await about("server", "doctor", "--json")).out);
   assert.ok(doctor.some((one) => one.state === "fail" && one.lines?.some((line) => line.includes("home/chores"))));
   const install = async (who) => fine(await call(NODE, as(who), "GET", `${OWN_AT_NODE}/Install('main')`)).fields;
   assert.deepEqual(Object.keys((await install("p-ada")).behind), ["home/chores"], "its owner sees it");
@@ -361,7 +369,7 @@ test("a start goes on with an app that is refused its next version, and says so 
   const steward = as("quicksilver-steward", "steward", "admin"), at = atNode("home", "chores");
   const { versions, current_version } = fine(await call(NODE, steward, "GET", `${at}/versions`));
   fine(await call(NODE, steward, "POST", `${at}/evolve`, { base_version: current_version, source: versions.at(-1).source.replace("@temper.statement(", '@temper.statement("permit role(admin) on automaton delete")\n@temper.statement(') }));
-  await until("the end of it", async () => JSON.parse((await about("status", "--json")).out).behind.length === 0);
+  await until("the end of it", async () => JSON.parse((await about("server", "status", "--json")).out).behind.length === 0);
 });
 
 test("a start that Quicksilver's own automaton ends says why afterwards, and the records are as they were", async () => {
@@ -370,23 +378,23 @@ test("a start that Quicksilver's own automaton ends says why afterwards, and the
   fine(await call(NODE, system, "POST", `${OWN_AT_NODE}/evolve`, { base_version: own.current_version, source: grown(own.versions.at(-1).source, "system") }));
   await stop();
   await assert.rejects(start());
-  const said = JSON.parse((await about("status", "--json")).out);
+  const said = JSON.parse((await about("server", "status", "--json")).out);
   assert.equal(said.running, false);
   assert.ok(said.stopped.why.includes("Extra"), said.stopped.why);
-  const doctor = JSON.parse((await about("doctor", "--json")).out);
+  const doctor = JSON.parse((await about("server", "doctor", "--json")).out);
   assert.ok(doctor.some((one) => one.state === "fail" && one.say.includes(said.stopped.why)));
 });
 
 test("Quicksilver runs from a copy, with the same owner", async () => {
   data = join(dir, "copy-c");
   await start(data);
-  assert.equal(JSON.parse((await about("status", "--json")).out).owners[0].id, "p-ada");
+  assert.equal(JSON.parse((await about("server", "status", "--json")).out).owners[0].id, "p-ada");
 });
 
 test("the service is this checkout's, and what somebody else put there is left alone", async () => {
   const home = join(dir, "home");
   mkdirSync(home);
-  const service = (...args) => new Promise((done) => execFile(process.execPath, [join(root, "bin/quicksilver"), "service", ...args], { env: { ...env, HOME: home }, encoding: "utf8" }, (error, out) => done({ code: error ? error.code : 0, out })));
+  const service = (...args) => new Promise((done) => execFile(process.execPath, [join(root, "bin/quicksilver"), "server", "service", ...args], { env: { ...env, HOME: home }, encoding: "utf8" }, (error, out) => done({ code: error ? error.code : 0, out })));
   assert.equal((await service()).code, 0);
   assert.equal(realpathSync(join(home, ".local/bin/quicksilver")), realpathSync(join(root, "bin/quicksilver")));
   const unit = join(home, ".config/systemd/user/quicksilver.service");

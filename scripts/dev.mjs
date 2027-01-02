@@ -45,7 +45,7 @@
 //   18050-18099  what `scripts/check.mjs` runs side by side, five ports for each file, the first that are free
 //   18060-18075  an app's own stack, started by hand with `node apps/<app>/dev.mjs`: agent 18060, files 18064,
 //                requests 18068, automations 18072                            QUICKSILVER_PORT
-//   18100 on     `quicksilver rehearse`, the first four that are free              --port
+//   18100 on     `quicksilver server rehearse`, the first four that are free       --port
 import { spawn } from "node:child_process";
 import { createHash, generateKeyPairSync, randomBytes } from "node:crypto";
 import { chmodSync, cpSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
@@ -63,7 +63,7 @@ export { SYSTEM };
 const RUNNER = "quicksilver-runner";
 const STEWARD = "quicksilver-steward";
 const COURIER = "quicksilver-courier";
-// Whoever builds in a forge with a token that `quicksilver token` made.
+// Whoever builds in a forge with a token that `quicksilver forge token` made.
 const BUILDER = "builder";
 /** Whom every app lets in besides its people, with what their tokens say they are. */
 const PROGRAMS = [BUILDER, COURIER, RUNNER, STEWARD];
@@ -140,7 +140,7 @@ export async function startStack({
   } else await buildShell(shell);
   const offering = offerBinaries(shell);
   const key = kept(join(dataDir, "gateway.key"), newSigningKey);
-  // What apps and model connections may reach besides the public internet: `quicksilver outbound`, or by hand.
+  // What apps and model connections may reach besides the public internet: `quicksilver outbound list`, or by hand.
   const allow = join(dataDir, OUTBOUND);
   if (!existsSync(allow)) writeFileSync(allow, "");
   const vaultKey = kept(join(dataDir, "vault.key"), () => randomBytes(32).toString("hex"));
@@ -233,7 +233,7 @@ export async function startStack({
       // Who acts in every forge, with the roles their tokens say: the gateway and the setup, and the steward, the
       // courier and the runner, which work in the forges' apps as far as each app lets their role.
       "--installers", "role(system),role(steward),role(courier),role(runner)",
-      // Who deploys a new app: an agent of your own with `quicksilver token`, an agent that works for an editor or an
+      // Who deploys a new app: an agent of your own with `quicksilver forge token`, an agent that works for an editor or an
       // admin of a forge, in that forge alone, and the steward, which copies templates in.
       "--creators", "role(system),agent_kind(builder),role(steward)",
       // And whoever the agent works for has to be an editor or an admin of the forge when it does.
@@ -302,7 +302,7 @@ export async function startStack({
     await until("the door", async () => (await fetch(url.mcp.replace(/mcp$/, "healthz"))).ok);
     if (withSteward) {
       run("steward", ["node", join(root, "steward/main.mjs")], {
-        QUICKSILVER_NODE: url.node, QUICKSILVER_STEWARD_TOKEN: join(steward.dir, "own.token"), QUICKSILVER_COURIER_TOKEN: join(steward.dir, "courier.token"), QUICKSILVER_TEMPLATES: templates,
+        QUICKSILVER_NODE: url.node, QUICKSILVER_STEWARD_TOKEN: join(steward.dir, "own.token"), QUICKSILVER_COURIER_TOKEN: join(steward.dir, "courier.token"), QUICKSILVER_TEMPLATES: templates, QUICKSILVER_OUTBOUND_ALLOW: allow,
       });
     }
     if (harness !== "none") {
@@ -373,5 +373,5 @@ async function installed(node, system, behind) {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const { main } = await import("../cli/main.mjs");
-  process.exitCode = await main(process.argv.length > 2 ? process.argv.slice(2) : ["start"]);
+  process.exitCode = await main(process.argv.length > 2 ? process.argv.slice(2) : ["serve"]);
 }

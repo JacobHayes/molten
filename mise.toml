@@ -24,12 +24,12 @@ depends = ["setup"]
 run = "node bin/quicksilver serve"
 
 [tasks.owner-link]
-description = "`quicksilver owner-link`"
-run = "node bin/quicksilver owner-link"
+description = "`quicksilver sign-in owner-link`"
+run = "node bin/quicksilver sign-in owner-link"
 
 [tasks.token]
-description = "`quicksilver token`"
-run = "node bin/quicksilver token"
+description = "`quicksilver forge token`"
+run = "node bin/quicksilver forge token"
 
 [tasks.test]
 description = "What each part does and refuses, against a real node: scripts/check.mjs"

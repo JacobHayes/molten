@@ -40,6 +40,7 @@
     "apps/requests/requests.test.mjs": {"seconds": 18, "covers": ["apps/requests/*.blood", "apps/requests/*.json", "apps/requests/*.mjs"]},
     "apps/tasks/tasks.test.mjs": {"seconds": 8, "covers": ["apps/tasks/*.blood", "apps/tasks/*.json", "apps/tasks/*.mjs"]},
     "cli/install.test.mjs": {"seconds": 5, "covers": ["cli/install.mjs"]},
+    "cli/delete.test.mjs": {"seconds": 25, "covers": ["cli/delete.mjs", "steward/removals.mjs", "system/quicksilver.blood", "scripts/kernel.commit"]},
     "cli/quicksilver.test.mjs": {"seconds": 37, "covers": ["cli/**", "bin/**", "scripts/dev.mjs", "deploy/**"]},
     "door/door.test.mjs": {"seconds": 5, "covers": ["door/**"]},
     "release/upgrade.test.mjs": {"seconds": 25, "covers": ["system/quicksilver.blood", "system/webhooks/**", "apps/*/*.blood", "apps/*/app.json", "steward/steward.mjs", "scripts/dev.mjs", "scripts/kernel.commit"]},

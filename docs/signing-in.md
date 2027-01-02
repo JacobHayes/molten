@@ -5,7 +5,7 @@ to it. Several of these work side by side on one server, and one person may have
 
 | Way in | What it needs | Where it is turned on |
 |---|---|---|
-| A link: an invite, "Sign in another device", one from an owner, `quicksilver owner-link`. The app on a phone also reads one as a QR code, with "Scan a code from another device" | nothing | always there |
+| A link: an invite, "Sign in another device", one from an owner, `quicksilver sign-in owner-link`. The app on a phone also reads one as a QR code, with "Scan a code from another device" | nothing | always there |
 | A passkey | an `https` address with a name, or `http://localhost` | on unless an owner turns it off |
 | Tailscale | a proxy that says who somebody is, or Quicksilver listening on a Tailscale address | off until an owner turns it on |
 
@@ -35,7 +35,7 @@ signs in from there first.
 ## Signing up
 
 On a new server only owners make forges, and everybody else comes by an invite. An owner can let people sign up:
-**Settings → Signing up** says how many more may, and so does `quicksilver sign-up 20` on the machine. Somebody new who
+**Settings → Signing up** says how many more may, and so does `quicksilver sign-in places 20` on the machine. Somebody new who
 opens the server's address then makes one forge of their own and is its admin. Each of them
 takes one place, and with none left only owners make forges again. Nobody who signed up loses anything by that.
 
@@ -59,8 +59,8 @@ Somebody who lost every device asks any owner for a link. **Sign-in link** besid
 them, once, within a day. Whoever opens it is them, so an owner can be anybody on their server: make owners of people you
 would trust with that. No agent of an owner can do any of this.
 
-If no owner has a browser left that is signed in, `quicksilver owner-link` on the server's machine makes a link for one: `quicksilver
-owner-link Ada` on a server with several.
+If no owner has a browser left that is signed in, `quicksilver sign-in owner-link` on the server's machine makes a link for one:
+`quicksilver sign-in owner-link Ada` on a server with several.
 
 ## Passkeys
 
@@ -123,8 +123,8 @@ another. Tailscale's app for macOS from the App Store has none, so use `tailscal
 
 | Command | What it does |
 |---|---|
-| `quicksilver sign-in` | says what is on, and how each owner signs in |
-| `quicksilver sign-up [<number>]` | says or sets how many more people may sign up |
+| `quicksilver sign-in show` | says what is on, and how each owner signs in |
+| `quicksilver sign-in places [<number>]` | says or sets how many more people may sign up |
 | `quicksilver sign-in passkeys on\|off` | lets people use passkeys, or not |
 | `quicksilver sign-in tailscale on` | with `--proxy <address>` (an IPv4 address or a range, more than once if you like), `--direct` or both, and `--owner <login>` |
 | `quicksilver sign-in tailscale off` | trusts no proxy and asks Tailscale nothing. The logins that people added are kept |

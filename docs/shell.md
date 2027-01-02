@@ -47,7 +47,7 @@ So the shell keeps only what a page could not be trusted with, and what has to b
   were in, they are in it no more (an admin took them out, or they left on another device), or they were never in
   one. It goes by what this browser last showed them, since a forge's record is no longer theirs to read. In the
   last case the browser is one that Quicksilver does not know, whoever holds it, so the screen says each way in (a passkey
-  or Tailscale where the server has them on, a device link, an invite, a link from an owner of the server, `quicksilver owner-link` on the machine) and takes a link
+  or Tailscale where the server has them on, a device link, an invite, a link from an owner of the server, `quicksilver sign-in owner-link` on the machine) and takes a link
   that is pasted. See [signing-in.md](signing-in.md). The screen carries which
   it is as `data-nowhere` (`left`, `removed` or `new`).
 - **Sharing an app** (`#/f/<forge>/-/share/<app>`, for admins) with people outside the forge, the link that lets one of them

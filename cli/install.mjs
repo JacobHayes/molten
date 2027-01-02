@@ -293,7 +293,7 @@ export async function forgesOf(install) {
   for (let page = "?$top=500"; page;) {
     const said = await call(install.at.node, runner, "GET", `${OWN_AT_NODE}/tdata/Forge${page}`);
     if (said.status !== 200) throw new Trouble(`the forges were not read: ${said.body?.why ?? said.status}`);
-    forges.push(...said.body.rows.map(({ id, fields: { title, names = {}, apps = [] } }) => ({ id, title, names, apps })));
+    forges.push(...said.body.rows.filter(({ fields }) => fields.status !== "Closed").map(({ id, fields: { title, names = {}, apps = [] } }) => ({ id, title, names, apps })));
     page = said.body.next ? `${said.body.next}&$top=500` : null;
   }
   return forges;

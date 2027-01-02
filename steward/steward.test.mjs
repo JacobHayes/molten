@@ -43,7 +43,7 @@ after(async () => {
 
 /** Somebody, by a token for Quicksilver's own records and one for the apps of each of the two forges. */
 const person = (subject) => ({ "": stack.token({ subject }), a1: stack.token({ subject, tenant: "a1" }), b2: stack.token({ subject, tenant: "b2" }) });
-/** An agent that builds in each forge, as `quicksilver token` makes one. */
+/** An agent that builds in each forge, as `quicksilver forge token` makes one. */
 const deployer = () => ({ a1: stack.builderToken("a1"), b2: stack.builderToken("b2") });
 /** Ask an app as somebody. An app is said as `<forge>/<app>`, and Quicksilver's own automaton by its name. */
 async function ask(who, method, path, body, app = SYSTEM, type) {

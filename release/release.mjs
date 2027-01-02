@@ -127,7 +127,7 @@ function notes() {
     `# Quicksilver ${version}`, "", ...lines, "", "## Install", "",
     "```sh", `curl -fsSL ${REPOSITORY}/releases/download/${tag}/install.sh | sh`, "quicksilver serve", "```", "",
     "One file is the server, its commands and a machine: `quicksilver help`. Linux (x64 and arm64, glibc 2.28 or newer) and macOS 15 or newer on Apple silicon.",
-    before ? "To upgrade, run that line again, `quicksilver rehearse` to try the new version on a copy of your records, and start Quicksilver again." : "", "",
+    before ? "To upgrade, run that line again, `quicksilver server rehearse` to try the new version on a copy of your records, and start Quicksilver again." : "", "",
     `Quicksilver ${quicksilverCommit().slice(0, 12)}, kernel ${kernelCommit.slice(0, 12)}, Node ${NODE.slice(1)}.`, "",
   ].join("\n");
 }

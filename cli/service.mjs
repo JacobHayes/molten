@@ -102,7 +102,7 @@ export function installSelf({ to = dirname(commandAt()), say = () => {} } = {}) 
 export function writeUnit({ home = homedir(), force = false } = {}) {
   const file = mac ? join(home, "Library/LaunchAgents", `${LABEL}.plist`) : join(home, ".config/systemd/user", `${UNIT}.service`);
   const text = unitText(home);
-  if (existsSync(file) && readFileSync(file, "utf8") !== text && !force) throw new Trouble(`${file} is there and says something else. Compare it with \`quicksilver service --print\`, and replace it with \`quicksilver service --force\``);
+  if (existsSync(file) && readFileSync(file, "utf8") !== text && !force) throw new Trouble(`${file} is there and says something else. Compare it with \`quicksilver server service --print\`, and replace it with \`quicksilver server service --force\``);
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, text);
   return file;
@@ -112,9 +112,9 @@ export function writeUnit({ home = homedir(), force = false } = {}) {
 export const next = (unit) => (mac ? [
   "What differs on this machine (QUICKSILVER_URL, QUICKSILVER_PORT, QUICKSILVER_LISTEN) is in that file: set it there. Then:",
   `  launchctl bootstrap gui/${process.getuid()} ${short(unit)}`,
-  "and once it runs, `quicksilver status` and `quicksilver owner-link`.",
+  "and once it runs, `quicksilver server status` and `quicksilver sign-in owner-link`.",
 ] : [
   `What differs on this machine (the address, the port, where the data is) goes into ${short(unit)}.d/local.conf. Then:`,
   "  systemctl --user daemon-reload && systemctl --user enable --now quicksilver",
-  "and once it runs, `quicksilver status` and `quicksilver owner-link`.",
+  "and once it runs, `quicksilver server status` and `quicksilver sign-in owner-link`.",
 ]);

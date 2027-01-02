@@ -20,15 +20,24 @@ export function wrongIn(data, file = join(data, OUTBOUND)) {
   }
 }
 
+/** Take out every line of one forge, when it is deleted. */
+export function dropForge(file, forge) {
+  const lines = linesOf(file), rest = lines.filter((line) => wordsOf(line)[1] !== forge);
+  if (rest.length === lines.length) return;
+  writeFileSync(`${file}.new`, rest.join("\n"));
+  renameSync(`${file}.new`, file);
+}
+
 /** Add an address or take one out, and leave the rest of the file, with what is written beside it, as it is. */
 export async function change(install, what, address, forge = "") {
   const file = join(install.data, OUTBOUND);
   if (!existsSync(install.data)) throw new Trouble(`there is no Quicksilver in ${install.data}`);
-  if (forge && install.running && !(await forgesOf(install)).some((one) => one.id === forge)) throw new Trouble(`there is no forge ${forge}. \`quicksilver token\` lists them`);
+  // One that is there no more may still have a line to take out.
+  if (forge && what === "add" && install.running && !(await forgesOf(install)).some((one) => one.id === forge)) throw new Trouble(`there is no forge ${forge}. \`quicksilver forge token\` lists them`);
   const lines = linesOf(file);
   const same = (line) => { const [at, of = ""] = wordsOf(line); return at === address && of === forge; };
   const there = lines.some(same);
-  if (what === "remove" && !there) throw new Trouble(`${address}${forge ? ` for ${forge}` : ""} is not listed. \`quicksilver outbound\` shows what is`);
+  if (what === "remove" && !there) throw new Trouble(`${address}${forge ? ` for ${forge}` : ""} is not listed. \`quicksilver outbound list\` shows what is`);
   if (what === "add" && there) return;
   const rest = what === "remove" ? lines.filter((line) => !same(line)) : [...lines.filter((line, i) => line || i < lines.length - 1), forge ? `${address} ${forge}` : address];
   const next = `${file}.new`;

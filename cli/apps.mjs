@@ -1,4 +1,4 @@
-// What `quicksilver apps` lists: the forges of an install and the apps in each, for whoever runs the server.
+// What `quicksilver app list` lists: the forges of an install and the apps in each, for whoever runs the server.
 //
 // It is read from the records on the disk and changes none of them, so it is the same whether Quicksilver runs or not. No
 // token could ask the node for all of it: which apps are open to whom is for a forge's own people to read.
@@ -55,7 +55,7 @@ export async function apps(install) {
   const own = ownRecords(install);
   const { bin } = kernel();
   const { forges, guests, allowed } = reading(own, (all) => ({
-    forges: all('SELECT "id", "title", "members", "titles", "apps", "away", "made", "public_apps" FROM "Forge" ORDER BY "created", "id"')
+    forges: all('SELECT "id", "title", "members", "titles", "apps", "away", "made", "public_apps" FROM "Forge" WHERE "status" = \'Open\' ORDER BY "created", "id"')
       .map(({ id, ...fields }) => ({ id, ...Object.fromEntries(Object.entries(fields).map(([name, value]) => [name, name === "title" ? value : JSON.parse(value)])) })),
     guests: new Map(all('SELECT "id", "people" FROM "Share"').map(({ id, people }) => [id, Object.keys(JSON.parse(people)).length])),
     allowed: all('SELECT "public_apps" FROM "Install"').some((one) => one.public_apps),
@@ -78,6 +78,17 @@ export async function apps(install) {
     }
     return said;
   });
+}
+
+/** Every forge of an install: `[{ id, name, people, apps, away }]`, where the last two are how many are in use and put away. */
+export const forges = (install) => reading(ownRecords(install), (all) => all('SELECT "id", "title", "members", "apps", "away" FROM "Forge" WHERE "status" = \'Open\' ORDER BY "created", "id"'))
+  .map(({ id, title, members, apps, away }) => ({ id, name: title, people: Object.keys(JSON.parse(members)).length, apps: JSON.parse(apps).length, away: JSON.parse(away).length }));
+
+export function forgesLines(all) {
+  if (!all.length) return ["There is no forge yet."];
+  const rows = [["id", "name", "people", "apps", "put away"], ...all.map((one) => [one.id, one.name, one.people, one.apps, one.away].map(String))];
+  const wide = rows[0].map((_, at) => Math.max(...rows.map((row) => row[at].length)));
+  return rows.map((row) => row.map((cell, at) => cell.padEnd(wide[at])).join("  ").trimEnd());
 }
 
 const FROM = { template: "copy of a template", "changed template": "copy, changed here", forge: "the forge's own" };

@@ -1,8 +1,8 @@
 // What people said of this Quicksilver and its apps, for whoever works on it.
 //
-//   quicksilver feedback                      what is open, the oldest first
-//   quicksilver feedback --done               what is done instead, and --all for both
-//   quicksilver feedback --json               the same as JSON
+//   quicksilver feedback list                      what is open, the oldest first
+//   quicksilver feedback list --done               what is done instead, and --all for both
+//   quicksilver feedback list --json               the same as JSON
 //   quicksilver feedback done <id> [--note "What came of it"]
 //   quicksilver feedback note <id> --note "..."        add a note and leave it as it is
 //   quicksilver feedback reopen <id>
@@ -17,7 +17,7 @@ import { parseArgs } from "node:util";
 import { OWN_AT_NODE } from "../system/address.mjs";
 import { keyOf, mint } from "./install.mjs";
 
-const USAGE = 'feedback [--done | --all] [--json]          what is open, done, or both\nfeedback done <id> [--note "what came of it"]\nfeedback note <id> --note "..."\nfeedback reopen <id>\n\nAn id may be cut short. --as <name> is who a note is from, "quicksilver feedback" if not given.';
+const USAGE = 'feedback list [--done | --all] [--json]          what is open, done, or both\nfeedback done <id> [--note "what came of it"]\nfeedback note <id> --note "..."\nfeedback reopen <id>\n\nAn id may be cut short. --as <name> is who a note is from, "quicksilver feedback" if not given.';
 
 /** The address of the screen it was written on, for somebody who is in that forge. */
 function addressOf(url, { forge, seen }) {
@@ -45,7 +45,7 @@ function inWords(one) {
 
 /** `install` is the Quicksilver it is about, as `findInstall` has it. */
 export async function feedback(args, { install }) {
-  const { values: said, positionals: [what = "list", asked, ...more] } = parseArgs({ args, allowPositionals: true, options: {
+  const { values: said, positionals: [what = "help", asked, ...more] } = parseArgs({ args, allowPositionals: true, options: {
     json: { type: "boolean" }, done: { type: "boolean" }, all: { type: "boolean" }, note: { type: "string" }, as: { type: "string", default: "quicksilver feedback" }, help: { type: "boolean", short: "h" },
   } });
   if (said.help || what === "help") return console.log(USAGE);

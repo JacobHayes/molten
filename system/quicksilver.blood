@@ -28,7 +28,7 @@
 @temper.statement("forbid agent on Forge moves [share_app]")
 @temper.statement("permit role(runner) on Forge moves [refer, tally, entitle]")
 @temper.statement("permit person on Forge moves [answer] when is_member")
-@temper.statement("permit role(runner) on Forge read [title, members, names, apps, wide, connection, prefers, titles]")
+@temper.statement("permit role(runner) on Forge read [status, title, members, names, apps, wide, connection, prefers, titles]")
 @temper.statement("permit person on Forge read [status, title, members, names, apps, away, trouble, titles, requests, wide, connection, prefers, slots, wanted, used, theme, themes, looks, widgets, sizes, put_to, public_rule, public_apps, for_public, for_guests] when is_member")
 @temper.statement("permit person on Forge read [invites] when is_admin")
 @temper.statement("permit person on Forge read [status] when was_member")
@@ -37,10 +37,28 @@
 @temper.statement("permit role(system) on Forge read [members, names]")
 @temper.statement("permit person on Forge moves [trust, use_connection, fill, install] when is_admin")
 @temper.statement("permit person on Forge moves [prefer] when is_member")
-@temper.statement("permit role(steward) on Install read [owners, programs, behind]")
-@temper.statement("permit role(steward) on Install moves [stays_behind, caught_up]")
-@temper.statement("permit role(steward) on Forge moves [arrived, gone, installed, renewed, asks_public, asks_guests, widgets_of]")
-@temper.statement("permit role(steward) on Forge read [members, apps, away, made, wanted, slots, for_public, for_guests, titles, widgets]")
+@temper.statement("permit role(steward) on Install read [owners, programs, behind, founders, founded]")
+@temper.statement("permit role(steward) on Install moves [stays_behind, caught_up, remove_owner, give_back]")
+@temper.statement("permit role(steward) on Forge moves [arrived, gone, installed, renewed, asks_public, asks_guests, widgets_of, close, forget]")
+@temper.statement("permit role(steward) on Forge read [status, title, members, names, apps, away, made, wanted, slots, for_public, for_guests, titles, widgets, prefers, sizes, left]")
+// A forge or a person is deleted by the steward, as whoever runs the server asked and then agreed to (`Removal`). It
+// reads whose each record is, and nothing that is in one.
+@temper.statement("permit role(system) on Removal moves [ask, agree]")
+@temper.statement("permit role(system) on Removal read *")
+@temper.statement("permit role(steward) on Removal moves [counted, refuse, done]")
+@temper.statement("permit role(steward) on Removal read *")
+@temper.statement("permit role(steward) on automaton erase_records")
+@temper.statement("permit role(steward) on automaton write_vault_key")
+@temper.statement("permit role(steward) on Person moves [bury]")
+@temper.statement("permit role(steward) on Person read [status, epoch, name]")
+@temper.statement("permit role(steward) on WayIn read [status, who, provider]")
+@temper.statement("permit role(steward) on DeviceLink read [status, who]")
+@temper.statement("permit role(steward) on Chat read [status, owner, forge, readers, users]")
+@temper.statement("permit role(steward) on Run moves [stop]")
+@temper.statement("permit role(steward) on Run read [status, user, forge, chat, shared]")
+@temper.statement("permit role(steward) on Attachment read [status, owner, forge, chat]")
+@temper.statement("permit role(steward) on Connection moves [remove]")
+@temper.statement("permit role(steward) on Connection read [status, owner, forge]")
 // An app of a forge that people outside the forge are let into (docs/sharing.md). Each part is read by its own people:
 // a guest knows what was shared with them and by whom, and nothing of who else there is.
 @temper.statement("permit itself on Share moves [open]")
@@ -56,8 +74,8 @@
 @temper.statement("permit role(owner) on Share read [people, names]")
 @temper.statement("forbid agent on Share moves [offer, take_back, let_in, remove, accept, rename, leave]")
 @temper.statement("forbid agent on Share read *")
-@temper.statement("permit role(steward) on Share moves [told]")
-@temper.statement("permit role(steward) on Share read [forge, app, title, ready, people]")
+@temper.statement("permit role(steward) on Share moves [told, remove]")
+@temper.statement("permit role(steward) on Share read [status, forge, app, title, ready, people, names]")
 // The gateway asks it who gets a token for the app, and for no other.
 @temper.statement("permit role(system) on Share read [people]")
 @temper.statement("permit person on AgentKey moves [make, make_wide]")
@@ -145,7 +163,7 @@
 @temper.statement("permit role(owner) on Feedback moves [note, done, reopen]")
 @temper.statement("permit role(system) on Feedback read *")
 @temper.statement("permit role(system) on Feedback moves [note, done, reopen]")
-@temper.statement("permit role(steward) on Feedback read [status, quicksilver, kernel]")
+@temper.statement("permit role(steward) on Feedback read [status, forge, quicksilver, kernel]")
 @temper.statement("permit role(steward) on Feedback moves [take]")
 @temper.statement("permit role(steward) on Template moves [list]")
 @temper.statement("permit person on Template read *")
@@ -188,6 +206,13 @@ pub struct Install {
     // Who did.
     @temper.initial([])
     pub founders: Set<User>,
+    // And which forge each of them made so. One who signed up before this was kept is not in it.
+    @temper.initial(Map())
+    pub founded: Map<User, String>,
+    // Whether an owner lets so many people sign up, also when no place is left. Then a place that somebody gives back is
+    // there for the next, and where an owner closed it, it stays closed.
+    @temper.initial(false)
+    pub counting: bool,
     // Quicksilver's own programs, by the names in their tokens, as it says at each start. An app is given this list with its people, since one
     // that was given lists of members is shut to everybody who is on none of them.
     @temper.initial([])
@@ -205,7 +230,7 @@ impl Install {
         if len(setup_code) < 16 {
             fail "A setup code has 16 characters or more."
         }
-        Install { status: InstallStatus.Unclaimed, setup_code: setup_code, owners: Set(), passkeys: true, proxies: Set(), direct: false, public_apps: false, places: 0, founders: Set(), programs: Set(), behind: Map() }
+        Install { status: InstallStatus.Unclaimed, setup_code: setup_code, owners: Set(), passkeys: true, proxies: Set(), direct: false, public_apps: false, places: 0, founders: Set(), founded: Map(), counting: false, programs: Set(), behind: Map() }
     }
 
     @temper.action
@@ -298,6 +323,21 @@ impl Install {
             fail "Say how many more people may sign up: 0 to 10,000."
         }
         self.places = places
+        self.counting = places > 0
+    }
+
+    // The steward deletes somebody who signed up, or the forge they made so. Their place is free, and if they are still
+    // here they may make another.
+    @temper.action
+    pub fn give_back(mut self, who: User) {
+        if !self.founders.contains(who) {
+            fail "They took no place."
+        }
+        self.founders = self.founders.exclude(Set(who))
+        self.founded = self.founded.remove(who)
+        if (self.counting || self.places > 0) && self.places < 10000 {
+            self.places = self.places + 1
+        }
     }
 
     @temper.predicate
@@ -323,7 +363,9 @@ impl Install {
             fail "A name has 1 to 40 characters."
         }
         self.places = self.places - 1
+        self.counting = true
         self.founders = self.founders.add(ctx.user())
+        self.founded = self.founded.put(ctx.user(), as_text(forge))
         temper.send(WayIn, way, "vouch", { who: ctx.user(), forge: forge, title: title, name: name })
     }
 
@@ -345,7 +387,8 @@ pub struct Invite {
     pub expires: Time,
 }
 
-pub enum ForgeStatus { Open }
+// A closed forge is being deleted: nobody is in it, and its record is the last of it that goes.
+pub enum ForgeStatus { Open, Closed }
 
 // Which apps of a forge may be open to people who are not signed in: none, those that an admin said yes to, or any that
 // is made for them.
@@ -1015,6 +1058,65 @@ impl Forge {
         self.left = self.with_one_more(self.left, who)
     }
 
+    // The steward deletes somebody: nothing here is theirs or about them any more, nor the connection that the forge has if it is one
+    // of `connections`, which were theirs.
+    @temper.action
+    pub fn forget(mut self, who: User, connections: Set<String>) {
+        let next = self.members.remove(who)
+        if self.status == ForgeStatus.Open && self.admins(next) < 1 {
+            fail "A forge keeps an admin."
+        }
+        self.members = next
+        self.names = self.names.remove(who)
+        self.looks = self.looks.remove(who)
+        self.sizes = self.sizes.remove(who)
+        self.prefers = self.prefers.remove(who)
+        self.left = self.left.exclude(Set(who))
+        self.keys = self.keys.keys().fold(self.keys, { left, k => if self.keys.get(k).unwrap().who == who { left.remove(k) } else { left } })
+        self.put_to = self.put_to.keys().fold(self.put_to, { left, id => if self.requests.has(id) && self.requests.get(id).unwrap().by == who { left.remove(id) } else { left.put(id, self.put_to.get(id).unwrap().exclude(Set(who))) } })
+        self.requests = self.requests.keys().fold(self.requests, { left, id => if self.requests.get(id).unwrap().by == who { left.remove(id) } else { left } })
+        if connections.contains(self.connection) {
+            self.connection = ""
+        }
+    }
+
+    // The steward deletes the forge. From here on nobody is in it and no app is, which is how everything that follows the forge
+    // lets go of it, and the screens of its people learn it as one who was removed does.
+    @temper.action
+    pub fn close(mut self) {
+        if self.status != ForgeStatus.Open {
+            fail "This forge is closed."
+        }
+        self.left = self.members.keys().fold(self.left, { left, u => left.add(u) })
+        self.status = ForgeStatus.Closed
+        self.title = ""
+        self.members = Map()
+        self.names = Map()
+        self.invites = Map()
+        self.apps = Set()
+        self.away = Set()
+        self.trouble = ""
+        self.made = Map()
+        self.titles = Map()
+        self.requests = Map()
+        self.put_to = Map()
+        self.wide = Set()
+        self.connection = ""
+        self.prefers = Map()
+        self.slots = Map()
+        self.wanted = Map()
+        self.used = Map()
+        self.theme = ""
+        self.themes = Map()
+        self.looks = Map()
+        self.keys = Map()
+        self.public_apps = Set()
+        self.for_public = Set()
+        self.for_guests = Set()
+        self.widgets = Map()
+        self.sizes = Map()
+    }
+
     @temper.action
     pub fn leave(mut self, ctx: temper.Context) {
         if !self.members.has(ctx.user()) {
@@ -1072,9 +1174,9 @@ impl Forge {
         self.requests = self.requests.put(id, Request { turn: request.turn, by: request.by, app: request.app, thing: request.thing, move_name: request.move_name, record: request.record, input: request.input, state: state, answered_by: Some(ctx.user()) })
     }
 
-    @temper.invariant("A forge always has an admin.")
+    @temper.invariant("A forge always has an admin, until it is closed.")
     pub fn has_admin(self) -> bool {
-        self.admins(self.members) >= 1
+        self.status == ForgeStatus.Closed || self.admins(self.members) >= 1
     }
 
     @temper.invariant("An app is in use or put away, and not both.")
@@ -1229,7 +1331,7 @@ impl DeviceLink {
     }
 
     // A link for somebody who has no signed-in browser left to offer one from. Only the service makes it, for
-    // whoever runs Quicksilver on its machine (`quicksilver owner-link`).
+    // whoever runs Quicksilver on its machine (`quicksilver sign-in owner-link`).
     @temper.action
     pub fn offer_for(who: User, code: String, ctx: temper.Context) -> DeviceLink {
         if len(code) < 16 {
@@ -1336,7 +1438,9 @@ impl WayIn {
     }
 }
 
-pub enum PersonStatus { Known }
+// Who is gone was deleted. What stays is their id, which says nothing of them, and an epoch above all they had: a session that a
+// browser still keeps would count again if there were no record.
+pub enum PersonStatus { Known, Gone }
 
 // Which of a person's sessions count: those made since they last signed out everywhere. The id is the person's own, and
 // nobody has a record before the first time, or before an app is shared with them. A session and what is made from it say the epoch they are of, and the gateway
@@ -1372,6 +1476,91 @@ impl Person {
             fail "A name has 1 to 40 characters."
         }
         self.name = name
+    }
+
+    // The steward deletes them. It says so again as long as it finds something of theirs, with a higher epoch each time.
+    @temper.action(opening: ["Known", "Gone"])
+    pub fn bury(mut self, epoch: i64) {
+        if epoch <= self.epoch {
+            fail "An epoch only goes up."
+        }
+        self.epoch = epoch
+        self.name = ""
+        self.status = PersonStatus.Gone
+    }
+}
+
+pub enum RemovalStatus { Asked, Refused, Counted, Agreed, Done }
+
+// A forge or a person that is to be deleted, with all that is theirs. Whoever runs the server asks, the steward says what
+// that comes to or why it cannot be, and once it is agreed to the steward does it (steward/removals.mjs). It is taken up
+// again wherever a stop left it. What the forge or the person was called goes from here too when it is done.
+@derive(temper.Entity)
+pub struct Removal {
+    pub status: RemovalStatus,
+    // One of these two: the forge, or the person.
+    pub forge: String,
+    pub person: Option<User>,
+    // Delete the forges that nobody else is in with them. Otherwise such a forge is a reason to refuse.
+    pub with_forges: bool,
+    pub asked: Time,
+    pub title: String,
+    // How many of each kind go, and the forges that do, by id with what each is called. No other forge is touched.
+    pub counts: Map<String, i64>,
+    pub forges: Map<String, String>,
+    pub why: String,
+}
+
+@derive(temper.Transitions)
+impl Removal {
+    @temper.action
+    pub fn ask(forge: String, person: Option<User>, with_forges: bool, ctx: temper.Context) -> Removal {
+        if (forge == "") == (person == None) || len(forge) > 96 || forge == "system" {
+            fail "Name a forge or a person."
+        }
+        Removal { status: RemovalStatus.Asked, forge: forge, person: person, with_forges: with_forges, asked: ctx.now(), title: "", counts: Map(), forges: Map(), why: "" }
+    }
+
+    @temper.action
+    pub fn counted(mut self, title: String, counts: Map<String, i64>, forges: Map<String, String>) {
+        if self.status != RemovalStatus.Asked {
+            fail "Nobody waits for this."
+        }
+        self.title = title
+        self.counts = counts
+        self.forges = forges
+        self.status = RemovalStatus.Counted
+    }
+
+    // It cannot be, or cannot any more: `forges` are those in the way.
+    @temper.action
+    pub fn refuse(mut self, why: String, forges: Map<String, String>) {
+        if self.status != RemovalStatus.Asked && self.status != RemovalStatus.Agreed {
+            fail "Nobody waits for this."
+        }
+        self.why = why
+        self.forges = forges
+        self.status = RemovalStatus.Refused
+    }
+
+    // Go on, with what was counted.
+    @temper.action
+    pub fn agree(mut self, ctx: temper.Context) {
+        if self.status != RemovalStatus.Counted || ctx.now() >= self.asked + hours(1) {
+            fail "Ask anew what would be deleted, and agree to that within an hour."
+        }
+        self.status = RemovalStatus.Agreed
+    }
+
+    @temper.action
+    pub fn done(mut self) {
+        if self.status != RemovalStatus.Agreed {
+            fail "Nobody agreed to this."
+        }
+        self.title = ""
+        self.counts = Map()
+        self.forges = Map()
+        self.status = RemovalStatus.Done
     }
 }
 
@@ -2254,7 +2443,7 @@ pub struct Service {
     @temper.initial("")
     pub tools: String,
     // What apps and model connections may reach besides the public internet, a line each with an address and, if it is for
-    // one forge alone, its id. Whoever runs the server keeps the list (`quicksilver outbound`), and only its owners read it here.
+    // one forge alone, its id. Whoever runs the server keeps the list (`quicksilver outbound list`), and only its owners read it here.
     @temper.initial("")
     pub reaches: String,
 }
@@ -2400,7 +2589,7 @@ pub struct Feedback {
 
 @derive(temper.Transitions)
 impl Feedback {
-    // Whether whoever asks came with a token of another forge than the one this was written in. `quicksilver feedback`
+    // Whether whoever asks came with a token of another forge than the one this was written in. `quicksilver feedback list`
     // on the machine is an agent of no forge, and reads all of it.
     @temper.predicate
     pub fn is_elsewhere(self, ctx: temper.Context) -> bool {

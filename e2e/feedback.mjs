@@ -192,7 +192,7 @@ try {
       await item(admin, "The list jumps").waitFor();
       await item(admin, "This row is too tall").getByText("The row Buy milk").waitFor();
     }
-    rows = JSON.parse(command("--json"));
+    rows = JSON.parse(command("list", "--json"));
     assert.deepEqual(rows.map((r) => r.text), ["The first screen has a lot on it.", "The list jumps when I add one.", "This row is too tall.", "This button is odd.", "The end is far away.", "Open is a big word.", "These two are too close."], "the command lists what is open, the oldest first");
     [home, jumps, row, odd, far, big, close] = rows;
     assert.ok(odd.seen.app === chores && odd.pointed.length === 1 && odd.pointed[0].includes("Buy milk") && odd.pointed[0].includes("#tall"), String(odd.pointed));
@@ -201,7 +201,7 @@ try {
     assert.deepEqual(home.pointed, []);
     assert.equal(close.pointed.length, 2, "everything that was picked at the end is with it, and nothing that was let go of");
     assert.ok(close.pointed[0].includes("Open") && close.pointed[1].includes("Send feedback"), String(close.pointed));
-    for (const one of close.pointed) assert.ok(command().includes(one), "the command says every one of them");
+    for (const one of close.pointed) assert.ok(command("list").includes(one), "the command says every one of them");
     await item(ada, "These two").locator("[data-feedback-at]").nth(1).waitFor();
     assert.deepEqual([home.seen.screen, home.seen.app, home.name, home.seen.forge_title], ["home", "", "Bo", "Hayes house"]);
     assert.deepEqual([jumps.seen.screen, jumps.seen.app, jumps.seen.at, jumps.seen.about], ["app", chores, "shelf", ""]);
@@ -263,7 +263,7 @@ try {
     await box(ada).waitFor({ state: "detached" });
 
     // ---- By whoever works on Quicksilver: the command, and an agent with a key for the forge
-    assert.match(command(), /The list jumps/);
+    assert.match(command("list"), /The list jumps/);
     command("done", jumps.id.slice(0, 8), "--note", "It keeps its place now.", "--as", "Claude Code");
     await list(ada);
     await item(ada, "The list jumps").waitFor({ state: "detached" });

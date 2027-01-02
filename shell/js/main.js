@@ -445,7 +445,7 @@ function waysIn(isFirst) {
         way("device", "From a device that is signed in", `Press “Sign in another device” under your name there. ${app?.scan ? "Scan its code here" : "Point this device's camera at its code"}, or paste its link below.`),
         way("invite", "With a link you were sent", "An invite or a sign-in link. Open it in this browser, or paste it below."),
         way("lost", "If you lost every device", "Ask an owner of this server for a new sign-in link."),
-        way("owner", "If you run this server", "Run ", h("code", null, "quicksilver owner-link"), " on its machine and open the link.")),
+        way("owner", "If you run this server", "Run ", h("code", null, "quicksilver sign-in owner-link"), " on its machine and open the link.")),
       pasteLink("Paste a link")),
   ];
 }
@@ -1222,13 +1222,13 @@ function signOutWords() {
   if (left.length > 0) return `Sign out of this browser? To come back, use ${left.join(" or ")}.`;
   const back = "This browser will forget you, and there is no password to come back with. To be you again here you need a passkey (add one in Settings first), or a link from “Sign in another device”, made in a browser that is still signed in. If this is the only one, do that first, or you are locked out.";
   // An owner of the server has one more way, on the machine itself.
-  return `Sign out of this browser? ${back}${state.mayFound ? " As an owner of this server you can also get a new link on the machine Quicksilver runs on (quicksilver owner-link), or from another owner." : ""}`;
+  return `Sign out of this browser? ${back}${state.mayFound ? " As an owner of this server you can also get a new link on the machine Quicksilver runs on (quicksilver sign-in owner-link), or from another owner." : ""}`;
 }
 
 /** End every session of this person's, here too. The gateway hears of it from the record, and refuses what they held. */
 async function signOutEverywhere() {
   const left = ways.left();
-  const back = left.length > 0 ? `To come back, use ${left.join(" or ")}.` : `You have no way to sign in again: add a passkey first, or you are locked out until ${state.mayFound ? "you get a link on the machine Quicksilver runs on (quicksilver owner-link), or from another owner" : "an owner of this server sends you a link"}.`;
+  const back = left.length > 0 ? `To come back, use ${left.join(" or ")}.` : `You have no way to sign in again: add a passkey first, or you are locked out until ${state.mayFound ? "you get a link on the machine Quicksilver runs on (quicksilver sign-in owner-link), or from another owner" : "an owner of this server sends you a link"}.`;
   if (!confirm(`Sign out everywhere, in every browser and app and in this one too? ${back}`)) return;
   await sys.move("Person", me(), "sign_out_everywhere");
   await session.leave();

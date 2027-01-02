@@ -8,7 +8,7 @@
 //   QUICKSILVER_NODE          the node's
 //   QUICKSILVER_DOOR_KEY      the file with the key that it seals what it hands out with
 //   QUICKSILVER_DOOR_TOKEN    the file with its token at the node, which is kept fresh there
-//   QUICKSILVER_OUTBOUND_ALLOW  the file of what may be reached besides the public internet (`quicksilver outbound`)
+//   QUICKSILVER_OUTBOUND_ALLOW  the file of what may be reached besides the public internet (`quicksilver outbound list`)
 import { readFileSync } from "node:fs";
 import { clientAt } from "./clients.mjs";
 import { startDoor } from "./door.mjs";

@@ -98,6 +98,38 @@ test("with places, somebody makes one forge of their own, and it is theirs alone
   await refused(signUp(person("p-fay"), "fays", "way-fay"), system(), "Install", "main");
 });
 
+test("a place that is given back is there for the next, and where the owner closed signing up it stays closed", async () => {
+  const install = async () => (await read(system(), "Install", "main")).fields;
+  const back = (who) => move(steward(), "Install", "main", "give_back", { who });
+  await refused(move(ada, "Install", "main", "give_back", { who: "p-dee" }), system(), "Install", "main");
+  const { places, founders } = await install();
+  assert.equal((await back("p-dee")).http, 200);
+  assert.deepEqual([(await install()).places, (await install()).founders.includes("p-dee")], [places + 1, false]);
+  await refused(back("p-dee"), system(), "Install", "main");
+  assert.equal((await move(ada, "Install", "main", "set_places", { places: 0 })).http, 200);
+  const other = founders.find((who) => who !== "p-dee");
+  assert.equal((await back(other)).http, 200);
+  assert.equal((await install()).places, 0);
+});
+
+test("only the server's operator asks for a forge or a person to be deleted and agrees to it, and only the steward does it", async () => {
+  const ask = (token, id, input) => move(token, "Removal", id, "ask", { forge: "", person: null, with_forges: false, ...input });
+  for (const token of [ada, bob, steward(), stack.token({ subject: "p-ada", agent: "a1", agentKind: "helper" })]) assert.notEqual((await ask(token, "r1", { forge: "home" })).http, 200);
+  for (const input of [{}, { forge: "home", person: "p-bob" }, { forge: "system" }]) assert.notEqual((await ask(system(), "r1", input)).http, 200);
+  assert.equal((await ask(system(), "r1", { forge: "home" })).http, 200);
+  await refused(move(system(), "Removal", "r1", "agree"), system(), "Removal", "r1"); // nobody said yet what goes
+  assert.equal((await move(steward(), "Removal", "r1", "counted", { title: "Home", counts: {}, forges: { home: "Home" } })).http, 200);
+  for (const token of [ada, steward()]) await refused(move(token, "Removal", "r1", "agree"), system(), "Removal", "r1");
+  for (const token of [ada, system()]) {
+    await refused(move(token, "Forge", "home", "close"), ada, "Forge", "home");
+    await refused(move(token, "Forge", "home", "forget", { who: "p-ada", connections: [] }), ada, "Forge", "home");
+    assert.notEqual((await move(token, "Person", "p-cat", "bury", { epoch: 5 })).http, 200);
+    assert.equal((await erase(token, { Forge: ["home"] })).http, 403);
+  }
+  await refused(move(steward(), "Forge", "home", "forget", { who: "p-ada", connections: [] }), ada, "Forge", "home"); // it keeps an admin
+});
+const erase = (token, records) => ask(token, "POST", "erase", { records });
+
 test("an invite lets one person in, with its role, and only an admin makes one", async () => {
   assert.equal((await read(bob, "Forge", "home")).http, 403, "a forge is closed to those outside it");
   const invite = code();

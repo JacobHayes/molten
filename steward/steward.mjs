@@ -130,8 +130,8 @@ export async function startSteward({ node, token, templates: folder, kernel = ""
   const stopping = new AbortController();
 
   /** A way to ask the node as whoever a token says. The steward's own is `call`. */
-  const caller = (token) => async function call(method, path, body, type = "application/json", key = randomBytes(12).toString("hex")) {
-    const headers = { Authorization: `Bearer ${token()}` };
+  const caller = (token) => async function call(method, path, body, type = "application/json", key = randomBytes(12).toString("hex"), more = {}) {
+    const headers = { Authorization: `Bearer ${token()}`, ...more };
     if (method !== "GET") Object.assign(headers, { "Content-Type": type, "Idempotency-Key": key });
     const answer = await fetch(`${node}${path}`, { method, headers, body: body === undefined ? undefined : typeof body === "string" ? body : JSON.stringify(body), signal: method === "GET" ? stopping.signal : undefined });
     const text = await answer.text();
@@ -287,6 +287,7 @@ export async function startSteward({ node, token, templates: folder, kernel = ""
 
   /** Whether everything about one forge's list went as it should. */
   async function compare(forge) {
+    if (!forges.has(forge)) return true; // it was closed since
     const { apps, away } = forges.get(forge);
     const here = running.get(forge) ?? new Set();
     let whole = true;
@@ -616,10 +617,22 @@ export async function startSteward({ node, token, templates: folder, kernel = ""
     }
     await follow("Forge", async (rows) => {
       wants(rows);
-      for (const { id, fields } of rows) forges.set(id, fields);
+      for (const { id, fields } of rows) {
+        if (fields.status === "Closed") letGo(id);
+        else forges.set(id, fields);
+      }
       tidy();
     });
   }
+
+  /** Know nothing more of a forge that is closed, which is being deleted (`removals.mjs`). Nobody is told when its records are erased. */
+  function letGo(forge) {
+    forges.delete(forge);
+    for (const [id, share] of shares) if (share.forge === forge) shares.delete(id);
+    for (const known of [held, sized]) for (const key of known.keys()) if (key.startsWith(`${forge}/`)) known.delete(key);
+  }
+  /** Whether the steward is making a forge a copy of something right now. */
+  const makes = (forge) => [...installing].some((key) => key.startsWith(`${forge}/`));
 
   follow("Feedback", stamp);
   follow("Share", (rows) => {
@@ -629,5 +642,5 @@ export async function startSteward({ node, token, templates: folder, kernel = ""
   look();
   catalog();
 
-  return { stop: async () => stopping.abort(), stopping: stopping.signal, caller, follow, templates, log };
+  return { stop: async () => stopping.abort(), stopping: stopping.signal, caller, call, every, one, makes, follow, templates, log };
 }

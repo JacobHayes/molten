@@ -805,7 +805,7 @@ try {
     await noForge(other);
     // An owner with no signed-in browser left gets a link from the machine itself. Opened in a tab that has Quicksilver
     // loaded already, it signs that browser in.
-    const printed = execFileSync(process.execPath, [join(root, "scripts/dev.mjs"), "owner-link"], { env: { ...process.env, QUICKSILVER_DATA: data, QUICKSILVER_PORT: new URL(stack.url.gateway).port, QUICKSILVER_URL: stack.url.gateway }, encoding: "utf8" });
+    const printed = execFileSync(process.execPath, [join(root, "scripts/dev.mjs"), "sign-in", "owner-link"], { env: { ...process.env, QUICKSILVER_DATA: data, QUICKSILVER_PORT: new URL(stack.url.gateway).port, QUICKSILVER_URL: stack.url.gateway }, encoding: "utf8" });
     const ownerLink = printed.match(/\S+#device=\S+/)[0];
     await other.evaluate((hash) => { location.hash = hash; }, new URL(ownerLink).hash);
     await other.locator(".person", { hasText: "Ada (you)" }).waitFor();

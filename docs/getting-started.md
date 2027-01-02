@@ -31,18 +31,20 @@ Everything it keeps is under `~/.local/share/quicksilver` (or `$QUICKSILVER_DATA
 
 | Command | What for |
 | --- | --- |
-| `quicksilver status` | what runs, at which address, which version, and who owns it |
-| `quicksilver doctor` | something is wrong: it looks at the ports, the data, the kernel, each process, the logs and the disk, and says what to do |
-| `quicksilver apps` | which forges and apps there are, and who each app is open to ([more](running.md#what-is-on-the-server)) |
-| `quicksilver people` | who is on the server, in which forges, and who could not sign in again by themselves ([more](running.md#who-is-on-the-server)) |
-| `quicksilver logs`, `quicksilver logs runner -f` | what the processes said |
-| `quicksilver backup <folder>` | a copy of the records and keys, taken while people use it. `quicksilver serve --data <folder>` runs from one |
-| `quicksilver rehearse` | before an upgrade: the new version on a copy of your records, and what it refuses ([how](running.md#upgrading)) |
-| `quicksilver owner-link` | a way in for an owner (below) |
-| `quicksilver sign-in` | how people sign in besides with a link: passkeys, and Tailscale ([signing-in.md](signing-in.md)) |
-| `quicksilver token --forge <id>` | an hour's token for an agent of your own that builds apps in that forge. Without `--forge` it lists the forges |
-| `quicksilver outbound` | which private addresses apps may reach. There are none until you add one: [below](#what-apps-can-reach) |
-| `quicksilver service` | have Quicksilver start by itself and stay up: it writes a service for this user and says the line that starts it |
+| `quicksilver server status` | what runs, at which address, which version, and who owns it |
+| `quicksilver server doctor` | something is wrong: it looks at the ports, the data, the kernel, each process, the logs and the disk, and says what to do |
+| `quicksilver` | the groups of commands. `quicksilver <group>`, as in `quicksilver forge`, lists what one has |
+| `quicksilver app list`, `quicksilver forge list` | which forges and apps there are, and who each app is open to ([more](running.md#what-is-on-the-server)) |
+| `quicksilver person list` | who is on the server, in which forges, and who could not sign in again by themselves ([more](running.md#who-is-on-the-server)) |
+| `quicksilver forge delete <id>`, `quicksilver person delete <id>` | delete one of them, with all that is theirs ([more](running.md#deleting-a-forge-or-a-person)) |
+| `quicksilver server logs`, `quicksilver server logs runner -f` | what the processes said |
+| `quicksilver server backup <folder>` | a copy of the records and keys, taken while people use it. `quicksilver serve --data <folder>` runs from one |
+| `quicksilver server rehearse` | before an upgrade: the new version on a copy of your records, and what it refuses ([how](running.md#upgrading)) |
+| `quicksilver sign-in owner-link` | a way in for an owner (below) |
+| `quicksilver sign-in show` | how people sign in besides with a link: passkeys, and Tailscale ([signing-in.md](signing-in.md)) |
+| `quicksilver forge token <id>` | an hour's token for an agent of your own that builds apps in that forge. Without an id it lists the forges |
+| `quicksilver outbound list` | which private addresses apps may reach. There are none until you add one: [below](#what-apps-can-reach) |
+| `quicksilver server service` | have Quicksilver start by itself and stay up: it writes a service for this user and says the line that starts it |
 | `quicksilver machine` | attach this machine to a forge ([machines.md](machines.md)) |
 
 It finds the Quicksilver that runs by itself, so none of them needs the data folder or the port.
@@ -50,10 +52,10 @@ It finds the Quicksilver that runs by itself, so none of them needs the data fol
 | If it says | Then |
 | --- | --- |
 | `quicksilver: command not found` | `~/.local/bin` is not on your PATH. The install printed the line that adds it |
-| `port 18030 is in use` | Something else has the port, most often a Quicksilver that is already running (`quicksilver status` says). The one that was running is unharmed. Use it, or give this one ports and data of its own with `quicksilver serve --port 18130 --data <folder>` (it takes four ports in a row) |
+| `port 18030 is in use` | Something else has the port, most often a Quicksilver that is already running (`quicksilver server status` says). The one that was running is unharmed. Use it, or give this one ports and data of its own with `quicksilver serve --port 18130 --data <folder>` (it takes four ports in a row) |
 | `Quicksilver runs on … already` | A start on the same data while one runs is refused, whatever the port. Use the one that runs |
 | `the last start on … was killed` | Its processes went on without it. The message has the `kill` line that ends them. Then start again |
-| nothing about an owner link | Somebody has used it already. It is printed at each start until then. `quicksilver owner-link` prints one for an owner |
+| nothing about an owner link | Somebody has used it already. It is printed at each start until then. `quicksilver sign-in owner-link` prints one for an owner |
 
 Somebody who wants to change Quicksilver itself runs it from a checkout instead: [developing.md](developing.md)
 says how. There the command is `node bin/quicksilver`.
@@ -81,9 +83,9 @@ from that is worth knowing on the first day:
 - **Make somebody else an owner too.** The same list has "Make an owner". Owners can all do the same: make forges, say
   how people sign in, let somebody back in, and make or remove other owners. A server always keeps one, and with two of
   you neither is locked out for good.
-- **An owner has one more way in.** On the machine Quicksilver runs on, while it runs, `quicksilver owner-link`
+- **An owner has one more way in.** On the machine Quicksilver runs on, while it runs, `quicksilver sign-in owner-link`
   prints a link that signs one browser in as an owner, once and within ten minutes. With several owners it takes the
-  name of one: `quicksilver owner-link Ada`. Their other browsers stay signed in.
+  name of one: `quicksilver sign-in owner-link Ada`. Their other browsers stay signed in.
 - **"Sign out" makes a browser forget you**, once you have said yes. Other devices stay signed in. Do not do it on
   your only one.
 
@@ -249,7 +251,7 @@ runs:
 ```sh
 quicksilver outbound add 192.168.1.20:8123            # for every forge
 quicksilver outbound add ollama.lan --forge home      # for one forge, on any port
-quicksilver outbound                                  # what is listed
+quicksilver outbound list                                  # what is listed
 quicksilver outbound remove 192.168.1.20:8123
 ```
 

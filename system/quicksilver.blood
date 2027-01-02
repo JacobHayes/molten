@@ -60,7 +60,7 @@
 @temper.statement("permit agent on Removal moves [ask, agree] when holds(temper.id(Forge, self.forge), is_admin)")
 @temper.statement("permit agent on Removal read * when holds(temper.id(Forge, self.forge), is_admin)")
 @temper.statement("permit agent on Removal read [status, forge, why] when is_asker")
-@temper.statement("forbid agent on Removal moves [ask, agree] when is_not_its_forges")
+@temper.statement("forbid agent on Removal moves [ask, agree] when is_elsewhere")
 @temper.statement("forbid agent on Removal read * when is_elsewhere")
 @temper.statement("permit role(steward) on Removal moves [counted, refuse, done]")
 @temper.statement("permit role(steward) on Removal read *")
@@ -542,12 +542,6 @@ impl Forge {
     @temper.predicate
     pub fn is_elsewhere(self, ctx: temper.Context) -> bool {
         ctx.caller_tenant() != "system" && as_text(ctx.own_id()) != ctx.caller_tenant()
-    }
-
-    // Whether whoever asks came with a token of this forge.
-    @temper.predicate
-    pub fn is_of_caller(self, ctx: temper.Context) -> bool {
-        as_text(ctx.own_id()) == ctx.caller_tenant()
     }
 
     @temper.predicate
@@ -1550,13 +1544,7 @@ impl Removal {
         self.by != None && self.by == ctx.acting_for()
     }
 
-    // Whether whoever asks came with a token of anything but the forge that would go. An agent deletes no person by this.
-    @temper.predicate
-    pub fn is_not_its_forges(self, ctx: temper.Context) -> bool {
-        !holds(temper.id(Forge, self.forge), is_of_caller)
-    }
-
-    // The same by its name alone, for who reads how it ended once the forge is gone.
+    // Whether whoever asks came with a token of another forge than the one that would go. An agent deletes no person by this.
     @temper.predicate
     pub fn is_elsewhere(self, ctx: temper.Context) -> bool {
         ctx.caller_tenant() != "system" && self.forge != ctx.caller_tenant()

@@ -50,10 +50,11 @@ as many places as the machine has room for, and put a limit on requests in front
 
 ## Owners, and somebody who is locked out
 
-A server has one owner or several, and all of them can do the same: make forges, say how people sign in, read all feedback, and
-make somebody else an owner or remove one. The last one cannot be removed. It is all under **Settings → People on this server**,
-which lists everybody who is in a forge here. To make that list, owners read the title of every forge and who is in it, and nothing
-else of a forge that they are not in.
+A server has one owner or several, and all of them can do the same: make and delete forges, say how people sign in, read all feedback,
+delete a person, and make somebody else an owner or remove one. The last one cannot be removed. It is all under Settings, where **Forges on this
+server** and **People on this server** list everything and everybody here ([running.md](running.md#deleting-a-forge-or-a-person) has what goes with one that is
+deleted). To make those lists, owners read the title of every forge, who is in it and which apps it has, and nothing that is in those apps
+unless they are in the forge.
 
 Somebody who lost every device asks any owner for a link. **Sign-in link** beside their name makes one, which signs one browser in as
 them, once, within a day. Whoever opens it is them, so an owner can be anybody on their server: make owners of people you

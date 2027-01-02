@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { AUDIENCE, call, keyOf, mint, root } from "./install.mjs";
-import { ownRecords, reading } from "./apps.mjs";
+import { ownRecords, reading } from "./rules.mjs";
 import { loginAt } from "./sign-in.mjs";
 import { atGateway, atNode, atPages, OWN_AT_NODE } from "../system/address.mjs";
 import { keyOf as modelKeyOf } from "../system/keys.mjs";
@@ -115,9 +115,8 @@ test("a forge goes with all that is in it, for everybody, and every other stays 
   const asked = await about("forge", "delete", "dees");
   assert.equal(asked.code, 1, "nobody said yes");
   assert.ok((await forge("dees", "p-dee")).members["p-dee"], "and nothing was deleted");
-  const { counts, apps } = await deletes("forge", "delete", "dees");
-  assert.deepEqual([counts.people, counts.apps, counts.chats, counts.agent_keys, counts.connections], [1, 2, 1, 1, 1]);
-  assert.equal(apps.find((one) => one.name === "chores").records, 1);
+  const { counts } = await deletes("forge", "delete", "dees");
+  assert.deepEqual([counts.people, counts.apps, counts.chats, counts.agent_keys, counts.connections, counts.records], [1, 2, 1, 1, 1, 1]);
 
   await over;
   assert.equal((await read(gateway(), "Forge", "dees")).status, 404);

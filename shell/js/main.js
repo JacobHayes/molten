@@ -21,6 +21,7 @@ import { FILES, pickFiles } from "./pick-files.js";
 import { picture } from "./qr.js";
 import { Finder, isEnough, marked, recordsOf, since, startsIn } from "./search.js";
 import { secrets } from "./secrets.js";
+import { removals } from "./removals.js";
 import { Session } from "./session.js";
 import { sharing } from "./shares.js";
 import { seal } from "./sealing.js";
@@ -522,15 +523,16 @@ function appInScreen(r) {
 }
 
 /**
- * The screen of somebody who is in no forge. It says which of three things happened: they left the
- * forge they were in, they are in it no more without having left it here, or they were never in one.
+ * The screen of somebody who is in no forge. It says which of four things happened: they left the
+ * forge they were in, they deleted it, they are in it no more by what was not done here, or they were never in one.
  */
 function nowhereScreen() {
   const was = lastForge();
-  const why = !was && !state.wasIn ? "new" : was?.left ? "left" : "removed";
+  const why = !was && !state.wasIn ? "new" : was?.left ? "left" : removing.ended(was?.id) ? "deleted" : "removed";
   const back = "To come back, ask somebody in it for an invite link.";
   const [title, lead] = why === "left" ? [`You left ${was.title}`, `You are in no forge now. ${back}`]
-    : why === "removed" ? [`You are no longer in ${was?.title ?? "the forge you were in"}`, `An admin took you out of it, or you left it on another device. ${back}`]
+    : why === "deleted" ? [`You deleted ${was.title}`, "You are in no forge now. Ask somebody in another for an invite link."]
+    : why === "removed" ? [`You are no longer in ${was?.title ?? "the forge you were in"}`, `It was deleted, an admin took you out of it, or you left it on another device. ${back}`]
       : ["Sign in", "With a passkey you made, or from a device that is signed in."];
   const screen = state.mayFound
     ? single(why === "new" ? "Make a forge" : title, why === "new" ? "A forge holds apps and the people who use them." : `${lead} Or make a forge of your own: it holds apps and the people who use them.`, form(({ name, title: called }) => found(called, name), nameField(), h("label", null, "Its name", h("input", { name: "title", required: true, maxlength: 60, value: "Home" })), h("button", { class: "primary" }, "Make it")))
@@ -1470,7 +1472,8 @@ const ways = signingIn({ ...ui, session, getSys: () => sys, toBrowser,
 const shares = sharing({ ...ui, getSys: () => sys, go, route, forgeOf, currentForge, linkField, copyButton, picture, dayOf, worded, single, mark, barOf, chatSlot, toast, nameField, orSignIn, ways, keepIn, otherDevice, signOutWords, session, host, AFTER, mayBuild, mayFound: () => state.mayFound || state.maySignUp,
   // An app's agent writes its rules. The chat bar takes the start of a message on every screen of the forge.
   ask: beginMessage, frames: syncFrames, mount: (el, one, page) => mountFrame(el, host, guestContext(one, page), { page, title: shares.titled(one) }) });
-const owning = owners({ ...ui, getSys: () => sys, linkTo: deviceLink, linkField, picture });
+const removing = removals({ ...ui, getSys: () => sys, sayDone });
+const owning = owners({ ...ui, getSys: () => sys, linkTo: deviceLink, linkField, picture, removals: removing });
 
 /**
  * Where an agent that runs somewhere else reaches Quicksilver, and what it is told to send. This is the one place that
@@ -1589,6 +1592,7 @@ function settingsScreen(forge) {
       ways.server(),
       owning.signUp(),
       owning.open(),
+      owning.forges(),
       owning.section()),
     chatSlot(forge),
     toast(),
@@ -1612,6 +1616,11 @@ function forgeName(forge) {
     form(({ title }) => sys.move("Forge", forge.id, "retitle", { title: title.trim() }),
       h("div", { class: "row" }, h("label", { class: "grow" }, "What this forge is called", h("input", { name: "title", required: true, maxlength: 60, value: forge.fields.title })), h("button", null, "Rename"))));
 }
+
+/** The end of a forge, for any of its admins. */
+const forgeEnd = (forge) => h("section", { "data-manage": "delete", "data-keep": "delete" }, h("h3", null, "Delete this forge"),
+  h("p", { class: "quiet" }, "Its apps go, with all that is in them, for everybody here. So do its chats, files, invites and keys. You are told what there is before you say yes."),
+  removing.panel({ forge: forge.id }) || h("div", { class: "row" }, removing.button({ forge: forge.id }, forge.fields.title, "Delete this forge")));
 
 function appsOf(forge) {
   const { apps, away: gone, wide = [], used = {} } = forge.fields;
@@ -1739,7 +1748,7 @@ function dayOf(time) {
 }
 
 /** The parts of managing a forge. Each has an address of its own, which a page may also send an admin to. */
-const MANAGING = { people: "People", apps: "Apps", look: "Look", secrets: "Secrets" };
+const MANAGING = { people: "People", apps: "Apps", look: "Look", secrets: "Secrets", forge: "Forge" };
 
 function manageScreen(forge, r) {
   const { members, names, invites = {} } = forge.fields;
@@ -1773,8 +1782,9 @@ function manageScreen(forge, r) {
     apps: () => [
       h("div", { class: "manage-body" }, catalogOf(forge)),
       h("div", { class: "manage-cols" }, h("div", { class: "manage-body" }, appsOf(forge)), h("div", { class: "manage-body" }, publicOf(forge), slotsOf(forge)))],
-    look: () => h("div", { class: "manage-cols" }, h("div", { class: "manage-body" }, forgeLook(forge)), h("div", { class: "manage-body" }, forgeName(forge))),
+    look: () => h("div", { class: "manage-cols" }, h("div", { class: "manage-body" }, forgeLook(forge))),
     secrets: () => h("div", { class: "manage-body" }, secrets(ui, forge)),
+    forge: () => h("div", { class: "manage-cols" }, h("div", { class: "manage-body" }, forgeName(forge)), h("div", { class: "manage-body" }, forgeEnd(forge))),
   };
   const shown = r.section ? [r.section] : Object.keys(MANAGING);
   return [

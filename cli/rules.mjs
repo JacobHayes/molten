@@ -1,0 +1,84 @@
+// What `quicksilver app rules` lists: which version each app of an install is at, what it was made from, and whether its rules are read
+// the newest way, for whoever runs the server.
+//
+// It is read from the records on the disk and changes none of them, so it is the same whether Quicksilver runs or not, and on a
+// backup. No token could ask the node for all of it: an app's source is for its forge's own people to read.
+//
+// The node does not say how it reads an app's rules. It keeps the digest of what it read, so the kernel's `admit`
+// reads the same source the newest way, and another digest, or a refusal, says that the app is still read an older way.
+import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { madeOf } from "../steward/steward.mjs";
+import { SYSTEM, SYSTEM_TENANT } from "../system/address.mjs";
+import { kernel, short, table, Trouble } from "./install.mjs";
+
+/** What `look` finds in a database of the records, which the node may be writing to. */
+export function reading(file, look) {
+  const db = new DatabaseSync(file, { readOnly: true, timeout: 5000 });
+  try { return look((sql, ...values) => db.prepare(sql).all(...values)); } finally { db.close(); }
+}
+
+/** The database of Quicksilver's own records in an install. */
+export function ownRecords(install) {
+  const own = join(install.data, "sql", SYSTEM_TENANT, `${SYSTEM}.db`);
+  if (!existsSync(own)) throw new Trouble(`there are no records in ${short(install.data)}. Name the data folder with --data`);
+  return own;
+}
+
+/** Which way an app's rules are read: `{ rules: "newest" | "older" }`, with `refused`, the kernel's words, if it would not take them the newest way. */
+async function readingOf({ source, modules, digest }, bin) {
+  const dir = mkdtempSync(join(tmpdir(), "quicksilver-apps-"));
+  try {
+    mkdirSync(join(dir, "app"));
+    for (const [file, text] of Object.entries(modules)) {
+      writeFileSync(join(dir, "app", file), file.endsWith(".wasm") ? Buffer.from(text, "base64") : text);
+      // A source may name a module by its digest, and `admit` finds one by its file.
+      source = source.replaceAll(createHash("sha256").update(text).digest("hex"), `@${file}`);
+    }
+    writeFileSync(join(dir, "app", "source"), source);
+    const said = await new Promise((done, failed) => execFile(join(bin, "temper-blood"), ["admit", join(dir, "app", "source")], { encoding: "utf8", maxBuffer: 64e6 }, (error, out) => (error && error.code !== 1 ? failed(new Trouble(`the kernel could not read an app's rules: ${error.message}`)) : done(out))));
+    const now = /^Bundle ([0-9a-f]+)$/m.exec(said)?.[1];
+    if (now) return { rules: now === digest ? "newest" : "older" };
+    return { rules: "older", refused: said.replace(/^NOT ADMITTED: /, "").replace(/\nrefused in \d+ ms\s*$/, "").trim() };
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+}
+
+/**
+ * Every forge of an install with its apps: `[{ id, name, apps: [{ name, version, from, rules, refused? }] }]`. `from` is "template" for a
+ * copy that is as its template made it, "changed template" for one that the forge changed since, and "forge" for an app of its own.
+ */
+export async function rules(install) {
+  const own = ownRecords(install);
+  const { bin } = kernel();
+  const forges = reading(own, (all) => all('SELECT "id", "title", "made" FROM "Forge" WHERE "status" = \'Open\' ORDER BY "title", "id"')).map(({ id, title, made }) => ({ id, name: title, made: JSON.parse(made) }));
+  return reading(join(install.data, "sql/_registry.db"), async (all) => {
+    // Read whole before anything is waited for, since the database is closed then.
+    const found = forges.map((forge) => ({ forge, there: all('SELECT "name", "version", "bundle_hash" AS "digest", "spec_source" AS "source", "modules", "surface" FROM "__temper_automatons" WHERE "tenant" = ? AND "deleted" = 0 AND "version" > 0 ORDER BY "name"', forge.id)
+      .map((app) => ({ ...app, modules: JSON.parse(app.modules), pages: [...(app.surface === null ? [] : [{ name: "", body: app.surface }]), ...all('SELECT "page" AS "name", "title", "kind", "body" FROM "__surfaces" WHERE "tenant" = ? AND "name" = ?', forge.id, app.name)] })) }));
+    const said = [];
+    for (const { forge: { id, name, made }, there } of found) {
+      const apps = [];
+      for (const app of there) {
+        const from = made[app.name] === undefined ? "forge" : JSON.stringify(madeOf(app.source, app.pages)) === made[app.name] ? "template" : "changed template";
+        apps.push({ name: app.name, version: app.version, from, ...await readingOf(app, bin) });
+      }
+      said.push({ id, name, apps });
+    }
+    return said;
+  });
+}
+
+const FROM = { template: "copy of a template", "changed template": "copy, changed here", forge: "the forge's own" };
+
+export function rulesLines(forges) {
+  if (!forges.length) return ["There is no forge yet."];
+  return forges.flatMap((forge, i) => [
+    ...(i ? [""] : []), `${forge.id}  ${forge.name}`,
+    ...(forge.apps.length ? table([["app", "version", "made from", "rules read"], ...forge.apps.map((app) => [app.name, app.version, FROM[app.from], app.rules === "newest" ? "the newest way" : "an OLDER way"])]).map((line) => `  ${line}`) : ["  no apps"]),
+    ...forge.apps.filter((app) => app.refused).map((app) => `  ${app.name} is refused the newest way: ${app.refused.split("\n")[0]}`),
+  ]);
+}

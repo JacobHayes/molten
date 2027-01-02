@@ -1,29 +1,25 @@
-// Who is on this server and who owns it, for its owners: they make others owners, and let back in whoever is locked
-// out.
+// What is on this server, for its owners: its forges, and everybody there. They make others owners, let back in whoever is locked
+// out, and delete a forge or a person (`removals.js`).
 //
-// A person has a name in each forge they are in and none elsewhere, so that is what they are listed by. An owner reads
-// that much of every forge (`system/quicksilver.blood`), whether they are in it or not.
+// An owner reads who and what is in every forge (`system/quicksilver.blood`), whether they are in it or not, and nothing that is in
+// its apps. What that comes to is the same as the command lists (`system/server.mjs`).
+import { forgesOn, peopleOn } from "../../system/server.mjs";
 
 /** `ui` is the shell's own. `linkTo` makes the address of a link out of its id, its code and whom it is for. */
-export function owners({ h, attempt, state, me, render, getSys, linkTo, linkField, picture }) {
-  /** Everybody in a forge here, and every owner: `[{ id, name, others, forges, isOwner }]`, owners first. */
-  function everyone() {
-    const people = new Map((state.install?.owners ?? []).map((id) => [id, { id, names: [], forges: [], isOwner: true }]));
-    for (const { fields } of state.everyForge) {
-      for (const [id, name] of Object.entries(fields.names ?? {})) {
-        if (!people.has(id)) people.set(id, { id, names: [], forges: [], isOwner: false });
-        const one = people.get(id);
-        if (!one.names.includes(name)) one.names.push(name);
-        one.forges.push(fields.title);
-      }
-    }
-    // Whoever is only let into an app of a forge may lose their way back in as well.
-    for (const { fields } of state.shares) for (const [id, name] of Object.entries(fields.names ?? {})) {
-      if (!people.has(id)) people.set(id, { id, names: [name], forges: [], isOwner: false, isGuest: true });
-    }
-    return [...people.values()].map(({ names, ...one }) => ({ ...one, name: names[0] ?? "Somebody without a name", others: names.slice(1) }))
-      .sort((a, b) => b.isOwner - a.isOwner || a.name.localeCompare(b.name));
+export function owners({ h, attempt, state, me, render, getSys, linkTo, linkField, picture, removals }) {
+  let ways = [], persons = [], follows = false;
+  /** Follow what only an owner reads of everybody. */
+  function follow() {
+    if (follows) return;
+    follows = true;
+    getSys().watch("WayIn", (rows) => { ways = rows.filter((row) => !row.pending && row.fields); render(); });
+    getSys().watch("Person", (rows) => { persons = rows.filter((row) => !row.pending && row.fields); render(); });
   }
+
+  /** Everybody, owners first. */
+  const everyone = () => peopleOn({ install: state.install, forges: state.everyForge, shares: state.shares, ways, persons })
+    .map((one) => ({ ...one, name: one.name ?? "Somebody without a name", others: one.names.slice(1) }))
+    .sort((a, b) => b.owner - a.owner || a.name.localeCompare(b.name));
 
   async function letIn(one) {
     const [id, code] = [getSys().newId(), getSys().newId()];
@@ -36,19 +32,22 @@ export function owners({ h, attempt, state, me, render, getSys, linkTo, linkFiel
     const isMe = one.id === me();
     const given = state.shown.letIn?.who === one.id && state.shown.letIn.link;
     const move = (name) => getSys().move("Install", "main", name, { who: one.id });
-    return h("li", { class: "stack", "data-person": one.id, "data-owner": one.isOwner },
+    return h("li", { class: "stack", "data-person": one.id, "data-owner": one.owner },
       h("div", { class: "row wraps" },
         h("span", { class: "grow" }, one.name, isMe && h("span", { class: "quiet" }, " (you)"), one.others.length > 0 && h("span", { class: "quiet" }, `, also ${one.others.join(" and ")}`),
-          h("span", { class: "quiet" }, one.forges.length ? ` in ${one.forges.join(", ")}` : one.isGuest ? ", a guest in no forge" : " in no forge")),
-        one.isOwner && h("span", { class: "badge good" }, "Owner"),
+          h("span", { class: "quiet" }, one.forges.length ? ` in ${one.forges.map(({ name }) => name).join(", ")}` : one.guest_of.length ? ", a guest in no forge" : " in no forge"),
+          !one.can_sign_in && h("span", { class: "quiet" }, ". Could not sign in again without a link")),
+        one.owner && h("span", { class: "badge good" }, "Owner"),
         !isMe && h("button", { type: "button", "aria-label": `Make a sign-in link for ${one.name}`, onclick: (e) => attempt(() => letIn(one), e.target) }, "Sign-in link"),
         !isMe && h("button", { type: "button", class: "plain", "aria-label": `Sign ${one.name} out everywhere`,
           onclick: (e) => confirm(`Sign ${one.name} out of every browser and app? They come back with a way to sign in of their own, or with a sign-in link from you.`) && attempt(() => getSys().move("Person", one.id, "sign_out_everywhere"), e.target) }, "Sign out everywhere"),
-        one.isOwner
+        one.owner
           ? h("button", { type: "button", class: "plain", disabled: isLast, title: isLast ? "A server keeps an owner. Make somebody else one first." : null, "aria-label": isMe ? "Stop being an owner" : `Remove ${one.name} as an owner`,
             onclick: (e) => confirm(isMe ? "Stop being an owner of this server? Only another owner can make you one again." : `Remove ${one.name} as an owner of this server? They stay in their forges.`) && attempt(() => move("remove_owner"), e.target) }, isMe ? "Stop being an owner" : "Remove as owner")
           : h("button", { type: "button", class: "plain", "aria-label": `Make ${one.name} an owner`,
-            onclick: (e) => confirm(`Make ${one.name} an owner of this server? They can then do all that you can here: make forges, make and remove owners, you included, and sign in as anybody with a link.`) && attempt(() => move("add_owner"), e.target) }, "Make an owner")),
+            onclick: (e) => confirm(`Make ${one.name} an owner of this server? They can then do all that you can here: make forges, make and remove owners, you included, and sign in as anybody with a link.`) && attempt(() => move("add_owner"), e.target) }, "Make an owner"),
+        !isMe && removals.button({ person: one.id }, one.name)),
+      removals.panel({ person: one.id }),
       given && [h("p", { class: "quiet" }, `Send this to ${one.name} and to nobody else. It signs one browser in as them, once, within a day.`), linkField(given),
         h("details", { class: "more" }, h("summary", null, "Show it as a QR code"), picture(given, `The link that signs ${one.name} in, as a QR code`))]);
   }
@@ -90,10 +89,29 @@ export function owners({ h, attempt, state, me, render, getSys, linkTo, linkFiel
           h("span", null, "Forges on this server may have public apps")),
         h("p", { class: "hint" }, "Anybody who can reach this server then opens such an app without signing in. The admins of each forge say under Manage, Apps which of theirs are public, and none is until they do. Turn this off and every public app is closed at once."))));
     },
+    /** Every forge there is, with what an owner may do with one they are not in. */
+    forges() {
+      if (!state.mayFound || !state.install) return null;
+      const counted = (n, one, more) => `${n} ${n === 1 ? one : more}`;
+      // Many a forge has the name that another has too. Who is in it tells them apart.
+      const inIt = ({ id, people }) => {
+        const { members, names } = state.everyForge.find((one) => one.id === id).fields;
+        const called = Object.keys(members).map((who) => names[who]).filter(Boolean).slice(0, 3);
+        return called.length === people ? called.join(", ") : `${called.join(", ")}${called.length ? " and " : ""}${counted(people - called.length, called.length ? "more" : "person", called.length ? "more" : "people")}`;
+      };
+      return h("section", { "data-settings": "forges", "data-keep": "forges" }, h("h2", null, "Forges on this server"), h("div", { class: "manage-body" }, h("section", { class: "wide" },
+        h("p", { class: "quiet" }, "What is in a forge's apps is for its own people to see. An owner of the server can delete a forge with all that is in it, and its people keep their other forges."),
+        h("ul", null, forgesOn({ forges: state.everyForge }).map((one) => h("li", { class: "stack", "data-forge-row": one.id },
+          h("div", { class: "row" },
+            h("span", { class: "grow" }, one.name, h("span", { class: "quiet" }, `, ${inIt(one)}, ${counted(one.apps + one.away, "app", "apps")}`)),
+            removals.button({ forge: one.id }, one.name)),
+          removals.panel({ forge: one.id })))))));
+    },
     section() {
       if (!state.mayFound || !state.install) return null;
+      follow();
       const all = everyone();
-      const isLast = all.filter((one) => one.isOwner).length < 2;
+      const isLast = all.filter((one) => one.owner).length < 2;
       return h("section", { "data-settings": "people", "data-keep": "people" }, h("h2", null, "People on this server"), h("div", { class: "manage-body" }, h("section", { class: "wide" },
         h("p", { class: "quiet" }, "Owners run this server together: each can make forges, say how people sign in, and make or remove other owners. If somebody has lost every device, make them a sign-in link. If a device of theirs was stolen, sign them out everywhere."),
         h("ul", null, all.map((one) => row(one, isLast))))));

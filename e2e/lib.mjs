@@ -149,7 +149,7 @@ export async function menu(page) {
 
 /**
  * Wait for the screen of somebody who is in no forge, with no forge's screen behind it. The screen
- * says what happened (`data-nowhere`): `why` is "left", "removed" or "new", or nothing for any of them.
+ * says what happened (`data-nowhere`): `why` is "left", "deleted", "removed" or "new", or nothing for any of them.
  */
 export async function noForge(page, why = "") {
   await page.locator(why ? `main[data-nowhere="${why}"]` : "main[data-nowhere]").waitFor();

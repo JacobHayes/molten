@@ -10,7 +10,7 @@
 @temper.role(name: "owner", held_by: "Install/main.owners")
 @temper.statement("permit role(system) on automaton propose")
 @temper.statement("permit role(system) on automaton deploy")
-@temper.statement("permit role(system) on Install moves [prepare, run_by, claim_for, add_owner, set_sign_in, set_places, stays_behind, caught_up]")
+@temper.statement("permit role(system) on Install moves [prepare, run_by, claim_for, add_owner, remove_owner, set_sign_in, set_public, set_places, stays_behind, caught_up]")
 @temper.statement("permit role(system) on Install read *")
 @temper.statement("permit person on Install moves [claim]")
 @temper.statement("permit person on Install moves [sign_up] when may_sign_up")
@@ -32,19 +32,36 @@
 @temper.statement("permit person on Forge read [status, title, members, names, apps, away, trouble, titles, requests, wide, connection, prefers, slots, wanted, used, theme, themes, looks, widgets, sizes, put_to, public_rule, public_apps, for_public, for_guests] when is_member")
 @temper.statement("permit person on Forge read [invites] when is_admin")
 @temper.statement("permit person on Forge read [status] when was_member")
-// Whom an owner can let back in, or make an owner too: who there is on this server, and where. Nothing else of a forge.
-@temper.statement("permit role(owner) on Forge read [title, members, names]")
-@temper.statement("permit role(system) on Forge read [members, names]")
+// What an owner looks after: which forges there are, who is in each and which apps it has. Nothing that is in an app. Whoever runs
+// the server on its machine reads as much with the command, and does there what an admin does here.
+@temper.statement("permit role(owner) on Forge read [status, title, members, names, apps, away, titles, public_apps]")
+@temper.statement("permit role(system) on Forge read [status, title, members, names, apps, away, titles, public_apps]")
+@temper.statement("permit role(system) on Forge moves [invite, set_role, remove, retitle, put_away, bring_back]")
+// An agent with a key does as much about the people of its own forge as its person may (`is_elsewhere` keeps it there).
+@temper.statement("permit agent on Forge moves [set_role, remove] when is_admin")
+@temper.statement("forbid agent on Forge moves [set_role, remove] when is_elsewhere")
+@temper.statement("permit agent on Forge read [status, members, names] when is_admin")
 @temper.statement("permit person on Forge moves [trust, use_connection, fill, install] when is_admin")
 @temper.statement("permit person on Forge moves [prefer] when is_member")
 @temper.statement("permit role(steward) on Install read [owners, programs, behind, founders, founded]")
 @temper.statement("permit role(steward) on Install moves [stays_behind, caught_up, remove_owner, give_back]")
 @temper.statement("permit role(steward) on Forge moves [arrived, gone, installed, renewed, asks_public, asks_guests, widgets_of, close, forget]")
 @temper.statement("permit role(steward) on Forge read [status, title, members, names, apps, away, made, wanted, slots, for_public, for_guests, titles, widgets, prefers, sizes, left]")
-// A forge or a person is deleted by the steward, as whoever runs the server asked and then agreed to (`Removal`). It
-// reads whose each record is, and nothing that is in one.
+// A forge or a person is deleted by the steward, as somebody asked and then agreed to (`Removal`): an owner of the server and whoever
+// runs it may for any, and an admin for their own forge. The steward reads whose each record is, and nothing that is in one.
 @temper.statement("permit role(system) on Removal moves [ask, agree]")
 @temper.statement("permit role(system) on Removal read *")
+@temper.statement("permit role(owner) on Removal moves [ask, agree]")
+@temper.statement("permit role(owner) on Removal read *")
+@temper.statement("permit person on Removal moves [ask, agree] when holds(temper.id(Forge, self.forge), is_admin)")
+@temper.statement("permit person on Removal read * when holds(temper.id(Forge, self.forge), is_admin)")
+// Nobody is an admin of a forge that is closed, and whoever asked still hears how it ends.
+@temper.statement("permit person on Removal read [status, forge, why] when is_asker")
+@temper.statement("permit agent on Removal moves [ask, agree] when holds(temper.id(Forge, self.forge), is_admin)")
+@temper.statement("permit agent on Removal read * when holds(temper.id(Forge, self.forge), is_admin)")
+@temper.statement("permit agent on Removal read [status, forge, why] when is_asker")
+@temper.statement("forbid agent on Removal moves [ask, agree] when is_not_its_forges")
+@temper.statement("forbid agent on Removal read * when is_elsewhere")
 @temper.statement("permit role(steward) on Removal moves [counted, refuse, done]")
 @temper.statement("permit role(steward) on Removal read *")
 @temper.statement("permit role(steward) on automaton erase_records")
@@ -77,7 +94,7 @@
 @temper.statement("permit role(steward) on Share moves [told, remove]")
 @temper.statement("permit role(steward) on Share read [status, forge, app, title, ready, people, names]")
 // The gateway asks it who gets a token for the app, and for no other.
-@temper.statement("permit role(system) on Share read [people]")
+@temper.statement("permit role(system) on Share read [people, names]")
 @temper.statement("permit person on AgentKey moves [make, make_wide]")
 @temper.statement("permit person on AgentKey moves [revoke] when is_owner")
 @temper.statement("permit person on AgentKey read * when is_owner")
@@ -108,17 +125,23 @@
 @temper.statement("permit person on DeviceLink moves [offer]")
 @temper.statement("permit role(owner) on DeviceLink moves [offer_to]")
 @temper.statement("forbid agent on DeviceLink moves [offer_to]")
-@temper.statement("permit role(system) on DeviceLink moves [redeem, offer_for]")
+@temper.statement("permit role(system) on DeviceLink moves [redeem, offer_for, offer_to]")
 @temper.statement("permit role(system) on DeviceLink read *")
 @temper.statement("permit role(system) on WayIn moves [link, link_again, end]")
 @temper.statement("permit role(system) on WayIn read *")
 @temper.statement("permit itself on WayIn moves [vouch]")
+// Who could not sign in again by themselves, and no login, key or what a device is called.
+@temper.statement("permit role(owner) on WayIn read [status, who, provider, host]")
+@temper.statement("forbid agent on WayIn read *")
 @temper.statement("permit person on WayIn read [status, who, provider, subject, title, host, added] when is_owner")
 @temper.statement("permit person on Person moves [sign_out_everywhere] when is_self")
 @temper.statement("permit person on Person moves [call_me] when is_self")
 @temper.statement("permit person on Person read [name] when is_self")
 @temper.statement("forbid agent on Person moves [call_me]")
 @temper.statement("permit role(owner) on Person moves [sign_out_everywhere]")
+@temper.statement("permit role(system) on Person moves [sign_out_everywhere]")
+@temper.statement("permit role(owner) on Person read [status, name]")
+@temper.statement("forbid agent on Person read *")
 @temper.statement("forbid agent on Person moves [sign_out_everywhere]")
 @temper.statement("permit role(system) on Person read *")
 @temper.statement("permit person on Run moves [start]")
@@ -519,6 +542,12 @@ impl Forge {
     @temper.predicate
     pub fn is_elsewhere(self, ctx: temper.Context) -> bool {
         ctx.caller_tenant() != "system" && as_text(ctx.own_id()) != ctx.caller_tenant()
+    }
+
+    // Whether whoever asks came with a token of this forge.
+    @temper.predicate
+    pub fn is_of_caller(self, ctx: temper.Context) -> bool {
+        as_text(ctx.own_id()) == ctx.caller_tenant()
     }
 
     @temper.predicate
@@ -1450,7 +1479,7 @@ pub struct Person {
     pub status: PersonStatus,
     @temper.initial(0)
     pub epoch: i64,
-    // What they call themselves, for somebody who is in no forge that says it. Nobody else reads it.
+    // What they call themselves, for somebody who is in no forge that says it. Besides them only the server's owners read it.
     @temper.initial("")
     pub name: String,
 }
@@ -1492,7 +1521,7 @@ impl Person {
 
 pub enum RemovalStatus { Asked, Refused, Counted, Agreed, Done }
 
-// A forge or a person that is to be deleted, with all that is theirs. Whoever runs the server asks, the steward says what
+// A forge or a person that is to be deleted, with all that is theirs. Somebody who may asks, the steward says what
 // that comes to or why it cannot be, and once it is agreed to the steward does it (steward/removals.mjs). It is taken up
 // again wherever a stop left it. What the forge or the person was called goes from here too when it is done.
 @derive(temper.Entity)
@@ -1503,6 +1532,9 @@ pub struct Removal {
     pub person: Option<User>,
     // Delete the forges that nobody else is in with them. Otherwise such a forge is a reason to refuse.
     pub with_forges: bool,
+    // Who asked, if it was not whoever runs the server.
+    @temper.initial(None)
+    pub by: Option<User>,
     pub asked: Time,
     pub title: String,
     // How many of each kind go, and the forges that do, by id with what each is called. No other forge is touched.
@@ -1513,12 +1545,29 @@ pub struct Removal {
 
 @derive(temper.Transitions)
 impl Removal {
+    @temper.predicate
+    pub fn is_asker(self, ctx: temper.Context) -> bool {
+        self.by != None && self.by == ctx.acting_for()
+    }
+
+    // Whether whoever asks came with a token of anything but the forge that would go. An agent deletes no person by this.
+    @temper.predicate
+    pub fn is_not_its_forges(self, ctx: temper.Context) -> bool {
+        !holds(temper.id(Forge, self.forge), is_of_caller)
+    }
+
+    // The same by its name alone, for who reads how it ended once the forge is gone.
+    @temper.predicate
+    pub fn is_elsewhere(self, ctx: temper.Context) -> bool {
+        ctx.caller_tenant() != "system" && self.forge != ctx.caller_tenant()
+    }
+
     @temper.action
     pub fn ask(forge: String, person: Option<User>, with_forges: bool, ctx: temper.Context) -> Removal {
         if (forge == "") == (person == None) || len(forge) > 96 || forge == "system" {
             fail "Name a forge or a person."
         }
-        Removal { status: RemovalStatus.Asked, forge: forge, person: person, with_forges: with_forges, asked: ctx.now(), title: "", counts: Map(), forges: Map(), why: "" }
+        Removal { status: RemovalStatus.Asked, forge: forge, person: person, with_forges: with_forges, by: ctx.acting_for(), asked: ctx.now(), title: "", counts: Map(), forges: Map(), why: "" }
     }
 
     @temper.action

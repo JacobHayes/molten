@@ -49,7 +49,7 @@ So the shell keeps only what a page could not be trusted with, and what has to b
   last case the browser is one that Quicksilver does not know, whoever holds it, so the screen says each way in (a passkey
   or Tailscale where the server has them on, a device link, an invite, a link from an owner of the server, `quicksilver sign-in owner-link` on the machine) and takes a link
   that is pasted. See [signing-in.md](signing-in.md). The screen carries which
-  it is as `data-nowhere` (`left`, `removed` or `new`).
+  it is as `data-nowhere` (`left`, `deleted`, `removed` or `new`).
 - **Sharing an app** (`#/f/<forge>/-/share/<app>`, for admins) with people outside the forge, the link that lets one of them
   in (`#share=<forge>.<app>.<code>`), and "Shared with you", which is the home of somebody in no forge
   ([`js/shares.js`](../shell/js/shares.js), [sharing.md](sharing.md)). A shared app is at the address it has in its forge, and its page
@@ -59,13 +59,16 @@ So the shell keeps only what a page could not be trusted with, and what has to b
   run here, lending one to the forge, and keys for agents of your own from outside: for the apps that are here, or
   for the whole forge, which an admin approves first. A provider key is typed here
   and nowhere else. It is sealed in the browser to the node's public key, and only the sealed text is sent (Sealing, below).
-- **Manage** (`#/f/<forge>/-/manage`, for admins), in four parts with a tab and an address each. People
+  An owner of the server also has every forge and everybody on it there, and deletes one of them by typing its name
+  ([`js/owners.js`](../shell/js/owners.js), [`js/removals.js`](../shell/js/removals.js), [running.md](running.md#from-the-screens-and-over-the-api)).
+- **Manage** (`#/f/<forge>/-/manage`, for admins), in five parts with a tab and an address each. People
   (`/-/manage/people`, which the bare address is too): invites, people and roles, and the keys for the whole forge
   that people asked for (approve, decline, take back). Apps (`/apps`): the apps that can be installed, and why
   one that was asked for did not come; the forge's apps and whether each one's agent may act forge-wide; the ones that
   were put away; and what fills the slots. **Put away** takes an app off every screen, and nobody has a role in it any
   more. Its records and its name stay, and **Bring back** has it all there again. Look (`/look`). Secrets
-  (`/secrets`): the keys that the forge's apps call outside services with, and the addresses that such services call. A last tab, All (`/-/manage/all`), is
+  (`/secrets`): the keys that the forge's apps call outside services with, and the addresses that such services call. Forge
+  (`/forge`): what it is called, and deleting it. A last tab, All (`/-/manage/all`), is
   every part on one long screen. An open invite keeps its link to copy again until it is used or taken back. A key is typed there and nowhere else, and always set together
   with the address it may be sent to (below).
 - **The frames and the bridge** (`bridge.js`): the shell makes each call a page asks for, for that frame's app and

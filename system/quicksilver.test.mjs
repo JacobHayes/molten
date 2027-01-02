@@ -112,14 +112,14 @@ test("a place that is given back is there for the next, and where the owner clos
   assert.equal((await install()).places, 0);
 });
 
-test("only the server's operator asks for a forge or a person to be deleted and agrees to it, and only the steward does it", async () => {
+test("whoever runs the server asks for a forge or a person to be deleted and agrees to it, and only the steward does it", async () => {
   const ask = (token, id, input) => move(token, "Removal", id, "ask", { forge: "", person: null, with_forges: false, ...input });
-  for (const token of [ada, bob, steward(), stack.token({ subject: "p-ada", agent: "a1", agentKind: "helper" })]) assert.notEqual((await ask(token, "r1", { forge: "home" })).http, 200);
+  for (const token of [bob, steward(), stack.token({ subject: "p-bob", tenant: "home", agent: "a1", agentKind: "helper" })]) assert.notEqual((await ask(token, "r1", { forge: "home" })).http, 200);
   for (const input of [{}, { forge: "home", person: "p-bob" }, { forge: "system" }]) assert.notEqual((await ask(system(), "r1", input)).http, 200);
   assert.equal((await ask(system(), "r1", { forge: "home" })).http, 200);
   await refused(move(system(), "Removal", "r1", "agree"), system(), "Removal", "r1"); // nobody said yet what goes
   assert.equal((await move(steward(), "Removal", "r1", "counted", { title: "Home", counts: {}, forges: { home: "Home" } })).http, 200);
-  for (const token of [ada, steward()]) await refused(move(token, "Removal", "r1", "agree"), system(), "Removal", "r1");
+  for (const token of [bob, steward()]) await refused(move(token, "Removal", "r1", "agree"), system(), "Removal", "r1");
   for (const token of [ada, system()]) {
     await refused(move(token, "Forge", "home", "close"), ada, "Forge", "home");
     await refused(move(token, "Forge", "home", "forget", { who: "p-ada", connections: [] }), ada, "Forge", "home");
@@ -128,6 +128,56 @@ test("only the server's operator asks for a forge or a person to be deleted and 
   }
   await refused(move(steward(), "Forge", "home", "forget", { who: "p-ada", connections: [] }), ada, "Forge", "home"); // it keeps an admin
 });
+
+test("an owner deletes any forge or person, an admin their own forge, and an agent no more than its person in the forge it is of", async () => {
+  const invite = code();
+  await move(ada, "Forge", "home", "invite", { code: invite, role: "admin" });
+  const rae = person("p-rae"), of = (subject, tenant) => stack.token({ subject, tenant, agent: "outside", agentKind: "builder" });
+  assert.equal((await move(rae, "Forge", "home", "join", { code: invite, name: "Rae" })).http, 200);
+  assert.equal((await move(ada, "Forge", "hers", "found", { title: "Ada's own", name: "Ada" })).http, 200);
+  const asks = async (token, input) => {
+    const id = code();
+    const { http } = await move(token, "Removal", id, "ask", { forge: "", person: null, with_forges: false, ...input });
+    if (http === 200) assert.equal((await move(steward(), "Removal", id, "counted", { title: "It", counts: { apps: 1 }, forges: {} })).http, 200);
+    return http === 200 && id;
+  };
+  for (const input of [{ forge: "home" }, { forge: "hers" }, { person: "p-rae" }]) {
+    const id = await asks(ada, input);
+    assert.equal((await read(ada, "Removal", id)).fields.counts.apps, 1);
+    await refused(move(bob, "Removal", id, "agree"), system(), "Removal", id);
+    assert.notEqual((await read(bob, "Removal", id)).http, 200);
+    if (input.forge !== "home") await refused(move(rae, "Removal", id, "agree"), system(), "Removal", id);
+    assert.equal((await move(ada, "Removal", id, "agree")).http, 200);
+  }
+  for (const token of [rae, of("p-rae", "home")]) {
+    for (const input of [{ forge: "hers" }, { forge: "nowhere" }, { person: "p-ada" }, { person: "p-rae" }]) assert.equal(await asks(token, input), false, JSON.stringify(input));
+    const id = await asks(token, { forge: "home" });
+    assert.equal((await read(token, "Removal", id)).fields.counts.apps, 1);
+    assert.equal((await move(token, "Removal", id, "agree")).http, 200);
+  }
+  // An owner's agent is of one forge, as every agent is.
+  for (const input of [{ forge: "hers" }, { person: "p-rae" }]) assert.equal(await asks(of("p-ada", "home"), input), false);
+  // Who asked and is no admin there any more hears how it ends, and of nothing that is in the forge.
+  const last = await asks(rae, { forge: "home" });
+  assert.equal((await move(of("p-ada", "home"), "Forge", "home", "set_role", { who: "p-rae", role: "viewer" })).http, 200);
+  const { fields } = await read(rae, "Removal", last);
+  assert.deepEqual([fields.status, fields.counts, fields.title], ["Counted", undefined, undefined]);
+  await refused(move(rae, "Removal", last, "agree"), system(), "Removal", last);
+  for (const token of [of("p-rae", "home"), of("p-ada", "hers")]) await refused(move(token, "Forge", "home", "remove", { who: "p-rae" }), ada, "Forge", "home");
+  assert.equal((await move(of("p-ada", "home"), "Forge", "home", "remove", { who: "p-rae" })).http, 200);
+});
+
+test("an owner reads which forges and people there are and how they sign in, and nobody else does", async () => {
+  assert.equal((await move(system(), "WayIn", "bobs", "link", { who: "p-bob", provider: "passkey", subject: "bobs-secret", title: "Bob's phone", key: "04", host: "quicksilver.test" })).http, 200);
+  assert.equal((await move(bob, "Person", "p-bob", "call_me", { name: "Bob" })).http, 200);
+  assert.equal((await read(ada, "Person", "p-bob")).fields.name, "Bob");
+  const way = await read(ada, "WayIn", "bobs");
+  assert.deepEqual([way.fields.who, way.fields.host], ["p-bob", "quicksilver.test"]);
+  assert.ok(!JSON.stringify(way).includes("bobs-secret") && !JSON.stringify(way).includes("phone"));
+  for (const token of [cat, stack.token({ subject: "p-ada", tenant: "home", agent: "outside", agentKind: "builder" })]) for (const [record, id] of [["Person", "p-bob"], ["WayIn", "bobs"]]) assert.notEqual((await read(token, record, id)).http, 200);
+  assert.equal((await move(system(), "WayIn", "bobs", "end")).http, 200);
+});
+
 const erase = (token, records) => ask(token, "POST", "erase", { records });
 
 test("an invite lets one person in, with its role, and only an admin makes one", async () => {
@@ -805,7 +855,7 @@ test("only the gateway says whose a login or a passkey is, one is one person's, 
   await refused(move(system(), "WayIn", "w1", "link_again", { who: "p-cat", title: "x", key: "", host: "" }), bob, "WayIn", "w1");
 
   assert.deepEqual((await ask(bob, "GET", "WayIn")).rows.map((row) => row.id).sort(), ["w1", "w2"]);
-  for (const token of [cat, ada, stack.token({ subject: "p-bob", tenant: "home", agent: "outside", agentKind: "builder" })]) assert.notEqual((await read(token, "WayIn", "w1")).http, 200);
+  for (const token of [cat, stack.token({ subject: "p-bob", tenant: "home", agent: "outside", agentKind: "builder" })]) assert.notEqual((await read(token, "WayIn", "w1")).http, 200);
   // The gateway lists a person's the same way, to know whether one is their last.
   const theirs = await ask(system(), "GET", `WayIn?$filter=${encodeURIComponent("who eq 'p-bob'")}`);
   assert.deepEqual(theirs.rows.map((row) => [row.id, row.fields.provider]).sort(), [["w1", "tailscale"], ["w2", "passkey"]]);
@@ -922,7 +972,7 @@ test("owners are people who make others owners and remove them, and there is alw
 
   assert.deepEqual((await move(ada, "Install", "main", "add_owner", { who: "p-dan" })).fields.owners.sort(), ["p-ada", "p-dan"]);
   assert.equal(await founds(dan), true);
-  assert.deepEqual(Object.keys((await read(dan, "Forge", "home")).fields).filter((f) => !["created", "updated"].includes(f)).sort(), ["members", "names", "title"], "of a forge that is not theirs an owner reads who is in it, and no more");
+  assert.deepEqual(Object.keys((await read(dan, "Forge", "home")).fields).filter((f) => !["created", "updated"].includes(f)).sort(), ["apps", "away", "members", "names", "public_apps", "status", "title", "titles"], "of a forge that is not theirs an owner reads who and what is in it, and no more");
   await refused(move(dan, "Forge", "home", "set_role", { who: "p-bob", role: "admin" }), ada, "Forge", "home");
 
   // Whoever was locked out gets a link that is theirs, from any owner and from nobody else.

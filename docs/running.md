@@ -14,6 +14,9 @@ quicksilver app list             # every forge and its apps, and who each is ope
 quicksilver person list          # everybody on the server, their forges and roles, and how each can sign in again (below)
 quicksilver sign-in owner-link   # a link that signs one browser in as an owner, once and within ten minutes; the others stay signed in
 quicksilver sign-in show         # how people sign in besides with a link: passkeys, and Tailscale (docs/signing-in.md)
+quicksilver app rules            # which version each app is at, and whether its rules are read the newest way (below)
+quicksilver forge member         # who is in a forge: list them, give one another role, take one out
+quicksilver person owner         # who owns the server: add one, remove one
 quicksilver forge delete <id>    # delete a forge with all that is in it (below)
 quicksilver person delete <id>   # delete a person with all that is theirs (below)
 quicksilver sign-in places <n>   # let so many more people sign up, each with a forge of their own (docs/signing-in.md)
@@ -30,16 +33,20 @@ Each finds the Quicksilver that runs by itself, whether it was started by hand o
 `--data <folder>` (or `QUICKSILVER_DATA`) names another. What signs somebody in or copies the keys (`owner-link`, `token`,
 `backup`) says which one it found and asks first, or takes `--yes`. None prints a key or a token but the two that are for it, and
 what `quicksilver server logs` shows has links and tokens taken out.
+`quicksilver` lists the groups, and `quicksilver forge`, or any other group, what is in that one.
 
 ## What is on the server
 
-`quicksilver app list` lists each forge with its id, name and number of people, and each app in it, from the records on the disk.
-It works while Quicksilver runs or not, and shows nothing that is in an app. `--json` has the same for a program.
+`quicksilver app list` lists each forge with its id, name and number of people, and each app in it with who it is open to: the forge's members
+only, so many people outside it as well ([sharing.md](sharing.md)), the public ([public-apps.md](public-apps.md)), or nobody once an
+admin put it away. It asks the server, so Quicksilver has to run, and shows nothing that is in an app. `--json` has the same for a program.
+An owner has the forges and the people on the screen too, under Settings ([below](#from-the-screens-and-over-the-api)).
+
+`quicksilver app rules` is about the apps' sources. It reads the records on the disk, so it works while Quicksilver runs or not, and on a backup.
 
 | Column | Says |
 | --- | --- |
 | made from | a copy of a template as Quicksilver made it, a copy that the forge has changed since, or an app of the forge's own |
-| open to | the forge's members only, so many people outside it as well ([sharing.md](sharing.md)), the public ([public-apps.md](public-apps.md)), or nobody once an admin put it away |
 | rules read | whether the app's rules are read the newest way that this version's kernel knows, or still an older one |
 
 A new kernel may read the same rules more strictly. An app keeps the reading it was deployed with until its next version.
@@ -65,7 +72,7 @@ browser stays signed in, and needs a link after that ([signing-in.md](signing-in
 ## Deleting a forge or a person
 
 `quicksilver forge delete <id>` and `quicksilver person delete <id>` take the ids that the two lists above show. Each says how many of
-what it would delete and then asks: a forge is confirmed by typing its name, a person with `yes`. `--yes` goes on without
+what it would delete, the records and files in the apps among them, and goes on once you type the name. `--yes` goes on without
 asking, and `--json` says the same for a program. Quicksilver has to run. If it stops in the middle, it goes on at its next start.
 
 With a **forge** go its apps with their records, files, keys and webhooks, its chats, model runs and attached files, what it shared,
@@ -87,6 +94,33 @@ These stay:
 - Backups that were made before.
 
 Whoever was deleted can come back as somebody new, by an invite or by signing up where that is open.
+
+## From the screens and over the API
+
+What the commands do to forges and people is a move on a record of `system/quicksilver_system`, Quicksilver's own app, and the screens make
+the same moves. That app's rules say who may ([`system/quicksilver.blood`](../system/quicksilver.blood)), so it is the same for whoever asks, and there is no other API for it.
+
+| To | The move, and its input | Who may | On the screen |
+| --- | --- | --- | --- |
+| delete a forge | `Removal.ask {"forge": "<id>", "person": null, "with_forges": false}`, then `Removal.agree` | an owner of the server, for any; an admin, for their own | Settings, Forges on this server; Manage, Forge |
+| delete a person | `Removal.ask {"forge": "", "person": "<id>", "with_forges": false}`, then `Removal.agree` | an owner | Settings, People on this server |
+| take somebody out of a forge | `Forge.remove {"who": "<id>"}` | an admin of it | Manage, People |
+| give somebody another role | `Forge.set_role {"who": "<id>", "role": "editor"}` | an admin of it | Manage, People |
+| make or remove an owner | `Install.add_owner {"who": "<id>"}`, `Install.remove_owner {"who": "<id>"}` | an owner | Settings, People on this server |
+| sign somebody out everywhere | `Person.sign_out_everywhere` | an owner; anybody for themselves | Settings |
+
+The command may do all of these, as whoever has the machine.
+
+A move is `POST /api/tenants/system/automatons/quicksilver_system/tdata/<Record>('<id>')/App.<move>` with an `Idempotency-Key`, and the same address without the
+move reads the record. To delete, make up an id for the `Removal` and ask. Within a moment it is `Counted`, with what goes in `counts` and
+`forges`, or `Refused`, with the reason in `why`. Agree to it within an hour. It is `Done` when nothing is left.
+
+An owner reads of every forge its name, its people and which apps it has (`Forge`), of everybody their name and how they can sign in
+(`Person`, `WayIn`), and nothing that is in an app of a forge they are not in.
+
+An agent that somebody let in over MCP or with a key has its person's role in one forge, and reaches nothing outside that forge. So an admin's agent can
+delete that forge, take people out of it and change their roles, with `use_app` on `system/quicksilver_system`. An owner's agent cannot delete other forges, or
+people: that takes the owner on the screen, or the command.
 
 ## Its address and its data
 

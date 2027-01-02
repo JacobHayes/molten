@@ -12,6 +12,7 @@ import {
 } from "./install.mjs";
 import { showLogs } from "./logs.mjs";
 import { OWN_AT_NODE } from "../system/address.mjs";
+import { goes } from "../system/server.mjs";
 
 const say = (line = "") => console.log(line);
 
@@ -40,7 +41,7 @@ const OPTIONS = {
   data: { type: "string" }, port: { type: "string" }, json: { type: "boolean" }, help: { type: "boolean", short: "h" },
   follow: { type: "boolean", short: "f" }, lines: { type: "string", short: "n" }, keep: { type: "boolean" }, print: { type: "boolean" }, force: { type: "boolean" },
   to: { type: "string" }, forge: { type: "string" }, yes: { type: "boolean", short: "y" }, short: { type: "boolean" }, version: { type: "boolean" },
-  proxy: { type: "string", multiple: true }, direct: { type: "boolean" }, "with-forges": { type: "boolean" }, owner: { type: "string" },
+  proxy: { type: "string", multiple: true }, direct: { type: "boolean" }, "with-forges": { type: "boolean" }, role: { type: "string" }, owner: { type: "string" },
 };
 
 /** Run a program with this terminal, and say so when it fails. */
@@ -64,24 +65,59 @@ async function ownCommand(name, args, alone) {
   return run(args, { install });
 }
 
+/** What lists and changes what is on a server (`server.mjs`), for the actions that need it. */
+const admin = () => import("./server.mjs");
+
+/** List what is on a server that runs: what `read` of `server.mjs` gives, and what `lines` makes of it. */
+async function list(options, read, lines, ...more) {
+  const all = await admin(), said = await all[read](await findInstall(options), ...more);
+  say(options.json ? JSON.stringify(said, null, 2) : all[lines](said).join("\n"));
+}
+
+/** Make one move on a server that runs, once `what` is agreed to, and say that it is done. `check` is asked first. */
+async function change(options, what, [record, id, name, input], done, check) {
+  const { move } = await admin(), install = await agreed(options, what);
+  await ownership(install); // says it when nothing runs there
+  await check?.(install);
+  await move(install, record, id, name, input);
+  say(done);
+}
+
+/** As many words as an action takes, or how to say them. */
+function wordsFor(words, how, count = [...how.matchAll(/<[^>]+>/g)].length) {
+  if (words.length !== count) throw new Trouble(`say it as \`quicksilver ${how}\``);
+  return words;
+}
+
+/** An app as `<forge>/<app>`. */
+function appIn(words, how) {
+  const [forge, app, ...more] = wordsFor(words, how, 1)[0].split("/");
+  if (!forge || !app || more.length) throw new Trouble(`name the app with its forge: \`quicksilver ${how}\`, as \`quicksilver app list\` lists them`);
+  return [forge, app];
+}
+
+const ROLES = ["viewer", "participant", "editor", "admin"];
+function roleOf(role) {
+  if (!ROLES.includes(role)) throw new Trouble(`${role === undefined ? "say which role" : `${role} is no role`}: ${ROLES.join(", ")}`);
+  return role;
+}
+
 /** Delete a forge or a person: say all that goes, have it agreed to, and wait until it is gone. */
-async function remove(options, words, what, how) {
-  if (words.length !== 1) throw new Trouble(`say ${how}`);
-  const { agree, ask, goes } = await import("./delete.mjs");
+async function remove(options, [id], what) {
+  const { agree, ask, goesLines } = await admin();
   const install = await agreed(options);
   const asked = await ask(install, { ...what, with_forges: !!options["with-forges"] });
   const note = options.json ? console.error : say;
-  for (const line of goes(asked)) note(line);
+  for (const line of goesLines(asked)) note(line);
   if (!options.yes) {
     if (!process.stdin.isTTY) throw new Trouble("nothing was deleted. Say --yes to go on without being asked");
-    // A forge is named, since its id says little to whoever types it, and another one may be a letter away.
-    const word = what.forge ? asked.title : "yes";
-    const question = createInterface({ input: process.stdin, output: process.stderr });
-    const said = await question.question(`This cannot be undone. Type ${what.forge ? `the forge's name, ${word}, ` : "yes "}to go on: `).finally(() => question.close());
-    if (said.trim() !== word.trim()) throw new Trouble("nothing was deleted");
+    // It is named, since an id says little to whoever types it, and another one may be a letter away.
+    const { word } = goes(asked), question = createInterface({ input: process.stdin, output: process.stderr });
+    const said = await question.question(`This cannot be undone. Type ${word} to go on: `).finally(() => question.close());
+    if (said.trim() !== word) throw new Trouble("nothing was deleted");
   }
   await agree(install, asked);
-  say(options.json ? JSON.stringify({ deleted: words[0], forges: asked.forges, counts: asked.counts, apps: asked.apps }, null, 2) : "Deleted. A backup that was made before still has it all.");
+  say(options.json ? JSON.stringify({ deleted: id, forges: asked.forges, counts: asked.counts }, null, 2) : "Deleted. A backup that was made before still has it all.");
 }
 
 /** Change what apps may reach if `what` is "add" or "remove", and say what it is. */
@@ -154,7 +190,7 @@ const TOP_SAYS = () => [
   line("version", "which Quicksilver and which kernel this is. --short is the version alone, --json all of it"),
 ];
 
-/** What there is to do with each thing that a server has. A group without `actions` takes its own words, and lists them itself. */
+/** What there is to do with each thing that a server has. An action may be a group again. One without `actions` takes its own words, and lists them itself. */
 const GROUPS = {
   server: { what: "the server itself: what runs, what is wrong, its logs, backups and the service that keeps it running", actions: {
     status: {
@@ -227,11 +263,7 @@ const GROUPS = {
   forge: { what: "the forges on the server", actions: {
     list: {
       use: "list", what: "every forge, with how many people and apps it has", options: "--json",
-      async run(options) {
-        const { forges, forgesLines } = await import("./apps.mjs");
-        const said = forges(await findInstall(options));
-        say(options.json ? JSON.stringify(said, null, 2) : forgesLines(said).join("\n"));
-      },
+      run: (options) => list(options, "forges", "forgesLines"),
     },
     token: {
       use: "token <id>", what: "print a token, good for an hour, for an agent of your own that builds apps in that forge", options: "--yes",
@@ -246,33 +278,126 @@ const GROUPS = {
         say(mint(keyOf(install), { subject: "builder", tenant: id, agent: "builder", agentKind: "builder", roles: ["admin"], ttl: 3600 }));
       },
     },
+    member: { what: "who is in a forge, and as what", actions: {
+      list: {
+        use: "list <forge>", what: "everybody in it, with their role", options: "--json",
+        run: (options, words) => list(options, "members", "membersLines", ...wordsFor(words, "forge member list <forge>")),
+      },
+      role: {
+        use: "role <forge> <person> <role>", what: `give somebody in it another role: ${ROLES.join(", ")}`, options: "--yes",
+        run(options, words) {
+          const [forge, who, role] = wordsFor(words, "forge member role <forge> <person> <role>");
+          return change(options, "changes what somebody may do in a forge", ["Forge", forge, "set_role", { who, role: roleOf(role) }], `They are ${role} there now.`);
+        },
+      },
+      remove: {
+        use: "remove <forge> <person>", what: "take somebody out of it. They stay on the server, with their other forges", options: "--yes",
+        run(options, words) {
+          const [forge, who] = wordsFor(words, "forge member remove <forge> <person>");
+          return change(options, "takes somebody out of a forge", ["Forge", forge, "remove", { who }], "They are out. A new invite lets them in again.");
+        },
+      },
+    } },
+    invite: {
+      use: "invite <forge>", what: "print a link that lets one person in, within a week. --role says as what, participant if it does not", options: "--yes",
+      async run(options, words) {
+        const [forge] = wordsFor(words, "forge invite <forge>"), role = roleOf(options.role ?? "participant"), code = randomBytes(12).toString("hex");
+        const install = await agreed(options, "gets a link that lets somebody into a forge");
+        await ownership(install);
+        await (await admin()).move(install, "Forge", forge, "invite", { code, role });
+        say(`This lets one person in as ${role}, within a week:\n  ${install.url}/apps/quicksilver/ui/#join=${forge}.${code}`);
+      },
+    },
+    rename: {
+      use: "rename <forge> <name>", what: "say what it is called", options: "--yes",
+      run(options, [forge, ...name]) {
+        const title = name.join(" ").trim();
+        if (!forge || !title) throw new Trouble("say it as `quicksilver forge rename <forge> <name>`");
+        return change(options, "gives a forge another name", ["Forge", forge, "retitle", { title }], `It is called ${title} now.`);
+      },
+    },
     delete: {
       use: "delete <id>", what: "delete it with its apps, their records and files, and all else in it. Says what goes, and asks", options: "--json --yes",
-      async run(options, words) { return remove(options, words, { forge: words[0] ?? "" }, "which forge: `quicksilver forge delete <id>`, as `quicksilver forge list` lists them"); },
+      run: (options, words) => remove(options, wordsFor(words, "forge delete <id>"), { forge: words[0] }),
     },
   } },
   app: { what: "the apps in the forges", actions: {
     list: {
-      use: "list", what: "every forge's apps: what each was made from, who it is open to, and whether its rules are read the newest way", options: "--json",
+      use: "list", what: "every forge's apps, and who each is open to", options: "--json",
+      run: (options) => list(options, "apps", "appsLines"),
+    },
+    "put-away": {
+      use: "put-away <forge>/<app>", what: "keep everybody out of an app, and keep what is in it", options: "--yes",
+      run(options, words) {
+        const [forge, app] = appIn(words, "app put-away <forge>/<app>");
+        return change(options, "has an app put away, for everybody in its forge", ["Forge", forge, "put_away", { app }], "Nobody can open it now. What is in it is kept.");
+      },
+    },
+    "bring-back": {
+      use: "bring-back <forge>/<app>", what: "let its forge use it again", options: "--yes",
+      run(options, words) {
+        const [forge, app] = appIn(words, "app bring-back <forge>/<app>");
+        return change(options, "has an app brought back", ["Forge", forge, "bring_back", { app }], "It is there again, with all that was in it.");
+      },
+    },
+    public: {
+      use: "public [on|off]", what: "whether forges may open apps to people who are not signed in. Off closes those that are open", options: "--yes",
+      async run(options, words) {
+        if (words.length > 1 || (words.length && !["on", "off"].includes(words[0]))) throw new Trouble("say it as `quicksilver app public on`, or off");
+        if (words.length) return change(options, words[0] === "on" ? "lets its forges have public apps" : "closes its public apps", ["Install", "main", "set_public", { on: words[0] === "on" }], words[0] === "on" ? "Forges may have public apps. Their admins say which." : "No app is public now.");
+        say((await ownership(await findInstall(options))).public_apps ? "Forges may have public apps." : "No app is public.");
+      },
+    },
+    rules: {
+      use: "rules", what: "which version each is at, what it was made from, and whether its rules are read the newest way. It reads the files, so it works on a backup too", options: "--json",
       async run(options) {
-        const { apps, appsLines } = await import("./apps.mjs");
-        const said = await apps(await findInstall(options));
-        say(options.json ? JSON.stringify(said, null, 2) : appsLines(said).join("\n"));
+        const { rules, rulesLines } = await import("./rules.mjs");
+        const said = await rules(await findInstall(options));
+        say(options.json ? JSON.stringify(said, null, 2) : rulesLines(said).join("\n"));
       },
     },
   } },
   person: { what: "everybody on the server", actions: {
     list: {
       use: "list", what: "their forges and roles, the apps they are a guest of, who owns the server, and how each can sign in again", options: "--json",
-      async run(options) {
-        const { people, peopleLines } = await import("./people.mjs");
-        const said = people(await findInstall(options));
-        say(options.json ? JSON.stringify(said, null, 2) : peopleLines(said).join("\n"));
+      run: (options) => list(options, "people", "peopleLines"),
+    },
+    owner: { what: "who owns the server", actions: {
+      add: {
+        use: "add <person>", what: "make somebody an owner too", options: "--yes",
+        run(options, words) {
+          const [who] = wordsFor(words, "person owner add <person>");
+          return change(options, "gets another owner", ["Install", "main", "add_owner", { who }], "They own this server now, with everybody who did.", async (install) => (await admin()).somebody(install, who));
+        },
+      },
+      remove: {
+        use: "remove <person>", what: "make them one no more. They stay in their forges, and a server keeps an owner", options: "--yes",
+        run(options, words) {
+          const [who] = wordsFor(words, "person owner remove <person>");
+          return change(options, "loses an owner", ["Install", "main", "remove_owner", { who }], "They are no owner of this server any more.");
+        },
+      },
+    } },
+    link: {
+      use: "link <person>", what: "print a link that signs one browser in as them, once and within a day, for who lost every device", options: "--yes",
+      async run(options, words) {
+        const [who] = wordsFor(words, "person link <person>"), { move, newId, somebody } = await admin();
+        const install = await agreed(options, "gets a link that signs a browser in as somebody on it");
+        const { name } = await somebody(install, who), id = newId(), code = newId();
+        await move(install, "DeviceLink", id, "offer_to", { who, code });
+        say(`Send this to ${name ?? "them"} and to nobody else. It signs one browser in as them, once, within a day:\n  ${install.url}/apps/quicksilver/ui/#device=${id}.${code}${name ? `.${Buffer.from(name).toString("base64url")}` : ""}`);
+      },
+    },
+    "sign-out": {
+      use: "sign-out <person>", what: "sign them out of every browser and app, if a device of theirs was stolen", options: "--yes",
+      run(options, words) {
+        const [who] = wordsFor(words, "person sign-out <person>");
+        return change(options, "signs somebody out everywhere", ["Person", who, "sign_out_everywhere", {}], "They are signed out everywhere.", async (install) => (await admin()).somebody(install, who));
       },
     },
     delete: {
       use: "delete <id>", what: "delete how they sign in, their places in forges and apps, their keys and chats. Says what goes, and asks. --with-forges also deletes the forges that nobody else is in", options: "--json --yes",
-      async run(options, words) { return remove(options, words, { person: words[0] }, "which person: `quicksilver person delete <id>`, as `quicksilver person list` lists them"); },
+      run: (options, words) => remove(options, wordsFor(words, "person delete <id>"), { person: words[0] }),
     },
   } },
   "sign-in": { what: "how people get in: links, passkeys, Tailscale, and how many may sign up", actions: {
@@ -380,7 +505,7 @@ const groupHelp = (name, { what, actions }) => {
   const has = (option) => Object.values(actions).some(({ options }) => options?.includes(option));
   const only = (option) => Object.entries(actions).filter(([, { options }]) => options?.includes(option)).map(([action]) => action).join(", ");
   return [
-    `quicksilver ${name}: ${what}`, "", ...Object.values(actions).map((action) => line(action.use, action.what)),
+    `quicksilver ${name}: ${what}`, "", ...Object.entries(actions).map(([action, { use, what, actions }]) => line(use ?? `${action} ...`, actions ? `${what}. A group of its own` : what)),
     ...(name === "kernel" ? [] : ["", "It is about the Quicksilver that runs, unless one is named:", line("--data <folder>, --port <port>", "where its records are, or its first port (or QUICKSILVER_DATA, QUICKSILVER_PORT)")]),
     ...(has("--json") ? [line("--json", `the same as JSON: ${only("--json")}`)] : []), ...(has("--yes") ? [line("--yes", `go on without asking: ${only("--yes")}`)] : []),
   ].join("\n");
@@ -407,11 +532,12 @@ export async function main(args) {
   if (options.version) run = TOP.version;
   else if (name === undefined || name === "help") { say(help()); return 0; }
   else if (Object.hasOwn(GROUPS, name) && GROUPS[name].actions) {
-    const { actions } = GROUPS[name], [action, ...more] = rest;
-    if (action === undefined || options.help) { say(groupHelp(name, GROUPS[name])); return 0; }
-    if (!Object.hasOwn(actions, action)) { console.error(`quicksilver: ${name} has no ${action}. \`quicksilver ${name}\` lists what it has`); return 2; }
-    run = actions[action].run;
-    rest = more;
+    let at = GROUPS[name];
+    for (; at.actions; name = `${name} ${rest.shift()}`, at = at.actions[name.split(" ").at(-1)]) {
+      if (rest.length === 0 || (options.help && !at.actions[rest[0]]?.actions)) { say(groupHelp(name, at)); return 0; }
+      if (!Object.hasOwn(at.actions, rest[0])) { console.error(`quicksilver: ${name} has no ${rest[0]}. \`quicksilver ${name}\` lists what it has`); return 2; }
+    }
+    run = at.run;
   } else if (!Object.hasOwn(TOP, name)) { console.error(`quicksilver: there is no command ${name}. \`quicksilver\` lists them`); return 2; }
   else if (options.help) { say(name === "serve" ? serveHelp() : TOP_SAYS().join("\n")); return 0; }
   else run = TOP[name];

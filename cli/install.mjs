@@ -285,19 +285,20 @@ export async function ownership(install) {
   return { ...said.body.fields, system };
 }
 
-/** The forges of an install that runs: `[{ id, title, names, apps }]`. */
-export async function forgesOf(install) {
-  // Of the roles that Quicksilver's own programs have, it is the runner's that reads titles and names.
-  const runner = mint(keyOf(install), { subject: "quicksilver-setup", roles: ["runner"], ttl: 60 });
-  const forges = [];
+/** Every record of a type that whoever runs the server may read, of an install that runs: rows `{ id, fields }`. */
+export async function rowsOf(install, record) {
+  const system = mint(keyOf(install), { subject: "quicksilver-setup", roles: ["system"], ttl: 60 }), rows = [];
   for (let page = "?$top=500"; page;) {
-    const said = await call(install.at.node, runner, "GET", `${OWN_AT_NODE}/tdata/Forge${page}`);
-    if (said.status !== 200) throw new Trouble(`the forges were not read: ${said.body?.why ?? said.status}`);
-    forges.push(...said.body.rows.filter(({ fields }) => fields.status !== "Closed").map(({ id, fields: { title, names = {}, apps = [] } }) => ({ id, title, names, apps })));
+    const said = await call(install.at.node, system, "GET", `${OWN_AT_NODE}/tdata/${record}${page}`);
+    if (said.status !== 200) throw new Trouble(`the records of ${record} were not read: ${said.body?.why ?? said.status}`);
+    rows.push(...said.body.rows);
     page = said.body.next ? `${said.body.next}&$top=500` : null;
   }
-  return forges;
+  return rows;
 }
+
+/** The forges of an install that runs: `[{ id, title, names, apps }]`. */
+export const forgesOf = async (install) => (await rowsOf(install, "Forge")).filter(({ fields }) => fields.status === "Open").map(({ id, fields: { title, names, apps } }) => ({ id, title, names, apps }));
 
 /** What a person is called in the forges they are in, or null. */
 export const nameOf = async (install, who) => (await forgesOf(install).catch(() => [])).map((forge) => forge.names[who]).find(Boolean) ?? null;
@@ -319,6 +320,12 @@ export async function oneOwner(install, own, said, how) {
   if (found.length === 0) throw new Trouble(`${said} is no owner of this server. These are: ${list}`);
   if (found.length > 1) throw new Trouble(`this server has several owners${said === undefined ? "" : ` called ${said}`}: ${list}. ${how}`);
   return found[0];
+}
+
+/** Rows of cells as lines, each column as wide as its widest cell. */
+export function table(rows) {
+  const wide = rows[0].map((_, at) => Math.max(...rows.map((row) => String(row[at]).length)));
+  return rows.map((row) => row.map((cell, at) => String(cell).padEnd(wide[at])).join("  ").trimEnd());
 }
 
 /** A path as a person reads it. */

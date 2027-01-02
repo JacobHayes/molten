@@ -1,6 +1,6 @@
 // Deleting a forge or a person, with all that is theirs.
 //
-// Whoever runs the server asks for it with a `Removal`, which the steward answers with what that comes to, or why it cannot be.
+// Whoever may asks for it with a `Removal` (a server's owner or operator, or a forge's admin for that forge), which the steward answers with what that comes to, or why it cannot be.
 // Once they agree to that, the steward does it. Each step finds for itself what is still there, and nothing is taken for
 // done that was not looked at, so what a stop breaks off goes on from its beginning at the next start.
 //
@@ -164,6 +164,11 @@ export function startRemovals(steward, { outbound = "" } = {}) {
       people: who ? 0 : people.size, guests: guests.size, apps: going.reduce((n, forge) => n + forges.get(forge).apps.length + forges.get(forge).away.length, 0),
       shares: found.Share.length, agent_keys: found.AgentKey.length, chats: found.Chat.length, runs: found.Run.length, files: found.Attachment.filter(({ fields }) => fields.status !== "Gone").length, connections: found.Connection.length, feedback: found.Feedback.length,
     };
+    for (const forge of going) for (const held of (await must("what its apps hold was not counted", "GET", `/tenants/${forge}`)).automatons) {
+      if (held.records === null) log(`what ${held.name} of ${forge} holds is not known`);
+      counts.records = (counts.records ?? 0) + (held.records ?? 0);
+      counts.app_files = (counts.app_files ?? 0) + (held.files ?? 0);
+    }
     let title = forges.get(asked.forge)?.title ?? "";
     if (who) {
       const { owners } = await read("Install", "main");

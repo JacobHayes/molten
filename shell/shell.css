@@ -514,3 +514,10 @@ p > .feedback-chip { display: inline; overflow-wrap: anywhere; margin-right: var
 .feedback-list .quiet { font-size: var(--type-label-size); overflow-wrap: anywhere; }
 .feedback-list .notes { gap: var(--space-2); }
 .feedback-list .notes > li { padding-left: var(--space-3); border-left: 2px solid var(--color-edge); }
+
+/* ---- Deleting a forge or a person: what goes, and the yes to it */
+button.danger { border-color: var(--color-error); color: var(--color-error); }
+.removal { display: grid; gap: var(--space-3); justify-items: start; padding: var(--space-3); background: var(--color-sunken); border-left: 2px solid var(--color-error); overflow-wrap: anywhere; }
+.removal p { margin: 0; }
+.removal > form { display: grid; gap: var(--space-3); width: 100%; }
+.removal .goes li { display: block; padding: 0; border: 0; }

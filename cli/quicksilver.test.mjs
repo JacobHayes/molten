@@ -155,13 +155,17 @@ test("apps says what each app was made from, who it is open to and whether its r
   const code = "a link that is long enough";
   await until("the share", async () => (await call(NODE, ada, "POST", `${OWN_AT_NODE}/Share('home.topics')/App.offer`, { code, whom: "" })).status === 200);
   await own(mia, "Share", "home.topics", "accept", { code, name: "Mia" });
-  const listed = async (folder = data) => { const { code, out, err } = await quicksilver("app", "list", "--json", "--data", folder); assert.equal(code, 0, err); return JSON.parse(out).find((one) => one.id === "home"); };
-  const home = await listed();
+  const listed = async (what, folder = data) => { const { code, out, err } = await quicksilver("app", what, "--json", "--data", folder); assert.equal(code, 0, err); return JSON.parse(out).find((one) => one.id === "home"); };
+  const home = await listed("list"), openTo = (name, { apps } = home) => { const { open, guests } = apps.find((one) => one.name === name); return [open, guests]; };
   assert.deepEqual([home.name, home.people], ["Home", 1]);
-  const app = (name, of = home) => { const { version, from, open, guests, rules } = of.apps.find((one) => one.name === name); return [version, from, open, guests, rules]; };
-  assert.deepEqual(app("agent"), [1, "template", "members", 0, "newest"]);
-  assert.deepEqual(app("mine"), [1, "forge", "members", 0, "newest"]);
-  assert.deepEqual(app("topics"), [1, "forge", "shared", 1, "newest"]);
+  assert.deepEqual([openTo("agent"), openTo("mine"), openTo("topics")], [["members", 0], ["members", 0], ["shared", 1]]);
+  for (const [does, is] of [["put-away", "away"], ["bring-back", "members"]]) {
+    assert.equal((await about("app", does, "home/mine")).code, 0);
+    assert.equal(openTo("mine", await listed("list"))[0], is);
+  }
+  const now = await listed("rules");
+  const app = (name, of = now) => { const { version, from, rules } = of.apps.find((one) => one.name === name); return [version, from, rules]; };
+  assert.deepEqual([app("agent"), app("mine"), app("topics")], [[1, "template", "newest"], [1, "forge", "newest"], [1, "forge", "newest"]]);
 
   // The same from a copy that nothing runs on, where the forge changed the template's page, one app was read otherwise when it was
   // deployed, and another has a rule that only an older reading passed over.
@@ -172,10 +176,10 @@ test("apps says what each app was made from, who it is open to and whether its r
   db.exec(`UPDATE "__temper_automatons" SET "bundle_hash" = '${"0".repeat(32)}' WHERE "name" = 'mine'`);
   db.exec(`UPDATE "__temper_automatons" SET "spec_source" = "spec_source" || '\n@temper.nothing_known\npub enum Left { Over }\n', "bundle_hash" = '${"0".repeat(32)}' WHERE "name" = 'topics'`);
   db.close();
-  const then = await listed(copy);
+  const then = await listed("rules", copy);
   assert.equal(app("agent", then)[1], "changed template");
-  assert.equal(app("mine", then)[4], "older");
-  assert.equal(app("topics", then)[4], "older");
+  assert.equal(app("mine", then)[2], "older");
+  assert.equal(app("topics", then)[2], "older");
   assert.ok(then.apps.find((one) => one.name === "topics").refused);
   assert.equal(then.apps.find((one) => one.name === "mine").refused, undefined);
 
@@ -184,23 +188,23 @@ test("apps says what each app was made from, who it is open to and whether its r
   fine(await call(NODE, builder, "POST", "/tenants/home/automatons", open));
   await until("the app that asks for the public", async () => (await forge()).for_public.includes("board"));
   await own(ada, "Forge", "home", "set_public", { rule: "open" });
-  assert.equal(app("board", await listed())[2], "members");
+  assert.equal(openTo("board", await listed("list"))[0], "members");
   await own(ada, "Install", "main", "set_public", { on: true });
-  assert.equal(app("board", await listed())[2], "public");
+  assert.equal(openTo("board", await listed("list"))[0], "public");
   await own(ada, "Install", "main", "set_public", { on: false });
   await own(ada, "Forge", "home", "put_away", { app: "board" });
-  assert.equal(app("board", await listed())[2], "away");
+  assert.equal(openTo("board", await listed("list"))[0], "away");
 });
 
 test("a group alone lists what it has and does nothing, and forges are listed with what is in them", async () => {
-  for (const group of ["server", "forge", "app", "person", "sign-in", "outbound", "feedback", "machine", "kernel"]) { const { code, out, err } = await quicksilver(group); assert.equal(code, 0, `${group}: ${err}`); assert.ok(out); }
-  for (const none of [["apps"], ["server", "nothing"], ["forge", "destroy", "home"]]) assert.notEqual((await quicksilver(...none)).code, 0, none.join(" "));
+  for (const group of ["server", "forge", "app", "person", "sign-in", "outbound", "feedback", "machine", "kernel", "forge member", "person owner"]) { const { code, out, err } = await quicksilver(...group.split(" ")); assert.equal(code, 0, `${group}: ${err}`); assert.ok(out); }
+  for (const none of [["apps"], ["server", "nothing"], ["forge", "destroy", "home"], ["forge", "member", "destroy"]]) assert.notEqual((await quicksilver(...none)).code, 0, none.join(" "));
   const listed = JSON.parse((await about("forge", "list", "--json")).out), { members, apps, away } = await forge();
   assert.deepEqual(listed, [{ id: "home", name: "Home", people: Object.keys(members).length, apps: apps.length, away: away.length }]);
   assert.equal((await about("forge", "list")).code, 0);
 });
 
-test("people says who is in which forge as what, who is a guest or an owner, and who can sign in again, running or not", async () => {
+test("people says who is in which forge as what, who is a guest or an owner, and who can sign in again", async () => {
   const system = as("temper-gateway", "system");
   const own = async (who, record, id, move, input) => fine(await call(NODE, who, "POST", `${OWN_AT_NODE}/${record}('${id}')/App.${move}`, input));
   const code = "an invite for somebody who stays";
@@ -210,8 +214,8 @@ test("people says who is in which forge as what, who is a guest or an owner, and
   for (const n of [1, 2]) await own(system, "WayIn", `dees-${n}`, "link", { who: "p-dee", provider: "passkey", subject: `dees-${n}`, title: "Phone", key, host: "quicksilver.test" });
   await own(system, "WayIn", "dees-old", "link", { who: "p-dee", provider: "passkey", subject: "dees-old", title: "Lost", key, host: "quicksilver.test" });
   await own(system, "WayIn", "dees-old", "end");
-  const listed = async (folder = data) => {
-    const { code, out, err } = await quicksilver("person", "list", "--json", "--data", folder);
+  const listed = async () => {
+    const { code, out, err } = await about("person", "list", "--json");
     assert.equal(code, 0, err);
     for (const secret of [key, "ada@example.test"]) assert.ok(!out.includes(secret));
     return Object.fromEntries(JSON.parse(out).map(({ id, ...person }) => [id, person]));
@@ -221,22 +225,53 @@ test("people says who is in which forge as what, who is a guest or an owner, and
   const passkeys = (count, on = true) => ({ on, count, hosts: count ? ["quicksilver.test"] : [] });
   const all = await listed();
   // Ada's login and Bo's are still theirs, and no way in while Tailscale is off. Bo was taken out of the forge.
-  assert.deepEqual(all["p-ada"], { name: "Ada", owner: true, forges: home("admin"), guest_of: [], passkeys: passkeys(0), tailscale: off, can_sign_in: false });
-  assert.deepEqual(all["p-bo"], { name: null, owner: false, forges: [], guest_of: [], passkeys: passkeys(0), tailscale: off, can_sign_in: false });
-  assert.deepEqual(all["p-dee"], { name: "Dee", owner: false, forges: home("viewer"), guest_of: [], passkeys: passkeys(2), tailscale: none, can_sign_in: true });
-  assert.deepEqual(all["p-mia"], { name: "Mia", owner: false, forges: [], guest_of: [{ forge: "home", app: "topics" }], passkeys: passkeys(0), tailscale: none, can_sign_in: false });
+  assert.deepEqual(all["p-ada"], { name: "Ada", names: ["Ada"], owner: true, forges: home("admin"), guest_of: [], passkeys: passkeys(0), tailscale: off, can_sign_in: false });
+  assert.deepEqual(all["p-bo"], { name: null, names: [], owner: false, forges: [], guest_of: [], passkeys: passkeys(0), tailscale: off, can_sign_in: false });
+  assert.deepEqual(all["p-dee"], { name: "Dee", names: ["Dee"], owner: false, forges: home("viewer"), guest_of: [], passkeys: passkeys(2), tailscale: none, can_sign_in: true });
+  assert.deepEqual(all["p-mia"], { name: "Mia", names: ["Mia"], owner: false, forges: [], guest_of: [{ forge: "home", app: "topics" }], passkeys: passkeys(0), tailscale: none, can_sign_in: false });
 
   assert.equal((await about("sign-in", "tailscale", "on", "--proxy", "127.0.0.1")).code, 0);
   assert.equal((await about("sign-in", "passkeys", "off")).code, 0);
   const then = await listed();
   assert.deepEqual([then["p-ada"].can_sign_in, then["p-dee"].can_sign_in, then["p-dee"].passkeys], [true, false, passkeys(2, false)]);
-  // The same from a copy that nothing runs on.
-  const copy = join(dir, "people-copy");
-  assert.equal((await about("server", "backup", copy)).code, 0);
-  assert.deepEqual(await listed(copy), then);
-  assert.equal((await quicksilver("person", "list", "--data", copy)).code, 0);
+  assert.equal((await about("person", "list")).code, 0);
   assert.equal((await about("sign-in", "tailscale", "off")).code, 0);
   assert.equal((await about("sign-in", "passkeys", "on")).code, 0);
+});
+
+test("whoever runs the server does with the command what an owner or an admin does on a screen, by the same rules", async () => {
+  const does = async (...args) => { const { code, out, err } = await about(...args); assert.equal(code, 0, err); return out; };
+  const fails = async (...args) => assert.notEqual((await about(...args)).code, 0, args.join(" "));
+  const members = async () => Object.fromEntries(JSON.parse(await does("forge", "member", "list", "home", "--json")).map(({ id, role }) => [id, role]));
+  await does("forge", "member", "role", "home", "p-dee", "editor");
+  assert.deepEqual(await members(), { "p-ada": "admin", "p-dee": "editor" });
+  await fails("forge", "member", "role", "home", "p-ada", "viewer"); // it keeps an admin
+  await fails("forge", "member", "remove", "home", "p-ada");
+  await fails("forge", "member", "role", "home", "p-dee", "king");
+  await does("forge", "member", "remove", "home", "p-dee");
+  assert.deepEqual(await members(), { "p-ada": "admin" });
+  const code = /#join=home\.(\w+)/.exec(await does("forge", "invite", "home", "--role", "viewer"))[1];
+  fine(await call(NODE, as("p-dee"), "POST", `${OWN_AT_NODE}/Forge('home')/App.join`, { code, name: "Dee" }));
+  assert.equal((await members())["p-dee"], "viewer");
+  await does("forge", "rename", "home", "Our", "house");
+  assert.equal((await forge()).title, "Our house");
+  await does("forge", "rename", "home", "Home");
+
+  const owners = async () => JSON.parse(await does("person", "list", "--json")).filter((one) => one.owner).map((one) => one.id);
+  await fails("person", "owner", "add", "p-nobody");
+  await fails("person", "owner", "remove", "p-ada");
+  await does("person", "owner", "add", "p-dee");
+  assert.deepEqual((await owners()).sort(), ["p-ada", "p-dee"]);
+  await does("person", "owner", "remove", "p-dee");
+  assert.deepEqual(await owners(), ["p-ada"]);
+  await fails("person", "link", "p-nobody");
+  const [, id, key] = /#device=(\w+)\.(\w+)/.exec(await does("person", "link", "p-dee"));
+  assert.equal(fine(await call(NODE, as("temper-gateway", "system"), "POST", `${OWN_AT_NODE}/DeviceLink('${id}')/App.redeem`, { code: key })).fields.who, "p-dee");
+  await does("person", "sign-out", "p-dee");
+  assert.equal(fine(await call(NODE, as("temper-gateway", "system"), "GET", `${OWN_AT_NODE}/Person('p-dee')`)).fields.epoch, 1);
+  await does("app", "public", "on");
+  assert.equal(fine(await call(NODE, as("p-ada"), "GET", `${OWN_AT_NODE}/Install('main')`)).fields.public_apps, true);
+  await does("app", "public", "off");
 });
 
 test("a private address is listed and taken off by the command, for one forge or all, and the owner reads it in Quicksilver", async () => {

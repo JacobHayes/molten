@@ -36,7 +36,8 @@ Everything it keeps is under `~/.local/share/quicksilver` (or `$QUICKSILVER_DATA
 | `quicksilver` | the groups of commands. `quicksilver <group>`, as in `quicksilver forge`, lists what one has |
 | `quicksilver app list`, `quicksilver forge list` | which forges and apps there are, and who each app is open to ([more](running.md#what-is-on-the-server)) |
 | `quicksilver person list` | who is on the server, in which forges, and who could not sign in again by themselves ([more](running.md#who-is-on-the-server)) |
-| `quicksilver forge delete <id>`, `quicksilver person delete <id>` | delete one of them, with all that is theirs ([more](running.md#deleting-a-forge-or-a-person)) |
+| `quicksilver forge delete <id>`, `quicksilver person delete <id>` | delete one of them, with all that is theirs. An owner can also do it under Settings, and an admin their own forge under Manage, Forge ([more](running.md#deleting-a-forge-or-a-person)) |
+| `quicksilver forge member`, `quicksilver person owner` | who is in a forge and as what, and who owns the server: each lists what it can do |
 | `quicksilver server logs`, `quicksilver server logs runner -f` | what the processes said |
 | `quicksilver server backup <folder>` | a copy of the records and keys, taken while people use it. `quicksilver serve --data <folder>` runs from one |
 | `quicksilver server rehearse` | before an upgrade: the new version on a copy of your records, and what it refuses ([how](running.md#upgrading)) |

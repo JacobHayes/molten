@@ -651,53 +651,70 @@ test("a sign-in is its owner's to begin and answer, and the runner's to end", as
 
 test("feedback is read by its author, the install's owner and the forge's admins, and nobody else", async () => {
   const seen = { forge_title: "Second", screen: "app", app: "chores", app_title: "Chores", page: "", at: "c1", about: "", element: "", browser: "a browser", page_version: 3, shell: "shell-x", width: 390, height: 844, device: "phone", theme: "quicksilver", mode: "dark" };
-  const send = (who, id, input = {}) => move(who, "Feedback", id, "send", { forge: "home", name: "Dee", text: "The list jumps when I add one.", seen, pointed: [], ...input });
+  const send = (who, id, input = {}) => move(who, "Feedback", id, "send", { forge: "said", name: "Dee", text: "The list jumps when I add one.", seen, pointed: [], ...input });
   const dee = person("p-dee");
   const eve = person("p-eve");
+  // Ada founds two forges. Eve and dee join both, and eve is an admin of the first.
+  for (const forge of ["said", "said2"]) {
+    assert.equal((await move(ada, "Forge", forge, "found", { title: forge, name: "Ada" })).http, 200);
+    for (const [who, name] of [[dee, "Dee"], [eve, "Eve"]]) {
+      const invite = code();
+      assert.equal((await move(ada, "Forge", forge, "invite", { code: invite, role: "participant" })).http, 200);
+      assert.equal((await move(who, "Forge", forge, "join", { code: invite, name })).http, 200);
+    }
+  }
+  const makeEve = async (forge, role) => assert.equal((await move(ada, "Forge", forge, "set_role", { who: "p-eve", role })).http, 200);
   const sent = (await send(dee, "f1")).fields;
-  assert.deepEqual([sent.status, sent.author, sent.text, sent.seen, sent.readers, sent.notes], ["Open", "p-dee", "The list jumps when I add one.", seen, [], []]);
+  assert.deepEqual([sent.status, sent.author, sent.text, sent.seen, sent.notes], ["Open", "p-dee", "The list jumps when I add one.", seen, []]);
   assert.notEqual((await send(dee, "f2", { text: "" })).http, 200);
   const things = ['button "Open" (main > button)', "heading (h2)"];
   assert.deepEqual((await send(dee, "f3", { pointed: things })).fields.pointed, things);
   for (const pointed of [["x".repeat(601)], [""], Array(21).fill("text (p)")]) assert.notEqual((await send(dee, "f2", { pointed })).http, 200);
   assert.notEqual((await send(dee, "f2", { seen: { ...seen, at: "x".repeat(201) } })).http, 200);
 
-  // Ada owns the install, and eve is let read it as an admin of its forge once the steward says that she is one.
+  // Nobody writes to the admins of a forge that they are not in, and somebody in none writes to the owners.
+  assert.equal((await send(person("p-nobody"), "f5")).http, 403);
+  assert.equal((await send(person("p-nobody"), "f5", { forge: "" })).http, 200);
+
+  // Ada owns the install, and eve reads it from the moment that she is an admin of its forge.
   assert.equal((await read(ada, "Feedback", "f1")).fields.text, sent.text);
   assert.equal((await read(eve, "Feedback", "f1")).http, 403);
   assert.equal((await ask(eve, "GET", "Feedback")).rows.length, 0);
-  await refused(move(eve, "Feedback", "f1", "take", { readers: ["p-eve"], quicksilver: "", kernel: "" }), dee, "Feedback", "f1");
-  assert.equal((await read(steward(), "Feedback", "f1")).fields.text, undefined, "the steward reads whose it is and not what it says");
-  assert.equal((await move(steward(), "Feedback", "f1", "take", { readers: ["p-eve"], quicksilver: "aaa", kernel: "bbb" })).http, 200);
+  await makeEve("said", "admin");
   assert.equal((await read(eve, "Feedback", "f1")).fields.text, sent.text);
-  await move(steward(), "Feedback", "f1", "take", { readers: ["p-eve"], quicksilver: "ccc", kernel: "ddd" });
+  assert.equal((await read(eve, "Feedback", "f5")).http, 403);
+  await refused(move(eve, "Feedback", "f1", "take", { quicksilver: "aaa", kernel: "" }), dee, "Feedback", "f1");
+  assert.equal((await read(steward(), "Feedback", "f1")).fields.text, undefined, "the steward reads what ran and not what it says");
+  assert.equal((await move(steward(), "Feedback", "f1", "take", { quicksilver: "aaa", kernel: "bbb" })).http, 200);
+  await move(steward(), "Feedback", "f1", "take", { quicksilver: "ccc", kernel: "ddd" });
   const kept = (await read(eve, "Feedback", "f1")).fields;
   assert.deepEqual([kept.quicksilver, kept.kernel], ["aaa", "bbb"], "what ran when it came in stays as it was said");
 
   // Its author adds to it, and those it is for say what came of it.
   assert.equal((await move(dee, "Feedback", "f1", "note", { note: "Only on the phone." })).http, 200);
   await refused(move(dee, "Feedback", "f1", "done", {}), dee, "Feedback", "f1");
-  const agent = stack.token({ subject: "p-eve", tenant: "home", agent: "Claude Code", agentKind: "builder" });
-  assert.equal((await ask(agent, "GET", "tdata/Feedback?$filter=status eq 'Open'")).rows.length, 1);
+  const agent = stack.token({ subject: "p-eve", tenant: "said", agent: "Claude Code", agentKind: "builder" });
+  assert.deepEqual((await ask(agent, "GET", "tdata/Feedback?$filter=status eq 'Open'")).rows.map((row) => row.id).sort(), ["f1", "f3"]);
   const done = (await move(agent, "Feedback", "f1", "done", { note: "It keeps its place now." })).fields;
   assert.equal(done.status, "Done");
   assert.deepEqual(done.notes.map((n) => [n.by, n.agent, n.text]), [["p-dee", "", "Only on the phone."], ["p-eve", "Claude Code", "It keeps its place now."]]);
   await refused(move(eve, "Feedback", "f1", "done", {}), dee, "Feedback", "f1");
-  const owners = stack.token({ subject: "p-ada", tenant: "home", agent: "Claude Code", agentKind: "builder" });
+  const owners = stack.token({ subject: "p-ada", tenant: "said", agent: "Claude Code", agentKind: "builder" });
   assert.equal((await move(owners, "Feedback", "f1", "reopen")).fields.status, "Open", "an agent of the install's owner acts on what was written in its forge");
   assert.equal((await move(system(), "Feedback", "f1", "done")).fields.status, "Done", "and so does the service, for the command on the machine");
 
   // The other forge is its admins' and the owner's too, and not their agents' of this one.
-  assert.equal((await send(dee, "f4", { forge: "other" })).http, 200);
-  await move(steward(), "Feedback", "f4", "take", { readers: ["p-eve"], quicksilver: "", kernel: "" });
+  assert.equal((await send(dee, "f4", { forge: "said2" })).http, 200);
+  assert.equal((await read(eve, "Feedback", "f4")).http, 403);
+  await makeEve("said2", "admin");
   for (const [who, theirs] of [[eve, agent], [ada, owners]]) {
-    assert.equal((await read(who, "Feedback", "f4")).fields.forge, "other");
+    assert.equal((await read(who, "Feedback", "f4")).fields.forge, "said2");
     assert.notEqual((await read(theirs, "Feedback", "f4")).http, 200);
-    assert.ok((await ask(theirs, "GET", "Feedback")).rows.every((row) => row.fields.forge === "home"));
+    assert.ok((await ask(theirs, "GET", "Feedback")).rows.every((row) => row.fields.forge === "said"));
     for (const [name, input] of [["note", { note: "Seen." }], ["done", {}]]) await refused(move(theirs, "Feedback", "f4", name, input), who, "Feedback", "f4");
   }
 
-  await move(steward(), "Feedback", "f1", "take", { readers: [], quicksilver: "", kernel: "" });
+  await makeEve("said", "participant");
   assert.equal((await read(eve, "Feedback", "f1")).http, 403, "whoever is no admin any more reads it no more");
 });
 

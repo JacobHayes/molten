@@ -53,8 +53,8 @@
 // What an agent from outside, with a person's key, is told about building here (`outside.mjs`) is kept in the record
 // `Guide('building')` too.
 //
-// And it says who reads what people wrote about Quicksilver (`Feedback`, docs/feedback.md): the admins that its forge
-// has now, if whoever wrote it is in that forge, with the commits that were running when it came in.
+// And it says on what people wrote about Quicksilver (`Feedback`, docs/feedback.md) which commits were running when it
+// came in.
 //
 // Its token is one of the node's installers', so it reaches every forge's apps, with the roles `steward`, which
 // Quicksilver's own automaton knows, and `admin`, which an app has to let give grants and deploy.
@@ -111,8 +111,6 @@ export function readTemplates(dir, log = () => {}) {
   }
   return found;
 }
-
-const adminsOf = (members) => Object.keys(members).filter((who) => members[who] === "admin").sort();
 
 /** The commits that Quicksilver and its kernel run at, as far as this copy of Quicksilver knows them: "" where it does not. */
 export function commits() {
@@ -371,32 +369,18 @@ export async function startSteward({ node, token, templates: folder, kernel = ""
     }
   }
 
-  // ---- Who reads what people said of Quicksilver
+  // ---- What ran when somebody had something to say of Quicksilver
 
-  const admins = new Map(); // forge -> its admins, as they were when its feedback was last looked at
   const ran = commits();
 
-  /** Have each piece of feedback read by the admins its forge has now, if its author is in that forge at all. */
-  async function show(rows) {
+  /** Say on each piece of feedback which commits it was written at, once. */
+  async function stamp(rows) {
+    if (!(ran.quicksilver || ran.kernel)) return;
     for (const { id, fields } of rows) {
-      const found = fields.forge ? await call("GET", one("Forge", fields.forge)) : { status: 404 };
-      // Without an answer nobody is let go of or let in. The next change or start looks again.
-      if (!found.ok && ![403, 404].includes(found.status)) throw new Error(found.why);
-      const members = found.body?.fields?.members ?? {};
-      const readers = members[fields.author] ? adminsOf(members) : [];
-      // What is said already is not said again, or it would be news to this for ever.
-      if ((fields.quicksilver || fields.kernel || !(ran.quicksilver || ran.kernel)) && String([...fields.readers].sort()) === String(readers)) continue;
-      const said = await call("POST", `${one("Feedback", id)}/App.take`, { readers, ...ran });
-      if (!said.ok) log(`the feedback ${id} was not shown to the admins of ${fields.forge}: ${said.why}`);
+      if (fields.quicksilver || fields.kernel) continue;
+      const said = await call("POST", `${one("Feedback", id)}/App.take`, ran);
+      if (!said.ok) log(`what ran when the feedback ${id} came in was not written down: ${said.why}`);
     }
-  }
-
-  /** The feedback of each forge whose admins are others than they were. */
-  async function showAgain(rows) {
-    const changed = rows.filter((row) => row.fields.members && admins.get(row.id) !== String(adminsOf(row.fields.members)));
-    if (changed.length === 0) return;
-    await show((await every("Feedback")).filter((one) => changed.some((row) => row.id === one.fields.forge)));
-    for (const row of changed) admins.set(row.id, String(adminsOf(row.fields.members)));
   }
 
   // ---- Pages
@@ -594,11 +578,10 @@ export async function startSteward({ node, token, templates: folder, kernel = ""
       wants(rows);
       for (const { id, fields } of rows) forges.set(id, fields);
       tidy();
-      await showAgain(rows).catch((error) => { if (!stopping.signal.aborted) log(`who reads the forges' feedback was not looked at: ${error.message}`); });
     });
   }
 
-  follow("Feedback", show);
+  follow("Feedback", stamp);
   follow("Share", (rows) => {
     for (const { id, fields } of rows) shares.set(id, fields);
     tidy();

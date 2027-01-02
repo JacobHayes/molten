@@ -133,18 +133,18 @@
 @temper.statement("permit role(runner) on Service moves [announce, say_reach]")
 @temper.statement("permit person on Service read [status, sealing_key, kinds, tools]")
 @temper.statement("permit role(owner) on Service read *")
-@temper.statement("permit person on Feedback moves [send]")
+@temper.statement("permit person on Feedback moves [send] when is_from_its_forge")
 @temper.statement("permit person on Feedback read * when is_author")
-@temper.statement("permit person on Feedback read * when is_reader")
+@temper.statement("permit person on Feedback read * when holds(temper.id(Forge, self.forge), is_admin)")
 @temper.statement("permit person on Feedback moves [note] when is_author")
-@temper.statement("permit person on Feedback moves [note, done, reopen] when is_reader")
-@temper.statement("permit agent on Feedback read * when is_reader")
-@temper.statement("permit agent on Feedback moves [note, done, reopen] when is_reader")
+@temper.statement("permit person on Feedback moves [note, done, reopen] when holds(temper.id(Forge, self.forge), is_admin)")
+@temper.statement("permit agent on Feedback read * when holds(temper.id(Forge, self.forge), is_admin)")
+@temper.statement("permit agent on Feedback moves [note, done, reopen] when holds(temper.id(Forge, self.forge), is_admin)")
 @temper.statement("permit role(owner) on Feedback read *")
 @temper.statement("permit role(owner) on Feedback moves [note, done, reopen]")
 @temper.statement("permit role(system) on Feedback read *")
 @temper.statement("permit role(system) on Feedback moves [note, done, reopen]")
-@temper.statement("permit role(steward) on Feedback read [status, forge, author, readers, quicksilver, kernel]")
+@temper.statement("permit role(steward) on Feedback read [status, quicksilver, kernel]")
 @temper.statement("permit role(steward) on Feedback moves [take]")
 @temper.statement("permit role(steward) on Template moves [list]")
 @temper.statement("permit person on Template read *")
@@ -2367,8 +2367,6 @@ pub struct Feedback {
     // What they pointed at on the screen, in the order they did, each by its role, its words and a selector.
     @temper.initial([])
     pub pointed: Vec<String>,
-    // The forge's admins, as the steward keeps it. Empty when the author is not in the forge they named.
-    pub readers: Set<User>,
     // The commits that Quicksilver and its kernel ran at when it came in, as the steward says.
     pub quicksilver: String,
     pub kernel: String,
@@ -2389,12 +2387,10 @@ impl Feedback {
         Some(self.author) == ctx.acting_for()
     }
 
+    // Nobody writes to the admins of a forge that they are not in.
     @temper.predicate
-    pub fn is_reader(self, ctx: temper.Context) -> bool {
-        match ctx.acting_for() {
-            Some(u) => self.readers.contains(u),
-            None => false,
-        }
+    pub fn is_from_its_forge(self, ctx: temper.Context) -> bool {
+        self.forge == "" || holds(temper.id(Forge, self.forge), is_member)
     }
 
     pub fn said_in_short(seen: Seen) -> bool {
@@ -2412,13 +2408,12 @@ impl Feedback {
         if pointed.length() > 20 || pointed.any({ one => one == "" || len(one) > 600 }) {
             fail "Point at 20 things at most, each said in short."
         }
-        Feedback { status: FeedbackStatus.Open, author: ctx.user(), name: name, forge: forge, text: text, seen: seen, pointed: pointed, readers: Set(), quicksilver: "", kernel: "", notes: [] }
+        Feedback { status: FeedbackStatus.Open, author: ctx.user(), name: name, forge: forge, text: text, seen: seen, pointed: pointed, quicksilver: "", kernel: "", notes: [] }
     }
 
-    // The steward says who else reads it, now and whenever the forge has other admins, and what was running when it
-    // came in, which stays as it was first said.
+    // The steward says what was running when it came in, which stays as it was first said.
     @temper.action
-    pub fn take(mut self, readers: Set<User>, quicksilver: String, kernel: String) {
+    pub fn take(mut self, quicksilver: String, kernel: String) {
         if len(quicksilver) > 64 || len(kernel) > 64 {
             fail "A commit is said by its hash."
         }
@@ -2426,7 +2421,6 @@ impl Feedback {
             self.quicksilver = quicksilver
             self.kernel = kernel
         }
-        self.readers = readers
     }
 
     pub fn with_note(notes: Vec<FeedbackNote>, by: Option<User>, agent: String, text: String, at: Time) -> Vec<FeedbackNote> {

@@ -74,7 +74,7 @@ export async function feedback(args, { install }) {
       names[forge] = await call(`Forge('${forge}')`).then((it) => it.fields.names ?? {}, () => ({}));
     }
     const url = (install.url ?? `http://127.0.0.1:${install.port}`).replace(/\/$/, "");
-    return rows.sort((a, b) => a.fields.created - b.fields.created).map(({ id, fields: { created, updated, readers, ...rest } }) =>
+    return rows.sort((a, b) => a.fields.created - b.fields.created).map(({ id, fields: { created, updated, ...rest } }) =>
       ({ id, ...rest, notes: rest.notes.map((n) => ({ ...n, name: names[rest.forge]?.[n.by] ?? (n.by === rest.author ? rest.name : "") })), created: new Date(created).toISOString(), updated: new Date(updated).toISOString(), address: addressOf(url, rest) }));
   };
 

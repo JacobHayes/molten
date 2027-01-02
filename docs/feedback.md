@@ -39,8 +39,9 @@ where each was written, notes, Done and Reopen. The author can add notes and can
 and where they were written never change. How much is open is on the feedback button and in the menu, for those who
 may say that it is done.
 
-The steward keeps each record's `readers` in step with its forge's admins,
-which takes about a second after one of them comes or goes.
+The policy in `system/quicksilver.blood` asks the forge who its admins are (`holds(temper.id(Forge, self.forge), is_admin)`),
+so whoever becomes one reads all of it at once, and whoever is none any more reads nothing. Only somebody who is in the
+forge can write there.
 
 ## For a coding agent
 

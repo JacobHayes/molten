@@ -308,7 +308,8 @@ export function feedback(ui) {
     ui.sys.watch("Feedback", (rows) => { list.rows = rows.filter((r) => !r.pending); ui.render(); });
   }
 
-  const mayAct = (f) => f.readers.includes(me()) || state.mayFound;
+  /** Whether this person may say that it is done: an admin of its forge, or an owner of the server. */
+  const mayAct = (f) => state.mayFound || ui.forgeOf(f.forge)?.fields.members[me()] === "admin";
   /** How much is open that this person may say is done. */
   const waiting = () => (list.rows ?? []).filter((r) => r.fields.status === "Open" && mayAct(r.fields)).length;
 
@@ -353,8 +354,7 @@ export function feedback(ui) {
   /** Everything this person may read of what was said, from every forge: their own, and more for an admin or the owner. */
   function screenOf(forge) {
     follow();
-    // A record that may be read no more is not news here for some minutes, so who is no admin any more is asked first.
-    const all = (list.rows ?? []).filter(({ fields: f }) => f.author === me() || state.mayFound || ui.forgeOf(f.forge)?.fields.members[me()] === "admin");
+    const all = (list.rows ?? []).filter(({ fields: f }) => f.author === me() || mayAct(f));
     const of = (status) => all.filter((r) => r.fields.status === status).sort((a, b) => (status === "Open" ? b.fields.created - a.fields.created : b.fields.updated - a.fields.updated));
     const rows = of(list.tab);
     return h("main", { class: "home", "data-screen": "feedback" },

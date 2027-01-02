@@ -36,8 +36,8 @@ mise run release # what a release has for the systems this machine builds for, i
   the push. Nobody else does. It is `mise run test` and `mise run e2e` in one and takes two to three minutes. A pass is noted in
   `~/.cache/quicksilver-dev/gate` with the commit and the time, so on the same files, in any checkout, the next run says
   "already passed" and ends. After the push GitHub Actions runs it all once more on main.
-- **Two rounds of review at most, ever.** Whether the reviewer mends faults or sends them back is being measured. Until
-  then the reviewer sends findings back to the builder once, and mends only trivial ones itself.
+- **The reviewer mends what it finds**, in the same change, and says what it mended. Only a change to permissions, secrets or
+  stored data gets a second reviewer. Two rounds of review at most, ever.
 - **Every check has a time.** `scripts/checks.json` names each file, the seconds it may take (half as much again on
   GitHub) and what it covers. One that takes longer is stopped and has failed. Times only go down: to raise one, say
   why under `raised` in the same change. A new check has to earn its seconds, so first look for one that proves the

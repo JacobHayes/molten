@@ -41,7 +41,7 @@ export async function status(install) {
     unit: install.unit?.name ?? null, started: install.started ?? null, pid: install.pid ?? null, processes,
     // `is` is this very command: a release that is newer than what runs is what a restart would bring.
     quicksilver: { running: install.commit ?? null, checkout: quicksilverCommit(install.root), version: install.version ?? null, is: release?.version ?? null },
-    kernel: { running: install.kernel ?? null, built, pinned }, owners: null, why: null,
+    kernel: { running: install.kernel ?? null, built, pinned }, limits: (install.running && install.limits) || null, owners: null, why: null,
   };
   if (install.running) {
     try {
@@ -66,6 +66,7 @@ export function statusLines(said) {
     ...((said.running && said.quicksilver.version) || said.quicksilver.is ? [line("version", `${said.running ? said.quicksilver.version ?? "source" : said.quicksilver.is}${said.quicksilver.is && said.running && said.quicksilver.is !== said.quicksilver.version ? `   (this command is ${said.quicksilver.is})` : ""}`)] : []),
     line("code", `${short(said.checkout)}   ${against(said.quicksilver.running, said.quicksilver.checkout, "the checkout is at")}`),
     line("kernel", against(said.kernel.running ?? said.kernel.built, said.kernel.pinned, "this code names")),
+    ...(said.limits ? [line("runs", `${said.limits.runs} at once, ${said.limits.forge} of them in one forge and ${said.limits.person} for one person`)] : []),
     ...(said.running ? [line("owners", !said.owners ? `not read: ${said.why}` : said.owners.length ? said.owners.map(({ id, name }) => `${name ?? "somebody without a name"} (${id})`).join(", ") : "nobody yet: `quicksilver owner-link` prints the link")] : []),
     ...(said.running ? ["", ...said.processes.map((p) => `  ${p.name.padEnd(8)} ${String(p.port ?? "").padEnd(6)} ${p.pid ? `pid ${p.pid}`.padEnd(12) : "".padEnd(12)} ${p.answers === null ? "unknown" : p.answers ? p.port ? "answers" : "lives" : "DOES NOT ANSWER"}`)] : []),
   ];

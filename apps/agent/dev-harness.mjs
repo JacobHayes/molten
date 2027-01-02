@@ -35,6 +35,7 @@ export function createBackend(connection) {
       if (!MORE[wanted]) return real.run(args);
       const text = MORE[wanted];
       for (const piece of text.match(/[\s\S]{1,40}/g) ?? []) {
+        if (args.signal?.aborted) return { stopReason: "cancelled", text: "", usage: undefined };
         args.onEvent?.({ type: "text", text: piece });
         if (/slowly/i.test(args.prompt)) await new Promise((r) => setTimeout(r, /very slowly/i.test(args.prompt) ? 350 : 150));
       }

@@ -30,7 +30,7 @@ export function unitText(home = homedir()) {
 function agentText(home) {
   const xml = (text) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;");
   // launchd has no place beside the file for what differs here, so what is set now is written into it.
-  const env = { PATH: process.env.PATH ?? "/usr/bin:/bin", QUICKSILVER_DATA: defaultData(), ...Object.fromEntries(Object.entries(process.env).filter(([name]) => /^QUICKSILVER_(DATA|PORT|LISTEN|URL|MCP_URL)$/.test(name))) };
+  const env = { PATH: process.env.PATH ?? "/usr/bin:/bin", QUICKSILVER_DATA: defaultData(), ...Object.fromEntries(Object.entries(process.env).filter(([name]) => /^QUICKSILVER_(DATA|PORT|LISTEN|URL|MCP_URL|RUNS|RUNS_PER_FORGE|RUNS_PER_PERSON|DECIDES)$/.test(name))) };
   const args = [...(release ? [commandAt(home)] : [process.execPath, join(root, "bin/quicksilver")]), "serve"];
   const log = xml(join(home, "Library/Logs/quicksilver.log"));
   return `<?xml version="1.0" encoding="UTF-8"?>

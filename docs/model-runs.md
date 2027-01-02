@@ -119,8 +119,9 @@ The runs of one chat are answered one at a time, in the order they were sent, so
 one before it came to. A chat is a kept one, whoever writes in it, or else what one person sent under one
 thread name. A run that starts while another of its chat goes on stays `Queued`, and the runner writes the
 id of the run it waits behind to `behind`, anew as the ones ahead end. In a kept chat the people it is shared
-with see it wait. A run that waits takes up none of the room the runner has for runs that go on (four at once, three
-of one forge, two of one person), so other chats are answered meanwhile. Its user takes it back with `quicksilver.agent.stop(id)`.
+with see it wait. A run that waits takes up none of the room the runner has for runs that go on, so other chats
+are answered meanwhile. That room is the server's ([running.md](running.md#how-many-runs-go-on-at-once)), and a run that
+finds none says whose have to end first in `waits_for`. Its user takes it back with `quicksilver.agent.stop(id)`.
 A run that fails or is stopped lets the next go. One person has five runs waiting at most; the next fails and
 says so.
 
@@ -130,6 +131,7 @@ says so.
 |---|---|
 | `status` | `Queued`, `Running`, `Done` or `Failed` |
 | `behind` | while `Queued`: the id of the run of its chat that it waits behind, or `""` |
+| `waits_for` | while `Queued` and behind none: `own` if one of its user's other runs has to end first, `others` if anybody's has, or `nothing` |
 | `user`, `forge`, `app`, `thread`, `shared`, `wide`, `text`, `brief` | as given at the start; they never change |
 | `files` | what came with the message, in order: `{ app, thing, id, name, kind, size }`, with `app` and `thing` `""` for a file that was attached |
 | `readers` | who else may read it: the people its chat is shared with, kept by the runner |

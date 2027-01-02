@@ -10,11 +10,14 @@ import { atNode, OWN_AT_NODE } from "../system/address.mjs";
 import { pick } from "./connections.mjs";
 import { aPdf, aPng } from "./harness/testing.mjs";
 import { followJobs } from "./jobs.mjs";
+import { limitsOf } from "./limits.mjs";
 import { aboutApp, aboutApps, plainly, titleOf } from "./runner.mjs";
 import { publicOf, seal } from "../system/sealing.mjs";
 import { keyOf, sealedFor } from "../system/keys.mjs";
 
 let stack, dir;
+/** As little room as there can be for two people side by side, so that a few runs fill it. */
+const limits = limitsOf({ QUICKSILVER_RUNS: "4", QUICKSILVER_RUNS_PER_FORGE: "3", QUICKSILVER_RUNS_PER_PERSON: "2" });
 const code = () => randomBytes(12).toString("hex");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -22,6 +25,7 @@ before(async () => {
   dir = mkdtempSync(join(tmpdir(), "quicksilver-runs-"));
   // A provider of decide calls that asks nobody, for the runner that the stack starts.
   process.env.QUICKSILVER_DECIDE_PROVIDERS = resolve(import.meta.dirname, "../e2e/decide-provider.mjs");
+  Object.assign(process.env, { QUICKSILVER_RUNS: String(limits.runs), QUICKSILVER_RUNS_PER_FORGE: String(limits.forge), QUICKSILVER_RUNS_PER_PERSON: String(limits.person) });
   stack = await startStack({ dataDir: dir, port: Number(process.env.QUICKSILVER_TEST_PORT ?? 18034), harness: resolve(import.meta.dirname, "../e2e/stub-harness.mjs") });
 });
 after(async () => {
@@ -245,9 +249,9 @@ test("a chat that somebody keeps is paid for by its owner, whoever writes, and e
 
 test("a decide call is answered apart from the runs: by no agent, and while runs wait their turn", async () => {
   const call = (over = {}) => JSON.stringify({ "quicksilver.decide": 1, state: "The bins are full", questions: { heads: { type: "yes_no", ask: "Heads?" } }, provider: "fixed", ...over });
-  // More slow runs than a forge has going at once, so that some wait.
+  // More slow runs than one person has going at once, so that some wait.
   const slow = [];
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < limits.person + 2; i++) {
     slow.push(code());
     assert.equal((await move(ada, "Run", slow[i], "start", { forge: "home", app: "chores", thread: `slow-${i}`, wide: false, text: "Slowly show me markdown", brief: "" })).http, 200);
   }
@@ -381,21 +385,33 @@ test("the runs of one chat are answered one at a time in the order written, and 
   assert.match((await ended(ada, after)).reply, /Slowly show me markdown/);
 });
 
-test("one person's runs leave room in the forge for somebody else's", async () => {
-  const starts = async (who, thread, text) => {
+test("one person's runs leave room for somebody else's, and a run that waits for room says whose it waits for", async () => {
+  const starts = async (who, thread, text = "Slowly show me markdown about the heron") => {
     const id = code();
     assert.equal((await move(who, "Run", id, "start", { forge: "home", app: "chores", thread, wide: false, brief: "", text })).http, 200);
     return id;
   };
-  const status = async (who, id) => (await read(who, "Run", id)).fields.status;
+  const is = (who, id, status, waits_for = "nothing") => until(`a run being ${status}, waiting for ${waits_for}`, async () => {
+    const now = (await read(who, "Run", id)).fields;
+    return now.status === status && now.waits_for === waits_for;
+  });
   const adas = [];
-  for (const thread of ["room-1", "room-2", "room-3"]) adas.push(await starts(ada, thread, "Slowly show me markdown about the heron"));
-  await until("two of them being taken up", async () => (await status(ada, adas[0])) === "Running" && (await status(ada, adas[1])) === "Running");
-  const bobs = await starts(bob, "room-4", "Slowly show me markdown");
-  await until("the other person's being taken up", async () => (await status(bob, bobs)) === "Running");
-  assert.deepEqual(await Promise.all(adas.map((id) => status(ada, id))), ["Running", "Running", "Queued"], "while the third of one person waits for a place of their own");
-  for (const id of adas) await move(ada, "Run", id, "stop");
-  await move(bob, "Run", bobs, "stop");
+  for (let i = 0; i <= limits.person; i++) adas.push(await starts(ada, `room-${i}`));
+  const last = adas.at(-1);
+  for (const id of adas.slice(0, -1)) await is(ada, id, "Running");
+  await is(ada, last, "Queued", "own");
+  const bobs = [];
+  for (let i = limits.person; i < limits.forge; i++) bobs.push(await starts(bob, `room-b${i}`));
+  for (const id of bobs) await is(bob, id, "Running");
+  await is(ada, last, "Queued", "own");
+  // The forge is full now, and the next waits for anybody's.
+  const late = await starts(bob, "room-late");
+  await is(bob, late, "Queued", "others");
+  await move(ada, "Run", adas[0], "stop");
+  await is(ada, last, "Running");
+  for (const id of adas.slice(1)) await move(ada, "Run", id, "stop");
+  await is(bob, late, "Running");
+  for (const id of [...bobs, late]) await move(bob, "Run", id, "stop");
 });
 
 test("what a provider says in its own words never becomes a run's reply, and a run that was cut off is not done", async () => {

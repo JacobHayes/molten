@@ -27,6 +27,7 @@ import { fileReader, mention, READ_FILE } from "./files.mjs";
 import { machineRunner, RUN_ON_MACHINE } from "./commands.mjs";
 import { followJobs, WOKEN } from "./jobs.mjs";
 import { keeper } from "./keys.mjs";
+import { limitsOf } from "./limits.mjs";
 import { machines } from "./machines.mjs";
 import { followSignIns, signsIn } from "./signins.mjs";
 import { MARK, decide, decideFields, readCall } from "./decide/index.mjs";
@@ -38,13 +39,9 @@ const RUN_MS = 10 * 60_000;
 const STREAM_MS = 800;
 /** How many of the things a model said between its tools are kept as steps of a run. */
 const SAID_MOST = 40;
-/** How many runs go on at once, how many of them for one forge, how many of those for one person, so that there is room left for the others, and how many more a person may have waiting. */
-const AT_ONCE = 4;
-const AT_ONCE_IN_FORGE = 3;
-const AT_ONCE_EACH = 2;
+/** How many runs a person may have waiting, besides those that go on (`limits.mjs`). */
 const WAITING_EACH = 5;
-/** Decide calls (`decide/index.mjs`) are small and are not a chat: so many at once beside the runs, and each this long at most. */
-const DECIDE_AT_ONCE = 4;
+/** Decide calls (`decide/index.mjs`) are small and are not a chat: they go on beside the runs, and each this long at most. */
 const DECIDE_MS = 90_000;
 /** The tools that only say who and where the agent is, which are not worth a line in the run unless they are refused. */
 const QUIET = new Set(["whoami", "find_app"]);
@@ -165,8 +162,9 @@ const nameIn = (source) => {
  * `tokens.own()` is the runner's token for Quicksilver's own records, and `tokens.agents()` the one it asks the gateway
  * for agents' tokens with. `harness` is `runner/harness/index.mjs` or something that stands in for it, `refused` a folder
  * that every source the node refuses is written to, and `reachable` gives the list of what may be reached besides the public internet. `openai` and `signInPort` are for `signins.mjs`.
+ * `limits` is how much goes on at once (`limits.mjs`).
  */
-export async function startRunner({ gateway, node, mcp, port, tokens, harness, tools = mcp, openai, signInPort, refused = "", reachable = () => "", log = () => {} }) {
+export async function startRunner({ gateway, node, mcp, port, tokens, harness, tools = mcp, openai, signInPort, refused = "", reachable = () => "", limits = limitsOf({}), log = () => {} }) {
   const stopping = new AbortController();
   const gates = new Map(); // secret -> run context
   const threads = new Map(); // "forge/app/thread" -> Map<run id, row>
@@ -717,7 +715,7 @@ export async function startRunner({ gateway, node, mcp, port, tokens, harness, t
   let deciding = 0;
   const toDecide = [];
   function pumpDecide() {
-    while (deciding < DECIDE_AT_ONCE && toDecide.length > 0) {
+    while (deciding < limits.decides && toDecide.length > 0) {
       const [row, call] = toDecide.shift();
       deciding++;
       answerDecide(row, call).finally(() => {
@@ -727,9 +725,21 @@ export async function startRunner({ gateway, node, mcp, port, tokens, harness, t
     }
   }
 
-  /** How many runs each forge has going, and each person in it. */
-  const going = new Map();
-  const shareOf = (row) => `${row.fields.forge}/${row.fields.user}`;
+  /** How many runs each forge has going, and each person in all their forges. */
+  const going = { forge: new Map(), person: new Map() };
+  const goingFor = (row) => ({ forge: going.forge.get(row.fields.forge) ?? 0, person: going.person.get(row.fields.user) ?? 0 });
+  const count = (row, by) => {
+    running += by;
+    const now = goingFor(row);
+    going.forge.set(row.fields.forge, now.forge + by);
+    going.person.set(row.fields.user, now.person + by);
+  };
+  /** What has to end before there is room for a run: one of its user's `own`, one of `others`, or `nothing`. */
+  function waitsFor(row) {
+    const now = goingFor(row);
+    if (now.person >= limits.person) return "own";
+    return running >= limits.runs || now.forge >= limits.forge ? "others" : "nothing";
+  }
 
   // ---- Whose turn it is
   //
@@ -741,7 +751,7 @@ export async function startRunner({ gateway, node, mcp, port, tokens, harness, t
   const unkept = new Set(); // names of threads that were looked for and are no record
   const sought = new Set(); // thread ids that are being looked for just now
   const busy = new Map(); // queue -> the run of it that is going
-  const told = new Map(); // run id -> { behind, at, saying }: what the run was last told it waits behind, and when
+  const told = new Map(); // run id -> { waits, at, saying }: what the run was last told it waits for, and when
   const WAIT_MS = 45_000;
 
   /** Whether it is known yet if a run's thread is a chat that somebody keeps. One that is not is looked for once. */
@@ -784,7 +794,7 @@ export async function startRunner({ gateway, node, mcp, port, tokens, harness, t
     return chat && isIn(row, chat) ? threadOf(row) : `${threadOf(row)}/${row.fields.user}`;
   };
 
-  /** Say to each run that waits which run it waits behind, when that changes and now and then: a run that hears nothing fails by itself. */
+  /** Say to each run that waits which run it waits behind, or else whose have to end first, when that changes and now and then: a run that hears nothing fails by itself. */
   function tellWaiting() {
     const last = new Map(busy);
     for (const id of told.keys()) if (!waiting.some((row) => row.id === id)) told.delete(id);
@@ -793,12 +803,13 @@ export async function startRunner({ gateway, node, mcp, port, tokens, harness, t
       const queue = queueOf(row);
       const behind = last.get(queue) ?? "";
       last.set(queue, row.id);
-      const said = told.get(row.id) ?? told.set(row.id, { behind: null, at: 0, saying: Promise.resolve() }).get(row.id);
-      if (said.behind === behind && Date.now() - said.at < WAIT_MS) continue;
-      said.behind = behind;
+      const waits = { behind, waits_for: behind ? "nothing" : waitsFor(row) };
+      const said = told.get(row.id) ?? told.set(row.id, { waits: null, at: 0, saying: Promise.resolve() }).get(row.id);
+      if (said.waits && said.waits.behind === waits.behind && said.waits.waits_for === waits.waits_for && Date.now() - said.at < WAIT_MS) continue;
+      said.waits = waits;
       said.at = Date.now();
       // One after the other, so that what is said last is what stays. A run that was taken up or has ended refuses it.
-      said.saying = said.saying.then(() => move(row.id, "wait", { behind })).catch(() => {});
+      said.saying = said.saying.then(() => move(row.id, "wait", waits)).catch(() => {});
       // In a chat that somebody keeps, whoever reads it sees the message wait, if its user may write there.
       const chat = queue === threadOf(row) ? kept.get(row.fields.thread) : null;
       if (!chat || said.shown || !members.has(chat.fields.forge) || !mayWrite(chat, row.fields.user)) continue;
@@ -810,25 +821,22 @@ export async function startRunner({ gateway, node, mcp, port, tokens, harness, t
   stopping.signal.addEventListener("abort", () => clearInterval(telling));
 
   /**
-   * Take up what waits: the oldest first, one of a chat at a time, and no forge and nobody in it has more
+   * Take up what waits: the oldest first, one of a chat at a time, and no forge and nobody has more
    * than their share going.
    */
   function pump() {
     waiting.sort((a, b) => (a.fields.created ?? 0) - (b.fields.created ?? 0));
-    while (running < AT_ONCE) {
-      const next = waiting.findIndex((row) => placed(row) && !busy.has(queueOf(row)) && (going.get(row.fields.forge) ?? 0) < AT_ONCE_IN_FORGE && (going.get(shareOf(row)) ?? 0) < AT_ONCE_EACH);
+    for (;;) {
+      const next = waiting.findIndex((row) => placed(row) && !busy.has(queueOf(row)) && waitsFor(row) === "nothing");
       if (next < 0) break;
       const [row] = waiting.splice(next, 1);
-      const shares = [row.fields.forge, shareOf(row)];
       const queue = queueOf(row);
-      running++;
-      for (const one of shares) going.set(one, (going.get(one) ?? 0) + 1);
+      count(row, 1);
       busy.set(queue, row.id);
       run(row).finally(async () => {
         // How it ended is read before the next of its chat starts, which is told what went before.
         await quicksilver("GET", `Run('${encodeURIComponent(row.id)}')`).then((now) => { if (now?.fields) take([now]); }, () => {});
-        running--;
-        for (const one of shares) going.set(one, going.get(one) - 1);
+        count(row, -1);
         busy.delete(queue);
         pump();
       });

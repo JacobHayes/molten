@@ -147,7 +147,7 @@ A decide call travels as a model run. `quicksilver.decide` asks for a run in the
 is `{"quicksilver.decide":1,"state":…,"questions":…}`. The runner knows it by that text and answers it itself, apart
 from the runs that are chats: it checks that its user is in the forge, picks their connection as for any run, asks the
 provider and writes `{"quicksilver.decide":1,"answers":…,"provider":…,"model":…}` as the run's reply. There is no agent
-in it: no guide, no tools, no history and no thread. Decide calls have a turn of their own, four at a time, so one never
+in it: no guide, no tools, no history and no thread. Decide calls have a turn of their own, four at a time (`QUICKSILVER_DECIDES`), so one never
 waits behind a run and no run behind one. So a decide call is refused, paid for, counted on the forge and readable by
 its user exactly as a run is, and there is nothing new in Quicksilver's own automaton or in the shell.
 

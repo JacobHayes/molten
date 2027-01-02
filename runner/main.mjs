@@ -12,12 +12,14 @@
 //   QUICKSILVER_OUTBOUND_ALLOW the file of what may be reached besides the public internet (`quicksilver outbound`)
 //   QUICKSILVER_SIGN_IN_PORT   the port of this machine that a sign-in at OpenAI comes back to, 1455 if not given
 //   QUICKSILVER_OPENAI_AT      a stand-in for OpenAI's sign-in and API, for the checks
+//   QUICKSILVER_RUNS, QUICKSILVER_RUNS_PER_FORGE, QUICKSILVER_RUNS_PER_PERSON, QUICKSILVER_DECIDES  how much goes on at once: `limits.mjs`
 //   QUICKSILVER_RUNNER_REFUSED  a folder that every source the node refuses an agent is written to, with why: for
 //                              working on what agents are told (`e2e/guide-check.mjs`). Nothing is kept if not given
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { loadProviders } from "./decide/index.mjs";
+import { limitsOf } from "./limits.mjs";
 import { startRunner } from "./runner.mjs";
 
 const need = (name) => process.env[name] ?? (() => { throw new Error(`${name} is not set`); })();
@@ -38,6 +40,7 @@ const runner = await startRunner({
   reachable: () => readFileSync(need("QUICKSILVER_OUTBOUND_ALLOW"), "utf8"),
   signInPort: Number(process.env.QUICKSILVER_SIGN_IN_PORT) || undefined,
   openai: standIn && { baseUrl: `${standIn}/v1`, endpoints: { issuer: standIn, authorize: `${standIn}/authorize`, token: `${standIn}/token`, jwks: `${standIn}/jwks` } },
+  limits: limitsOf(),
   refused: process.env.QUICKSILVER_RUNNER_REFUSED ?? "",
   log: (line) => console.error(`runner: ${line}`),
 });

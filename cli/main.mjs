@@ -112,7 +112,7 @@ const COMMANDS = {
     });
     noteRunning({
       data: dataDir, port: first, listen: process.env.QUICKSILVER_LISTEN ?? "127.0.0.1", url: process.env.QUICKSILVER_URL, mcp: process.env.QUICKSILVER_MCP_URL, root, started: new Date().toISOString(),
-      pid: process.pid, processes: stack.processes, logs: process.env.QUICKSILVER_LOGS, logFrom: stack.logFrom, unit: unitOfThis(), kernel: stack.kernel, commit: quicksilverCommit(), version: release?.version,
+      pid: process.pid, processes: stack.processes, logs: process.env.QUICKSILVER_LOGS, logFrom: stack.logFrom, unit: unitOfThis(), kernel: stack.kernel, limits: stack.limits, commit: quicksilverCommit(), version: release?.version,
     });
     for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => stack.stop().then(() => process.exit(0)));
     say(`Quicksilver ${release ? `${release.version} ` : ""}is at ${process.env.QUICKSILVER_URL ?? stack.url.gateway}/   kernel ${stack.kernel.slice(0, 12)}`);

@@ -13,6 +13,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { chromium } from "playwright";
 import { cases, seenIn } from "../../e2e/cases.mjs";
+import { limitsOf } from "../../runner/limits.mjs";
 import { raise, until } from "./dev.mjs";
 
 const APP = "agent";
@@ -692,6 +693,23 @@ try {
     await ada.reload();
     await stage(ada).locator(`[data-chat="${apart.thread}"][aria-current="true"]`).waitFor();
     await exchange(stage(ada), "Who pays, privately?").waitFor();
+  });
+
+  // ---- A message that the runner has no room for says so
+  part("a message that the agent has no room for yet says that it waits, and goes once there is room", async () => {
+    const others = [];
+    for (let i = 0; i < limitsOf({}).person; i++) {
+      others.push(`room-${i}`);
+      assert.equal((await up.move(up.person(up.ada), "Run", others[i], "start", { forge: "home", app: APP, thread: others[i], wide: false, text: "Show me everything, very slowly", brief: "" })).http, 200);
+    }
+    await until("all of them going on", async () => (await runsOf(up.ada)).filter((row) => others.includes(row.id) && row.fields.status === "Running").length === others.length);
+    await openAgent(ada);
+    const late = await write(ada, "Who pays, once there is room?", { wait: false });
+    await late.and(stage(ada).locator("[data-behind]")).waitFor();
+    assert.equal(await late.locator("[data-stop]").count(), 1, "and it can be taken back");
+    await shot(ada, "15a-no-room");
+    for (const id of others) await up.move(up.person(up.ada), "Run", id, "stop");
+    await late.and(stage(ada).locator('[data-status="Done"]')).waitFor();
   });
 
   // ---- What is asked while the agent answers waits its turn, through a reload too

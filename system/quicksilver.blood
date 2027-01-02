@@ -1480,6 +1480,9 @@ pub struct Step {
     pub ask: String,
 }
 
+// What a run that the runner has no room for waits for: one of its own user's runs, or anybody's.
+pub enum WaitsFor { nothing, own, others }
+
 // A model run: what somebody had an app put to a model, and what came of it. This is how any app uses an agent.
 // Its user is whoever made the record, so no app says whose it is. The runner takes it up with that person's rights
 // and their provider connection, says what the agent does and writes as it goes, and ends it. A run that nobody
@@ -1528,6 +1531,9 @@ pub struct Run {
     // While the run is queued: the run of its chat that it waits behind, as the runner
     // says. Runs of one chat are answered one at a time, in the order they were started. "" is none.
     pub behind: String,
+    // And while it waits behind none: whose runs have to end before the runner has room for it.
+    @temper.initial(WaitsFor.nothing)
+    pub waits_for: WaitsFor,
     // What the run was handed with its words.
     @temper.initial([])
     pub files: Vec<RunFile>,
@@ -1582,7 +1588,7 @@ impl Run {
             fail "A run says which forge, which app and which thread it is in."
         }
         temper.arm_timer("patience", seconds(60))
-        Run { status: RunStatus.Queued, user: ctx.user(), forge: forge, app: app, thread: thread, shared: shared.or_else(false), wide: wide, text: text, brief: brief, readers: Set(), payer: "", steps: [], reply: "", connection: asked, model: "", tokens_in: 0, tokens_out: 0, only: Set(), moves: Set(), ended: None, behind: "", files: handed, others: [] }
+        Run { status: RunStatus.Queued, user: ctx.user(), forge: forge, app: app, thread: thread, shared: shared.or_else(false), wide: wide, text: text, brief: brief, readers: Set(), payer: "", steps: [], reply: "", connection: asked, model: "", tokens_in: 0, tokens_out: 0, only: Set(), moves: Set(), ended: None, behind: "", waits_for: WaitsFor.nothing, files: handed, others: [] }
     }
 
     // A run for somebody who is not there: what an automation of theirs starts when it comes due. It is taken up
@@ -1603,7 +1609,7 @@ impl Run {
             fail "A run says which forge, which app and which thread it is in."
         }
         temper.arm_timer("patience", seconds(60))
-        Run { status: RunStatus.Queued, user: user, forge: forge, app: app, thread: thread, shared: shared.or_else(false), wide: wide, text: text, brief: brief, readers: Set(), payer: "", steps: [], reply: "", connection: "", model: "", tokens_in: 0, tokens_out: 0, only: only, moves: moves, ended: None, behind: "", files: [], others: [] }
+        Run { status: RunStatus.Queued, user: user, forge: forge, app: app, thread: thread, shared: shared.or_else(false), wide: wide, text: text, brief: brief, readers: Set(), payer: "", steps: [], reply: "", connection: "", model: "", tokens_in: 0, tokens_out: 0, only: only, moves: moves, ended: None, behind: "", waits_for: WaitsFor.nothing, files: [], others: [] }
     }
 
     // The runner says who else reads it: whoever the run's chat is shared with at the time.
@@ -1627,14 +1633,16 @@ impl Run {
         self.model = model
         self.payer = payer
         self.behind = ""
+        self.waits_for = WaitsFor.nothing
         self.status = RunStatus.Running
         temper.arm_timer("patience", seconds(120))
     }
 
     // The runner has the run and will take it up when its turn comes: after `behind`, a run of the same
-    // chat that was started before it, or, with "", once the runner has room. It says so again while that lasts.
+    // chat that was started before it, or, with "", once the runner has room, and then
+    // `waits_for` says whose runs take it up. It says so again while that lasts.
     @temper.action
-    pub fn wait(mut self, behind: String) {
+    pub fn wait(mut self, behind: String, waits_for: WaitsFor) {
         if self.status != RunStatus.Queued {
             fail "This run was taken up already."
         }
@@ -1642,6 +1650,7 @@ impl Run {
             fail "A run waits behind one run."
         }
         self.behind = behind
+        self.waits_for = waits_for
         temper.arm_timer("patience", seconds(120))
     }
 

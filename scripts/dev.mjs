@@ -16,6 +16,10 @@
 //                        machine that QUICKSILVER_URL names (or of <listen>, behind a proxy)
 //   QUICKSILVER_HARNESS  the module that runs models for the runner, `runner/harness/index.mjs` if not given. `none`
 //                        runs no runner
+//   QUICKSILVER_RUNS             how many model runs go on at once, 11 if not given (`runner/limits.mjs`)
+//   QUICKSILVER_RUNS_PER_FORGE   how many of them in one forge, 9 if not given
+//   QUICKSILVER_RUNS_PER_PERSON  how many of them for one person, 6 if not given
+//   QUICKSILVER_DECIDES          how many decide calls go on beside them, 4 if not given
 //   QUICKSILVER_DECIDE_PROVIDERS  modules that each add a provider of decide calls, with commas between: docs/decide.md
 //   QUICKSILVER_SIGN_IN_PORT  the port of 127.0.0.1 that a subscription's sign-in comes back to, 1455 if not given
 //   QUICKSILVER_TAILSCALE_SOCKET  where Tailscale's own program listens, if not at /var/run/tailscale/tailscaled.sock
@@ -50,6 +54,7 @@ import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { agentsAt, AUDIENCE, call, DEFAULT_PORT, defaultData, ISSUER, kernel, mint, OUTBOUND, release, root, which } from "../cli/install.mjs";
 import { offerBinaries } from "../cli/offer.mjs";
+import { limitsOf } from "../runner/limits.mjs";
 import { clientApps, writeOutside } from "../steward/outside.mjs";
 import { atNode, OWN_AT_NODE, SYSTEM, SYSTEM_TENANT, WEBHOOKS } from "../system/address.mjs";
 import { buildShell } from "./shell.mjs";
@@ -116,6 +121,7 @@ export async function startStack({
   onEnd = () => process.exit(1),
 } = {}) {
   const { bin, commit } = kernel();
+  const limits = limitsOf();
   // Said here, in words: a gateway that finds its port taken stops with nothing a person can read.
   for (const [at, host] of [[port, listen], [port + 1, "127.0.0.1"], [port + 2, listen], [port + 3, "127.0.0.1"]]) {
     if (await inUse(at, host)) throw new Error(`port ${at} is in use, probably by a Quicksilver that is already running. Stop that one, or start this one with --port and the first of four free ports, and with --data and a folder of its own`);
@@ -306,7 +312,7 @@ export async function startStack({
         QUICKSILVER_GATEWAY: url.gateway, QUICKSILVER_RUNNER_TOKENS: runner.dir, ...(tender.every ? { QUICKSILVER_TENDER_EVERY: String(tender.every) } : {}),
       });
     }
-    return { url, ownerLink, token, processes, logs: join(dataDir, "logs"), logFrom, kernel: commit, offering, stop: () => stop(), builderToken: (forge) => token({ subject: "builder", tenant: forge, agent: "builder", agentKind: "builder", roles: ["admin"], ttl: 3600 }) };
+    return { url, ownerLink, token, processes, logs: join(dataDir, "logs"), logFrom, kernel: commit, limits: harness === "none" ? undefined : limits, offering, stop: () => stop(), builderToken: (forge) => token({ subject: "builder", tenant: forge, agent: "builder", agentKind: "builder", roles: ["admin"], ttl: 3600 }) };
   } catch (error) {
     await stop();
     throw error;

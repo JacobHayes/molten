@@ -1200,17 +1200,19 @@ const Rich = (() => {
       const mayRetry = f.status === "Failed" && f.user === me.viewer.id && !!chat && mayWrite(chat) && !runs.some((r) => r.fields.thread === f.thread && (r.fields.created ?? 0) > (f.created ?? 0));
       // A run that waits its turn is its user's to take back. Whoever keeps the chat stops it once it runs.
       const mayStop = going(now) && typeof quicksilver.agent.stop === "function" && (f.user === me.viewer.id || (mine(chat) && f.status === "Running"));
-      // The run of this chat that it waits behind, as the runner says, while it has not been taken up.
+      // The run of this chat that it waits behind, or whose runs take up the agent's room, as the runner says, while it
+      // has not been taken up.
       const behind = f.status === "Queued" && f.behind ? f.behind : "";
       const ahead = behind ? runs.find((r) => r.id === behind) : null;
-      const after = !behind ? "" : !ahead ? "Waiting its turn" : isOwn(ahead) ? "Waiting, until the agent has gone on above" : `Waiting, after ${ahead.fields.user === me.viewer.id ? "your message above" : `${nameOf(ahead.fields.user)}'s message`}`;
+      const room = f.status !== "Queued" ? "" : f.waits_for === "own" ? "Waiting, until the agent is done with something else you asked" : f.waits_for === "others" ? "Waiting, until the agent is done with what others asked" : "";
+      const after = !behind ? room : !ahead ? "Waiting its turn" : isOwn(ahead) ? "Waiting, until the agent has gone on above" : `Waiting, after ${ahead.fields.user === me.viewer.id ? "your message above" : `${nameOf(ahead.fields.user)}'s message`}`;
       const key = JSON.stringify([f.status, f.reply, f.steps?.length, f.model, f.tokens_in, f.tokens_out, f.ended, nameOf(f.user), mayRetry, mayStop, appsKey, after]);
       if (key === drawn) return;
       drawn = key;
       node.dataset.status = f.status;
       answer.dataset.status = f.status;
-      node.toggleAttribute("data-behind", behind !== "");
-      halt.textContent = behind ? "Take it back" : "Stop";
+      node.toggleAttribute("data-behind", after !== "");
+      halt.textContent = after ? "Take it back" : "Stop";
       who.textContent = isOwn(now) ? "The agent went on by itself" : nameOf(f.user);
       at.textContent = f.created ? ` · ${when(f.created)}` : "";
       const failedNow = f.status === "Failed";
@@ -1355,7 +1357,7 @@ const Rich = (() => {
     /** One line of an answer, for the bar at rest. */
     const lineOf = (run) => {
       const f = run.fields;
-      if (going(run)) return f.status !== "Queued" ? "Working…" : f.behind ? "Waiting its turn…" : "Waiting for the agent…";
+      if (going(run)) return f.status !== "Queued" ? "Working…" : f.behind || (f.waits_for ?? "nothing") !== "nothing" ? "Waiting its turn…" : "Waiting for the agent…";
       const words = (f.reply ?? "").replace(/```[\s\S]*?(```|$)/g, " ").replace(/[#*_`>|]+/g, "").replace(/\s+/g, " ").trim();
       return words.slice(0, 200) || (f.status === "Failed" ? "It did not work." : "Answered.");
     };

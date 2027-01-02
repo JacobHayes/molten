@@ -571,19 +571,19 @@ test("a run is stopped by its user or by whoever pays for it, once, and says whe
 test("a run that waits its turn says behind which run, as only the runner tells it, and is still its user's to stop", async () => {
   await move(bob, "Run", "w1", "start", { forge: "home", app: "chores", thread: "c1", wide: false, text: "Second.", brief: "" });
   assert.equal((await read(bob, "Run", "w1")).fields.behind, "", "a run waits behind none until the runner says so");
-  await refused(move(bob, "Run", "w1", "wait", { behind: "st3" }), bob, "Run", "w1");
-  const waits = (await move(runner(), "Run", "w1", "wait", { behind: "st3" })).fields;
+  await refused(move(bob, "Run", "w1", "wait", { behind: "st3", waits_for: "nothing" }), bob, "Run", "w1");
+  const waits = (await move(runner(), "Run", "w1", "wait", { behind: "st3", waits_for: "nothing" })).fields;
   assert.deepEqual([waits.status, waits.behind], ["Queued", "st3"]);
-  assert.equal((await move(runner(), "Run", "w1", "wait", { behind: "" })).fields.behind, "", "what it waits behind changes as those ahead end");
-  await move(runner(), "Run", "w1", "wait", { behind: "st3" });
+  assert.equal((await move(runner(), "Run", "w1", "wait", { behind: "", waits_for: "own" })).fields.behind, "", "what it waits behind changes as those ahead end");
+  await move(runner(), "Run", "w1", "wait", { behind: "", waits_for: "others" });
   const started = (await move(runner(), "Run", "w1", "take", { connection: "k", model: "m", payer: "p-bob" })).fields;
-  assert.deepEqual([started.status, started.behind], ["Running", ""], "a run that was taken up waits no more");
-  await refused(move(runner(), "Run", "w1", "wait", { behind: "st3" }), bob, "Run", "w1");
+  assert.deepEqual([started.status, started.behind, started.waits_for], ["Running", "", "nothing"], "a run that was taken up waits no more");
+  await refused(move(runner(), "Run", "w1", "wait", { behind: "st3", waits_for: "nothing" }), bob, "Run", "w1");
 
   await move(bob, "Run", "w2", "start", { forge: "home", app: "chores", thread: "c1", wide: false, text: "Third.", brief: "" });
-  await move(runner(), "Run", "w2", "wait", { behind: "w1" });
+  await move(runner(), "Run", "w2", "wait", { behind: "w1", waits_for: "nothing" });
   assert.equal((await move(bob, "Run", "w2", "stop")).fields.status, "Failed", "its user takes a waiting message back");
-  await refused(move(runner(), "Run", "w2", "wait", { behind: "w1" }), bob, "Run", "w2");
+  await refused(move(runner(), "Run", "w2", "wait", { behind: "w1", waits_for: "nothing" }), bob, "Run", "w2");
 });
 
 test("a closed chat is its owner's to reopen, as theirs alone until it is shared anew", async () => {

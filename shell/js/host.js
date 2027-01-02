@@ -189,7 +189,7 @@ export class Host {
   /**
    * What a page of `ctx.app` talks to: `{ call, onEvent, close }`. `ctx.forge()` is the record of the forge the app is
    * in, which Quicksilver's own automaton has none of. `ctx.hello()` says who is looking, `ctx.guest` that it is
-   * nobody who is signed in, for whom there is no more than the app's own records, and
+   * nobody of the forge, for whom there is no more than the app's own records, and
    * `ctx.extra` takes the calls that are about the frame itself.
    */
   serve(ctx) {
@@ -481,6 +481,7 @@ export class Host {
     return {
       call: async (op, args) => {
         const run = ops[op] ?? ctx.extra?.[op];
+        if (!run && ctx.guest) throw { status: 403, code: "not_for_guests", why: "You are a guest in this app. Its agent, and everything else of the forge it is from, is not for guests." };
         if (!run) throw { status: 400, code: "no_such_call", why: `there is no call ${op}` };
         return run(args ?? {});
       },

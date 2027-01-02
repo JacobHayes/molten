@@ -58,7 +58,7 @@ try {
 
   // ---- The owner
   /** Somebody who is an admin of every app of the forge, and in none of its lists. */
-  const checkAdmin = () => stack.token({ subject: "p-check", roles: ["admin"], tenant: forge });
+  const checkAdmin = () => stack.builderToken(forge);
   base("the owner link makes its opener the owner, who makes a forge", async () => {
     assert.ok(stack.ownerLink, "a fresh install prints its owner link");
     ada = await person();

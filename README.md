@@ -109,7 +109,7 @@ On a phone it is the same address in the browser. Another agent, such as the cod
 
 | To | Read |
 | --- | --- |
-| Use it | [Getting started](docs/getting-started.md), [automations](docs/automations.md), [machines](docs/machines.md), [requests](docs/requests.md), [files](docs/files.md), [themes](docs/themes.md) |
+| Use it | [Getting started](docs/getting-started.md), [automations](docs/automations.md), [machines](docs/machines.md), [requests](docs/requests.md), [files](docs/files.md), [themes](docs/themes.md), [sharing an app](docs/sharing.md) |
 | Run a server | [Running it for good](docs/running.md), [signing in](docs/signing-in.md), [public apps](docs/public-apps.md), [feedback](docs/feedback.md) |
 | Build apps | [Building an app](docs/building-apps.md), [model runs](docs/model-runs.md), [typed questions to a model](docs/decide.md), [webhooks](docs/webhooks.md) |
 | Know how it is made, or change it | [How it is put together](docs/how-it-works.md), [the shell](docs/shell.md), [the client](docs/client.md), [working on Quicksilver](docs/developing.md) |

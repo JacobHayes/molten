@@ -30,7 +30,12 @@ export const atPages = (forge, app) => `/tenants/${tenantOf(forge)}/apps/${app}`
 export const OWN_AT_NODE = atNode("", SYSTEM);
 export const OWN_AT_GATEWAY = atGateway("", SYSTEM);
 
-/** The list of a forge's people, as a grant to an app names it (`{ "listed": ... }`). */
+/** The list of a forge's people, as a grant to an app names it (`{ "members": ... }`). */
 export const peopleOf = (forge) => `${SYSTEM_TENANT}/${SYSTEM}/Forge/${forge}.members`;
-/** The owners of the server, as a grant to an app names them: each has the role `server_owner` there, where the app has one. */
+/** The record that says who outside a forge gets into an app of it, and the list of them, as such a grant names it. */
+export const shareOf = (forge, app) => `${forge}.${app}`;
+export const guestsOf = (forge, app) => `${SYSTEM_TENANT}/${SYSTEM}/Share/${shareOf(forge, app)}.people`;
+/** Quicksilver's own programs, which every app lets in with what their tokens say they are. */
+export const PROGRAMS = `${SYSTEM_TENANT}/${SYSTEM}/Install/main.programs=program`;
+/** The owners of the server, as a grant to an app names them (`{ "listed": ... }`): each has the role `server_owner` there, where the app has one. */
 export const SERVER_OWNERS = `${SYSTEM_TENANT}/${SYSTEM}/Install/main.owners=server_owner`;

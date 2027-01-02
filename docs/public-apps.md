@@ -1,5 +1,7 @@
 # Public apps
 
+To let in certain people who are not in your forge, and nobody else, share the app instead: [sharing.md](sharing.md).
+
 A public app opens for anybody who has its address, without signing in. No app is public unless three things say so:
 
 1. **The server allows it.** An owner turns it on under Settings → Public apps. It is off on a new server, and turning it off

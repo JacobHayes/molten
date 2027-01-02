@@ -27,7 +27,7 @@ try {
   let ada, forge, inChores, eve, evesChores;
 
   /** Somebody who is an admin of every app of the forge, and in none of its lists. */
-  const checkAdmin = () => stack.token({ subject: "p-check", roles: ["admin"], tenant: forge });
+  const checkAdmin = () => stack.builderToken(forge);
   /** Make a call of the bridge in a page, and answer with what it gave or how it was refused. */
   const called = (frame, body, arg) => frame.evaluate(new Function("arg", `return (async () => { ${body} })().then((value) => ({ value }), (error) => ({ error: { status: error?.status, code: error?.code, why: error?.why } }));`), arg);
   base("a page reads another app's record types, moves and inputs, and asks whether the viewer may make them", async () => {

@@ -1,0 +1,39 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Topics</title>
+<link rel="stylesheet" href="/apps/quicksilver/ui/page.css">
+<script src="/apps/quicksilver/ui/bridge.js"></script>
+<style>body { background: var(--color-ground); padding: var(--space-4) } section { margin-block: var(--space-4) }</style>
+<h1>Topics</h1>
+<p id="who" class="quiet"></p>
+<p id="error" class="error" hidden></p>
+<form id="new" class="row" hidden><input class="input grow" name="title" aria-label="New topic"><button class="button">Begin</button></form>
+<div id="topics"></div>
+<script>
+  (async () => {
+    let me = await quicksilver.ready;
+    const isGuest = () => me.viewer.role === "guest";
+    const $ = (id) => document.getElementById(id);
+    const el = (tag, props, ...kids) => { const made = Object.assign(document.createElement(tag), props); made.append(...kids); return made; };
+    const doing = (work) => async (e) => { e.preventDefault(); $("error").hidden = true; try { await work(e.target); } catch (why) { $("error").textContent = why.message; $("error").hidden = false; } };
+    let topics = [], posts = [];
+    function draw() {
+      $("who").textContent = `You are ${me.viewer.name}, here as ${me.viewer.role}.`;
+      $("new").hidden = isGuest();
+      const guests = Object.entries(me.people).filter(([, one]) => one.role === "guest" && !isGuest());
+      $("topics").replaceChildren(...topics.map((topic) => {
+        const write = el("form", { className: "row", onsubmit: doing((f) => quicksilver.move("Post", quicksilver.newId(), "write", { topic: topic.id, text: f.text.value }).then(() => f.reset())) },
+          Object.assign(el("input", { className: "input grow", name: "text" }), { ariaLabel: `Write in ${topic.fields.title}` }), el("button", { className: "button", textContent: "Post" }));
+        const section = el("section", {}, el("h2", { textContent: topic.fields.title }), el("ul", { className: "rows" }, ...posts.filter((p) => p.fields.topic === topic.id).map((p) => el("li", { textContent: p.fields.text }))), write);
+        section.dataset.topic = topic.fields.title;
+        for (const [id, one] of guests) section.append(el("label", {}, el("input", { type: "checkbox", checked: topic.fields.people.includes(id), onchange: doing((box) => quicksilver.move("Topic", topic.id, "share", { people: [...topic.fields.people.filter((p) => p !== id), ...(box.checked ? [id] : [])], group: topic.fields.group ?? null })) }), ` ${one.name} sees this`));
+        return section;
+      }));
+    }
+    $("new").onsubmit = doing((f) => quicksilver.move("Topic", quicksilver.newId(), "begin", { title: f.title.value }).then(() => f.reset()));
+    quicksilver.onPeople((now) => { me = now; draw(); });
+    quicksilver.watch("Topic", (rows) => { topics = rows; draw(); });
+    quicksilver.watch("Post", (rows) => { posts = rows; draw(); });
+    draw();
+  })();
+</script>

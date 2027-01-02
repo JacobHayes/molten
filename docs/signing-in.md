@@ -68,7 +68,7 @@ Add one under Settings, on the device it is to be on. Your phone, laptop or pass
 other devices if it does that. On a new device, press "Sign in with a passkey". On one that does not share it, use the code that
 **Settings → Your other devices** makes, which is also under your name, and add a passkey there.
 
-Somebody who came by an invite or a link has no way back in of their own at first. Their home screen says so, with a button that adds a
+Somebody who came by an invite, a link or an app that was shared with them has no way back in of their own at first. Their home screen says so, with a button that adds a
 passkey, until they have one or press "Not now".
 
 A passkey is good at the host name it was made at and at no other, so one made at `quicksilver.example` does not work

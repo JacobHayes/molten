@@ -17,6 +17,10 @@ export function owners({ h, attempt, state, me, render, getSys, linkTo, linkFiel
         one.forges.push(fields.title);
       }
     }
+    // Whoever is only let into an app of a forge may lose their way back in as well.
+    for (const { fields } of state.shares) for (const [id, name] of Object.entries(fields.names ?? {})) {
+      if (!people.has(id)) people.set(id, { id, names: [name], forges: [], isOwner: false, isGuest: true });
+    }
     return [...people.values()].map(({ names, ...one }) => ({ ...one, name: names[0] ?? "Somebody without a name", others: names.slice(1) }))
       .sort((a, b) => b.isOwner - a.isOwner || a.name.localeCompare(b.name));
   }
@@ -35,7 +39,7 @@ export function owners({ h, attempt, state, me, render, getSys, linkTo, linkFiel
     return h("li", { class: "stack", "data-person": one.id, "data-owner": one.isOwner },
       h("div", { class: "row wraps" },
         h("span", { class: "grow" }, one.name, isMe && h("span", { class: "quiet" }, " (you)"), one.others.length > 0 && h("span", { class: "quiet" }, `, also ${one.others.join(" and ")}`),
-          h("span", { class: "quiet" }, one.forges.length ? ` in ${one.forges.join(", ")}` : " in no forge")),
+          h("span", { class: "quiet" }, one.forges.length ? ` in ${one.forges.join(", ")}` : one.isGuest ? ", a guest in no forge" : " in no forge")),
         one.isOwner && h("span", { class: "badge good" }, "Owner"),
         !isMe && h("button", { type: "button", "aria-label": `Make a sign-in link for ${one.name}`, onclick: (e) => attempt(() => letIn(one), e.target) }, "Sign-in link"),
         !isMe && h("button", { type: "button", class: "plain", "aria-label": `Sign ${one.name} out everywhere`,

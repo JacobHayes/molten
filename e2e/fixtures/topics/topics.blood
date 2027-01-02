@@ -1,0 +1,128 @@
+// Topics: posts about one thing each, where a topic says who else reads and writes in it. An app that is shared with
+// people outside the forge (docs/sharing.md): `guest` has lines of its own, and sees the topics that name them or a group
+// that they are in.
+@temper.automaton(name: "topics", visibility: "private", summary: "Posts by topic, some of them for guests.", roles: ["viewer", "participant", "editor", "admin", "guest"])
+@temper.statement("permit role(admin) on automaton propose")
+@temper.statement("permit role(admin) on automaton deploy")
+@temper.statement("permit role(viewer) on Topic read *")
+@temper.statement("permit role(participant) on Topic read *")
+@temper.statement("permit role(editor) on Topic read *")
+@temper.statement("permit role(admin) on Topic read *")
+@temper.statement("permit role(editor) on Topic moves [begin, share]")
+@temper.statement("permit role(admin) on Topic moves [begin, share]")
+@temper.statement("permit role(viewer) on Post read *")
+@temper.statement("permit role(participant) on Post read *")
+@temper.statement("permit role(editor) on Post read *")
+@temper.statement("permit role(admin) on Post read *")
+@temper.statement("permit role(editor) on Post moves [write]")
+@temper.statement("permit role(admin) on Post moves [write]")
+@temper.statement("permit role(editor) on Group read *")
+@temper.statement("permit role(admin) on Group read *")
+@temper.statement("permit role(editor) on Group moves [form]")
+@temper.statement("permit role(admin) on Group moves [form]")
+@temper.statement("permit role(guest) on Topic read [status, title] when is_for_me")
+@temper.statement("permit role(guest) on Post read * when holds(self.topic, is_for_me)")
+@temper.statement("permit role(guest) on Post moves [write] when holds(self.topic, is_for_me)")
+// What an app that was not thought through may say: whoever is signed in reads it, if they get into the app at all.
+@temper.statement("permit person on Notice read *")
+@temper.statement("permit role(admin) on Notice moves [put_up]")
+
+pub enum GroupStatus { Formed }
+
+// People who go together. Topics point to it, so whoever joins it sees what it sees.
+@derive(temper.Entity)
+@temper.initial_status(Formed)
+pub struct Group {
+    pub status: GroupStatus,
+    @temper.initial(Set())
+    pub people: Set<User>,
+}
+
+@derive(temper.Transitions)
+impl Group {
+    @temper.predicate
+    pub fn has_me(self, ctx: temper.Context) -> bool {
+        match ctx.acting_for() {
+            Some(u) => self.people.contains(u),
+            None => false,
+        }
+    }
+
+    @temper.action(opening: ["Formed"])
+    pub fn form(mut self, people: Set<User>) {
+        self.people = people
+    }
+}
+
+pub enum TopicStatus { Open }
+
+@derive(temper.Entity)
+pub struct Topic {
+    pub status: TopicStatus,
+    pub title: String,
+    pub people: Set<User>,
+    pub group: Option<temper.Id<Group>>,
+}
+
+@derive(temper.Transitions)
+impl Topic {
+    @temper.predicate
+    pub fn is_for_me(self, ctx: temper.Context) -> bool {
+        let is_named = match ctx.acting_for() {
+            Some(u) => self.people.contains(u),
+            None => false,
+        }
+        is_named || holds(self.group, has_me)
+    }
+
+    @temper.action
+    pub fn begin(title: String) -> Topic {
+        if title == "" || len(title) > 60 {
+            fail "A topic has a title of up to 60 characters."
+        }
+        Topic { status: TopicStatus.Open, title: title, people: Set(), group: None }
+    }
+
+    @temper.action
+    pub fn share(mut self, people: Set<User>, group: Option<temper.Id<Group>>) {
+        self.people = people
+        self.group = group
+    }
+}
+
+pub enum PostStatus { Written }
+
+@derive(temper.Entity)
+pub struct Post {
+    pub status: PostStatus,
+    pub topic: temper.Id<Topic>,
+    pub text: String,
+    pub by: User,
+}
+
+@derive(temper.Transitions)
+impl Post {
+    @temper.action
+    pub fn write(topic: temper.Id<Topic>, text: String, ctx: temper.Context) -> Post {
+        if text == "" || len(text) > 200 {
+            fail "A post has up to 200 characters."
+        }
+        Post { status: PostStatus.Written, topic: topic, text: text, by: ctx.user() }
+    }
+}
+
+pub enum NoticeStatus { Up }
+
+@derive(temper.Entity)
+pub struct Notice {
+    pub status: NoticeStatus,
+    pub text: String,
+}
+
+@derive(temper.Transitions)
+impl Notice {
+    @temper.action
+    pub fn put_up(text: String) -> Notice {
+        Notice { status: NoticeStatus.Up, text: text }
+    }
+}

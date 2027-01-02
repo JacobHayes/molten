@@ -4,8 +4,13 @@
 // looks at what the node runs and keeps each forge's list (`Forge.apps`) true to it: an app that somebody's agent
 // deployed there arrives, and one that was deleted there is gone. Before it says that an app arrived it makes the
 // forge's people the people of the app: an app's roles are held by whoever the forge's member list names, and the node
-// reads that list on every request once the app has been given it (a grant of the kind `listed`). An app that an admin
-// put away (`Forge.away`) has the grant taken, so nobody has a role in it, and gets it again when it is brought back.
+// reads that list on every request once the app has been given it (a grant of the kind `members`). With such a list an
+// app is shut to everybody who is on none that it has, whatever its rules say, so it has Quicksilver's own programs as
+// one too. An app that an admin put away (`Forge.away`) has the forge's list taken, so nobody gets in, and gets it again
+// when it is brought back.
+//
+// An app that is shared with people outside the forge (`Share`, docs/sharing.md) is given their list the same way, for
+// as long as the app is in use and its rules know the role `guest` (`Forge.for_guests`, which the steward says too).
 //
 // It also says which apps have something for people who are not signed in, by their own rules (`Forge.for_public`).
 // Whether any of those is open to them is the forge's to say, and the server's (docs/public-apps.md).
@@ -58,7 +63,7 @@ import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { quicksilverCommit } from "../cli/install.mjs";
-import { atNode, OWN_AT_NODE, peopleOf, SERVER_OWNERS, SYSTEM_TENANT } from "../system/address.mjs";
+import { atNode, guestsOf, OWN_AT_NODE, peopleOf, PROGRAMS, SERVER_OWNERS, shareOf, SYSTEM_TENANT } from "../system/address.mjs";
 import { outsideGuide } from "./outside.mjs";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -149,30 +154,55 @@ export async function startSteward({ node, token, templates: folder, kernel = ""
   // ---- What a forge has, and whose people its people are
 
   const forges = new Map(); // forge -> its fields, as last heard
-  const held = new Map(); // `<forge>/<app>` -> whether the forge's people are its people, as far as this knows
+  const shares = new Map(); // `<forge>.<app>` -> the fields of its Share, for each app that was ever shared
+  const held = new Map(); // `<forge>/<app>` -> the lists it was given or has not, as far as this knows
   const installing = new Set(); // `<forge>/<app>` of what the steward is making itself
 
   /**
-   * Make a forge's people the people of an app of it, or nobody. Whether the app has it so now. The owners of the server go
-   * with them, under a role of their own that means something only in an app that asks for them, as Machines does.
+   * Say whose an app is: its forge's people's, or nobody's, and its guests' too if it has any. Whether it is so now. The
+   * owners of the server go with the forge's people, under a role of their own that means something only in an app that
+   * asks for them, as Machines does.
    */
   async function letIn(forge, app, theirs) {
-    const key = `${forge}/${app}`;
-    if (held.get(key) === theirs) return true;
-    for (const listed of [peopleOf(forge), SERVER_OWNERS]) {
-      const said = await call("POST", `${atNode(forge, app)}/grants${theirs ? "" : "/take"}`, { listed });
+    const key = `${forge}/${app}`, share = shares.get(shareOf(forge, app));
+    const guests = theirs && !!share && (forges.get(forge)?.for_guests ?? []).includes(app);
+    // Its programs first: until an app has one list of members it is open to whoever its rules are for.
+    const lists = [["members", PROGRAMS, true], ["members", peopleOf(forge), theirs], ["listed", SERVER_OWNERS, theirs], ...(share ? [["members", guestsOf(forge, app), guests]] : [])];
+    const has = held.get(key) ?? held.set(key, new Map()).get(key);
+    for (const [kind, list, given] of lists) {
+      if (has.get(list) === given) continue;
+      const said = await call("POST", `${atNode(forge, app)}/grants${given ? "" : "/take"}`, { [kind]: list });
       // Taking what it does not have is refused, and is fine.
-      if (!said.ok && (theirs || said.status !== 404)) {
-        log(`${key} ${theirs ? "was not given" : "still has"} the list ${listed}: ${said.why}`);
+      if (!said.ok && (given || said.status !== 404)) {
+        log(`${key} ${given ? "was not given" : "still has"} the list ${list}: ${said.why}`);
         return false;
       }
+      has.set(list, given);
     }
-    held.set(key, theirs);
     return true;
+  }
+
+  /** Say what each shared app of a forge is called, and whether its guests get in. Whether the forge's shares know it now. */
+  async function sayShares(forge) {
+    const { apps, titles, for_guests: open } = forges.get(forge);
+    let whole = true;
+    for (const [id, share] of shares) {
+      if (share.forge !== forge) continue;
+      const title = titles?.[share.app] ?? "", ready = apps.includes(share.app) && open.includes(share.app);
+      if (share.title === title && share.ready === ready) continue;
+      const said = await call("POST", `${one("Share", id)}/App.told`, { title, ready });
+      if (said.ok) shares.set(id, { ...share, title, ready });
+      else {
+        log(`what ${share.app} of ${forge} is to its guests was not said: ${said.why}`);
+        whole = false;
+      }
+    }
+    return whole;
   }
 
   let running = null; // the names of what the node runs in each tenant, as it last said
   let asking = new Set(); // `<forge>/<app>` of each whose rules let `anonymous` do something
+  let guested = new Set(); // the same of `guest`
   let paged = new Map(); // `<forge>/<app>` -> its named pages and their versions, as the node last said
   const sized = new Map(); // the same, as they were when the sizes of its widgets were last read
 
@@ -195,6 +225,7 @@ export async function startSteward({ node, token, templates: folder, kernel = ""
         after = said.at;
         running = names(said);
         asking = new Set(said.automatons.filter((a) => a.for_anonymous).map((a) => `${a.tenant}/${a.name}`));
+        guested = new Set(said.automatons.filter((a) => a.for_roles?.includes("guest")).map((a) => `${a.tenant}/${a.name}`));
         paged = new Map(said.automatons.map((a) => [`${a.tenant}/${a.name}`, JSON.stringify(a.pages ?? [])]));
         if (news) tidy();
         else if (Date.now() - asked < 1000) await sleep(1000);
@@ -254,7 +285,7 @@ export async function startSteward({ node, token, templates: folder, kernel = ""
       else whole = false;
     }
     for (const app of [...apps, ...away]) if (here.has(app)) whole = (await widgets(forge, app)) && whole;
-    return (await people(forge)) && (await forPublic(forge, here)) && whole;
+    return (await madeFor(forge, here)) && (await people(forge)) && (await sayShares(forge)) && whole;
   }
 
   /** Say which sizes an app's widgets are made for. Whether the forge knows it now. */
@@ -275,16 +306,18 @@ export async function startSteward({ node, token, templates: folder, kernel = ""
     return said.ok;
   }
 
-  /** Say which apps of a forge have something for people who are not signed in. Whether the forge knows it now. */
-  async function forPublic(forge, here) {
-    const { apps, away, for_public: known } = forges.get(forge);
+  /** Say which apps of a forge have something for people who are not signed in, and which for guests. Whether the forge knows it now. */
+  async function madeFor(forge, here) {
+    const { apps, away, for_public, for_guests } = forges.get(forge);
     let whole = true;
     for (const app of [...apps, ...away].filter((app) => here.has(app))) {
-      const asks = asking.has(`${forge}/${app}`);
-      if (asks === known.includes(app)) continue;
-      const said = await call("POST", `${one("Forge", forge)}/App.asks_public`, { app, asks });
-      if (said.ok) log(`${app} of ${forge} has ${asks ? "something" : "nothing"} for people who are not signed in`);
-      else whole = false;
+      for (const [move, found, known, whom] of [["asks_public", asking, for_public, "people who are not signed in"], ["asks_guests", guested, for_guests, "guests"]]) {
+        const asks = found.has(`${forge}/${app}`);
+        if (asks === known.includes(app)) continue;
+        const said = await call("POST", `${one("Forge", forge)}/App.${move}`, { app, asks });
+        if (said.ok) log(`${app} of ${forge} has ${asks ? "something" : "nothing"} for ${whom}`);
+        else whole = false;
+      }
     }
     return whole;
   }
@@ -566,6 +599,10 @@ export async function startSteward({ node, token, templates: folder, kernel = ""
   }
 
   follow("Feedback", show);
+  follow("Share", (rows) => {
+    for (const { id, fields } of rows) shares.set(id, fields);
+    tidy();
+  });
   look();
   catalog();
 

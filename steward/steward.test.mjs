@@ -86,8 +86,9 @@ async function install(id, template, wide = false) {
 }
 
 /** Every automaton on the node, with the version of its source and of each of its pages. */
+// (as the steward, whom every app lets in)
 async function automatons() {
-  const status = await fetch(`${stack.url.node}/status`, { headers: { Authorization: `Bearer ${stack.token({ subject: "test", roles: ["system", "admin"] })}` } });
+  const status = await fetch(`${stack.url.node}/status`, { headers: { Authorization: `Bearer ${stack.token({ subject: "quicksilver-steward", roles: ["system", "admin"] })}` } });
   assert.equal(status.status, 200);
   return Object.fromEntries((await status.json()).automatons.map((a) => [`${a.tenant}/${a.name}`, { version: a.version, surface: a.surface_version, pages: a.pages }]));
 }

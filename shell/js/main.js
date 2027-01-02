@@ -22,6 +22,7 @@ import { picture } from "./qr.js";
 import { Finder, isEnough, marked, recordsOf, since, startsIn } from "./search.js";
 import { secrets } from "./secrets.js";
 import { Session } from "./session.js";
+import { sharing } from "./shares.js";
 import { seal } from "./sealing.js";
 import { apply, BUILT_IN, compile, DEFAULT, message, MODES } from "./theme.js";
 import { canPasskey, inBrowser, waysIn as signingIn } from "./ways.js";
@@ -49,6 +50,11 @@ const state = {
   passkey: null,
   /** What this person reads of every forge there is: for an owner of the server, the others' titles and people too. */
   everyForge: [],
+  /** The apps that are shared with people outside their forge, as far as this person reads them (`shares.js`), once they are asked for. */
+  shares: [],
+  sharesKnown: false,
+  /** What somebody who was let into an app calls themselves, as their own record has it. */
+  name: "",
   /** The server's own record: who owns it and how people sign in, for its owners. */
   install: null,
   /** The keys this person gave agents of their own. */
@@ -188,6 +194,10 @@ function route() {
   const [kind, rest] = hash.split("=");
   if (kind === "claim" && rest) return { screen: "claim", code: rest };
   if (kind === "join" && rest) return { screen: "join", forge: rest.split(".")[0], code: rest.split(".")[1] ?? "" };
+  if (kind === "share" && rest) {
+    const [forge, app = "", code = ""] = rest.split(".");
+    return { screen: "share-in", forge, app, code };
+  }
   if (kind === "allow" && rest) return { screen: "allow", asked: rest };
   if (kind === "app" && /^[\w-]{1622}$/.test(rest ?? "")) return { screen: "app-in", key: rest };
   if (kind === "device" && rest) {
@@ -202,6 +212,7 @@ function route() {
   // their own: `/-/manage/people`, `apps`, `look` and `secrets`. Without one it is the first of them, and
   // `/-/manage/all` is every part on one long screen (`section` is then "").
   if (p === "f" && forge && app === "-" && page === "feedback") return { screen: "feedback", forge };
+  if (p === "f" && forge && app === "-" && page === "share" && part) return { screen: "share", forge, app: part };
   if (p === "f" && forge && app === "-") return page === "manage" ? { screen: "manage", forge, section: Object.hasOwn(MANAGING, part ?? "") ? part : part === "all" ? "" : Object.keys(MANAGING)[0] } : { screen: "settings", forge };
   if (p !== "f" || !forge) return { screen: "home" };
   if (!app) return { screen: "home", forge };
@@ -276,16 +287,16 @@ function newScreen() {
 
 /** For whoever has a link and no address bar to open it in, as in the app or on a phone's home screen. */
 const pasteLink = (label) => linkForm(label, "Open", (link) => {
-  const hash = /#(?:device|join|claim)=[\w.-]+/.exec(link)?.[0];
+  const hash = /#(?:device|join|share|claim)=[\w.-]+/.exec(link)?.[0];
   if (hash) return go(hash);
-  state.notice = "That is not one of Quicksilver's links. It has #device=, #join= or #claim= in it.";
+  state.notice = "That is not one of Quicksilver's links. It has #device=, #join=, #share= or #claim= in it.";
   render();
 });
 
 const plainBar = () => bar(mark(), window.quicksilverApp && switchButton("Forges"), saying.button());
 const single = (title, lead, ...kids) => [plainBar(), card("main", title, lead, state.notice, kids)];
 
-const nameField = () => h("label", null, "Your name", h("input", { name: "name", required: true, maxlength: 40, autocomplete: "name", autofocus: true, value: currentForge({})?.fields.names[me()] ?? "" }));
+const nameField = () => h("label", null, "Your name", h("input", { name: "name", required: true, maxlength: 40, autocomplete: "name", autofocus: true, value: currentForge({})?.fields.names[me()] ?? state.name }));
 
 /** Make a forge. */
 async function found(title, name) {
@@ -361,7 +372,7 @@ const signInFirst = () => {
   sessionStorage.setItem(AFTER, location.hash);
   return waysIn(false);
 };
-const orSignIn = () => state.forges.length === 0 && h("details", { class: "more", "data-fold": "known" }, h("summary", null, "I have a forge here already"), h("div", { class: "ways-in" }, signInFirst()));
+const orSignIn = (words = "I have a forge here already") => state.forges.length === 0 && !state.name && h("details", { class: "more", "data-fold": "known" }, h("summary", null, words), h("div", { class: "ways-in" }, signInFirst()));
 
 function claimScreen(r) {
   const said = ["Set up Quicksilver", "This link makes you the owner of this server. It works once. You can make others owners too, later."];
@@ -537,8 +548,10 @@ let sooner = null;
 
 async function lookAtApps() {
   if (document.hidden || !state.loaded) return;
-  const forge = currentForge(route());
-  const apps = forge?.fields.apps ?? [];
+  const r = route();
+  const shared = shares.at(r);
+  const forge = shared ? { id: r.forge } : currentForge(r);
+  const apps = shared ? [r.app] : forge?.fields.apps ?? [];
   let changed = false;
   await Promise.all(apps.map(async (app) => {
     // Asked with the viewer's token for the app: a private app is there for the people of its forge alone, and one
@@ -557,7 +570,7 @@ async function lookAtApps() {
   looks = coming ? looks + 1 : 0;
   if (coming && looks < 12) sooner = setTimeout(lookAtApps, 600);
   if (changed) render();
-  lookAtThemes(changed);
+  if (!shared) lookAtThemes(changed);
 }
 
 // ---- Who is here
@@ -654,6 +667,65 @@ function tellFrames() {
 /** Models write an app's main page as `index`. It is that, unless the app has a page of that very name. */
 const mainIfIndex = (forge, app, page) => (page === "index" && !shows(forge, app)?.pages.some((p) => p.name === "index") ? undefined : page);
 
+/** How a frame hears of where it is or who is there: `place` says both as they are now. */
+const hearer = (place) => (what) => (say) => {
+  // News is what differs from what the page was told when it opened.
+  const one = { what, place, say, said: saidOf(what, what === "at" ? place.at() : place.who() ?? {}) };
+  hearing.add(one);
+  return () => hearing.delete(one);
+};
+
+/** What takes a page to a place in itself. `here` is whether the address is this page's now. */
+const goesTo = (forge, app, page, place, here) => (where, replace) => {
+  if (!here()) throw { status: 409, code: "no_place", why: "only a page that is open by itself has a place" };
+  if (where === route().at) return;
+  // The page knows where it went, and is not told.
+  for (const one of hearing) if (one.what === "at" && one.place === place) one.said = where;
+  const to = pageAt(forge(), app, page, where);
+  if (replace) history.replaceState(history.state, "", to);
+  // Going to where the person just came from is the step back: the list after a note, the folder after a file.
+  else if (history.state?.from === to) history.back();
+  else go(to);
+};
+
+/** What takes the number of things that an app says wait for this person. */
+const counts = (forge, app) => (count) => {
+  const key = `${forge}/${app}`;
+  if ((state.badges.get(key) ?? 0) === count) return;
+  state.badges.set(key, count);
+  render();
+};
+
+/**
+ * The same as `frameContext` for the page of an app that is shared with somebody who is not in its forge. It is told of
+ * nobody but them, and there is nothing of the forge behind it: no agent, files or other app.
+ */
+function guestContext({ forge, app }, page) {
+  const here = () => { const r = route(); return r.screen === "app" && r.forge === forge && r.app === app && (r.page ?? "") === (page ?? ""); };
+  const place = {
+    at: () => (here() ? route().at : ""),
+    who: () => {
+      const viewer = { id: me(), name: state.name || "You", role: "guest" };
+      return { app, kind: "page", page: page ?? null, at: place.at(), viewer, forge: { id: forge, title: "" }, people: { [viewer.id]: { name: viewer.name, role: viewer.role } }, apps: [] };
+    },
+  };
+  const hear = hearer(place);
+  return {
+    app, guest: true, page,
+    forge: () => ({ id: forge, fields: {} }),
+    hello: async () => place.who(),
+    setAt: goesTo(() => ({ id: forge }), app, page, place, here),
+    badge: counts(forge, app),
+    follow: { at: hear("at"), people: hear("people") },
+    extra: {
+      navigate: (to) => {
+        if (to?.app !== undefined && to.app !== app) throw { status: 404, code: "no_such_app", why: "You are a guest in this app, and go to no other from here." };
+        go(pageAt({ id: forge }, app, mainIfIndex({ id: forge }, app, to?.page ?? undefined), to?.at ? String(to.at) : ""));
+      },
+    },
+  };
+}
+
 function frameContext(forge, app, kind, page) {
   const current = () => forgeOf(forge.id) ?? forge;
   // Only a page that is open by itself is at a place: the one that the address names.
@@ -672,17 +744,13 @@ function frameContext(forge, app, kind, page) {
         // The role is the one the forge's list has, which is where the node reads it at each request.
         viewer: { id: me(), name: names[me()], role: members[me()] },
         forge: { id: now.id, title: now.fields.title },
-        people: Object.fromEntries(Object.keys(members).map((id) => [id, { name: names[id], role: members[id] }])),
+        // Those whom this one app is shared with are told apart by their role.
+        people: { ...shares.guestsIn(now.id, app), ...Object.fromEntries(Object.keys(members).map((id) => [id, { name: names[id], role: members[id] }])) },
         apps: openApps(now),
       };
     },
   };
-  const hear = (what) => (say) => {
-    // News is what differs from what the page was told when it opened.
-    const one = { what, place, say, said: saidOf(what, what === "at" ? place.at() : place.who() ?? {}) };
-    hearing.add(one);
-    return () => hearing.delete(one);
-  };
+  const hear = hearer(place);
   return {
     app,
     forge: current,
@@ -701,23 +769,8 @@ function frameContext(forge, app, kind, page) {
       go(to ? pageAt(now, to, mainIfIndex(now, to, named), where) : at(now));
     },
     // A page says where the person now is in it. That is a step in the browser's history, so Back undoes it.
-    setAt: (where, replace) => {
-      if (!here()) throw { status: 409, code: "no_place", why: "only a page that is open by itself has a place" };
-      if (where === route().at) return;
-      // The page knows where it went, and is not told.
-      for (const one of hearing) if (one.what === "at" && one.place === place) one.said = where;
-      const to = pageAt(current(), app, page, where);
-      if (replace) history.replaceState(history.state, "", to);
-      // Going to where the person just came from is the step back: the list after a note, the folder after a file.
-      else if (history.state?.from === to) history.back();
-      else go(to);
-    },
-    badge: (count) => {
-      const key = `${forge.id}/${app}`;
-      if ((state.badges.get(key) ?? 0) === count) return;
-      state.badges.set(key, count);
-      render();
-    },
+    setAt: goesTo(current, app, page, place, here),
+    badge: counts(forge.id, app),
     follow: { at: hear("at"), people: hear("people"), ...(kind === "chat" ? { "agent.begin": (say) => {
       const one = Object.assign((text) => say(text), { forge: forge.id });
       beginning.add(one);
@@ -1112,6 +1165,7 @@ function meMenu(forge, inApp = false) {
         h("div", { class: "row" }, h("label", { class: "grow" }, "Your name here", h("input", { name: "name", required: true, maxlength: 40, value: name })), h("button", null, "Save"))),
       myLook(forge),
       otherDevice(),
+      shares.mine().map((one) => h("a", { class: "button", href: shares.link(one) }, `${shares.titled(one)}, shared by ${one.by}`)),
       h("button", { type: "button", class: "plain", onclick: (e) => attempt(() => {
         notTheOnlyAdmin(forge, "leave");
         if (!confirm(`Leave ${forge.fields.title}? You will need an invite to come back.`)) return null;
@@ -1130,7 +1184,7 @@ async function showDevice() {
 async function newDeviceLink() {
   const [id, code] = [sys.newId(), sys.newId()];
   await sys.move("DeviceLink", id, "offer", { code });
-  return deviceLink(id, code, state.forges.map((forge) => forge.fields.names[me()]).find(Boolean) ?? "");
+  return deviceLink(id, code, state.forges.map((forge) => forge.fields.names[me()]).find(Boolean) ?? state.name);
 }
 /** Show one, in the menu and in Settings. */
 async function offerDevice() { state.shown.device = await newDeviceLink(); }
@@ -1386,6 +1440,7 @@ function homeScreen(forge) {
         h("div", { class: "section-head" }, h("h2", null, "Apps"), moreApps(forge)),
         apps.length > 0 ? h("div", { class: "grid apps" }, apps)
           : h("p", { class: "empty" }, "No apps yet.", !isAdmin(forge) && !mayBuild(forge) && " An admin of this forge can add one.")),
+      shares.mine().length > 0 && shares.withMe(),
     ];
   }
   return [
@@ -1412,6 +1467,9 @@ const ui = { h, copyButton, form, attempt, state, me, isAdmin, titled, shows, re
 const ways = signingIn({ ...ui, session, getSys: () => sys, toBrowser,
   // One that was taken away is nobody's, so no change to it is told to whoever had it.
   readAgain: () => host.refresh("") });
+const shares = sharing({ ...ui, getSys: () => sys, go, route, forgeOf, currentForge, linkField, copyButton, picture, dayOf, worded, single, mark, barOf, chatSlot, toast, nameField, orSignIn, ways, keepIn, otherDevice, signOutWords, session, host, AFTER, mayBuild, mayFound: () => state.mayFound || state.maySignUp,
+  // An app's agent writes its rules. The chat bar takes the start of a message on every screen of the forge.
+  ask: beginMessage, frames: syncFrames, mount: (el, one, page) => mountFrame(el, host, guestContext(one, page), { page, title: shares.titled(one) }) });
 const owning = owners({ ...ui, getSys: () => sys, linkTo: deviceLink, linkField, picture });
 
 /**
@@ -1565,6 +1623,7 @@ function appsOf(forge) {
         h("div", { class: "row" },
           h("span", { class: "grow" }, titled(forge, app)),
           used[app] > 0 && h("span", { class: "quiet num", "data-used": used[app] }, `${count(used[app])} tokens`),
+          shares.button(forge, app),
           h("button", { class: "plain", "aria-label": `Put away ${titled(forge, app)}`, onclick: (e) => attempt(() => sys.move("Forge", forge.id, "put_away", { app }), e.target) }, "Put away")),
         trusted.includes(app) && h("label", { class: "check" },
           h("input", { type: "checkbox", checked: wide.includes(app), "aria-label": `Let the agent of ${titled(forge, app)} act in every app of this forge`, onchange: (e) => attempt(() => sys.move("Forge", forge.id, "trust", { app, wide: e.target.checked })) }),
@@ -1771,7 +1830,7 @@ function appScreen(forge, r) {
   return [
     h("header", { class: "bar" }, homeButton(forge), appSwitch(forge, r.app),
       h("nav", { class: "tabs grow" }, tabs.length > 1 && tabs.map((t) => h("a", { href: at(forge, `/${r.app}${t.name ? `/${t.name}` : ""}`), "aria-current": (t.name ?? undefined) === r.page ? "page" : null }, t.title))),
-      launcherButton(), inboxButton(forge), saying.button(), meMenu(forge, true)),
+      !gone && shares.button(forge, r.app), launcherButton(), inboxButton(forge), saying.button(), meMenu(forge, true)),
     inboxSlot(forge),
     stage,
     chatSlot(forge),
@@ -2114,7 +2173,7 @@ function whereNow({ from, near } = {}) {
   const r = route();
   const forge = state.loaded ? currentForge(r) : null;
   const shown = forge && !(r.screen === "join" && !forgeOf(r.forge));
-  const screen = !shown ? (r.screen === "claim" || r.screen === "join" ? r.screen : "nowhere") : r.screen === "manage" ? `manage/${r.section || "all"}` : r.screen;
+  const screen = !shown ? (r.screen === "claim" || r.screen === "join" ? r.screen : "nowhere") : r.screen === "manage" ? `manage/${r.section || "all"}` : r.screen === "share" ? `share/${r.app}` : r.screen;
   const it = !shown ? null : from ?? (r.screen === "app" ? { app: r.app, page: r.page, here: () => true } : near) ?? null;
   const known = it && shows(forge, it.app);
   const page = it?.page ? known?.pages.find((p) => p.name === it.page) : null;
@@ -2230,6 +2289,7 @@ let astray = null;
  * made is given a moment to arrive.
  */
 function strayed(r) {
+  if (r.forge && !forgeOf(r.forge)) shares.follow();
   if (!r.forge || forgeOf(r.forge) || state.forges.length === 0) return clearTimeout(astray), void (astray = null);
   astray ??= setTimeout(() => {
     astray = null;
@@ -2253,25 +2313,41 @@ function drawScreen() {
   if (r.screen === "join" && state.loaded && (state.arriving || !forgeOf(r.forge))) return entitle("You are invited"), wear(lookOf(null)), show(null, joinScreen(r));
   if (!state.loaded) return;
   if (r.screen === "join") return go(`#/f/${r.forge}`);
+  // Whoever is in the forge needs no link to an app of it, and whoever used theirs has the app.
+  if (r.screen === "share-in") {
+    shares.follow();
+    if (!state.sharesKnown) return;
+    if (!state.arriving && (forgeOf(r.forge) || shares.at({ ...r, screen: "app" }))) return history.replaceState(history.state, "", pageAt({ id: r.forge }, r.app)), render();
+    return entitle("Shared with you"), wear(lookOf(null)), show(null, shares.arrival(r));
+  }
   const forge = currentForge(r);
+  const shared = shares.at(r);
   // The app lists the forges of every server, and hears of this one's here. An older app does not ask.
   window.quicksilverApp?.forges?.(state.forges.map((f) => ({ id: f.id, title: f.fields.title })), forge?.id);
   if (r.screen === "app-in") return entitle("The app"), wear(lookOf(null)), show(null, appInScreen(r));
   if (r.screen === "allow") return entitle("Let it in?"), wear(lookOf(null)), show(null, allowScreen(r));
   if (r.screen === "new") return entitle("Add a forge"), wear(lookOf(null)), show(null, newScreen());
-  if (!forge) return entitle(), wear(lookOf(null)), show(null, nowhereScreen());
+  if (shared) return clearTimeout(astray), void (astray = null), attend(null), entitle(shares.titled(shared)), wear(lookOf(null)), show(`shared:${shared.forge}`, shares.appScreen(shared, r, shows({ id: shared.forge }, shared.app))), tellFrames();
+  if (!forge) {
+    // Somebody in no forge may have an app that is shared with them, which is known in a moment.
+    shares.follow();
+    if (!state.sharesKnown) return;
+    if (shares.mine().length > 0) return entitle(), wear(lookOf(null)), show(null, state.passkey ? forPasskeyScreen() : shares.home());
+    return entitle(), wear(lookOf(null)), show(null, shares.wasOut() ?? nowhereScreen());
+  }
   if (state.passkey) return entitle("Add a passkey"), wear(lookOf(null)), show(null, forPasskeyScreen());
   strayed(r);
   localStorage.setItem("quicksilver.forge", forge.id);
   noteForge(forge);
   showLook(forge);
   attend(forge.id);
-  lookingAt = { app: r.screen === "app" ? r.app : null, page: r.page ?? null, screen: r.screen === "app" ? "" : r.screen === "manage" && !isAdmin(forge) ? "home" : r.screen, section: (r.screen === "manage" && isAdmin(forge) && r.section) || "" };
+  lookingAt = { app: r.screen === "app" ? r.app : null, page: r.page ?? null, screen: r.screen === "app" ? "" : ["manage", "share"].includes(r.screen) && !isAdmin(forge) ? "home" : r.screen, section: (r.screen === "manage" && isAdmin(forge) && r.section) || "" };
   // Managing is an admin's. Anyone else who comes by its address is at home, and the address says so.
-  if (r.screen === "manage" && !isAdmin(forge)) history.replaceState(history.state, "", at(forge));
+  if (["manage", "share"].includes(r.screen) && !isAdmin(forge)) history.replaceState(history.state, "", at(forge));
   if (r.screen === "app") entitle(`${waitsIn(forge)} ${titled(forge, r.app)}`.trim(), forge.fields.title), show(`app:${forge.id}`, appScreen(forge, r));
   else if (r.screen === "settings") entitle("Settings", forge.fields.title), show(`settings:${forge.id}`, settingsScreen(forge));
   else if (r.screen === "feedback") entitle("Feedback", forge.fields.title), show(`feedback:${forge.id}`, [barOf(forge, "Feedback"), saying.screenOf(forge), chatSlot(forge), toast()]);
+  else if (r.screen === "share" && isAdmin(forge)) entitle("Share", forge.fields.title), show(`share:${forge.id}`, shares.screen(forge, r.app));
   else if (r.screen === "manage" && isAdmin(forge)) entitle("Manage", forge.fields.title), show(`manage:${forge.id}`, manageScreen(forge, r));
   else entitle(`${waitsIn(forge)} ${forge.fields.title}`.trim()), show(`home:${forge.id}`, homeScreen(forge));
   tellFrames();
@@ -2445,7 +2521,7 @@ async function boot() {
     // What is followed from here on waits until the first screen is drawn with its apps, and what was asked for ahead of time
     // is good for that screen alone.
     const isHome = route().screen === "home" && currentForge(route());
-    Promise.allSettled([lookAtApps(), isHome && homeDrawn.promise]).then(() => { setTimeout(host.settle, 100); early.gets.clear(); early.tokens.clear(); saying.follow(); followOwners(); });
+    Promise.allSettled([lookAtApps(), isHome && homeDrawn.promise]).then(() => { setTimeout(host.settle, 100); early.gets.clear(); early.tokens.clear(); saying.follow(); followOwners(); shares.follow(); });
     lookAtRequests();
     lookAtManage();
     andThen();

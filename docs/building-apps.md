@@ -163,7 +163,8 @@ can be named. The steward gives an app the forge's people as an `admin`, so the 
 are all it takes.
 
 An app that people who are not signed in may open too says so with `permit anonymous` lines of its own:
-[public-apps.md](public-apps.md).
+[public-apps.md](public-apps.md). One that an admin can share with named people outside the forge has the role `guest` and
+lines for it: [sharing.md](sharing.md#making-an-app-that-can-be-shared).
 
 ### What the node refuses, and what it only says
 

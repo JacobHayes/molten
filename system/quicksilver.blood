@@ -10,7 +10,7 @@
 @temper.role(name: "owner", held_by: "Install/main.owners")
 @temper.statement("permit role(system) on automaton propose")
 @temper.statement("permit role(system) on automaton deploy")
-@temper.statement("permit role(system) on Install moves [prepare, claim_for, add_owner, set_sign_in, set_places]")
+@temper.statement("permit role(system) on Install moves [prepare, run_by, claim_for, add_owner, set_sign_in, set_places]")
 @temper.statement("permit role(system) on Install read *")
 @temper.statement("permit person on Install moves [claim]")
 @temper.statement("permit person on Install moves [sign_up] when may_sign_up")
@@ -23,11 +23,13 @@
 @temper.statement("permit role(owner) on Forge moves [found]")
 @temper.statement("permit person on Forge moves [join]")
 @temper.statement("permit person on Forge moves [rename, leave, look, size_widget] when is_member")
-@temper.statement("permit person on Forge moves [invite, revoke, set_role, remove, put_away, bring_back, set_theme, keep_theme, drop_theme, retitle, entitle, set_public, open_app, close_app] when is_admin")
+@temper.statement("permit person on Forge moves [invite, revoke, set_role, remove, put_away, bring_back, set_theme, keep_theme, drop_theme, retitle, entitle, set_public, open_app, close_app, share_app] when is_admin")
+// Who outside the forge gets into an app is an admin's own to say.
+@temper.statement("forbid agent on Forge moves [share_app]")
 @temper.statement("permit role(runner) on Forge moves [refer, tally, entitle]")
 @temper.statement("permit person on Forge moves [answer] when is_member")
 @temper.statement("permit role(runner) on Forge read [title, members, names, apps, wide, connection, prefers, titles]")
-@temper.statement("permit person on Forge read [status, title, members, names, apps, away, trouble, titles, requests, wide, connection, prefers, slots, wanted, used, theme, themes, looks, widgets, sizes, put_to, public_rule, public_apps, for_public] when is_member")
+@temper.statement("permit person on Forge read [status, title, members, names, apps, away, trouble, titles, requests, wide, connection, prefers, slots, wanted, used, theme, themes, looks, widgets, sizes, put_to, public_rule, public_apps, for_public, for_guests] when is_member")
 @temper.statement("permit person on Forge read [invites] when is_admin")
 @temper.statement("permit person on Forge read [status] when was_member")
 // Whom an owner can let back in, or make an owner too: who there is on this server, and where. Nothing else of a forge.
@@ -35,9 +37,28 @@
 @temper.statement("permit role(system) on Forge read [members, names]")
 @temper.statement("permit person on Forge moves [trust, use_connection, fill, install] when is_admin")
 @temper.statement("permit person on Forge moves [prefer] when is_member")
-@temper.statement("permit role(steward) on Install read [owners]")
-@temper.statement("permit role(steward) on Forge moves [arrived, gone, installed, renewed, asks_public, widgets_of]")
-@temper.statement("permit role(steward) on Forge read [members, apps, away, made, wanted, slots, for_public, widgets]")
+@temper.statement("permit role(steward) on Install read [owners, programs]")
+@temper.statement("permit role(steward) on Forge moves [arrived, gone, installed, renewed, asks_public, asks_guests, widgets_of]")
+@temper.statement("permit role(steward) on Forge read [members, apps, away, made, wanted, slots, for_public, for_guests, titles, widgets]")
+// An app of a forge that people outside the forge are let into (docs/sharing.md). Each part is read by its own people:
+// a guest knows what was shared with them and by whom, and nothing of who else there is.
+@temper.statement("permit itself on Share moves [open]")
+@temper.statement("permit person on Share moves [offer, take_back, let_in, remove] when holds(temper.id(Forge, self.forge), is_admin)")
+@temper.statement("permit person on Share moves [accept]")
+@temper.statement("forbid person on Share moves [accept] when holds(temper.id(Forge, self.forge), is_member)")
+@temper.statement("permit person on Share moves [rename, leave] when is_guest")
+@temper.statement("permit person on Share read [status] when was_guest")
+@temper.statement("permit person on Share read [status, forge, app, title, by, ready] when is_guest")
+@temper.statement("permit person on Share read [status, forge, app, title, by, ready, people, names] when holds(temper.id(Forge, self.forge), is_member)")
+@temper.statement("permit person on Share read [links] when holds(temper.id(Forge, self.forge), is_admin)")
+// Whom an owner can let back in, as they can whoever is in a forge.
+@temper.statement("permit role(owner) on Share read [people, names]")
+@temper.statement("forbid agent on Share moves [offer, take_back, let_in, remove, accept, rename, leave]")
+@temper.statement("forbid agent on Share read *")
+@temper.statement("permit role(steward) on Share moves [told]")
+@temper.statement("permit role(steward) on Share read [forge, app, title, ready, people]")
+// The gateway asks it who gets a token for the app, and for no other.
+@temper.statement("permit role(system) on Share read [people]")
 @temper.statement("permit person on AgentKey moves [make, make_wide]")
 @temper.statement("permit person on AgentKey moves [revoke] when is_owner")
 @temper.statement("permit person on AgentKey read * when is_owner")
@@ -75,6 +96,9 @@
 @temper.statement("permit itself on WayIn moves [vouch]")
 @temper.statement("permit person on WayIn read [status, who, provider, subject, title, host, added] when is_owner")
 @temper.statement("permit person on Person moves [sign_out_everywhere] when is_self")
+@temper.statement("permit person on Person moves [call_me] when is_self")
+@temper.statement("permit person on Person read [name] when is_self")
+@temper.statement("forbid agent on Person moves [call_me]")
 @temper.statement("permit role(owner) on Person moves [sign_out_everywhere]")
 @temper.statement("forbid agent on Person moves [sign_out_everywhere]")
 @temper.statement("permit role(system) on Person read *")
@@ -156,6 +180,10 @@ pub struct Install {
     // Who did.
     @temper.initial([])
     pub founders: Set<User>,
+    // Quicksilver's own programs, by the names in their tokens, as it says at each start. An app is given this list with its people, since one
+    // that was given lists of members is shut to everybody who is on none of them.
+    @temper.initial([])
+    pub programs: Set<User>,
 }
 
 @derive(temper.Transitions)
@@ -165,7 +193,12 @@ impl Install {
         if len(setup_code) < 16 {
             fail "A setup code has 16 characters or more."
         }
-        Install { status: InstallStatus.Unclaimed, setup_code: setup_code, owners: Set(), passkeys: true, proxies: Set(), direct: false, public_apps: false, places: 0, founders: Set() }
+        Install { status: InstallStatus.Unclaimed, setup_code: setup_code, owners: Set(), passkeys: true, proxies: Set(), direct: false, public_apps: false, places: 0, founders: Set(), programs: Set() }
+    }
+
+    @temper.action
+    pub fn run_by(mut self, programs: Set<User>) {
+        self.programs = programs
     }
 
     @temper.action
@@ -393,6 +426,10 @@ pub struct Forge {
     // that is not waits for an admin.
     @temper.initial([])
     pub for_public: Set<String>,
+    // The apps whose rules know the role `guest`, as the steward finds them. Only these are shared with people who are
+    // not in the forge (`Share`).
+    @temper.initial([])
+    pub for_guests: Set<String>,
     // The sizes that each app's widgets say they are made for, by app and then page, as the steward reads them in the
     // pages. The first is the one it has until somebody picks another. The shell lays its grid out from this before any
     // widget is there.
@@ -495,6 +532,7 @@ impl Forge {
             public_rule: PublicRule.off,
             public_apps: Set(),
             for_public: Set(),
+            for_guests: Set(),
             widgets: Map(),
             sizes: Map(),
             put_to: Map(),
@@ -530,6 +568,28 @@ impl Forge {
         if asks && !before && self.public_rule == PublicRule.open && self.apps.contains(app) {
             self.public_apps = self.public_apps.add(app)
         }
+    }
+
+    // The steward says whether an app's rules let `guest` do something.
+    @temper.action
+    pub fn asks_guests(mut self, app: String, asks: bool) {
+        if !self.apps.contains(app) && !self.away.contains(app) {
+            fail "This app is not in the forge."
+        }
+        self.for_guests = if asks { self.for_guests.add(app) } else { self.for_guests.exclude(Set(app)) }
+    }
+
+    // An admin lets people who are not in the forge into one app of it. The app's `Share` is there from then on, and is
+    // where they say who. Asked again, it says who shares it now.
+    @temper.action
+    pub fn share_app(mut self, app: String, ctx: temper.Context) {
+        if !self.apps.contains(app) {
+            fail "This app is not in the forge."
+        }
+        if !self.for_guests.contains(app) {
+            fail "This app has no rules for guests yet. Its agent can add them."
+        }
+        temper.send(Share, temper.id(Share, format("{}.{}", [as_text(ctx.own_id()), app])), "open", { forge: as_text(ctx.own_id()), app: app, title: self.titles.get(app) ?? "", by: self.names.get(ctx.user()) ?? "" })
     }
 
     // The steward says which sizes an app's widgets are made for. It may before the app is in the forge, so that the
@@ -730,6 +790,7 @@ impl Forge {
         self.made = self.made.remove(app)
         self.public_apps = self.public_apps.exclude(Set(app))
         self.for_public = self.for_public.exclude(Set(app))
+        self.for_guests = self.for_guests.exclude(Set(app))
         self.widgets = self.widgets.remove(app)
     }
 
@@ -1253,13 +1314,16 @@ impl WayIn {
 pub enum PersonStatus { Known }
 
 // Which of a person's sessions count: those made since they last signed out everywhere. The id is the person's own, and
-// nobody has a record before the first time. A session and what is made from it say the epoch they are of, and the gateway
+// nobody has a record before the first time, or before an app is shared with them. A session and what is made from it say the epoch they are of, and the gateway
 // takes none of an older one (its `--session-epoch`). The keys of a person's agents are other grants, which `AgentKey` ends.
 @derive(temper.Entity)
 pub struct Person {
     pub status: PersonStatus,
     @temper.initial(0)
     pub epoch: i64,
+    // What they call themselves, for somebody who is in no forge that says it. Nobody else reads it.
+    @temper.initial("")
+    pub name: String,
 }
 
 @derive(temper.Transitions)
@@ -1275,6 +1339,190 @@ impl Person {
     @temper.action(opening: ["Known"])
     pub fn sign_out_everywhere(mut self) {
         self.epoch = self.epoch + 1
+    }
+
+    @temper.action(opening: ["Known"])
+    pub fn call_me(mut self, name: String) {
+        if name == "" || len(name) > 40 {
+            fail "A name has 1 to 40 characters."
+        }
+        self.name = name
+    }
+}
+
+pub enum ShareStatus { Open }
+
+// What somebody is in an app that was shared with them: the one role there is for them, in every app.
+pub enum GuestRole { guest }
+
+// A link that lets one person in, once, with whom it was made for in the words of whoever made it.
+pub struct ShareLink {
+    pub whom: String,
+    pub expires: Time,
+}
+
+// One app of a forge that people who are not in the forge are let into: `<forge>.<app>` is its id. The app is given
+// `people` as it is given the forge's members, so they are its `guest`s and its rules say what they see there. The
+// gateway reads the same list, and gives each of them a token for this app alone (docs/sharing.md).
+@derive(temper.Entity)
+@temper.initial_status(Open)
+pub struct Share {
+    pub status: ShareStatus,
+    @temper.initial("")
+    pub forge: String,
+    @temper.initial("")
+    pub app: String,
+    // What the forge calls the app, and the name there of the admin who shared it: what a guest is told of the forge.
+    @temper.initial("")
+    pub title: String,
+    @temper.initial("")
+    pub by: String,
+    // Whether its guests get in now. Not before the app has the list, nor while the app is put away or its rules know
+    // no guests.
+    @temper.initial(false)
+    pub ready: bool,
+    @temper.initial(Map())
+    pub people: Map<User, GuestRole>,
+    @temper.initial(Map())
+    pub names: Map<User, String>,
+    @temper.initial(Map())
+    pub links: Map<String, ShareLink>,
+    // Who left or was taken off, for the reason that `Forge.left` has: their screen learns from it that they are out.
+    @temper.initial(Set())
+    pub left: Set<User>,
+}
+
+@derive(temper.Transitions)
+impl Share {
+    @temper.predicate
+    pub fn is_guest(self, ctx: temper.Context) -> bool {
+        match ctx.acting_for() {
+            Some(u) => self.people.has(u),
+            None => false,
+        }
+    }
+
+    @temper.predicate
+    pub fn was_guest(self, ctx: temper.Context) -> bool {
+        match ctx.acting_for() {
+            Some(u) => self.left.contains(u),
+            None => false,
+        }
+    }
+
+    pub fn with_one_more(left: Set<User>, who: User) -> Set<User> {
+        if left.size() >= 256 { Set(who) } else { left.add(who) }
+    }
+
+    pub fn good_name(name: String) -> bool {
+        name != "" && len(name) <= 40
+    }
+
+    @temper.action(opening: ["Open"])
+    pub fn open(mut self, forge: String, app: String, title: String, by: String) {
+        self.forge = forge
+        self.app = app
+        self.title = title
+        self.by = by
+    }
+
+    // The steward says what the app is called now, and whether its guests get in.
+    @temper.action
+    pub fn told(mut self, title: String, ready: bool) {
+        self.title = title
+        self.ready = ready
+    }
+
+    @temper.action
+    pub fn offer(mut self, code: String, whom: String, ctx: temper.Context) {
+        if len(code) < 16 || len(code) > 64 || self.links.has(code) {
+            fail "A link's code has 16 to 64 characters, and is good for one link."
+        }
+        if len(whom) > 40 {
+            fail "Say whom it is for in 40 characters or fewer."
+        }
+        // One that has run out makes room.
+        let open = self.links.keys().fold(self.links, { left, c => if ctx.now() < self.links.get(c).unwrap().expires { left } else { left.remove(c) } })
+        if open.size() >= 32 {
+            fail "An app has 32 open links at most."
+        }
+        self.links = open.put(code, ShareLink { whom: whom, expires: ctx.now() + minutes(10080) })
+    }
+
+    @temper.action
+    pub fn take_back(mut self, code: String) {
+        if !self.links.has(code) {
+            fail "There is no such link."
+        }
+        self.links = self.links.remove(code)
+    }
+
+    // Whoever has a link uses it up, and is in the app from then on.
+    @temper.action
+    pub fn accept(mut self, code: String, name: String, ctx: temper.Context) {
+        if !self.good_name(name) {
+            fail "A name has 1 to 40 characters."
+        }
+        if self.people.has(ctx.user()) {
+            fail "This app is shared with you already."
+        }
+        if !self.links.has(code) || ctx.now() >= self.links.get(code).unwrap().expires {
+            fail "This link is not open."
+        }
+        if self.people.size() >= 200 {
+            fail "An app is shared with 200 people at most."
+        }
+        self.links = self.links.remove(code)
+        self.people = self.people.put(ctx.user(), GuestRole.guest)
+        self.names = self.names.put(ctx.user(), name)
+        self.left = self.left.exclude(Set(ctx.user()))
+    }
+
+    // Somebody whom the forge knows from another app that it shares needs no link for this one.
+    @temper.action
+    pub fn let_in(mut self, who: User, name: String) {
+        if !self.good_name(name) || self.people.has(who) || self.people.size() >= 200 {
+            fail "An app is shared with 200 people at most, each with a name, and with nobody twice."
+        }
+        self.people = self.people.put(who, GuestRole.guest)
+        self.names = self.names.put(who, name)
+        self.left = self.left.exclude(Set(who))
+    }
+
+    @temper.action
+    pub fn remove(mut self, who: User) {
+        if !self.people.has(who) {
+            fail "This app is not shared with them."
+        }
+        self.people = self.people.remove(who)
+        self.names = self.names.remove(who)
+        self.left = self.with_one_more(self.left, who)
+    }
+
+    @temper.action
+    pub fn rename(mut self, name: String, ctx: temper.Context) {
+        if !self.good_name(name) {
+            fail "A name has 1 to 40 characters."
+        }
+        if !self.people.has(ctx.user()) {
+            fail "This app is not shared with you."
+        }
+        self.names = self.names.put(ctx.user(), name)
+    }
+
+    @temper.action
+    pub fn leave(mut self, ctx: temper.Context) {
+        if !self.people.has(ctx.user()) {
+            fail "This app is not shared with you."
+        }
+        self.people = self.people.remove(ctx.user())
+        self.names = self.names.remove(ctx.user())
+        self.left = self.with_one_more(self.left, ctx.user())
+    }
+
+    @temper.invariant("Everyone whom an app is shared with has a name there, and nobody else does.")
+    pub fn guests_are_named(self) -> bool {
+        self.people.keys().all({ u => self.names.has(u) }) && self.names.keys().all({ u => self.people.has(u) })
     }
 }
 

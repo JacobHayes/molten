@@ -117,12 +117,12 @@ export function waysIn({ h, form, attempt, state, me, render, session, getSys, r
 
   /** Start over as whoever this browser is now. What the app asked of it, and a link that is for who they are, are still to be done then. */
   const again = () => {
-    if (!/^#(app|claim|join|allow)=/.test(location.hash)) history.replaceState(null, "", location.pathname);
+    if (!/^#(app|claim|join|share|allow)=/.test(location.hash)) history.replaceState(null, "", location.pathname);
     location.reload();
   };
 
-  /** What this person is called in a forge of theirs. */
-  const nameHere = () => state.forges.map((forge) => forge.fields.names[me()]).find(Boolean) ?? null;
+  /** What this person is called in a forge of theirs, or calls themselves who is in none. */
+  const nameHere = () => state.forges.map((forge) => forge.fields.names[me()]).find(Boolean) ?? (state.name || null);
 
   /** `Signed in as Ada through Tailscale (ada@example.com).` */
   function signedInAs() {

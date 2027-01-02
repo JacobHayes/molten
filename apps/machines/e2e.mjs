@@ -85,8 +85,8 @@ try {
     await ada.locator(".person", { hasText: "Ada" }).waitFor();
     forge = new URL(ada.url()).hash.split("/")[2];
     name = "machines";
-    /** What the node has at a path of this app, as `reader` reads it: some admin of the forge, who sees machines and no jobs, and Ada once she is known. */
-    reader = "check";
+    /** What the node has at a path of this app, as `reader` reads it: whoever builds in the forge, who sees machines and no jobs, and Ada once she is known. */
+    reader = "builder";
 
     await open(ada, "manage", "apps");
     await ada.locator('[data-template="machines"]').getByRole("button", { name: "Install Machines" }).click();

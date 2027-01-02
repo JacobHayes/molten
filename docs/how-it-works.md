@@ -69,6 +69,9 @@ Others join by an invite link. A second device joins by a one-time link, a passk
 or its person's Tailscale login ([docs/signing-in.md](signing-in.md)). An
 admin changes what the forge is called (`Forge.retitle`).
 
+An admin can let somebody outside the forge into one app, as its `guest`: they get a token for that app and for nothing else
+of the forge ([docs/sharing.md](sharing.md)).
+
 Somebody who is not signed in opens an app only if its own rules have something for them, the forge has it open and the
 server allows public apps, which it does not until an owner says so ([docs/public-apps.md](public-apps.md)).
 

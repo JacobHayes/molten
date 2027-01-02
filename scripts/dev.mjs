@@ -63,6 +63,10 @@ export { SYSTEM };
 const RUNNER = "quicksilver-runner";
 const STEWARD = "quicksilver-steward";
 const COURIER = "quicksilver-courier";
+// Whoever builds in a forge with a token that `quicksilver token` made.
+const BUILDER = "builder";
+/** Whom every app lets in besides its people, with what their tokens say they are. */
+const PROGRAMS = [BUILDER, COURIER, RUNNER, STEWARD];
 const DOOR = "quicksilver-door";
 
 /** A secret kept in a file that only its owner reads, made the first time it is asked for. */
@@ -191,6 +195,8 @@ export async function startStack({
       "--guest-ttl-secs", String(30 * 24 * 60 * 60),
       // Who is in a tenant: a forge is one, and its record has the tenant's name for its id.
       "--roles-from", "quicksilver/Forge=members",
+      // Who is in none, and is let into one app of it: the app's `Share` says so.
+      "--app-roles-from", "quicksilver/Share=people",
       "--agent-key", "quicksilver/AgentKey=who,forge",
       // A key for a whole forge: good once an admin approved it, for every app of the forge and for building more.
       "--agent-key-wide", "wide,approved_by",
@@ -256,7 +262,7 @@ export async function startStack({
     const system = token({ subject: "quicksilver-setup", roles: ["system"], ttl: 120 });
     await deploySystem(url.node, system, SYSTEM, readFileSync(join(root, "system/quicksilver.blood"), "utf8"));
     await deploySystem(url.node, system, WEBHOOKS, ...webhooks());
-    const code = await setupCode(url.node, system);
+    const code = await installed(url.node, system);
     const ownerLink = code ? `${process.env.QUICKSILVER_URL ?? url.gateway}/apps/quicksilver/ui/#claim=${code}` : null;
     // Nothing that runs beside the node holds the key. Each has tokens that last ten minutes and are written anew
     // every three: the steward one for its role, the courier one for its role, the runner one for its role and one
@@ -312,7 +318,7 @@ export async function startStack({
         QUICKSILVER_GATEWAY: url.gateway, QUICKSILVER_RUNNER_TOKENS: runner.dir, ...(tender.every ? { QUICKSILVER_TENDER_EVERY: String(tender.every) } : {}),
       });
     }
-    return { url, ownerLink, token, processes, logs: join(dataDir, "logs"), logFrom, kernel: commit, limits: harness === "none" ? undefined : limits, offering, stop: () => stop(), builderToken: (forge) => token({ subject: "builder", tenant: forge, agent: "builder", agentKind: "builder", roles: ["admin"], ttl: 3600 }) };
+    return { url, ownerLink, token, processes, logs: join(dataDir, "logs"), logFrom, kernel: commit, limits: harness === "none" ? undefined : limits, offering, stop: () => stop(), builderToken: (forge) => token({ subject: BUILDER, tenant: forge, agent: "builder", agentKind: "builder", roles: ["admin"], ttl: 3600 }) };
   } catch (error) {
     await stop();
     throw error;
@@ -345,14 +351,17 @@ async function deploySystem(node, system, name, source, modules) {
   if (answer.status !== 200) throw new Error(`the node refused ${name}: ${JSON.stringify(answer.body)}`);
 }
 
-/** The setup code of an install that nobody owns yet, made now if there is none. Null once it has an owner. */
-async function setupCode(node, system) {
+/** Make the install what this start needs it to be. Its setup code while nobody owns it, and null once somebody does. */
+async function installed(node, system) {
+  const move = async (name, input) => {
+    const made = await call(node, system, "POST", `${OWN_AT_NODE}/Install('main')/App.${name}`, input);
+    if (made.status !== 200) throw new Error(`the node did not ${name} the install: ${JSON.stringify(made.body)}`);
+  };
   const install = await call(node, system, "GET", `${OWN_AT_NODE}/Install('main')`);
-  if (install.status === 200) return install.body.fields.status === "Unclaimed" ? install.body.fields.setup_code : null;
-  const code = randomBytes(16).toString("hex");
-  const made = await call(node, system, "POST", `${OWN_AT_NODE}/Install('main')/App.prepare`, { setup_code: code });
-  if (made.status !== 200) throw new Error(`the node did not prepare the install: ${JSON.stringify(made.body)}`);
-  return code;
+  const fields = install.status === 200 ? install.body.fields : { status: "Unclaimed", setup_code: randomBytes(16).toString("hex"), programs: [] };
+  if (install.status !== 200) await move("prepare", { setup_code: fields.setup_code });
+  if (String([...fields.programs].sort()) !== String(PROGRAMS)) await move("run_by", { programs: PROGRAMS });
+  return fields.status === "Unclaimed" ? fields.setup_code : null;
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

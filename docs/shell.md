@@ -50,6 +50,10 @@ So the shell keeps only what a page could not be trusted with, and what has to b
   or Tailscale where the server has them on, a device link, an invite, a link from an owner of the server, `quicksilver owner-link` on the machine) and takes a link
   that is pasted. See [signing-in.md](signing-in.md). The screen carries which
   it is as `data-nowhere` (`left`, `removed` or `new`).
+- **Sharing an app** (`#/f/<forge>/-/share/<app>`, for admins) with people outside the forge, the link that lets one of them
+  in (`#share=<forge>.<app>.<code>`), and "Shared with you", which is the home of somebody in no forge
+  ([`js/shares.js`](../shell/js/shares.js), [sharing.md](sharing.md)). A shared app is at the address it has in its forge, and its page
+  gets the same host as a public one: the app's own records and nothing more.
 - **What waits for a yes.** Saying yes makes a move as you, so no page may draw the question or press the button.
 - **Settings** (`#/f/<forge>/-/settings`, for everyone): your provider connections, how you sign in, which connection pays for your next
   run here, lending one to the forge, and keys for agents of your own from outside: for the apps that are here, or

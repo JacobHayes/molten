@@ -16,9 +16,16 @@ import { SYSTEM, SYSTEM_TENANT, shareOf } from "../system/address.mjs";
 import { kernel, short, Trouble } from "./install.mjs";
 
 /** What `look` finds in a database of the records, which the node may be writing to. */
-function reading(file, look) {
+export function reading(file, look) {
   const db = new DatabaseSync(file, { readOnly: true, timeout: 5000 });
   try { return look((sql, ...values) => db.prepare(sql).all(...values)); } finally { db.close(); }
+}
+
+/** The database of Quicksilver's own records in an install. */
+export function ownRecords(install) {
+  const own = join(install.data, "sql", SYSTEM_TENANT, `${SYSTEM}.db`);
+  if (!existsSync(own)) throw new Trouble(`there are no records in ${short(install.data)}. Name the data folder with --data`);
+  return own;
 }
 
 /** Which way an app's rules are read: `{ rules: "newest" | "older" }`, with `refused`, the kernel's words, if it would not take them the newest way. */
@@ -45,9 +52,7 @@ async function readingOf({ source, modules, digest }, bin) {
  * and "forge" for an app of its own. `open` is "members", "shared" (with so many `guests`), "public" or "away".
  */
 export async function apps(install) {
-  const sql = join(install.data, "sql");
-  const own = join(sql, SYSTEM_TENANT, `${SYSTEM}.db`);
-  if (!existsSync(own)) throw new Trouble(`there are no records in ${short(install.data)}. Name the data folder with --data`);
+  const own = ownRecords(install);
   const { bin } = kernel();
   const { forges, guests, allowed } = reading(own, (all) => ({
     forges: all('SELECT "id", "title", "members", "titles", "apps", "away", "made", "public_apps" FROM "Forge" ORDER BY "created", "id"')
@@ -55,7 +60,7 @@ export async function apps(install) {
     guests: new Map(all('SELECT "id", "people" FROM "Share"').map(({ id, people }) => [id, Object.keys(JSON.parse(people)).length])),
     allowed: all('SELECT "public_apps" FROM "Install"').some((one) => one.public_apps),
   }));
-  return reading(join(sql, "_registry.db"), async (all) => {
+  return reading(join(install.data, "sql/_registry.db"), async (all) => {
     // Read whole before anything is waited for, since the database is closed then.
     const found = forges.map((forge) => ({ forge, there: all('SELECT "name", "version", "bundle_hash" AS "digest", "spec_source" AS "source", "modules", "surface" FROM "__temper_automatons" WHERE "tenant" = ? AND "deleted" = 0 AND "version" > 0 ORDER BY "name"', forge.id)
       .map((app) => ({ ...app, modules: JSON.parse(app.modules), pages: [...(app.surface === null ? [] : [{ name: "", body: app.surface }]), ...all('SELECT "page" AS "name", "title", "kind", "body" FROM "__surfaces" WHERE "tenant" = ? AND "name" = ?', forge.id, app.name)] })) }));

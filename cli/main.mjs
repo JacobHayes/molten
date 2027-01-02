@@ -49,6 +49,8 @@ const HELP = () => [
   line("doctor", "look for what is wrong, and say what to do about it"),
   line("apps", "every forge and its apps: what each was made from, who it is open to, and whether its rules"),
   line("", "are read the newest way or still an older one"),
+  line("people", "everybody on the server: their forges and roles, the apps they are a guest of, who owns the"),
+  line("", "server, and how each can sign in again"),
   line("owner-link [name]", "print a link that signs one browser in as an owner, once and within ten minutes. The name"),
   line("", "says which, on a server with several"),
   line("sign-in", "how people sign in besides with a link, and `sign-in passkeys on|off` and"),
@@ -74,7 +76,7 @@ const HELP = () => [
   "", "Every command finds the Quicksilver that runs by itself. These name another:",
   line("--data <folder>", "where its records are (or QUICKSILVER_DATA)"),
   line("--port <port>", "its first port (or QUICKSILVER_PORT)"),
-  line("--json", "for status, doctor, apps, rehearse, outbound and version: the same as JSON"),
+  line("--json", "for status, doctor, apps, people, rehearse, outbound and version: the same as JSON"),
   line("--yes", "for owner-link, sign-in, sign-up, token, outbound, backup and rehearse --keep: do it to the one that was found, without asking"),
   "", "What `quicksilver serve` reads from the environment:",
   line("QUICKSILVER_URL", "the address people open, which every link starts with"),
@@ -140,6 +142,12 @@ const COMMANDS = {
     const { apps, appsLines } = await import("./apps.mjs");
     const said = await apps(await findInstall(options));
     say(options.json ? JSON.stringify(said, null, 2) : appsLines(said).join("\n"));
+  },
+
+  async people(options) {
+    const { people, peopleLines } = await import("./people.mjs");
+    const said = people(await findInstall(options));
+    say(options.json ? JSON.stringify(said, null, 2) : peopleLines(said).join("\n"));
   },
 
   async "owner-link"(options, words) {

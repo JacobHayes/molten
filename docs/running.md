@@ -10,6 +10,7 @@ quicksilver serve        # gateway, node, door for agents and runner on 127.0.0.
 quicksilver status       # what runs, where, from which version and kernel, who owns it, and whether each process answers
 quicksilver doctor       # look for what is wrong, and what to do about it
 quicksilver apps         # every forge and its apps, and who each is open to (below)
+quicksilver people       # everybody on the server, their forges and roles, and how each can sign in again (below)
 quicksilver owner-link   # a link that signs one browser in as an owner, once and within ten minutes; the others stay signed in
 quicksilver sign-in      # how people sign in besides with a link: passkeys, and Tailscale (docs/signing-in.md)
 quicksilver sign-up <n>  # let so many more people sign up, each with a forge of their own (docs/signing-in.md)
@@ -42,6 +43,21 @@ A new kernel may read the same rules more strictly. An app keeps the reading it 
 Quicksilver sends copies of templates their source again after an upgrade, so what stays on an older reading is
 mostly a forge's own: ask its agent for any change to the app, and the new version is read the newest way. Where the new reading
 refuses the rules as they are, the list says why.
+
+## Who is on the server
+
+`quicksilver people` lists everybody who is in a forge, is a guest of an app, owns the server or has a way to sign in, read the same way
+as `quicksilver apps`. It shows names and ids, and no login, key or link. `--json` has the same for a program.
+
+| Column | Says |
+| --- | --- |
+| server | who owns it |
+| forges | each forge they are in, with their role there |
+| guest of | the apps that were shared with them ([sharing.md](sharing.md)) |
+| signs in with | their passkeys, with the host names these are good at, and Tailscale; "off" is for one that the server does not take now |
+
+Look at the last column before anything that signs people out, as some updates do. Who has "nothing" there is in only as long as their
+browser stays signed in, and needs a link after that ([signing-in.md](signing-in.md#owners-and-somebody-who-is-locked-out)).
 
 ## Its address and its data
 

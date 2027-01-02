@@ -192,6 +192,45 @@ test("apps says what each app was made from, who it is open to and whether its r
   assert.equal(app("board", await listed())[2], "away");
 });
 
+test("people says who is in which forge as what, who is a guest or an owner, and who can sign in again, running or not", async () => {
+  const system = as("temper-gateway", "system");
+  const own = async (who, record, id, move, input) => fine(await call(NODE, who, "POST", `${OWN_AT_NODE}/${record}('${id}')/App.${move}`, input));
+  const code = "an invite for somebody who stays";
+  await own(as("p-ada"), "Forge", "home", "invite", { code, role: "viewer" });
+  await own(as("p-dee"), "Forge", "home", "join", { code, name: "Dee" });
+  const key = "the-public-half-of-a-passkey";
+  for (const n of [1, 2]) await own(system, "WayIn", `dees-${n}`, "link", { who: "p-dee", provider: "passkey", subject: `dees-${n}`, title: "Phone", key, host: "quicksilver.test" });
+  await own(system, "WayIn", "dees-old", "link", { who: "p-dee", provider: "passkey", subject: "dees-old", title: "Lost", key, host: "quicksilver.test" });
+  await own(system, "WayIn", "dees-old", "end");
+  const listed = async (folder = data) => {
+    const { code, out, err } = await quicksilver("people", "--json", "--data", folder);
+    assert.equal(code, 0, err);
+    for (const secret of [key, "ada@example.test"]) assert.ok(!out.includes(secret));
+    return Object.fromEntries(JSON.parse(out).map(({ id, ...person }) => [id, person]));
+  };
+  const home = (role) => [{ id: "home", name: "Home", role }];
+  const off = { on: false, linked: true }, none = { on: false, linked: false };
+  const passkeys = (count, on = true) => ({ on, count, hosts: count ? ["quicksilver.test"] : [] });
+  const all = await listed();
+  // Ada's login and Bo's are still theirs, and no way in while Tailscale is off. Bo was taken out of the forge.
+  assert.deepEqual(all["p-ada"], { name: "Ada", owner: true, forges: home("admin"), guest_of: [], passkeys: passkeys(0), tailscale: off, can_sign_in: false });
+  assert.deepEqual(all["p-bo"], { name: null, owner: false, forges: [], guest_of: [], passkeys: passkeys(0), tailscale: off, can_sign_in: false });
+  assert.deepEqual(all["p-dee"], { name: "Dee", owner: false, forges: home("viewer"), guest_of: [], passkeys: passkeys(2), tailscale: none, can_sign_in: true });
+  assert.deepEqual(all["p-mia"], { name: "Mia", owner: false, forges: [], guest_of: [{ forge: "home", app: "topics" }], passkeys: passkeys(0), tailscale: none, can_sign_in: false });
+
+  assert.equal((await about("sign-in", "tailscale", "on", "--proxy", "127.0.0.1")).code, 0);
+  assert.equal((await about("sign-in", "passkeys", "off")).code, 0);
+  const then = await listed();
+  assert.deepEqual([then["p-ada"].can_sign_in, then["p-dee"].can_sign_in, then["p-dee"].passkeys], [true, false, passkeys(2, false)]);
+  // The same from a copy that nothing runs on.
+  const copy = join(dir, "people-copy");
+  assert.equal((await about("backup", copy)).code, 0);
+  assert.deepEqual(await listed(copy), then);
+  assert.equal((await quicksilver("people", "--data", copy)).code, 0);
+  assert.equal((await about("sign-in", "tailscale", "off")).code, 0);
+  assert.equal((await about("sign-in", "passkeys", "on")).code, 0);
+});
+
 test("a private address is listed and taken off by the command, for one forge or all, and the owner reads it in Quicksilver", async () => {
   const listed = async () => JSON.parse((await about("outbound", "--json")).out);
   const file = join(data, "outbound-allow");

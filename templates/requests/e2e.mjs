@@ -347,6 +347,13 @@ try {
     await (await home(cy)).locator('[data-title="Order more chairs?"] .from', { hasText: "Bo's agent Claude Code" }).waitFor();
     await inbox(ada);
     await open(ada, "Order more chairs?").locator(".said li", { hasText: "Your agent in Lunch" }).waitFor();
+    // The app that fills the chat slot is the forge's agent, whatever it is called.
+    const fill = async (page) => assert.equal((await up.move(up.person(up.ada), "Forge", "home", "fill", { slot: "chat", with: page })).http, 200);
+    await fill("lunch");
+    await ada.locator('[data-slot-chat="lunch"]').waitFor({ state: "attached" });
+    await ada.reload();
+    await open(ada, "Order more chairs?").locator(".said li", { hasText: "Your agent in this forge" }).waitFor();
+    await fill("agent/chat");
     await open(ada, "Order more chairs?").getByRole("button", { name: "No", exact: true }).click();
     await open(ada, "Order more chairs?").locator('.said li[data-agent=""]', { hasText: "No" }).waitFor();
     await inbox(cy);

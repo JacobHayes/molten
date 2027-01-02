@@ -45,7 +45,8 @@ const FILES = "drawer";
 {
   const built = await fetch(`${up.stack.url.node}/tenants/home/automatons`, { method: "POST", headers: { Authorization: `Bearer ${up.stack.builderToken("home")}`, "Idempotency-Key": "the-drawer-of-home" }, body: readFileSync(resolve(import.meta.dirname, "../templates/files/files.blood"), "utf8").replace('name: "files"', `name: "${FILES}"`) });
   assert.equal(built.status, 200, await built.text());
-  await until("the forge having it", async () => (await up.read(up.person(up.ada), "Forge", "home")).fields.providers.files === FILES);
+  await until("the forge having it", async () => (await up.read(up.person(up.ada), "Forge", "home")).fields.apps.includes(FILES));
+  assert.equal((await up.move(up.person(up.ada), "Forge", "home", "provide", { what: "files", app: FILES })).http, 200);
 }
 let browser;
 const HOME = `${up.stack.url.gateway}/apps/quicksilver/ui/#/f/home`;

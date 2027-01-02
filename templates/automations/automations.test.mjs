@@ -319,6 +319,7 @@ test("another app of the forge stops no automation and takes back none of its re
 test("two forges that each have an app for automations have theirs done apart, one of them by an app of its own with another name", async () => {
   await up.found("other", "Other");
   await up.deploy(readFileSync(join(import.meta.dirname, "automations.blood"), "utf8").replace('name: "automations"', 'name: "clock"'), "clock", "other");
+  assert.equal((await up.move(up.person("p-ada"), "Forge", "other", "provide", { what: "automations", app: "clock" })).http, 200);
   await up.install("chores", { forge: "other" });
   const there = up.person("p-ada", "other");
   // One of the same id in each, so that nothing of one is taken for the other's.

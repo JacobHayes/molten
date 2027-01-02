@@ -72,21 +72,13 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { quicksilverCommit } from "../cli/install.mjs";
 import { atNode, entryOf, guestsOf, OWN_AT_NODE, peopleOf, PROGRAMS, SERVER_OWNERS, shareOf, SYSTEM_TENANT } from "../system/address.mjs";
+import { declared } from "../system/declared.mjs";
 import { outsideGuide } from "./outside.mjs";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** The name an automaton has in its source, and those that a source sends to. */
 const NAMED = /@temper\.automaton\(\s*name:\s*"([A-Za-z0-9_-]+)"/;
-const SENDS_TO = /@temper\.import\([^)]*?automaton:\s*"([A-Za-z0-9_-]+)"/g;
-/** A source without its comments, in which nothing is declared. */
-const bare = (source) => source.replace(/^\s*\/\/.*$/gm, "");
-/** What a source declares to Quicksilver, and the apps that it sends to. */
-export function declared(source) {
-  const text = bare(source);
-  const said = (word) => [...text.matchAll(new RegExp(`^\\s*@quicksilver\\.${word}\\(([^)]*)\\)`, "gm"))].flatMap((m) => [...m[1].matchAll(/"([^"]+)"/g)].map((one) => one[1]));
-  return { provides: [...new Set(said("provides"))].sort(), tells: said("tells")[0] ?? "", asks: [...text.matchAll(SENDS_TO)].map((m) => m[1]) };
-}
 const HTML = "text/html; charset=utf-8";
 /** Whether two pages are the same page, or both are not there. The app's own page ("") has a body and no more. */
 const same = (name, a, b) => (!a && !b) || (!!a && !!b && a.body === b.body && (name === "" || (a.title === b.title && a.kind === b.kind)));
@@ -521,6 +513,7 @@ export async function startSteward({ node, token, templates: folder, kernel = ""
           if (!untouched(madeOf(source, [...pages.values()]), JSON.parse(made), JSON.parse(t.made))) continue;
           if (source !== t.source) ({ version } = (await must("the node refused the template's source for it", "POST", `${at}/evolve`, { base_version: current_version, source: t.source })).body);
           await setPages(forge, app, t.pages, pages);
+          if (!(await sayDeclared(forge, app, t.source))) throw new Error("what it provides was not noted"); // before it is renewed, which has it used
           // A slot that shows a page which the app has no more shows what the template fills now.
           const left = Object.entries(slots).filter(([, at]) => at.startsWith(`${app}/`) && !t.pages.some((p) => `${app}/${p.name}` === at)).map(([slot]) => slot);
           await must("the forge was not told", "POST", `${one("Forge", forge)}/App.renewed`, { app, made: t.made, left, slot: left.length > 0 ? t.slot : "", page: t.slot ? `${app}/${t.page}` : "" });
@@ -599,7 +592,7 @@ export async function startSteward({ node, token, templates: folder, kernel = ""
       }
       if (!(await letIn(forge, name, true))) throw new Error("the app did not take the forge's people");
       await sayWidgets(forge, name, widgetsOf(t.pages)); // with the app, and not a moment after it
-      await sayDeclared(forge, name, there.ok ? there.body.versions.at(-1).source : t.source);
+      if (!(await sayDeclared(forge, name, there.ok ? there.body.versions.at(-1).source : t.source))) throw new Error("what it provides was not noted"); // before it is installed, which has it used
     } catch (error) {
       if (stopping.signal.aborted) return false;
       log(`${forge} did not get ${name}: ${error.message}`);

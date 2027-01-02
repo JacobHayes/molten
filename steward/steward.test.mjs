@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { after, before, test } from "node:test";
 import { startStack } from "../scripts/dev.mjs";
-import { atNode, SYSTEM } from "../system/address.mjs";
+import { atNode, providerOf, SYSTEM } from "../system/address.mjs";
 import { outsideGuide } from "./outside.mjs";
 
 const apps = resolve(import.meta.dirname, "../templates");
@@ -254,12 +254,13 @@ test("an app that an admin puts away is closed to the forge's people until it is
   await until("the app opening", async () => (await seen()) === 200);
 });
 
-test("the forge uses whichever app says in its source that it provides something, an admin picks among several, and a version that says so no more is not used", async () => {
+test("an app is used for what its source says that it provides once an admin picks it, and no longer when it is put away or its next version says so no more", async () => {
   const says = (...what) => file("chores/chores.blood").replace("\n@temper.automaton(", `\n// @quicksilver.provides("nothing")\n@quicksilver.provides(${what.map((one) => `"${one}"`).join(", ")})\n@temper.automaton(`);
   const used = async () => { const { providers, offers } = await forge("a1"); return { providers, offers }; };
   assert.equal(await build("a1", says("files", "letters"), "cabinet"), 200);
   await until("the cabinet being used", async () => (await forge("a1")).apps.includes("cabinet"));
-  assert.deepEqual(await used(), { providers: { files: "cabinet", letters: "cabinet" }, offers: { cabinet: ["files", "letters"] } });
+  assert.deepEqual(await used(), { providers: {}, offers: { cabinet: ["files", "letters"] } }, "that it was built has it used for nothing, though nothing else is");
+  for (const what of ["files", "letters"]) assert.equal((await move(ada, "Forge", "a1", "provide", { what, app: "cabinet" })).http, 200);
   assert.equal(await build("a1", says("files"), "drawer"), 200);
   await until("the drawer arriving", async () => (await forge("a1")).apps.includes("drawer"));
   assert.equal((await used()).providers.files, "cabinet", "what is used stays so");
@@ -268,10 +269,13 @@ test("the forge uses whichever app says in its source that it provides something
   assert.equal((await move(ada, "Forge", "a1", "provide", { what: "files", app: "drawer" })).http, 200);
   assert.deepEqual((await used()).providers, { files: "drawer", letters: "cabinet" });
   await move(ada, "Forge", "a1", "put_away", { app: "drawer" });
-  assert.equal((await used()).providers.files, "cabinet", "one that is put away is used for nothing");
+  assert.equal(providerOf(await forge("a1"), "files"), "", "one that is put away is used for nothing, and no other takes its place by itself");
+  await move(ada, "Forge", "a1", "bring_back", { app: "drawer" });
+  assert.equal(providerOf(await forge("a1"), "files"), "drawer");
   const plain = file("chores/chores.blood").replace('name: "chores"', 'name: "cabinet"');
   assert.equal((await ask(deployer(), "POST", "evolve", { base_version: 1, source: plain }, "a1/cabinet")).http, 200);
-  await until("the cabinet being used for nothing", async () => Object.keys((await used()).providers).length === 0);
+  await until("the cabinet being used for nothing", async () => !("letters" in (await used()).providers));
+  await move(ada, "Forge", "a1", "put_away", { app: "drawer" });
 });
 
 test("an app that was deleted at the node leaves its forge", async () => {

@@ -28,7 +28,7 @@
 @temper.statement("forbid agent on Forge moves [share_app]")
 @temper.statement("permit role(runner) on Forge moves [refer, tally, entitle]")
 @temper.statement("permit person on Forge moves [answer] when is_member")
-@temper.statement("permit role(runner) on Forge read [status, title, members, names, apps, wide, connection, prefers, titles, providers]")
+@temper.statement("permit role(runner) on Forge read [status, title, members, names, apps, wide, connection, prefers, titles, offers, providers]")
 @temper.statement("permit person on Forge read [status, title, members, names, apps, away, trouble, titles, requests, wide, connection, prefers, slots, wanted, used, theme, themes, looks, widgets, sizes, put_to, public_rule, public_apps, for_public, for_guests, offers, providers] when is_member")
 @temper.statement("permit person on Forge read [invites] when is_admin")
 @temper.statement("permit person on Forge read [status] when was_member")
@@ -38,8 +38,8 @@
 @temper.statement("permit role(system) on Forge read [status, title, members, names, apps, away, titles, public_apps]")
 @temper.statement("permit role(system) on Forge moves [invite, set_role, remove, retitle, put_away, bring_back]")
 // An agent with a key does as much about the people of its own forge as its person may (`is_elsewhere` keeps it there).
-@temper.statement("permit agent on Forge moves [set_role, remove] when is_admin")
-@temper.statement("forbid agent on Forge moves [set_role, remove] when is_elsewhere")
+@temper.statement("permit agent on Forge moves [set_role, remove, provide] when is_admin")
+@temper.statement("forbid agent on Forge moves [set_role, remove, provide] when is_elsewhere")
 @temper.statement("permit agent on Forge read [status, members, names] when is_admin")
 @temper.statement("permit person on Forge moves [trust, use_connection, fill, install] when is_admin")
 @temper.statement("permit person on Forge moves [prefer] when is_member")
@@ -537,7 +537,8 @@ pub struct Forge {
     // reads it there. docs/building-apps.md says what each of these asks of an app.
     @temper.initial(Map())
     pub offers: Map<String, Set<String>>,
-    // The app that is used for each of those: the first that offered it, until an admin picks another or it leaves.
+    // The app that is used for each of those, by an admin's act alone: they installed a template that offers it, had their agent
+    // deploy an app that does, or picked it.
     @temper.initial(Map())
     pub providers: Map<String, String>,
     // The apps that keep answers for other apps, and in which type of record. The courier carries them.
@@ -657,10 +658,16 @@ impl Forge {
         self.wanted = templates.keys().fold(self.wanted, { all, name => all.put(name, templates.get(name).unwrap()) })
     }
 
-    // The app used for each thing that the apps in use offer. One that is used stays so for as long as it offers it.
-    pub fn used_for(was: Map<String, String>, offers: Map<String, Set<String>>, apps: Set<String>) -> Map<String, String> {
-        let kept = was.keys().fold(was, { left, what => if apps.contains(was.get(what).unwrap()) && (offers.get(was.get(what).unwrap()) ?? Set()).contains(what) { left } else { left.remove(what) } })
-        apps.fold(kept, { all, app => (offers.get(app) ?? Set()).fold(all, { so_far, what => if so_far.has(what) { so_far } else { so_far.put(what, app) } }) })
+    // What is left of `was` once each app that is used for something has to be in the forge and still offer it. One that is put
+    // away keeps its place, which counts for nothing until an admin brings it back or picks another.
+    pub fn still_used(was: Map<String, String>, offers: Map<String, Set<String>>, there: Set<String>) -> Map<String, String> {
+        was.keys().fold(was, { left, what => if there.contains(was.get(what).unwrap()) && (offers.get(was.get(what).unwrap()) ?? Set()).contains(what) { left } else { left.remove(what) } })
+    }
+
+    // `was`, with `app` used for each thing that it offers and that no app in use is used for. Only for a template's copy,
+    // which an admin asked for.
+    pub fn with_copy(was: Map<String, String>, offered: Set<String>, app: String, apps: Set<String>) -> Map<String, String> {
+        offered.fold(was, { all, what => if all.has(what) && apps.contains(all.get(what).unwrap()) { all } else { all.put(what, app) } })
     }
 
     // The steward says what an app's source declares: what it provides, and the type of record in which it keeps answers
@@ -672,10 +679,11 @@ impl Forge {
         }
         self.offers = if provides.size() == 0 { self.offers.remove(app) } else { self.offers.put(app, provides) }
         self.tells = if tells == "" { self.tells.remove(app) } else { self.tells.put(app, tells) }
-        self.providers = self.used_for(self.providers, self.offers, self.apps)
+        self.providers = self.still_used(self.providers, self.offers, self.away.fold(self.apps, { all, one => all.add(one) }))
     }
 
-    // An admin picks which app is used for something that more than one offers.
+    // An admin, or an agent of theirs, says which app is used for something that it offers. Nobody else does: who built an app
+    // decides nothing, and the steward only has a template's copy used, which an admin asked for (`installed`, `renewed`).
     @temper.action
     pub fn provide(mut self, what: String, app: String) {
         if !self.apps.contains(app) || !(self.offers.get(app) ?? Set()).contains(what) {
@@ -887,7 +895,7 @@ impl Forge {
             self.away = self.away.exclude(Set(template))
             self.made = self.made.put(template, made)
             self.titles = self.titles.put(template, title)
-            self.providers = self.used_for(self.providers, self.offers, self.apps)
+            self.providers = self.with_copy(self.providers, self.offers.get(template) ?? Set(), template, self.apps)
             if self.wanted.get(template) == Some(true) {
                 self.wide = self.wide.add(template)
             }
@@ -907,6 +915,9 @@ impl Forge {
             fail "This app is no copy of a template."
         }
         self.made = self.made.put(app, made)
+        if self.apps.contains(app) {
+            self.providers = self.with_copy(self.providers, self.offers.get(app) ?? Set(), app, self.apps)
+        }
         self.slots = left.fold(self.slots, { slots, one => slots.remove(one) })
         if slot != "" && !self.slots.has(slot) {
             self.slots = self.slots.put(slot, page)
@@ -921,7 +932,6 @@ impl Forge {
             fail "This app is in the forge already."
         }
         self.apps = self.apps.add(app)
-        self.providers = self.used_for(self.providers, self.offers, self.apps)
     }
 
     // An app of the forge was deleted at the node, with everything in it.
@@ -941,7 +951,7 @@ impl Forge {
         self.widgets = self.widgets.remove(app)
         self.offers = self.offers.remove(app)
         self.tells = self.tells.remove(app)
-        self.providers = self.used_for(self.providers, self.offers, self.apps)
+        self.providers = self.still_used(self.providers, self.offers, self.away.fold(self.apps, { all, one => all.add(one) }))
     }
 
     // An admin puts an app away. Its people have no role in it from then on, and it keeps its records.
@@ -954,7 +964,6 @@ impl Forge {
         self.away = self.away.add(app)
         self.wide = self.wide.exclude(Set(app))
         self.public_apps = self.public_apps.exclude(Set(app))
-        self.providers = self.used_for(self.providers, self.offers, self.apps)
     }
 
     @temper.action
@@ -964,7 +973,6 @@ impl Forge {
         }
         self.away = self.away.exclude(Set(app))
         self.apps = self.apps.add(app)
-        self.providers = self.used_for(self.providers, self.offers, self.apps)
         if self.public_rule == PublicRule.open && self.for_public.contains(app) {
             self.public_apps = self.public_apps.add(app)
         }

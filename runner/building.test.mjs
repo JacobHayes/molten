@@ -137,6 +137,29 @@ ${moves}
 const adds = (record, rest = "") => `    @temper.action
     pub fn add(title: String) -> ${record} { ${record} { status: ${record}Status.New, title: title${rest} } }`;
 
+test("what an admin has their agent deploy is used for what it provides where nothing is yet, and what an editor has theirs deploy is not", async () => {
+  const offers = (name, what) => slips(name, (source) => `@quicksilver.provides("${what}")\n${source}`);
+  const providers = async () => (await call("GET", "Forge('home')")).fields.providers;
+  await agent([["construct_app", { temper: offers("letterbox", "letters"), why: "Slips." }]]);
+  assert.equal((await providers()).letters, "letterbox");
+  await agent([["construct_app", { temper: offers("second", "letters"), why: "Slips." }]]);
+  assert.equal((await providers()).letters, "letterbox", "what is used stays so");
+
+  const joining = code(), admin = ada;
+  await move("Forge", "home", "invite", { code: joining, role: "editor" });
+  ada = stack.token({ subject: "p-ed" }); // whoever asks from here on
+  try {
+    await move("Forge", "home", "join", { code: joining, name: "Ed" });
+    const connected = await move("Connection", "k-ed", "add", { forge: "home", title: "Ed's", settings: JSON.stringify({ api: "openai-completions", baseUrl: "https://example.com/v1", model: "none" }), sealed: "" });
+    assert.equal(connected.http, 200, JSON.stringify(connected));
+    const { answers } = await agent([["construct_app", { temper: offers("drawer", "files"), why: "Slips." }]]);
+    assert.equal(answers[0].ok, true, answers[0].texts.join("\n"));
+  } finally { ada = admin; }
+  const { fields } = await call("GET", "Forge('home')");
+  assert.deepEqual([fields.offers.drawer, fields.providers.files], [["files"], undefined]);
+  await move("Forge", "home", "set_role", { who: "p-ed", role: "viewer" });
+});
+
 test("what the building guide shows is what the node takes, and does what the guide says", async () => {
   const [chores, photo, judge, listens, bills, weather, asks, github, ...more] = examples("blood");
   assert.equal(more.length, 0, "an example that is new is tried here too");

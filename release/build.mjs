@@ -23,7 +23,7 @@ import { kernelOf, quicksilverCommit, root } from "../cli/install.mjs";
 import { buildShell } from "../scripts/shell.mjs";
 
 /** What a run needs of the repository. What only tests, checks and builds need stays out. */
-const PARTS = ["bin", "cli", "templates", "runner", "steward", "tender", "door", "machine", "system/quicksilver.blood", "system/webhooks/webhooks.blood", "system/address.mjs", "system/channel.mjs", "system/keys.mjs", "system/sealing.mjs", "system/server.mjs", "shell/js", "scripts/dev.mjs", "scripts/shell.mjs", "scripts/kernel.commit", "release/start.cjs", "release/install.sh", "deploy", "package.json", "LICENSE"];
+const PARTS = ["bin", "cli", "templates", "runner", "steward", "tender", "door", "machine", "system/quicksilver.blood", "system/webhooks/webhooks.blood", "system/address.mjs", "system/channel.mjs", "system/declared.mjs", "system/keys.mjs", "system/sealing.mjs", "system/server.mjs", "shell/js", "scripts/dev.mjs", "scripts/shell.mjs", "scripts/kernel.commit", "release/start.cjs", "release/install.sh", "deploy", "package.json", "LICENSE"];
 const LEFT_OUT = /\.test\.mjs$|(^|\/)(e2e|dev|dev-harness|fake-agent|scripted-harness|testing)\.mjs$|\.png$/;
 const KEPT = "scripts/dev.mjs";
 

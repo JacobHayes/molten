@@ -19,7 +19,8 @@
 //
 // Not every app may tell every other, or any could say that something was approved. An app is told by one that it sends
 // to, as its source says, and by the one that the forge uses for requests, where people ask in its name. And that
-// one may be told by any: that what it was asked about has changed.
+// one may be told, by an app that the forge uses for something too, that what it was asked about has changed. Which apps those
+// are an admin says (`Forge.providers`).
 //
 // It also says who left. A record that waits for people keeps who was asked by name (`voters`) and who of them is
 // gone (`gone`), and while its `status` is "Open" the courier keeps `gone` true to the forge's people with the move
@@ -63,7 +64,8 @@ export function startCourier(steward, { token }) {
   async function tell(forge, app, row) {
     const { from_app, on_record, on_id, on_move, status, outcome, about } = row.fields;
     const fields = known.get(forge);
-    if (![app, from_app].includes(providerOf(fields, "requests")) && !(await sendsTo(forge, from_app, app))) return `${from_app} does not send to ${app}, so it is told nothing by it.`;
+    const used = providerOf(fields, "requests");
+    if (used !== app && !(used === from_app && Object.values(fields.providers).includes(app)) && !(await sendsTo(forge, from_app, app))) return `${from_app} does not send to ${app}, so it is told nothing by it.`;
     const hear = (input, key) => call("POST", `${atNode(forge, from_app)}/${on_record}${quoted(on_id)}/App.${on_move}`, input, "application/json", key);
     const heard = { request: row.id, status, outcome, about };
     const reason = typeof row.fields.reason === "string" ? row.fields.reason : "";

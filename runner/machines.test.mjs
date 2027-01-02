@@ -49,6 +49,7 @@ before(async () => {
   await up.join("p-bo", "Bo", "participant");
   // An app of the forge's own with what the template says, under another name: what it provides is what it is found by.
   await up.deploy(readFileSync(join(root, "templates/machines/machines.blood"), "utf8").replace('name: "machines"', `name: "${BOXES}"`), BOXES);
+  fine(await up.move(ada, "Forge", "home", "provide", { what: "machines", app: BOXES }), "the pick");
   fine(await up.move(ada, "Host", "box", "attach", { title: "Box", key: "", patience: 250 }, BOXES), "attach");
   await start();
   // It is the machine that this server runs on, and Ada owns that.

@@ -1732,14 +1732,16 @@ function slotsOf(forge) {
     }), usedFor(forge));
 }
 
-/** What the forge's apps are used for where more than one of them says that it provides it. With one there is nothing to pick. */
+/** What the forge's apps are used for, where an admin has something to pick: more than one offers it, or none is used yet. */
 function usedFor(forge) {
-  const { apps, offers = {}, providers = {} } = forge.fields;
-  return Object.keys(providers).sort().map((what) => [what, apps.filter((app) => (entryOf(offers, app) ?? []).includes(what))]).filter(([, some]) => some.length > 1).map(([what, some]) =>
+  const { apps, offers = {} } = forge.fields;
+  const offered = [...new Set(apps.flatMap((app) => entryOf(offers, app) ?? []))].sort();
+  return offered.map((what) => [what, providerOf(forge.fields, what), apps.filter((app) => (entryOf(offers, app) ?? []).includes(what))]).filter(([, used, some]) => some.length > 1 || !used).map(([what, used, some]) =>
     h("div", { class: "field" }, h("label", null, worded(what),
       h("select", { "data-provider-pick": what, onchange: (e) => attempt(() => sys.move("Forge", forge.id, "provide", { what, app: e.target.value })) },
-        some.map((app) => h("option", { value: app, selected: app === providers[what] }, titled(forge, app))))),
-      h("p", { class: "hint" }, `More than one app here provides ${worded(what).toLowerCase()}. The rest of Quicksilver uses this one.`)));
+        !used && h("option", { value: "", selected: true, disabled: true }, "Nothing yet"),
+        some.map((app) => h("option", { value: app, selected: app === used }, titled(forge, app))))),
+      h("p", { class: "hint" }, used ? `More than one app here provides ${worded(what).toLowerCase()}. The rest of Quicksilver uses this one.` : `An app here says that it provides ${worded(what).toLowerCase()}. Nothing uses it for that until you pick it.`)));
 }
 
 /** The keys that people asked for, for agents of their own that are to reach the whole forge. An admin says yes or no. */
@@ -2175,8 +2177,8 @@ async function approve(forge, id, request) {
   await sys.move("Forge", forge.id, "answer", { id, approve: true });
 }
 
-/** Whether a request is for something that runs on somebody's machine: a job of an app that provides machines, which a person's own move starts. */
-const runs = (forge, request) => (entryOf(forge.fields.offers, request.app) ?? []).includes("machines") && request.thing === "Job" && ["exec", "read", "write", "again"].includes(request.move_name);
+/** Whether a request is for something that runs on somebody's machine: a job of the app that the forge uses for machines, which a person's own move starts. */
+const runs = (forge, request) => request.app === providerOf(forge.fields, "machines") && request.thing === "Job" && ["exec", "read", "write", "again"].includes(request.move_name);
 
 function requestsSection(forge) {
   const mine = waiting(forge).filter(([id]) => state.mayDo.get(id) && (isAdmin(forge) || (forge.fields.put_to?.[id] ?? []).includes(me())));

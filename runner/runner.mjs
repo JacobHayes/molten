@@ -31,7 +31,8 @@ import { limitsOf } from "./limits.mjs";
 import { machines } from "./machines.mjs";
 import { followSignIns, signsIn } from "./signins.mjs";
 import { MARK, decide, decideFields, readCall } from "./decide/index.mjs";
-import { atGateway, OWN_AT_GATEWAY, providerOf } from "../system/address.mjs";
+import { atGateway, entryOf, OWN_AT_GATEWAY, providerOf } from "../system/address.mjs";
+import { declared } from "../system/declared.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const RUN_MS = 10 * 60_000;
@@ -372,6 +373,8 @@ export async function startRunner({ gateway, node, mcp, port, tokens, harness, t
         worth.length > 0 ? `The check of this version also says: ${worth.join(" ")} If people do need that and cannot get there, evolve the app. If they can, leave it.` : "",
       ].filter(Boolean).join("\n");
       if (told) result.content.push({ type: "text", text: told });
+      const used = await ctx.adopt(makes || about, declared(source).provides).catch((error) => { log(`run ${ctx.id}: what ${makes || about} provides was not looked at: ${error.message}`); return ""; });
+      if (used) result.content.push({ type: "text", text: used });
       const unheard = deaf(source);
       if (unheard.length > 0) result.content.push({ type: "text", text: `This is deployed, but ${unheard.map((move) => `\`${move}\``).join(", ")} will never hear a request's outcome: the courier makes it, which is no answer to an effect, so its \`ctx.by_effect_answer()\` check refuses it. Evolve the app with that check taken out of that move.` });
     }
@@ -544,6 +547,32 @@ export async function startRunner({ gateway, node, mcp, port, tokens, harness, t
             await sleep(100);
           }
           log(`run ${id}: ${name} was built, and its forge's people are not its people yet`);
+        },
+        /**
+         * What an admin has deployed is used for what it says that it provides, where the forge uses nothing for that yet.
+         * It is the admin's own act, made as their agent, and the node lets nobody less. Answers with words for the agent.
+         */
+        adopt: async (name, provides) => {
+          if (provides.length === 0) return "";
+          const offered = () => provides.every((what) => (entryOf(now.offers, name) ?? []).includes(what));
+          // The steward reads a new version a moment after it was deployed.
+          for (let tries = 0; tries < 60; tries++) {
+            now = (await quicksilver("GET", at)).fields;
+            if (offered()) break;
+            await sleep(100);
+          }
+          const free = provides.filter((what) => !providerOf(now, what)), pick = (some) => `For ${some.join(", ")} this forge does not use \`${name}\`. An admin picks it under Manage.`;
+          if (free.length === 0 || role !== "admin" || !offered()) return provides.some((what) => providerOf(now, what) !== name) ? pick(provides.filter((what) => providerOf(now, what) !== name)) : "";
+          const token = await agentToken(ctx);
+          for (const what of free) {
+            const answer = await fetch(`${gateway}${OWN_AT_GATEWAY}/tdata/${at}/App.provide`, { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", "Idempotency-Key": randomBytes(12).toString("hex") }, body: JSON.stringify({ what, app: name }), signal: ending.signal });
+            if (!answer.ok) {
+              log(`run ${id}: ${name} is not used for ${what}: ${(await answer.json().catch(() => null))?.why ?? answer.status}`);
+              return pick([what]);
+            }
+          }
+          now = (await quicksilver("GET", at)).fields;
+          return `This forge now uses \`${name}\` for ${free.join(", ")}.`;
         },
         refer: async (request) => {
           const requestId = randomBytes(12).toString("hex");

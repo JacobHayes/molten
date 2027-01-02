@@ -175,8 +175,9 @@ those moves: once each, only to an app of the same forge, again later if the nod
 same reason it is the courier that says who left the forge (above). It has a
 token of its own with the one role `courier`, so an app that lets that role make its hearing move lets in nothing
 else: not the steward, which may deploy and give grants, and nobody of the forge. Any app that keeps the fields
-that file lists can be answered the same way. An app is told only by one that its source sends to, or by the one that the
-forge uses for requests, so no other app can say that something was approved.
+that file lists can be answered the same way. An app is told only by one that its source sends to. An app that the forge itself
+uses for something (automations) is also told by the one that it uses for requests, which an admin chose
+([building-apps.md](building-apps.md)). So no other app can say that something was approved.
 
 ## Who answers
 

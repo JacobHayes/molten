@@ -236,9 +236,19 @@ One line may name several things. These are the ones that something asks for:
 
 The easiest start for one of your own is the source of the one in the catalog, under another name and with that line kept.
 
-The steward reads the line when an app arrives and with each new version (`Forge.offers`). The forge uses the first app
-that offered a thing (`Forge.providers`) for as long as it is in use and says so; where several do, an admin picks one under
-Manage, "What fills the shell" (`Forge.provide`). A page reads it in `quicksilver.ready`: each of `apps` has `provides`, what
+The steward reads the line when an app arrives and with each new version (`Forge.offers`). That only makes the app one
+to pick. Which one the forge uses (`Forge.providers`) is an admin's to say, and stays so for as long as the app is in use and
+has the line:
+
+- An admin picks it under Manage, "What fills the shell" (`Forge.provide`, which the policy permits admins alone).
+- An admin installs it from the catalog, or has the forge's agent build it, and nothing is used for that yet.
+
+An editor can have a new app built too, by the forge's agent or with a builder's key of their own. What such an app says it
+provides is used for nothing until an admin picks it. So is an app that was built from outside the forge, whoever's key it was: the
+kernel does not say who built what, so an admin's own program makes `provide` as well. A new version is for
+whoever the app's own policy lets deploy one, in the catalog's apps an admin, and an app that is picked stays picked through it.
+
+A page reads it in `quicksilver.ready`: each of `apps` has `provides`, what
 the forge uses it for, and `fills`, the slots of the shell that it fills. So a page looks for
 `me.apps.find((app) => app.provides.includes("requests"))` and not for a name.
 

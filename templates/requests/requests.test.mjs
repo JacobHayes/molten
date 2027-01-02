@@ -373,36 +373,47 @@ test("an app asks, takes back and hears in its own forge, and nothing of it reac
   assert.equal(await deploy(source), 200, "the same source is taken when it names its own forge's");
 });
 
-test("requests are taken and answered by whichever app the forge has for that, and no other app says what was approved", async () => {
+test("requests are taken and answered by whichever app an admin picked for that, and an app that an editor built says to no other what was approved", async () => {
   assert.equal((await up.move(ada(), "Forge", "own", "found", { title: "Our own", name: "Ada" })).http, 200);
   const there = up.person("p-ada", "own"), his = up.person("p-bo", "own");
   await up.move(ada(), "Forge", "own", "invite", { code: "a-code-for-bo-here", role: "participant" });
   await up.move(bo(), "Forge", "own", "join", { code: "a-code-for-bo-here", name: "Bo" });
   const source = (template, from, to) => readFileSync(new URL(`../${template}/${template}.blood`, import.meta.url), "utf8").replace(`name: "${from}"`, `name: "${to}"`);
-  const deploy = async (text, name) => {
-    const answer = await fetch(`${up.stack.url.node}/tenants/own/automatons`, { method: "POST", headers: { Authorization: `Bearer ${up.stack.builderToken("own")}`, "Idempotency-Key": name.padEnd(12, "-") }, body: text });
+  await up.move(ada(), "Forge", "own", "invite", { code: "a-code-for-cy-here", role: "editor" });
+  await up.move(cy(), "Forge", "own", "join", { code: "a-code-for-cy-here", name: "Cy" });
+  // An editor's agent, as the gateway lets it in: it builds new apps.
+  const editors = { subject: "p-cy", tenant: "own", agent: "helper", agentKind: "builder" };
+  const deploy = async (text, name, token = up.stack.builderToken("own")) => {
+    const answer = await fetch(`${up.stack.url.node}/tenants/own/automatons`, { method: "POST", headers: { Authorization: `Bearer ${token}`, "Idempotency-Key": name.padEnd(12, "-") }, body: text });
     assert.equal(answer.status, 200, await answer.text());
     await until(`${name} arriving`, async () => (await up.read(ada(), "Forge", "own")).fields.apps.includes(name));
   };
-  await deploy(source("requests", "requests", "asks"), "asks");
-  await deploy(source("requests", "requests", "rogue"), "rogue");
+  await deploy(source("requests", "requests", "rogue"), "rogue", up.stack.token(editors));
+  const now = async () => (await up.read(ada(), "Forge", "own")).fields;
+  assert.deepEqual([(await now()).offers.rogue, (await now()).providers], [["requests"], {}], "it is there to be picked, and is used for nothing");
+  for (const who of [up.person("p-cy"), { subject: "p-cy", forge: "own", agent: "helper", agentKind: "builder" }]) assert.notEqual((await up.move(who, "Forge", "own", "provide", { what: "requests", app: "rogue" })).http, 200);
   await deploy(source("lunch", "lunch", "supper").replace('automaton: "requests"', 'automaton: "asks"'), "supper");
   await deploy(source("automations", "automations", "clock"), "clock");
-  assert.equal((await up.read(ada(), "Forge", "own")).fields.providers.requests, "asks");
+
+  // No app is used for requests yet, and the editor's own says that an admin approved.
+  const status = async () => (await up.read(there, "Automation", "a1", "clock")).fields.status;
+  const approved = async (app, id) => {
+    assert.equal((await up.move(his, "Request", id, "ask", seeks("a1", 0, { app: "clock" }), app)).http, 200);
+    assert.equal((await up.move(there, "Request", id, "answer", { choice: "Approve" }, app)).http, 200);
+    return until("the courier's word", async () => { const { told } = (await up.read(there, "Request", id, app)).fields; return ["Done", "Failed"].includes(told) && told; });
+  };
+  assert.equal((await up.move(his, "Automation", "a1", "schedule", wide(), "clock")).http, 200);
+  assert.deepEqual([await approved("rogue", "r1"), await status()], ["Failed", "Waiting"]);
+
+  await deploy(source("requests", "requests", "asks"), "asks");
+  assert.equal((await up.move(ada(), "Forge", "own", "provide", { what: "requests", app: "asks" })).http, 200);
+  assert.deepEqual([await approved("rogue", "r2"), await status()], ["Failed", "Waiting"]);
+  assert.deepEqual([await approved("asks", "y1"), await status()], ["Done", "Active"]);
 
   assert.equal((await up.move(there, "Poll", "p1", "start", { question: "Where to?", places: ["Soup", "Salad"], voters: ["p-ada"], within: 0 }, "supper")).http, 200);
   await until("the request", async () => (await up.read(there, "Request", "p1", "asks")).fields?.status === "Open");
   assert.equal((await up.move(there, "Request", "p1", "answer", { choice: "Soup" }, "asks")).http, 200);
   await until("the app hearing it", async () => (await up.read(there, "Poll", "p1", "supper")).fields.place === "Soup");
-
-  const status = async () => (await up.read(there, "Automation", "a1", "clock")).fields.status;
-  assert.equal((await up.move(his, "Automation", "a1", "schedule", wide(), "clock")).http, 200);
-  for (const [app, id] of [["rogue", "r1"], ["asks", "y1"]]) {
-    assert.equal((await up.move(his, "Request", id, "ask", seeks("a1", 0, { app: "clock" }), app)).http, 200);
-    assert.equal((await up.move(there, "Request", id, "answer", { choice: "Approve" }, app)).http, 200);
-    const told = await until("the courier's word", async () => { const { told } = (await up.read(there, "Request", id, app)).fields; return ["Done", "Failed"].includes(told) && told; });
-    assert.deepEqual([told, await status()], app === "asks" ? ["Done", "Active"] : ["Failed", "Waiting"]);
-  }
 });
 
 test("a request that an app raises says whose move there set it off, and by which agent, and gives them no right over it", async () => {

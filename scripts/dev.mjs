@@ -261,8 +261,9 @@ export async function startStack({
 
     const system = token({ subject: "quicksilver-setup", roles: ["system"], ttl: 120 });
     await deploySystem(url.node, system, SYSTEM, readFileSync(join(root, "system/quicksilver.blood"), "utf8"));
-    await deploySystem(url.node, system, WEBHOOKS, ...webhooks());
-    const code = await installed(url.node, system);
+    // What checks webhooks goes on as it was if its next version is refused, as any app does.
+    const behind = await deploySystem(url.node, system, WEBHOOKS, ...webhooks()).then(() => null, (error) => { if (!error.stays) throw error; console.error(`quicksilver: ${error.message}. It stays on version ${error.stays}`); return { version: error.stays, why: error.why }; });
+    const code = await installed(url.node, system, behind);
     const ownerLink = code ? `${process.env.QUICKSILVER_URL ?? url.gateway}/apps/quicksilver/ui/#claim=${code}` : null;
     // Nothing that runs beside the node holds the key. Each has tokens that last ten minutes and are written anew
     // every three: the steward one for its role, the courier one for its role, the runner one for its role and one
@@ -336,7 +337,7 @@ function webhooks() {
   return [`${source}${said}`, Object.fromEntries(modules.map(([name, bytes]) => [name, bytes.toString("base64")]))];
 }
 
-/** Deploy `source` as an automaton of Quicksilver's own, or as its next version if the node runs another. A refusal stops the start. */
+/** Deploy `source` as an automaton of Quicksilver's own, or as its next version if the node runs another. A refusal has `why`, and the version that it `stays` at if there is one. */
 async function deploySystem(node, system, name, source, modules) {
   const status = await call(node, system, "GET", "/status");
   const running = status.body.automatons.find((a) => a.tenant === SYSTEM_TENANT && a.name === name);
@@ -348,11 +349,14 @@ async function deploySystem(node, system, name, source, modules) {
     if (versions.body.versions.at(-1).source === source) return;
     answer = await call(node, system, "POST", `${atNode("", name)}/evolve`, { base_version: running.version, source, modules });
   }
-  if (answer.status !== 200) throw new Error(`the node refused ${name}: ${JSON.stringify(answer.body)}`);
+  if (answer.status !== 200) {
+    const why = [...new Set([answer.body?.error ?? answer.body?.why ?? `the node answered ${answer.status}`, ...(answer.body?.issues ?? []).map((issue) => issue.message)])].join("; ");
+    throw Object.assign(new Error(`the node refused the ${running ? "next version of " : ""}${name} that comes with this Quicksilver: ${why}${name === SYSTEM ? ". The records are as they were, and the Quicksilver before this one still starts on them" : ""}`), { why, stays: running?.version });
+  }
 }
 
-/** Make the install what this start needs it to be. Its setup code while nobody owns it, and null once somebody does. */
-async function installed(node, system) {
+/** Make the install what this start needs it to be, with what is `behind` of the app that checks webhooks. Its setup code while nobody owns it, and null once somebody does. */
+async function installed(node, system, behind) {
   const move = async (name, input) => {
     const made = await call(node, system, "POST", `${OWN_AT_NODE}/Install('main')/App.${name}`, input);
     if (made.status !== 200) throw new Error(`the node did not ${name} the install: ${JSON.stringify(made.body)}`);
@@ -361,6 +365,9 @@ async function installed(node, system) {
   const fields = install.status === 200 ? install.body.fields : { status: "Unclaimed", setup_code: randomBytes(16).toString("hex"), programs: [] };
   if (install.status !== 200) await move("prepare", { setup_code: fields.setup_code });
   if (String([...fields.programs].sort()) !== String(PROGRAMS)) await move("run_by", { programs: PROGRAMS });
+  const webhooksApp = `${SYSTEM_TENANT}/${WEBHOOKS}`;
+  if (behind) await move("stays_behind", { app: webhooksApp, version: behind.version, why: behind.why.slice(0, 1000) });
+  else if (fields.behind?.[webhooksApp]) await move("caught_up", { app: webhooksApp });
   return fields.status === "Unclaimed" ? fields.setup_code : null;
 }
 

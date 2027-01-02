@@ -11,7 +11,7 @@ import { Trouble } from "./install.mjs";
 
 const REGISTRY = "_registry.db";
 /** What a start makes anew, or what is only good for the process that wrote it. */
-const LEFT = (name) => ["sql", "shell", "logs", "running.json"].includes(name) || /\.(token|new)$/.test(name);
+const LEFT = (name) => ["sql", "shell", "logs", "running.json", "stopped.json"].includes(name) || /\.(token|new)$/.test(name);
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
 /** The databases in a folder and the folders in it, by their paths there. */

@@ -134,10 +134,18 @@ function startedFrom(at) {
 /** Write down where a Quicksilver that just started is. */
 export function noteRunning(record, at = root) {
   put(join(record.data, "running.json"), record);
+  rmSync(join(record.data, "stopped.json"), { force: true });
   mkdirSync(dirname(checkoutList(at)), { recursive: true });
   const others = startedFrom(at).filter((one) => one.data !== record.data).map(({ data, port, url }) => ({ data, port, url }));
   put(checkoutList(at), { installs: [{ data: record.data, port: record.port, url: record.url }, ...others] });
 }
+
+/** Write down why a start did not get through, for `status` and `doctor`. Its own output may be in a journal that nobody reads. */
+export function noteStopped(data, why) {
+  if (existsSync(data)) put(join(data, "stopped.json"), { at: new Date().toISOString(), version: release?.version ?? null, why });
+}
+/** That of the last start, or null if it got through. */
+export const lastStopped = (data) => json(join(data, "stopped.json"));
 
 /** The Quicksilver that has a data folder open right now, as its start noted it, or null. Two on one folder would each write over the other. */
 export async function runsOn(data) {

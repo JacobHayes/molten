@@ -53,7 +53,27 @@ export function owners({ h, attempt, state, me, render, getSys, linkTo, linkFiel
         h("details", { class: "more" }, h("summary", null, "Show it as a QR code"), picture(given, `The link that signs ${one.name} in, as a QR code`))]);
   }
 
+  /** What an upgrade of the server left at an older version (`Install.behind`), for owners alone: nobody else reads it. */
+  const behind = () => Object.entries(state.install?.behind ?? {}).map(([key, one]) => ({ key, forge: key.slice(0, key.indexOf("/")), app: key.slice(key.indexOf("/") + 1), ...one }));
+  const named = ({ forge, app }) => {
+    const fields = state.everyForge.find((one) => one.id === forge)?.fields;
+    return fields ? `${fields.titles?.[app] ?? app} in ${fields.title}` : app;
+  };
+
   return {
+    /** An app's line in Manage, if its update was refused. */
+    behindOf(forge, app) {
+      const one = behind().find(({ key }) => key === `${forge}/${app}`);
+      return one && h("p", { class: "quiet", "data-behind": one.key }, h("span", { class: "badge warn" }, "Not updated"), ` It works as before, on version ${one.version}: ${one.why}`);
+    },
+    /** All of them, in Settings. */
+    behind() {
+      const all = behind();
+      if (!all.length) return null;
+      return h("section", { "data-settings": "behind" }, h("h2", null, "Apps that were not updated"), h("div", { class: "manage-body" }, h("section", { class: "wide" },
+        h("p", null, "The last update of Quicksilver has a new version of these, and they could not take it. They work as before, with everything in them. A later update that they can take brings them along."),
+        h("ul", null, all.map((one) => h("li", { class: "stack", "data-behind": one.key }, h("span", null, named(one), h("span", { class: "quiet" }, `, still on version ${one.version}`)), h("span", { class: "quiet" }, one.why)))))));
+    },
     /** How many more people may sign up. */
     signUp() {
       if (!state.mayFound || !state.install) return null;

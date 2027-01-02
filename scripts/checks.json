@@ -42,6 +42,7 @@
     "cli/install.test.mjs": {"seconds": 5, "covers": ["cli/install.mjs"]},
     "cli/quicksilver.test.mjs": {"seconds": 37, "covers": ["cli/**", "bin/**", "scripts/dev.mjs", "deploy/**"]},
     "door/door.test.mjs": {"seconds": 5, "covers": ["door/**"]},
+    "release/upgrade.test.mjs": {"seconds": 25, "covers": ["system/quicksilver.blood", "system/webhooks/**", "apps/*/*.blood", "apps/*/app.json", "steward/steward.mjs", "scripts/dev.mjs", "scripts/kernel.commit"]},
     "release/release.test.mjs": {"seconds": 23, "covers": ["release/**", "runner/harness/fetched-adapter.mjs"]},
     "runner/building.test.mjs": {"seconds": 22, "covers": ["runner/building.md", "steward/outside.md", "steward/outside.mjs", "runner/runner.mjs", "apps/chores/**"]},
     "runner/connections.test.mjs": {"seconds": 5, "covers": ["runner/connections.mjs"]},

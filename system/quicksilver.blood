@@ -10,7 +10,7 @@
 @temper.role(name: "owner", held_by: "Install/main.owners")
 @temper.statement("permit role(system) on automaton propose")
 @temper.statement("permit role(system) on automaton deploy")
-@temper.statement("permit role(system) on Install moves [prepare, run_by, claim_for, add_owner, set_sign_in, set_places]")
+@temper.statement("permit role(system) on Install moves [prepare, run_by, claim_for, add_owner, set_sign_in, set_places, stays_behind, caught_up]")
 @temper.statement("permit role(system) on Install read *")
 @temper.statement("permit person on Install moves [claim]")
 @temper.statement("permit person on Install moves [sign_up] when may_sign_up")
@@ -18,7 +18,7 @@
 @temper.statement("permit itself on Forge moves [found, key_ended]")
 @temper.statement("permit person on Install read [status, public_apps]")
 @temper.statement("permit role(owner) on Install moves [add_owner, remove_owner, set_sign_in, set_public, set_places]")
-@temper.statement("permit role(owner) on Install read [status, owners, passkeys, proxies, direct, public_apps, places]")
+@temper.statement("permit role(owner) on Install read [status, owners, passkeys, proxies, direct, public_apps, places, behind]")
 @temper.statement("forbid agent on Install moves [add_owner, remove_owner, set_sign_in, set_public, set_places]")
 @temper.statement("permit role(owner) on Forge moves [found]")
 @temper.statement("permit person on Forge moves [join]")
@@ -37,7 +37,8 @@
 @temper.statement("permit role(system) on Forge read [members, names]")
 @temper.statement("permit person on Forge moves [trust, use_connection, fill, install] when is_admin")
 @temper.statement("permit person on Forge moves [prefer] when is_member")
-@temper.statement("permit role(steward) on Install read [owners, programs]")
+@temper.statement("permit role(steward) on Install read [owners, programs, behind]")
+@temper.statement("permit role(steward) on Install moves [stays_behind, caught_up]")
 @temper.statement("permit role(steward) on Forge moves [arrived, gone, installed, renewed, asks_public, asks_guests, widgets_of]")
 @temper.statement("permit role(steward) on Forge read [members, apps, away, made, wanted, slots, for_public, for_guests, titles, widgets]")
 // An app of a forge that people outside the forge are let into (docs/sharing.md). Each part is read by its own people:
@@ -153,6 +154,13 @@
 
 pub enum InstallStatus { Unclaimed, Claimed }
 
+// An app that did not take the version which came with this Quicksilver, or is not read as its kernel reads apps: the version that it
+// stays at, and the node's word on why.
+pub struct Behind {
+    pub version: i64,
+    pub why: String,
+}
+
 @derive(temper.Entity)
 pub struct Install {
     pub status: InstallStatus,
@@ -184,6 +192,10 @@ pub struct Install {
     // that was given lists of members is shut to everybody who is on none of them.
     @temper.initial([])
     pub programs: Set<User>,
+    // The apps that an upgrade of this server left as they were, as "forge/app". Its owners see them in Settings, and `quicksilver
+    // status` and `doctor` say them.
+    @temper.initial(Map())
+    pub behind: Map<String, Behind>,
 }
 
 @derive(temper.Transitions)
@@ -193,12 +205,25 @@ impl Install {
         if len(setup_code) < 16 {
             fail "A setup code has 16 characters or more."
         }
-        Install { status: InstallStatus.Unclaimed, setup_code: setup_code, owners: Set(), passkeys: true, proxies: Set(), direct: false, public_apps: false, places: 0, founders: Set(), programs: Set() }
+        Install { status: InstallStatus.Unclaimed, setup_code: setup_code, owners: Set(), passkeys: true, proxies: Set(), direct: false, public_apps: false, places: 0, founders: Set(), programs: Set(), behind: Map() }
     }
 
     @temper.action
     pub fn run_by(mut self, programs: Set<User>) {
         self.programs = programs
+    }
+
+    @temper.action
+    pub fn stays_behind(mut self, app: String, version: i64, why: String) {
+        if app == "" || len(app) > 200 || len(why) > 1000 {
+            fail "Say which app, and in up to 1000 characters why."
+        }
+        self.behind = self.behind.put(app, Behind { version: version, why: why })
+    }
+
+    @temper.action
+    pub fn caught_up(mut self, app: String) {
+        self.behind = self.behind.remove(app)
     }
 
     @temper.action

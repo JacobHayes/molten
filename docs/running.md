@@ -128,4 +128,13 @@ curl -fsSL https://github.com/JacobHayes/quicksilver/releases/latest/download/in
 
 If nothing is refused, take a copy with `quicksilver backup <dir>`. Then `/tmp/quicksilver-new/quicksilver install` puts
 the new version in the old one's place, and starting Quicksilver again (`systemctl --user restart quicksilver`) runs it.
+
+If you start the new version without trying it first, a refusal costs you nothing either:
+
+- An app that is refused its next version works on as it was, with its records. `quicksilver status` and `quicksilver doctor`
+  name it and say why, and so do the log and, for the server's owners, Settings and Manage. The next release that it can
+  take brings it along.
+- If Quicksilver's own records are refused, the new version does not start, and `quicksilver status` says why. The records are as
+  they were, so the version before still starts on them.
+
 Machines go on with the version they have until the install line is run there too.

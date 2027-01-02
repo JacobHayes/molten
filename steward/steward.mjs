@@ -198,6 +198,27 @@ export async function startSteward({ node, token, templates: folder, kernel = ""
     return whole;
   }
 
+  /** What an upgrade left as it was, as the server's record has it (`Install.behind`): `<forge>/<app>` -> `{ version, why }`. Null until it was read. */
+  let behind = null;
+  async function stays(key, version, why) {
+    behind.set(key, { version, why });
+    const said = await call("POST", `${one("Install", "main")}/App.stays_behind`, { app: key, version, why: why.slice(0, 1000) });
+    if (!said.ok) log(`that ${key} was refused its next version was not noted: ${said.why}`);
+  }
+  async function caughtUp(key) {
+    if (!behind.has(key)) return;
+    const said = await call("POST", `${one("Install", "main")}/App.caught_up`, { app: key });
+    if (said.ok) behind.delete(key);
+    else log(`that ${key} is no longer behind was not noted: ${said.why}`);
+  }
+  /** Take off the list what somebody gave another version since, or deleted. */
+  async function moved() {
+    for (const [key, { version }] of [...behind ?? []]) {
+      if (!key.startsWith(`${SYSTEM_TENANT}/`) && !(versions.get(key) <= version)) await caughtUp(key);
+    }
+  }
+
+  let versions = new Map(); // `<forge>/<app>` -> the version the node runs, as it last said
   let running = null; // the names of what the node runs in each tenant, as it last said
   let asking = new Set(); // `<forge>/<app>` of each whose rules let `anonymous` do something
   let guested = new Set(); // the same of `guest`
@@ -225,7 +246,11 @@ export async function startSteward({ node, token, templates: folder, kernel = ""
         asking = new Set(said.automatons.filter((a) => a.for_anonymous).map((a) => `${a.tenant}/${a.name}`));
         guested = new Set(said.automatons.filter((a) => a.for_roles?.includes("guest")).map((a) => `${a.tenant}/${a.name}`));
         paged = new Map(said.automatons.map((a) => [`${a.tenant}/${a.name}`, JSON.stringify(a.pages ?? [])]));
-        if (news) tidy();
+        versions = new Map(said.automatons.map((a) => [`${a.tenant}/${a.name}`, a.version]));
+        if (news) {
+          tidy();
+          await moved();
+        }
         else if (Date.now() - asked < 1000) await sleep(1000);
         wait = 500;
       } catch (error) {
@@ -432,6 +457,7 @@ export async function startSteward({ node, token, templates: folder, kernel = ""
   async function bringAlong() {
     // Each part is its own, so what a start that fell brought half along is brought the rest of the way.
     const untouched = (now, before, next) => Object.keys({ ...now, ...before, ...next }).every((part) => now[part] === before[part] || now[part] === next[part]);
+    const refused = new Set(); // what is refused now. What was before and is not now is off the list once every copy was read again
     let waiting = (await copies()).filter((c) => c.made !== templates.get(c.app).made);
     // A copy that works with another one (Lunch with Requests) may need the other's next version first, so one that
     // is refused is tried again once the others are through, for as long as that gets any further.
@@ -439,30 +465,38 @@ export async function startSteward({ node, token, templates: folder, kernel = ""
       const again = [];
       for (const copy of waiting) {
         const { forge, app, made, slots } = copy;
-        const t = templates.get(app), at = atNode(forge, app);
+        const t = templates.get(app), at = atNode(forge, app), key = `${forge}/${app}`;
+        let version = 0;
         try {
           const { versions, current_version } = (await must("its versions were not read", "GET", `${at}/versions`)).body;
+          version = current_version;
           const source = versions.at(-1).source, pages = await pagesOf(forge, app);
           if (!untouched(madeOf(source, [...pages.values()]), JSON.parse(made), JSON.parse(t.made))) continue;
-          if (source !== t.source) await must("the node refused the template's source for it", "POST", `${at}/evolve`, { base_version: current_version, source: t.source });
+          if (source !== t.source) ({ version } = (await must("the node refused the template's source for it", "POST", `${at}/evolve`, { base_version: current_version, source: t.source })).body);
           await setPages(forge, app, t.pages, pages);
           // A slot that shows a page which the app has no more shows what the template fills now.
           const left = Object.entries(slots).filter(([, at]) => at.startsWith(`${app}/`) && !t.pages.some((p) => `${app}/${p.name}` === at)).map(([slot]) => slot);
           await must("the forge was not told", "POST", `${one("Forge", forge)}/App.renewed`, { app, made: t.made, left, slot: left.length > 0 ? t.slot : "", page: t.slot ? `${app}/${t.page}` : "" });
           log(`${app} of ${forge} was brought along with its template`);
+          await caughtUp(key);
         } catch (error) {
           if (stopping.signal.aborted) return;
           if (!last) again.push(copy);
-          else log(`${app} of ${forge} was not brought along with its template: ${error.message}`);
+          else {
+            log(`${app} of ${forge} was not brought along with its template: ${error.message}`);
+            refused.add(key);
+            await stays(key, version, error.message);
+          }
         }
       }
       last = again.length === waiting.length;
       waiting = again;
     }
+    return refused;
   }
 
-  /** Send every copy its own source again, once for each kernel. */
-  async function reread() {
+  /** Send every copy its own source again, once for each kernel, and at each start while one is refused. What is refused goes to `refused`. */
+  async function reread(refused) {
     if (!kernel || !noted || (existsSync(noted) && readFileSync(noted, "utf8").trim() === kernel)) return;
     let read = 0, whole = true;
     for (const { forge, app } of await copies()) {
@@ -471,17 +505,22 @@ export async function startSteward({ node, token, templates: folder, kernel = ""
         const said = await call("POST", `${atNode(forge, app)}/evolve`, { base_version: now, source: versions.at(-1).source });
         if (said.ok) {
           read++;
+          if (refused.has(`${forge}/${app}`)) await stays(`${forge}/${app}`, said.body.version, behind.get(`${forge}/${app}`).why);
           if (said.body.version !== now) log(`${app} of ${forge} is read as this kernel reads it, as version ${said.body.version}`);
         } else if (said.status === 409) read++; // somebody evolved it just now, and that is read the new way
-        else if (said.status < 500) log(`${app} of ${forge} stays as the kernel before read it: ${said.why}`);
-        else throw new Error(said.why);
+        else if (said.status < 500) {
+          whole = false;
+          log(`${app} of ${forge} was refused as this kernel reads it, and stays as the one before did: ${said.why}`);
+          if (!refused.has(`${forge}/${app}`)) await stays(`${forge}/${app}`, now, `as this kernel reads it: ${said.why}`);
+          refused.add(`${forge}/${app}`);
+        } else throw new Error(said.why);
       } catch (error) {
         if (stopping.signal.aborted) return;
         whole = false;
         log(`${app} of ${forge} was not sent its source again: ${error.message}`);
       }
     }
-    // One that could not be asked is asked at the next start, with all the others.
+    // One that could not be asked or was refused is asked at the next start, with all the others.
     if (whole) writeFileSync(noted, `${kernel}\n`);
     if (read > 0) log(`${read} apps are as the kernel ${kernel.slice(0, 8)} reads them`);
   }
@@ -565,8 +604,9 @@ export async function startSteward({ node, token, templates: folder, kernel = ""
         const guide = outsideGuide();
         if ((await call("GET", one("Guide", "building"))).body?.fields?.text !== guide) await must("the guide for agents from outside was not written", "POST", `${one("Guide", "building")}/App.write`, { text: guide });
         await list();
-        await bringAlong();
-        reread().catch((error) => { if (!stopping.signal.aborted) log(`the apps were not sent their sources again: ${error.message}`); });
+        behind = new Map(Object.entries((await must("the server's record was not read", "GET", one("Install", "main"))).body.fields.behind ?? {}));
+        const were = [...behind.keys()].filter((key) => !key.startsWith(`${SYSTEM_TENANT}/`)), refused = await bringAlong();
+        reread(refused).then(async () => { for (const key of were) if (!refused.has(key)) await caughtUp(key); }).catch((error) => { if (!stopping.signal.aborted) log(`the apps were not sent their sources again: ${error.message}`); });
         break;
       } catch (error) {
         if (stopping.signal.aborted) return;

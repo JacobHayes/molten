@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { inUse, startStack } from "../scripts/dev.mjs";
+import { SYSTEM, SYSTEM_TENANT } from "../system/address.mjs";
 import { backup, databases } from "./backup.mjs";
 import { root, Trouble } from "./install.mjs";
 import { lastLines, troubles } from "./logs.mjs";
@@ -92,6 +93,7 @@ export async function rehearse(install, { port, keep = false, say = () => {}, qu
       read(); // before the stop, which each of them has something to say about
       await stack.stop();
       stack = null;
+      trouble.push(...refusedIn(data));
       after = versionsIn(data); // from the records: the node lists a forge's private apps for nobody outside it
     }
     const moved = [...after].filter(([app, to]) => before.get(app) !== to).map(([app, to]) => ({ app, from: before.get(app) ?? null, to }));
@@ -107,6 +109,12 @@ export async function rehearse(install, { port, keep = false, say = () => {}, qu
 
 /** An app of a node, as people are told of it. */
 const called = ({ tenant, name }) => `${tenant}/${name}`;
+
+/** What was refused of what is Quicksilver's own, which the start says and no log of the copy has. */
+function refusedIn(data) {
+  const db = new DatabaseSync(join(data, "sql", SYSTEM_TENANT, `${SYSTEM}.db`), { readOnly: true });
+  try { return db.prepare('SELECT "behind" FROM "Install"').all().flatMap(({ behind }) => Object.entries(JSON.parse(behind))).filter(([app]) => app.startsWith(`${SYSTEM_TENANT}/`)).map(([app, { why }]) => `${app} was refused its next version: ${why}`); } finally { db.close(); }
+}
 
 /** The version each app in a copy was at. */
 function versionsIn(data) {

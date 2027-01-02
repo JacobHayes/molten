@@ -66,5 +66,8 @@ the same two from Homebrew (`brew install llvm lld`). [`release/`](../release) h
 with Quicksilver's own files and the kernel for that system packed into it, which it unpacks once into
 `~/.cache/quicksilver`.
 
+`release/upgrade.test.mjs`, one of `mise run test`, has the release before this code fill a server with every stock app and starts this code
+on it, so a template or system change that a running server would refuse fails there. Nobody has to rehearse a release by hand.
+
 The kernel is built from the `quicksilver` branch of the fork:
 `scripts/kernel.commit` names the kernel commit that is built and run, so a restart never brings a newer one; `quicksilver kernel bump` moves it to the head of the branch.

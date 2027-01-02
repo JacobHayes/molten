@@ -345,6 +345,38 @@ test("a rehearsal says what the node refuses, and changes nothing in the install
   assert.deepEqual(files(), were);
 });
 
+test("a start goes on with an app that is refused its next version, and says so until it takes one", async () => {
+  await start(); // on what the rehearsal was refused
+  let said;
+  await until("the refusal", async () => (said = JSON.parse((await about("status", "--json")).out)).behind.length > 0);
+  assert.deepEqual(said.behind.map((one) => one.app), ["home/chores"]);
+  assert.ok(said.behind[0].why);
+  const doctor = JSON.parse((await about("doctor", "--json")).out);
+  assert.ok(doctor.some((one) => one.state === "fail" && one.lines?.some((line) => line.includes("home/chores"))));
+  const install = async (who) => fine(await call(NODE, as(who), "GET", `${OWN_AT_NODE}/Install('main')`)).fields;
+  assert.deepEqual(Object.keys((await install("p-ada")).behind), ["home/chores"], "its owner sees it");
+  assert.equal((await install("p-cat")).behind, undefined, "and nobody else");
+
+  // Somebody gives it another version by hand, and it is that forge's own from then on.
+  const steward = as("quicksilver-steward", "steward", "admin"), at = atNode("home", "chores");
+  const { versions, current_version } = fine(await call(NODE, steward, "GET", `${at}/versions`));
+  fine(await call(NODE, steward, "POST", `${at}/evolve`, { base_version: current_version, source: versions.at(-1).source.replace("@temper.statement(", '@temper.statement("permit role(admin) on automaton delete")\n@temper.statement(') }));
+  await until("the end of it", async () => JSON.parse((await about("status", "--json")).out).behind.length === 0);
+});
+
+test("a start that Quicksilver's own automaton ends says why afterwards, and the records are as they were", async () => {
+  const system = as("quicksilver-setup", "system");
+  const own = fine(await call(NODE, system, "GET", `${OWN_AT_NODE}/versions`));
+  fine(await call(NODE, system, "POST", `${OWN_AT_NODE}/evolve`, { base_version: own.current_version, source: grown(own.versions.at(-1).source, "system") }));
+  await stop();
+  await assert.rejects(start());
+  const said = JSON.parse((await about("status", "--json")).out);
+  assert.equal(said.running, false);
+  assert.ok(said.stopped.why.includes("Extra"), said.stopped.why);
+  const doctor = JSON.parse((await about("doctor", "--json")).out);
+  assert.ok(doctor.some((one) => one.state === "fail" && one.say.includes(said.stopped.why)));
+});
+
 test("Quicksilver runs from a copy, with the same owner", async () => {
   data = join(dir, "copy-c");
   await start(data);
@@ -366,7 +398,7 @@ test("the service is this checkout's, and what somebody else put there is left a
 });
 
 /** A source with one more record type in it. */
-const grown = (source) => `${source.replace("@temper.statement(", '@temper.statement("permit role(admin) on Extra moves [make]")\n@temper.statement(')}
+const grown = (source, role = "admin") => `${source.replace("@temper.statement(", `@temper.statement("permit role(${role}) on Extra moves [make]")\n@temper.statement(`)}
 pub enum ExtraStatus { Kept }
 
 @derive(temper.Entity)

@@ -1,7 +1,7 @@
 // What `status` and `doctor` look at.
 import { accessSync, constants, existsSync, readdirSync, statfsSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { agentsAt, alive, answers, COMMAND, forgesOf, KERNEL_PROGRAMS, kernelOf, leftBehind, quicksilverCommit, OUTBOUND, ownersOf, ownership, packagesBehind, release, root, runsOn, short } from "./install.mjs";
+import { agentsAt, alive, answers, COMMAND, forgesOf, KERNEL_PROGRAMS, kernelOf, lastStopped, leftBehind, quicksilverCommit, OUTBOUND, ownersOf, ownership, packagesBehind, release, root, runsOn, short } from "./install.mjs";
 import { listed, wrongIn } from "./outbound.mjs";
 import { lastLines, logNames, troubles } from "./logs.mjs";
 
@@ -42,17 +42,23 @@ export async function status(install) {
     // `is` is this very command: a release that is newer than what runs is what a restart would bring.
     quicksilver: { running: install.commit ?? null, checkout: quicksilverCommit(install.root), version: install.version ?? null, is: release?.version ?? null },
     kernel: { running: install.kernel ?? null, built, pinned }, limits: (install.running && install.limits) || null, owners: null, why: null,
+    // What the last start left at an older version, and why the last start ended if it did.
+    behind: [], stopped: install.running ? null : lastStopped(install.data),
   };
   if (install.running) {
     try {
       const own = await ownership(install);
       said.owners = await ownersOf(install, own);
+      said.behind = Object.entries(own.behind ?? {}).map(([app, { version, why }]) => ({ app, version, why }));
     } catch (error) { said.why = error.message; }
   }
   return said;
 }
 
 const commit = (id) => (id ? `${id.slice(0, 12)}${id.endsWith("+") ? " with changes" : ""}` : "unknown");
+/** An app that did not take its next version, in words. */
+const stayed = ({ app, version, why }) => `${app} was refused its next version and stays on version ${version}: ${why}`;
+const endedWith = ({ at, version, why }) => `the last start${version ? `, of ${version},` : ""} ended at ${new Date(at).toLocaleString()}: ${why}`;
 /** One commit, or what runs and what there is when they differ. */
 const against = (running, there, what) => (running && there && running !== there ? `${commit(running)}   (${what}: ${commit(there)})` : commit(running ?? there));
 
@@ -60,6 +66,7 @@ export function statusLines(said) {
   const line = (name, value) => `${name.padEnd(9)} ${value}`;
   return [
     line("Quicksilver", said.running ? `runs${said.unit ? `, as the service ${said.unit}` : ""}${said.started ? `, since ${new Date(said.started).toLocaleString()}` : ""}` : "is not running"),
+    ...(said.stopped ? [line("stopped", endedWith(said.stopped))] : []),
     line("address", said.url),
     line("agents", said.agents),
     line("data", short(said.data)),
@@ -68,6 +75,7 @@ export function statusLines(said) {
     line("kernel", against(said.kernel.running ?? said.kernel.built, said.kernel.pinned, "this code names")),
     ...(said.limits ? [line("runs", `${said.limits.runs} at once, ${said.limits.forge} of them in one forge and ${said.limits.person} for one person`)] : []),
     ...(said.running ? [line("owners", !said.owners ? `not read: ${said.why}` : said.owners.length ? said.owners.map(({ id, name }) => `${name ?? "somebody without a name"} (${id})`).join(", ") : "nobody yet: `quicksilver owner-link` prints the link")] : []),
+    ...said.behind.map((one) => line("BEHIND", stayed(one))),
     ...(said.running ? ["", ...said.processes.map((p) => `  ${p.name.padEnd(8)} ${String(p.port ?? "").padEnd(6)} ${p.pid ? `pid ${p.pid}`.padEnd(12) : "".padEnd(12)} ${p.answers === null ? "unknown" : p.answers ? p.port ? "answers" : "lives" : "DOES NOT ANSWER"}`)] : []),
   ];
 }
@@ -114,12 +122,12 @@ export async function doctor(install, { inUse }) {
   }
 
   if (!install.running) {
-    const taken = [];
+    const taken = [], stopped = lastStopped(install.data);
     for (let port = install.port; port < install.port + 4; port++) if (await inUse(port, "127.0.0.1")) taken.push(port);
     const left = await runsOn(install.data);
     if (left && leftBehind(left)) add("fail", "quicksilver", "was killed, and its processes still run", `${leftBehind(left)}, and start Quicksilver again`);
     else if (taken.length) add("fail", "ports", `Quicksilver is not running, and something else listens on ${taken.join(", ")}`, "stop that, or start on other ports with --port");
-    else add("fail", "quicksilver", "is not running", install.unit ? `systemctl ${install.unit.user ? "--user " : ""}start ${install.unit.name}` : `${COMMAND} serve`);
+    else add("fail", "quicksilver", stopped ? `is not running: ${endedWith(stopped)}` : "is not running", install.unit ? `systemctl ${install.unit.user ? "--user " : ""}start ${install.unit.name}` : `${COMMAND} serve`);
   } else {
     const now = await status(install);
     for (const p of now.processes) {
@@ -129,6 +137,8 @@ export async function doctor(install, { inUse }) {
     }
     if (now.owners) check(now.owners.length, "owners", now.owners.map(({ id, name }) => name ?? id).join(", "), "nobody owns this server yet", "quicksilver owner-link", "warn");
     else add("fail", "records", now.why);
+    if (now.behind.length) found.push({ state: "fail", what: "apps", say: "were refused the version that came with this Quicksilver, and work on as they were", lines: now.behind.map(stayed), fix: "a release that they take brings them along. Report these lines to the Quicksilver project" });
+    else if (now.owners) add("ok", "apps", "none was refused its next version");
     if (now.owners) {
       const forges = await forgesOf(install).catch(() => null);
       check(forges, "forges", forges?.map(({ id, apps }) => `${id} with ${apps.length} app${apps.length === 1 ? "" : "s"}`).join(", ") || "none yet", "could not be read", "read `quicksilver logs node`");

@@ -33,6 +33,7 @@ Everything it keeps is under `~/.local/share/quicksilver` (or `$QUICKSILVER_DATA
 | --- | --- |
 | `quicksilver status` | what runs, at which address, which version, and who owns it |
 | `quicksilver doctor` | something is wrong: it looks at the ports, the data, the kernel, each process, the logs and the disk, and says what to do |
+| `quicksilver apps` | which forges and apps there are, and who each app is open to ([more](running.md#what-is-on-the-server)) |
 | `quicksilver logs`, `quicksilver logs runner -f` | what the processes said |
 | `quicksilver backup <folder>` | a copy of the records and keys, taken while people use it. `quicksilver serve --data <folder>` runs from one |
 | `quicksilver rehearse` | before an upgrade: the new version on a copy of your records, and what it refuses ([how](running.md#upgrading)) |

@@ -9,6 +9,7 @@ the address it is reached at, a service that starts it, and upgrades.
 quicksilver serve        # gateway, node, door for agents and runner on 127.0.0.1:18030-18033, with the steward and the tender beside them; data in ~/.local/share/quicksilver
 quicksilver status       # what runs, where, from which version and kernel, who owns it, and whether each process answers
 quicksilver doctor       # look for what is wrong, and what to do about it
+quicksilver apps         # every forge and its apps, and who each is open to (below)
 quicksilver owner-link   # a link that signs one browser in as an owner, once and within ten minutes; the others stay signed in
 quicksilver sign-in      # how people sign in besides with a link: passkeys, and Tailscale (docs/signing-in.md)
 quicksilver sign-up <n>  # let so many more people sign up, each with a forge of their own (docs/signing-in.md)
@@ -25,6 +26,22 @@ Each finds the Quicksilver that runs by itself, whether it was started by hand o
 `--data <folder>` (or `QUICKSILVER_DATA`) names another. What signs somebody in or copies the keys (`owner-link`, `token`,
 `backup`) says which one it found and asks first, or takes `--yes`. None prints a key or a token but the two that are for it, and
 what `quicksilver logs` shows has links and tokens taken out.
+
+## What is on the server
+
+`quicksilver apps` lists each forge with its id, name and number of people, and each app in it, from the records on the disk.
+It works while Quicksilver runs or not, and shows nothing that is in an app. `--json` has the same for a program.
+
+| Column | Says |
+| --- | --- |
+| made from | a copy of a template as Quicksilver made it, a copy that the forge has changed since, or an app of the forge's own |
+| open to | the forge's members only, so many people outside it as well ([sharing.md](sharing.md)), the public ([public-apps.md](public-apps.md)), or nobody once an admin put it away |
+| rules read | whether the app's rules are read the newest way that this version's kernel knows, or still an older one |
+
+A new kernel may read the same rules more strictly. An app keeps the reading it was deployed with until its next version.
+Quicksilver sends copies of templates their source again after an upgrade, so what stays on an older reading is
+mostly a forge's own: ask its agent for any change to the app, and the new version is read the newest way. Where the new reading
+refuses the rules as they are, the list says why.
 
 ## Its address and its data
 

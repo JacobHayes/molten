@@ -84,7 +84,7 @@ function widgetsOf(pages) {
 }
 
 /** What an app is made of, in short: a hash of its source, under "/", and one of each page by name. */
-function madeOf(source, pages) {
+export function madeOf(source, pages) {
   const hash = (what) => createHash("sha256").update(JSON.stringify(what)).digest("hex").slice(0, 16);
   return Object.fromEntries([["/", hash(source)], ...pages.map((p) => [p.name, hash(p.name === "" ? p.body : [p.title, p.kind, p.body])])].sort(([a], [b]) => (a < b ? -1 : 1)));
 }

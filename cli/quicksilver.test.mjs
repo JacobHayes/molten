@@ -145,6 +145,53 @@ test("a token of the operator's builds in the forge that is named, and in no oth
   await until("its arrival in the forge", async () => (await forge()).apps.includes("mine"));
 });
 
+test("apps says what each app was made from, who it is open to and whether its rules are read the newest way, running or not", async () => {
+  const ada = as("p-ada"), mia = as("p-mia");
+  const own = async (who, record, id, move, input) => fine(await call(NODE, who, "POST", `${OWN_AT_NODE}/${record}('${id}')/App.${move}`, input));
+  const builder = (await about("token", "--forge", "home")).out.trim();
+  fine(await call(NODE, builder, "POST", "/tenants/home/automatons", readFileSync(join(root, "e2e/fixtures/topics/topics.blood"), "utf8")));
+  await until("the app that knows guests", async () => (await forge()).for_guests.includes("topics"));
+  await own(ada, "Forge", "home", "share_app", { app: "topics" });
+  const code = "a link that is long enough";
+  await until("the share", async () => (await call(NODE, ada, "POST", `${OWN_AT_NODE}/Share('home.topics')/App.offer`, { code, whom: "" })).status === 200);
+  await own(mia, "Share", "home.topics", "accept", { code, name: "Mia" });
+  const listed = async (folder = data) => { const { code, out, err } = await quicksilver("apps", "--json", "--data", folder); assert.equal(code, 0, err); return JSON.parse(out).find((one) => one.id === "home"); };
+  const home = await listed();
+  assert.deepEqual([home.name, home.people], ["Home", 1]);
+  const app = (name, of = home) => { const { version, from, open, guests, rules } = of.apps.find((one) => one.name === name); return [version, from, open, guests, rules]; };
+  assert.deepEqual(app("agent"), [1, "template", "members", 0, "newest"]);
+  assert.deepEqual(app("mine"), [1, "forge", "members", 0, "newest"]);
+  assert.deepEqual(app("topics"), [1, "forge", "shared", 1, "newest"]);
+
+  // The same from a copy that nothing runs on, where the forge changed the template's page, one app was read otherwise when it was
+  // deployed, and another has a rule that only an older reading passed over.
+  const copy = join(dir, "apps-copy");
+  assert.equal((await about("backup", copy)).code, 0);
+  const db = new DatabaseSync(join(copy, "sql/_registry.db"));
+  db.exec(`UPDATE "__temper_automatons" SET "surface" = '<p>ours</p>' WHERE "name" = 'agent'`);
+  db.exec(`UPDATE "__temper_automatons" SET "bundle_hash" = '${"0".repeat(32)}' WHERE "name" = 'mine'`);
+  db.exec(`UPDATE "__temper_automatons" SET "spec_source" = "spec_source" || '\n@temper.nothing_known\npub enum Left { Over }\n', "bundle_hash" = '${"0".repeat(32)}' WHERE "name" = 'topics'`);
+  db.close();
+  const then = await listed(copy);
+  assert.equal(app("agent", then)[1], "changed template");
+  assert.equal(app("mine", then)[4], "older");
+  assert.equal(app("topics", then)[4], "older");
+  assert.ok(then.apps.find((one) => one.name === "topics").refused);
+  assert.equal(then.apps.find((one) => one.name === "mine").refused, undefined);
+
+  // Public is what the forge opened, while the owner allows it on the server.
+  const open = `${readFileSync(join(root, "apps/chores/chores.blood"), "utf8").replace('name: "chores"', 'name: "board"').replace("@temper.statement(", '@temper.statement("permit anonymous on Chore read [title]")\n@temper.statement(')}`;
+  fine(await call(NODE, builder, "POST", "/tenants/home/automatons", open));
+  await until("the app that asks for the public", async () => (await forge()).for_public.includes("board"));
+  await own(ada, "Forge", "home", "set_public", { rule: "open" });
+  assert.equal(app("board", await listed())[2], "members");
+  await own(ada, "Install", "main", "set_public", { on: true });
+  assert.equal(app("board", await listed())[2], "public");
+  await own(ada, "Install", "main", "set_public", { on: false });
+  await own(ada, "Forge", "home", "put_away", { app: "board" });
+  assert.equal(app("board", await listed())[2], "away");
+});
+
 test("a private address is listed and taken off by the command, for one forge or all, and the owner reads it in Quicksilver", async () => {
   const listed = async () => JSON.parse((await about("outbound", "--json")).out);
   const file = join(data, "outbound-allow");

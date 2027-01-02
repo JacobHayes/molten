@@ -4,7 +4,7 @@
 // takes it away. Then an app that a service outside calls: the admin makes the secret that both share, copies the
 // address, and sees what came to it. The service is a server of this check's own, which the node is told to send the app's calls to.
 //
-//   node apps/notify/e2e.mjs
+//   node templates/notify/e2e.mjs
 //
 // Pictures go to QUICKSILVER_SHOTS if it is set.
 import assert from "node:assert/strict";

@@ -1,7 +1,7 @@
 // The Automations app on a stack of its own, with a stand-in model and the tender, for working on its pages and
 // for its checks.
 //
-//   node apps/automations/dev.mjs       run until stopped, and say the links to open
+//   node templates/automations/dev.mjs       run until stopped, and say the links to open
 //
 // It starts a fresh install on ports 18072 to 18075 (QUICKSILVER_PORT for others), makes Ada its owner with a forge
 // called Home, puts the Automations app and Chores in it, lets the app's agent act across the forge, and gives Ada

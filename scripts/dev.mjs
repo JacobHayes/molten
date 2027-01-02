@@ -43,7 +43,7 @@
 //                that it stands in for on the last                            QUICKSILVER_TEST_SERVICE_PORT
 //   18050-18054  an end-to-end script started by itself, the same way         QUICKSILVER_E2E_PORT
 //   18050-18099  what `scripts/check.mjs` runs side by side, five ports for each file, the first that are free
-//   18060-18075  an app's own stack, started by hand with `node apps/<app>/dev.mjs`: agent 18060, files 18064,
+//   18060-18075  an app's own stack, started by hand with `node templates/<app>/dev.mjs`: agent 18060, files 18064,
 //                requests 18068, automations 18072                            QUICKSILVER_PORT
 //   18100 on     `quicksilver server rehearse`, the first four that are free       --port
 import { spawn } from "node:child_process";
@@ -113,8 +113,8 @@ export async function startStack({
   port = Number(process.env.QUICKSILVER_PORT ?? DEFAULT_PORT),
   listen = process.env.QUICKSILVER_LISTEN ?? "127.0.0.1",
   harness = process.env.QUICKSILVER_HARNESS ?? join(root, "runner/harness/index.mjs"),
-  templates = join(root, "apps"),
-  // The tender of automations (`apps/automations/tender.mjs`). `false` starts none, and `{ every }` says how
+  templates = join(root, "templates"),
+  // The tender of automations (`tender/tender.mjs`). `false` starts none, and `{ every }` says how
   // often it looks, in milliseconds.
   tender = true,
   // `false` starts no steward, for a check of Quicksilver's own automaton by itself.
@@ -315,7 +315,7 @@ export async function startStack({
     }
     // What comes due in a forge's automations is done whether anybody has Quicksilver open or not.
     if (tender) {
-      run("tender", ["node", join(root, "apps/automations/tender.mjs")], {
+      run("tender", ["node", join(root, "tender/tender.mjs")], {
         QUICKSILVER_GATEWAY: url.gateway, QUICKSILVER_RUNNER_TOKENS: runner.dir, ...(tender.every ? { QUICKSILVER_TENDER_EVERY: String(tender.every) } : {}),
       });
     }

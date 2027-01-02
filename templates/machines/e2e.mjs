@@ -18,7 +18,7 @@
 //   and what ran on it fails. A machine that is removed takes
 //   its program's key with it.
 //
-//   node apps/machines/e2e.mjs      ports 18050 to 18053, or QUICKSILVER_E2E_PORT and the three after
+//   node templates/machines/e2e.mjs      ports 18050 to 18053, or QUICKSILVER_E2E_PORT and the three after
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";

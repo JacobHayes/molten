@@ -12,7 +12,7 @@ import { mkdirSync } from "node:fs";
 import { createServer } from "node:http";
 import { join, resolve } from "node:path";
 import { chromium, devices } from "playwright";
-import { raise, until } from "../apps/agent/dev.mjs";
+import { raise, until } from "../templates/agent/dev.mjs";
 import { aDocx, aPdf, aPng, aWav, aZip, bodyOf } from "../runner/harness/testing.mjs";
 import { cases, seenIn } from "./cases.mjs";
 import { atNode, OWN_AT_NODE } from "../system/address.mjs";

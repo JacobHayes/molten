@@ -1,6 +1,6 @@
 # Automations
 
-The Automations app ([`apps/automations`](../apps/automations)) is how a forge does something by itself: "at this
+The Automations app ([`templates/automations`](../templates/automations)) is how a forge does something by itself: "at this
 time, or on this schedule, have the agent do this", or "make this move". It is a template like any other, so a
 forge installs a copy under Manage, and an agent may change that copy.
 
@@ -53,7 +53,7 @@ node fires a timer as whoever armed it, with what that person holds at that mome
   that reason. The owner resumes it when they may
   again. The page shows it, and so does the widget.
 - **A firing does nothing by itself.** `fire` only says that a run is due (`state: Due`). The tender
-  ([`apps/automations/tender.mjs`](../apps/automations/tender.mjs)), a small process that holds the runner's tokens,
+  ([`tender/tender.mjs`](../tender/tender.mjs)), a small process that holds the runner's tokens,
   takes it up in every forge that has the app: it says so first (`began`), does it as the owner whether they have
   Quicksilver open or not, and says how it went (`settled`). One firing is open at a time.
   - For a **move** it asks the gateway for a token for the owner's agent in the one app
@@ -138,7 +138,7 @@ its owner changes it in the form.
 ## Running it by itself
 
 ```sh
-node apps/automations/dev.mjs     # a stack on 127.0.0.1:18072-18075 with a stand-in model, Chores and the tender
-node --test apps/automations/     # the automaton and the tender against a real node
+node templates/automations/dev.mjs     # a stack on 127.0.0.1:18072-18075 with a stand-in model, Chores and the tender
+node --test templates/automations/     # the automaton and the tender against a real node
 node e2e/automations.mjs          # the whole of it in headless browsers
 ```

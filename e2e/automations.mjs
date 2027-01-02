@@ -12,7 +12,7 @@ import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { chromium } from "playwright";
-import { raise, until } from "../apps/automations/dev.mjs";
+import { raise, until } from "../templates/automations/dev.mjs";
 import { cases, seenIn } from "./cases.mjs";
 
 const APP = "automations";

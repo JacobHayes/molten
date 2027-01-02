@@ -4,7 +4,7 @@
 // and then writes in it as themselves while its owner pays, and the bar in the chat slot on the home screen and on
 // another app's, which is nothing on the Agent app's own.
 //
-//   node apps/agent/e2e.mjs
+//   node templates/agent/e2e.mjs
 //
 // Pictures go to QUICKSILVER_SHOTS if it is set.
 import assert from "node:assert/strict";

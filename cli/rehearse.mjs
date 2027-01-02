@@ -43,8 +43,8 @@ function sealed(data) {
       if (tables.has("__versions")) for (const { source } of db.prepare('SELECT source FROM "__versions"').all()) named(source);
     } finally { db.close(); }
   }
-  for (const dir of readdirSync(join(root, "apps"), { withFileTypes: true }).filter((d) => d.isDirectory())) {
-    for (const file of readdirSync(join(root, "apps", dir.name)).filter((f) => f.endsWith(".blood"))) named(readFileSync(join(root, "apps", dir.name, file), "utf8"));
+  for (const dir of readdirSync(join(root, "templates"), { withFileTypes: true }).filter((d) => d.isDirectory())) {
+    for (const file of readdirSync(join(root, "templates", dir.name)).filter((f) => f.endsWith(".blood"))) named(readFileSync(join(root, "templates", dir.name, file), "utf8"));
   }
   return [...egresses];
 }

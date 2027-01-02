@@ -1,6 +1,6 @@
 // The tender of the Automations app: does what came due, whether anybody has Quicksilver open or not.
 //
-// An automation's own timer says that a firing is due (`apps/automations/automations.blood`). Something has to
+// An automation's own timer says that a firing is due (`templates/automations/automations.blood`). Something has to
 // take it up and do it as the automation's owner. This does, in every forge that has the app `automations` in use:
 //
 //   - a move: it is made as the owner's agent, with a token the gateway gives for that person, that one app and
@@ -26,7 +26,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { atGateway, OWN_AT_GATEWAY } from "../../system/address.mjs";
+import { atGateway, OWN_AT_GATEWAY } from "../system/address.mjs";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const short = (text, most = 600) => { const said = String(text ?? "").trim(); return said.length > most ? `${said.slice(0, most - 1)}…` : said; };

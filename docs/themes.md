@@ -149,7 +149,7 @@ A forge's theme and a person's are names:
   each with its JSON in up to 4000 characters, and they go when the forge does.
 - `<app>/<id>`: a `Theme` record of an app of the forge. **An app offers themes by keeping records called `Theme`
   with a `title`, the JSON above as a string in `tokens`, and the status `Kept`**, readable by the forge's roles.
-  [`apps/palette`](../apps/palette) is such an app, in 50 lines. Nothing else is needed: the shell lists them
+  [`templates/palette`](../templates/palette) is such an app, in 50 lines. Nothing else is needed: the shell lists them
   in the picker, and when the app is put away its themes are too.
 
 An admin picks the forge's with the move `Forge.set_theme`, and anyone in the forge picks their own theme and

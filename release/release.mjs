@@ -117,7 +117,7 @@ const webhooks = () => {
 /** What the release says of itself: for the first what there is, and after that what each change since the last one says. */
 function notes() {
   const before = git("tag", "--list", "v*", "--merged", "HEAD", "--sort=-v:refname").split("\n").filter((one) => one && one !== tag)[0];
-  const apps = readdirSync(join(root, "apps")).filter((name) => existsSync(join(root, "apps", name, "app.json"))).map((name) => JSON.parse(readFileSync(join(root, "apps", name, "app.json"), "utf8")));
+  const apps = readdirSync(join(root, "templates")).filter((name) => existsSync(join(root, "templates", name, "app.json"))).map((name) => JSON.parse(readFileSync(join(root, "templates", name, "app.json"), "utf8")));
   const lines = before
     ? git("log", "--no-merges", "--reverse", "--format=%s", `${before}..HEAD`).split("\n")
       .filter((line) => line && !/^(merge\b|(test|docs|build|chore|ci)[(:,])/i.test(line))

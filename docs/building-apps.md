@@ -2,11 +2,11 @@
 
 An app is a folder: one automaton that keeps its records and says who may change them, and a few web pages that
 show them. This is how the ones that come with Quicksilver are put together, for people and for agents that build
-more. The task board, [`apps/tasks`](../apps/tasks), is the example all the way through; `apps/notes`,
-`apps/polls` and `apps/chores` are three more of the same shape.
+more. The task board, [`templates/tasks`](../templates/tasks), is the example all the way through; `templates/notes`,
+`templates/polls` and `templates/chores` are three more of the same shape.
 
 ```
-apps/tasks/
+templates/tasks/
   app.json      what the catalog says of it, and which pages it has
   tasks.blood   the records, the moves, and who may make each
   page.html     the app's own page: the board
@@ -178,7 +178,7 @@ and column:
 - **A timer's wait that is worked out where it is armed.** It is written out (`temper.arm_timer("late", days(2))`),
   or a field of the record gives it in milliseconds: `@temper.timer(name: "late", action: "lapse",
   wait_from_record: "self.wait")` above the struct, and `temper.arm_timer("late")` in the move, as
-  `apps/automations` does.
+  `templates/automations` does.
 - **A call on a line of its own that changes nothing.** What does change the record is `self.log.push(line)` (or
   `append`) on a list, `add` or `insert` on a set, `put` or `insert` on a map, and `remove`. Anything else is
   refused, with what to write.
@@ -204,7 +204,7 @@ which it was. A move that a timer, an effect's answer or another app's message s
 apps and timers lie between. Only the node sets them. They are there to show and to keep: a policy predicate may not
 read them, and a move that allows something because of them gives an app the rights of whoever last touched it.
 
-Check the source before it goes anywhere: `.quicksilver/kernel/<commit>/bin/temper-blood admit apps/tasks/tasks.blood`
+Check the source before it goes anywhere: `.quicksilver/kernel/<commit>/bin/temper-blood admit templates/tasks/tasks.blood`
 prints the policy, the walk from status to status, and what was not reached. "Advisories: None" is what to aim
 for. What it lists under "Where the checker stopped" is about the checker. A move whose conditions weigh several inputs has more mixes of values than are tried, which is one reason
 a chore's plan is three small moves (`plan`, `repeat`, `share`) and not one with everything in it; a record that
@@ -347,7 +347,7 @@ text or an `aria-label`; the checks find things that way too.
 ## A widget
 
 A widget is a page made to be glanced at: what is yours, what is newest, the one open question. It is the same
-kind of file with a few differences, all in `apps/tasks/widget.html`:
+kind of file with a few differences, all in `templates/tasks/widget.html`:
 
 - `body { background: transparent }` and little padding: the shell draws the tile and its title around it.
 - It says which sizes it is made for, in its `<head>`: `<meta name="quicksilver-widget" content="medium small large">`. The
@@ -366,8 +366,8 @@ kind of file with a few differences, all in `apps/tasks/widget.html`:
 
 ## Checking it
 
-`node --test apps/tasks` runs what the node has to hold whatever a page does: who may make which move, and what
-a move leaves behind (`apps/tasks/tasks.test.mjs`, and the same beside Chores, Notes and Polls).
+`node --test templates/tasks` runs what the node has to hold whatever a page does: who may make which move, and what
+a move leaves behind (`templates/tasks/tasks.test.mjs`, and the same beside Chores, Notes and Polls).
 `node e2e/starters.mjs` runs three of the starters from a fresh install in headless browsers: an admin, a
 participant on a phone and a viewer, each doing what their role allows while the others watch it arrive, and
 trying what it does not. With `QUICKSILVER_STARTERS_SHOTS=<folder>` it leaves pictures of every screen in the light

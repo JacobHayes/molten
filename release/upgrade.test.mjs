@@ -22,7 +22,7 @@ const RELEASES = "https://github.com/JacobHayes/quicksilver/releases";
 const port = Number(process.env.QUICKSILVER_TEST_PORT ?? 18034);
 const NODE = `http://127.0.0.1:${port + 1}`;
 const FORGES = ["a1", "b2"];
-const templates = readTemplates(join(root, "apps"));
+const templates = readTemplates(join(root, "templates"));
 const code = () => randomBytes(12).toString("hex");
 let dir, data, old, stack;
 

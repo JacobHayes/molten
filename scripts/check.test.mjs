@@ -15,10 +15,10 @@ test("a time goes down freely, and up only with a reason that was not there befo
 });
 
 test("what changed leads to what covers it, and what nothing covers to the first script", () => {
-  const files = { "e2e/e2e.mjs": { covers: ["shell/**"] }, "apps/x/e2e.mjs": { covers: ["apps/x/**", "docs/x.md"] } };
-  assert.deepEqual(covering(["apps/x/page.html"], files), ["apps/x/e2e.mjs"]);
-  assert.deepEqual(covering(["apps/x/e2e.mjs", "shell/js/main.js"], files), ["e2e/e2e.mjs", "apps/x/e2e.mjs"]);
+  const files = { "e2e/e2e.mjs": { covers: ["shell/**"] }, "templates/x/e2e.mjs": { covers: ["templates/x/**", "docs/x.md"] } };
+  assert.deepEqual(covering(["templates/x/page.html"], files), ["templates/x/e2e.mjs"]);
+  assert.deepEqual(covering(["templates/x/e2e.mjs", "shell/js/main.js"], files), ["e2e/e2e.mjs", "templates/x/e2e.mjs"]);
   assert.deepEqual(covering(["docs/other.md", "README.md"], files), []);
-  assert.deepEqual(covering(["docs/x.md"], files), ["apps/x/e2e.mjs"]);
+  assert.deepEqual(covering(["docs/x.md"], files), ["templates/x/e2e.mjs"]);
   assert.deepEqual(covering(["new/thing.mjs"], files), ["e2e/e2e.mjs"]);
 });

@@ -59,7 +59,7 @@ try {
   const forge = forgeIn(ada);
   const me = await ada.evaluate(async () => (await (await fetch("/auth/session", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })).json()).subject);
   const names = Object.values(kinds).flatMap((kind) => kind.apps);
-  for (const name of names) await up.deploy({ forge, source: file("apps/notes/notes.blood"), name, main: "<!doctype html>" });
+  for (const name of names) await up.deploy({ forge, source: file("templates/notes/notes.blood"), name, main: "<!doctype html>" });
   await open(ada);
   for (const name of names) await ada.locator(`[data-app="${name}"]`).waitFor({ timeout: 60_000 });
 

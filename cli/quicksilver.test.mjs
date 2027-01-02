@@ -48,7 +48,7 @@ const forge = async (id = "home") => (await call(NODE, as("p-ada"), "GET", `${OW
 const fine = (answer) => { assert.equal(answer.status, 200, JSON.stringify(answer.body)); return answer.body; };
 const until = async (what, look) => { for (const end = Date.now() + 60_000; ;) { if (await look()) return; if (Date.now() > end) throw new Error(`${what} did not happen`); await new Promise((r) => setTimeout(r, 100)); } };
 const catalog = async () => (await call(NODE, as("quicksilver-steward", "steward"), "GET", `${OWN_AT_NODE}/tdata/Template?$top=100`)).body?.rows ?? [];
-const offered = () => readdirSync(join(root, "apps")).filter((name) => existsSync(join(root, "apps", name, "app.json")));
+const offered = () => readdirSync(join(root, "templates")).filter((name) => existsSync(join(root, "templates", name, "app.json")));
 
 before(async () => {
   dir = mkdtempSync(join(tmpdir(), "quicksilver-cli-"));
@@ -134,7 +134,7 @@ test("doctor finds nothing wrong with what works", async () => {
 });
 
 test("a token of the operator's builds in the forge that is named, and in no other", async () => {
-  const mine = readFileSync(join(root, "apps/chores/chores.blood"), "utf8").replace('name: "chores"', 'name: "mine"');
+  const mine = readFileSync(join(root, "templates/chores/chores.blood"), "utf8").replace('name: "chores"', 'name: "mine"');
   const none = await about("forge", "token");
   assert.notEqual(none.code, 0);
   assert.ok(none.err.includes("forge token home"), none.err);
@@ -184,7 +184,7 @@ test("apps says what each app was made from, who it is open to and whether its r
   assert.equal(then.apps.find((one) => one.name === "mine").refused, undefined);
 
   // Public is what the forge opened, while the owner allows it on the server.
-  const open = `${readFileSync(join(root, "apps/chores/chores.blood"), "utf8").replace('name: "chores"', 'name: "board"').replace("@temper.statement(", '@temper.statement("permit anonymous on Chore read [title]")\n@temper.statement(')}`;
+  const open = `${readFileSync(join(root, "templates/chores/chores.blood"), "utf8").replace('name: "chores"', 'name: "board"').replace("@temper.statement(", '@temper.statement("permit anonymous on Chore read [title]")\n@temper.statement(')}`;
   fine(await call(NODE, builder, "POST", "/tenants/home/automatons", open));
   await until("the app that asks for the public", async () => (await forge()).for_public.includes("board"));
   await own(ada, "Forge", "home", "set_public", { rule: "open" });
@@ -361,7 +361,7 @@ test("a rehearsal says what the node refuses, and changes nothing in the install
   const chores = atNode("home", "chores");
   const earlier = join(dir, "templates/chores");
   mkdirSync(dirname(earlier));
-  cpSync(join(root, "apps/chores"), earlier, { recursive: true });
+  cpSync(join(root, "templates/chores"), earlier, { recursive: true });
   writeFileSync(join(earlier, "chores.blood"), grown(readFileSync(join(earlier, "chores.blood"), "utf8")));
   const template = readTemplates(dirname(earlier)).get("chores");
   const now = fine(await call(NODE, steward, "GET", `${chores}/versions`));
@@ -370,7 +370,7 @@ test("a rehearsal says what the node refuses, and changes nothing in the install
   fine(await call(NODE, steward, "POST", `${OWN_AT_NODE}/Forge('home')/App.renewed`, { app: "chores", made: template.made, left: [], slot: "", page: "" }));
   // Its Agent app is from a template that read otherwise, and nothing stands in the way of that one.
   const agent = atNode("home", "agent"), reworded = join(dir, "templates/agent");
-  cpSync(join(root, "apps/agent"), reworded, { recursive: true });
+  cpSync(join(root, "templates/agent"), reworded, { recursive: true });
   writeFileSync(join(reworded, "agent.blood"), `${readFileSync(join(reworded, "agent.blood"), "utf8")}\n// As it was.\n`);
   const older = readTemplates(dirname(reworded)).get("agent");
   fine(await call(NODE, steward, "POST", `${agent}/evolve`, { base_version: fine(await call(NODE, steward, "GET", `${agent}/versions`)).current_version, source: older.source }));

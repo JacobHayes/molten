@@ -1,7 +1,7 @@
 // The Agent app on a stack of its own, with a stand-in model, for working on its pages and for its checks.
 //
-//   node apps/agent/dev.mjs       run until stopped, and say the links to open
-//   QUICKSILVER_AGENT_REAL=1 node apps/agent/dev.mjs
+//   node templates/agent/dev.mjs       run until stopped, and say the links to open
+//   QUICKSILVER_AGENT_REAL=1 node templates/agent/dev.mjs
 //                                 the same with the real harness and no connection: be Ada, and connect a model
 //                                 under Settings (Claude Code uses this machine's sign-in)
 //

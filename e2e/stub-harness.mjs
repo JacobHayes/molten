@@ -76,21 +76,21 @@ async function answer({ system, prompt, files, history, mcpUrl, connection, say,
   };
 
   if (/build .*chores/i.test(prompt)) {
-    const made = await tool("construct_app", { temper: file("apps/chores/chores.blood"), why: "A shared list of chores." });
+    const made = await tool("construct_app", { temper: file("templates/chores/chores.blood"), why: "A shared list of chores." });
     if (!made.ok) return `I could not build it: ${made.text}`;
-    await tool("set_app_interface", { app: "chores", files: { "index.html": file("apps/chores/page.html") }, why: "The list itself." });
-    await tool("set_app_interface", { app: "chores", page: "glance", title: "Chores to do", kind: "widget", files: { "index.html": file("apps/chores/widget.html") }, why: "What is open, at a glance." });
+    await tool("set_app_interface", { app: "chores", files: { "index.html": file("templates/chores/page.html") }, why: "The list itself." });
+    await tool("set_app_interface", { app: "chores", page: "glance", title: "Chores to do", kind: "widget", files: { "index.html": file("templates/chores/widget.html") }, why: "What is open, at a glance." });
     return "I built Chores. It is on your home screen.";
   }
   if (/build .*palette/i.test(prompt)) {
-    const made = await tool("construct_app", { temper: file("apps/palette/palette.blood"), why: "Themes of the forge's own." });
+    const made = await tool("construct_app", { temper: file("templates/palette/palette.blood"), why: "Themes of the forge's own." });
     if (!made.ok) return `I could not build it: ${made.text}`;
-    await tool("set_app_interface", { app: "palette", files: { "index.html": file("apps/palette/page.html") }, why: "The themes, and a way to write one." });
+    await tool("set_app_interface", { app: "palette", files: { "index.html": file("templates/palette/page.html") }, why: "The themes, and a way to write one." });
     return "I built Palette. Write a theme there, and pick it under Manage this forge.";
   }
   const called = prompt.match(/build an app called (\w+)(?: titled "(.+?)")?( that an admin may delete)?/i);
   if (called) {
-    const source = file("apps/chores/chores.blood").replace('name: "chores"', `name: "${called[1]}"`).replace("@temper.statement(", called[3] ? '@temper.statement("permit role(admin) on automaton delete")\n@temper.statement(' : "@temper.statement(");
+    const source = file("templates/chores/chores.blood").replace('name: "chores"', `name: "${called[1]}"`).replace("@temper.statement(", called[3] ? '@temper.statement("permit role(admin) on automaton delete")\n@temper.statement(' : "@temper.statement(");
     const made = await tool("construct_app", { temper: source, why: "They asked for it." });
     if (made.ok && called[2]) await tool("set_app_interface", { app: called[1], files: { "index.html": `<!doctype html><title>${called[2]}</title><h1>${called[2]}</h1>` }, why: "Its page." });
     return made.ok ? `I built ${called[1]}.` : `I could not build it: ${made.text}`;

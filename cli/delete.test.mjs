@@ -92,7 +92,7 @@ after(async () => {
 });
 
 test("a forge goes with all that is in it, for everybody, and every other stays as it was", async () => {
-  await build("dees", fixture("apps/chores/chores.blood"));
+  await build("dees", fixture("templates/chores/chores.blood"));
   await until("the app", async () => (await forge("dees", "p-dee")).apps.includes("chores"));
   const inForge = mint(keyOf({ data }), { subject: "p-dee", tenant: "dees" });
   const chore = `${atNode("dees", "chores")}/Chore('dishes')`;

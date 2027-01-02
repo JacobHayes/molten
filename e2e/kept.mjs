@@ -100,7 +100,7 @@ try {
     return { name: download.suggestedFilename(), text: await read(await download.createReadStream()) };
   };
   part("an app's page saves files and opens links as a page of the web does, with nothing done for it", async () => {
-    const app = await its.deploy({ forge, name: "plain", source: file("apps/chores/chores.blood"), main: file("e2e/fixtures/plain.html") });
+    const app = await its.deploy({ forge, name: "plain", source: file("templates/chores/chores.blood"), main: file("e2e/fixtures/plain.html") });
     const opens = async (where, frame, name) => {
       const [beside] = await Promise.all([where.context().waitForEvent("page"), frame.getByRole("link", { name, exact: true }).or(frame.getByRole("button", { name, exact: true })).click()]);
       await beside.waitForURL(/healthz/);

@@ -19,7 +19,7 @@ answers.effort   // { answer: 0, probability: 0.92, probabilities: { 0: 0.92, 1:
 ```
 
 That is the whole primitive. It has no thresholds, no "not sure" band, no fallback, no voting and no opinion on
-which model is right for you. Those are the caller's, and the [Triage app](../apps/triage) shows one way: each
+which model is right for you. Those are the caller's, and the [Triage app](../templates/triage) shows one way: each
 person has a cut-off of their own, an answer that is sure enough sorts a message, and anything else is that
 person's call.
 
@@ -173,7 +173,7 @@ changes is still what the person's role lets them change.
 ## Checks
 
 `node --test runner/decide/` asks a stand-in provider. `node e2e/decide.mjs` runs Triage in a browser against the
-same stand-in, and with `QUICKSILVER_DECIDE_LIVE=1` against OpenRouter itself. `node apps/triage/e2e.mjs` is Triage
+same stand-in, and with `QUICKSILVER_DECIDE_LIVE=1` against OpenRouter itself. `node templates/triage/e2e.mjs` is Triage
 with two people and a slow stand-in: a reload while a message is asked about, and two who call at once. The live run reads the key file in its
 own process and spends a fraction of a cent, so it is for a person to run: an agent session that may not read key
 files cannot, and the stand-in run is all it has checked.

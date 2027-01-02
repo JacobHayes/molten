@@ -6,7 +6,7 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:f
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { after, before, test } from "node:test";
-import { raise, until } from "../apps/automations/dev.mjs";
+import { raise, until } from "../templates/automations/dev.mjs";
 import { startMachine } from "../machine/quicksilver-machine.mjs";
 import { AUDIENCE } from "../cli/install.mjs";
 import { atPages } from "../system/address.mjs";

@@ -3,7 +3,7 @@
 // which the node fires as the owner with whatever the owner holds then. So an owner who may no longer do this here
 // has the firing refused, and the automaton then says so on the record itself (`blocked`).
 //
-// A firing does nothing by itself: it says that the thing is due. The tender (`tender.mjs`), which has the runner's
+// A firing does nothing by itself: it says that the thing is due. The tender (`tender/tender.mjs`), which has the runner's
 // role, takes it up (`began`), does it as the owner and says how it went (`settled`). One firing is open at a time, so
 // what came due while the tender was not there is done once.
 //

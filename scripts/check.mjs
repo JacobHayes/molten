@@ -5,7 +5,7 @@
 //                                               and the next run of the same files says so and ends
 //   node scripts/check.mjs test | e2e           one kind
 //   node scripts/check.mjs e2e/search.mjs …     these files. One alone says what it does as it goes
-//   node scripts/check.mjs apps/files/e2e.mjs --only "zip"
+//   node scripts/check.mjs templates/files/e2e.mjs --only "zip"
 //                                               the cases with these words in their name, and what those stand on
 //   node scripts/check.mjs --affected [main@origin]
 //                                               those that cover what changed since then, in this working copy too.

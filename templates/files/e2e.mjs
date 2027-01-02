@@ -13,7 +13,7 @@
 // reference; a phone in the dark has it all within its width; and the open folder and file are in the address, so
 // the way back closes a file and goes up a folder, and a reload finds both.
 //
-//   node apps/files/e2e.mjs
+//   node templates/files/e2e.mjs
 //
 // Pictures go to QUICKSILVER_SHOTS if it is set.
 import assert from "node:assert/strict";

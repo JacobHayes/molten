@@ -90,7 +90,7 @@ test("a forge's people are the people of an app that an agent builds in it, with
   assert.equal(refusedRun.status, "Failed", "an app that is not in the forge asks for nothing");
 
   // The first app comes in from outside, built by an agent of somebody's own.
-  const built = await fetch(`${stack.url.node}/automatons`, { method: "POST", headers: { Authorization: `Bearer ${stack.builderToken("home")}`, "Idempotency-Key": code() }, body: readFileSync(resolve(import.meta.dirname, "../apps/chores/chores.blood"), "utf8") });
+  const built = await fetch(`${stack.url.node}/automatons`, { method: "POST", headers: { Authorization: `Bearer ${stack.builderToken("home")}`, "Idempotency-Key": code() }, body: readFileSync(resolve(import.meta.dirname, "../templates/chores/chores.blood"), "utf8") });
   assert.equal(built.status, 200);
   // Tokens say who somebody is and nothing of their role: the node reads it from the forge's list.
   await until("the forge's list reaching the app", async () => (await ask(ada, "POST", `Chore('c1')/App.add`, { title: "Bins" }, "chores")).http === 200);
@@ -617,7 +617,7 @@ test("the files of a kept chat are read by the people who read it, and by them o
 });
 
 test("an agent reads the files that an app's records keep, where its run reaches that app", async () => {
-  const built = await fetch(`${stack.url.node}/automatons`, { method: "POST", headers: { Authorization: `Bearer ${stack.builderToken("home")}`, "Idempotency-Key": code() }, body: readFileSync(resolve(import.meta.dirname, "../apps/files/files.blood"), "utf8") });
+  const built = await fetch(`${stack.url.node}/automatons`, { method: "POST", headers: { Authorization: `Bearer ${stack.builderToken("home")}`, "Idempotency-Key": code() }, body: readFileSync(resolve(import.meta.dirname, "../templates/files/files.blood"), "utf8") });
   assert.equal(built.status, 200);
   await until("the forge's list reaching Files", async () => (await ask(ada, "POST", "File('note')/App.write", { name: "note.md", folder: "", kind: "text/markdown", text: "Bins on Tuesday" }, "files")).http === 200);
   const pdf = aPdf(["The boiler is in the cellar"]);

@@ -8,7 +8,7 @@
 //   which asks through Requests: it waits for each of them as coming from Lunch, they answer in their inboxes,
 //   and the poll says where lunch is without anyone touching it again.
 //
-//   node apps/requests/e2e.mjs
+//   node templates/requests/e2e.mjs
 //
 // Pictures go to QUICKSILVER_SHOTS if it is set.
 import assert from "node:assert/strict";

@@ -9,7 +9,7 @@ import { startStack } from "../scripts/dev.mjs";
 import { atNode, SYSTEM } from "../system/address.mjs";
 import { outsideGuide } from "./outside.mjs";
 
-const apps = resolve(import.meta.dirname, "../apps");
+const apps = resolve(import.meta.dirname, "../templates");
 const port = Number(process.env.QUICKSILVER_TEST_PORT ?? 18034);
 let stack, dir, templates;
 const code = () => randomBytes(12).toString("hex");

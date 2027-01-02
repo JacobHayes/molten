@@ -1,6 +1,6 @@
 // The Files app on a stack of its own, for working on its pages and for its checks.
 //
-//   node apps/files/dev.mjs       run until stopped, and say the links to open
+//   node templates/files/dev.mjs       run until stopped, and say the links to open
 //
 // It starts a fresh install on ports 18064 to 18067 (QUICKSILVER_PORT says otherwise), makes Ada its owner with a
 // forge called Home, and has the forge install Files from the catalog as an admin would under Manage. A browser
@@ -44,7 +44,7 @@ const free = (port) => new Promise((done) => {
 export async function raise({ port = Number(process.env.QUICKSILVER_PORT ?? 18064), templates = [] } = {}) {
   for (let p = port; p < port + 4; p++) if (!(await free(p))) throw new Error(`port ${p} is in use`);
   const dir = mkdtempSync(join(tmpdir(), "quicksilver-files-"));
-  const stack = await startStack({ dataDir: dir, port, harness: "none", templates: join(root, "apps") });
+  const stack = await startStack({ dataDir: dir, port, harness: "none", templates: join(root, "templates") });
   const stop = async () => {
     await stack.stop();
     rmSync(dir, { recursive: true, force: true });

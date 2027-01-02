@@ -75,7 +75,7 @@ before(async () => {
   const invite = code();
   await move(ada, "Forge", "home", "invite", { code: invite, role: "viewer" });
   await move(bob, "Forge", "home", "join", { code: invite, name: "Bob" });
-  const built = await fetch(`${stack.url.node}/automatons`, { method: "POST", headers: { Authorization: `Bearer ${stack.builderToken("home")}`, "Idempotency-Key": code() }, body: readFileSync(resolve(import.meta.dirname, "../apps/chores/chores.blood"), "utf8") });
+  const built = await fetch(`${stack.url.node}/automatons`, { method: "POST", headers: { Authorization: `Bearer ${stack.builderToken("home")}`, "Idempotency-Key": code() }, body: readFileSync(resolve(import.meta.dirname, "../templates/chores/chores.blood"), "utf8") });
   assert.equal(built.status, 200);
   await until("the forge's list reaching the app", async () => (await call(ada, "POST", "Chore('c1')/App.add", { title: "Bins" }, "chores")).http === 200);
 });

@@ -1,6 +1,6 @@
 // Two people writing in one note, on a real node: a change says which count of changes it was written from, and
 // the node refuses one that was written from an older count, so that the page can put the two texts together
-// (`apps/notes/page.html`) and nobody's writing is replaced unseen.
+// (`templates/notes/page.html`) and nobody's writing is replaced unseen.
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";

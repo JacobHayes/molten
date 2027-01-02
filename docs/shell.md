@@ -137,7 +137,7 @@ front of it and the records have only the sealed text. There is one scheme, in
 
 An app names its keys in its source (`@temper.secret`, and the `@temper.egress` each one goes out through) and
 never holds them: they are in the node's vault. Under Manage, an admin sees for each app the keys it names, whether
-each is set and where it may be sent, and sets, replaces or deletes one. [`apps/notify`](../apps/notify) is a small
+each is set and where it may be sent, and sets, replaces or deletes one. [`templates/notify`](../templates/notify) is a small
 app that needs one.
 
 - **A key always has a pin.** Setting one takes the address it may go to (`https://host`, filled in from the app's
@@ -187,9 +187,9 @@ followed while it is worn: when somebody revises the record, the shell and every
    `kind` (`chat`, `inbox` or `home`). It is no longer a tile or a tab as well, but for a widget in the inbox,
    which is the first tile of the home screen.
 
-A new forge asks for a copy of the Agent app ([`apps/agent`](../apps/agent)), which the steward installs
+A new forge asks for a copy of the Agent app ([`templates/agent`](../templates/agent)), which the steward installs
 with its page `chat` in the chat slot. An admin may put another page there, or none. Requests
-([`apps/requests`](../apps/requests)) names the inbox in its `app.json` (`"fills": { "slot": "inbox", "page": "waiting" }`),
+([`templates/requests`](../templates/requests)) names the inbox in its `app.json` (`"fills": { "slot": "inbox", "page": "waiting" }`),
 so a forge that installs it while the inbox is empty has what waits for each person there. A forge that had
 Requests before has the inbox filled by an admin in Manage.
 

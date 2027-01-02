@@ -1,6 +1,6 @@
 // The Requests app and the Lunch demo on a stack of their own, for working on their pages and for their checks.
 //
-//   node apps/requests/dev.mjs       run until stopped, and say the links to open
+//   node templates/requests/dev.mjs       run until stopped, and say the links to open
 //
 // It starts a fresh install on ports 18068 to 18071 (QUICKSILVER_PORT says another first one), makes Ada its owner
 // with a forge called Home, and has the forge install Requests and Lunch from the catalog, as an admin does

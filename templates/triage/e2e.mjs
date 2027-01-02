@@ -3,7 +3,7 @@
 // message at the same moment are both shown whose word stands and whose it replaced, and the box for the model
 // offers the ones the page knows of. What decide itself does is checked by `e2e/decide.mjs`.
 //
-//   node apps/triage/e2e.mjs
+//   node templates/triage/e2e.mjs
 //
 // QUICKSILVER_E2E_PORT is the first of the stack's four ports. The stand-in for the provider (`e2e/decide-standin.mjs`,
 // behind a door that makes it slow) takes any ports that are free.

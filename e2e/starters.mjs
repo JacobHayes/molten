@@ -1,4 +1,4 @@
-// The starter apps (`apps/tasks`, `apps/notes`, `apps/polls`, and `apps/chores`, `apps/palette`, `apps/notify` beside them), from a fresh install, in real browsers without a
+// The starter apps (`templates/tasks`, `templates/notes`, `templates/polls`, and `templates/chores`, `templates/palette`, `templates/notify` beside them), from a fresh install, in real browsers without a
 // head: an admin installs each from the catalog, and three people of the forge, an admin, a participant and a
 // viewer, use them at the same time.
 //

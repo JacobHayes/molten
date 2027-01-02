@@ -421,7 +421,7 @@ async function tryOut(one, two, moves, door) {
 
   // A page of an app that does what any page of the web does, and nothing for the app.
   const forge = await look(windowOne, `location.hash.split("/")[2]`);
-  await one.deploy({ forge, name: "plain", source: file("apps/chores/chores.blood"), main: file("e2e/fixtures/plain.html") });
+  await one.deploy({ forge, name: "plain", source: file("templates/chores/chores.blood"), main: file("e2e/fixtures/plain.html") });
   await inSight(windowOne);
   await look(windowOne, `location.hash = "#/f/${forge}/plain"`);
   /** Press one of its rows, which only it knows the place of. */

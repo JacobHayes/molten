@@ -1,10 +1,10 @@
 // What the end-to-end scripts share: a stack of their own with the stand-in
 // for the model, apps put on it from outside, and the few things a person does on every screen.
 //
-// A new forge gets the Agent app (`apps/agent`) in its chat slot from the steward, so that is what is written to
+// A new forge gets the Agent app (`templates/agent`) in its chat slot from the steward, so that is what is written to
 // through here. It is driven only by what its page promises anyone: the label of its box, its Send button, `data-run`
 // and `data-status` on a run, `data-outcome` on a step, and `role="status"` on what it says when no provider is
-// connected. What else that app does is checked by its own `apps/agent/e2e.mjs`.
+// connected. What else that app does is checked by its own `templates/agent/e2e.mjs`.
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -35,7 +35,7 @@ const listening = (port) => new Promise((done) => {
 /**
  * A stack on `port` and the three after it, with the stand-in for the model, and a browser. Says so if something
  * listens there already, since the stack would otherwise start half and fail somewhere less clear. `templates`
- * are folders that the catalog offers besides the apps that come with Quicksilver, each as `apps/<name>` is, and
+ * are folders that the catalog offers besides the apps that come with Quicksilver, each as `templates/<name>` is, and
  * `harness` is another stand-in for the model than `stub-harness.mjs`. `reaches` are addresses that this stack lists as ones
  * its apps and model connections may reach, for a stand-in on this machine.
  */
@@ -53,7 +53,7 @@ export async function start(port, { templates = [], harness = join(here, "stub-h
     // The steward offers every folder of one folder, so the apps that come with Quicksilver and the extra ones are
     // put side by side in one of this stack's own.
     const offered = join(dir, "templates");
-    cpSync(join(root, "apps"), offered, { recursive: true });
+    cpSync(join(root, "templates"), offered, { recursive: true });
     for (const folder of templates) cpSync(folder, join(offered, basename(folder)), { recursive: true });
     mkdirSync(join(dir, "data"), { mode: 0o700 });
     writeFileSync(join(dir, "data", OUTBOUND), reaches.map((address) => `${address}\n`).join(""));

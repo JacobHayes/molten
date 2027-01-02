@@ -153,7 +153,7 @@ async function found(forge) {
   fine(await move("Forge", forge, "invite", { code: secret, role: "participant" }), "the invite");
   fine(await move("Forge", forge, "join", { code: secret, name: "Bo" }, SYSTEM, { as: { subject: "p-bo" } }), "the joining");
   for (const template of TEMPLATES) {
-    const wide = JSON.parse(readFileSync(join(root, "apps", template, "app.json"), "utf8")).wide;
+    const wide = JSON.parse(readFileSync(join(root, "templates", template, "app.json"), "utf8")).wide;
     await until(`the catalog offering ${template}`, async () => (await read("Template", template)).http === 200);
     fine(await move("Forge", forge, "install", { template, wide }), `asking for ${template}`);
   }
@@ -182,7 +182,7 @@ const prefer = async (forge, model) => fine(await move("Forge", forge, "prefer",
 
 /** What an app's own page tells the model besides the guide: the Agent app's, read from its page, with the clock of a person in Berlin. */
 function agentBrief() {
-  const page = readFileSync(join(root, "apps/agent/page.html"), "utf8");
+  const page = readFileSync(join(root, "templates/agent/page.html"), "utf8");
   const said = page.match(/const BRIEF = (\[[\s\S]*?\]\.join\("\\n"\));/)?.[1];
   const clock = page.match(/ {2}function clock\(\) \{[\s\S]*?\n {2}\}/)?.[0];
   if (!said || !clock) throw new Error("the Agent app's page no longer says its brief as `const BRIEF = [...]` and `function clock() {...}`");

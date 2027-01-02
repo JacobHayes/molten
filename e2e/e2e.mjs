@@ -16,7 +16,7 @@
 //   the address that Back, a reload and another page's link all find, what a page keeps for the tab, a count on
 //   its tile and on the bar's inbox, the clipboard and a download, and a page put up again where it was.
 //
-// What the Agent app does inside its own page (chats, sharing, rich replies) is `apps/agent/e2e.mjs`'s.
+// What the Agent app does inside its own page (chats, sharing, rich replies) is `templates/agent/e2e.mjs`'s.
 // `fixtures/helper` is a second, small app that can fill the slots, offered by the catalog of this stack alone.
 //
 import assert from "node:assert/strict";
@@ -555,7 +555,7 @@ try {
     adas = await outsideAgent(ada, "Ada's desktop");
     const surface = async () => (await node(checkAdmin(), "GET", `${atNode(forge, "chores")}/surfaces`)).body.surface_version;
     const before = await surface();
-    const paged = await adas("set_app_interface", { app: "chores", files: { "index.html": `${file("apps/chores/page.html")}\n<!-- from outside -->\n` }, why: "The page again, put there from outside." });
+    const paged = await adas("set_app_interface", { app: "chores", files: { "index.html": `${file("templates/chores/page.html")}\n<!-- from outside -->\n` }, why: "The page again, put there from outside." });
     assert.ok(paged.ok, `an admin's agent changes the app: ${paged.text}`);
     assert.ok(await surface() > before, "and the app has a new version of its page");
   });
@@ -639,7 +639,7 @@ try {
     assert.equal(await steps(squat, "ok").count(), 0, `the agent built nothing: ${await squat.innerText()}`);
     await steps(await chat(ada, "Build an app called errands"), "ok").waitFor();
     await ada.locator('[data-app="errands"]').waitFor();
-    await deploy({ forge, source: file("apps/palette/palette.blood"), name: "ledger" });
+    await deploy({ forge, source: file("templates/palette/palette.blood"), name: "ledger" });
     await ada.locator('[data-app="ledger"]').waitFor();
     const ledger = (await tokenOf(ada, forge, "ledger")).token;
     const reads = async () => (await node(ledger, "GET", `${atNode(forge, "ledger")}/Theme`)).status;
@@ -939,7 +939,7 @@ try {
 
   // ---- An app with the name of Quicksilver's own automaton is an app like any other
   part("an app that has the name of Quicksilver's own automaton comes into the forge and opens", async () => {
-    await deploy({ forge: second, source: file("apps/chores/chores.blood"), name: "quicksilver_system", main: file("apps/chores/page.html") });
+    await deploy({ forge: second, source: file("templates/chores/chores.blood"), name: "quicksilver_system", main: file("templates/chores/page.html") });
     await openApp(ada, "quicksilver_system");
     await pageOf(ada).getByLabel("A new chore").fill("Air the tent");
     await pageOf(ada).getByRole("button", { name: "Add" }).click();

@@ -8,7 +8,7 @@ Three parts:
 
 | Part | What it is |
 | --- | --- |
-| The Machines app | [`apps/machines`](../apps/machines). A template like any other: an admin installs it under Manage. Its automaton is the queue and the log, its page is where people attach machines, run things, share them and answer the agent, and its widget puts what waits for a yes on the home screen |
+| The Machines app | [`templates/machines`](../templates/machines). A template like any other: an admin installs it under Manage. Its automaton is the queue and the log, its page is where people attach machines, run things, share them and answer the agent, and its widget puts what waits for a yes on the home screen |
 | The program | `quicksilver machine`, a part of the `quicksilver` binary, which Quicksilver hands out for the systems it has it for. The same program is one file for Node.js 22 or newer with no packages, built from [`machine/quicksilver-machine.mjs`](../machine/quicksilver-machine.mjs), served at `/apps/quicksilver/ui/quicksilver-machine.mjs`. Somebody starts it on the machine. It dials out and never listens |
 | A key | The program is an agent of the kind `worker` with a key of whoever attached the machine, held to this one app and to the program's own moves. `quicksilver.key.make` in the bridge gives it, after the shell has asked the person: as a code that the program trades for the key once, so the command holds no key |
 
@@ -253,7 +253,7 @@ out:
 
 Timers are the node's and survive its restarts. This was checked with the program killed (`kill -9`) and the node
 killed and started again in between: the job failed 91 seconds after the kill and the machine was away 251
-seconds after its last word. `apps/machines/e2e.mjs` checks the same on a machine with a shorter time:
+seconds after its last word. `templates/machines/e2e.mjs` checks the same on a machine with a shorter time:
 `attach` takes an optional `patience` in seconds, from 20 to 3600 and 250 if not given. The program says it is there about twice in that
 time, and a job may be quiet for about a third of it. The page attaches every machine with 250.
 

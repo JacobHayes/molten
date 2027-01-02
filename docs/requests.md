@@ -1,9 +1,9 @@
 # Requests
 
-Requests ([`apps/requests`](../apps/requests)) is an app that a forge installs from a template: something asked
+Requests ([`templates/requests`](../templates/requests)) is an app that a forge installs from a template: something asked
 of people, that settles by a rule, and whose outcome goes back to whoever asked. A person asks from its page.
 Another app asks by sending it a move, and hears the outcome as a move of its own.
-[`apps/lunch`](../apps/lunch) is a demo that does: a poll that asks where to eat.
+[`templates/lunch`](../templates/lunch) is a demo that does: a poll that asks where to eat.
 
 ## For people
 

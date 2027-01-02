@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { raise, until } from "./dev.mjs";
-import { runId, threadOf } from "./tender.mjs";
+import { runId, threadOf } from "../../tender/tender.mjs";
 
 let up, ada, bob, cy;
 const APP = "automations";

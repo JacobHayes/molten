@@ -118,13 +118,13 @@ after(async () => {
 });
 
 test("this code takes over what the last release wrote, with every app of every forge at its newest and nothing lost", async () => {
-  const offered = (await until("the catalog", async () => {
-    const rows = (await call(NODE, steward(), "GET", `${OWN_AT_NODE}/tdata/Template?$top=100`)).body?.rows ?? [];
-    return rows.length >= templates.size - 1 && rows; // one that is new here is not in it
-  })).map((row) => row.id);
   await Promise.all(FORGES.map(async (id) => {
     await own(as("ada"), "Forge", id, "found", { title: id, name: "Ada" });
     await until(`the first apps of ${id}`, async () => (await forge(id)).apps.includes("agent"));
+  }));
+  // The steward lists the whole catalog before it gives a forge anything, so all that the release offers is in it now.
+  const offered = fine(await call(NODE, steward(), "GET", `${OWN_AT_NODE}/tdata/Template?$top=100`)).rows.map((row) => row.id);
+  await Promise.all(FORGES.map(async (id) => {
     // Those that work with no other first. A forge asks for a few at a time.
     for (const app of offered.toSorted((a, b) => (templates.get(a)?.needs.length ?? 0) - (templates.get(b)?.needs.length ?? 0))) {
       if (app in (await forge(id)).made) continue;

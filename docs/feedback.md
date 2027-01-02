@@ -39,7 +39,7 @@ where each was written, notes, Done and Reopen. The author can add notes and can
 and where they were written never change. How much is open is on the feedback button and in the menu, for those who
 may say that it is done.
 
-A policy sees one record at a time, so the steward keeps each record's `readers` in step with its forge's admins,
+The steward keeps each record's `readers` in step with its forge's admins,
 which takes about a second after one of them comes or goes.
 
 ## For a coding agent

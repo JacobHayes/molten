@@ -86,15 +86,15 @@
 @temper.statement("permit person on Chat read * when is_let_in")
 @temper.statement("permit role(runner) on Chat read *")
 @temper.statement("permit person on Run read * when is_user")
-@temper.statement("permit person on Run read * when is_reader")
-@temper.statement("permit role(runner) on Run moves [take, show, still, wait, note, stream, finish, abandon]")
+@temper.statement("permit person on Run read * when holds(self.chat, shows_its_runs)")
+@temper.statement("permit role(runner) on Run moves [take, place, still, wait, note, stream, finish, abandon]")
 @temper.statement("permit role(runner) on Run moves [start_for]")
 @temper.statement("permit role(runner) on Run read *")
 @temper.statement("permit itself on Run moves [stall]")
 @temper.statement("permit person on Attachment moves [add]")
 @temper.statement("permit person on Attachment moves [drop] when is_owner")
 @temper.statement("permit person on Attachment read * when is_owner")
-@temper.statement("permit person on Attachment read * when is_reader")
+@temper.statement("permit person on Attachment read * when holds(self.chat, shows_its_runs)")
 @temper.statement("permit role(runner) on Attachment moves [keep]")
 @temper.statement("permit role(runner) on Attachment read *")
 @temper.statement("permit itself on Attachment moves [lapse]")
@@ -1311,6 +1311,12 @@ impl Chat {
         }
     }
 
+    // Whoever reads the chat and is in its forge reads the runs in it and their files.
+    @temper.predicate
+    pub fn shows_its_runs(self, ctx: temper.Context) -> bool {
+        (self.is_owner(ctx) || self.is_let_in(ctx)) && holds(temper.id(Forge, self.forge), is_member)
+    }
+
     @temper.action
     pub fn open(forge: String, app: String, ctx: temper.Context) -> Chat {
         if forge == "" || len(forge) > 96 || app == "" || len(app) > 96 {
@@ -1357,9 +1363,8 @@ impl Chat {
 pub enum AttachmentStatus { Loose, Kept, Gone }
 
 // A file that somebody hands to a model with what they write. The node keeps its bytes, once, and the runs it was
-// handed to name it (`Run.files`). It is read by whoever attached it and by the people its chat is shared
-// with, whom the runner writes here as it does on the runs. One that was attached and never sent goes by
-// itself after a day.
+// handed to name it (`Run.files`). It is read by whoever attached it and by whoever reads the runs of
+// its chat. One that was attached and never sent goes by itself after a day.
 @derive(temper.Entity)
 @temper.timer(name: "unused", action: "lapse")
 pub struct Attachment {
@@ -1367,14 +1372,16 @@ pub struct Attachment {
     pub owner: User,
     pub forge: String,
     pub app: String,
-    // The thread it was sent in, or "" before that. It is good in no other, since its readers are that thread's.
+    // The thread it was sent in, or "" before that. It is good in no other, since whoever reads that reads it.
     pub thread: String,
+    // That thread, once the runner found that it is a chat which somebody keeps and that the file belongs to it.
+    @temper.initial(None)
+    pub chat: Option<temper.Id<Chat>>,
     pub name: String,
     // Its media type as the browser said it, or "".
     pub kind: String,
     @temper.file_limit(8388608)
     pub bytes: Option<Blob>,
-    pub readers: Set<User>,
 }
 
 @derive(temper.Transitions)
@@ -1382,14 +1389,6 @@ impl Attachment {
     @temper.predicate
     pub fn is_owner(self, ctx: temper.Context) -> bool {
         Some(self.owner) == ctx.acting_for()
-    }
-
-    @temper.predicate
-    pub fn is_reader(self, ctx: temper.Context) -> bool {
-        match ctx.acting_for() {
-            Some(u) => self.readers.contains(u),
-            None => false,
-        }
     }
 
     @temper.action
@@ -1401,23 +1400,25 @@ impl Attachment {
             fail "A file says which forge and which app it is attached in."
         }
         temper.arm_timer("unused", seconds(86400))
-        Attachment { status: AttachmentStatus.Loose, owner: ctx.user(), forge: forge, app: app, thread: "", name: name, kind: kind, bytes: Some(bytes), readers: Set() }
+        Attachment { status: AttachmentStatus.Loose, owner: ctx.user(), forge: forge, app: app, thread: "", chat: None, name: name, kind: kind, bytes: Some(bytes) }
     }
 
-    // The runner took up a run it was handed to: it stays, for the people who read that run's thread.
+    // The runner took up a run it was handed to: it stays, and for the people of the run's chat if it is in one.
     @temper.action
-    pub fn keep(mut self, thread: String, readers: Set<User>) {
+    pub fn keep(mut self, thread: String, chat: Option<temper.Id<Chat>>) {
         if self.status == AttachmentStatus.Gone {
             fail "This file is gone."
         }
         if thread == "" || len(thread) > 96 || self.thread != "" && self.thread != thread {
             fail "This file belongs to another chat."
         }
-        if readers.size() > 130 {
-            fail "A file has 130 readers at most."
+        if match chat { Some(c) => as_text(c) != thread, None => false } {
+            fail "A file is in the chat that its thread names."
         }
         self.thread = thread
-        self.readers = readers
+        if chat != None {
+            self.chat = chat
+        }
         self.status = AttachmentStatus.Kept
         temper.cancel_timer("unused")
     }
@@ -1509,8 +1510,9 @@ pub struct Run {
     pub text: String,
     // What the app tells the model about its task, besides what Quicksilver tells every agent.
     pub brief: String,
-    // Who else may read this run: the people its chat is shared with, as the runner keeps it.
-    pub readers: Set<User>,
+    // The chat that the run belongs to, once the runner found that it is one which somebody keeps. Whoever reads that reads the run.
+    @temper.initial(None)
+    pub chat: Option<temper.Id<Chat>>,
     // Whose provider connection pays: the owner of the run's chat, or else the user.
     pub payer: String,
     pub steps: Vec<Step>,
@@ -1559,14 +1561,6 @@ impl Run {
         }
     }
 
-    @temper.predicate
-    pub fn is_reader(self, ctx: temper.Context) -> bool {
-        match ctx.acting_for() {
-            Some(u) => self.readers.contains(u),
-            None => false,
-        }
-    }
-
     @temper.action
     pub fn start(forge: String, app: String, thread: String, wide: bool, text: String, brief: String, files: Option<Vec<RunFile>>, shared: Option<bool>, connection: Option<String>, ctx: temper.Context) -> Run {
         let handed = files ?? []
@@ -1588,7 +1582,7 @@ impl Run {
             fail "A run says which forge, which app and which thread it is in."
         }
         temper.arm_timer("patience", seconds(60))
-        Run { status: RunStatus.Queued, user: ctx.user(), forge: forge, app: app, thread: thread, shared: shared.or_else(false), wide: wide, text: text, brief: brief, readers: Set(), payer: "", steps: [], reply: "", connection: asked, model: "", tokens_in: 0, tokens_out: 0, only: Set(), moves: Set(), ended: None, behind: "", waits_for: WaitsFor.nothing, files: handed, others: [] }
+        Run { status: RunStatus.Queued, user: ctx.user(), forge: forge, app: app, thread: thread, shared: shared.or_else(false), wide: wide, text: text, brief: brief, chat: None, payer: "", steps: [], reply: "", connection: asked, model: "", tokens_in: 0, tokens_out: 0, only: Set(), moves: Set(), ended: None, behind: "", waits_for: WaitsFor.nothing, files: handed, others: [] }
     }
 
     // A run for somebody who is not there: what an automation of theirs starts when it comes due. It is taken up
@@ -1609,16 +1603,17 @@ impl Run {
             fail "A run says which forge, which app and which thread it is in."
         }
         temper.arm_timer("patience", seconds(60))
-        Run { status: RunStatus.Queued, user: user, forge: forge, app: app, thread: thread, shared: shared.or_else(false), wide: wide, text: text, brief: brief, readers: Set(), payer: "", steps: [], reply: "", connection: "", model: "", tokens_in: 0, tokens_out: 0, only: only, moves: moves, ended: None, behind: "", waits_for: WaitsFor.nothing, files: [], others: [] }
+        Run { status: RunStatus.Queued, user: user, forge: forge, app: app, thread: thread, shared: shared.or_else(false), wide: wide, text: text, brief: brief, chat: None, payer: "", steps: [], reply: "", connection: "", model: "", tokens_in: 0, tokens_out: 0, only: only, moves: moves, ended: None, behind: "", waits_for: WaitsFor.nothing, files: [], others: [] }
     }
 
-    // The runner says who else reads it: whoever the run's chat is shared with at the time.
+    // The runner found that the run is one of its chat's, and that is for good. Anybody may name somebody else's chat as the
+    // thread of a run, or open a chat under the name of somebody else's thread, so neither says it by itself.
     @temper.action
-    pub fn show(mut self, readers: Set<User>) {
-        if readers.size() > 130 {
-            fail "A run has 130 readers at most."
+    pub fn place(mut self, chat: temper.Id<Chat>) {
+        if as_text(chat) != self.thread {
+            fail "A run is in the chat that its thread names."
         }
-        self.readers = readers
+        self.chat = Some(chat)
     }
 
     @temper.action

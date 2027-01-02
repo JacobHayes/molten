@@ -40,7 +40,7 @@ async function run(who, text, more = {}) {
 }
 
 before(async () => {
-  agent({ http: true, systemPrompt: "override", calls: "find_app" });
+  agent({ http: true, systemPrompt: "override", tellsSystem: false, calls: "find_app" });
   process.env.PATH = `${join(dir, "bin")}:/usr/bin:/bin`;
   up = await raise({ port: Number(process.env.QUICKSILVER_TEST_PORT ?? 18050), harness: join(root, "runner/harness/index.mjs"), tender: false });
   ada = up.person("p-ada");

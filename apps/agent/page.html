@@ -1176,14 +1176,14 @@ const Rich = (() => {
     const node = el("article", { class: "turn", "data-run": run.id, "data-own": isOwn(run) }, el("div", { class: "wrote" }, el("span", { class: "by" }, who, at), el("div", { class: "text" }, run.fields.text), run.fields.files?.length > 0 && el("ul", { class: "files", "aria-label": "Files that came with this" }, run.fields.files.map((file) => chip(file, run.fields.thread)))), answer);
     let drawn = null;
     // How long it has been going, and how long it took. A page that saw it end knows. Otherwise it is from when the
-    // run last changed, which is its end unless who reads it changed since: so only for a run nobody else reads,
+    // run last changed, which is its end unless it was put into a chat since: so only for a run that is in none,
     // and only a length that a run can have.
     let took = null;
     const tookOf = (f) => {
       // A run says when it ended, where the forge's Quicksilver keeps that.
       if (f.ended > 0 && f.created && f.ended >= f.created) return lasted(f.ended - f.created);
       const ms = (f.updated ?? 0) - (f.created ?? 0);
-      return f.status === "Done" && !(f.readers?.length) && ms > 0 && ms < 20 * 60_000 ? lasted(ms) : "";
+      return f.status === "Done" && !f.chat && ms > 0 && ms < 20 * 60_000 ? lasted(ms) : "";
     };
     node.tick = () => {
       const f = node.run.fields;

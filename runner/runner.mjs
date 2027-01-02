@@ -468,8 +468,7 @@ export async function startRunner({ gateway, node, mcp, port, tokens, harness, t
       const payer = chat?.fields.owner ?? user;
       if (!forge.fields.members[payer]) throw new Error("Whoever keeps this chat is no longer in this forge.");
       keeper = chat?.fields.owner ?? "";
-      if (!members.has(forgeId)) members.set(forgeId, forge.fields.members);
-      await inTurn(() => keepFiles(row, chat ? shownTo(row, kept.get(chat.id)) : []));
+      await files.keep(row, chat?.id ?? null);
       const all = await every("Connection");
       const connection = pick(all, forge, payer, row.fields.connection);
       if (!connection && row.fields.connection) throw new Error("The model connection that you picked for this is not there any more.");
@@ -489,7 +488,7 @@ export async function startRunner({ gateway, node, mcp, port, tokens, harness, t
       } catch {
         return; // Another runner took it up, or it has ended.
       }
-      if (chat) await showAnew([id]);
+      if (chat) await place(id);
       beat = setInterval(() => move(id, "still").catch(() => {}), 45_000);
       // A wide run may be held to some of the forge's apps (`Run.only`), and then builds none.
       const only = new Set(row.fields.only ?? []);
@@ -547,8 +546,7 @@ export async function startRunner({ gateway, node, mcp, port, tokens, harness, t
       };
       gates.set(secret, ctx);
       // What went before: in a chat that somebody keeps, all of it; otherwise what this user wrote themselves.
-      // Whoever may write in a kept chat reads all that its owner paid for, so this does not wait for each run to be
-      // shown to them after a change of who it is shared with.
+      // Whoever may write in a kept chat reads all that its owner paid for.
       const earlier = [...(threads.get(threadOf(row))?.values() ?? [])]
         .filter((t) => t.id !== id && t.fields.status === "Done" && (chat ? t.fields.user === user || t.fields.payer === chat.fields.owner : t.fields.user === user))
         .sort((a, b) => a.fields.created - b.fields.created).slice(-12);
@@ -656,7 +654,7 @@ export async function startRunner({ gateway, node, mcp, port, tokens, harness, t
         const left = ctx?.left() ?? "";
         await move(id, "abandon", { why: short([why || "The agent failed.", left].filter(Boolean).join(" "), 400), ...(unanswered && !ending.signal.aborted ? { others } : {}) }).catch(() => {});
         // Whoever keeps the chat, and the people in it, see that it failed.
-        if (!started && keeper) showAnew([id]);
+        if (!started && keeper) place(id);
       }
     } finally {
       live.delete(id);
@@ -811,10 +809,7 @@ export async function startRunner({ gateway, node, mcp, port, tokens, harness, t
       // One after the other, so that what is said last is what stays. A run that was taken up or has ended refuses it.
       said.saying = said.saying.then(() => move(row.id, "wait", waits)).catch(() => {});
       // In a chat that somebody keeps, whoever reads it sees the message wait, if its user may write there.
-      const chat = queue === threadOf(row) ? kept.get(row.fields.thread) : null;
-      if (!chat || said.shown || !members.has(chat.fields.forge) || !mayWrite(chat, row.fields.user)) continue;
-      said.shown = true;
-      showAnew([row.id]);
+      place(row.id);
     }
   }
   const telling = setInterval(tellWaiting, 15_000);
@@ -877,65 +872,37 @@ export async function startRunner({ gateway, node, mcp, port, tokens, harness, t
     jobs.ran(rows);
   }
 
-  // ---- Chats: who reads the runs of each
+  // ---- Chats: which runs are in each
 
-  const members = new Map(); // forge -> who is in it, as last heard of
+  // Who reads a run is the node's to say, by the run's chat and its forge. Only whether it is in that chat is the
+  // runner's: what its owner pays for is, and what waits there and may be written there.
+  const belongs = ({ fields }, chat) => fields.forge === chat.fields.forge && fields.app === chat.fields.app
+    && (fields.payer === chat.fields.owner || (fields.status === "Queued" && isIn({ fields }, chat) && mayWrite(chat, fields.user)));
 
-  /** Who reads a run of a chat besides its user: of the people it is shared with, those who are in its forge. */
-  const readersOf = (chat, user) => {
-    const here = members.get(chat.fields.forge);
-    return [...new Set([chat.fields.owner, ...chat.fields.readers, ...chat.fields.users])].filter((who) => who !== user && here && Object.hasOwn(here, who)).sort();
-  };
-
-  /** Who reads this run besides its user, by what is known now of it and of its chat. */
-  function shownTo(one, chat) {
-    if (chat.fields.status !== "Open") return [];
-    const { user, payer, status, readers } = one.fields;
-    const all = readersOf(chat, user);
-    if (payer === chat.fields.owner) return all;
-    if (status === "Queued") return isIn(one, chat) && mayWrite(chat, user) ? all : [];
-    // One that was taken back while it waited stays with those who saw it. One that was refused its chat was never shown in it.
-    return payer === "" ? readers.filter((who) => all.includes(who)) : [];
-  }
-
-  // Who reads a run follows from the run, its chat and its forge, which change on their own. So it is worked out from
-  // what was last heard of them when the run's turn comes, one run at a time: the last change is what stays.
-  let sharing = Promise.resolve();
-  const inTurn = (job) => {
-    const done = sharing.then(job);
-    sharing = done.catch(() => {});
-    return done;
-  };
-  const filed = new Map(); // run id -> who its files were last let be read by
-  const same = (a, b) => JSON.stringify([...a].sort()) === JSON.stringify([...b].sort());
-  async function keepFiles(row, readers) {
-    await files.keep(row, readers);
-    if (row.fields.files?.length) filed.set(row.id, readers);
-  }
-
-  /** Runs that are shown in a chat, or were, are shown to those who read it now. What could not be written is tried again. */
-  const showAnew = (ids, wait = 500) => Promise.all(ids.map((id) => inTurn(async () => {
+  /** Put a run into its chat, for good, if it belongs there. What could not be written is tried again. */
+  async function place(id, wait = 500) {
     const one = byId.get(id);
     const chat = kept.get(one?.fields.thread);
-    if (!chat || chat.fields.forge !== one.fields.forge || chat.fields.app !== one.fields.app) return;
-    const now = shownTo(one, chat);
-    if (same(one.fields.readers, now) && same(filed.get(id) ?? one.fields.readers, now)) return;
+    if (!chat || one.fields.chat === chat.id || !belongs(one, chat)) return;
     try {
       // Its files first: whoever sees the run asks for them at once. One whose file is gone is shown without it.
-      await keepFiles(one, now).catch((error) => { if (passes(error)) throw error; log(`run ${id}: who reads its files was not written: ${error.message}`); });
-      take([await move(id, "show", { readers: now })]);
+      await files.keep(one, chat.id).catch((error) => { if (passes(error)) throw error; log(`run ${id}: its files were not put into its chat: ${error.message}`); });
+      take([await move(id, "place", { chat: chat.id })]);
     } catch (error) {
-      log(`run ${id}: who reads it was not written: ${error.message}`);
-      if (passes(error) && !stopping.signal.aborted) setTimeout(() => showAnew([id], Math.min(wait * 2, 15_000)), wait).unref();
+      log(`run ${id} was not put into its chat: ${error.message}`);
+      if (passes(error) && !stopping.signal.aborted) setTimeout(() => place(id, Math.min(wait * 2, 15_000)), wait).unref();
     }
-  })));
+  }
 
-  /** Chats that were changed, or whose forge was: the runs in each are looked at. */
-  function reshare(rows) {
+  // Runs that were started before their chat was there, one after the other.
+  let placing = Promise.resolve();
+
+  /** Chats that were opened or changed. */
+  function heardChats(rows) {
     // Which chats are kept says which runs wait for which (`queueOf`).
     for (const row of rows) heardOf(row);
     pump();
-    for (const chat of rows) showAnew([...(threads.get(`${chat.fields.forge}/${chat.fields.app}/${chat.id}`)?.keys() ?? [])]);
+    for (const chat of rows) for (const id of threads.get(`${chat.fields.forge}/${chat.fields.app}/${chat.id}`)?.keys() ?? []) placing = placing.then(() => place(id));
   }
 
   // ---- Connections: saying whether each works
@@ -1048,21 +1015,12 @@ export async function startRunner({ gateway, node, mcp, port, tokens, harness, t
     take(runs);
     heardRuns();
   }, take);
-  // Which run asked for a job is known once the runs are, and so is which runs are shown in a chat.
-  let heardForges;
-  const forgesHeard = new Promise((done) => { heardForges = done; });
-  const forges = (rows) => {
-    jobs.forges(rows);
-    for (const { id, fields } of rows) {
-      const before = members.get(id);
-      members.set(id, fields.members);
-      // Whoever came or left reads the runs of the forge's chats from now on, or no more.
-      if (before && Object.keys(before).sort().join() !== Object.keys(fields.members).sort().join()) reshare([...kept.values()].filter((chat) => chat.fields.forge === id));
-    }
-  };
-  runsHeard.then(() => follow("Forge", (rows) => { forges(rows); heardForges(); }, forges));
+  // Which run asked for a job is known once the runs are, and so is which runs are in a chat.
+  runsHeard.then(() => {
+    follow("Forge", jobs.forges, jobs.forges);
+    follow("Chat", heardChats, heardChats);
+  });
   follow("Connection", check, check);
-  forgesHeard.then(() => follow("Chat", reshare, reshare));
 
   return {
     stop: async () => {

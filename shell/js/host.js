@@ -923,7 +923,7 @@ class Feed {
   /**
    * Ask for the type. The gateway says where its changes stand, and then every change that this viewer may read. All but
    * the first time, all the records are read once that first word has come, so nothing that changes in between is missed, and
-   * one that the viewer may read no more is found, which says nothing of it here.
+   * one that the viewer may read no more is found.
    */
   begin() {
     clearTimeout(this.#timer);
@@ -936,9 +936,10 @@ class Feed {
     if (m.type === "ERROR") return m.status < 500 && this.refused();
     if (m.type !== "CHANGES") return;
     this.#after = m.after;
-    const rows = m.rows.map(row);
-    if (this.#whole) this.#reading = this.#all().then(() => { this.#wait = 500; this.take(rows); }).catch((error) => this.#failed(error));
-    else this.#reading = this.#reading.then(() => this.take(rows));
+    // What the viewer may read no more comes as `gone`, though it may be another record that changed: the chat of a run.
+    const news = () => { this.take(m.rows.map(row)); this.drop(m.gone ?? []); };
+    if (this.#whole) this.#reading = this.#all().then(() => { this.#wait = 500; news(); }).catch((error) => this.#failed(error));
+    else this.#reading = this.#reading.then(news);
     this.#whole = false;
   }
 

@@ -186,7 +186,7 @@ test("a chat that somebody keeps is paid for by its owner, whoever writes, and e
   await run(ada, { text: "Remember the heron", thread: "t9" });
   const shut = await run(bob, { text: "Who pays?", thread: "t9", shared: true, wide: false });
   assert.equal(shut.status, "Failed", "nobody writes in a chat they were not let into");
-  assert.deepEqual(shut.readers, [], "and what they tried is not shown in it");
+  assert.equal(shut.chat, null, "and what they tried is not shown in it");
 
   await move(ada, "Chat", "t9", "share", { readers: ["p-bob"], users: [] });
   await until("the earlier run being shown", async () => (await ask(bob, "GET", "Run")).rows.some((r) => r.fields.text === "Remember the heron"));
@@ -208,7 +208,7 @@ test("a chat that somebody keeps is paid for by its owner, whoever writes, and e
   await move(bob, "Chat", "their-own", "share", { readers: [], users: ["p-ada"] });
   const own = await run(ada, { text: "Who pays?", thread: "their-own", wide: false });
   assert.match(own.reply, new RegExp(keyOf("ka")), "whose it is pays for it");
-  assert.deepEqual([own.payer, own.readers], ["p-ada", []], "and nobody else reads it");
+  assert.deepEqual([own.payer, own.chat], ["p-ada", null], "and nobody else reads it");
 
   // Whoever leaves the forge reads the chat's runs no more, and does again once they are back.
   const shown = async () => (await ask(bob, "GET", "Run")).rows.some((r) => r.fields.text === "Remember the heron");

@@ -83,17 +83,17 @@ export function fileReader({ gateway, quicksilver, tokens, agentToken }) {
 
   return {
     /**
-     * A run's user hands over what is theirs. Each attachment of it stays from now on, for `readers`, who read
-  * the thread it was sent in.
+     * A run's user hands over what is theirs. Each attachment of it stays from now on, and is for whoever reads `chat`, the
+     * kept chat it was sent in, if it was one.
      */
-    async keep(row, readers) {
+    async keep(row, chat) {
       for (const file of (row.fields.files ?? []).filter((one) => !one.app)) {
         const path = `Attachment('${encodeURIComponent(file.id)}')`;
         const held = await quicksilver("GET", path).catch((error) => { if (error.status === 404) return null; throw error; });
         const { user, forge, app, thread } = row.fields;
         if (!held || held.fields.status === "Gone") throw Object.assign(new Error(`"${file.name}" is not there any more. Attach it again.`), { status: 404 });
         if (held.fields.owner !== user || held.fields.forge !== forge || held.fields.app !== app) throw Object.assign(new Error(`"${file.name}" was not attached here by you. Attach it again.`), { status: 403 });
-        await quicksilver("POST", `${path}/App.keep`, { thread, readers });
+        await quicksilver("POST", `${path}/App.keep`, { thread, chat });
       }
     },
 

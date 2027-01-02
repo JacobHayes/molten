@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // A small ACP agent for the tests. What it does on a prompt is set by its argument, or else by FAKE_AGENT, a JSON object:
 //   http: say that it takes MCP servers over HTTP      signedOut: refuse sessions as not signed in
+//   tellsSystem: false to leave the system prompt out of its report, where a whole one is more than a reply may hold
 //   systemPrompt: "override" | "append" | absent       hang: never answer a prompt until cancelled
 //   sees: the kinds of content besides text that it says it takes, as ACP's `promptCapabilities`
 //   die: exit in the middle of a prompt
@@ -38,7 +39,7 @@ async function prompt(params) {
   if (how.hang) return new Promise((done) => { cancelled = () => done({ stopReason: "cancelled" }); });
   update({ sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "thinking" } });
   if (how.chatty) update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Looking." } });
-  const report = { prompt: said, blocks: params.prompt, system: session.systemPrompt ?? null, cwd: session.cwd, cwdFiles: readdirSync(session.cwd), model: session.model ?? "small", transport: session.mcpServers[0]?.type ?? "stdio" };
+  const report = { prompt: said, blocks: params.prompt, system: how.tellsSystem === false ? undefined : session.systemPrompt ?? null, cwd: session.cwd, cwdFiles: readdirSync(session.cwd), model: session.model ?? "small", transport: session.mcpServers[0]?.type ?? "stdio" };
 
   update({ sessionUpdate: "tool_call", toolCallId: "t1", title: "quicksilver: leave_note", kind: "other", status: "pending", rawInput: { note: "hi" } });
   const mine = await ask("session/request_permission", { sessionId: "s1", toolCall: { toolCallId: "t1" }, options: [{ optionId: "yes", name: "Allow", kind: "allow_once" }, { optionId: "no", name: "Reject", kind: "reject_once" }] });

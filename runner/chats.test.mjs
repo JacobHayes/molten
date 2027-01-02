@@ -122,10 +122,10 @@ test("a chat that cannot be read for a moment is read again, and one that cannot
   assert.deepEqual([not.status, not.connection, not.payer], ["Failed", "", ""]);
 });
 
-test("a run is answered though who reads it could not be written, and that is written a moment later", async () => {
+test("a run is answered though it could not be put into its chat, and it is a moment later", async () => {
   const thread = await chat(["p-bob"]);
   let failed = 0;
-  meddle = (method, url) => (url.endsWith("/App.show") && failed++ < 2 ? 503 : undefined);
+  meddle = (method, url) => (url.endsWith("/App.place") && failed++ < 2 ? 503 : undefined);
   const { id, status } = await run(ada, thread);
   assert.equal(status, "Done");
   await until("the run being shown", () => reads(bob, id));

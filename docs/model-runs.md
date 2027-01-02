@@ -56,7 +56,7 @@ A file in `files` is one of two things:
 
 - What `quicksilver.agent.attach` answered with. The bytes are kept once, in an `Attachment` record of Quicksilver's own
   automaton, and the run names it. It belongs to whoever attached it. Once it was sent it stays, and whoever
-  reads the run reads it: the runner keeps its `readers` in step with the chat, as it does the run's. One that is
+  reads the runs of its chat reads it. One that is
   never sent goes by itself after a day, or at once with `quicksilver.agent.detach(id)`. Nobody sends a file
   that somebody else attached.
 - A record that keeps a file: `{ app, thing, id }`, with `app` left out for the page's own. The runner reads it as
@@ -105,8 +105,10 @@ them may write in it (`users`).
 - What a user's agent may do is what that user may do, never what the owner may: the agent's token is issued
   for the user.
 - Each run says who it is for (`user`) and who paid (`payer`), and the owner reads every run in their chat.
-- The runner keeps each run's `readers` in step with the chat, so taking somebody off the chat takes its runs
-  from their view, and so does their leaving the forge.
+- Who reads a run follows from its chat: whoever reads that, while they are in the forge. Taking somebody off the chat
+  takes its runs from their view at once, and so does their leaving the forge. The policy in `system/quicksilver.blood` says so, with
+  `holds(self.chat, shows_its_runs)`, and nothing is copied onto the runs. A run names any chat as its `thread`, so the runner
+  says once whether it is in that one (`Run.place`): its owner pays for it, or it waits there and its user may write there.
 - A run that was started with `shared` belongs to that chat or to none: if the chat is closed, is not there or cannot be
   read, the run fails, and never becomes one of the user's own that they pay for.
 - The owner closes a chat (`Chat.close`), which takes it and its runs from everybody else, and takes it up again
@@ -134,7 +136,7 @@ says so.
 | `waits_for` | while `Queued` and behind none: `own` if one of its user's other runs has to end first, `others` if anybody's has, or `nothing` |
 | `user`, `forge`, `app`, `thread`, `shared`, `wide`, `text`, `brief` | as given at the start; they never change |
 | `files` | what came with the message, in order: `{ app, thing, id, name, kind, size }`, with `app` and `thing` `""` for a file that was attached |
-| `readers` | who else may read it: the people its chat is shared with, kept by the runner |
+| `chat` | the kept chat that it is in, which says who else reads it, or `null` |
 | `payer` | whose provider connection paid: the chat's owner, or else the user |
 | `reply` | while `Running`, what the model is writing now: the text since its last tool, which starts anew at each tool. The answer when `Done`: what it wrote after its last tool. Why when `Failed` |
 | `steps` | what the agent did, in order: `{ tool, app, outcome, said, ask }`. A step with a `tool` is a tool it used that changed or was refused something, with `outcome` one of `ok`, `refused`, `failed`. A step whose `tool` is `""` is something the model said on its way, before a tool: `said` holds it, up to 400 characters. With `outcome` `failed` it is Quicksilver's word to the person on a file that was not given to the model as it is |

@@ -560,7 +560,7 @@ try {
     await seenByAda.waitFor();
     assert.equal(await seenByAda.locator(".who").textContent(), "Bo", "each turn says who wrote, and the owner sees it");
     const boRun = (await runsOf(up.ada)).find((row) => row.fields.text === "Who pays?").fields;
-    assert.deepEqual([boRun.user, boRun.payer, boRun.thread, boRun.readers], [boId, up.ada, chatId, [up.ada]]);
+    assert.deepEqual([boRun.user, boRun.payer, boRun.thread, boRun.chat], [boId, up.ada, chatId, chatId]);
     const bos = await write(bo, "What did they ask?");
     // The answer is drawn a moment after the run says it is done.
     let wentBefore = "";

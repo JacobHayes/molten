@@ -407,19 +407,34 @@ test("a run is its user's to read and the runner's to answer, and ends once", as
   await refused(move(runner(), "Run", "t1", "note", { tool: "x", app: "", outcome: "ok", said: "", request: "" }), bob, "Run", "t1");
 });
 
-test("a run is read by whoever the runner shows it to, and a chat is its owner's to share", async () => {
-  await move(bob, "Run", "s1", "start", { forge: "home", app: "chores", thread: "c2", wide: false, text: "Ours.", brief: "" });
-  await refused(move(bob, "Run", "s1", "show", { readers: ["p-ada"] }), bob, "Run", "s1");
-  assert.equal((await read(ada, "Run", "s1")).http, 403);
-  assert.equal((await move(runner(), "Run", "s1", "show", { readers: ["p-ada"] })).http, 200);
-  assert.equal((await read(ada, "Run", "s1")).fields.text, "Ours.", "a reader reads all of it");
-  assert.deepEqual((await ask(ada, "GET", "Run")).rows.map((r) => r.id), ["s1"], "and finds it among the runs, without the ones not shown to them");
+test("a run that was put into a chat is read by whoever reads that, and is in the forge", async () => {
+  const chat = "c2";
+  await move(bob, "Chat", chat, "open", { forge: "home", app: "chores" });
+  await move(bob, "Run", "s1", "start", { forge: "home", app: "chores", thread: chat, wide: false, text: "Ours.", brief: "" });
+  await move(bob, "Chat", chat, "share", { readers: ["p-ada"], users: [] });
+  assert.equal((await read(ada, "Run", "s1")).http, 403, "naming a chat puts no run into it");
+  await refused(move(bob, "Run", "s1", "place", { chat }), bob, "Run", "s1");
+  await refused(move(runner(), "Run", "s1", "place", { chat: "th1" }), bob, "Run", "s1");
+  assert.equal((await move(runner(), "Run", "s1", "place", { chat })).http, 200);
+  assert.equal((await read(ada, "Run", "s1")).fields.text, "Ours.", "whoever reads the chat reads all of it");
+  assert.deepEqual((await ask(ada, "GET", "Run")).rows.map((r) => r.id), ["s1"], "and finds it among the runs, without those of no chat of theirs");
+  // Nobody touches the run again: who reads it follows from its chat and its forge.
+  const { after } = await ask(ada, "GET", "tdata/$events?set=Run&timeout_ms=0");
+  const news = async (who) => { const said = await ask(who, "GET", `tdata/$events?set=Run&after=${after}&timeout_ms=0`); return [said.rows.map((r) => r.id), said.gone ?? []]; };
   assert.equal((await read(cat, "Run", "s1")).http, 403);
   assert.equal((await ask(cat, "GET", "Run")).rows.length, 0);
-  await move(runner(), "Run", "s1", "show", { readers: [] });
-  assert.equal((await read(ada, "Run", "s1")).http, 403, "whoever is taken off reads it no more");
+  await move(bob, "Chat", chat, "share", { readers: [], users: ["p-cat"] });
+  assert.equal((await read(cat, "Run", "s1")).http, 403, "only people of the forge read it");
+  assert.equal((await read(ada, "Run", "s1")).http, 403, "whoever is taken off the chat reads it no more");
+  assert.deepEqual(await news(ada), [[], ["s1"]], "and is told that it is gone");
+  await move(bob, "Chat", chat, "share", { readers: ["p-ada"], users: [] });
+  assert.deepEqual(await news(ada), [["s1"], []]);
+  await move(bob, "Chat", chat, "close");
+  assert.equal((await read(ada, "Run", "s1")).http, 403, "a closed chat is its owner's alone");
   assert.equal((await read(bob, "Run", "s1")).fields.user, "p-bob", "the user reads it whoever else does");
+});
 
+test("a chat is its owner's to share", async () => {
   const opened = await move(bob, "Chat", "th1", "open", { forge: "home", app: "chores" });
   assert.equal(opened.fields.owner, "p-bob");
   assert.equal((await read(ada, "Chat", "th1")).http, 403, "a chat is nobody else's to read until it is shared");
@@ -556,8 +571,8 @@ test("a run is stopped by its user or by whoever pays for it, once, and says whe
   await move(bob, "Run", "st2", "start", { forge: "home", app: "chores", thread: "c1", wide: false, text: "Long.", brief: "" });
   assert.equal((await read(bob, "Run", "st2")).fields.ended, null, "a run that goes on has not ended");
   await move(runner(), "Run", "st2", "take", { connection: "k", model: "m", payer: "p-ada" });
-  await move(runner(), "Run", "st2", "show", { readers: ["p-ada"] });
-  assert.equal((await move(ada, "Run", "st2", "stop")).fields.status, "Failed", "the payer of a run in their chat stops it");
+  assert.equal((await move(ada, "Run", "st2", "stop")).http, 200, "the payer of a run in their chat stops it");
+  assert.equal((await read(bob, "Run", "st2")).fields.status, "Failed");
   await refused(move(runner(), "Run", "st2", "finish", { reply: "Late.", tokens_in: 0, tokens_out: 0 }), bob, "Run", "st2");
 
   for (const [id, end] of [["st3", ["finish", { reply: "Done.", tokens_in: 0, tokens_out: 0 }]], ["st4", ["abandon", { why: "No." }]]]) {
@@ -693,17 +708,23 @@ async function attach(token, id, bytes, input = {}) {
 }
 const bytesOf = (token, id) => fetch(`${stack.url.node}${OWN_AT_NODE}/Attachment('${id}')/$value`, { headers: { Authorization: `Bearer ${token}` } });
 
-test("an attached file is read by whoever attached it, and by others only once the runner shows them its chat", async () => {
+test("an attached file is read by whoever attached it, and by others only once the runner puts it into a chat of theirs", async () => {
   assert.equal(await attach(ada, "a1", "one two"), 200);
   assert.equal(await (await bytesOf(ada, "a1")).text(), "one two");
   assert.notEqual((await bytesOf(bob, "a1")).status, 200);
-  assert.notEqual((await move(bob, "Attachment", "a1", "keep", { thread: "t", readers: ["p-bob"] })).http, 200, "nobody lets themselves in");
-  assert.equal((await move(runner(), "Attachment", "a1", "keep", { thread: "t", readers: ["p-bob"] })).http, 200);
+  await move(ada, "Chat", "t", "open", { forge: "home", app: "agent" });
+  await move(ada, "Chat", "t", "share", { readers: ["p-bob"], users: [] });
+  assert.notEqual((await move(bob, "Attachment", "a1", "keep", { thread: "t", chat: "t" })).http, 200, "nobody lets themselves in");
+  assert.equal((await move(runner(), "Attachment", "a1", "keep", { thread: "t", chat: null })).http, 200);
+  assert.notEqual((await bytesOf(bob, "a1")).status, 200, "the name of a thread lets nobody in");
+  assert.equal((await move(runner(), "Attachment", "a1", "keep", { thread: "t", chat: "t" })).http, 200);
   assert.equal(await (await bytesOf(bob, "a1")).text(), "one two");
   assert.notEqual((await bytesOf(cat, "a1")).status, 200);
-  await refused(move(runner(), "Attachment", "a1", "keep", { thread: "another", readers: ["p-cat"] }), runner(), "Attachment", "a1");
+  await refused(move(runner(), "Attachment", "a1", "keep", { thread: "another", chat: "another" }), runner(), "Attachment", "a1");
   await refused(move(ada, "Attachment", "a1", "drop"), runner(), "Attachment", "a1");
-  assert.equal((await move(runner(), "Attachment", "a1", "keep", { thread: "t", readers: [] })).http, 200);
+  await move(runner(), "Attachment", "a1", "keep", { thread: "t", chat: null });
+  assert.equal(await (await bytesOf(bob, "a1")).text(), "one two", "sent once more, it stays in its chat");
+  await move(ada, "Chat", "t", "share", { readers: [], users: [] });
   assert.notEqual((await bytesOf(bob, "a1")).status, 200, "whoever is taken off the chat reads it no more");
 });
 

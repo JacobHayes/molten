@@ -153,7 +153,7 @@ its turn hears from the runner all the while, and does not.
 
 The agent of a run acts as its user, with the role they have in each app at that moment. The node
 decides each call; a move it refuses is noted as `refused`, and where that makes sense it is put to the people of
-the forge who may do it (`ask`).
+the forge who may do it (`ask`). They and the forge's admins are who can answer it.
 
 The agent's token is for the user's forge and no other, so another forge's apps are not there for it, whoever is
 in both. A run that may touch the whole forge has a token for every app of it, those it builds on the way included;

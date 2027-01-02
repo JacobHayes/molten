@@ -186,6 +186,17 @@ export async function startRunner({ gateway, node, mcp, port, tokens, harness, t
     if (!answer.ok) throw Object.assign(new Error(said?.why ?? said?.error ?? `Quicksilver answered ${answer.status}`), { status: answer.status });
     return said;
   }
+  /** Who of these people could make this move of an app themselves, as the node judges it now. */
+  async function whoMay(forge, people, { app, thing, move_name, record, input }) {
+    const answer = await fetch(`${gateway}/api/authorize`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${tokens.own()}` },
+      body: JSON.stringify({ app, tenant: forge, moves: [{ set: thing, id: record || "new", action: move_name, input: JSON.parse(input) }], people: people.slice(0, 64) }),
+    });
+    const said = await answer.json().catch(() => null);
+    if (!answer.ok) throw new Error(said?.why ?? `the node answered ${answer.status}`);
+    return said.people;
+  }
   const move = (run, name, input = {}) => quicksilver("POST", `Run('${run}')/App.${name}`, input);
   const keys = keeper({ node, token: tokens.own });
   const reaches = machines({ gateway, quicksilver, token: tokens.own });
@@ -531,7 +542,8 @@ export async function startRunner({ gateway, node, mcp, port, tokens, harness, t
         },
         refer: async (request) => {
           const requestId = randomBytes(12).toString("hex");
-          return quicksilver("POST", `${at}/App.refer`, { id: requestId, turn: id, by: user, ...request }).then(() => requestId, (error) => { log(`run ${id}: a request was not put: ${error.message}`); return ""; });
+          const people = await whoMay(forgeId, Object.keys(forge.fields.members), request).catch((error) => { log(`run ${id}: who may do what was refused was not found out: ${error.message}`); return []; });
+          return quicksilver("POST", `${at}/App.refer`, { id: requestId, turn: id, by: user, ...request, people }).then(() => requestId, (error) => { log(`run ${id}: a request was not put: ${error.message}`); return ""; });
         },
       };
       gates.set(secret, ctx);

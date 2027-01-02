@@ -2092,7 +2092,7 @@ async function approve(forge, id, request) {
 const runs = (request) => request.app === "machines" && request.thing === "Job" && ["exec", "read", "write", "again"].includes(request.move_name);
 
 function requestsSection(forge) {
-  const mine = waiting(forge).filter(([id]) => state.mayDo.get(id));
+  const mine = waiting(forge).filter(([id]) => state.mayDo.get(id) && (isAdmin(forge) || (forge.fields.put_to?.[id] ?? []).includes(me())));
   if (mine.length === 0) return null;
   return h("section", { "data-requests": true }, h("h2", null, "Waiting for a yes"),
     h("ul", { class: "requests" }, mine.map(([id, request]) => h("li", { "data-request": id },

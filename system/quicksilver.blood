@@ -27,7 +27,7 @@
 @temper.statement("permit role(runner) on Forge moves [refer, tally, entitle]")
 @temper.statement("permit person on Forge moves [answer] when is_member")
 @temper.statement("permit role(runner) on Forge read [title, members, names, apps, wide, connection, prefers, titles]")
-@temper.statement("permit person on Forge read [status, title, members, names, apps, away, trouble, titles, requests, wide, connection, prefers, slots, wanted, used, theme, themes, looks, widgets, sizes, public_rule, public_apps, for_public] when is_member")
+@temper.statement("permit person on Forge read [status, title, members, names, apps, away, trouble, titles, requests, wide, connection, prefers, slots, wanted, used, theme, themes, looks, widgets, sizes, put_to, public_rule, public_apps, for_public] when is_member")
 @temper.statement("permit person on Forge read [invites] when is_admin")
 @temper.statement("permit person on Forge read [status] when was_member")
 // Whom an owner can let back in, or make an owner too: who there is on this server, and where. Nothing else of a forge.
@@ -401,6 +401,10 @@ pub struct Forge {
     // The size that each person picked for a widget of their own home screen, as "app/page".
     @temper.initial(Map())
     pub sizes: Map<User, Map<String, WidgetSize>>,
+    // Who each waiting request is put to, by its id: those who could make the move themselves when it was refused. An
+    // admin may answer any.
+    @temper.initial(Map())
+    pub put_to: Map<String, Set<User>>,
 }
 
 @derive(temper.Transitions)
@@ -493,6 +497,7 @@ impl Forge {
             for_public: Set(),
             widgets: Map(),
             sizes: Map(),
+            put_to: Map(),
         }
     }
 
@@ -941,7 +946,7 @@ impl Forge {
     }
 
     @temper.action
-    pub fn refer(mut self, id: String, turn: String, by: User, app: String, thing: String, move_name: String, record: String, input: String) {
+    pub fn refer(mut self, id: String, turn: String, by: User, app: String, thing: String, move_name: String, record: String, input: String, people: Set<User>) {
         if !self.members.has(by) || !self.apps.contains(app) {
             fail "A request is about an app of this forge, for somebody in it."
         }
@@ -960,6 +965,7 @@ impl Forge {
         let request = Request { turn: turn, by: by, app: app, thing: thing, move_name: move_name, record: record, input: input, state: RequestState.Waiting, answered_by: None }
         let kept = if self.requests.size() < 48 { self.requests } else { self.requests.keys().fold(self.requests, { left, a => if self.requests.get(a).unwrap().state == RequestState.Waiting { left } else { left.remove(a) } }) }
         self.requests = kept.put(id, request)
+        self.put_to = self.put_to.put(id, people)
     }
 
     // Whoever approves makes the move themselves, with their own role, before they say so here.
@@ -972,6 +978,10 @@ impl Forge {
         if request.state != RequestState.Waiting {
             fail "This was answered already."
         }
+        if self.members.get(ctx.user()) != Some(Role.admin) && !(self.put_to.has(id) && self.put_to.get(id).unwrap().contains(ctx.user())) {
+            fail "Only somebody who may do this themselves answers it, or an admin."
+        }
+        self.put_to = self.put_to.remove(id)
         let state = if approve { RequestState.Approved } else { RequestState.Declined }
         self.requests = self.requests.put(id, Request { turn: request.turn, by: request.by, app: request.app, thing: request.thing, move_name: request.move_name, record: request.record, input: request.input, state: state, answered_by: Some(ctx.user()) })
     }

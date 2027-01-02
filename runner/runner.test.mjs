@@ -415,6 +415,17 @@ test("rows of one call that the user may not make are each put to the forge as a
   const requests = Object.entries((await read(ada, "Forge", "home")).fields.requests).filter(([, a]) => a.turn !== "" && ["Sweep", "Mop"].includes(JSON.parse(a.input).title));
   assert.deepEqual(requests.map(([, a]) => [a.by, a.app, a.thing, a.move_name, a.state, JSON.parse(a.input).title]).sort(), [["p-bob", "chores", "Chore", "add", "Waiting", "Mop"], ["p-bob", "chores", "Chore", "add", "Waiting", "Sweep"]]);
   assert.deepEqual(tried.steps.filter((s) => s.outcome === "refused").map((s) => s.ask).sort(), requests.map(([id]) => id).sort(), "and each refused step says which request it became");
+  // Each is put to those who could do it themselves, and nobody else closes it.
+  const cyd = person("p-cyd"), invite = code();
+  await move(ada, "Forge", "home", "invite", { code: invite, role: "participant" });
+  await move(cyd, "Forge", "home", "join", { code: invite, name: "Cyd" });
+  await run(bob, { text: 'Add these: "Rake", "Weed"' });
+  const { requests: all, put_to } = (await read(ada, "Forge", "home")).fields;
+  const raked = Object.keys(all).find((id) => JSON.parse(all[id].input).title === "Rake");
+  assert.deepEqual(["p-ada", "p-bob", "p-cyd"].filter((who) => put_to[raked].includes(who)), ["p-ada", "p-cyd"]);
+  assert.notEqual((await move(bob, "Forge", "home", "answer", { id: raked, approve: true })).http, 200, "whoever could not do it does not say that it was done");
+  assert.equal((await move(cyd, "Forge", "home", "answer", { id: raked, approve: true })).http, 200);
+  await move(ada, "Forge", "home", "remove", { who: "p-cyd" });
   const mine = await run(ada, { text: 'Add these: "Dust", "Air"' });
   assert.ok(mine.steps.every((s) => s.outcome === "ok"), "somebody who may make them just makes them");
 });

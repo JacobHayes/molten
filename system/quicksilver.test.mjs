@@ -338,9 +338,9 @@ test("an agent of one forge learns nothing of the others that its person is in",
   for (const forge of ["system", ""]) for (const make of ["make", "make_wide"]) assert.notEqual((await move(ada, "AgentKey", code(), make, { name: "Everywhere", forge })).http, 200);
 });
 
-test("a move that an agent was refused waits for one answer, from somebody in the forge", async () => {
+test("a move that an agent was refused waits for one answer, from whom it was put to or an admin", async () => {
   const id = code();
-  const about = { id, turn: "t0", by: "p-bob", app: "ledger", thing: "Entry", move_name: "add", record: "", input: "{\"sum\":3}" };
+  const about = { id, turn: "t0", by: "p-bob", app: "ledger", thing: "Entry", move_name: "add", record: "", input: "{\"sum\":3}", people: [] };
   await refused(move(bob, "Forge", "home", "refer", about), ada, "Forge", "home");
   await refused(move(runner(), "Forge", "home", "refer", { ...about, by: "p-cat" }), ada, "Forge", "home");
   await refused(move(runner(), "Forge", "home", "refer", { ...about, app: "elsewhere" }), ada, "Forge", "home");
@@ -349,15 +349,20 @@ test("a move that an agent was refused waits for one answer, from somebody in th
 
   await refused(move(cat, "Forge", "home", "answer", { id, approve: true }), ada, "Forge", "home");
   await refused(move(runner(), "Forge", "home", "answer", { id, approve: true }), ada, "Forge", "home");
+  await refused(move(bob, "Forge", "home", "answer", { id, approve: true }), ada, "Forge", "home");
+  await refused(move(bob, "Forge", "home", "answer", { id, approve: false }), ada, "Forge", "home");
   assert.equal((await move(ada, "Forge", "home", "answer", { id, approve: true })).http, 200);
   const answered = (await read(bob, "Forge", "home")).fields.requests[id];
   assert.equal(answered.state, "Approved");
   assert.equal(answered.answered_by, "p-ada");
+  const bobs = code();
+  assert.equal((await move(runner(), "Forge", "home", "refer", { ...about, id: bobs, by: "p-ada", people: ["p-bob"] })).http, 200);
+  assert.equal((await move(bob, "Forge", "home", "answer", { id: bobs, approve: true })).http, 200, "whom it was put to answers, without being an admin");
   await refused(move(bob, "Forge", "home", "answer", { id, approve: false }), ada, "Forge", "home");
 });
 
 test("requests that wait stay until they are answered, however many more one person's agent puts", async () => {
-  const put = (by) => { const id = code(); return move(runner(), "Forge", "home", "refer", { id, turn: "t1", by, app: "ledger", thing: "Entry", move_name: "add", record: "", input: "{}" }).then((said) => ({ id, http: said.http })); };
+  const put = (by) => { const id = code(); return move(runner(), "Forge", "home", "refer", { id, turn: "t1", by, app: "ledger", thing: "Entry", move_name: "add", record: "", input: "{}", people: [] }).then((said) => ({ id, http: said.http })); };
   const first = await put("p-ada");
   assert.equal(first.http, 200);
   let turnedDown = 0;

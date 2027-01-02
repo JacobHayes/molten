@@ -95,6 +95,7 @@ export function plainly(raw, title = "") {
   const text = String(raw ?? "");
   const name = title ? `The model connection "${title}"` : "The model connection";
   const status = Number(text.match(/\b(?:answered|status|error|code)\W{0,3}(\d{3})\b/i)?.[1] ?? 0);
+  if (/no room for another request/i.test(text)) return "This server has as many requests to others under way as it may. Try again in a moment.";
   if (/usage polic|safeguard|content polic|violat|flagged/i.test(text)) return "The model declined to answer this.";
   if (/not signed in|sign-in could not be renewed|\/login/i.test(text)) return `${name} is not signed in. Its owner signs it in again in Settings.`;
   if (status === 402 || /credit|billing|quota|insufficient|payment/i.test(text)) return `${name} is out of credit at its provider. Its owner tops it up there.`;

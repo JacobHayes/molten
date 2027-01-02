@@ -25,6 +25,8 @@ export function createBackend(connection) {
         for (const piece of words.match(/[\s\S]{1,40}/g) ?? []) {
           if (signal?.aborted) throw new Error("stopped");
           onEvent({ type: "text", text: piece });
+          // One that is asked to ends by being stopped alone, however slow the machine is.
+          if (/until you are stopped/i.test(prompt) && !signal?.aborted) await new Promise((r) => signal.addEventListener("abort", r, { once: true }));
           if (/slowly/i.test(prompt)) await new Promise((r) => setTimeout(r, 400));
         }
       };

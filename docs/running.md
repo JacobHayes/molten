@@ -52,21 +52,25 @@ may have up to 1,000 over all their devices. A page that finds no room is told t
 ## How many runs go on at once
 
 A model run mostly waits for its model: each that is writing takes about 2 MB of memory and 1% of a processor, over the 100 MB or so that
-an idle server has. So what
-bounds them is the node, which has 16 requests to model providers under way at once, and the limits of each provider. The defaults
-stay below the 16, with decide calls ([decide.md](decide.md)) counted in, and leave room so that nobody takes all of it:
+an idle server has. That, and the limits of each provider, is what bounds them. The defaults leave room so that nobody takes all of
+it, and decide calls ([decide.md](decide.md)) have places of their own:
 
 | setting | | if not given |
 |---|---|---|
-| `QUICKSILVER_RUNS` | runs at once, on the whole server | 11 |
-| `QUICKSILVER_RUNS_PER_FORGE` | of those, in one forge | 9 |
-| `QUICKSILVER_RUNS_PER_PERSON` | of those, for one person in all their forges | 6 |
-| `QUICKSILVER_DECIDES` | decide calls at once, beside the runs | 4 |
+| `QUICKSILVER_RUNS` | runs at once, on the whole server | 64 |
+| `QUICKSILVER_RUNS_PER_FORGE` | of those, in one forge | 48 |
+| `QUICKSILVER_RUNS_PER_PERSON` | of those, for one person in all their forges | 24 |
+| `QUICKSILVER_DECIDES` | decide calls at once, beside the runs | 16 |
 
-What comes on top waits, and its chat says so. `quicksilver status` shows what the running server has. More than the 16 help only
-where agent programs on machines do the work: they ask their providers by themselves, and it is their machine that they load. A
-run by API that the node has no place for waits there, and its chat says that the agent works. On a server with one forge,
+What comes on top waits, and its chat says so. `quicksilver status` shows what the running server has. Agent programs on
+machines ask their providers by themselves, and it is their machine that they load. On a server with one forge,
 `QUICKSILVER_RUNS_PER_FORGE` can be as high as `QUICKSILVER_RUNS`.
+
+The node has a limit of its own, on requests to models, calls of apps and webhooks together: 1,024 at once and 256 for one forge, or,
+where it may open few files (`LimitNOFILE`, `ulimit -n`), a third as many as those and half of that for one forge. They cost it little: 1,024
+answers at once took about 260 MB and a third of a processor, and records were read as fast as before. Keep the runs and decide calls of
+one forge below its part: a run that finds no room there fails, and its chat says why. What an app calls waits its turn instead, and
+one call may take 5 minutes at most.
 
 ## As a service, behind a proxy
 

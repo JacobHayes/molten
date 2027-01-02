@@ -16,10 +16,10 @@
 //                        machine that QUICKSILVER_URL names (or of <listen>, behind a proxy)
 //   QUICKSILVER_HARNESS  the module that runs models for the runner, `runner/harness/index.mjs` if not given. `none`
 //                        runs no runner
-//   QUICKSILVER_RUNS             how many model runs go on at once, 11 if not given (`runner/limits.mjs`)
-//   QUICKSILVER_RUNS_PER_FORGE   how many of them in one forge, 9 if not given
-//   QUICKSILVER_RUNS_PER_PERSON  how many of them for one person, 6 if not given
-//   QUICKSILVER_DECIDES          how many decide calls go on beside them, 4 if not given
+//   QUICKSILVER_RUNS             how many model runs go on at once, 64 if not given (`runner/limits.mjs`)
+//   QUICKSILVER_RUNS_PER_FORGE   how many of them in one forge, 48 if not given
+//   QUICKSILVER_RUNS_PER_PERSON  how many of them for one person, 24 if not given
+//   QUICKSILVER_DECIDES          how many decide calls go on beside them, 16 if not given
 //   QUICKSILVER_DECIDE_PROVIDERS  modules that each add a provider of decide calls, with commas between: docs/decide.md
 //   QUICKSILVER_SIGN_IN_PORT  the port of 127.0.0.1 that a subscription's sign-in comes back to, 1455 if not given
 //   QUICKSILVER_TAILSCALE_SOCKET  where Tailscale's own program listens, if not at /var/run/tailscale/tailscaled.sock

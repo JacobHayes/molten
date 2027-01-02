@@ -386,7 +386,7 @@ test("the runs of one chat are answered one at a time in the order written, and 
 });
 
 test("one person's runs leave room for somebody else's, and a run that waits for room says whose it waits for", async () => {
-  const starts = async (who, thread, text = "Slowly show me markdown about the heron") => {
+  const starts = async (who, thread, text = "Go on until you are stopped") => {
     const id = code();
     assert.equal((await move(who, "Run", id, "start", { forge: "home", app: "chores", thread, wide: false, brief: "", text })).http, 200);
     return id;

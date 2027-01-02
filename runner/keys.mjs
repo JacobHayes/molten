@@ -117,6 +117,7 @@ function refusal(said, status) {
   const why = said?.why ?? said?.reason ?? `the node answered ${status}`;
   if (said?.code === "no_such_key") return "its key is not there or is for another address, and has to be entered again";
   if (said?.code === "address_not_allowed") return `the provider's address is refused: ${why}`;
+  if (said?.code === "no_room") return "the server has no room for another request now";
   if (said?.code === "not_reached") return `the provider could not be reached (fetch failed): ${why}`;
   return why;
 }

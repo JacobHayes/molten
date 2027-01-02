@@ -823,7 +823,11 @@ export async function startRunner({ gateway, node, mcp, port, tokens, harness, t
   function pump() {
     waiting.sort((a, b) => (a.fields.created ?? 0) - (b.fields.created ?? 0));
     for (;;) {
-      const next = waiting.findIndex((row) => placed(row) && !busy.has(queueOf(row)) && waitsFor(row) === "nothing");
+      const unsure = new Set(); // whose older run is being looked up just now, which a later one of theirs does not overtake
+      const next = waiting.findIndex((row) => {
+        if (!placed(row)) unsure.add(row.fields.user);
+        return !unsure.has(row.fields.user) && !busy.has(queueOf(row)) && waitsFor(row) === "nothing";
+      });
       if (next < 0) break;
       const [row] = waiting.splice(next, 1);
       const queue = queueOf(row);
